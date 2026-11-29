@@ -55,7 +55,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.38"
+APP_VERSION = "0.18.39"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -885,6 +885,38 @@ def colonization_panel_geometry(panel: dict[str, Any], width: int) -> tuple[int,
     if type(edge) is not int:
         edge = int(panel["x"]) + width
     return edge - width, edge
+
+
+def overlay_monitor_rectangles():
+    """Physical desktop monitor rectangles, including negative secondary origins."""
+    if sys.platform != "win32":
+        return []
+    user32 = ctypes.windll.user32
+    rects = []
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                       ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+    @callback_type
+    def collect(monitor, dc, rect, data):
+        r = rect.contents
+        if r.right > r.left and r.bottom > r.top:
+            rects.append((int(r.left), int(r.top), int(r.right), int(r.bottom)))
+        return True
+    if not user32.EnumDisplayMonitors(None, None, collect, 0):
+        return []
+    return rects
+
+
+def overlay_position_reachable(panel_id, panel, width, rects):
+    """A panel is recoverable by dragging if part of its top header is on a monitor."""
+    width = max(1, int(width or 320))
+    x, y = int(panel["x"]), int(panel["y"])
+    if panel_id == "colonization" and type(panel.get("rightEdge")) is int:
+        if width and panel.get("rightEdge") is not None:
+            x = panel["rightEdge"] - width
+    grip_width = min(width, 60)
+    return any(min(x + width, r) - max(x, l) >= grip_width
+               and min(y + 24, b) - max(y, t) >= 16
+               for l,t,r,b in rects)
 
 
 def resource_path(name: str) -> Path:
@@ -5407,6 +5439,39 @@ class MongrelHudApp:
             self.layout_revision += 1
         return self.layout_snapshot()
 
+    def recover_overlay_positions(self, panel_id=None, *, rects=None):
+        """Move a selected panel, or inaccessible panels only, without changing settings."""
+        if panel_id is not None and panel_id not in PANEL_IDS:
+            raise ValueError("invalid_panel")
+        if panel_id is None:
+            rects = overlay_monitor_rectangles() if rects is None else rects
+            if not rects:
+                raise ValueError("display_bounds_unavailable")
+        widths = {key: info.get("recoveryWidth") for key, info in self.panel_windows.copy().items()}
+        with self.store.lock:
+            layout = normalized_layout(self.store.data.get("layout"))
+            moved = []
+            for key in ([panel_id] if panel_id is not None else PANEL_IDS):
+                panel = layout["panels"][key]
+                width = widths.get(key)
+                # Hidden/unrendered cart: estimate its width from the saved anchor
+                # and saved left coordinate (both recorded at the last drag).
+                if not width and key == "colonization" and type(panel.get("rightEdge")) is int:
+                    width = max(60, min(6000, panel["rightEdge"] - panel["x"]))
+                if panel_id is None and overlay_position_reachable(key, panel, width, rects):
+                    continue
+                offset = (len(moved) % 8) * 24
+                panel["x"], panel["y"] = 40 + offset, 80 + offset
+                panel.pop("rightEdge", None)
+                moved.append(key)
+            if moved:
+                self.store.data["layout"] = layout
+                self.store.save()
+        if moved:
+            with self.lock:
+                self.layout_revision += 1
+        return {"ok": True, "layout": self.layout_snapshot(), "recovered": moved}
+
     def save_panel_position(self, panel_id: str, x: int, y: int, *, right_edge: int | None = None) -> None:
         if panel_id not in PANEL_IDS:
             return
@@ -9373,6 +9438,10 @@ class MongrelHudApp:
                     self._render_panel_canvas(panel_id, info["body"], scale, flash_on)
                     info["renderError"] = ""
                     info["renderErrorType"] = ""
+                    # Record rendered width on the GUI thread; recovery endpoints
+                    # never call Tk from the controller's HTTP worker.
+                    info["recoveryWidth"] = max(int(float(info["body"].cget("width"))),
+                                                info["header"].winfo_reqwidth() if not locked else 0)
                 except Exception as exc:
                     # A malformed/live-data edge case in one renderer must never
                     # kill the global 200 ms HUD refresh loop or freeze controls.
@@ -9798,7 +9867,7 @@ try {
         root = tk.Tk()
         self.root = root
         root.title(f"Mongrel HUD {APP_VERSION}")
-        root.geometry("500x390")
+        root.geometry("500x475")
         root.configure(bg="#091017")
         fg, muted, accent = "#d9edf5", "#8ca5b0", "#56d7ef"
         tk.Label(root, text="MONGREL HUD", bg="#091017", fg=accent, font=("Segoe UI", 17, "bold")).pack(anchor="w", padx=18, pady=(16, 1))
@@ -9822,6 +9891,23 @@ try {
         tk.Button(buttons, text="Pair New Device", command=self.regenerate_pin).pack(side="left", padx=(0, 8))
         tk.Button(buttons, text="Forget Paired Devices", command=self.forget_paired_devices).pack(side="left")
         tk.Button(root, text="Lock / Unlock Layout", command=self.toggle_layout_lock).pack(anchor="w", padx=18, pady=(10, 0))
+
+        recovery = tk.Frame(root, bg="#091017")
+        recovery.pack(fill="x", padx=18, pady=(10, 0))
+        recovery_names = {title: key for key, title in PANEL_TITLES.items()}
+        recovery_choice = tk.StringVar(root, value=PANEL_TITLES["colonization"])
+        recovery_status = tk.Label(root, text="", bg="#091017", fg=muted, font=("Segoe UI", 9))
+        def recover_from_desktop(single):
+            try:
+                result = self.recover_overlay_positions(recovery_names[recovery_choice.get()] if single else None)
+                count = len(result["recovered"])
+                recovery_status.config(text=f"Recovered {count} overlay(s). Unlock to drag." if count else "No inaccessible overlay positions found.")
+            except (ValueError, OSError) as exc:
+                recovery_status.config(text="Recovery unavailable: " + str(exc))
+        tk.OptionMenu(recovery, recovery_choice, *recovery_names).pack(side="left")
+        tk.Button(recovery, text="Reset Position", command=lambda: recover_from_desktop(True)).pack(side="left", padx=4)
+        tk.Button(root, text="Recover Off-Screen Overlays", command=lambda: recover_from_desktop(False)).pack(anchor="w", padx=18, pady=(5, 0))
+        recovery_status.pack(anchor="w", padx=18)
 
         update_box = tk.Frame(root, bg="#091017")
         update_box.pack(fill="x", padx=18, pady=(16, 0))
@@ -10082,6 +10168,14 @@ def make_handler(app: MongrelHudApp):
                 elif path == "/api/panel":
                     panel_id = str(body.get("panel") or "")
                     result = {"ok": True, "layout": app.set_panel_settings(panel_id, visible=body.get("visible") if "visible" in body else None, scale=body.get("scale") if "scale" in body else None, profiles=body.get("profiles") if "profiles" in body else None)}
+                elif path == "/api/layout-recover":
+                    mode = body.get("mode")
+                    if mode == "panel":
+                        result = app.recover_overlay_positions(str(body.get("panel") or ""))
+                    elif mode == "offscreen":
+                        result = app.recover_overlay_positions()
+                    else:
+                        raise ValueError("invalid_recovery_mode")
                 elif path == "/api/layout-reset":
                     result = {"ok": True, "layout": app.reset_layout()}
                 elif path == "/api/notes":

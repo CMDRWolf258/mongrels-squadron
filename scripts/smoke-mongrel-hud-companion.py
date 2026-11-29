@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"downloads"/"mongrel-hud"))
 import mongrel_hud as hud
 
-assert hud.APP_VERSION=="0.18.38"
+assert hud.APP_VERSION=="0.18.39"
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
@@ -124,12 +124,13 @@ assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.35"}) is Fal
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.36"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.37"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.38"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is True
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is False
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is True
 release=hud.update_from_release_payload({
-    "name":"Mongrel HUD Windows v0.18.39",
+    "name":"Mongrel HUD Windows v0.18.40",
     "assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://github.com/CMDRWolf258/mongrels-squadron/releases/download/mongrel-hud-latest/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64,"size":123456789}],
 })
-assert release["version"]=="0.18.39" and release["digest"]=="sha256:"+"a"*64
+assert release["version"]=="0.18.40" and release["digest"]=="sha256:"+"a"*64
 assert hud.version_tuple(release["version"])>hud.version_tuple(hud.APP_VERSION)
 try:
     hud.update_from_release_payload({"name":"Mongrel HUD Windows v0.16.1","assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://evil.invalid/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64}]})
@@ -720,12 +721,41 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
-    assert hud.APP_VERSION=="0.18.38"
+    assert hud.APP_VERSION=="0.18.39"
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
     app.save_panel_position("target",-120,333)
     assert app.layout_snapshot()["panels"]["target"]["x"]==-120
+    app.set_panel_settings("colonization",visible=False,scale=1.25,profiles=["navigation"])
+    app.save_panel_position("colonization",4700,300,right_edge=5000)
+    before=app.layout_snapshot()
+    result=app.recover_overlay_positions("colonization")
+    assert result["recovered"]==["colonization"]
+    recovered=result["layout"]
+    assert recovered["panels"]["colonization"]=={"x":40,"y":80,"visible":False,"scale":1.25,"profiles":["navigation"]}
+    assert recovered["locked"]==before["locked"] and recovered["masterVisible"]==before["masterVisible"]
+    assert all(recovered["panels"][k]==v for k,v in before["panels"].items() if k!="colonization")
+    assert hud.overlay_position_reachable("target",{"x":-120,"y":333},320,[(-1920,0,0,1080),(0,0,1920,1080)])
+    assert not hud.overlay_position_reachable("colonization",{"x":4700,"y":300,"rightEdge":5000},300,[(0,0,1920,1080)])
+    app.save_panel_position("colonization",4700,300,right_edge=5000)
+    app.save_panel_position("target",40,333)
+    before=app.layout_snapshot()
+    recovered=app.recover_overlay_positions(rects=[(0,0,1920,1080)])
+    assert "colonization" in recovered["recovered"] and "target" not in recovered["recovered"]
+    assert recovered["layout"]["panels"]["target"]==before["panels"]["target"]
+    assert "rightEdge" not in recovered["layout"]["panels"]["colonization"]
+    assert recovered["layout"]["panels"]["colonization"]["scale"]==1.25
+    try:
+        app.recover_overlay_positions("invalid")
+        raise AssertionError("invalid overlay accepted")
+    except ValueError:
+        pass
+    try:
+        app.recover_overlay_positions(rects=[])
+        raise AssertionError("missing display bounds accepted")
+    except ValueError:
+        pass
     app.reset_layout()
     assert app.layout_snapshot()["panels"]["target"]["x"]==40
     # Existing layouts preserve old Combat/Surface memberships. Navigation

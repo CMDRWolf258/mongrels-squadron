@@ -84,6 +84,23 @@ function harness(storage = new Map()) {
   return { node, requests, backend, respond, controller: context.testController };
 }
 
+{
+  const h=harness();
+  h.node("recoveryPanel").value="colonization";
+  const single=h.node("recoverPanelPosition").onclick();
+  await tick();
+  assert.equal(h.requests[0].path,"/api/layout-recover");
+  assert.deepEqual(h.requests[0].body,{mode:"panel",panel:"colonization"});
+  h.respond(h.requests[0],null,{ok:true,layout:clone(h.backend.layout),recovered:["colonization"]});
+  await single;
+  assert.match(h.node("layoutStatus").textContent,/1 overlay position recovered/);
+  const all=h.node("recoverOffscreen").onclick();
+  await tick();
+  assert.deepEqual(h.requests[1].body,{mode:"offscreen"});
+  h.respond(h.requests[1],null,{ok:true,layout:clone(h.backend.layout),recovered:[]});
+  await all;
+  assert.match(h.node("layoutStatus").textContent,/No inaccessible/);
+}
 async function drain(h, expected) {
   for (let index = 0; index < expected.length; index++) {
     await tick();
