@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"downloads"/"mongrel-hud"))
 import mongrel_hud as hud
 
-assert hud.APP_VERSION=="0.18.39"
+assert hud.APP_VERSION=="0.18.40"
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
@@ -125,12 +125,13 @@ assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.36"}) is Fal
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.37"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.38"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is True
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is False
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.41"}) is True
 release=hud.update_from_release_payload({
-    "name":"Mongrel HUD Windows v0.18.40",
+    "name":"Mongrel HUD Windows v0.18.41",
     "assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://github.com/CMDRWolf258/mongrels-squadron/releases/download/mongrel-hud-latest/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64,"size":123456789}],
 })
-assert release["version"]=="0.18.40" and release["digest"]=="sha256:"+"a"*64
+assert release["version"]=="0.18.41" and release["digest"]=="sha256:"+"a"*64
 assert hud.version_tuple(release["version"])>hud.version_tuple(hud.APP_VERSION)
 try:
     hud.update_from_release_payload({"name":"Mongrel HUD Windows v0.16.1","assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://evil.invalid/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64}]})
@@ -721,7 +722,7 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
-    assert hud.APP_VERSION=="0.18.39"
+    assert hud.APP_VERSION=="0.18.40"
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
@@ -1210,6 +1211,20 @@ assert d["factions"][0]["influence"]==42
 assert len(d["stations"])==1 and d["stations"][0]["body"]=="Test A 1"
 assert d["stations"][0]["economies"]==[{"name":"Industrial","percent":65.0},{"name":"Extraction","percent":35.0}]
 assert d["stations"][0]["services"]==["Market","Repair"]
+service_sample={"system":{"id64":123,"name":"Test","stations":[{"id":77,"name":"Port","type":"Orbis","updateTime":"2026-11-20T12:00:00Z","services":["Market","Repair"]}],
+    "bodies":[{"name":"Test A 1","stations":[{"id":77,"name":"Port","type":"Orbis","updateTime":"2026-11-20T12:00:00Z","services":[{"name":"Black Market"},"Refuel"]}]}]}}
+sr=hud.display_system_dump(service_sample,"Test","123")
+assert set(sr["stations"][0]["services"])=={"Market","Repair","Black Market","Refuel"}
+service_sample["system"]["bodies"][0]["stations"][0]["updateTime"]="2026-11-19T12:00:00Z"
+sr=hud.display_system_dump(service_sample,"Test","123")
+assert "Black Market" not in sr["stations"][0]["services"]
+extra={"marketId":77,"stationName":"Port","systemName":"Test","systemAddress":123,"updatedAt":"2026-11-21T12:00:00Z","blackMarket":1,"repair":0,"shipyard":True}
+assert hud.enrich_display_eddata_services(sr,[dict(extra,systemAddress=456),dict(extra,marketId=99),dict(extra,updatedAt="2026-11-18T12:00:00Z")],"Test","123")==0
+assert hud.enrich_display_eddata_services(sr,[extra],"Test","123")==1
+assert set(sr["stations"][0]["services"])=={"Market","Black Market","Shipyard"}
+assert sr["stations"][0]["servicesSource"]=="Spansh + EDData"
+assert sr["stations"][0]["servicesSupplementAt"]==extra["updatedAt"]
+assert hud.display_service_labels(["blackMarket","Black Market","Market"])==["Black Market","Market"]
 assert hud.display_economies({"Industrial":0.4})==[{"name":"Industrial","percent":0.4}]
 assert hud.display_economies({"Military":240,"Extraction":200,"Industrial":150})[0]["percent"]==240
 assert hud.display_economies([{"Name_Localised":"Military","Proportion":2.4}])[0]["percent"]==240

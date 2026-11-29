@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.40 — Station service accuracy
+
+Preserves duplicate station service observations by exact market identity: newer timestamped lists supersede older lists, equal or incomparable observations retain reported positive services. Normalizes service labels. Optionally cross-checks known stations using EDData's documented system station endpoint and exact market/system/name identity, ignoring older or undated supplemental observations; newer explicit service flags can correct missing or closed services, equal timestamps only add positive evidence. Station details label source and report timestamps; Black Market has a dedicated filter separate from Commodity Market. Spansh remains the primary directory and EDData failures do not erase it. No Scout changes. The live endpoint and the user's unidentified test station still require verification.
+
 ## Mongrel HUD 0.18.39 — Overlay position recovery
 
 Adds position-only recovery in the Windows companion and iPad Overlay Options. Select an overlay (Colonization Logistics by default) and Reset Position to place it at 40,80, clearing the Colonization right-edge anchor. Recover Off-Screen checks Windows monitor rectangles and saved header positions, including secondary monitors, and cascades only inaccessible panels near the primary screen's upper-left. Preserves size, profile assignments, visibility and layout lock. Hidden/conditional overlays stay hidden until their usual conditions are met. No Scout changes. Windows multi-monitor/DPI behavior requires live verification.
