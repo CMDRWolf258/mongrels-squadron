@@ -55,7 +55,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.39"
+APP_VERSION = "0.18.40"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2085,6 +2085,98 @@ def display_construction_site(station):
                 or re.match(r"^system coloni[sz]ation ship(?:$|\s|:|[-–])", name))
 
 
+DISPLAY_SERVICE_FLAGS = {
+    "blackMarket": "Black Market", "shipyard": "Shipyard", "outfitting": "Outfitting",
+    "refuel": "Refuel", "repair": "Repair", "restock": "Restock", "contacts": "Contacts",
+    "crewLounge": "Crew Lounge", "interstellarFactors": "Interstellar Factors Contact",
+    "universalCartographics": "Universal Cartographics", "materialTrader": "Material Trader",
+    "technologyBroker": "Technology Broker", "searchAndRescue": "Search and Rescue",
+    "tuning": "Tuning", "missions": "Missions", "engineer": "Engineer",
+    "frontlineSolutions": "Frontline Solutions", "apexInterstellar": "Apex Interstellar",
+    "vistaGenomics": "Vista Genomics", "pioneerSupplies": "Pioneer Supplies", "bartender": "Bartender",
+}
+def display_service_key(value):
+    key = re.sub(r"[^a-z0-9]", "", display_text(value).casefold())
+    return {"interstellarfactors": "interstellarfactorscontact",
+            "commoditiesmarket": "market", "commoditymarket": "market"}.get(key, key)
+
+
+def display_service_labels(values):
+    if not isinstance(values, list):
+        return []
+    known = {display_service_key(v): v for v in DISPLAY_SERVICE_FLAGS.values()}
+    known["market"] = "Market"
+    labels = {}
+    for value in values[:120]:
+        name = display_text(value.get("name") if isinstance(value, dict) else value)
+        key = display_service_key(name)
+        if key:
+            labels[key] = known.get(key, name)
+    return list(labels.values())
+
+
+def display_service_time(value):
+    try:
+        stamp = datetime.fromisoformat(display_text(value).replace("Z", "+00:00"))
+        return stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)
+    except (ValueError, OverflowError, TypeError):
+        return None
+
+
+def merge_display_station_services(old, row):
+    a, b = display_service_time(old.get("servicesUpdatedAt")), display_service_time(row.get("servicesUpdatedAt"))
+    if not row.get("servicesKnown"):
+        return
+    if not old.get("servicesKnown") or (a is not None and b is not None and b > a):
+        for key in ("services", "servicesKnown", "servicesUpdatedAt", "servicesSource"):
+            old[key] = row[key]
+    elif a is not None and b is not None and a > b:
+        return
+    else:
+        # Same observation or incomparable timestamps: keep both reported
+        # positive lists, not just the first nonempty record.
+        old["services"] = display_service_labels(old["services"] + row["services"])
+        if b and not a:
+            old["servicesUpdatedAt"] = row["servicesUpdatedAt"]
+
+
+def enrich_display_eddata_services(report, payload, name, address):
+    """Apply explicitly reported flags only to exact, same-system market IDs."""
+    if not isinstance(payload, list):
+        raise ValueError("invalid_station_service_response")
+    stations = {s["marketId"]: s for s in report["stations"] if s.get("marketId")}
+    matched, seen = 0, set()
+    for row in payload:
+        if not isinstance(row, dict) or str(row.get("systemAddress")) != address or display_text(row.get("systemName")).casefold() != name.casefold():
+            continue
+        mid = str(row.get("marketId") or "")
+        s = stations.get(mid)
+        if not s or mid in seen or display_text(row.get("stationName")).casefold() != s["name"].casefold():
+            continue
+        observed = display_service_time(row.get("updatedAt"))
+        prior = display_service_time(s.get("servicesUpdatedAt"))
+        if observed is None or (prior is not None and observed < prior):
+            continue
+        flags = [(label, row[key]) for key,label in DISPLAY_SERVICE_FLAGS.items()
+                 if key in row and type(row[key]) in (bool, int) and row[key] in (0, 1)]
+        if not flags:
+            continue
+        seen.add(mid)
+        existing = {display_service_key(v): v for v in s["services"]}
+        for label, flag in flags:
+            key = display_service_key(label)
+            if flag:
+                existing[key] = label
+            elif prior is not None and observed > prior:
+                existing.pop(key, None)
+        s["services"] = list(existing.values())
+        s["servicesKnown"] = True
+        s["servicesSource"] = "Spansh + EDData" if s.get("servicesSource") == "Spansh" else "EDData"
+        s["servicesSupplementAt"] = display_text(row.get("updatedAt"))
+        matched += 1
+    return matched
+
+
 def display_system_dump(payload, name, address):
     system = payload.get("system", payload) if isinstance(payload, dict) else {}
     if not isinstance(system, dict) or str(system.get("id64")) != address or display_text(system.get("name")).casefold() != name.casefold():
@@ -2108,14 +2200,19 @@ def display_system_dump(payload, name, address):
                "distance": display_number(s.get("distanceToArrival")),
                "faction": label(s.get("controllingFaction")), "factionState": label(s.get("controllingFactionState")), "allegiance": label(s.get("allegiance")),
                "government": label(s.get("government")), "primaryEconomy": label(s.get("primaryEconomy") or s.get("economy")),
-               "economies": display_economies(s.get("economies")), "services": strings(s.get("services")),
+               "economies": display_economies(s.get("economies")), "services": display_service_labels(s.get("services")),
+               "servicesKnown": isinstance(s.get("services"), list), "servicesSource": "Spansh" if isinstance(s.get("services"), list) else "",
+               "servicesUpdatedAt": display_text(s.get("updateTime") or s.get("updatedAt")) if isinstance(s.get("services"), list) else "",
                "pads": pads, "updatedAt": display_text(s.get("updateTime") or s.get("updatedAt"))}
         old = stations.get(key)
         if old:
             # Nested body record can add host identity to a top-level station.
             if body and not old["body"]:
                 old["body"] = body
+            merge_display_station_services(old, row)
             for k,v in row.items():
+                if k.startswith("services"):
+                    continue
                 if v is not None and v != "" and v != [] and v != {} and not old.get(k):
                     old[k] = v
         elif len(stations) < 500:
@@ -2277,7 +2374,21 @@ def fetch_display_system(name, address):
     raw = sourcing_verified_read(req)
     if len(raw)>8*1024*1024:
         raise ValueError("system_response_too_large")
-    return enrich_display_raven(display_system_dump(json.loads(raw), name, address), name, address)
+    report = display_system_dump(json.loads(raw), name, address)
+    report = enrich_display_raven(report, name, address)
+    if report["stations"]:
+        # One optional system-wide read per cached report; preserve Spansh on
+        # timeout, TLS failure, unexpected payload or missing station records.
+        try:
+            url = "https://api.eddata.dev/v2/system/name/" + quote(name, safe="") + "/stations"
+            raw = sourcing_verified_read(urllib.request.Request(url, headers={"Accept":"application/json", "User-Agent":f"MongrelHUD/{APP_VERSION} (station services)"}))
+            if len(raw) > 8*1024*1024:
+                raise ValueError("station_services_response_too_large")
+            matched = enrich_display_eddata_services(report, json.loads(raw), name, address)
+            report["serviceCrosscheck"] = {"status":"available", "matched":matched}
+        except (OSError, ValueError, RuntimeError):
+            report["serviceCrosscheck"] = {"status":"unavailable", "matched":0}
+    return report
 
 
 def spansh_sourcing_rows(request, key):

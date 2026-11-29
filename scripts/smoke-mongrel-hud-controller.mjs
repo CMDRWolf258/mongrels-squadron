@@ -1106,6 +1106,11 @@ console.log("✓ Remote navigation target summary, system identity and local tar
   assert.match(body,/Iron/);assert.match(body,/21.4%/);assert.match(body,/Selenium/);assert.match(body,/3.2%/);
   assert.equal(c.dataStationMatches({pads:{large:1}},"large"),true);
   assert.equal(c.dataStationMatches({pads:{large:0}},"large"),false);
+  assert.equal(c.dataStationMatches({services:["Black Market"]},"blackmarket"),true);
+  assert.equal(c.dataStationMatches({services:["Black Market"]},"market"),false);
+  assert.equal(c.dataStationMatches({services:["Market"]},"blackmarket"),false);
+  const services=c.dataStation({name:"Port",type:"Orbis",services:["Black Market"],servicesSource:"Spansh + EDData",servicesSupplementAt:"2026-11-21"},true);
+  assert.match(services,/Black Market/);assert.match(services,/Spansh \+ EDData/);
   const tree=c.dataSystemTree({bodies:[{name:"Star",bodyId:0},{name:"Planet",bodyId:1,parents:[{kind:"Star",id:0}]}],stations:[{name:"Port",body:"Planet",type:"Orbis"}]});
   assert.match(tree,/Port/);assert.match(tree,/data-object-index="1"/);
   assert.ok(tree.includes("<span>Star<small>") && tree.includes("<span>Planet<small>"));
