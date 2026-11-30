@@ -1,3 +1,7 @@
+## Scout 1.14.14 — Automatic construction completion
+
+When a live ColonisationConstructionDepot journal event explicitly reports ConstructionComplete=true, Scout matches a unique active Raven project by market ID and system, queues its completion after earlier delivery reports, calls Raven's dedicated completion endpoint and verifies the exact project's complete flag. Zero calculated materials alone never trigger closure. Repeated completion events cannot resend an ambiguous irreversible write; verification can resolve a pending warning without another POST. Projects remain visible until Raven's active list changes. Reporting must be enabled with the existing API key. HUD 0.18.41 is unchanged. Historical deliveries/completions are not replayed.
+
 ## Scout 1.14.13 — Automatic Raven warning reconciliation
 
 Uncertain reports retain session-local verification targets separately from the temporary display preview. A successful Raven read clears the warning only after all known affected construction requirements or carrier quantities reconcile. Construction requirements can be lower due to other contributions; carrier inventory must match the expected quantities. Missing projects, unknown inventory, unverified transactions and queue overflow remain uncertain. No automatic resubmission or extra polling. HUD 0.18.41 is unchanged.

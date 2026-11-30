@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.13"
+PLUGIN_VERSION = "1.14.14"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -394,11 +394,21 @@ def _raven_refresh(commander, force=False):
         _raven_refreshing = True
         _raven_refresh_pending = False
         epoch = _raven_preview_epoch
+        completion_checks = [t for t in _raven_report_targets if t and t[0] == "completion"] if _raven_report_owner == identity else []
     def worker():
         global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending, _raven_report_error
         try:
             module = _get_raven_module()
-            data = module.RavenClient(config.get_str(KEY_RAVEN_KEY) or "").snapshot(commander)
+            client = module.RavenClient(config.get_str(KEY_RAVEN_KEY) or "")
+            data = client.snapshot(commander)
+            verified = []
+            for target in completion_checks:
+                try:
+                    if module.verify_completion(client, target):
+                        verified.append(target)
+                except Exception:
+                    pass  # Retain the completion warning until an explicit read verifies it.
+            data["_verifiedCompletions"] = verified
             with _raven_lock:
                 if (_raven_owner == identity and config.get_bool(KEY_RAVEN_ENABLED)
                         and epoch == _raven_preview_epoch and not _raven_report_running):
@@ -536,13 +546,14 @@ def _raven_queue_reporting(commander, system, entry):
             _raven_report_targets.clear()
             _raven_depot_signature = None
         if event == "ColonisationConstructionDepot":
-            signature = (identity, dock, json.dumps(entry.get("ResourcesRequired"), sort_keys=True))
+            signature = (identity, dock, entry.get("ConstructionComplete") is True, json.dumps(entry.get("ResourcesRequired"), sort_keys=True))
             if signature == _raven_depot_signature:
                 return
-            _raven_depot_signature = signature
         if len(_raven_report_queue) >= 64:
             _raven_note_report_warning(identity, "Raven report queue full. Reconcile Raven before continuing.")
             return
+        if event == "ColonisationConstructionDepot":
+            _raven_depot_signature = signature
         # The journal event is already confirmed by the game. Preview local
         # changes on a separate copy, never on the authoritative Raven cache.
         base = _raven_preview if _raven_preview is not None else _raven_cache
@@ -591,10 +602,17 @@ def _raven_queue_reporting(commander, system, entry):
                 result = module.report_live_event(client, cmdr, dock_market, sysname, journal)
                 if result == "sent":
                     needs_refresh = True
-            except Exception:
+                elif result == "ignored" and verification and verification[0] == "completion":
+                    # A completed project may have dropped out of the active list.
+                    if not module.verify_completion(client, verification):
+                        raise module.RavenCompletionUncertain(verification)
+                    needs_refresh = True
+            except Exception as exc:
                 with _raven_lock:
                     if _raven_report_owner == cmdr.casefold():
-                        _raven_note_report_warning(cmdr.casefold(), "Raven report uncertain or failed. Check Raven inventory and progress; no automatic replay.", verification)
+                        target = getattr(exc, "target", verification)
+                        message = "Raven project completion uncertain; checking project status." if target and target[0] == "completion" else "Raven report uncertain or failed. Check Raven inventory and progress; no automatic replay."
+                        _raven_note_report_warning(cmdr.casefold(), message, target)
                     _raven_depot_signature = None
                     if not (_raven_preview and _raven_preview.get("_deliveryPending")):
                         _raven_preview = None
