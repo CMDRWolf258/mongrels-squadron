@@ -666,14 +666,52 @@ def preview_live_event(snapshot, commander, dock_market, system, entry):
         for key, delta in body.items():
             stock[key] = stock.get(key, 0) + delta
         return {**snapshot, "stocks": {**snapshot["stocks"], market: stock}}
+    pending = {key: dict(values) for key, values in snapshot.get("_deliveryPending", {}).items()}
+    depot_times = dict(snapshot.get("_deliveryDepotTimes", {}))
     if entry.get("event") == "ColonisationConstructionDepot":
         project_id = body["buildId"]
         projects = [{**p, "need": dict(body["commodities"])} if p["id"] == project_id else p
                     for p in snapshot["projects"]]
-        return {**snapshot, "projects": projects}
-    # Contribution events update ship cargo immediately. The authoritative
-    # depot snapshot (not a guessed subtraction) supplies remaining build need.
+        if project_id in pending:
+            pending[project_id] = {key: body["commodities"].get(key, 0) for key in pending[project_id]}
+        depot_times[project_id] = str(entry.get("timestamp") or "")
+        return {**snapshot, "projects": projects, "_deliveryPending": pending, "_deliveryDepotTimes": depot_times}
+    if entry.get("event") == "ColonisationContribution":
+        matches = [p for p in snapshot["projects"] if p["marketId"] == str(dock_market)
+                   and (not p["system"] or p["system"].casefold() == str(system).casefold()) and not p["complete"]]
+        if len(matches) != 1:
+            return snapshot
+        project = matches[0]
+        project_id = project["id"]
+        stamp = str(entry.get("timestamp") or "")
+        # A same-time or later absolute depot observation may already include
+        # this contribution. Prefer that observation to another subtraction.
+        if stamp and depot_times.get(project_id, "") >= stamp:
+            return snapshot
+        need = dict(project["need"])
+        changed = {}
+        for key, amount in body.items():
+            if need.get(key, 0) > 0:
+                need[key] = max(0, need[key] - amount)
+                changed[key] = need[key]
+        if not changed:
+            return snapshot
+        pending.setdefault(project_id, {}).update(changed)
+        projects = [{**p, "need": need} if p["id"] == project_id else p for p in snapshot["projects"]]
+        return {**snapshot, "projects": projects, "_deliveryPending": pending}
     return snapshot
+
+
+def delivery_preview_reconciled(authoritative, preview):
+    """A newer contribution from another commander may reduce need further."""
+    projects = {p["id"]: p for p in authoritative.get("projects", [])}
+    for project_id, expected in preview.get("_deliveryPending", {}).items():
+        project = projects.get(project_id)
+        if project is None or project.get("complete"):
+            continue
+        if any(project["need"].get(key, 0) > value for key, value in expected.items()):
+            return False
+    return True
 
 
 def report_live_event(client, commander, dock_market, system, entry, ledger_path=None):

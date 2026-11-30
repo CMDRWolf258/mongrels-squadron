@@ -1,6 +1,6 @@
 ## Mongrel HUD 0.18.41 — Reduce idle telemetry disk writes
 
-Persist the Scout event cursor only when its session or sequence actually changes, avoiding repeated identical state-file writes during idle 200ms polling. No change to polling rate, event handling, overlay layout or Raven reporting safeguards. Pair with Scout 1.14.12 for the ordinary-station reporting queue optimization.
+Persist the Scout event cursor only when its session or sequence actually changes, avoiding repeated identical state-file writes during idle 200ms polling. No change to polling rate or overlay layout. Pending delivery needs and total are amber, with a sync message in the existing warning footer; iPad reports the same estimated status. Raven remains authoritative. Pair with Scout 1.14.12 for the ordinary-station reporting queue optimization.
 
 ## Mongrel HUD 0.18.40 — Station service accuracy
 

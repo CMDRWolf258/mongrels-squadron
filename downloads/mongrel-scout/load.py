@@ -165,6 +165,7 @@ _raven_dock_type = ""
 _raven_construction = False
 _raven_context_owner = ""
 RAVEN_REFRESH_SECONDS = 45.0
+RAVEN_DELIVERY_PREVIEW_SECONDS = 120.0
 
 KEY_VERSION = "MongrelScoutConfigVersion"
 KEY_ENABLED = "MongrelScoutEnabled"
@@ -368,7 +369,7 @@ def _raven_refresh(commander, force=False):
         _raven_refresh_pending = False
         epoch = _raven_preview_epoch
     def worker():
-        global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending
+        global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending, _raven_report_error
         try:
             module = _get_raven_module()
             data = module.RavenClient(config.get_str(KEY_RAVEN_KEY) or "").snapshot(commander)
@@ -376,8 +377,16 @@ def _raven_refresh(commander, force=False):
                 if (_raven_owner == identity and config.get_bool(KEY_RAVEN_ENABLED)
                         and epoch == _raven_preview_epoch and not _raven_report_running):
                     _raven_cache = data
-                    _raven_preview = None
                     _raven_error = ""
+                    pending = _raven_preview and _raven_preview.get("_deliveryPending")
+                    if pending and not module.delivery_preview_reconciled(data, _raven_preview):
+                        if time.monotonic() - _raven_preview.get("_deliverySince", 0) < RAVEN_DELIVERY_PREVIEW_SECONDS:
+                            # A successful write can precede a consistent read.
+                            # Keep the labelled estimate until the next normal
+                            # read, not another write or a tight retry loop.
+                            return
+                        _raven_report_error = "Raven totals differ from local delivery estimate. Showing Raven totals; check progress."
+                    _raven_preview = None
         except Exception as exc:
             with _raven_lock:
                 if _raven_owner == identity:
@@ -512,9 +521,13 @@ def _raven_queue_reporting(commander, system, entry):
                 if fingerprint not in _raven_preview_seen:
                     preview = _get_raven_module().preview_live_event(base, commander, dock, system, entry)
                     if preview is not base:
+                        if preview.get("_deliveryPending") and not preview.get("_deliverySince"):
+                            preview["_deliverySince"] = time.monotonic()
                         _raven_preview = preview
                         _raven_preview_epoch += 1
-                        _raven_preview_seen.append(fingerprint)
+                    # Record valid observed events even when no preview was
+                    # possible, so a repeated callback cannot subtract later.
+                    _raven_preview_seen.append(fingerprint)
             except Exception:
                 pass  # Preview must never block the actual report.
         _raven_report_queue.append((commander, system, dock, json.loads(json.dumps(entry))))
@@ -549,7 +562,8 @@ def _raven_queue_reporting(commander, system, entry):
                     if _raven_report_owner == cmdr.casefold():
                         _raven_report_error = "Raven report uncertain or failed. Check Raven inventory and progress; no automatic replay."
                     _raven_depot_signature = None
-                    _raven_preview = None
+                    if not (_raven_preview and _raven_preview.get("_deliveryPending")):
+                        _raven_preview = None
                 needs_refresh = True
         if followup:
             _raven_refresh(last_cmdr, force=True)
@@ -575,6 +589,9 @@ def _raven_snapshot(state):
         result["reportError"] = _raven_report_error if _raven_report_owner == commander.casefold() else ""
         result["reportingEnabled"] = bool(config.get_bool(KEY_RAVEN_REPORTING) and config.get_str(KEY_RAVEN_KEY))
         result["stale"] = bool(_raven_error and data is not None)
+        pending = data.get("_deliveryPending", {}) if data else {}
+        result["deliveryPending"] = bool(pending)
+        result["pendingCommodityKeys"] = sorted({key for values in pending.values() for key in values})
         market = _raven_market if _raven_context_owner == commander.casefold() else None
         construction = bool(_raven_construction and _raven_context_owner == commander.casefold())
         dock = _raven_dock if _raven_context_owner == commander.casefold() else ""

@@ -987,6 +987,10 @@ for have_rows in (True,False):
         assert drawn[:len(base)]==base
         assert len(drawn)>len(base)
         assert all(y>base[-1][1] for _,y,_ in drawn[len(base):])
+size,baseline=render_cart_warnings({})
+actual,drawn=render_cart_warnings({"deliveryPending":True})
+assert size==actual and drawn[:len(baseline)]==baseline
+assert any("DELIVERY ESTIMATE" in text for _,_,text in drawn)
 print("✓ Colonization warning footer preserves every commodity coordinate and canvas size")
 # Dim only explicitly unavailable rows; labels and quantities share the same color.
 color_rows=[

@@ -8343,12 +8343,14 @@ class MongrelHudApp:
                 y += step
             if data.get("reportError"):
                 line("RAVEN REPORT UNCERTAIN · CHECK RAVEN", HUD_AMBER)
+            elif data.get("deliveryPending"):
+                line("DELIVERY ESTIMATE · SYNCING RAVEN", HUD_AMBER)
             else:
                 y += step
 
         rows = data.get("rows") or []
         if not rows:
-            line("All materials delivered" if projects else "No selected Raven projects", HUD_GREEN if projects else HUD_MUTED)
+            line("Delivery estimate: no materials remaining" if projects and data.get("deliveryPending") else "All materials delivered" if projects else "No selected Raven projects", HUD_AMBER if projects and data.get("deliveryPending") else HUD_GREEN if projects else HUD_MUTED)
             warning_footer()
             return width, int(y + pad)
         cols = [("need", "NEED")]
@@ -8371,13 +8373,14 @@ class MongrelHudApp:
             for (key, _), x in zip(cols, positions):
                 value = row.get(key)
                 label = "—" if value is None else f"{value:,}" if isinstance(value, int) else str(value)
-                self._draw_text(canvas, x, y, label, scale, 10, color, anchor="ne")
+                value_color = HUD_AMBER if key == "need" and row.get("key") in (data.get("pendingCommodityKeys") or []) else color
+                self._draw_text(canvas, x, y, label, scale, 10, value_color, anchor="ne")
             y += step
         y += 5 * scale
         def amount(key):
             value = data.get(key)
             return "—" if value is None else f"{value:,}" if isinstance(value, int) else str(value)
-        line("Remaining: " + amount("remaining") + " t", HUD_WHITE, True)
+        line("Remaining: " + amount("remaining") + " t", HUD_AMBER if data.get("deliveryPending") else HUD_WHITE, True)
         line("Collection trips: " + amount("collectionTrips"), HUD_CYAN)
         line("Delivery trips: " + amount("deliveryTrips"), HUD_CYAN)
         warning_footer()
