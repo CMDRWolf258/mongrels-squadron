@@ -564,10 +564,46 @@ def cart_view(snapshot, cargo, market=None, *, source="raven", selected=(), cons
             "holdKnown": hold_known, "updatedAt": snapshot.get("updatedAt")}
 
 
+def completion_target(projects, dock_market, system, entry):
+    """Only a live game-confirmed completion with a unique exact site identity."""
+    market = str(dock_market or "")
+    if (entry.get("event") != "ColonisationConstructionDepot"
+            or entry.get("ConstructionComplete") is not True
+            or not re.fullmatch(r"\d{1,20}", market)
+            or str(entry.get("MarketID") or "") != market
+            or not str(system or "").strip()):
+        return None
+    matches = [p for p in projects if p.get("marketId") == market
+               and str(p.get("system") or "").casefold() == str(system).casefold()
+               and p.get("complete") is False]
+    if len(matches) != 1:
+        return None
+    return ("completion", matches[0]["id"], {"marketId": market, "system": str(system)})
+
+
+def verify_completion(client, target):
+    """A missing active project is not proof: read its explicit completion state."""
+    if not target or target[0] != "completion":
+        return False
+    _, project_id, identity = target
+    raw = client.request("/api/project/" + quote(project_id, safe=""))
+    return (isinstance(raw, dict) and raw.get("buildId") == project_id
+            and str(raw.get("marketId") or "") == identity["marketId"]
+            and str(raw.get("systemName") or "").casefold() == identity["system"].casefold()
+            and raw.get("complete") is True)
+
+
+class RavenCompletionUncertain(RavenSyncError):
+    def __init__(self, target):
+        super().__init__("Raven project completion not confirmed")
+        self.target = target
+
+
 def reporting_request(projects, commander, dock_market, system, entry):
     """Translate a live journal event into a documented Raven write.
 
-    Never create projects, link carriers, mark completion, or guess a dock.
+    Never create projects, link carriers, or guess a dock. Completion requires
+    an explicit true game event and exact market/system identity.
     Depot snapshots replace outstanding requirements; contribution only credits
     history. Carrier stock is changed solely by explicit cargo movements.
     """
@@ -578,6 +614,9 @@ def reporting_request(projects, commander, dock_market, system, entry):
     supplied = entry.get("MarketID")
     if supplied is not None and str(supplied) != dock_market:
         return None
+    if event == "ColonisationConstructionDepot" and entry.get("ConstructionComplete") is True:
+        target = completion_target(projects, dock_market, system, entry)
+        return ("POST", "/api/project/" + quote(target[1], safe="") + "/complete", None) if target else None
     if event in ("ColonisationConstructionDepot", "ColonisationContribution"):
         if supplied is None:
             return None
@@ -654,6 +693,9 @@ def preview_live_event(snapshot, commander, dock_market, system, entry):
     if request is None:
         return snapshot
     method, path, body = request
+    if path.endswith("/complete"):
+        # Do not remove the active project before Raven verifies closure.
+        return snapshot
     if path.startswith("/api/fc/") and path.endswith("/cargo"):
         market = str(dock_market)
         old = snapshot.get("stocks", {}).get(market)
@@ -720,6 +762,8 @@ def report_verification_target(before, after, commander, dock_market, system, en
     if request is None:
         return None
     method, path, body = request
+    if path.endswith("/complete"):
+        return completion_target(before.get("projects", []), dock_market, system, entry)
     if path.startswith("/api/fc/") and path.endswith("/cargo"):
         stock = after.get("stocks", {}).get(str(dock_market))
         if after is before or not isinstance(stock, dict):
@@ -746,10 +790,14 @@ def report_target_verified(snapshot, target):
     kind, identity, expected = target
     if not expected:
         return False
+    if kind == "completion":
+        return any(t == target for t in snapshot.get("_verifiedCompletions", []))
     if kind == "carrier":
         stock = snapshot.get("stocks", {}).get(identity)
         return isinstance(stock, dict) and all(stock.get(key, 0) == value for key, value in expected.items())
     if kind == "project":
+        if any(t[0] == "completion" and t[1] == identity for t in snapshot.get("_verifiedCompletions", [])):
+            return True
         matches = [p for p in snapshot.get("projects", []) if p["id"] == identity]
         # Missing active projects are not proof of completion: they may have
         # been removed or unlinked. Require an actual matching observation.
@@ -775,22 +823,35 @@ def report_live_event(client, commander, dock_market, system, entry, ledger_path
     raw = client.request("/api/cmdr/" + quote(commander, safe="") + "/active", missing=[])
     if not isinstance(raw, list):
         raise ValueError("invalid_active_projects")
-    request = reporting_request([project_view(p) for p in raw], commander, dock_market, system, entry)
+    projects = [project_view(p) for p in raw]
+    request = reporting_request(projects, commander, dock_market, system, entry)
     if request is None:
         return "ignored"
     method, path, body = request
-    fingerprint = hashlib.sha256(json.dumps([commander.casefold(), dock_market, entry],
-                                           sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    target = completion_target(projects, dock_market, system, entry) if path.endswith("/complete") else None
+    # Completion is irreversible. Deduplicate by Raven project identity rather
+    # than timestamp: a later identical game observation must not send it again.
+    evidence = ["completion", target[1]] if target else [commander.casefold(), dock_market, entry]
+    fingerprint = hashlib.sha256(json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
     db = Path(ledger_path) if ledger_path else base / "MongrelScout" / "raven-reporting.sqlite3"
     db.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db, timeout=5) as connection:
         connection.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
         inserted = connection.execute("INSERT OR IGNORE INTO events VALUES (?, 'pending')", (fingerprint,)).rowcount
-    if not inserted:
+    if not inserted and not target:
         return "duplicate"
     # An error after sending is ambiguous. Leave pending and surface it; do not retry.
-    client.request(path, method=method, body=body)
+    if target:
+        try:
+            if inserted:
+                client.request(path, method=method, body=body)
+            if not verify_completion(client, target):
+                raise RavenCompletionUncertain(target)
+        except Exception:
+            raise RavenCompletionUncertain(target) from None
+    else:
+        client.request(path, method=method, body=body)
     with sqlite3.connect(db, timeout=5) as connection:
         connection.execute("UPDATE events SET status='sent' WHERE id=?", (fingerprint,))
     return "sent"

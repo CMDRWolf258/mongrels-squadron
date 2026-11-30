@@ -65,7 +65,7 @@ assert spec and spec.loader
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
-assert plugin.PLUGIN_VERSION == "1.14.13"
+assert plugin.PLUGIN_VERSION == "1.14.14"
 assert plugin.HUD_BRIDGE_HOST == "127.0.0.1"
 assert plugin.HUD_BRIDGE_PORT == 43857
 assert plugin.HUD_EVENT_LIMIT == 256
@@ -1017,6 +1017,61 @@ with plugin._raven_lock:
         plugin._raven_report_owner,plugin._raven_report_error=saved[:2]
         plugin._raven_report_targets[:]=saved[2]
 print("✓ Raven reporting warnings clear only after relevant quantity verification")
+
+# Completion is a separate irreversible write, based solely on an explicit
+# game completion flag and a unique same-system market ID.
+complete={"event":"ColonisationConstructionDepot","MarketID":100,"ConstructionComplete":True,
+          "timestamp":"2026-11-30T20:00:00Z","ResourcesRequired":[]}
+target=raven.completion_target(base["projects"],"100","Diaba",complete)
+assert target==("completion",base["projects"][0]["id"],{"marketId":"100","system":"Diaba"})
+path="/api/project/"+target[1]
+assert raven.reporting_request(base["projects"],"Wolf258","100","Diaba",complete)==("POST",path+"/complete",None)
+assert raven.preview_live_event(base,"Wolf258","100","Diaba",complete) is base
+assert raven.report_verification_target(base,base,"Wolf258","100","Diaba",complete)==target
+assert raven.reporting_request(base["projects"],"Wolf258","999","Diaba",complete) is None
+assert raven.reporting_request(base["projects"],"Wolf258","100","Wrong system",complete) is None
+assert raven.reporting_request(base["projects"]*2,"Wolf258","100","Diaba",complete) is None
+assert raven.reporting_request(base["projects"],"Wolf258","100","Diaba",{**complete,"ConstructionComplete":False}) is None
+assert raven.completion_target(base["projects"],"100","Diaba",{**complete,"ConstructionComplete":"true"}) is None
+assert not raven.report_target_verified({"projects":[]},target)
+assert raven.report_target_verified({"_verifiedCompletions":[target]},target)
+
+class CompletionRaven(FakeRaven):
+    def __init__(self, confirm=True, fail_write=False):
+        super().__init__()
+        self.confirm=confirm
+        self.fail_write=fail_write
+    def request(self,path,method="GET",body=None,missing=None):
+        if method=="GET":
+            if path.endswith("/active"):
+                return raw
+            return {**raw[0],"complete":self.confirm}
+        self.writes.append((path,method,body))
+        if self.fail_write:
+            raise raven.RavenSyncError("Network failure")
+        return True
+
+with TemporaryDirectory() as folder:
+    ledger=Path(folder)/"completion.sqlite3"
+    client=CompletionRaven(confirm=False)
+    try:
+        raven.report_live_event(client,"Wolf258","100","Diaba",complete,ledger)
+        raise AssertionError("unconfirmed closure")
+    except raven.RavenCompletionUncertain as exc:
+        assert exc.target==target
+    assert client.writes==[(path+"/complete","POST",None)]
+    client.confirm=True
+    assert raven.report_live_event(client,"Wolf258","100","Diaba",{**complete,"timestamp":"2026-11-30T20:00:10Z"},ledger)=="sent"
+    assert len(client.writes)==1
+    assert raven.verify_completion(client,target)
+    failed=CompletionRaven(confirm=False,fail_write=True)
+    try:
+        raven.report_live_event(failed,"Wolf258","100","Diaba",complete,Path(folder)/"failed.sqlite3")
+        raise AssertionError("ambiguous write")
+    except raven.RavenCompletionUncertain as exc:
+        assert exc.target==target
+    assert len(failed.writes)==1
+print("✓ Game-confirmed project completion, exact site identity, durable deduplication and explicit Raven read-back")
 
 # Known non-carrier purchases never wait behind Raven writes or start
 # unnecessary active-project lookups. Unknown context and carriers retain
