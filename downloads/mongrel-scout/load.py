@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.11"
+PLUGIN_VERSION = "1.14.12"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -161,6 +161,7 @@ _raven_refreshing = False
 _raven_last_attempt = 0.0
 _raven_market = None
 _raven_dock = ""
+_raven_dock_type = ""
 _raven_construction = False
 _raven_context_owner = ""
 RAVEN_REFRESH_SECONDS = 45.0
@@ -397,7 +398,7 @@ def _raven_refresh(commander, force=False):
 
 def _raven_observe_context(commander, entry):
     """Market availability belongs only to the current docked market."""
-    global _raven_context_owner, _raven_market, _raven_dock, _raven_construction
+    global _raven_context_owner, _raven_market, _raven_dock, _raven_dock_type, _raven_construction
     event = str(entry.get("event") or "")
     market_id = _decimal_text(entry.get("MarketID")) or ""
     identity = str(commander or "").casefold()
@@ -406,11 +407,13 @@ def _raven_observe_context(commander, entry):
             _raven_context_owner = identity
             _raven_market = None
             _raven_dock = ""
+            _raven_dock_type = ""
             _raven_construction = False
         if event in {"Undocked", "FSDJump", "SupercruiseEntry", "Shutdown", "LoadGame"} or (
                 event == "Location" and not entry.get("Docked")):
             _raven_market = None
             _raven_dock = ""
+            _raven_dock_type = ""
             _raven_construction = False
         if event == "Docked" or (event in {"Location", "CarrierJump"} and entry.get("Docked")):
             if _raven_dock != market_id:
@@ -418,6 +421,7 @@ def _raven_observe_context(commander, entry):
                 _raven_construction = False
             _raven_dock = market_id
             station_type = str(entry.get("StationType") or "").casefold()
+            _raven_dock_type = station_type
             if "construction" in station_type or "colonisation" in station_type:
                 _raven_construction = True
         if event == "ColonisationConstructionDepot" and market_id:
@@ -452,6 +456,19 @@ def _raven_observe_context(commander, entry):
         _raven_market = market
 
 
+def _raven_requires_report(event, dock_type):
+    # Ordinary station trade is local ship cargo only. Only linked fleet
+    # carriers can receive Raven cargo deltas. Unknown dock types fail open
+    # to the existing authoritative Raven project lookup.
+    ordinary = {"coriolis", "orbis", "ocellus", "outpost", "asteroidbase",
+                "planetaryport", "planetaryoutpost", "surfaceport",
+                "surfaceoutpost", "settlement", "surfacesettlement",
+                "dodec", "dodecstarport", "coriolisstarport", "orbisstarport",
+                "ocellusstarport", "dockableplanetstation"}
+    kind = re.sub(r"[^a-z0-9]", "", str(dock_type or "").casefold())
+    return not (event in {"MarketBuy", "MarketSell"} and kind in ordinary)
+
+
 def _raven_queue_reporting(commander, system, entry):
     """Opt-in live writeback. Never report historical journal replay."""
     global _raven_report_running, _raven_report_error, _raven_report_owner, _raven_depot_signature
@@ -472,6 +489,8 @@ def _raven_queue_reporting(commander, system, entry):
         if identity != _raven_context_owner or not _raven_dock:
             return
         dock = _raven_dock
+        if not _raven_requires_report(event, _raven_dock_type):
+            return
         if _raven_report_owner != identity:
             _raven_report_owner = identity
             _raven_report_error = ""

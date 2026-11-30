@@ -55,7 +55,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.40"
+APP_VERSION = "0.18.41"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2997,8 +2997,10 @@ class MongrelHudApp:
                 self.process_scout_event(event)
         latest = int(payload.get("latestSeq") or after)
         with self.store.lock:
-            self.store.data["eventCursor"] = {"sessionId": session_id, "seq": latest}
-            self.store.save()
+            next_cursor = {"sessionId": session_id, "seq": latest}
+            if self.store.data.get("eventCursor") != next_cursor:
+                self.store.data["eventCursor"] = next_cursor
+                self.store.save()
 
     def process_scout_event(self, event: dict[str, Any]) -> None:
         event_type = str(event.get("type") or "")
