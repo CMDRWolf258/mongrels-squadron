@@ -1,3 +1,7 @@
+## Scout 1.14.12 — Lighter construction logistics reporting
+
+Purchases and sales at explicitly identified ordinary stations update local cargo without entering Raven's reporting queue or making an unnecessary active-project lookup. Carrier, unknown-dock and construction events keep existing reporting safeguards. Confirmed depot and carrier previews, 45-second background refresh and duplicate protection are unchanged. Confirmed live delivery events now preview the remaining requirement for the matching project, tagged as an estimate, and reconcile with Raven after the existing reporting queue drains. An absolute depot observation takes precedence; a lagging read keeps the labelled estimate for up to 120 seconds before a successful mismatching read restores Raven totals with a warning. If Raven is unreachable, the last preview stays labelled stale/uncertain until a successful read. No automatic write retries.
+
 ## Scout 1.14.11 — Colonization Logistics commodity labels
 
 Updated the standard commodity reference to cover 270 known commodity symbols and their English market names, with aliases for journal symbols and display names. Fixes H.E. Suits, missing consumer items, surface materials, and incorrect categories. Unknown symbols without a verified label are marked unrecognized rather than displayed as raw internal keys. No change to quantities, reporting or refresh cadence. HUD 0.18.19 is unchanged.

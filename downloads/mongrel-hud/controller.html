@@ -1557,6 +1557,8 @@ function dataColonization(sc){
   var cart=dataObj(sc.colonization),projects=dataArray(cart.projects),rows=dataArray(cart.rows);
   if(!cart.enabled)return dataIdle("Colonization Logistics","Enable Raven Colonial in Mongrel Scout preferences.");
   var note=cart.error?(cart.stale?"STALE · ":"")+cart.error:cart.updatedAt?"Raven report · "+cart.updatedAt:"Waiting for Raven report";
+  if(cart.deliveryPending)note+=" · Local delivery estimate · awaiting Raven";
+  if(cart.reportError)note+=" · "+cart.reportError;
   var html='<div class="data-module-summary"><strong>CONSTRUCTION LOGISTICS</strong></div><div class="data-module-source">'+dataText(note)+'</div>';
   if(!projects.length)return html+dataIdle("No selected projects","Select construction projects in the existing Colonization Logistics controls.");
   html+=dataMetrics([["Outstanding",dataFmt(cart.remaining," t")],["To collect",dataFmt(cart.toCollect," t")],["Delivery trips",dataFmt(cart.deliveryTrips)],["Collection trips",dataFmt(cart.collectionTrips)]]);
@@ -2201,7 +2203,7 @@ function renderRavenCart(){
   var cart=(state&&state.scout&&state.scout.colonization)||{}, enabled=!!cart.enabled;
   // Automatic polling stays silent. A persistent warning is not a refresh notification.
   var status=!enabled?"Enable Raven Colonial in Mongrel Scout preferences.":cart.error?(cart.stale?"Stale · ":"")+cart.error:cart.updatedAt?(cart.reportingEnabled?"Reporting ON":"Read only"):"Waiting for commander / Raven";
-  setText(el("ravenStatus"),status+(cart.reportError?" · "+cart.reportError:""));
+  setText(el("ravenStatus"),status+(cart.deliveryPending?" · Local delivery estimate · awaiting Raven":"")+(cart.reportError?" · "+cart.reportError:""));
   if(ravenManualRefresh&&ravenManualRefresh.requested&&!cart.refreshing&&(cart.error||cart.updatedAt!==ravenManualRefresh.before&&cart.updatedAt)){
     setText(el("ravenNotice"),cart.error?"Refresh failed · "+cart.error:"Raven refreshed");
     ravenManualRefresh=null;

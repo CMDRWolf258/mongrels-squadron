@@ -65,7 +65,7 @@ assert spec and spec.loader
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
-assert plugin.PLUGIN_VERSION == "1.14.11"
+assert plugin.PLUGIN_VERSION == "1.14.12"
 assert plugin.HUD_BRIDGE_HOST == "127.0.0.1"
 assert plugin.HUD_BRIDGE_PORT == 43857
 assert plugin.HUD_EVENT_LIMIT == 256
@@ -959,7 +959,48 @@ depot = {"event":"ColonisationConstructionDepot","MarketID":100,"ResourcesRequir
 preview = raven.preview_live_event(base,"Wolf258","100","Diaba",depot)
 assert raven.cart_view(preview,cargo)["remaining"] == 20
 assert base["projects"][0]["need"]["steel"] == 100
+# Confirmed delivery previews are project-scoped, cumulative, and temporary.
+first={"event":"ColonisationContribution","MarketID":100,"timestamp":"2026-11-30T19:00:01Z","Contributions":[{"Name":"steel","Amount":30}]}
+second={**first,"timestamp":"2026-11-30T19:00:02Z","Contributions":[{"Name":"steel","Amount":20}]}
+p1=raven.preview_live_event(base,"Wolf258","100","Diaba",first)
+p2=raven.preview_live_event(p1,"Wolf258","100","Diaba",second)
+assert p1["projects"][0]["need"]["steel"]==70 and p2["projects"][0]["need"]["steel"]==50
+assert p2["_deliveryPending"]=={base["projects"][0]["id"]:{"steel":50}}
+assert base["projects"][0]["need"]["steel"]==100
+assert raven.preview_live_event(base,"Wolf258","999","Diaba",first) is base
+assert raven.preview_live_event(base,"Wolf258","100","Other",first) is base
+assert not raven.delivery_preview_reconciled(base,p2)
+assert raven.delivery_preview_reconciled(p2,p2)
+further={**base,"projects":[{**base["projects"][0],"need":{"steel":40,"aluminium":20}}]}
+assert raven.delivery_preview_reconciled(further,p2)
+absolute={**depot,"timestamp":second["timestamp"]}
+p3=raven.preview_live_event(p2,"Wolf258","100","Diaba",absolute)
+assert p3["projects"][0]["need"]["steel"]==0
+assert raven.preview_live_event(p3,"Wolf258","100","Diaba",second) is p3
+assert not raven.delivery_preview_reconciled(p2,p3)
+assert raven.delivery_preview_reconciled(p3,p3)
+assert raven.delivery_preview_reconciled({"projects":[]},p3)
 
+# Known non-carrier purchases never wait behind Raven writes or start
+# unnecessary active-project lookups. Unknown context and carriers retain
+# the original guarded reporting path, and construction always reports.
+for kind in ("Coriolis", "Orbis", "Ocellus", "Outpost", "PlanetaryPort", "Surface Settlement"):
+    assert not plugin._raven_requires_report("MarketBuy",kind)
+    assert not plugin._raven_requires_report("MarketSell",kind)
+    assert plugin._raven_requires_report("ColonisationContribution",kind)
+for kind in ("FleetCarrier","Drake-Class Carrier","",None,"Unknown"):
+    assert plugin._raven_requires_report("MarketBuy",kind)
+    assert plugin._raven_requires_report("MarketSell",kind)
+assert plugin._raven_requires_report("CargoTransfer","Coriolis")
+assert plugin._raven_requires_report("ColonisationConstructionDepot","Outpost")
+plugin._raven_observe_context("Latency Test",{"event":"Docked","MarketID":999,"StationType":"Coriolis"})
+assert plugin._raven_dock_type=="coriolis"
+plugin._raven_observe_context("Latency Test",{"event":"Undocked"})
+assert plugin._raven_dock_type==""
+plugin._raven_observe_context("Latency Test",{"event":"Docked","MarketID":123,"StationType":"FleetCarrier"})
+assert plugin._raven_requires_report("MarketBuy",plugin._raven_dock_type)
+plugin._raven_observe_context("Other Commander",{"event":"LoadGame"})
+assert plugin._raven_dock_type==""
 # Purchases, sales and delivery immediately use the confirmed delta, not stale CargoJSON.
 pilot="Cargo Latency Pilot"
 plugin._hud_state["commander"]=pilot

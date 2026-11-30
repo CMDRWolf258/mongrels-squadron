@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.11"
+PLUGIN_VERSION = "1.14.12"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -161,9 +161,11 @@ _raven_refreshing = False
 _raven_last_attempt = 0.0
 _raven_market = None
 _raven_dock = ""
+_raven_dock_type = ""
 _raven_construction = False
 _raven_context_owner = ""
 RAVEN_REFRESH_SECONDS = 45.0
+RAVEN_DELIVERY_PREVIEW_SECONDS = 120.0
 
 KEY_VERSION = "MongrelScoutConfigVersion"
 KEY_ENABLED = "MongrelScoutEnabled"
@@ -367,7 +369,7 @@ def _raven_refresh(commander, force=False):
         _raven_refresh_pending = False
         epoch = _raven_preview_epoch
     def worker():
-        global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending
+        global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending, _raven_report_error
         try:
             module = _get_raven_module()
             data = module.RavenClient(config.get_str(KEY_RAVEN_KEY) or "").snapshot(commander)
@@ -375,8 +377,16 @@ def _raven_refresh(commander, force=False):
                 if (_raven_owner == identity and config.get_bool(KEY_RAVEN_ENABLED)
                         and epoch == _raven_preview_epoch and not _raven_report_running):
                     _raven_cache = data
-                    _raven_preview = None
                     _raven_error = ""
+                    pending = _raven_preview and _raven_preview.get("_deliveryPending")
+                    if pending and not module.delivery_preview_reconciled(data, _raven_preview):
+                        if time.monotonic() - _raven_preview.get("_deliverySince", 0) < RAVEN_DELIVERY_PREVIEW_SECONDS:
+                            # A successful write can precede a consistent read.
+                            # Keep the labelled estimate until the next normal
+                            # read, not another write or a tight retry loop.
+                            return
+                        _raven_report_error = "Raven totals differ from local delivery estimate. Showing Raven totals; check progress."
+                    _raven_preview = None
         except Exception as exc:
             with _raven_lock:
                 if _raven_owner == identity:
@@ -397,7 +407,7 @@ def _raven_refresh(commander, force=False):
 
 def _raven_observe_context(commander, entry):
     """Market availability belongs only to the current docked market."""
-    global _raven_context_owner, _raven_market, _raven_dock, _raven_construction
+    global _raven_context_owner, _raven_market, _raven_dock, _raven_dock_type, _raven_construction
     event = str(entry.get("event") or "")
     market_id = _decimal_text(entry.get("MarketID")) or ""
     identity = str(commander or "").casefold()
@@ -406,11 +416,13 @@ def _raven_observe_context(commander, entry):
             _raven_context_owner = identity
             _raven_market = None
             _raven_dock = ""
+            _raven_dock_type = ""
             _raven_construction = False
         if event in {"Undocked", "FSDJump", "SupercruiseEntry", "Shutdown", "LoadGame"} or (
                 event == "Location" and not entry.get("Docked")):
             _raven_market = None
             _raven_dock = ""
+            _raven_dock_type = ""
             _raven_construction = False
         if event == "Docked" or (event in {"Location", "CarrierJump"} and entry.get("Docked")):
             if _raven_dock != market_id:
@@ -418,6 +430,7 @@ def _raven_observe_context(commander, entry):
                 _raven_construction = False
             _raven_dock = market_id
             station_type = str(entry.get("StationType") or "").casefold()
+            _raven_dock_type = station_type
             if "construction" in station_type or "colonisation" in station_type:
                 _raven_construction = True
         if event == "ColonisationConstructionDepot" and market_id:
@@ -452,6 +465,19 @@ def _raven_observe_context(commander, entry):
         _raven_market = market
 
 
+def _raven_requires_report(event, dock_type):
+    # Ordinary station trade is local ship cargo only. Only linked fleet
+    # carriers can receive Raven cargo deltas. Unknown dock types fail open
+    # to the existing authoritative Raven project lookup.
+    ordinary = {"coriolis", "orbis", "ocellus", "outpost", "asteroidbase",
+                "planetaryport", "planetaryoutpost", "surfaceport",
+                "surfaceoutpost", "settlement", "surfacesettlement",
+                "dodec", "dodecstarport", "coriolisstarport", "orbisstarport",
+                "ocellusstarport", "dockableplanetstation"}
+    kind = re.sub(r"[^a-z0-9]", "", str(dock_type or "").casefold())
+    return not (event in {"MarketBuy", "MarketSell"} and kind in ordinary)
+
+
 def _raven_queue_reporting(commander, system, entry):
     """Opt-in live writeback. Never report historical journal replay."""
     global _raven_report_running, _raven_report_error, _raven_report_owner, _raven_depot_signature
@@ -472,6 +498,8 @@ def _raven_queue_reporting(commander, system, entry):
         if identity != _raven_context_owner or not _raven_dock:
             return
         dock = _raven_dock
+        if not _raven_requires_report(event, _raven_dock_type):
+            return
         if _raven_report_owner != identity:
             _raven_report_owner = identity
             _raven_report_error = ""
@@ -493,9 +521,13 @@ def _raven_queue_reporting(commander, system, entry):
                 if fingerprint not in _raven_preview_seen:
                     preview = _get_raven_module().preview_live_event(base, commander, dock, system, entry)
                     if preview is not base:
+                        if preview.get("_deliveryPending") and not preview.get("_deliverySince"):
+                            preview["_deliverySince"] = time.monotonic()
                         _raven_preview = preview
                         _raven_preview_epoch += 1
-                        _raven_preview_seen.append(fingerprint)
+                    # Record valid observed events even when no preview was
+                    # possible, so a repeated callback cannot subtract later.
+                    _raven_preview_seen.append(fingerprint)
             except Exception:
                 pass  # Preview must never block the actual report.
         _raven_report_queue.append((commander, system, dock, json.loads(json.dumps(entry))))
@@ -530,7 +562,8 @@ def _raven_queue_reporting(commander, system, entry):
                     if _raven_report_owner == cmdr.casefold():
                         _raven_report_error = "Raven report uncertain or failed. Check Raven inventory and progress; no automatic replay."
                     _raven_depot_signature = None
-                    _raven_preview = None
+                    if not (_raven_preview and _raven_preview.get("_deliveryPending")):
+                        _raven_preview = None
                 needs_refresh = True
         if followup:
             _raven_refresh(last_cmdr, force=True)
@@ -556,6 +589,9 @@ def _raven_snapshot(state):
         result["reportError"] = _raven_report_error if _raven_report_owner == commander.casefold() else ""
         result["reportingEnabled"] = bool(config.get_bool(KEY_RAVEN_REPORTING) and config.get_str(KEY_RAVEN_KEY))
         result["stale"] = bool(_raven_error and data is not None)
+        pending = data.get("_deliveryPending", {}) if data else {}
+        result["deliveryPending"] = bool(pending)
+        result["pendingCommodityKeys"] = sorted({key for values in pending.values() for key in values})
         market = _raven_market if _raven_context_owner == commander.casefold() else None
         construction = bool(_raven_construction and _raven_context_owner == commander.casefold())
         dock = _raven_dock if _raven_context_owner == commander.casefold() else ""

@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.41 — Reduce idle telemetry disk writes
+
+Persist the Scout event cursor only when its session or sequence actually changes, avoiding repeated identical state-file writes during idle 200ms polling. No change to polling rate or overlay layout. Pending delivery needs and total are amber, with a sync message in the existing warning footer; iPad reports the same estimated status. Raven remains authoritative. Pair with Scout 1.14.12 for the ordinary-station reporting queue optimization.
+
 ## Mongrel HUD 0.18.40 — Station service accuracy
 
 Preserves duplicate station service observations by exact market identity: newer timestamped lists supersede older lists, equal or incomparable observations retain reported positive services. Normalizes service labels. Optionally cross-checks known stations using EDData's documented system station endpoint and exact market/system/name identity, ignoring older or undated supplemental observations; newer explicit service flags can correct missing or closed services, equal timestamps only add positive evidence. Station details label source and report timestamps; Black Market has a dedicated filter separate from Commodity Market. Spansh remains the primary directory and EDData failures do not erase it. No Scout changes. The live endpoint and the user's unidentified test station still require verification.

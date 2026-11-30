@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"downloads"/"mongrel-hud"))
 import mongrel_hud as hud
 
-assert hud.APP_VERSION=="0.18.40"
+assert hud.APP_VERSION=="0.18.41"
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
@@ -126,12 +126,13 @@ assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.37"}) is Fal
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.38"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.41"}) is True
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.41"}) is False
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.42"}) is True
 release=hud.update_from_release_payload({
-    "name":"Mongrel HUD Windows v0.18.41",
+    "name":"Mongrel HUD Windows v0.18.42",
     "assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://github.com/CMDRWolf258/mongrels-squadron/releases/download/mongrel-hud-latest/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64,"size":123456789}],
 })
-assert release["version"]=="0.18.41" and release["digest"]=="sha256:"+"a"*64
+assert release["version"]=="0.18.42" and release["digest"]=="sha256:"+"a"*64
 assert hud.version_tuple(release["version"])>hud.version_tuple(hud.APP_VERSION)
 try:
     hud.update_from_release_payload({"name":"Mongrel HUD Windows v0.16.1","assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://evil.invalid/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64}]})
@@ -722,7 +723,7 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
-    assert hud.APP_VERSION=="0.18.40"
+    assert hud.APP_VERSION=="0.18.41"
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
@@ -986,6 +987,10 @@ for have_rows in (True,False):
         assert drawn[:len(base)]==base
         assert len(drawn)>len(base)
         assert all(y>base[-1][1] for _,y,_ in drawn[len(base):])
+size,baseline=render_cart_warnings({})
+actual,drawn=render_cart_warnings({"deliveryPending":True})
+assert size==actual and drawn[:len(baseline)]==baseline
+assert any("DELIVERY ESTIMATE" in text for _,_,text in drawn)
 print("✓ Colonization warning footer preserves every commodity coordinate and canvas size")
 # Dim only explicitly unavailable rows; labels and quantities share the same color.
 color_rows=[
