@@ -1,3 +1,7 @@
+## Scout 1.14.13 — Automatic Raven warning reconciliation
+
+Uncertain reports retain session-local verification targets separately from the temporary display preview. A successful Raven read clears the warning only after all known affected construction requirements or carrier quantities reconcile. Construction requirements can be lower due to other contributions; carrier inventory must match the expected quantities. Missing projects, unknown inventory, unverified transactions and queue overflow remain uncertain. No automatic resubmission or extra polling. HUD 0.18.41 is unchanged.
+
 ## Scout 1.14.12 — Lighter construction logistics reporting
 
 Purchases and sales at explicitly identified ordinary stations update local cargo without entering Raven's reporting queue or making an unnecessary active-project lookup. Carrier, unknown-dock and construction events keep existing reporting safeguards. Confirmed depot and carrier previews, 45-second background refresh and duplicate protection are unchanged. Confirmed live delivery events now preview the remaining requirement for the matching project, tagged as an estimate, and reconcile with Raven after the existing reporting queue drains. An absolute depot observation takes precedence; a lagging read keeps the labelled estimate for up to 120 seconds before a successful mismatching read restores Raven totals with a warning. If Raven is unreachable, the last preview stays labelled stale/uncertain until a successful read. No automatic write retries.
