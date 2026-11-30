@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.12"
+PLUGIN_VERSION = "1.14.13"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -145,6 +145,7 @@ _raven_reporting_var = None
 _raven_report_queue = deque()
 _raven_report_running = False
 _raven_report_error = ""
+_raven_report_targets = []
 _raven_report_owner = ""
 _raven_depot_signature = None
 _raven_process_start = time.time()
@@ -341,6 +342,31 @@ def _raven_settings(commander):
     }
 
 
+def _raven_note_report_warning(identity, message, target=None):
+    """Called under _raven_lock; retain unresolved evidence independently of the preview."""
+    global _raven_report_error
+    if _raven_report_owner != identity:
+        return
+    _raven_report_error = message
+    if target not in _raven_report_targets:
+        if len(_raven_report_targets) >= 64:
+            # Unknown overflow is never silently considered verified.
+            _raven_report_targets[:] = [None]
+        else:
+            _raven_report_targets.append(target)
+
+
+def _raven_reconcile_report_warning(identity, data, module):
+    """Clear only when every outstanding warning has positive read evidence."""
+    global _raven_report_error
+    if identity != _raven_report_owner or not _raven_report_error or not _raven_report_targets:
+        return
+    _raven_report_targets[:] = [target for target in _raven_report_targets
+                                if not module.report_target_verified(data, target)]
+    if not _raven_report_targets:
+        _raven_report_error = ""
+
+
 def _raven_refresh(commander, force=False):
     """Single-flight Raven reads, independent of the site feed and HUD poll."""
     global _raven_owner, _raven_cache, _raven_error, _raven_refreshing, _raven_last_attempt
@@ -378,6 +404,7 @@ def _raven_refresh(commander, force=False):
                         and epoch == _raven_preview_epoch and not _raven_report_running):
                     _raven_cache = data
                     _raven_error = ""
+                    _raven_reconcile_report_warning(identity, data, module)
                     pending = _raven_preview and _raven_preview.get("_deliveryPending")
                     if pending and not module.delivery_preview_reconciled(data, _raven_preview):
                         if time.monotonic() - _raven_preview.get("_deliverySince", 0) < RAVEN_DELIVERY_PREVIEW_SECONDS:
@@ -385,7 +412,10 @@ def _raven_refresh(commander, force=False):
                             # Keep the labelled estimate until the next normal
                             # read, not another write or a tight retry loop.
                             return
-                        _raven_report_error = "Raven totals differ from local delivery estimate. Showing Raven totals; check progress."
+                        for project_id, expected in pending.items():
+                            target = ("project", project_id, dict(expected))
+                            if not module.report_target_verified(data, target):
+                                _raven_note_report_warning(identity, "Raven totals differ from local delivery estimate. Showing Raven totals; check progress.", target)
                     _raven_preview = None
         except Exception as exc:
             with _raven_lock:
@@ -503,6 +533,7 @@ def _raven_queue_reporting(commander, system, entry):
         if _raven_report_owner != identity:
             _raven_report_owner = identity
             _raven_report_error = ""
+            _raven_report_targets.clear()
             _raven_depot_signature = None
         if event == "ColonisationConstructionDepot":
             signature = (identity, dock, json.dumps(entry.get("ResourcesRequired"), sort_keys=True))
@@ -510,16 +541,19 @@ def _raven_queue_reporting(commander, system, entry):
                 return
             _raven_depot_signature = signature
         if len(_raven_report_queue) >= 64:
-            _raven_report_error = "Raven report queue full. Reconcile Raven before continuing."
+            _raven_note_report_warning(identity, "Raven report queue full. Reconcile Raven before continuing.")
             return
         # The journal event is already confirmed by the game. Preview local
         # changes on a separate copy, never on the authoritative Raven cache.
         base = _raven_preview if _raven_preview is not None else _raven_cache
+        verification = None
         if _raven_owner == identity and base is not None:
             try:
                 fingerprint = json.dumps([identity, dock, entry], sort_keys=True, separators=(",", ":"))
                 if fingerprint not in _raven_preview_seen:
-                    preview = _get_raven_module().preview_live_event(base, commander, dock, system, entry)
+                    module = _get_raven_module()
+                    preview = module.preview_live_event(base, commander, dock, system, entry)
+                    verification = module.report_verification_target(base, preview, commander, dock, system, entry)
                     if preview is not base:
                         if preview.get("_deliveryPending") and not preview.get("_deliverySince"):
                             preview["_deliverySince"] = time.monotonic()
@@ -530,7 +564,7 @@ def _raven_queue_reporting(commander, system, entry):
                     _raven_preview_seen.append(fingerprint)
             except Exception:
                 pass  # Preview must never block the actual report.
-        _raven_report_queue.append((commander, system, dock, json.loads(json.dumps(entry))))
+        _raven_report_queue.append((commander, system, dock, json.loads(json.dumps(entry)), verification))
         if _raven_report_running:
             return
         _raven_report_running = True
@@ -545,7 +579,7 @@ def _raven_queue_reporting(commander, system, entry):
                     _raven_report_running = False
                     followup = needs_refresh or _raven_preview is not None or _raven_refresh_pending
                     break
-                cmdr, sysname, dock_market, journal = _raven_report_queue.popleft()
+                cmdr, sysname, dock_market, journal, verification = _raven_report_queue.popleft()
                 last_cmdr = cmdr
                 owner = _raven_context_owner
             if (owner != cmdr.casefold() or not config.get_bool(KEY_RAVEN_ENABLED)
@@ -560,7 +594,7 @@ def _raven_queue_reporting(commander, system, entry):
             except Exception:
                 with _raven_lock:
                     if _raven_report_owner == cmdr.casefold():
-                        _raven_report_error = "Raven report uncertain or failed. Check Raven inventory and progress; no automatic replay."
+                        _raven_note_report_warning(cmdr.casefold(), "Raven report uncertain or failed. Check Raven inventory and progress; no automatic replay.", verification)
                     _raven_depot_signature = None
                     if not (_raven_preview and _raven_preview.get("_deliveryPending")):
                         _raven_preview = None

@@ -65,7 +65,7 @@ assert spec and spec.loader
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
-assert plugin.PLUGIN_VERSION == "1.14.12"
+assert plugin.PLUGIN_VERSION == "1.14.13"
 assert plugin.HUD_BRIDGE_HOST == "127.0.0.1"
 assert plugin.HUD_BRIDGE_PORT == 43857
 assert plugin.HUD_EVENT_LIMIT == 256
@@ -980,6 +980,43 @@ assert raven.preview_live_event(p3,"Wolf258","100","Diaba",second) is p3
 assert not raven.delivery_preview_reconciled(p2,p3)
 assert raven.delivery_preview_reconciled(p3,p3)
 assert raven.delivery_preview_reconciled({"projects":[]},p3)
+# Uncertain warnings resolve only against the relevant build or exact carrier stock.
+target1=raven.report_verification_target(base,p1,"Wolf258","100","Diaba",first)
+assert target1==("project",base["projects"][0]["id"],{"steel":70})
+assert not raven.report_target_verified(base,target1)
+assert raven.report_target_verified(p1,target1)
+assert raven.report_target_verified(p2,target1)
+assert not raven.report_target_verified({"projects":[]},target1)
+assert not raven.report_target_verified({"projects":[{"id":target1[1],"need":{}}]},target1)
+assert raven.report_verification_target(base,base,"Wolf258","999","Diaba",first) is None
+carrier_event={"event":"CargoTransfer","Transfers":[{"Type":"steel","Count":10,"Direction":"toship"}]}
+carrier_after=raven.preview_live_event(base,"Wolf258","123","Diaba",carrier_event)
+carrier_target=raven.report_verification_target(base,carrier_after,"Wolf258","123","Diaba",carrier_event)
+assert carrier_target==("carrier","123",{"steel":110})
+assert raven.report_target_verified(carrier_after,carrier_target)
+assert not raven.report_target_verified(base,carrier_target)
+assert not raven.report_target_verified({"stocks":{"123":None}},carrier_target)
+with plugin._raven_lock:
+    saved=(plugin._raven_report_owner,plugin._raven_report_error,list(plugin._raven_report_targets))
+    try:
+        plugin._raven_report_owner="wolf258"
+        plugin._raven_report_error=""
+        plugin._raven_report_targets.clear()
+        plugin._raven_note_report_warning("wolf258","Uncertain",target1)
+        plugin._raven_note_report_warning("wolf258","Uncertain",carrier_target)
+        plugin._raven_reconcile_report_warning("someone else",p2,raven)
+        assert len(plugin._raven_report_targets)==2
+        plugin._raven_reconcile_report_warning("wolf258",p2,raven)
+        assert plugin._raven_report_targets==[carrier_target] and plugin._raven_report_error
+        plugin._raven_reconcile_report_warning("wolf258",carrier_after,raven)
+        assert not plugin._raven_report_targets and not plugin._raven_report_error
+        plugin._raven_note_report_warning("wolf258","Unknown transaction",None)
+        plugin._raven_reconcile_report_warning("wolf258",p2,raven)
+        assert plugin._raven_report_error and plugin._raven_report_targets==[None]
+    finally:
+        plugin._raven_report_owner,plugin._raven_report_error=saved[:2]
+        plugin._raven_report_targets[:]=saved[2]
+print("✓ Raven reporting warnings clear only after relevant quantity verification")
 
 # Known non-carrier purchases never wait behind Raven writes or start
 # unnecessary active-project lookups. Unknown context and carriers retain

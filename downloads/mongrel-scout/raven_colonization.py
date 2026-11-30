@@ -714,6 +714,54 @@ def delivery_preview_reconciled(authoritative, preview):
     return True
 
 
+def report_verification_target(before, after, commander, dock_market, system, entry):
+    """Capture only a quantity that the confirmed journal event can substantiate."""
+    request = reporting_request(before.get("projects", []), commander, dock_market, system, entry)
+    if request is None:
+        return None
+    method, path, body = request
+    if path.startswith("/api/fc/") and path.endswith("/cargo"):
+        stock = after.get("stocks", {}).get(str(dock_market))
+        if after is before or not isinstance(stock, dict):
+            return None
+        return ("carrier", str(dock_market), {key: stock.get(key, 0) for key in body})
+    if entry.get("event") == "ColonisationConstructionDepot":
+        return ("project", body["buildId"], dict(body["commodities"]))
+    if entry.get("event") == "ColonisationContribution" and after is not before:
+        projects = [p for p in before.get("projects", []) if p["marketId"] == str(dock_market)
+                    and (not p["system"] or p["system"].casefold() == str(system).casefold()) and not p["complete"]]
+        if len(projects) != 1:
+            return None
+        project = projects[0]
+        pending = after.get("_deliveryPending", {}).get(project["id"], {})
+        if all(project["need"].get(key, 0) > 0 and key in pending for key in body):
+            return ("project", project["id"], {key: pending[key] for key in body})
+    return None
+
+
+def report_target_verified(snapshot, target):
+    """Verify quantities, not receipt of a particular HTTP write."""
+    if not target:
+        return False
+    kind, identity, expected = target
+    if not expected:
+        return False
+    if kind == "carrier":
+        stock = snapshot.get("stocks", {}).get(identity)
+        return isinstance(stock, dict) and all(stock.get(key, 0) == value for key, value in expected.items())
+    if kind == "project":
+        matches = [p for p in snapshot.get("projects", []) if p["id"] == identity]
+        # Missing active projects are not proof of completion: they may have
+        # been removed or unlinked. Require an actual matching observation.
+        if len(matches) != 1:
+            return False
+        need = matches[0].get("need")
+        return isinstance(need, dict) and all(
+            (key in need and need[key] <= value) or (matches[0].get("complete") is True and need.get(key, 0) == 0)
+            for key, value in expected.items())
+    return False
+
+
 def report_live_event(client, commander, dock_market, system, entry, ledger_path=None):
     """Record before sending: ambiguous HTTP failures must never replay deltas.
 
