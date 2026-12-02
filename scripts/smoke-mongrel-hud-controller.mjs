@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -969,6 +969,31 @@ console.log("✓ Quiet background Raven refresh, manual-only feedback and stable
   assert.equal(h.requests.length,1,"pending input discarded on context change");
 }
 console.log("✓ Ship deck cross layout, ordered rapid taps, no repeat backlog and release cancellation");
+{
+  const storage=new Map(),h=harness(storage);
+  const bindings={CameraSuiteToggle:"F11",ToggleFreeCam:"K",QuitCamera:"U",FixCameraRelativeToggle:"Y",ToggleAdvanceMode:"T",FreeCamToggleHUD:"J",FreeCamSpeedDec:"NUMPADSUBTRACT",FreeCamSpeedInc:"NUMPADADD",HeadLookToggle:"H",HeadLookReset:"R",VanityCameraScrollLeft:"LEFT",VanityCameraScrollRight:"RIGHT"};
+  const actions=Object.entries(bindings).map(([id,binding])=>({id,binding,label:id,profile:"Camera",group:"Camera",origin:"imported"}));
+  h.controller.setDeck(actions);h.controller.setDeckProfile("Camera");
+  const markup=h.node("deckControls").innerHTML;
+  assert.match(markup,/deck-camera-layout/);assert.match(markup,/PHOTO SETUP/);assert.match(markup,/\+3 speed/);
+  for(const id of Object.keys(bindings))assert.equal(markup.split('data-deck-send="'+id+'"').length,2);
+  const run=h.controller.deckRunPhoto();await tick();
+  assert.equal(h.requests.length,1);
+  assert.deepEqual(h.requests[0].body,{action:"photo_setup",bindings:{CameraSuiteToggle:"F11",FreeCamToggleHUD:"J",ToggleAdvanceMode:"T",FreeCamSpeedInc:"NUMPADADD"},speedSteps:3,enterFree:false});
+  await h.controller.deckRunPhoto();assert.equal(h.requests.length,1);
+  h.respond(h.requests[0]);await run;
+  h.node("deckControls").onchange({target:{id:"deckPhotoSpeed",value:"5"}});
+  h.node("deckControls").onchange({target:{id:"deckPhotoFree",checked:true}});
+  assert.deepEqual(JSON.parse(storage.get("mongrelPhotoSetup")),{speed:5,enterFree:true});
+  const next=h.controller.deckRunPhoto();await tick();
+  assert.equal(h.requests[1].body.speedSteps,5);assert.equal(h.requests[1].body.enterFree,true);
+  assert.equal(h.requests[1].body.bindings.ToggleFreeCam,"K");
+  h.respond(h.requests[1],"elite_focus_changed");await next;
+  assert.match(h.node("deckNotice").textContent,/Photo Setup stopped/);
+  h.controller.setDeck(actions.filter(a=>a.id!=="FreeCamToggleHUD"));
+  await h.controller.deckRunPhoto();assert.equal(h.requests.length,2);
+}
+console.log("✓ Camera deck layout, bounded one-shot photo request, persisted options, missing mapping and partial failure handling");
 
 {
   const h=harness();
