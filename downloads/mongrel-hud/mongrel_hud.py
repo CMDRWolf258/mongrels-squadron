@@ -55,7 +55,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.41"
+APP_VERSION = "0.18.42"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2606,7 +2606,8 @@ def aggregate_sourcing(request, batches):
 
 
 # Ship deck: fixed single-action catalog, read-only game bindings, and local
-# foreground-checked keyboard delivery. No macros, background or repeated input.
+# foreground-checked keyboard delivery. One bounded camera-only photo preset;
+# no arbitrary macros, unattended input or server-side repeat loops.
 DECK_ACTIONS = (
     ("SetSpeedZero","0%","Navigation","Throttle","ship"),
     ("SetSpeed25","25%","Navigation","Throttle","ship"),
@@ -2638,6 +2639,13 @@ DECK_ACTIONS = (
     ("CameraSuiteToggle","Camera suite","Camera","View","general"),
     ("VanityCameraScrollLeft","Previous camera","Camera","View","general"),
     ("VanityCameraScrollRight","Next camera","Camera","View","general"),
+    ("ToggleFreeCam","Enter free camera","Camera","Free camera","general"),
+    ("QuitCamera","Exit free camera","Camera","Free camera","general"),
+    ("FixCameraRelativeToggle","Attach / detach camera","Camera","Free camera","general"),
+    ("ToggleAdvanceMode","Camera / ship controls","Camera","Free camera","general"),
+    ("FreeCamToggleHUD","Toggle camera HUD","Camera","Free camera","general"),
+    ("FreeCamSpeedDec","Decrease speed","Camera","Speed","general"),
+    ("FreeCamSpeedInc","Increase speed","Camera","Speed","general"),
     ("DeployHardpointToggle","Hardpoints","Combat","Ship systems","ship"),
     ("PlayerHUDModeToggle","Combat / analysis","Combat","Ship systems","ship"),
     ("CycleFireGroupNext","Next fire group","Combat","Ship systems","ship"),
@@ -2681,6 +2689,7 @@ DECK_NUMPAD_SCANS = {"NUMPAD0":0x52,"NUMPAD1":0x4F,"NUMPAD2":0x50,"NUMPAD3":0x51
     "NUMPAD9":0x49,"NUMPADDECIMAL":0x53}
 def deck_key(value):
     value = str(value or "").strip().upper().removeprefix("KEY_")
+    value = re.sub(r"^NUMPAD_(?=[0-9]$|ADD$|SUBTRACT$|MULTIPLY$|DIVIDE$|DECIMAL$)", "NUMPAD", value)
     return DECK_ALIASES.get(value, value)
 
 def deck_chord(value):
@@ -2752,10 +2761,47 @@ def deck_bindings(folder):
     for action,_,_,_,group in DECK_ACTIONS:
         root=selected.get(group)
         if root is not None:
-            chord=deck_parse_binding(root.find(action))
+            # The real ship camera suite XML tag is PhotoCameraToggle.
+            # Preserve our stable action ID and legacy manual overrides.
+            chord=deck_parse_binding(root.find("PhotoCameraToggle")) if action=="CameraSuiteToggle" else ""
+            if not chord:
+                chord=deck_parse_binding(root.find(action))
             if chord:
                 bindings[action]=chord
     return bindings, "General: "+active["general"]+" · Ship: "+active["ship"]+(" · Some active files unavailable or ambiguous" if len(selected)<2 else "")
+
+def deck_photo_plan(speed_steps, enter_free):
+    if type(speed_steps) is not int or not 0 <= speed_steps <= 8 or type(enter_free) is not bool:
+        raise ValueError("invalid_photo_setup_options")
+    return ([("CameraSuiteToggle", 0.55)] +
+            ([("ToggleFreeCam", 0.40)] if enter_free else []) +
+            [("FreeCamToggleHUD", 0.18), ("ToggleAdvanceMode", 0.18)] +
+            [("FreeCamSpeedInc", 0.16)] * speed_steps)
+
+
+def deck_photo_setup(bindings, requested, speed_steps, enter_free):
+    plan = deck_photo_plan(speed_steps, enter_free)
+    required = {key for key, _ in plan}
+    if not isinstance(requested, dict) or set(requested) != required:
+        raise ValueError("photo_setup_bindings_changed")
+    for key in required:
+        if not bindings.get(key):
+            raise ValueError("photo_setup_unmapped_" + key)
+        if requested[key] != bindings[key]:
+            raise ValueError("binding_changed_refresh_deck")
+    # Check all chords before sending anything, then preserve the original
+    # foreground window across the entire finite sequence.
+    hwnd = deck_active_window()
+    if not hwnd:
+        raise ValueError("elite_must_be_in_foreground")
+    for index, (key, delay) in enumerate(plan):
+        if deck_active_window() != hwnd:
+            raise ValueError("photo_setup_stopped_focus_changed")
+        deck_send(bindings[key])
+        if index + 1 < len(plan):
+            time.sleep(delay)
+    return {"ok":True,"sent":"photo_setup","steps":len(plan)}
+
 
 def deck_active_window():
     if sys.platform!="win32":
@@ -5652,7 +5698,7 @@ class MongrelHudApp:
         ident = body.get("id")
         # Never queue input behind another controller or a binding edit.
         # The initiating tablet owns a short, expiring FIFO.
-        if not self.deck_lock.acquire(blocking=action!="send"):
+        if not self.deck_lock.acquire(blocking=action not in ("send","photo_setup")):
             raise ValueError("ship_deck_busy")
         try:
             cached = getattr(self, "deck_binding_cache", None)
@@ -5682,6 +5728,8 @@ class MongrelHudApp:
                     bindings[key]=deck_chord(value) if value else ""
                 except ValueError:
                     bindings[key]=""
+            if action=="photo_setup":
+                return deck_photo_setup(bindings, body.get("bindings"), body.get("speedSteps"), body.get("enterFree"))
             if action=="send":
                 if ident not in DECK_IDS or not bindings.get(ident):
                     raise ValueError("deck_action_unmapped")

@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"downloads"/"mongrel-hud"))
 import mongrel_hud as hud
 
-assert hud.APP_VERSION=="0.18.41"
+assert hud.APP_VERSION=="0.18.42"
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
@@ -127,12 +127,13 @@ assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.38"}) is Fal
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.41"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.42"}) is True
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.42"}) is False
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.43"}) is True
 release=hud.update_from_release_payload({
-    "name":"Mongrel HUD Windows v0.18.42",
+    "name":"Mongrel HUD Windows v0.18.43",
     "assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://github.com/CMDRWolf258/mongrels-squadron/releases/download/mongrel-hud-latest/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64,"size":123456789}],
 })
-assert release["version"]=="0.18.42" and release["digest"]=="sha256:"+"a"*64
+assert release["version"]=="0.18.43" and release["digest"]=="sha256:"+"a"*64
 assert hud.version_tuple(release["version"])>hud.version_tuple(hud.APP_VERSION)
 try:
     hud.update_from_release_payload({"name":"Mongrel HUD Windows v0.16.1","assets":[{"name":"MongrelHUD-Windows.zip","browser_download_url":"https://evil.invalid/MongrelHUD-Windows.zip","digest":"sha256:"+"a"*64}]})
@@ -723,7 +724,7 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
-    assert hud.APP_VERSION=="0.18.41"
+    assert hud.APP_VERSION=="0.18.42"
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
@@ -1141,7 +1142,45 @@ with tempfile.TemporaryDirectory() as tmp:
     bindings,source=hud.deck_bindings(folder)
     assert bindings=={"SetSpeedZero":"0","SetSpeed75":"LSHIFT+K","UI_Select":"SPACE"}
     assert "Ship: Flight" in source
+# Actual camera binding names from the game XML.
+with tempfile.TemporaryDirectory() as tmp:
+    folder=Path(tmp)
+    (folder/"StartPreset.4.start").write_text("General\nFlight\nBuggy\nFoot\n")
+    camera_keys={"PhotoCameraToggle":"F11","ToggleFreeCam":"K","QuitCamera":"U","FixCameraRelativeToggle":"Y","ToggleAdvanceMode":"T","FreeCamToggleHUD":"J","FreeCamSpeedDec":"Numpad_Subtract","FreeCamSpeedInc":"Numpad_Add"}
+    xml='<Root PresetName="General" MajorVersion="4" MinorVersion="1">'+''.join(
+        f'<{action}><Primary Device="Keyboard" Key="Key_{key}"/></{action}>' for action,key in camera_keys.items())+"</Root>"
+    (folder/"General.4.1.binds").write_text(xml)
+    (folder/"Flight.4.1.binds").write_text('<Root PresetName="Flight" MajorVersion="4" MinorVersion="1"/>')
+    imported,_=hud.deck_bindings(folder)
+    assert imported["CameraSuiteToggle"]=="F11" and imported["ToggleFreeCam"]=="K"
+    assert imported["QuitCamera"]=="U" and imported["FixCameraRelativeToggle"]=="Y"
+    assert imported["ToggleAdvanceMode"]=="T" and imported["FreeCamToggleHUD"]=="J"
+    assert imported["FreeCamSpeedDec"]=="NUMPADSUBTRACT" and imported["FreeCamSpeedInc"]=="NUMPADADD"
 assert hud.deck_chord("RALT+NUMPAD2")=="RALT+NUMPAD2"
+photo={"CameraSuiteToggle":"F11","ToggleFreeCam":"K","FreeCamToggleHUD":"J","ToggleAdvanceMode":"T","FreeCamSpeedInc":"NUMPADADD"}
+expected=["F11","J","T","NUMPADADD","NUMPADADD","NUMPADADD"]
+requested={k:v for k,v in photo.items() if k!="ToggleFreeCam"}
+with mock.patch.object(hud,"deck_active_window",return_value=1),mock.patch.object(hud,"deck_send") as send,mock.patch.object(hud.time,"sleep"):
+    assert hud.deck_photo_setup(photo,requested,3,False)["steps"]==6
+    assert [c.args[0] for c in send.call_args_list]==expected
+    send.reset_mock()
+    assert hud.deck_photo_setup(photo,photo,3,True)["steps"]==7
+    assert [c.args[0] for c in send.call_args_list]==[expected[0],"K",*expected[1:]]
+    send.reset_mock()
+    for invalid,steps,free in [(requested,9,False),(requested,True,False),({**requested,"FreeCamToggleHUD":"X"},3,False),({"CameraSuiteToggle":"F11"},3,False)]:
+        try:
+            hud.deck_photo_setup(photo,invalid,steps,free)
+            raise AssertionError("invalid photo setup")
+        except ValueError:
+            pass
+    send.assert_not_called()
+with mock.patch.object(hud,"deck_active_window",side_effect=[1,1,2]),mock.patch.object(hud,"deck_send") as send,mock.patch.object(hud.time,"sleep"):
+    try:
+        hud.deck_photo_setup(photo,requested,3,False)
+        raise AssertionError("focus loss ignored")
+    except ValueError:
+        pass
+    send.assert_called_once_with("F11")
 for invalid in ("A+B","ALT+TAB","ALT+F4","CTRL+ESC","CTRL+ALT+DELETE","not-a-key"):
     try:
         hud.deck_chord(invalid)

@@ -178,6 +178,10 @@ main.deck-wide .controller-tabs button{min-height:44px;font-size:.82rem;padding:
 .deck-key:disabled{opacity:.38;box-shadow:none}
 .deck-key:active:not(:disabled),.deck-key.deck-pressed:not(:disabled){background:#286779;border-color:#c2f7ff;color:#fff;box-shadow:inset 0 0 12px #5feaff55}
 .deck-secondary-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
+.deck-camera-layout{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"photo photo" "view free" "speed head"}
+.deck-camera-photo{grid-area:photo}.deck-camera-view{grid-area:view}.deck-camera-free{grid-area:free}.deck-camera-speed{grid-area:speed}.deck-camera-head{grid-area:head}
+.deck-photo-options{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:9px}.deck-photo-options label{display:flex;align-items:center;gap:7px;font-size:.85rem;color:#bed7e4}.deck-photo-options select{min-height:42px;width:84px}.deck-photo-options input{width:20px;height:20px}.deck-photo-run{width:100%;min-height:70px;font-size:1rem;border-color:#699daf;background:linear-gradient(180deg,#254957,#142c3a)}.deck-camera-photo .layout-hint{margin:6px 0 0}
+@media(max-width:560px){.deck-camera-layout{grid-template-columns:1fr;grid-template-areas:"photo" "view" "free" "speed" "head"}}
 .deck-map-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .deck-map-row input{width:100%;min-width:0;font-size:16px}
 .deck-map-row button{min-height:44px}
@@ -452,7 +456,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
       <div class="deck-profiles"><button type="button" id="deckNav">NAVIGATION</button><button type="button" id="deckCamera">CAMERA</button><button type="button" id="deckCombat">COMBAT</button></div>
       <p class="notice" id="deckNotice" role="status" aria-live="polite"></p>
       <div id="deckControls"></div>
-      <p class="layout-hint">Tap to send one chord; hold UI arrows or tab buttons to scroll. Elite must be in the foreground. Sync after editing game bindings. No automatic menu sequences.</p>
+      <p class="layout-hint">Tap to send one chord; hold UI arrows or tab buttons to scroll. Elite must be in the foreground. Sync after editing game bindings. Photo Setup is a one-shot camera sequence; begin in normal cockpit view. No automatic flight or combat sequences.</p>
     </div>
   </section>
   <section id="carrierTab" class="hidden">
@@ -943,9 +947,21 @@ function showControllerTab(name){
   if(controllerTab==="data"){renderDataDisplay();refreshDataDisplay(false)}
 }
 var deckProfile="Navigation",deckActions=[],deckEditing=false,deckBusy=false,deckSending=false,deckQueue=[],deckHold=null;
+var deckPhotoSpeed=3,deckPhotoEnterFree=false;
+try{var savedPhoto=JSON.parse(localStorage.getItem("mongrelPhotoSetup")||"{}");if(Number.isInteger(savedPhoto.speed)&&savedPhoto.speed>=0&&savedPhoto.speed<=8)deckPhotoSpeed=savedPhoto.speed;deckPhotoEnterFree=savedPhoto.enterFree===true}catch(_){}
+function deckSavePhoto(){try{localStorage.setItem("mongrelPhotoSetup",JSON.stringify({speed:deckPhotoSpeed,enterFree:deckPhotoEnterFree}))}catch(_){}}
+function deckPhotoBindings(){var ids=["CameraSuiteToggle","FreeCamToggleHUD","ToggleAdvanceMode"];if(deckPhotoEnterFree)ids.push("ToggleFreeCam");if(deckPhotoSpeed)ids.push("FreeCamSpeedInc");var result={};for(var id of ids){var a=deckActions.find(v=>v.id===id);if(!a||!a.binding)return null;result[id]=a.binding}return result}
+async function deckRunPhoto(){
+  if(!deckCanSend()||deckProfile!=="Camera"||deckSending||deckQueue.length)return;
+  var bindings=deckPhotoBindings();if(!bindings){deckMessage("Map all Photo Setup controls first.");return}
+  deckCancelInputs();deckBusy=true;deckMessage("Sending Photo Setup…");
+  try{await api("/api/ship-deck",{action:"photo_setup",bindings:bindings,speedSteps:deckPhotoSpeed,enterFree:deckPhotoEnterFree});deckMessage("Photo Setup sent · verify camera view")}
+  catch(e){deckMessage("Photo Setup stopped · "+e.message+" · check camera state before retrying")}
+  finally{deckBusy=false}
+}
 var deckRepeatIds=new Set(["UI_Up","UI_Down","UI_Left","UI_Right","CyclePreviousPanel","CycleNextPanel"]);
 var deckQueueLimit=4,deckQueueAge=500,deckHoldDelay=350,deckRepeatInterval=125;
-var deckSymbols={UI_Up:"↑",UI_Down:"↓",UI_Left:"←",UI_Right:"→",UI_Select:"✓",UI_Back:"↶",FocusLeftPanel:"◀",FocusRightPanel:"▶",CyclePreviousPanel:"‹",CycleNextPanel:"›",UseBoostJuice:"↟",Supercruise:"»",Hyperspace:"✧",HyperSuperCombination:"⏻",GalaxyMapOpen:"✦",SystemMapOpen:"◎",SelectTarget:"⊕",LandingGearToggle:"⇩",ShipSpotLightToggle:"☼",ToggleFlightAssist:"✈",HeadLookToggle:"◎",CameraSuiteToggle:"▣",VanityCameraScrollLeft:"‹",VanityCameraScrollRight:"›",DeployHardpointToggle:"⊕",PlayerHUDModeToggle:"◈",IncreaseSystemsPower:"⬡",IncreaseEnginesPower:"↟",IncreaseWeaponsPower:"✦",ResetPowerDistribution:"≡"};
+var deckSymbols={UI_Up:"↑",UI_Down:"↓",UI_Left:"←",UI_Right:"→",UI_Select:"✓",UI_Back:"↶",FocusLeftPanel:"◀",FocusRightPanel:"▶",CyclePreviousPanel:"‹",CycleNextPanel:"›",UseBoostJuice:"↟",Supercruise:"»",Hyperspace:"✧",HyperSuperCombination:"⏻",GalaxyMapOpen:"✦",SystemMapOpen:"◎",SelectTarget:"⊕",LandingGearToggle:"⇩",ShipSpotLightToggle:"☼",ToggleFlightAssist:"✈",HeadLookToggle:"◎",CameraSuiteToggle:"▣",ToggleFreeCam:"↗",QuitCamera:"↶",FixCameraRelativeToggle:"⛓",ToggleAdvanceMode:"⇄",FreeCamToggleHUD:"◉",FreeCamSpeedDec:"−",FreeCamSpeedInc:"+",VanityCameraScrollLeft:"‹",VanityCameraScrollRight:"›",DeployHardpointToggle:"⊕",PlayerHUDModeToggle:"◈",IncreaseSystemsPower:"⬡",IncreaseEnginesPower:"↟",IncreaseWeaponsPower:"✦",ResetPowerDistribution:"≡"};
 function deckMessage(message){setText(el("deckNotice"),message)}
 function deckStopHold(pointerId){
   if(!deckHold||(pointerId!=null&&pointerId!==deckHold.pointerId))return;
@@ -984,6 +1000,15 @@ function renderDeck(){
       deckGroup("COCKPIT / UI","deck-ui",deckGrid(panels)+'<div class="deck-dpad">'+directions.map(deckButton).join("")+'</div>'+deckButton(byId("UI_Back")))+
       deckGroup("FLIGHT / FSD","deck-flight",deckGrid(flight))+
       deckGroup("SHIP SYSTEMS","deck-systems",deckGrid(systems))+'</div>';
+  }else if(!deckEditing&&deckProfile==="Camera"){
+    var pick=function(ids){return ids.map(id=>actions.find(a=>a.id===id)).filter(Boolean)};
+    var speedOptions=Array.from({length:9},(_,i)=>'<option value="'+i+'" '+(i===deckPhotoSpeed?'selected':'')+'>'+i+'</option>').join("");
+    var photo='<div class="deck-photo-options"><label for="deckPhotoSpeed">Speed increases <select id="deckPhotoSpeed">'+speedOptions+'</select></label><label><input type="checkbox" id="deckPhotoFree" '+(deckPhotoEnterFree?'checked':'')+'> Enter free camera</label></div><button type="button" id="deckPhotoRun" class="deck-key deck-photo-run" '+(!deckPhotoBindings()?'disabled':'')+'><span>PHOTO SETUP</span><small>Suite · HUD · camera controls · +'+deckPhotoSpeed+' speed</small></button><p class="layout-hint">Start from normal cockpit view. Enable Enter free camera if your suite opens in a fixed view. '+(!deckPhotoBindings()?'Map the required camera controls first.':'Toggles run once; current camera state is not detected.')+'</p>';
+    markup='<div class="deck-layout deck-camera-layout">'+deckGroup("QUICK PHOTO SETUP","deck-camera-photo",photo)+
+      deckGroup("CAMERA SUITE","deck-camera-view",deckGrid(pick(["CameraSuiteToggle","ToggleFreeCam","VanityCameraScrollLeft","VanityCameraScrollRight"])))+
+      deckGroup("CAMERA MODE","deck-camera-free",deckGrid(pick(["QuitCamera","FixCameraRelativeToggle","ToggleAdvanceMode","FreeCamToggleHUD"])))+
+      deckGroup("PANNING SPEED","deck-camera-speed",deckGrid(pick(["FreeCamSpeedDec","FreeCamSpeedInc"])))+
+      deckGroup("HEADLOOK","deck-camera-head",deckGrid(pick(["HeadLookToggle","HeadLookReset"])))+'</div>';
   }else{
     markup='<div class="'+(deckEditing?'':'deck-layout deck-secondary-layout')+'">'+groups.map(function(g){
       var rows=actions.filter(function(a){return a.group===g});
@@ -1068,7 +1093,15 @@ if(typeof window!=="undefined"){
   window.addEventListener("pointerup",function(e){deckStopHold(e.pointerId)});
   window.addEventListener("pointercancel",function(e){deckStopHold(e.pointerId)});
 }
+el("deckControls").onchange=function(e){
+  if(deckBusy||deckSending)return;
+  if(e.target.id==="deckPhotoSpeed"){var n=Number(e.target.value);if(Number.isInteger(n)&&n>=0&&n<=8)deckPhotoSpeed=n;else return}
+  else if(e.target.id==="deckPhotoFree")deckPhotoEnterFree=e.target.checked===true;
+  else return;
+  deckSavePhoto();renderDeck();
+};
 el("deckControls").onclick=async function(e){
+  if(e.target.closest("#deckPhotoRun")){await deckRunPhoto();return}
   var b=e.target.closest("[data-deck-send],[data-deck-save],[data-deck-reset]");
   if(!b||deckBusy)return;
   var id=b.getAttribute("data-deck-send")||b.getAttribute("data-deck-save")||b.getAttribute("data-deck-reset"),a=deckActions.find(function(v){return v.id===id});
