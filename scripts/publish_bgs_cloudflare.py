@@ -3,9 +3,11 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from validate_bgs_snapshots import validate_pair
@@ -25,11 +27,52 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(NoRedirect())
 
 
+def response_details(headers):
+    # Only log bounded, non-secret response metadata; never bodies or credentials.
+    source = headers.get("X-BGS-Snapshot-Source", "")
+    if source not in ("cloudflare-kv", "bundled-fallback", "unavailable", ""):
+        source = "unexpected"
+    content_type = headers.get("Content-Type", "").split(";", 1)[0].lower()
+    if not re.fullmatch(r"[a-z0-9.+-]+/[a-z0-9.+-]+", content_type):
+        content_type = "unknown"
+    ray = headers.get("CF-Ray", "")
+    if not re.fullmatch(r"[0-9a-fA-F]{8,32}-[A-Z]{3}", ray):
+        ray = "none"
+    challenge = headers.get("CF-Mitigated", "").lower() == "challenge"
+    return (f"source={source or 'missing'} content-type={content_type} "
+            f"cf-ray={ray} challenge={challenge}")
+
+
+def describe_error(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code}; {response_details(exc.headers)}"
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        return f"network error ({type(reason).__name__}, errno={getattr(reason, 'errno', None)})"
+    if isinstance(exc, json.JSONDecodeError):
+        return f"invalid JSON at line {exc.lineno}, column {exc.colno}"
+    if isinstance(exc, KeyError):
+        return "required snapshot field missing"
+    if isinstance(exc, ValueError):
+        known = {
+            "BGS response exceeds size limit", "Cloudflare snapshot route not deployed",
+            "snapshot timestamp lacks timezone", "presence refresh did not succeed",
+            "boards refresh did not succeed", "presence incomplete system coverage",
+            "boards incomplete system coverage", "presence and board system counts differ",
+            "boards were not derived from this presence snapshot", "boards predate presence",
+            "snapshot response is not an object", "snapshot pair must contain two objects",
+        }
+        return str(exc) if str(exc) in known else f"invalid snapshot ({type(exc).__name__})"
+    return type(exc).__name__
+
+
 def request(url, body=None, signature=None):
-    headers = {"Accept": "application/json", "Cache-Control": "no-cache"}
+    headers = {"Accept": "application/json", "Cache-Control": "no-cache",
+               "User-Agent": "Mongrel-BGS-Refresh/1.0", "Accept-Encoding": "identity"}
     if body is not None:
         headers.update({"Content-Type": "application/json", "X-BGS-Signature": signature})
     with opener.open(urllib.request.Request(url, data=body, headers=headers), timeout=30) as response:
+        print(f"BGS {'POST' if body is not None else 'GET'} {urllib.parse.urlsplit(url).path}: HTTP {response.status}; {response_details(response.headers)}", flush=True)
         raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise ValueError("BGS response exceeds size limit")
@@ -40,6 +83,10 @@ def read_current():
     pair, source = request(ENDPOINT)
     if source not in ("cloudflare-kv", "bundled-fallback"):
         raise ValueError("Cloudflare snapshot route not deployed")
+    if not isinstance(pair, dict):
+        raise ValueError("snapshot response is not an object")
+    if not all(isinstance(pair.get(key), dict) for key in ("presence", "boards")):
+        raise ValueError("snapshot pair must contain two objects")
     validate_pair(pair["presence"], pair["boards"])
     return pair, source
 
@@ -52,9 +99,11 @@ def seed():
         try:
             pair, source = read_current()
             break
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            detail = describe_error(exc)
+            print(f"BGS seed attempt {attempt + 1}/12: {detail}", flush=True)
             if attempt == 11:
-                raise RuntimeError("Published BGS snapshot endpoint unavailable") from None
+                raise RuntimeError(f"Published BGS snapshot endpoint unavailable: {detail}") from None
             time.sleep(15)
     for path, name in zip(PATHS, ("presence", "boards")):
         Path(path).write_text(json.dumps(pair[name], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -74,10 +123,10 @@ def publish():
     try:
         result, source = request(ENDPOINT, raw, sig)
     except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"Cloudflare rejected BGS publication: HTTP {exc.code}") from None
-    except OSError:
-        raise RuntimeError("BGS upload not confirmed; check published data before retrying") from None
-    if result.get("ok") is not True or source != "cloudflare-kv":
+        raise RuntimeError(f"Cloudflare rejected BGS publication: {describe_error(exc)}") from None
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"BGS upload not confirmed; check published data before retrying: {describe_error(exc)}") from None
+    if not isinstance(result, dict) or result.get("ok") is not True or source != "cloudflare-kv":
         raise RuntimeError("BGS upload not confirmed")
     # Verify actual existing consumer URLs, not merely the write receipt.
     for attempt in range(16):
@@ -87,8 +136,9 @@ def publish():
                    for (data, source), name in zip(live, ("presence", "boards"))):
                 print("Verified both live BGS URLs:", pair["presence"]["generatedAt"], pair["boards"]["generatedAt"])
                 return
-        except (OSError, ValueError, KeyError):
-            pass
+            print(f"BGS readback attempt {attempt + 1}/16: source or timestamp mismatch", flush=True)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            print(f"BGS readback attempt {attempt + 1}/16: {describe_error(exc)}", flush=True)
         time.sleep(10)
     raise RuntimeError("BGS storage write accepted but public URL verification is pending")
 
