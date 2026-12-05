@@ -35,6 +35,8 @@ jobs:
 
       - name: Run smoke checks
         run: |
+          bash -n scripts/publish_bgs_snapshots.sh
+          python3 scripts/test_bgs_publish.py
           node --experimental-default-type=module scripts/smoke-test.mjs
           node --experimental-default-type=module scripts/smoke-elite-knowledge.mjs
           node --experimental-default-type=module scripts/smoke-daily-orders.mjs
