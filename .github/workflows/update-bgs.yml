@@ -3,15 +3,20 @@ name: Refresh BGS data
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - 'scripts/update_bgs.py'
       - 'scripts/enrich_bgs_boards.py'
       - '.github/workflows/update-bgs.yml'
+      - 'scripts/publish_bgs_snapshots.sh'
+      - 'scripts/validate_bgs_snapshots.py'
   schedule:
     - cron: '17 */2 * * *'
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: refresh-bgs-data
@@ -19,8 +24,9 @@ concurrency:
 
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 18
     steps:
       - name: Check out site
         uses: actions/checkout@v4
@@ -42,35 +48,10 @@ jobs:
           ELITEHUB_VAULT_API_KEY: ${{ secrets.ELITEHUB_VAULT_API_KEY }}
         run: python scripts/enrich_bgs_boards.py
 
-      - name: Commit updated snapshots
-        shell: bash
-        run: |
-          if git diff --quiet -- data/live-bgs.json data/live-bgs-boards.json; then
-            echo "No BGS snapshot changes to commit."
-            exit 0
-          fi
+      - name: Validate both refreshed snapshots
+        run: python scripts/validate_bgs_snapshots.py
 
-          git config user.name "mongrels-bgs-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/live-bgs.json data/live-bgs-boards.json
-          git commit -m "chore: refresh BGS data"
-
-          # A refresh can take long enough for an unrelated site commit to land on
-          # main. Rebase the data-only commit onto the newest main before pushing
-          # instead of failing with a non-fast-forward rejection.
-          for attempt in 1 2 3; do
-            git fetch origin main
-            if ! git rebase origin/main; then
-              echo "BGS data rebase conflicted; refusing to overwrite newer data."
-              git rebase --abort || true
-              exit 1
-            fi
-            if git push origin HEAD:main; then
-              exit 0
-            fi
-            echo "Push raced another main update; retrying ($attempt/3)..."
-            sleep 2
-          done
-
-          echo "Could not push refreshed BGS data after three safe rebase attempts."
-          exit 1
+      - name: Publish validated snapshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish_bgs_snapshots.sh
