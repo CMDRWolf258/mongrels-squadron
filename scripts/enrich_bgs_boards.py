@@ -107,6 +107,57 @@ def newest_time(values: list[Any]) -> str | None:
     return max(candidates, key=lambda item: item[0])[1] if candidates else None
 
 
+def refresh_statistics(previous_systems: dict, current_systems: dict, now: datetime) -> dict:
+    """Compare actual faction reports, not local fetch timestamps (diagnostics only)."""
+    previous = {norm(name): board for name, board in previous_systems.items()
+                if isinstance(board, dict)}
+    stats = dict(systems=0, new_systems=0, newer_source_systems=0,
+                 changed_faction_systems=0, unchanged_faction_systems=0,
+                 old_source_systems=0, unknown_source_systems=0,
+                 stale_or_failed_boards=0, conflict_stale_systems=0)
+    def rows(board):
+        return {norm(row.get("name")): row for row in board.get("factions", [])
+                if isinstance(row, dict) and row.get("name")}
+    def values(factions):
+        return {name: (row.get("influence"), *(tuple(sorted(norm(s) for s in states(row.get(key))))
+                        for key in ("activeStates", "pendingStates", "recoveringStates")))
+                for name, row in factions.items()}
+    for name, board in current_systems.items():
+        stats["systems"] += 1
+        if not board.get("ok") or board.get("stale"):
+            stats["stale_or_failed_boards"] += 1
+            continue
+        if board.get("conflictStale") or board.get("systemConflictsStale"):
+            stats["conflict_stale_systems"] += 1
+        current = rows(board)
+        old_board = previous.get(norm(name))
+        old = rows(old_board) if old_board else {}
+        if not old:
+            stats["new_systems"] += 1
+        else:
+            if values(current) != values(old):
+                stats["changed_faction_systems"] += 1
+            else:
+                stats["unchanged_faction_systems"] += 1
+        newer = False
+        old_source = False
+        unknown = not current
+        for faction, row in current.items():
+            stamp = parse_time(row.get("updatedAt"))
+            if not stamp or stamp > now:
+                unknown = True
+                continue
+            if (now - stamp).total_seconds() > 86400:
+                old_source = True
+            before = parse_time(old.get(faction, {}).get("updatedAt"))
+            if before and stamp > before:
+                newer = True
+        stats["newer_source_systems"] += int(newer)
+        stats["old_source_systems"] += int(old_source)
+        stats["unknown_source_systems"] += int(unknown)
+    return stats
+
+
 def retry_after_seconds(exc: urllib.error.HTTPError, fallback: int) -> int:
     raw = exc.headers.get("Retry-After") if exc.headers else None
     try:
@@ -748,6 +799,12 @@ def main() -> int:
         "systems": merged,
     }
     BOARD_PATH.write_text(json.dumps(output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Diagnostic only: never invalidate or block publication because of statistics.
+    try:
+        stats = refresh_statistics(previous_systems, merged, utc_now())
+        print("BGS REFRESH STATS: " + json.dumps(stats, sort_keys=True), flush=True)
+    except Exception as exc:
+        print("BGS REFRESH STATS unavailable: " + type(exc).__name__, flush=True)
     print(f"WROTE FULL BOARDS: {successful}/{len(active_names)} systems; {len(errors)} errors", flush=True)
     return 0
 
