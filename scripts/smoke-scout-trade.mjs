@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { normalizeScoutActivityBatch } from '../lib/scout-activity.js';
 import { mergeEventsWithResult, parseJournal, summarizeEvents } from '../lib/frontier.js';
 import { matchVerifiedActivity } from '../lib/order-activity.js';
+import { buildRewardPreview } from '../lib/reward-rules.js';
 
 const now=Date.parse('2026-10-08T04:00:00Z');
 const source={
@@ -327,3 +328,50 @@ const combatSynced=await mergeEventsWithResult(bountyEnv,'combat-bond-reconcile'
 assert.equal(combatFirst.events.length,1);
 assert.equal(combatSynced.events.length,1,'Combat bond redemption must also dedupe Scout vs CAPI');
 console.log('Bounty + combat-bond Scout/CAPI redemption dedupe, legacy repair and idempotent sync passed');
+
+// Law & Disorder phase 1C: preserve our existing squad policy, not a claim
+// about Frontier's actual post-update BGS attribution. Synthetic legacy-schema
+// fixtures; no new journal event names or fields are assumed.
+{
+  const faction='Regiment of Imperial Mongrels';
+  const rival='The Consortium';
+  const redeemTime='2026-10-08T03:55:00Z';
+  const voucher={event:'RedeemVoucher',timestamp:redeemTime,system:'Diaba',
+    systemAddress:'123456789',station:'Niijima Station',stationType:'Orbis',
+    stationFaction:rival,voucherType:'bounty',amount:15_000_000,
+    factions:[{Faction:faction,Amount:12_000_000},{Faction:rival,Amount:3_000_000}]};
+  const normalize=v=>normalizeScoutActivityBatch({kind:'activity_batch',events:[v]},auth,{now});
+  const orders={orders:['Diaba','NGC 2546 Sector UZ-G d10-16'].map((system,i)=>({
+    id:'bounty-policy-'+i,task:'Bounty vouchers',system,faction,status:'active',
+    reporting:{type:'bounties',target:20},
+    workCycle:{cycleId:'voucher-policy-'+i,cycleStartedAt:'2026-10-08T00:00:00Z',
+      cycleEndsAt:'2026-10-09T00:00:00Z'}
+  }))};
+  const verify=events=>{
+    const matched=matchVerifiedActivity(events,orders);
+    assert.equal(matched.orderTotals.length,1,'Do not credit a different system or issuer');
+    assert.equal(matched.orderTotals[0].orderId,'bounty-policy-0');
+    assert.equal(matched.orderTotals[0].contribution,12,'Only the issuing faction share counts');
+    const [preview]=buildRewardPreview(matched.orderTotals);
+    assert.equal(preview.entitlementMillions,12,'Existing default bounty reward remains 1:1');
+    assert.equal(preview.capMillions,30,'Existing default minimum cap remains 30M');
+  };
+  verify(normalize(voucher).events);
+  const dock={timestamp:'2026-10-08T03:50:00Z',event:'Docked',StarSystem:'Diaba',
+    SystemAddress:123456789,StationName:'Niijima Station',StationType:'Orbis',StationFaction:{Name:rival}};
+  const redemption={timestamp:redeemTime,event:'RedeemVoucher',Type:'bounty',
+    Amount:voucher.amount,Factions:voucher.factions};
+  const parse=(d,e)=>parseJournal([d,e].map(JSON.stringify).join('\n'),['Diaba']);
+  verify(parse(dock,redemption).events);
+  const carrier=normalize({...voucher,stationType:'FleetCarrier',stationFaction:'FleetCarrier'});
+  assert.equal(carrier.events.length,0,'Carrier voucher remains excluded');
+  assert.equal(carrier.excluded.length,1);
+  const capiCarrier=parse({...dock,StationType:'FleetCarrier',StationFaction:{Name:'FleetCarrier'}},redemption);
+  assert.equal(capiCarrier.events.filter(e=>e.type==='bounties_redeemed').length,0);
+  assert.equal(capiCarrier.excluded.filter(e=>e.type==='bounties_redeemed').length,1);
+  assert.equal(matchVerifiedActivity(normalize({...voucher,voucherType:'combatbond'}).events,orders).orderTotals.length,0);
+  assert.equal(matchVerifiedActivity(parse(dock,{...redemption,Type:'CombatBond'}).events,orders).orderTotals.length,0);
+  assert.equal(matchVerifiedActivity(normalize({...voucher,timestamp:'2026-10-07T23:59:00Z'}).events,orders).orderTotals.length,0);
+  assert.equal(matchVerifiedActivity(normalize(voucher).events,{orders:[orders.orders[1]]}).orderTotals.length,0);
+  console.log('Law & Disorder policy regression: redemption system, issuer split, carrier exclusion, cycle and reward defaults');
+}
