@@ -1,6 +1,6 @@
 {
-  "version": "77",
-  "reviewedAt": "2026-10-06",
+  "version": "78",
+  "reviewedAt": "2026-12-09",
   "scope": "Crime and punishment, fines, bounties, notoriety, Interstellar Factors, detention, mission rewards, Team/Wing mission sharing, massacre stacking, illegal missions, and mission-selection workflow used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
     {
@@ -16,24 +16,19 @@
         "notoriety",
         "anonymous access"
       ],
-      "ruleOfThumb": "Treat fines, bounties and notoriety as separate layers. Fines are minor legal debts, bounties create Wanted status in the relevant jurisdiction, and notoriety is a CMDR-wide murder penalty that can block legal cleanup.",
+      "ruleOfThumb": "Confirmed crime debt belongs to the commander; notoriety belongs to the ship. Check the applicable jurisdiction and crime tier before deciding how to clear debt.",
       "details": [
-        "A fine by itself is not the same as a bounty and does not normally make the ship Wanted.",
-        "A bounty makes the offending ship Wanted in jurisdictions where that bounty is valid.",
-        "Notoriety is separate from the ship's bounty and is attached to the commander.",
-        "Outstanding legal issues can restrict station services through Anonymous Access at ports tied to the issuing faction or jurisdiction."
+        "Crime records include the affected faction, power and system; local enforcement can differ from total debt.",
+        "The tiers run from 0 (clean) to 5 (extreme). An unconfirmed bounty may become confirmed through detection or death.",
+        "Ship notoriety increases suspicion and scan likelihood; notoriety alone does not establish that a pilot is wanted."
       ],
       "sources": [
         {
-          "name": "Frontier Forums — current crime/legal-system discussion",
-          "url": "https://forums.frontier.co.uk/threads/the-mysterious-elite-legal-system.637237/"
-        },
-        {
-          "name": "Elite Dangerous Wiki — Crime & Punishment",
-          "url": "https://elite-dangerous.fandom.com/wiki/Crime_%26_Punishment"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-09",
       "stability": "current-system"
     },
     {
@@ -48,24 +43,18 @@
         "trespass fine",
         "anonymous access fine"
       ],
-      "ruleOfThumb": "Pay ordinary fines through an appropriate Authority Contact when possible. If the fine will not appear locally, use an Interstellar Factor in a system where the issuing faction is not present.",
+      "ruleOfThumb": "Pay tier 1 or 2 debt at an Administrative Contact; fines can also be settled during an authority scan.",
       "details": [
-        "Fines are lower-level legal penalties and generally do not create Wanted status on their own.",
-        "A fine can still trigger Anonymous Access or restricted services at affected ports until resolved.",
-        "If a fine refuses to appear at a contact, a menu relog can sometimes refresh stale legal-state data.",
-        "Interstellar Factors can clear remote fines when their normal eligibility conditions are met."
+        "Choose local debt or eligible debt across jurisdictions.",
+        "Higher-tier debt requires surrender or a Record Cleaner; paying lower tiers does not remove higher-tier debt."
       ],
       "sources": [
         {
-          "name": "INARA community — current Interstellar Factors/fine behavior",
-          "url": "https://inara.cz/elite/board-thread/1/481170/?page=1007"
-        },
-        {
-          "name": "Frontier Forums — Interstellar Factor discussion",
-          "url": "https://forums.frontier.co.uk/threads/interstelar-factor.635954/"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-09",
       "stability": "current-system"
     },
     {
@@ -80,24 +69,19 @@
         "clean bounty",
         "criminal ship"
       ],
-      "ruleOfThumb": "A bounty is tied to the offending ship's legal record, so use that ship when clearing it. If notoriety is zero, either use a qualifying Interstellar Factor or hand yourself in to the issuing authority.",
+      "ruleOfThumb": "Confirmed bounties are commander crime debt, not a ship-specific debt. The required clearance route depends on crime tier.",
       "details": [
-        "Ship bounties persist until paid, claimed or otherwise resolved.",
-        "Because legal records are ship-specific, changing ships can make the problem appear to vanish even though the offending ship still carries the bounty.",
-        "Interstellar Factors are usually the convenient option when the bounty-issuing faction is not present at the Factor's location.",
-        "Turning yourself in clears eligible bounties but relocates you to a detention facility."
+        "Tier 1–2: Administrative Contact. Tier 3: surrender and detention. Tier 4–5: Record Cleaner for voluntary payment.",
+        "Changing ships does not remove commander debt. Ship notoriety is a separate property.",
+        "Bounty vouchers earned by hunting are separate from debt owed by the commander."
       ],
       "sources": [
         {
-          "name": "Frontier Forums — bounty cleanup and ship-specific legal state",
-          "url": "https://forums.frontier.co.uk/threads/from-bounty-hunter-to-bounty-hunted-and-cant-pay-my-fine.636318/"
-        },
-        {
-          "name": "Frontier Forums — current legal-system discussion",
-          "url": "https://forums.frontier.co.uk/threads/the-mysterious-elite-legal-system.637237/"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-09",
       "stability": "current-system"
     },
     {
@@ -113,40 +97,36 @@
         "can't pay bounty",
         "cant pay bounty"
       ],
-      "ruleOfThumb": "If notoriety is above zero, stop committing murders and remain logged into the game while it decays. The established decay rate is one point per two hours of active game time.",
+      "ruleOfThumb": "Notoriety now attaches to the ship. Use a Record Cleaner or the active squadron Crime Decay perk to reduce it.",
       "details": [
-        "Notoriety rises from serious criminal kills and can reach 10.",
-        "Decay requires active logged-in game time; logging out pauses it.",
-        "Interstellar Factors will not clear relevant bounties while notoriety remains above zero.",
-        "Notoriety is commander-wide rather than tied to a single ship."
+        "Confirmed offenses increase ship notoriety according to bounty value.",
+        "Notorious ships attract more scans; notoriety alone is not wanted status.",
+        "Passive decay requires the Crime Decay perk; do not use the old fixed two-hour rule.",
+        "Hot module restrictions are removed; ships and modules can be sold, transferred and modified."
       ],
       "quickFacts": [
         {
-          "label": "Maximum notoriety",
-          "value": "10"
+          "label": "Applies to",
+          "value": "Ship"
         },
         {
-          "label": "Decay",
-          "value": "1 point per 2 hours active game time"
+          "label": "Passive decay",
+          "value": "Requires active squadron Crime Decay perk"
         }
       ],
       "sources": [
         {
-          "name": "Elite Dangerous Wiki — Notoriety",
-          "url": "https://elite-dangerous.fandom.com/wiki/Notoriety"
-        },
-        {
-          "name": "INARA community — Interstellar Factors and notoriety",
-          "url": "https://inara.cz/elite/board-thread/2/474188/"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
-      "stability": "stable"
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     },
     {
       "id": "crime-interstellar-factors",
       "category": "Crime & Legal Status",
-      "topic": "Interstellar Factors",
+      "topic": "Interstellar Factors (removed) & replacement contacts",
       "keywords": [
         "interstellar factors",
         "interstellar factor",
@@ -156,24 +136,20 @@
         "25 percent fee",
         "25% fee"
       ],
-      "ruleOfThumb": "Use an Interstellar Factor for remote legal cleanup only after notoriety reaches zero, and preferably choose a system where the issuing faction is not present.",
+      "ruleOfThumb": "Interstellar Factors were removed on 9 December 2026. Use an Administrative Contact for eligible debt and earned vouchers, or a Record Cleaner for high-tier debt and ship cleaning.",
       "details": [
-        "Interstellar Factors provide centralized access to remote fines/bounties and redemption services.",
-        "The issuing faction's presence can prevent a fine or bounty from appearing at that Factor; use a different system if needed.",
-        "Interstellar Factors add a 25% service fee to legal payments and deduct 25% from eligible voucher redemptions.",
-        "If a valid transaction does not appear, a menu relog can sometimes refresh the legal state."
+        "Administrative Contacts handle tiers 1–2 and tier 3 surrender.",
+        "Record Cleaners can be found in some Medium Criminal or High Criminal systems; verify actual station availability.",
+        "Earned bounty vouchers may be redeemed at station or carrier Administrative Contacts outside the issuing faction's system. The former local redemption bonus is gone.",
+        "Do not apply the former Interstellar Factors fee or zero-notoriety eligibility rule."
       ],
       "sources": [
         {
-          "name": "Frontier Forums — current Interstellar Factor guidance",
-          "url": "https://forums.frontier.co.uk/threads/interstelar-factor.635954/"
-        },
-        {
-          "name": "INARA community — Interstellar Factor 25% fee",
-          "url": "https://inara.cz/elite/board-thread/2/481551/"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-09",
       "stability": "current-system"
     },
     {
@@ -188,25 +164,21 @@
         "prison ship",
         "pay bounty authority contact"
       ],
-      "ruleOfThumb": "Turning yourself in is the direct-authority route for clearing an eligible bounty, but expect to be transported to a detention facility rather than remaining at the original station.",
+      "ruleOfThumb": "Tier 3 voluntary surrender sends the commander to prison; surrender avoids ship rebuy.",
       "details": [
-        "At zero notoriety, the Authority/Security Contact can offer a turn-yourself-in option for qualifying bounties.",
-        "This resolves the bounty and moves the commander to a detention facility.",
-        "Use Interstellar Factors instead when you want to avoid the detention transfer and meet their eligibility rules.",
-        "Detention facilities provide core ship services so you can recover and depart after processing."
+        "Surrender is available via authorities or an Administrative Contact at tier 3.",
+        "Crime debt must be paid before release; the old impound fee is removed.",
+        "Destruction by authorities or bounty hunters can result in prison and both rebuy and crime debt.",
+        "Tier 4–5 voluntary clearance instead requires a Record Cleaner."
       ],
       "sources": [
         {
-          "name": "Elite Dangerous Wiki — Notoriety / bounty cleanup",
-          "url": "https://elite-dangerous.fandom.com/wiki/Notoriety"
-        },
-        {
-          "name": "INARA — example current Detention Centre",
-          "url": "https://inara.cz/elite/station/66676/"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
-      "stability": "stable"
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     },
     {
       "id": "missions-board-access-reputation",
@@ -498,6 +470,83 @@
         }
       ],
       "reviewedAt": "2026-09-14",
+      "stability": "current-system"
+    },
+    {
+      "id": "crime-unconfirmed-bounties",
+      "category": "Crime & Legal Status",
+      "topic": "Unconfirmed Bounties (UCBs)",
+      "keywords": [
+        "ucb",
+        "unconfirmed bounty",
+        "crime confirmation",
+        "witness"
+      ],
+      "ruleOfThumb": "An unconfirmed bounty is not yet confirmed commander debt, but nearby ships may legally attack to claim it.",
+      "details": [
+        "An authority scan can confirm the bounty; leaving the scene without detection can clear an unconfirmed bounty.",
+        "Death or ship destruction confirms unconfirmed bounties. Crimes in a ship inside a no-fire zone also confirm automatically.",
+        "A successful basic scan followed by crime against system police can trigger immediate confirmation."
+      ],
+      "sources": [
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
+      ],
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
+    },
+    {
+      "id": "crime-bounty-scanning",
+      "category": "Crime & Legal Status",
+      "topic": "Bounty hunting and scanning",
+      "keywords": [
+        "kill warrant scanner",
+        "kws",
+        "passive scan",
+        "bounty vouchers",
+        "target scan"
+      ],
+      "ruleOfThumb": "The Kill Warrant Scanner has been removed; bounty awards no longer require a pre-kill scan.",
+      "details": [
+        "Passive ship scans disclose limited contact data; full targeted scans reveal pilot and legal status.",
+        "Displayed bounty totals include unconfirmed bounties. Earned vouchers can be redeemed at Administrative Contacts.",
+        "Voucher redemption location and BGS attribution are distinct: the new BGS attribution rules are not confirmed by the release notes."
+      ],
+      "sources": [
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
+      ],
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
+    },
+    {
+      "id": "crime-record-cleaner",
+      "category": "Crime & Legal Status",
+      "topic": "Record Cleaner & Administrative Contact",
+      "keywords": [
+        "record cleaner",
+        "administrative contact",
+        "crime tier",
+        "clean ship",
+        "hot ship"
+      ],
+      "ruleOfThumb": "Use an Administrative Contact for eligible low-tier debt or tier 3 surrender; use a Record Cleaner for tier 4–5 voluntary clearance and ship cleaning.",
+      "details": [
+        "Record Cleaners occur only in some Medium/High Criminal systems, not every station in those systems.",
+        "Higher-tier payment also clears lower-tier debt as described in the release notes; paying only eligible low-tier debt can leave higher tiers outstanding.",
+        "Ship cleaning cost scales with ship notoriety; clearing debt and cleaning a ship are distinct."
+      ],
+      "sources": [
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
+      ],
+      "reviewedAt": "2026-12-09",
       "stability": "current-system"
     }
   ]
