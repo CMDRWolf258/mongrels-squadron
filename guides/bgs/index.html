@@ -23,7 +23,7 @@
 <a class="bgs-fact" href="../reference/#bgs-expansion"><span>Expansion trigger</span><strong>~75% INF</strong><small>Community-observed. Leave margin if expansion is unwanted.</small></a>
 <a class="bgs-fact" href="../reference/#bgs-retreat"><span>Retreat trigger</span><strong>&lt; ~2.5% INF</strong><small>Non-native factions; rescue with margin, not at the line.</small></a>
 <a class="bgs-fact" href="../reference/#bgs-faction-cap"><span>System faction cap</span><strong>7 factions</strong><small>Full systems change expansion possibilities and can lead to invasion conflicts.</small></a>
-<a class="bgs-fact" href="../reference/#bgs-government-conflicts"><span>Conflict type</span><strong>Ethos vs ethos</strong><small>Matching non-criminal ethos → Election; mismatch/Anarchy → War.</small></a>
+<a class="bgs-fact" href="../reference/#bgs-government-conflicts"><span>Conflict type</span><strong>Ethos vs ethos</strong><small>Matching non-criminal ethos → Election; mismatch/Criminal → War.</small></a>
 </div>
 <div class="guide-rule"><strong>Do not memorize thresholds without context.</strong> Conflict eligibility, assets, states, faction history, background traffic, and community-observed mechanics can all change what happens next.</div>
 </div></section>
@@ -50,7 +50,9 @@
 <tr><td><a class="inline-reference" href="../reference/#bgs-profitable-trade">Profitable trade</a></td><td>Influence + economic support.</td><td>The faction that owns the market/asset.</td><td>Profit and market ownership matter. Tonnage alone is a poor BGS measure.</td></tr>
 <tr><td><a class="inline-reference" href="../reference/#bgs-exploration-data">Exploration data</a></td><td>Influence + economic support.</td><td>The faction owning the receiving asset.</td><td>Check ownership before spending stored data.</td></tr>
 <tr><td><a class="inline-reference" href="../reference/#bgs-negative-actions">Negative actions</a></td><td>Reduce a chosen victim’s influence/security/economy depending on the lever.</td><td>Pressure is applied to the target; released influence is redistributed through the system.</td><td>Crime/notoriety and unwanted state movement can create new problems. Use deliberately.</td></tr>
+<tr><td>Black-market sales</td><td>Influence and security pressure; direction depends on market owner.</td><td>Lawful owner loses influence/security; Criminal owner gains them.</td><td>Check market ownership. Criminal regular markets also accept stolen goods for economic benefit.</td></tr>
 </tbody></table></div>
+<div class="guide-rule"><strong>Law &amp; Disorder (9 Dec 2026):</strong> system security now has seven classifications: High, Medium and Low Security; Un-policed; Low, Medium and High Criminal. Criminal factions can issue bounties and have unlocked security states. System security is not the faction security slider. Legacy Anarchy reports for inhabited systems need a fresh classification; do not guess a criminal level. Remote and carrier voucher redemption is possible, but its BGS attribution is not yet verified. <a href="https://steamdb.info/patchnotes/27235210/">Frontier release notes</a>.</div>
 <details class="veteran-notes"><summary>Veteran notes — population, diminishing returns, and opposition</summary><div><p>Population changes how resistant a system feels, and repeated activity in the same bucket gives diminishing returns. Opposition and random traffic are added on top. The efficient pattern is usually a mix of relevant levers, followed by a tick and recalibration — not endlessly repeating one activity.</p></div></details>
 <div class="actions" style="margin-top:18px"><a class="btn btn-ghost" href="../reference/#bgs-influence-distribution">Influence Distribution Reference</a><a class="btn btn-ghost" href="../reference/#bgs-diminishing-returns">Diminishing Returns</a></div>
 </div></section>
@@ -114,7 +116,7 @@
 </div></section>
 <section class="section guide-topic-section" id="governments"><div class="container"><div class="section-heading"><div><p class="eyebrow">Government Compatibility</p><h2>Predict War vs Election Before You Force the Tie</h2></div><p>The BGS uses government <em>ethos</em> groups. Two different visible governments can still belong to the same ethos and therefore hold an Election.</p></div>
 <div class="guide-table-wrap"><table class="guide-table"><thead><tr><th>Ethos</th><th>Common government types</th><th>Same-ethos conflict</th></tr></thead><tbody>
-<tr><td>Criminal</td><td>Anarchy</td><td>War — Anarchy does not use Election.</td></tr>
+<tr><td>Criminal</td><td>Criminal (formerly Anarchy)</td><td>War under existing conflict rules; verify post-update behavior.</td></tr>
 <tr><td>Autocratic</td><td>Dictatorship · Feudal · Patronage · Prison Colony · some Theocracy</td><td>Election</td></tr>
 <tr><td>Corporate</td><td>Corporate</td><td>Election</td></tr>
 <tr><td>Social</td><td>Communism · Confederacy · Cooperative · Democracy · some Theocracy</td><td>Election</td></tr>
@@ -130,7 +132,7 @@
 <article><strong>Corporate + Dictatorship</strong><span>Corporate vs Autocratic → <b>War</b>.</span></article>
 <article><strong>Democracy + Cooperative</strong><span>Social vs Social → <b>Election</b>.</span></article>
 <article><strong>Dictatorship + Feudal</strong><span>Autocratic vs Autocratic → <b>Election</b>.</span></article>
-<article><strong>Anarchy + Corporate</strong><span>Criminal/Anarchy → <b>War</b>.</span></article>
+<article><strong>Criminal + Corporate</strong><span>Criminal ethos → <b>War</b> under existing rules.</span></article>
 </div>
 <div class="guide-rule"><strong>Civil War exception:</strong> if two factions share the same home system and their pairing would otherwise be a War, the conflict is a Civil War. Scoring is still combat-based.</div>
 <details class="veteran-notes"><summary>Veteran note — Theocracy and legacy factions</summary><div><p>Some Frontier-created or older factions can have hidden/multiple ethos behavior that does not line up neatly with the visible government label. Theocracy is the classic caution. If a campaign depends on the exact conflict type, check the faction’s observed history instead of assuming the table is infallible.</p></div></details>

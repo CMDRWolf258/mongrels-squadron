@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolveSystemWorkCycle } from '../lib/daily-order-cycle.js';
 import { validatedConflictRows } from '../lib/bgs-conflict-validation.js';
+import { systemSecurityDisplay } from '../lib/system-security.js';
 import { applyFacilityObservationPayload, applyHostEstimates, applyHostOverrides, applyMobilePlacements, applyCarrierPlacementOverrides, estimateHostBody } from '../lib/orrery-facility-observations.js';
 import { normalizeScoutFacilityObservation, recordScoutFacilityObservation, readScoutFacilityObservationPayload } from '../lib/scout-facility-observations.js';
 import { normalizeScoutFacilityVisit, deriveStationHostCandidate, deriveMobileStationPlacement, diagnoseStationHostCandidate, recordScoutFacilityVisit, readScoutFacilityVisits } from '../lib/scout-facility-visits.js';
@@ -913,10 +914,11 @@ for(const pattern of [
 const bgsFactory=new Function(
   'resolveSystemWorkCycle',
   'validatedConflictRows',
+  'systemSecurityDisplay',
   bgsApi.replace(/^import[^\n]+\n/gm,'').replace(/\bexport\s+/g,'')+
   '; return {buildPayload,DEFAULTS,SYSTEM_DEFAULTS};'
 );
-const bgs=bgsFactory(resolveSystemWorkCycle,validatedConflictRows);
+const bgs=bgsFactory(resolveSystemWorkCycle,validatedConflictRows,systemSecurityDisplay);
 const control={
   defaults:{...bgs.DEFAULTS},
   systemDefaults:{...bgs.SYSTEM_DEFAULTS},
