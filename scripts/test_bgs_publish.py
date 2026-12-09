@@ -1,5 +1,7 @@
 """Regression checks for BGS publication guardrails; no live API calls."""
 import unittest
+from datetime import datetime, timezone
+from enrich_bgs_boards import refresh_statistics
 import io
 import json
 import urllib.error
@@ -69,6 +71,57 @@ class CloudflareDiagnosticTests(unittest.TestCase):
                 seed()
             write.assert_not_called()
         self.assertIn("BGS seed attempt 12/12: HTTP 503", output.getvalue())
+
+
+class RefreshStatisticsTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 8, 18, tzinfo=timezone.utc)
+
+    def faction(self, stamp, influence=12, active=None):
+        return dict(name="Mongrels", updatedAt=stamp, influence=influence,
+                    activeStates=active or [], pendingStates=[], recoveringStates=[])
+
+    def board(self, faction, **extra):
+        return dict(ok=True, stale=False, factions=[faction], **extra)
+
+    def test_new_report_with_unchanged_values(self):
+        old = {"System": self.board(self.faction("2026-12-08T12:00:00Z"))}
+        new = {"system": self.board(self.faction("2026-12-08T16:00:00Z"),
+                                    fetchedAt="2026-12-08T18:00:00Z")}
+        result = refresh_statistics(old, new, self.now)
+        self.assertEqual(result["newer_source_systems"], 1)
+        self.assertEqual(result["unchanged_faction_systems"], 1)
+        self.assertEqual(result["changed_faction_systems"], 0)
+
+    def test_fetch_time_is_not_source_time(self):
+        old = {"A": self.board(self.faction("2026-12-07T12:00:00Z"))}
+        new = {"A": self.board(self.faction("2026-12-07T12:00:00Z"),
+                               fetchedAt="2026-12-08T18:00:00Z")}
+        result = refresh_statistics(old, new, self.now)
+        self.assertEqual(result["newer_source_systems"], 0)
+        self.assertEqual(result["old_source_systems"], 1)
+        self.assertEqual(result["stale_or_failed_boards"], 0)
+
+    def test_changed_values_and_unordered_states(self):
+        old = {"A": self.board(self.faction("2026-12-08T12:00:00Z", active=["Boom", "War"])),
+               "B": self.board(self.faction("2026-12-08T12:00:00Z"))}
+        new = {"A": self.board(self.faction("2026-12-08T12:00:00Z", active=["War", "Boom"])),
+               "B": self.board(self.faction("2026-12-08T12:00:00Z", influence=14))}
+        result = refresh_statistics(old, new, self.now)
+        self.assertEqual(result["changed_faction_systems"], 1)
+        self.assertEqual(result["unchanged_faction_systems"], 1)
+
+    def test_unknown_new_and_failed_are_distinct(self):
+        result = refresh_statistics({}, {
+            "A": self.board(self.faction(None)),
+            "B": self.board(self.faction("2026-12-09T18:00:00Z"), conflictStale=True),
+            "C": {"ok": False, "stale": True, "factions": []},
+        }, self.now)
+        self.assertEqual(result["new_systems"], 2)
+        self.assertEqual(result["unknown_source_systems"], 2)
+        self.assertEqual(result["stale_or_failed_boards"], 1)
+        self.assertEqual(result["conflict_stale_systems"], 1)
+        self.assertEqual(result["newer_source_systems"], 0)
 
 
 if __name__ == "__main__":
