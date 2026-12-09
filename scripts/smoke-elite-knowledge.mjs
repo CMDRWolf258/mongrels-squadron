@@ -43,4 +43,14 @@ assert.ok(
   'Ask the Mongrels must load the expert BGS knowledge pack',
 );
 
+const general=readJson('data/elite-knowledge.json');
+assert.match(byId(missions,'crime-notoriety').ruleOfThumb,/ship/i);
+assert.match(byId(missions,'crime-notoriety').ruleOfThumb,/Crime Decay/i);
+assert.match(byId(missions,'crime-interstellar-factors').ruleOfThumb,/removed/i);
+assert.match(byId(missions,'crime-bounties-wanted').ruleOfThumb,/commander/i);
+assert.match(byId(missions,'crime-bounty-scanning').ruleOfThumb,/removed/i);
+assert.match(byId(general,'bgs-black-market').ruleOfThumb,/harm lawful.*support Criminal/i);
+assert.match(byId(general,'bgs-bounties').watchFor,/unverified/i);
+assert.ok(byId(salvage,'black-market-security-availability'));
+assert.ok(assistantContext.includes("'record cleaner'"));
 console.log('✓ Elite knowledge edge cases are valid, routed, and internally consistent');

@@ -1,6 +1,6 @@
 {
-  "version": "81",
-  "reviewedAt": "2026-10-06",
+  "version": "82",
+  "reviewedAt": "2026-12-09",
   "scope": "Salvage, piracy, smuggling, stolen and illegal cargo, Black Markets, cargo collection, Hatch Breakers, Search & Rescue, recovery missions, megaship salvage, and rescue logistics used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
     {
@@ -168,25 +168,20 @@
         "player piracy",
         "npc piracy"
       ],
-      "ruleOfThumb": "A practical piracy chain is interdict or meet the target, scan the manifest, demand cargo or disable the target, use Hatch Breakers if needed, collect the goods, then use an appropriate Black Market for stolen cargo.",
+      "ruleOfThumb": "The new Demand Cargo contact action offers low, medium and high value demands against NPCs; a manifest scan improves the value of surrendered cargo.",
       "details": [
-        "A Manifest Scanner prevents wasting time on empty or low-value targets.",
-        "Disabling drives or the cargo hatch can control an NPC target, but destruction is not required for successful piracy.",
-        "Against cooperative players, cargo abandoned by the victim can avoid stolen ownership; normal jettison does not.",
-        "Local security, jurisdiction and the target's legal status affect the criminal consequences of interdiction, assault and theft."
+        "Acceptance depends on demand value, threat, ship notoriety and pirate honour.",
+        "Hatch Breakers and cargo hatch damage remain alternatives; target destruction is not required.",
+        "Collect goods and verify an appropriate market: Criminal commodity markets accept stolen goods and black-market effects depend on ownership."
       ],
       "sources": [
         {
-          "name": "Elite Dangerous Wiki — Pirate",
-          "url": "https://elite-dangerous.fandom.com/wiki/Pirate"
-        },
-        {
-          "name": "Elite Dangerous Wiki — Hatch Breaker Limpet Controller",
-          "url": "https://elite-dangerous.fandom.com/wiki/Hatch_Breaker_Limpet_Controller"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
-      "stability": "stable"
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     },
     {
       "id": "black-market-basics",
@@ -199,25 +194,20 @@
         "stolen commodity",
         "illegal commodity"
       ],
-      "ruleOfThumb": "Use a station's Black Market for cargo the normal Commodity Market will not legally accept. Not every station has one, so check services before travelling there.",
+      "ruleOfThumb": "Check the market owner, station services and cargo legality. Criminal factions can accept stolen goods through their ordinary commodity market.",
       "details": [
-        "Black Markets are station Contacts services, separate from the normal Commodity Market.",
-        "They can purchase stolen and/or locally illegal commodities when that market accepts the commodity.",
-        "Cargo legality can change by jurisdiction, so a commodity illegal at one port may be legal elsewhere.",
-        "Reaching the Black Market still requires docking without an enforcement scan completing if your cargo is illegal there."
+        "Lawful black-market sales of stolen or illegal goods reduce the market owner's influence and security; equivalent sales at a Criminal black market increase them.",
+        "Smuggling from a Criminal market to a lawful black market provides an economic benefit to the supplier.",
+        "Availability depends on security and eligible port ownership; confirm reported services instead of inferring availability from system labels alone."
       ],
       "sources": [
         {
-          "name": "Elite Dangerous Wiki — Black Market",
-          "url": "https://elite-dangerous.fandom.com/wiki/Black_Market"
-        },
-        {
-          "name": "Elite Dangerous Wiki — Illegal Goods",
-          "url": "https://elite-dangerous.fandom.com/wiki/Illegal_Goods"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
-      "stability": "stable"
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     },
     {
       "id": "smuggling-scan-avoidance",
@@ -235,7 +225,7 @@
       "ruleOfThumb": "Smuggling is about preventing a completed authority scan: minimize exposure time, keep the ship cool when useful, use heatsinks if needed, and dock quickly rather than relying on Silent Running as invisibility.",
       "details": [
         "A low thermal signature can make detection and scan acquisition harder, but it does not make the ship literally invisible.",
-        "Silent Running closes heat vents and disables shields while heat continues to build internally.",
+        "Silent running generally disables shields; the Copperhead-exclusive Emissions Sink Stabiliser is the new exception. Heat still needs managing.",
         "Heatsinks can rapidly lower ship temperature and are usually safer than remaining in Silent Running for a long time.",
         "Fast approach, immediate docking clearance and a clean line through the mail slot reduce the time security has to finish a scan."
       ],
@@ -247,9 +237,13 @@
         {
           "name": "Elite Dangerous Wiki — Silent Running",
           "url": "https://elite-dangerous.fandom.com/wiki/Silent_Running"
+        },
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-09",
       "stability": "stable"
     },
     {
@@ -526,6 +520,33 @@
       ],
       "reviewedAt": "2026-10-06",
       "stability": "patch-sensitive"
+    },
+    {
+      "id": "black-market-security-availability",
+      "category": "Smuggling & Black Markets",
+      "topic": "Black market availability after Law & Disorder",
+      "keywords": [
+        "black market availability",
+        "criminal markets",
+        "high criminal",
+        "medium criminal",
+        "low criminal",
+        "un-policed"
+      ],
+      "ruleOfThumb": "Published eligibility rules depend on security and ownership. Check actual station services before traveling.",
+      "details": [
+        "In Low Security, Criminal faction presence enables lawful black markets; Medium Security requires an eligible Criminal-owned dockable port; High Security restricts these to planetary ports.",
+        "In Low Criminal the published rule specifies no black markets; Medium Criminal permits planetary black markets conditional on lawful market ownership; High Criminal permits black markets conditional on lawful market ownership.",
+        "There are additional specific port conditions; no general Un-policed rule was given. Criminal commodity markets can accept stolen goods."
+      ],
+      "sources": [
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
+      ],
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     }
   ]
 }

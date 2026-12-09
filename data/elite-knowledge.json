@@ -1,6 +1,6 @@
 {
-  "version": "66",
-  "reviewedAt": "2026-09-13",
+  "version": "67",
+  "reviewedAt": "2026-12-09",
   "scope": "Engineering, ship-building, Background Simulation, asteroid mining, and Rhino surface-mining reference knowledge used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
     {
@@ -1325,7 +1325,8 @@
       "details": [
         "Bounty vouchers come from killing wanted ships; Combat Bonds come from fighting for a side in a Conflict Zone. They are different transaction types.",
         "Outside conflict scoring, bounty vouchers are one of the standard positive BGS levers and are especially useful when the operation also wants positive security pressure.",
-        "Community documentation is mixed on whether ordinary bounty vouchers can serve as a secondary War tie-break input. Current operator guidance should therefore rely on CZ wins/objectives, Combat Bonds, and relevant combat missions for War/Civil War rather than assign bounty hunting as the primary war task."
+        "Community documentation is mixed on whether ordinary bounty vouchers can serve as a secondary War tie-break input. Current operator guidance should therefore rely on CZ wins/objectives, Combat Bonds, and relevant combat missions for War/Civil War rather than assign bounty hunting as the primary war task.",
+        "Law & Disorder allows remote and carrier Administrative Contact redemption without a local credit bonus. This does not establish where BGS credit is applied; verify attribution before counting remote or carrier redemptions."
       ],
       "commonMistakes": [
         "Calling bounty vouchers “combat bonds.”",
@@ -1335,7 +1336,7 @@
       "operations": [
         "For normal influence/security work, use measured bounty-voucher targets. For War/Civil War, issue CZ/Combat Bond orders first; treat any possible bounty tie-break contribution as secondary and uncertain."
       ],
-      "watchFor": "Precise attribution matters: confirm the faction that issued the voucher and the system in which you want the BGS effect.",
+      "watchFor": "Confirm the issuing faction and intended system; do not infer BGS credit from redemption location alone. Remote and carrier BGS attribution remains unverified.",
       "sources": [
         {
           "name": "The Complete BGS Guide 2025 v3.0",
@@ -1348,9 +1349,13 @@
         {
           "name": "Frontier Forums — current BGS war discussion",
           "url": "https://forums.frontier.co.uk/threads/imperial-campaign-targets-archon-delaine-in-beta-3-tucani-combat.638440/post-10647208"
+        },
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-13",
+      "reviewedAt": "2026-12-09",
       "stability": "community-reviewed"
     },
     {
@@ -1471,28 +1476,26 @@
         "illegal goods",
         "stolen goods"
       ],
-      "ruleOfThumb": "Black-market activity can apply negative pressure to the faction controlling the asset, so it should be treated as a deliberate BGS tool rather than harmless smuggling.",
+      "ruleOfThumb": "Black-market sales of stolen or illegal goods harm lawful market owners but support Criminal market owners in influence and security.",
       "details": [
-        "Historically, selling illegal/stolen goods at a black market has been used to damage the controlling faction.",
-        "Black-market availability and state interactions can vary by asset and current conditions."
+        "Determine the receiving market's controlling faction, not merely the system controller.",
+        "Successful smuggling from a Criminal market into a lawful black market benefits the supplying Criminal faction economically.",
+        "Criminal factions accept stolen goods on their regular commodity market for economic benefit.",
+        "Exact BGS magnitudes and automatic contribution eligibility are not yet verified."
       ],
       "commonMistakes": [],
       "operations": [
         "Only use black-market activity when leadership actually wants negative pressure on that asset owner."
       ],
-      "watchFor": "Never assume “selling is selling.” Legal profitable trade and black-market trade can push the BGS in opposite directions.",
+      "watchFor": "Do not recommend black-market sales to weaken a Criminal faction. Confirm market ownership and services first.",
       "sources": [
         {
-          "name": "INARA — Community BGS guide",
-          "url": "https://inara.cz/elite/logbook/18492/"
-        },
-        {
-          "name": "Elite Dangerous Wiki — Background Simulation",
-          "url": "https://elite-dangerous.fandom.com/wiki/Background_Simulation"
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-13",
-      "stability": "review often"
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     },
     {
       "id": "bgs-control",
@@ -2508,9 +2511,9 @@
         "anarchy",
         "theocracy"
       ],
-      "ruleOfThumb": "Conflict type is determined by government ethos: matching non-criminal ethos groups normally resolve through Election; different ethos groups resolve through War. Anarchy/Criminal factions go to War. If the two factions share the same home system and would otherwise fight a War, the conflict is a Civil War.",
+      "ruleOfThumb": "Conflict type is determined by government ethos: matching non-criminal ethos groups normally resolve through Election; different ethos groups resolve through War. Criminal (formerly Anarchy) factions go to War. If the two factions share the same home system and would otherwise fight a War, the conflict is a Civil War.",
       "details": [
-        "Criminal ethos: Anarchy. Criminal versus anything is War.",
+        "Criminal ethos: Criminal (formerly Anarchy). Criminal versus anything is War.",
         "Autocratic ethos: Dictatorship, Feudal, Patronage, Prison Colony; some legacy/Theocracy factions can have atypical hidden ethos.",
         "Corporate ethos: Corporate.",
         "Social ethos: Communism/Communist, Confederacy, Cooperative, Democracy; Theocracy can vary in older/legacy factions.",
@@ -2524,7 +2527,7 @@
       "operations": [
         "Before deliberately equalizing two factions, look up both ethos groups and predict the resulting conflict. This avoids creating the wrong type of contest."
       ],
-      "watchFor": "Some legacy factions have hidden/multiple ethos behavior that does not cleanly match the visible government label.",
+      "watchFor": "Some legacy factions have hidden/multiple ethos behavior that does not cleanly match the visible government label. Law & Disorder renamed Anarchy; conflict scoring changes were not announced, so existing conflict rules remain provisional pending verification.",
       "sources": [
         {
           "name": "The Complete BGS Guide 2025 v3.0",
@@ -2537,9 +2540,13 @@
         {
           "name": "Elite Dangerous Wiki — Background Simulation",
           "url": "https://elite-dangerous.fandom.com/wiki/Background_Simulation"
+        },
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
         }
       ],
-      "reviewedAt": "2026-09-13",
+      "reviewedAt": "2026-12-09",
       "stability": "reviewed",
       "quickFacts": [
         {
@@ -3678,6 +3685,34 @@
       ],
       "reviewedAt": "2026-09-13",
       "stability": "stable with market variability"
+    },
+    {
+      "id": "bgs-criminal-security",
+      "category": "BGS",
+      "topic": "Criminal government and security classifications",
+      "keywords": [
+        "anarchy",
+        "criminal government",
+        "criminal security",
+        "un-policed",
+        "enforcers",
+        "security states"
+      ],
+      "ruleOfThumb": "Criminal replaces Anarchy as a government; the security spectrum now includes organized criminal enforcement as well as lawful policing.",
+      "details": [
+        "The seven classifications are High, Medium and Low Security; Un-policed; Low, Medium and High Criminal.",
+        "Criminal-controlled system infrastructure contributes to criminal security rather than lawful security.",
+        "Criminal factions now issue fines and bounties, can receive bounty hunting support and have unlocked security states.",
+        "System security classification is not the same thing as a faction security state or slider. Legacy Anarchy security cannot automatically identify a current criminal security level."
+      ],
+      "sources": [
+        {
+          "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
+      ],
+      "reviewedAt": "2026-12-09",
+      "stability": "current-system"
     }
   ]
 }
