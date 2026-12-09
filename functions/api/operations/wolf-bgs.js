@@ -1,6 +1,7 @@
 import { json, readSession } from '../../../lib/auth.js';
 import { configuredTicksElapsed, nextConfiguredTickAfter, resolveSystemWorkCycle } from '../../../lib/daily-order-cycle.js';
 import { validatedConflictRows } from '../../../lib/bgs-conflict-validation.js';
+import { systemSecurityDisplay } from '../../../lib/system-security.js';
 
 const CONTROL_KV_KEY = 'wolf-bgs-control-v1';
 const SCOUT_SNAPSHOTS_KEY = 'wolf-bgs-scout-snapshots-v1';
@@ -544,6 +545,10 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
     pendingStates,
     recoveringStates,
     security: activeSource==='scout' && scout?.security ? scout.security : (row.security || ''),
+    securityDisplay: activeSource==='scout' && scout?.security
+      ? systemSecurityDisplay(scout.security,scout.population)
+      : systemSecurityDisplay(row.security,row.population),
+    securitySourceUpdated: activeSource==='scout' && scout?.security ? (scout.updatedAt || null) : (row.sourceUpdated || null),
     population: activeSource==='scout' && scout?.population !== null && scout?.population !== undefined ? scout.population : (row.population || null),
     sourceUpdated: activeSource==='manual' ? manualUpdated : (activeSource==='scout' ? scoutUpdated : (externalBoardCompleteThrough || boardOldestUpdatedAt || externalUpdated || null)),
     externalSourceUpdated:externalUpdated || null,

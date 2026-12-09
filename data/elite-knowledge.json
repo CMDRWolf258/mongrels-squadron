@@ -1,5 +1,5 @@
 {
-  "version": "67",
+  "version": "68",
   "reviewedAt": "2026-12-09",
   "scope": "Engineering, ship-building, Background Simulation, asteroid mining, and Rhino surface-mining reference knowledge used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
@@ -2562,7 +2562,7 @@
           "value": "Election"
         },
         {
-          "label": "Anarchy + anything",
+          "label": "Criminal + anything (existing rules)",
           "value": "War"
         },
         {
@@ -2580,7 +2580,7 @@
           "rows": [
             [
               "Criminal",
-              "Anarchy"
+              "Criminal (formerly Anarchy)"
             ],
             [
               "Autocratic",
@@ -2611,8 +2611,8 @@
           "body": "Both are Autocratic ethos → Election."
         },
         {
-          "title": "Anarchy vs Corporate",
-          "body": "Criminal/Anarchy always resolves through War."
+          "title": "Criminal vs Corporate",
+          "body": "Criminal ethos versus Corporate → War under existing rules; confirm post-update behavior."
         }
       ]
     },

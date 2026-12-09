@@ -1,6 +1,6 @@
 {
-  "version": "66",
-  "reviewedAt": "2026-09-13",
+  "version": "67",
+  "reviewedAt": "2026-12-09",
   "entries": [
     {
       "term": "Abrasion Blaster",
@@ -443,7 +443,25 @@
     {
       "term": "War",
       "expanded": "BGS Conflict",
-      "definition": "A combat-scored best-of-seven conflict between factions of incompatible ethos groups or involving Anarchy/Criminal ethos.",
+      "definition": "A combat-scored best-of-seven conflict between factions of incompatible ethos groups or involving Criminal ethos (formerly Anarchy).",
+      "category": "BGS"
+    },
+    {
+      "term": "Criminal",
+      "expanded": "Government type (formerly Anarchy)",
+      "definition": "Government type that can now issue bounties, deploy enforcers and use security states. Distinct from the system security classification.",
+      "category": "BGS"
+    },
+    {
+      "term": "Un-policed",
+      "expanded": "System security classification",
+      "definition": "No organized policing or enforcer presence. Legacy inhabited Anarchy reports need fresh data; the old label cannot identify a current criminal security level.",
+      "category": "BGS"
+    },
+    {
+      "term": "Criminal Security",
+      "expanded": "System security classification",
+      "definition": "Low, Medium or High Criminal describes organized criminal enforcement. It is separate from faction security states and sliders.",
       "category": "BGS"
     }
   ]

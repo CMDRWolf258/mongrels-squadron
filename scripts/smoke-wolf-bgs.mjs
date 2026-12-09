@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { validatedConflictObservation, validatedConflictRows } from '../lib/bgs-conflict-validation.js';
+import { systemSecurityDisplay } from '../lib/system-security.js';
+for(const [raw,label] of [
+  ['High','High Security'],['Medium Security','Medium Security'],['$SYSTEM_SECURITY_low;','Low Security'],
+  ['Un-Policed','Un-policed'],['Low Criminal','Low Criminal'],['Medium Criminal Security','Medium Criminal'],['High Criminal','High Criminal'],
+]){
+  assert.deepEqual(systemSecurityDisplay(raw),{label,classificationKnown:true});
+}
+assert.deepEqual(systemSecurityDisplay('Anarchy',0),{label:'Un-policed (legacy report)',classificationKnown:true});
+for(const population of [undefined,null,'',1000]){
+  assert.equal(systemSecurityDisplay('Anarchy',population).classificationKnown,false);
+}
+assert.equal(systemSecurityDisplay('NewUnknownEnum').classificationKnown,false);
+assert.equal(systemSecurityDisplay('').label,'Unknown');
 
 const critical = [
   'wolf-bgs/index.html', 'css/wolf-bgs.css', 'css/wolf-bgs-rules.css', 'css/wolf-bgs-sliders.css', 'css/wolf-bgs-order-preview.css', 'css/wolf-bgs-conflicts.css', 'css/wolf-bgs-conflict-lab-v2.css', 'css/wolf-bgs-publish.css', 'css/wolf-bgs-reports.css', 'css/wolf-bgs-lab.css',

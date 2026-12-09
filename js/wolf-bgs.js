@@ -445,6 +445,7 @@
           <span class="wolf-chip ${scoutActive ? 'wolf-scout-source-chip' : ''}">Active board <b>${html(snapshotSourceLabel)} · ${html(activeBoardAge)}</b></span>
           <span class="wolf-chip">BGS cycle <b>${html(cycle.cycleStartedAt ? `Started ${fmt(cycle.cycleStartedAt)}` : 'Current cycle window')}</b></span>
           <span class="wolf-chip">Population <b>${html(system.population ? Number(system.population).toLocaleString() : '—')}</b></span>
+          <span class="wolf-chip" title="${html(system.securitySourceUpdated ? `Security report: ${fmt(system.securitySourceUpdated)}` : 'Security report age unknown')}">System security <b>${html(system.securityDisplay?.label || system.security || 'Unknown')}</b>${system.securitySourceUpdated ? ` · ${html(age(system.securitySourceUpdated))}` : ''}</span>
           ${timeline && timeline.phase !== 'none' ? `<span class="wolf-chip wolf-conflict-day-chip">Conflict day <b>${html(dayText || 'DAY ?')}</b>${daySource ? ` · ${html(daySource)}` : ''}${timeline.overdue ? ' · VERIFY' : ''}</span>` : ''}
           ${score ? `<span class="wolf-chip wolf-conflict-score-chip">Conflict score <b>${html(conflictScoreText(system))}</b>${score.opponentFaction ? ` vs ${html(score.opponentFaction)}` : ''}${scoreAge ? ` · ${html(scoreAge)}` : ''}${score.stale ? ' · last known' : ''}</span>` : ''}
           ${system.hasCustomSettings ? '<span class="wolf-chip custom">Custom settings</span>' : '<span class="wolf-chip">System defaults</span>'}
