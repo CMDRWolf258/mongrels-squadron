@@ -434,6 +434,7 @@ function normalizeSnapshot(value) {
     updatedAt,
     systemFaction:normalizeSystemFaction(value.systemFaction),
     security:cleanText(value.security, '', 80),
+    securityLocalized:cleanText(value.securityLocalized, '', 120),
     population:safeInteger(value.population),
     factions,
     conflicts,

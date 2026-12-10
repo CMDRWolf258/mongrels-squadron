@@ -26,7 +26,7 @@ want = {
     "_recover_trade_lots_from_recent_journals", "_restore_trade_origin_for_sale",
     "_next_trade_sale_ordinal",
     "_hud_srv_active",
-    "_next_exploration_sale_ordinal",
+    "_next_exploration_sale_ordinal", "_build_payload", "_state_names", "_conflict_side",
 }
 functions = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in want]
 missing = want - {n.name for n in functions}
@@ -497,3 +497,11 @@ assert ordinals("Wolf258",payload)==2
 assert ordinals("Wolf258",{**payload,"amount":123})==1
 assert ordinals("Other CMDR",payload)==1
 print("Scout Universal Cartographics sale payload, privacy, carrier, and same-second tests passed")
+
+# Synthetic evidence fixture: preserve unknown raw tokens and optional localized text.
+security_entry = {"event": "FSDJump", "timestamp": "2026-12-10T00:00:00Z", "StarSystem": "Test", "SystemSecurity": "$synthetic_unknown;", "SystemSecurity_Localised": "Synthetic label"}
+security_payload = scope["_build_payload"](security_entry, "")
+assert security_payload["security"] == "$synthetic_unknown;"
+assert security_payload["securityLocalized"] == "Synthetic label"
+security_entry.pop("SystemSecurity_Localised")
+assert scope["_build_payload"](security_entry, "")["securityLocalized"] == ""
