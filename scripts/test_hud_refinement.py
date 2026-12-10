@@ -111,3 +111,18 @@ assert '"NONE CONFIRMED"' in source
 assert 'selection["mode"] == "custom"' in source
 assert 'path == "/api/bounties/clear"' in source
 print("HUD refinement: alert order, timing, history, route filtering and local bounty correction PASSED")
+
+
+# Historical service observations remain readable and deduplicated.
+service_names={"display_text","display_service_key","display_service_labels"}
+service_nodes=[node for node in tree.body if
+    (isinstance(node,ast.FunctionDef) and node.name in service_names) or
+    (isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and
+        t.id=="DISPLAY_SERVICE_FLAGS" for t in node.targets))]
+service_scope={"re":re,"Any":Any}
+exec(compile(ast.Module(body=service_nodes,type_ignores=[]),str(path),"exec"),service_scope)
+labels=service_scope["display_service_labels"]
+assert labels(["Interstellar Factors","Interstellar Factors Contact",
+               "Interstellar Factors Contact (retired in Live)","Market"])==[
+    "Interstellar Factors Contact (retired in Live)","Market"]
+assert labels(["Administrative Contact","Record Cleaner"])==["Administrative Contact","Record Cleaner"]
