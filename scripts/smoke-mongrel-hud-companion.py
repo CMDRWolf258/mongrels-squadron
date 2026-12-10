@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"downloads"/"mongrel-hud"))
 import mongrel_hud as hud
 
-assert hud.APP_VERSION=="0.18.42"
+assert hud.APP_VERSION=="0.18.43"
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
@@ -127,7 +127,7 @@ assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.38"}) is Fal
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.41"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.42"}) is False
+assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.43"}) is False
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.43"}) is True
 release=hud.update_from_release_payload({
     "name":"Mongrel HUD Windows v0.18.43",
@@ -724,7 +724,7 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
-    assert hud.APP_VERSION=="0.18.42"
+    assert hud.APP_VERSION=="0.18.43"
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
