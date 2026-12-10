@@ -4611,6 +4611,7 @@ def _build_payload(entry: Mapping[str, Any], fallback_system: str) -> Optional[d
             "state": str(system_faction.get("FactionState") or ""),
         },
         "security": str(entry.get("SystemSecurity") or ""),
+        "securityLocalized": str(entry.get("SystemSecurity_Localised") or ""),
         "population": entry.get("Population"),
         "factions": factions,
         "conflicts": conflicts,
