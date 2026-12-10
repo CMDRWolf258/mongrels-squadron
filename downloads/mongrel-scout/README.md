@@ -1,3 +1,7 @@
+## Scout 1.14.15 — Law & Disorder security evidence
+
+Preserves the optional localized system security label alongside the original journal security identifier in Scout BGS snapshots. Unknown identifiers remain unclassified; historical entries without localized labels remain compatible. No changes to reward eligibility, payouts, BGS calculations or refresh cadence. Live gameplay validation remains pending.
+
 ## Scout 1.14.14 — Automatic construction completion
 
 When a live ColonisationConstructionDepot journal event explicitly reports ConstructionComplete=true, Scout matches a unique active Raven project by market ID and system, queues its completion after earlier delivery reports, calls Raven's dedicated completion endpoint and verifies the exact project's complete flag. Zero calculated materials alone never trigger closure. Repeated completion events cannot resend an ambiguous irreversible write; verification can resolve a pending warning without another POST. Projects remain visible until Raven's active list changes. Reporting must be enabled with the existing API key. HUD 0.18.41 is unchanged. Historical deliveries/completions are not replayed.
