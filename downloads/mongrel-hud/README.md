@@ -1,3 +1,8 @@
+## Mongrel HUD 0.18.44 — station service display compatibility
+
+- Standardizes explicitly reported Record Cleaner and Administrative Contact names and deduplicates case variants.
+- Preserves retired Interstellar Factors labels and unknown services; does not infer service availability.
+
 ## Mongrel HUD 0.18.43 — Law & Disorder station services
 
 Historical Interstellar Factors observations are labeled retired in Live. Existing observations remain intact; no new service availability is inferred. Scout is unchanged.
