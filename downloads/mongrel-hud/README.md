@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.43 — Law & Disorder station services
+
+Historical Interstellar Factors observations are labeled retired in Live. Existing observations remain intact; no new service availability is inferred. Scout is unchanged.
+
 ## Mongrel HUD 0.18.42 — Camera deck and Photo Setup
 
 Adds Enter/Exit Free Camera, Attach/Detach (lock to vehicle), Camera/Ship Controls, Camera HUD and speed decrement/increment to the Camera profile, arranged into touch-friendly groups. Fixes the ship camera suite binding import (`PhotoCameraToggle`) while preserving manual overrides. Photo Setup sends a bounded, user-triggered camera-only sequence: suite, optional Enter Free Camera, HUD toggle, Camera/Ship toggle, and 0–8 speed increments (default 3). Options are stored per browser; start in normal cockpit view because game camera toggle state cannot be verified. Required mappings are preflighted, input is serialized and stops on focus loss; never retry a partially executed macro automatically. No Scout changes. Live camera behavior still requires game verification.
