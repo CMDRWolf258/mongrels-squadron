@@ -2107,6 +2107,9 @@ def display_service_labels(values):
         return []
     known = {display_service_key(v): v for v in DISPLAY_SERVICE_FLAGS.values()}
     known["market"] = "Market"
+    # Canonicalize explicit service names only; do not infer provider flags.
+    known["administrativecontact"] = "Administrative Contact"
+    known["recordcleaner"] = "Record Cleaner"
     labels = {}
     for value in values[:120]:
         name = display_text(value.get("name") if isinstance(value, dict) else value)
