@@ -126,3 +126,8 @@ assert labels(["Interstellar Factors","Interstellar Factors Contact",
                "Interstellar Factors Contact (retired in Live)","Market"])==[
     "Interstellar Factors Contact (retired in Live)","Market"]
 assert labels(["Administrative Contact","Record Cleaner"])==["Administrative Contact","Record Cleaner"]
+
+assert labels(["record cleaner", "Record Cleaner", "ADMINISTRATIVE CONTACT", "Administrative Contact"]) == ["Record Cleaner", "Administrative Contact"]
+assert labels(["Interstellar Factors"]) == ["Interstellar Factors Contact (retired in Live)"]
+assert labels(["Market"]) == ["Market"]
+assert labels(["Unverified Service"]) == ["Unverified Service"]
