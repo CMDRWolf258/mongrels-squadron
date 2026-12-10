@@ -54,3 +54,13 @@ assert.match(byId(general,'bgs-bounties').watchFor,/unverified/i);
 assert.ok(byId(salvage,'black-market-security-availability'));
 assert.ok(assistantContext.includes("'record cleaner'"));
 console.log('✓ Elite knowledge edge cases are valid, routed, and internally consistent');
+
+const combat=readJson('data/elite-knowledge-combat.json');
+assert.match(byId(combat,'combat-silent-running').ruleOfThumb,/Copperhead.*Emissions Sink Stabiliser/);
+const equipment=byId(combat,'law-disorder-equipment-reference');
+assert.ok(equipment.details.filter(row=>/Copperhead-only/.test(row)).length===2);
+assert.match(equipment.ruleOfThumb,/Kill Warrant Scanner is retired/);
+const merc=readJson('data/elite-knowledge-merc-modules.json');
+const pending=merc.entries[0].tables.find(t=>t.title.startsWith('Law & Disorder'));
+assert.equal(pending.rows.length,2);
+assert.ok(pending.rows.every(row=>row.slice(1).every(value=>value==='Unverified')));

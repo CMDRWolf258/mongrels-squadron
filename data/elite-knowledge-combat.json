@@ -7,7 +7,14 @@
       "id": "combat-pip-management",
       "category": "Combat Fundamentals",
       "topic": "Power Distributor Pip Management",
-      "keywords": ["pips", "pip management", "sys eng wep", "power distributor", "combat pips", "4 pips"],
+      "keywords": [
+        "pips",
+        "pip management",
+        "sys eng wep",
+        "power distributor",
+        "combat pips",
+        "4 pips"
+      ],
       "ruleOfThumb": "Treat pips as an active combat control, not a fixed setting. Move power toward SYS when taking shield damage, ENG when maneuvering or escaping, and WEP when sustained weapon draw becomes the limiting factor.",
       "details": [
         "A ship has six pips to distribute across SYS, ENG and WEP, with a maximum of four pips in any one capacitor.",
@@ -24,8 +31,14 @@
       "pve": "Dynamic pips make even routine PvE safer and faster, especially in Conflict Zones and high-threat bounty fights.",
       "pvp": "Pip timing is one of the defining PvP fundamentals because incoming damage, boost timing and weapon windows change from second to second.",
       "sources": [
-        {"name": "NEWP — PvE Combat Guide", "url": "https://newp.io/pve"},
-        {"name": "E:D Black Box — Combat", "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"}
+        {
+          "name": "NEWP — PvE Combat Guide",
+          "url": "https://newp.io/pve"
+        },
+        {
+          "name": "E:D Black Box — Combat",
+          "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -34,7 +47,14 @@
       "id": "combat-sys-pips",
       "category": "Combat Fundamentals",
       "topic": "SYS Pips & Shield Durability",
-      "keywords": ["sys pips", "shield pips", "4 sys", "shield strength", "shield resistance", "2.5x shields"],
+      "keywords": [
+        "sys pips",
+        "shield pips",
+        "4 sys",
+        "shield strength",
+        "shield resistance",
+        "2.5x shields"
+      ],
       "ruleOfThumb": "When a shielded ship is about to take serious fire, move toward 4 SYS. Four SYS pips reduce incoming shield damage enough to make the shield roughly 2.5 times as durable as it is at zero SYS pips.",
       "details": [
         "Shield-pip protection is applied as damage resistance while the shield is active.",
@@ -43,16 +63,28 @@
         "SYS pips do not create shield megajoules permanently; the benefit changes as pips are moved."
       ],
       "quickFacts": [
-        {"label": "4 SYS", "value": "~60% shield damage reduction"},
-        {"label": "Effective durability", "value": "~2.5x vs 0 SYS pips"}
+        {
+          "label": "4 SYS",
+          "value": "~60% shield damage reduction"
+        },
+        {
+          "label": "Effective durability",
+          "value": "~2.5x vs 0 SYS pips"
+        }
       ],
       "commonMistakes": [
         "Comparing two shield builds without considering how they will actually be pip-managed in combat.",
         "Waiting until after a large plasma or rail volley lands before moving pips into SYS."
       ],
       "sources": [
-        {"name": "Elite Dangerous Wiki — Shield Generator", "url": "https://elite-dangerous.fandom.com/wiki/Shield_Generator"},
-        {"name": "NEWP — PvE Combat Guide", "url": "https://newp.io/pve"}
+        {
+          "name": "Elite Dangerous Wiki — Shield Generator",
+          "url": "https://elite-dangerous.fandom.com/wiki/Shield_Generator"
+        },
+        {
+          "name": "NEWP — PvE Combat Guide",
+          "url": "https://newp.io/pve"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -61,7 +93,14 @@
       "id": "combat-eng-pips",
       "category": "Combat Fundamentals",
       "topic": "ENG Pips, Boosting & Range Control",
-      "keywords": ["eng pips", "engine pips", "boost", "boost recharge", "range control", "maneuverability"],
+      "keywords": [
+        "eng pips",
+        "engine pips",
+        "boost",
+        "boost recharge",
+        "range control",
+        "maneuverability"
+      ],
       "ruleOfThumb": "Use ENG pips whenever positioning is the problem: closing, extending, turning, dodging or maintaining boost cadence. A weapon solution is useless if you cannot put the ship in the right place.",
       "details": [
         "ENG pips recharge the engine capacitor that pays for boosts.",
@@ -73,8 +112,14 @@
         "Burning the ENG capacitor empty and losing the ability to boost at the moment an escape or reversal is needed."
       ],
       "sources": [
-        {"name": "NEWP — PvE Combat Guide", "url": "https://newp.io/pve"},
-        {"name": "E:D Black Box — Combat", "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"}
+        {
+          "name": "NEWP — PvE Combat Guide",
+          "url": "https://newp.io/pve"
+        },
+        {
+          "name": "E:D Black Box — Combat",
+          "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -83,7 +128,13 @@
       "id": "combat-wep-pips",
       "category": "Combat Fundamentals",
       "topic": "WEP Pips, Capacitor & Heat",
-      "keywords": ["wep pips", "weapon pips", "weapon capacitor", "weapon heat", "distributor draw"],
+      "keywords": [
+        "wep pips",
+        "weapon pips",
+        "weapon capacitor",
+        "weapon heat",
+        "distributor draw"
+      ],
       "ruleOfThumb": "Use WEP pips to keep the weapon capacitor healthy during sustained firing. Do not confuse WEP pips with a direct damage multiplier; their practical value is capacitor recharge and improved heat behavior for distributor-hungry weapons.",
       "details": [
         "Energy-intensive weapons such as lasers, rail guns and plasma accelerators can drain WEP quickly.",
@@ -95,8 +146,14 @@
         "Leaving four pips in WEP between firing windows while neglecting shields or positioning."
       ],
       "sources": [
-        {"name": "NEWP — PvE Combat Guide", "url": "https://newp.io/pve"},
-        {"name": "E:D Black Box — Combat", "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"}
+        {
+          "name": "NEWP — PvE Combat Guide",
+          "url": "https://newp.io/pve"
+        },
+        {
+          "name": "E:D Black Box — Combat",
+          "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -105,7 +162,14 @@
       "id": "combat-weapon-mounts",
       "category": "Combat Fundamentals",
       "topic": "Fixed vs Gimballed vs Turreted Weapons",
-      "keywords": ["fixed weapons", "gimballed", "gimbaled", "turreted", "weapon mounts", "chaff"],
+      "keywords": [
+        "fixed weapons",
+        "gimballed",
+        "gimbaled",
+        "turreted",
+        "weapon mounts",
+        "chaff"
+      ],
       "ruleOfThumb": "Choose the mount style around how reliably you can land hits. Fixed weapons reward aim and are immune to chaff tracking disruption; gimbals trade some raw performance for easier tracking; turrets maximize firing arc at a larger damage tradeoff.",
       "details": [
         "Fixed weapons require manual aim and are the common choice for weapons where accuracy and PvP resistance to countermeasures matter most.",
@@ -116,8 +180,14 @@
       "pve": "Gimbals are often the easiest path to strong practical DPS while learning a ship.",
       "pvp": "Fixed weapons are common because human opponents use chaff, low-signature tactics and aggressive maneuvering that can reduce assisted tracking reliability.",
       "sources": [
-        {"name": "E:D Black Box — Combat", "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"},
-        {"name": "Elite Dangerous Wiki — Chaff Launcher", "url": "https://elite-dangerous.fandom.com/wiki/Chaff_Launcher"}
+        {
+          "name": "E:D Black Box — Combat",
+          "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"
+        },
+        {
+          "name": "Elite Dangerous Wiki — Chaff Launcher",
+          "url": "https://elite-dangerous.fandom.com/wiki/Chaff_Launcher"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -126,7 +196,13 @@
       "id": "combat-chaff",
       "category": "Combat Defensive Tools",
       "topic": "Chaff Launcher",
-      "keywords": ["chaff", "chaff launcher", "gimbals", "turrets", "tracking disruption"],
+      "keywords": [
+        "chaff",
+        "chaff launcher",
+        "gimbals",
+        "turrets",
+        "tracking disruption"
+      ],
       "ruleOfThumb": "Use chaff to spoil the tracking of gimballed and turreted weapons. It is strongest when the opponent relies heavily on assisted tracking and much less valuable against fixed weapons.",
       "details": [
         "Chaff is a utility-mount countermeasure with limited ammunition.",
@@ -138,7 +214,10 @@
         "Burning through all chaff charges early in a long fight without regard to the opponent's firing windows."
       ],
       "sources": [
-        {"name": "Elite Dangerous Wiki — Chaff Launcher", "url": "https://elite-dangerous.fandom.com/wiki/Chaff_Launcher"}
+        {
+          "name": "Elite Dangerous Wiki — Chaff Launcher",
+          "url": "https://elite-dangerous.fandom.com/wiki/Chaff_Launcher"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -147,30 +226,51 @@
       "id": "combat-silent-running",
       "category": "Combat Defensive Tools",
       "topic": "Silent Running & Low Signature",
-      "keywords": ["silent running", "low signature", "cold ship", "heat signature", "stealth", "target lock"],
-      "ruleOfThumb": "Silent Running is a heat-management and signature tactic, not a cloak. It drops shields and closes the ship's radiators, reducing signature while heat builds internally.",
+      "keywords": [
+        "silent running",
+        "low signature",
+        "cold ship",
+        "heat signature",
+        "stealth",
+        "target lock"
+      ],
+      "ruleOfThumb": "Silent Running reduces thermal signature but is not a cloak. Shields normally shut down; the Copperhead with an Emissions Sink Stabiliser is the confirmed exception.",
       "details": [
-        "Engaging Silent Running takes shields offline and prevents normal heat rejection through the radiators.",
+        "Silent Running closes radiators and normally disables shields. The Copperhead-exclusive Emissions Sink Stabiliser allows shields to remain active.",
         "A lower thermal signature makes target lock more difficult at range, especially for weapons and systems that depend on a resolved target.",
         "Heat continues accumulating from active modules and weapons, so heatsinks and disciplined module use are common parts of a silent-running plan.",
         "Very close opponents can still resolve a low-signature ship, and untargeted/fixed manual fire remains possible."
       ],
       "commonMistakes": [
         "Treating Silent Running as complete invisibility.",
-        "Activating it on a shield-dependent build without understanding that shields go offline.",
+        "Assuming shields remain active on a standard ship without the Copperhead-exclusive stabiliser.",
         "Ignoring heat buildup while the radiators are closed."
       ],
       "sources": [
-        {"name": "Elite Dangerous Wiki — Silent Running", "url": "https://elite-dangerous.fandom.com/wiki/Silent_Running"}
+        {
+          "name": "Elite Dangerous Wiki — Silent Running",
+          "url": "https://elite-dangerous.fandom.com/wiki/Silent_Running"
+        },
+        {
+          "name": "Frontier — Law & Disorder update, 9 December 2026",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-09",
       "stability": "stable"
     },
     {
       "id": "combat-shield-cell-bank",
       "category": "Combat Defensive Tools",
       "topic": "Shield Cell Banks (SCBs)",
-      "keywords": ["shield cell bank", "scb", "banking", "shield cell", "feedback cascade", "heatsink"],
+      "keywords": [
+        "shield cell bank",
+        "scb",
+        "banking",
+        "shield cell",
+        "feedback cascade",
+        "heatsink"
+      ],
       "ruleOfThumb": "Use an SCB before the shield collapses, protect the spin-up window, and plan for the heat. Feedback Cascade rail hits during spin-up can sharply reduce the cell's reinforcement.",
       "details": [
         "An SCB restores an active shield; it cannot restore a shield that has already collapsed.",
@@ -185,7 +285,10 @@
       ],
       "pvp": "In PvP, watch for rail-equipped opponents and vary timing/position so the bank is harder to cancel.",
       "sources": [
-        {"name": "Elite Dangerous Wiki — Shield Cell Bank", "url": "https://elite-dangerous.fandom.com/wiki/Shield_Cell_Bank"}
+        {
+          "name": "Elite Dangerous Wiki — Shield Cell Bank",
+          "url": "https://elite-dangerous.fandom.com/wiki/Shield_Cell_Bank"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -194,7 +297,14 @@
       "id": "combat-high-wake-escape",
       "category": "PvP Fundamentals",
       "topic": "High-Wake Escape Procedure",
-      "keywords": ["high wake", "escape pvp", "interdiction escape", "target next system", "submit interdiction", "wake out"],
+      "keywords": [
+        "high wake",
+        "escape pvp",
+        "interdiction escape",
+        "target next system",
+        "submit interdiction",
+        "wake out"
+      ],
       "ruleOfThumb": "If survival is the objective, prepare a hyperspace destination before trouble starts. After an interdiction you cannot win, create distance, manage pips for survival and boost, then high-wake to another system as soon as the FSD is ready.",
       "details": [
         "A practical Open-Play habit is to keep Target Next System in Route bound so an escape destination can be selected quickly.",
@@ -208,7 +318,10 @@
         "Continuing to trade shots when the real objective is survival."
       ],
       "sources": [
-        {"name": "INARA — New Pirate Initiative PvP Guide", "url": "https://inara.cz/elite/squadron-document/7234/3201/"}
+        {
+          "name": "INARA — New Pirate Initiative PvP Guide",
+          "url": "https://inara.cz/elite/squadron-document/7234/3201/"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "community-reviewed"
@@ -217,7 +330,14 @@
       "id": "combat-flight-assist-off",
       "category": "PvP Fundamentals",
       "topic": "Flight Assist Off in Combat",
-      "keywords": ["fa off", "flight assist off", "reverski", "vector", "turning", "lateral thrust"],
+      "keywords": [
+        "fa off",
+        "flight assist off",
+        "reverski",
+        "vector",
+        "turning",
+        "lateral thrust"
+      ],
       "ruleOfThumb": "FA-Off is a vector-control tool, not a requirement for every pilot. Use it when you need the ship's facing direction to separate from its current travel vector or when you want stronger control over reversals and lateral movement.",
       "details": [
         "With Flight Assist Off, the ship stops automatically cancelling translational drift, so velocity must be managed manually.",
@@ -229,7 +349,10 @@
         "Practicing only in live high-stakes fights instead of controlled drills or duels."
       ],
       "sources": [
-        {"name": "INARA — New Pirate Initiative PvP Tactics", "url": "https://inara.cz/elite/cmdr-logbook-entry/269312/61925/"}
+        {
+          "name": "INARA — New Pirate Initiative PvP Tactics",
+          "url": "https://inara.cz/elite/cmdr-logbook-entry/269312/61925/"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "community-reviewed"
@@ -238,7 +361,14 @@
       "id": "combat-range-control",
       "category": "PvP Fundamentals",
       "topic": "Range Control & Engagement Geometry",
-      "keywords": ["range control", "engagement range", "jousting", "orbit", "time on target", "boost turn"],
+      "keywords": [
+        "range control",
+        "engagement range",
+        "jousting",
+        "orbit",
+        "time on target",
+        "boost turn"
+      ],
       "ruleOfThumb": "Range control is the fight. Try to keep the opponent inside the envelope where your weapons, convergence and ship handling are strongest while denying the range their build wants.",
       "details": [
         "Projectile speed, falloff, convergence and weapon type determine the range where a loadout is easiest to use effectively.",
@@ -248,8 +378,14 @@
       "pve": "Range control makes fixed weapons and subsystem targeting much easier against NPCs.",
       "pvp": "Human opponents actively fight for their preferred range, so range control and boost timing become central skills rather than optional polish.",
       "sources": [
-        {"name": "INARA — New Pirate Initiative PvP Tactics", "url": "https://inara.cz/elite/cmdr-logbook-entry/269312/61925/"},
-        {"name": "E:D Black Box — Combat", "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"}
+        {
+          "name": "INARA — New Pirate Initiative PvP Tactics",
+          "url": "https://inara.cz/elite/cmdr-logbook-entry/269312/61925/"
+        },
+        {
+          "name": "E:D Black Box — Combat",
+          "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "community-reviewed"
@@ -258,7 +394,14 @@
       "id": "combat-subsystem-targeting",
       "category": "Combat Fundamentals",
       "topic": "Subsystem Targeting",
-      "keywords": ["subsystem targeting", "module targeting", "power plant", "thrusters", "fsd", "module sniping"],
+      "keywords": [
+        "subsystem targeting",
+        "module targeting",
+        "power plant",
+        "thrusters",
+        "fsd",
+        "module sniping"
+      ],
       "ruleOfThumb": "Once hull is exposed, target the module that best serves the objective. Thrusters or FSD can stop an escape; Power Plant pressure can shorten a kill; weapons or distributor damage can reduce return fire.",
       "details": [
         "Subsystem targeting lets weapons concentrate damage on a selected internal or external module rather than only reducing hull.",
@@ -271,8 +414,14 @@
         "Ignoring firing geometry and expecting center-mass shots to damage any selected internal module equally well."
       ],
       "sources": [
-        {"name": "E:D Black Box — Combat", "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"},
-        {"name": "Mongrels Reference — Super Penetrator", "url": "/guides/reference/#weapon-super-penetrator"}
+        {
+          "name": "E:D Black Box — Combat",
+          "url": "https://edblackbox.com/guides/systems/activity-guides/combat.html"
+        },
+        {
+          "name": "Mongrels Reference — Super Penetrator",
+          "url": "/guides/reference/#weapon-super-penetrator"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "stable"
@@ -281,7 +430,14 @@
       "id": "pvp-practice-progression",
       "category": "PvP Fundamentals",
       "topic": "PvP Training Progression",
-      "keywords": ["pvp training", "practice duel", "learn pvp", "combat training", "duel", "sparring"],
+      "keywords": [
+        "pvp training",
+        "practice duel",
+        "learn pvp",
+        "combat training",
+        "duel",
+        "sparring"
+      ],
       "ruleOfThumb": "Learn PvP in layers: first survive and escape, then practice controlled duels, then refine pips, range control, fixed-weapon aim and matchup knowledge. Losing practice fights is useful if you review why.",
       "details": [
         "Open-Play survival skills are valuable even for members who do not intend to become dedicated PvP pilots.",
@@ -291,10 +447,43 @@
       ],
       "operations": "For squad training, pair newer pilots with experienced members and define the drill: escape, fixed aim, pip management, reversals, shield banking or full duel. Do not try to train every skill at once.",
       "sources": [
-        {"name": "INARA — New Pirate Initiative PvP Guide", "url": "https://inara.cz/elite/squadron-document/7234/3201/"}
+        {
+          "name": "INARA — New Pirate Initiative PvP Guide",
+          "url": "https://inara.cz/elite/squadron-document/7234/3201/"
+        }
       ],
       "reviewedAt": "2026-09-14",
       "stability": "community-reviewed"
+    },
+    {
+      "id": "law-disorder-equipment-reference",
+      "category": "Combat Defensive Tools",
+      "topic": "Law & Disorder equipment and Copperhead restrictions",
+      "keywords": [
+        "Copperhead",
+        "Manifest Scan Neutraliser",
+        "Emissions Sink Stabiliser",
+        "FSD Destabiliser Mine Launcher",
+        "Scanner Scrambler",
+        "Kill Warrant Scanner",
+        "KWS"
+      ],
+      "ruleOfThumb": "Use the new equipment only where compatible; Kill Warrant Scanner is retired in Live.",
+      "details": [
+        "Manifest Scan Neutraliser: Copperhead-only utility module that makes a completed manifest scan report an empty hold while active.",
+        "Emissions Sink Stabiliser: Copperhead-only optional internal that retains shields during silent running and changes capacitor and speed characteristics.",
+        "FSD Destabiliser Mine Launcher: available in small, medium and large hardpoint sizes; creates a local mass-lock area.",
+        "Scanner Scrambler: utility module that prolongs passive and manifest scans.",
+        "Historical Kill Warrant Scanner records remain valid historical data; the module is no longer available in Live."
+      ],
+      "sources": [
+        {
+          "name": "Frontier — Law & Disorder update, 9 December 2026",
+          "url": "https://steamdb.info/patchnotes/27235210/"
+        }
+      ],
+      "reviewedAt": "2026-12-09",
+      "stability": "release-notes-confirmed"
     }
   ]
 }
