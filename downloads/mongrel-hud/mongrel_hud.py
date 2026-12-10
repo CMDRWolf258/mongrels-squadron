@@ -2088,7 +2088,7 @@ def display_construction_site(station):
 DISPLAY_SERVICE_FLAGS = {
     "blackMarket": "Black Market", "shipyard": "Shipyard", "outfitting": "Outfitting",
     "refuel": "Refuel", "repair": "Repair", "restock": "Restock", "contacts": "Contacts",
-    "crewLounge": "Crew Lounge", "interstellarFactors": "Interstellar Factors Contact",
+    "crewLounge": "Crew Lounge", "interstellarFactors": "Interstellar Factors Contact (retired in Live)",
     "universalCartographics": "Universal Cartographics", "materialTrader": "Material Trader",
     "technologyBroker": "Technology Broker", "searchAndRescue": "Search and Rescue",
     "tuning": "Tuning", "missions": "Missions", "engineer": "Engineer",
@@ -2098,6 +2098,7 @@ DISPLAY_SERVICE_FLAGS = {
 def display_service_key(value):
     key = re.sub(r"[^a-z0-9]", "", display_text(value).casefold())
     return {"interstellarfactors": "interstellarfactorscontact",
+            "interstellarfactorscontactretiredinlive": "interstellarfactorscontact",
             "commoditiesmarket": "market", "commoditymarket": "market"}.get(key, key)
 
 
