@@ -1234,3 +1234,11 @@ console.log("✓ Exact Raven surface design photos and no misleading generic fal
   assert.match(html,/Actual design unknown/);
 }
 console.log("✓ Orbital outpost photos restored; exact Raven matches preserved and surface guesses excluded");
+
+{
+  const h=harness(),c=h.controller;
+  c.setState({connected:true,scout:{system:{name:"Test",address:"123"}}});
+  c.setDataReport({address:"123",status:"available",fetchedAt:Date.now()/1000,data:{security:"Anarchy",stations:[],bodies:[],factions:[]}});
+  c.renderDataDisplay();
+  assert.match(h.node("dataSystemMeta").textContent,/Security \(Spansh\): Anarchy/);
+}

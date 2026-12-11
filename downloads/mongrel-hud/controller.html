@@ -1565,7 +1565,7 @@ function dataRemoteTarget(selection){
   var main=dataArray(r.bodies).find(b=>b.mainStar===true);
   var freshness=source.status==="stale"?"Spansh unavailable · cached destination report":source.fetchedAt?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":"Spansh · community report";
   return header+dataMetrics([["Population",dataFmt(r.population)],["Reported facilities",dataArray(r.stations).length],["Reported bodies",dataArray(r.bodies).length]])+
-    dataRows([["Primary star",main&&main.type],["Security",r.security],["Allegiance",r.allegiance],["Government",r.government],["Controlling faction",r.controllingFaction],["Economy",r.economy],["Power",r.power]])+
+    dataRows([["Primary star",main&&main.type],["Security (Spansh)",r.security],["Allegiance",r.allegiance],["Government",r.government],["Controlling faction",r.controllingFaction],["Economy",r.economy],["Power",r.power]])+
     '<div class="data-sub">'+dataText(freshness)+'</div>'+(r.updatedAt?'<div class="data-sub">System report: '+dataText(r.updatedAt)+'</div>':"");
 }
 function dataGauge(label,value,capacity,unit){
@@ -1638,7 +1638,7 @@ function renderDataDisplay(){
   if(dataDetailKey&&dataDetailKey!==c.addr)closeDataDetail();
   var pinned=pinnedDataTarget(c);
   setText(el("dataSystemName"),sys.name||"Awaiting telemetry");
-  setText(el("dataSystemMeta"),[report.security,report.allegiance,report.government].filter(Boolean).join(" · ")||"Live location via Scout");
+  setText(el("dataSystemMeta"),[report.security?"Security (Spansh): "+report.security:"",report.allegiance,report.government].filter(Boolean).join(" · ")||"Live location via Scout");
   var source=dataReport&&String(dataReport.address)===c.addr?dataReport:{};
   setText(el("dataSource"),!(state&&state.connected)?"Scout disconnected · last observation":dataLoading?"Receiving Spansh data…":source.status==="available"?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":source.status==="stale"?"Spansh unavailable · cached data":source.status==="unavailable"?"Spansh unavailable":"Awaiting community data");
   var raven=dataObj(report.ravenDesigns);
