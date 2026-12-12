@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolveSystemWorkCycle } from '../lib/daily-order-cycle.js';
 import { validatedConflictRows } from '../lib/bgs-conflict-validation.js';
@@ -1179,7 +1180,7 @@ for (const endpoint of [zipSource,apiZipSource]) {
   assert.ok(endpoint.includes("path:'THIRD_PARTY_NOTICES.md'"));
   assert.ok(endpoint.includes("path:'licenses/Apache-2.0.txt'"));
   const handler = new Function(endpoint.replace(/\bexport\s+/g,'')+';return onRequestGet;')();
-  const version = plugin.match(/^PLUGIN_VERSION = "(\d+\.\d+\.\d+)"/m)[1];
+  const version = runtimeVersion[1];
   const requestedPaths = [];
   const env = {ASSETS:{fetch:async request=>{
     const path = new URL(request.url).pathname;
@@ -1194,13 +1195,20 @@ for (const endpoint of [zipSource,apiZipSource]) {
   const bytes = Buffer.from(await response.arrayBuffer());
   assert.ok(bytes.includes(Buffer.from('PLUGIN_VERSION = "'+version+'"')));
   assert.ok(bytes.includes(Buffer.from('MongrelScout/raven_colonization.py')));
+  // Verify both real archives offline, including each module, README, license and CRC.
+  const verifyArchive = input => execFileSync(process.platform==='win32'?'python':'python3',
+    ['scripts/verify_mongrel_downloads.py','scout-stdin'],{input,stdio:['pipe','pipe','pipe']});
+  verifyArchive(bytes);
+  const bad = Buffer.from(bytes);
+  bad[bad.indexOf('PLUGIN_VERSION = "') + 'PLUGIN_VERSION = "'.length] = 0;
+  assert.throws(()=>verifyArchive(bad), /Bad CRC|Stale or corrupt/);
   assert.ok(requestedPaths.includes('/downloads/mongrel-scout/raven_colonization.py'));
   const stale = await handler({request:new Request('https://example.invalid/api/downloads/mongrel-scout?v=0.0.0'),env});
   assert.equal(stale.status,409);
   assert.equal(stale.headers.get('Cache-Control'),'no-store');
 }
 const scoutReadme=readFileSync('downloads/mongrel-scout/README.md','utf8');
-assert.ok(scoutReadme.includes('Scout 1.13.16'));
+assert.match(scoutReadme,/Private cross-PC mission cargo synchronization/);
 
 for(const pattern of [/Short version:/,/Plugins → Open/,/real plugin folder/,/MongrelScout/,/Enable Mongrel Scout/,/Armed/,/Market updated: <station>/,/Facility mapped: <facility>/,/Host verified: <station> → <body>/,/Updating Scout/,/Privacy/,/member\/#mongrel-scout-setup/,/TECHNICAL_NOTES\.md/])assert.match(scoutReadme,pattern);
 assert.doesNotMatch(scoutReadme,/127\.0\.0\.1:43857|docking\.granted|CarrierStats|galactic X\/Y\/Z coordinates/,'Member README should stay non-technical');

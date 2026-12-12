@@ -17,6 +17,57 @@ import re
 release_heading = (ROOT/"downloads"/"mongrel-hud"/"README.md").read_text(encoding="utf-8").splitlines()[0]
 release_match = re.fullmatch(r"## Mongrel HUD (\d+\.\d+\.\d+) — .+", release_heading)
 assert release_match and hud.APP_VERSION == release_match.group(1), "HUD runtime and release notes disagree"
+
+# Exercise the post-deployment reader offline using inert data, including
+# mismatched builds even when the published ZIP digest itself is valid.
+def test_hud_release():
+    import hashlib
+    import io
+    import struct
+    import zipfile
+    import zlib
+    from verify_mongrel_downloads import verify_hud
+
+    root = ROOT / "downloads" / "mongrel-hud"
+    version = hud.APP_VERSION
+    controller = (root / "controller.html").read_bytes()
+
+    def check(runtime=version, page=controller, bad_digest=False):
+        payload = bytearray()
+        directory = bytearray()
+        for name, raw, kind in [(b"mongrel_hud\0", runtime.encode(), b"s"), (b"controller.html\0", page, b"x")]:
+            compressed = zlib.compress(raw)
+            directory += struct.pack("!iIIIBc", 18 + len(name), len(payload), len(compressed), len(raw), 1, kind)
+            directory += name
+            payload += compressed
+        cookie = struct.pack("!8sIIII64s", b"MEI\014\013\012\013\016", len(payload) + len(directory) + 88,
+                             len(payload), len(directory), 312, b"python312.dll")
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr("MongrelHUD.exe", b"MZ" + payload + directory + cookie)
+            archive.writestr("README.md", (root / "README.md").read_bytes())
+        data = stream.getvalue()
+        release = {
+            "name": "Mongrel HUD Windows v" + version,
+            "body": f"Current version: {version}.",
+            "assets": [{"name": "MongrelHUD-Windows.zip", "size": len(data),
+                        "digest": "sha256:" + hashlib.sha256(b"" if bad_digest else data).hexdigest()}],
+        }
+        return verify_hud(data, release)
+
+    assert check() == version
+    for changes, expected in [({"runtime": version + "1"}, "Runtime version"),
+                              ({"page": b"old"}, "iPad controller"), ({"bad_digest": True}, "digest")]:
+        try:
+            check(**changes)
+        except ValueError as exc:
+            assert expected in str(exc), exc
+        else:
+            raise AssertionError(f"Accepted mismatched {expected}")
+
+
+test_hud_release()
+
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
