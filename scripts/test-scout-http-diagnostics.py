@@ -184,3 +184,25 @@ assert scout._refresh_hud_site_feed_once() is False
 assert scout._hud_state_snapshot()["siteFeedStatus"]["error"] == "scout_token_missing"
 assert scout._hud_proxy_status(scout._submit_hud_mining_request(endpoint, {})) == 401
 print("Scout HTTP diagnostics regression passed: statuses, error codes, JSON/HTML/schema failures, request IDs, stale feed retention, and secret redaction")
+
+# Intelligence requires a user-local capability in addition to loopback and no Origin.
+key = "c" * 64
+scout._intelligence = types.SimpleNamespace(secret=key.encode(), enabled=True,
+                                           request=lambda *args, **kwargs: {"count": 0})
+def intel_post(payload, headers, host="127.0.0.1"):
+    h = Handler("/v1/intelligence", payload)
+    h.client_address = (host, 43210)
+    h.headers.update({"Content-Type": "application/json", **headers})
+    scout._HudBridgeHandler.do_POST(h)
+    assert key not in json.dumps(h.result)
+    return h.result[0]
+
+credential = {"X-Mongrel-Intelligence":key}
+assert intel_post({"action":"status"}, {}) == 403
+assert intel_post({"action":"status"}, {**credential,"Origin":"http://example.invalid"}) == 403
+assert intel_post({"action":"status"}, credential, "192.0.2.1") == 403
+assert intel_post({"action":"status"}, credential) == 200
+assert intel_post({"action":"clear"}, credential) == 400
+assert intel_post({"action":"export","value":"path/to/file"}, credential) == 400
+assert intel_post({"action":"export","value":"1.0.0"}, credential) == 200
+print("Local intelligence access and command restrictions passed")
