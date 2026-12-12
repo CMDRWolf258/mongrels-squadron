@@ -55,7 +55,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.46"
+APP_VERSION = "0.18.47"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2122,9 +2122,26 @@ def hud_journal_system(state):
     return {**obs, "securityLabel": label or display_text(obs.get("securityLocalized")) or raw}
 
 
+def target_legal_lines(target):
+    """Amounts reported by ShipTargeted. Never combine them into a reward."""
+    amounts = target.get("legalAmounts")
+    if not isinstance(amounts, dict):
+        return []
+    lines = []
+    for prefix, label in (("Global", "GLOBAL"), ("LocalUnconfirmedFaction", "UNCONF. FACTION"),
+                          ("LocalUnconfirmedPower", "UNCONF. POWER")):
+        for field in ("Bounty", "Fine"):
+            value = amounts.get(prefix + field)
+            if type(value) in (int, float) and math.isfinite(value) and value > 0:
+                lines.append(f"{label} {field.upper()}  {value:,} CR")
+    return lines
+
+
 def display_service_key(value):
     key = re.sub(r"[^a-z0-9]", "", display_text(value).casefold())
-    return {"interstellarfactors": "interstellarfactorscontact",
+    # EDDI 8091117 names this exact Live station-service token.
+    return {"underworldcontact": "recordcleaner",
+            "interstellarfactors": "interstellarfactorscontact",
             "interstellarfactorscontactretiredinlive": "interstellarfactorscontact",
             "commoditiesmarket": "market", "commoditymarket": "market"}.get(key, key)
 
@@ -7375,6 +7392,7 @@ class MongrelHudApp:
                 legal_line = (legal_line + "   " if legal_line else "") + f"{bounty:,} CR"
             if legal_line:
                 target_lines.append(legal_line)
+            target_lines.extend(target_legal_lines(target))
             subsystem = target.get("subsystem") or {}
             if subsystem.get("name"):
                 target_lines += ["", f"SELECTED  {str(subsystem['name'])}"]
@@ -7444,6 +7462,7 @@ class MongrelHudApp:
         if isinstance(bounty, int) and bounty > 0:
             target_bits.append(f"{bounty:,} CR")
         lines += ["", "TARGET   " + "   ".join(target_bits)]
+        lines.extend(target_legal_lines(target))
         subsystem = target.get("subsystem") or {}
         if subsystem.get("name"):
             lines.append(f"SELECTED  {str(subsystem['name'])}")
@@ -8019,6 +8038,9 @@ class MongrelHudApp:
             if isinstance(bounty, int) and bounty > 0:
                 self._draw_text(canvas, width - 8 * scale, y + 2 * scale, f"{bounty:,} CR", scale, 11, HUD_WHITE, True, "ne")
             y += 24 * scale
+        for line in target_legal_lines(target):
+            self._draw_text(canvas, 8 * scale, y, line, scale, 10, HUD_CYAN, True)
+            y += 18 * scale
         subsystem = target.get("subsystem") or {}
         if subsystem.get("name"):
             self._draw_text(canvas, 8 * scale, y, "SELECTED", scale, 9, HUD_MUTED, True)

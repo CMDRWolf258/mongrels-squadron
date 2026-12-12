@@ -1205,3 +1205,47 @@ assert plugin._hud_state_snapshot()["journalLoadout"] == {"timestamp":observed["
 plugin._update_hud_ship_from_edmc_state({"ShipType":"sidewinder"})
 assert "journalLoadout" not in plugin._hud_state_snapshot()
 print("✓ Local journal scope, explicit dock services, government and loadout evidence")
+
+# Synthetic probes based on jixxed/ed-journal-schemas 1d8bf3d, 9 Dec 2026.
+# These events must never become activity submissions or award notifications.
+stamp = "2026-12-11T00:22:00Z"
+for kind, jurisdiction in [
+    ("CommitCrime", {"Fine":0, "Bounty":500, "Confirmed":False, "Hostile":False}),
+    ("CrimeVictim", {"Bounty":500, "Confirmed":True}),
+    ("CrimeConfirm", {"ConfirmedBounty":500, "ConfirmedFine":0}),
+    ("CrimeBountyPayoff", {"CrimeTier":2, "Fine":0, "Bounty":500}),
+]:
+    row = dict(jurisdiction, Type="Faction", Name="$faction_PilotsFederation;", Name_Localised="Pilots' Federation", FactionID=123456789012345678)
+    event = {"timestamp":stamp,"event":kind,"Jurisdictions":[row,None],"Victim":"Private","Offender":"Private"}
+    if kind=="CrimeBountyPayoff":
+        event["WasGlobalPayoff"]=0
+    local = observe_context(event)["lastCrime"]
+    assert local["Jurisdictions"] == [dict(row, FactionID=str(row["FactionID"]))]
+    assert "Private" not in json.dumps(local)
+    assert plugin._build_realtime_activity_payload(event, {}, "Diaba", "") is None
+    assert plugin._normalize_hud_event("Test", "Diaba", "", event) is None
+assert local["WasGlobalPayoff"] == 0
+legacy = {"event":"CommitCrime","timestamp":stamp,"CrimeType":"assault","Faction":"Test","Bounty":100}
+assert observe_context(legacy)["lastCrime"] == legacy
+assert "lastCrime" not in observe_context({"event":"LoadGame"})
+observe_context(legacy)
+assert "lastCrime" not in observe_context({"event":"HullDamage"}, "Other")
+
+def scan(**fields):
+    plugin._publish_hud_event("Test", "Diaba", "", dict({"event":"ShipTargeted","TargetLocked":True,
+        "timestamp":stamp,"PilotName":"First"},**fields))
+    return plugin._hud_state_snapshot()["target"]
+
+assert scan(Bounty=250)["bounty"] == 250
+amounts = {"GlobalFine":0,"GlobalBounty":20000,"LocalUnconfirmedFactionFine":250,
+           "LocalUnconfirmedFactionBounty":500,"LocalUnconfirmedPowerFine":100,"LocalUnconfirmedPowerBounty":750}
+target = scan(**amounts)
+assert target["legalAmounts"] == amounts and "bounty" not in target
+assert scan(Subsystem="int_powerplant")["legalAmounts"] == amounts
+assert scan(GlobalBounty=0,GlobalFine=True)["legalAmounts"] == {"GlobalBounty":0}
+assert "legalAmounts" not in scan(PilotName="Second")
+assert scan(TargetLocked=False) is None
+copperhead = scan(Ship="mediumsmuggler01",GlobalBounty=50)
+assert copperhead["ship"] == "Copperhead" and copperhead["shipRaw"] == "mediumsmuggler01"
+assert observe_context({"event":"FSDJump","StarSystem":"Diaba"})["target"] is None
+print("✓ Local-only crime jurisdictions, legacy events and independent target amounts")

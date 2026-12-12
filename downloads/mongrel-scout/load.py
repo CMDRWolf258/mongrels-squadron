@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.16"
+PLUGIN_VERSION = "1.14.17"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1570,6 +1570,27 @@ def journal_entry(
 
 
 
+def _local_crime_observation(entry):
+    """One local journal report, never a running debt, a payment or an award."""
+    def fields(source, keys):
+        row = {}
+        for key in keys:
+            value = source.get(key)
+            if isinstance(value, str) and value.strip():
+                row[key] = value[:160]
+            elif isinstance(value, (int, bool)) or (isinstance(value, float) and math.isfinite(value)):
+                row[key] = str(value) if key in {"FactionID", "PowerID"} else value
+        return row
+
+    report = fields(entry, ("event", "timestamp", "CrimeType", "Faction", "Fine", "Bounty", "WasGlobalPayoff"))
+    jurisdictions = entry.get("Jurisdictions")
+    if isinstance(jurisdictions, list):
+        keys = ("Type", "Name", "Name_Localised", "FactionID", "PowerID", "CrimeTier",
+                "Confirmed", "Hostile", "Fine", "Bounty", "ConfirmedBounty", "ConfirmedFine")
+        report["Jurisdictions"] = [fields(row, keys) for row in jurisdictions[:40] if isinstance(row, Mapping)]
+    return report
+
+
 def _journal_observations_locked(entry, name, address, cmdr):
     """Short-lived HUD evidence. Never carry a station report across visits."""
     event = entry.get("event")
@@ -1582,6 +1603,11 @@ def _journal_observations_locked(entry, name, address, cmdr):
         _hud_state["journalCommander"] = cmdr
     if reset:
         _hud_state.pop("journalLoadout", None)
+        _hud_state.pop("lastCrime", None)
+    if reset or event in {"FSDJump", "CarrierJump"}:
+        _hud_state["target"] = None
+    if event in {"CommitCrime", "CrimeVictim", "CrimeConfirm", "CrimeBountyPayoff"} and entry.get("timestamp"):
+        _hud_state["lastCrime"] = _local_crime_observation(entry)
     if arrival or changed or reset:
         _hud_state.pop("journalSystem", None)
     if arrival or changed or reset or event in {"Docked", "Undocked", "SupercruiseEntry"}:
@@ -2966,7 +2992,8 @@ def _normalize_hud_event(
         locked = bool(entry.get("TargetLocked"))
         payload["targetLocked"] = locked
         if locked:
-            payload["ship"] = str(entry.get("Ship_Localised") or entry.get("Ship") or "").strip()
+            payload["shipRaw"] = str(entry.get("Ship") or "").strip()
+            payload["ship"] = _hud_ship_type_label(entry.get("Ship_Localised") or payload["shipRaw"])
             payload["pilotName"] = str(entry.get("PilotName_Localised") or entry.get("PilotName") or "").strip()
             payload["pilotRank"] = str(entry.get("PilotRank") or "").strip()
             payload["scanStage"] = _optional_int(entry.get("ScanStage"))
@@ -2975,6 +3002,12 @@ def _normalize_hud_event(
             payload["faction"] = str(entry.get("Faction") or "").strip()
             payload["legalStatus"] = str(entry.get("LegalStatus") or "").strip()
             payload["bounty"] = _optional_int(entry.get("Bounty"))
+            # ShipTargeted fields are independent of Bounty awards and vouchers.
+            for key in ("GlobalBounty", "GlobalFine", "LocalUnconfirmedFactionBounty",
+                        "LocalUnconfirmedFactionFine", "LocalUnconfirmedPowerBounty", "LocalUnconfirmedPowerFine"):
+                value = entry.get(key)
+                if type(value) is int or (type(value) is float and math.isfinite(value)):
+                    payload.setdefault("legalAmounts", {})[key] = value
             payload["subsystemName"] = str(entry.get("Subsystem_Localised") or entry.get("Subsystem") or entry.get("SubSystem_Localised") or entry.get("SubSystem") or "").strip()
             payload["subsystemHealth"] = _normalize_percent(entry.get("SubsystemHealth") if entry.get("SubsystemHealth") is not None else entry.get("SubSystemHealth"))
 
@@ -3139,10 +3172,19 @@ def _update_hud_state_locked(event: Mapping[str, Any]) -> None:
                     same_target = False
             if not same_target:
                 current = {"locked": True, "modules": {}}
-            for key in ("ship", "pilotName", "pilotRank", "scanStage", "shieldHealth", "hullHealth", "faction", "legalStatus", "bounty"):
+            for key in ("ship", "shipRaw", "pilotName", "pilotRank", "scanStage", "shieldHealth", "hullHealth", "faction", "legalStatus", "bounty"):
                 value = event.get(key)
                 if value is not None and (not isinstance(value, str) or value):
                     current[key] = value
+            # Replace as a set to avoid retaining a stale component from an
+            # earlier legal scan. Subsystem-only updates carry no new amounts.
+            if event.get("legalAmounts") or event.get("bounty") is not None or event.get("legalStatus"):
+                current.pop("legalAmounts", None)
+                if event.get("bounty") is None:
+                    current.pop("bounty", None)
+                if event.get("legalAmounts"):
+                    current["legalAmounts"] = dict(event["legalAmounts"])
+                current["legalObservedAt"] = event.get("timestamp")
             current["locked"] = True
             current["timestamp"] = event.get("timestamp")
             subsystem_name = str(event.get("subsystemName") or "").strip()

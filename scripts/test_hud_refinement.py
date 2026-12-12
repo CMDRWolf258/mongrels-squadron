@@ -131,3 +131,6 @@ assert labels(["record cleaner", "Record Cleaner", "ADMINISTRATIVE CONTACT", "Ad
 assert labels(["Interstellar Factors"]) == ["Interstellar Factors Contact (retired in Live)"]
 assert labels(["Market"]) == ["Market"]
 assert labels(["Unverified Service"]) == ["Unverified Service"]
+assert labels(["UnderworldContact", "Record Cleaner","underworldcontact"]) == ["Record Cleaner"]
+assert labels(["contacts","voucherredemption","blackmarket"]) == ["Contacts","voucherredemption","Black Market"]
+assert labels(["UnderworldContactHistory"]) == ["UnderworldContactHistory"]

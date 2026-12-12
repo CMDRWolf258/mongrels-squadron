@@ -1,3 +1,7 @@
+## Scout 1.14.17 — Local crime and target reports
+
+The HUD can read the last crime, victim, confirmation or payoff report for this session and separate global and unconfirmed scan amounts. These observations stay on the local bridge for your HUD and paired controller. They exclude victim and offender names. They never create a voucher, payment or squadron contribution. Old target scans with a single bounty remain readable.
+
 ## Scout 1.14.16 — Journal observations for the HUD and BGS
 
 The local HUD feed now includes timestamped system security and government, docked station services and the last reported loadout slots and items. Station services and loadout details stay local. The Copperhead has a readable ship name even when EDMC supplies only its internal code. The existing faction board upload includes reported system and faction governments. Unknown journal values are preserved. No change to rewards or BGS calculations.

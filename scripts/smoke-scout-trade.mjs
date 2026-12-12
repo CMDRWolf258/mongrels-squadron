@@ -375,3 +375,8 @@ console.log('Bounty + combat-bond Scout/CAPI redemption dedupe, legacy repair an
   assert.equal(matchVerifiedActivity(normalize(voucher).events,{orders:[orders.orders[1]]}).orderTotals.length,0);
   console.log('Law & Disorder policy regression: redemption system, issuer split, carrier exclusion, cycle and reward defaults');
 }
+
+// Crime reports (including payoff) and scans never redeem a voucher.
+const personalEvents=['CommitCrime','CrimeVictim','CrimeConfirm','CrimeBountyPayoff','ShipTargeted'].map(event=>
+  JSON.stringify({event,timestamp:'2026-12-11T00:21:00Z',Jurisdictions:[{Type:'Faction',Name:'Example',Bounty:1000000}]}));
+assert.deepEqual(parseJournal(personalEvents.join('\n'),[bountySystem]).events,[]);

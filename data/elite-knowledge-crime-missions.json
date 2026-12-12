@@ -1,5 +1,5 @@
 {
-  "version": "79",
+  "version": "80",
   "reviewedAt": "2026-12-12",
   "scope": "Crime and punishment, fines, bounties, notoriety, Interstellar Factors, detention, mission rewards, Team/Wing mission sharing, massacre stacking, illegal missions, and mission-selection workflow used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
@@ -147,13 +147,17 @@
         "Record Cleaners can be found in some Medium Criminal or High Criminal systems; verify actual station availability.",
         "Earned bounty vouchers may be redeemed at station or carrier Administrative Contacts outside the issuing faction's system. The former local redemption bonus is gone.",
         "Do not apply the former Interstellar Factors fee or zero-notoriety eligibility rule.",
-        "Scout shows the docked journal service list separately from community reports. Live journals still contain raw values such as UnderworldContact, contacts and voucherredemption. These strings alone do not confirm which named contact you will see. Verify in Station Services.",
+        "Scout shows the docked journal service list separately from community reports. UnderworldContact is the Record Cleaner service. Generic contacts and voucherredemption entries alone do not confirm an Administrative Contact. Verify in Station Services.",
         "A blackmarket entry is a report for that station and time. An absent or incomplete service list cannot establish that a contact is unavailable."
       ],
       "sources": [
         {
           "name": "Frontier Developments — Law & Disorder release notes (9 Dec 2026, mirrored by SteamDB)",
           "url": "https://steamdb.info/patchnotes/27235210/"
+        },
+        {
+          "name": "EDCD EDDI service mapping for Record Cleaner",
+          "url": "https://github.com/EDCD/EDDI/commit/809111730156ad36e46c1871212680ffe22710a2"
         },
         {
           "name": "EDDN Docked and Location journal archives, December 2026",
