@@ -1,3 +1,7 @@
+## Scout 1.14.16 — Journal observations for the HUD and BGS
+
+The local HUD feed now includes timestamped system security and government, docked station services and the last reported loadout slots and items. Station services and loadout details stay local. The existing faction board upload includes reported system and faction governments. Unknown journal values are preserved. No change to rewards or BGS calculations.
+
 ## Scout 1.14.15 — Law & Disorder security evidence
 
 Preserves the optional localized system security label alongside the original journal security identifier in Scout BGS snapshots. Unknown identifiers remain unclassified; historical entries without localized labels remain compatible. No changes to reward eligibility, payouts, BGS calculations or refresh cadence. Live gameplay validation remains pending.

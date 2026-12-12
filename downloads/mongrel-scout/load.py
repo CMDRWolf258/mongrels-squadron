@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.15"
+PLUGIN_VERSION = "1.14.16"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1435,7 +1435,7 @@ def journal_entry(
             pass
 
     event = str(entry.get("event") or "")
-    _update_hud_system_context(system, entry, state)
+    _update_hud_system_context(system, entry, state, cmdr)
     _observe_surveyor(cmdr, system, entry, state)
     _schedule_surveyor_history(cmdr)
     if event in {"FSDJump", "Location", "CarrierJump"}:
@@ -1570,10 +1570,55 @@ def journal_entry(
 
 
 
+def _journal_observations_locked(entry, name, address, cmdr):
+    """Short-lived HUD evidence. Never carry a station report across visits."""
+    event = entry.get("event")
+    arrival = event in {"Location", "FSDJump", "CarrierJump"}
+    previous = _hud_state.get("system") or {}
+    changed = (name.casefold() != str(previous.get("name") or "").casefold()
+               or (address and previous.get("address") and address != previous["address"]))
+    reset = event in {"LoadGame", "Shutdown"} or (cmdr and cmdr != _hud_state.get("journalCommander"))
+    if cmdr:
+        _hud_state["journalCommander"] = cmdr
+    if reset:
+        _hud_state.pop("journalLoadout", None)
+    if arrival or changed or reset:
+        _hud_state.pop("journalSystem", None)
+    if arrival or changed or reset or event in {"Docked", "Undocked", "SupercruiseEntry"}:
+        _hud_state.pop("journalStation", None)
+
+    # Require an explicit event scope. Last-known EDMC context can be stale.
+    scope = {"system": str(entry.get("StarSystem") or "").strip(),
+             "address": _decimal_text(entry.get("SystemAddress")),
+             "timestamp": str(entry.get("timestamp") or "").strip()}
+    if not scope["system"] or not scope["address"] or not scope["timestamp"]:
+        return
+    if arrival:
+        _hud_state["journalSystem"] = {
+            **scope,
+            "security": str(entry.get("SystemSecurity") or ""),
+            "securityLocalized": str(entry.get("SystemSecurity_Localised") or ""),
+            "government": str(entry.get("SystemGovernment") or ""),
+            "governmentLocalized": str(entry.get("SystemGovernment_Localised") or ""),
+            "population": entry.get("Population"),
+        }
+    docked = event == "Docked" or (event in {"Location", "CarrierJump"} and entry.get("Docked") is True)
+    services = entry.get("StationServices")
+    market = _decimal_text(entry.get("MarketID"))
+    if docked and market and entry.get("StationName") and isinstance(services, list):
+        _hud_state["journalStation"] = {
+            **scope, "marketId": market, "name": str(entry["StationName"]),
+            "services": [v for v in services[:120] if isinstance(v, str) and v.strip()],
+            "government": str(entry.get("StationGovernment") or ""),
+            "governmentLocalized": str(entry.get("StationGovernment_Localised") or ""),
+        }
+
+
 def _update_hud_system_context(
     fallback_system: str,
     entry: Mapping[str, Any],
     state: Mapping[str, Any],
+    cmdr: str = "",
 ) -> None:
     """Keep the local HUD's current system seeded even when the journal event itself is not a HUD trigger."""
     global _last_system_name, _last_system_address
@@ -1592,6 +1637,8 @@ def _update_hud_system_context(
         )
     )
     if not name:
+        with _hud_condition:
+            _journal_observations_locked(entry, name, address, cmdr)
         return
 
     _last_system_name = name
@@ -1606,6 +1653,7 @@ def _update_hud_system_context(
         pass
 
     with _hud_condition:
+        _journal_observations_locked(entry, name, address, cmdr)
         previous = _hud_state.get("system")
         previous_address = previous.get("address") if isinstance(previous, Mapping) else None
         _hud_state["system"] = {
@@ -1661,6 +1709,7 @@ def _update_hud_ship_from_edmc_state(state: Mapping[str, Any]) -> None:
                 incoming_type.casefold() != previous_type.casefold())
         )
         if hull_changed:
+            _hud_state.pop("journalLoadout", None)
             # An unnamed replacement must not inherit the previous hull's callsign.
             ship.pop("name", None)
             ship.pop("ident", None)
@@ -2758,6 +2807,7 @@ def _stop_hud_bridge() -> None:
 def _hud_state_snapshot() -> dict[str, Any]:
     with _hud_condition:
         snapshot = json.loads(json.dumps(_hud_state))
+    snapshot.pop("journalCommander", None)
     snapshot["explorationCommunityEnabled"] = bool(config.get_bool(KEY_SURVEY_INTEL_ENABLED))
     snapshot["explorationEDDiscoveryEnabled"] = bool(config.get_bool(KEY_SURVEY_EDD_ENABLED))
     snapshot["explorationEDDiscoveryPort"] = config.get_int(KEY_SURVEY_EDD_PORT)
@@ -2941,6 +2991,15 @@ def _normalize_hud_event(
         if isinstance(fuel_capacity, Mapping):
             payload["fuelCapacity"] = _optional_float(fuel_capacity.get("Main"))
             payload["fuelReserveCapacity"] = _optional_float(fuel_capacity.get("Reserve"))
+        # Limit local evidence to slot and item. No inferred equipment IDs or stats.
+        modules = entry.get("Modules")
+        if isinstance(modules, list):
+            payload["equipment"] = [
+                {"slot": m["Slot"], "item": m["Item"]}
+                for m in modules[:128] if isinstance(m, Mapping)
+                and isinstance(m.get("Slot"), str) and m["Slot"].strip()
+                and isinstance(m.get("Item"), str) and m["Item"].strip()
+            ]
         payload["fuelScoopInstalled"] = _fuel_scoop_installed(entry)
         jump_model = _extract_jump_model(entry)
         if jump_model:
@@ -3030,6 +3089,11 @@ def _update_hud_state_locked(event: Mapping[str, Any]) -> None:
         if hull_health is not None:
             ship["hullHealth"] = hull_health
         if event_type == "ship.loadout":
+            _hud_state.pop("journalLoadout", None)
+            if event.get("equipment") and event.get("timestamp"):
+                _hud_state["journalLoadout"] = {
+                    "timestamp": event["timestamp"], "equipment": event["equipment"],
+                }
             for source, dest in (
                 ("shipName", "name"),
                 ("shipIdent", "ident"),
@@ -4576,6 +4640,7 @@ def _build_payload(entry: Mapping[str, Any], fallback_system: str) -> Optional[d
                 "pendingStates": _state_names(row.get("PendingStates")),
                 "recoveringStates": _state_names(row.get("RecoveringStates")),
                 "happiness": str(row.get("Happiness") or ""),
+                "government": str(row.get("Government") or ""),
             }
         )
 
@@ -4612,6 +4677,8 @@ def _build_payload(entry: Mapping[str, Any], fallback_system: str) -> Optional[d
         },
         "security": str(entry.get("SystemSecurity") or ""),
         "securityLocalized": str(entry.get("SystemSecurity_Localised") or ""),
+        "government": str(entry.get("SystemGovernment") or ""),
+        "governmentLocalized": str(entry.get("SystemGovernment_Localised") or ""),
         "population": entry.get("Population"),
         "factions": factions,
         "conflicts": conflicts,

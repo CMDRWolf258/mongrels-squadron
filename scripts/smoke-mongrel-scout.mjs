@@ -238,9 +238,19 @@ for(const pattern of [
 
 const ingestFactory=new Function(
   ingest.replace(/^import[^\n]+\n/gm,'').replace(/\bexport\s+/g,'')+
-  '; return {systemAuthorized,normalizeAllowedSystems,normalizeScope,normalizeCoordinates,consumeRateLimit,isFacilityPayload,isFacilityVisitPayload,isFacilityHostPayload,DEFAULT_RATE_LIMIT_PER_HOUR};'
+  '; return {normalizeSnapshot,systemAuthorized,normalizeAllowedSystems,normalizeScope,normalizeCoordinates,consumeRateLimit,isFacilityPayload,isFacilityVisitPayload,isFacilityHostPayload,DEFAULT_RATE_LIMIT_PER_HOUR};'
 );
 const ingestHelpers=ingestFactory();
+const boardInput={event:'Location',timestamp:'2026-12-11T00:19:18Z',system:'LP 45-128',
+  security:'$GALAXY_MAP_SECURITY_high_criminal;',securityLocalized:'Translated',
+  government:'$government_Anarchy;',governmentLocalized:'Translated government',
+  factions:[{name:'LP 45-128 Jet Syndicate',government:'Anarchy'}]};
+const ingested=ingestHelpers.normalizeSnapshot(boardInput);
+for(const key of ['security','securityLocalized','government','governmentLocalized']){
+  assert.equal(ingested[key],boardInput[key]);
+}
+assert.equal(ingested.factions[0].government,'Anarchy');
+assert.equal(ingestHelpers.normalizeSnapshot({...boardInput,government:undefined}).government,'');
 assert.equal(ingestHelpers.systemAuthorized({scope:'trusted',allowedSystems:[]},'Anywhere'),true);
 assert.equal(ingestHelpers.systemAuthorized({scope:'restricted',allowedSystems:['Baldur','Miwae']},'  baldur  '),true);
 assert.equal(ingestHelpers.systemAuthorized({scope:'restricted',allowedSystems:['Baldur','Miwae']},'Diaba'),false);
