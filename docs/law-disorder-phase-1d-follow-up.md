@@ -1,24 +1,49 @@
-# Phase 1D follow-up — 9 December 2026
+# Law & Disorder follow-up
 
-Source: [Frontier release notes via Steam](https://steamdb.info/patchnotes/27235210/). Initial [community reports](https://www.reddit.com/r/EliteDangerous/comments/1ygrb7s/law_disorder_is_now_live_patch_notes_included/) corroborate the Copperhead restrictions but do not establish exact stats.
+## Phase 2 status on 12 December 2026
 
-- Verify raw journal and provider service identifiers for Record Cleaner, Administrative Contact, retired Interstellar Factors and black-market availability before changing runtime mapping. Preserve historical records.
-- Verify new module identifiers, ratings, numeric performance, purchase locations, prices and engineering options. Do not infer them from display names.
-- Verify both new MERC modules' purchase and upgrade costs and available engineering paths. Unknown is not zero.
-- Review remaining station-service display and equipment guidance in separate increments. No BGS or reward policy changes.
+The production downloads verified on 12 December are **Scout 1.14.17** and **Mongrel HUD 0.18.47**. The site, release and test work below is merged. Live play on a Windows EDMC installation with a physical iPad remains untested. The last section lists each evidence gap separately.
 
-## Phase 2 checkpoint — 11 December 2026
+### Merged work
 
-- [x] #281: preserve raw and optional localized Scout security evidence; regression coverage.
-- [x] #282: Scout 1.14.15 source release merged. Live download verification remains open.
-- [x] #283: canonicalize explicit Record Cleaner and Administrative Contact labels; preserve historical and unknown labels. All five PR checks passed.
-- [x] #286: label Spansh security classifications explicitly in HUD destination and current-system panels; regression coverage for current-system metadata. Merged; not a journal observation.
-- [ ] Verify deployed Scout 1.14.15 ZIP version (source merge is not deployment proof).
-- [x] [#288](https://github.com/CMDRWolf258/mongrels-squadron/pull/288): HUD 0.18.45 source release merged, including #283 and #286; runtime/release-note version consistency tests updated. Cloudflare PR preview succeeded.
-- [ ] Verify production HUD ZIP independently; preview deployment is not production download proof.
-- Scout and HUD binary verification are independent of information-panel implementation; proceed with evidence-backed display improvements while these remain open.
-- [ ] Review HUD/iPad equipment and security display paths independently of unverified module statistics.
-- [ ] Evidence blocked: authentic station service identifiers and flags, module identifiers and stats, MERC prices and upgrade paths, quantitative BGS effects. Do not infer values or availability. Existing MERC reference already lists new modules with unverified costs.
-- [ ] Live gameplay validation when CMDR returns; does not block independent work.
+- [x] [#281](https://github.com/CMDRWolf258/mongrels-squadron/pull/281) and [#282](https://github.com/CMDRWolf258/mongrels-squadron/pull/282) preserved the original Scout security token and optional localized text. Both production routes delivered Scout 1.14.15 before the next release.
+- [x] [#283](https://github.com/CMDRWolf258/mongrels-squadron/pull/283) through [#289](https://github.com/CMDRWolf258/mongrels-squadron/pull/289) covered explicit service labels, historical values, Spansh attribution for current and destination systems, HUD 0.18.44 and 0.18.45, and the prior checklist. The production 0.18.45 Windows ZIP was inspected before the next release.
+- [x] [#290](https://github.com/CMDRWolf258/mongrels-squadron/pull/290) shipped Scout 1.14.16. The local bridge scopes system, docked service and loadout observations to the current visit or ship. BGS snapshots preserve reported system and faction government. Scout recognizes the Copperhead hull code.
+- [x] [#291](https://github.com/CMDRWolf258/mongrels-squadron/pull/291) shipped HUD 0.18.46. Own Ship and the iPad Data Display distinguish timestamped journal observations from Spansh and EDData reports. The station directory matches market IDs. The Ship panel shows equipment and a dated MERC reference. Version tests now derive the previous and next patch from the current release.
+- [x] [#292](https://github.com/CMDRWolf258/mongrels-squadron/pull/292) added Criminal security, government and source times to BGS intelligence. Scout, Frontier and Vault fields remain distinct. System report time is independent of faction board freshness. A legacy Anarchy security label with unknown population stays unresolved.
+- [x] [#293](https://github.com/CMDRWolf258/mongrels-squadron/pull/293) updated the Field Manual, Ask the Mongrels and Operations planner. Six equipment offers have dated examples. Three MERC purchases are selectable. Unknown upgrades suppress totals, bonus bands and run estimates.
+- [x] [#294](https://github.com/CMDRWolf258/mongrels-squadron/pull/294) shipped Scout 1.14.17 and HUD 0.18.47. The controller identifies a reported Record Cleaner and separates global, unconfirmed faction and unconfirmed power amounts. The local last-event view excludes victim and offender names. It does not calculate debt, create vouchers or award credit.
+- [x] [#295](https://github.com/CMDRWolf258/mongrels-squadron/pull/295) checks generated Scout ZIP contents and corruption offline and tests for mismatched Windows metadata, controller and runtime. The read-only production verifier works from a matching release checkout.
 
-Keep reward and BGS policy unchanged. Advance independent work rather than repeatedly checking completed milestones.
+### Production and regression evidence
+
+All changes passed the checks on their own PR heads before merge. The site smoke suite, HUD and Surveyor regressions ran locally. GitHub ran Windows checks on the applicable PRs. Browser tests used synthetic telemetry at 1024 × 768, 820 × 1180 and 1180 × 820. Expanded controller sections survived a refresh.
+
+- Both [Scout API](https://mongrels-squadron.pages.dev/api/downloads/mongrel-scout) and [Scout ZIP](https://mongrels-squadron.pages.dev/downloads/mongrel-scout.zip) returned the same archive, with matching filename, response version, Python sources, notices, license and README. SHA-256 `a258e8ac462f0751e947ee433d7dec212ffc1527aac3b6321f37778c7260479f`.
+- The [HUD download](https://mongrels-squadron.pages.dev/api/downloads/mongrel-hud) matched the [rolling release](https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-latest) size and SHA-256 `5ddc6ade78ccbd8621db3c53108022610dd4d109b618cc1b5ec23a1c5e017bd3`. The embedded version, controller and README matched the release checkout. This was archive inspection without launching the Windows executable.
+- The preceding Scout 1.14.16 and HUD 0.18.46 packages also passed production inspection before replacement. For future releases run `python3 scripts/verify_mongrel_downloads.py` from the matching checkout after publication. Append `scout` or `hud` to check one product. These are rolling links. The HUD change manifest version 1 and Scout bridge version 9 identify protocols independently of product versions.
+- Production [Operations](https://mongrels-squadron.pages.dev/guides/operations/) HTML and script, the four changed reference files and `js/wolf-bgs.js` matched merged source. A phone-width browser test of the downloaded planner files checked the three new prices and restored an existing estimate. The [BGS snapshot](https://mongrels-squadron.pages.dev/data/live-bgs.json) generated at 22:44:43 UTC had 287 systems with report times and 264 with government values. Authenticated dashboards were covered by regression fixtures.
+
+### Evidence used
+
+[Frontier’s 9 December release notes mirrored by SteamDB](https://steamdb.info/patchnotes/27235210/) establish the terms and changes. The [EDCD catalogue at 87e3d79](https://github.com/EDCD/FDevIDs/tree/87e3d7922bf335ac20006fa4c30717937a359033) supplies display names and equipment IDs. The [public EDDN archive](https://edgalaxydata.space/EDDN/2026-12/) supplied Live 4.5.0.0 observations. The examples below use 11 December 2026 UTC.
+
+- `Journal.FSDJump` recorded `$GALAXY_MAP_SECURITY_high_criminal;` in LTT 7786 at 00:01:09, `$GALAXY_MAP_SECURITY_low_criminal;` in Blae Hypai FR-K d9-63 at 00:01:50 and `$GALAXY_MAP_SECURITY_medium_criminal;` in Gru Dryou UN-B d46 at 00:04:55. Synuefe DS-R d5-28 reported `$GAlAXY_MAP_INFO_state_anarchy;` with population zero at 00:00:00. Preserve `$government_Anarchy;` and faction `Anarchy` in source data. Use Criminal for current government display and read security separately.
+- `Journal.Location` at Marusek Hub, LP 45-128, market 3226924032 at 00:19:18 and `Journal.Docked` at Jones Station, Selianciens, market 3230459648 at 00:02:17 reported `UnderworldContact`. [EDDI maps this to Record Cleaner](https://github.com/EDCD/EDDI/commit/809111730156ad36e46c1871212680ffe22710a2). [Spansh](https://spansh.co.uk/api/dump/5067927332257) also reported it at Marusek Hub. `blackmarket` was present at Kolmogorov City, Kali at 00:00:07. All service claims are scoped to a station and observation time.
+- [Outfitting3](https://edgalaxydata.space/EDDN/2026-12/Outfitting3-2026-12-11.jsonl.bz2) reported 1,805 offers across 467 markets **per ID**. `BuyMercCoinsPrice` was 850 MC for 3B fixed Rapid Plasma Accelerator `129055876` and 300 MC each for 5A `129055874` and 6A `129055873` Heat Efficient Power Plants. Frontier calls the latter Super Low Emissions Powerplant. Ordinary versions share the item strings. See the [equipment reference](../data/elite-knowledge-combat.json) for individual credit offers. Prices and current stock can vary.
+- [Community journal schemas](https://github.com/jixxed/ed-journal-schemas/tree/1d8bf3d2b9d6e4591e59ec43afdc8ef232693c55/schemas) support the crime and scan fields. Personal event tests used synthetic records. Public station and system observations do not certify personal event sequences.
+
+### Evidence still needed
+
+Use redacted samples with game version, UTC time and consistent replacement IDs. Omit commander names, credentials, tokens and unrelated journal lines.
+
+- [ ] **Administrative Contact** — Pair a Live `Docked` or docked `Location` service array with the same market ID and the in-game Contacts list. Include a comparison port without the contact. Generic `contacts` and `voucherredemption` alone cannot establish the mapping.
+- [ ] **Provider service flags** — For each additional EDData or Spansh alias, pair the exact response field and provider timestamp with the same market’s journal and Contacts screen, including a known absence. Check black market, Record Cleaner and Administrative Contact independently. Keep old Interstellar Factors entries historical. Missing data cannot establish absence.
+- [ ] **Crime sequence and target scans** — Capture redacted `CommitCrime`, `CrimeVictim`, `CrimeConfirm` and `CrimeBountyPayoff` as they occur, plus staged `ShipTargeted` scans before and after confirmation. Preserve jurisdiction arrays, zero and absent fields, and the matching legal display. Any future payment interpretation also needs matched transaction evidence.
+- [ ] **MERC upgrades** — For the 3B accelerator, 5A plant and 6A plant separately, record the exact blueprint names, unlocks, choices and incremental costs for every available grade from the in-game engineering screens. Identify any unavailable grades explicitly.
+- [ ] **Fitted MERC identification** — Pair each numeric purchase ID with the corresponding `Loadout` slot and a standard-module comparison. Establish a repeatable distinguishing field before identifying an installed MERC variant.
+- [ ] **Equipment performance and pricing** — For each listed size and rating, capture the stock outfitting stat card, exact module ID, ship, engineering state, available modifications and price modifiers. Separate undiscounted prices from individual market offers. Current availability requires a fresh market report.
+- [ ] **BGS attribution** — Compare controlled tick windows for local, remote and carrier redemption with matched issuer, earning and redemption systems, amounts, market ownership, faction state, traffic, influence and security before and after. For black-market effects also record supplier, cargo status, quantity and sale market. No numerical effect or operational rule follows from a single report.
+- [ ] **Hardware validation** — On a Live EDMC session with Windows HUD and paired iPad, compare system changes, dock/undock, target changes and ship swaps with the timestamped observations. Check a missing community report, session reset and the controller layout in both orientations.
+
+Reward rates, eligibility, payouts, redemption requirements and existing carrier exclusions remain unchanged. Carrier redemption predates this update. BGS workload targets, influence guardrails, Boom and Civil Liberty strategy, platinum optimization, refresh schedules and access policies are unchanged. Evidence collection does not authorize changes to those rules.
