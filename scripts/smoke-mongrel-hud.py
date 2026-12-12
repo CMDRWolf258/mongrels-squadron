@@ -1158,3 +1158,50 @@ assert {r["key"]:(r["category"],r["name"]) for r in label_view["rows"]} == expec
 assert all(r["category"] != "Other" for r in label_view["rows"])
 assert [(r["category"].casefold(),r["name"].casefold()) for r in label_view["rows"]] == sorted((r["category"].casefold(),r["name"].casefold()) for r in label_view["rows"])
 print("✓ Full commodity reference, verified English labels, market categories and raw-symbol prevention")
+
+# EDGalaxyData EDDN Journal.Location, 2026-12-11, Live 4.5.0.0 (selected fields/services).
+assert plugin._hud_ship_type_label("MediumSmuggler01") == "Copperhead"
+assert plugin._hud_ship_type_label("unknown hull") == "unknown hull"
+observed = {
+    "event": "Location", "timestamp": "2026-12-11T00:19:18Z", "StarSystem": "LP 45-128",
+    "SystemAddress": 5067927332257, "SystemSecurity": "$GALAXY_MAP_SECURITY_high_criminal;",
+    "SystemGovernment": "$government_Anarchy;", "Population": 555680271,
+    "Docked": True, "StationName": "Marusek Hub", "MarketID": 3226924032,
+    "StationServices": ["dock", "contacts", "UnderworldContact"],
+    "StationGovernment": "$government_Anarchy;",
+    "Factions": [{"Name": "LP 45-128 Jet Syndicate", "Government": "Anarchy"}],
+}
+def observe_context(entry, cmdr="Test"):
+    plugin._update_hud_system_context("", entry, {}, cmdr)
+    return plugin._hud_state_snapshot()
+
+evidence = observe_context(observed)
+assert evidence["journalSystem"]["security"] == observed["SystemSecurity"]
+assert evidence["journalStation"]["services"] == observed["StationServices"]
+assert evidence["journalStation"]["marketId"] == "3226924032"
+assert "journalCommander" not in evidence
+board = plugin._build_payload(observed, "")
+assert board["government"] == "$government_Anarchy;" and board["factions"][0]["government"] == "Anarchy"
+assert not {"StationServices", "journalStation", "equipment", "journalLoadout"}.intersection(board)
+# Synthetic localized text and malformed lists exercise fallbacks, not new identifiers.
+evidence = observe_context(dict(observed, SystemSecurity_Localised="Translated", StationServices=[None, "  ", "contacts"]))
+assert evidence["journalSystem"]["securityLocalized"] == "Translated"
+assert evidence["journalStation"]["services"] == ["contacts"]
+assert observe_context({"event":"HullDamage"})["journalSystem"] == evidence["journalSystem"]
+assert "journalStation" not in observe_context({"event":"Undocked"})
+assert "journalStation" not in observe_context(dict(observed, StationServices=None))
+assert "journalStation" not in observe_context(dict(observed, Docked=False))
+assert "journalStation" not in observe_context(dict(observed, SystemAddress=None))
+observe_context(observed)
+assert "journalSystem" not in observe_context({"event":"FSDJump", "StarSystem":"Diaba"})
+observe_context(observed)
+assert "journalSystem" not in observe_context(observed | {"event":"Shutdown"})
+observe_context(observed)
+assert "journalSystem" not in observe_context({"event":"HullDamage"}, "Other")
+plugin._publish_hud_event("Test", "", "", {"event":"Loadout","timestamp":observed["timestamp"],"Ship":"cutter",
+    "Modules":[{"Slot":"FrameShiftDrive","Item":"int_hyperdrive_size6_class5","Engineering":{"Modifiers":[]}},{}]})
+assert plugin._hud_state_snapshot()["journalLoadout"] == {"timestamp":observed["timestamp"],
+    "equipment":[{"slot":"FrameShiftDrive","item":"int_hyperdrive_size6_class5"}]}
+plugin._update_hud_ship_from_edmc_state({"ShipType":"sidewinder"})
+assert "journalLoadout" not in plugin._hud_state_snapshot()
+print("✓ Local journal scope, explicit dock services, government and loadout evidence")

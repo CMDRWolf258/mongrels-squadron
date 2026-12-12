@@ -435,6 +435,8 @@ function normalizeSnapshot(value) {
     systemFaction:normalizeSystemFaction(value.systemFaction),
     security:cleanText(value.security, '', 80),
     securityLocalized:cleanText(value.securityLocalized, '', 120),
+    government:cleanText(value.government, '', 80),
+    governmentLocalized:cleanText(value.governmentLocalized, '', 120),
     population:safeInteger(value.population),
     factions,
     conflicts,
@@ -454,6 +456,7 @@ function normalizeFaction(value) {
     pendingStates:stringList(value.pendingStates, 12, 80),
     recoveringStates:stringList(value.recoveringStates, 12, 80),
     happiness:cleanText(value.happiness, '', 80),
+    government:cleanText(value.government, '', 80),
   };
 }
 
