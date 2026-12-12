@@ -32,6 +32,10 @@ const required=[
 for(const path of required)assert.ok(existsSync(path),`${path} missing`);
 
 const plugin=readFileSync('downloads/mongrel-scout/load.py','utf8');
+const runtimeVersion = plugin.match(/^PLUGIN_VERSION = "(\d+\.\d+\.\d+)"$/m);
+const releaseVersion = readFileSync('downloads/mongrel-scout/README.md','utf8').match(/^## Scout (\d+\.\d+\.\d+) — .+/);
+assert.ok(runtimeVersion && releaseVersion, 'Scout version metadata missing');
+assert.equal(runtimeVersion[1], releaseVersion[1], 'Scout runtime and release notes disagree');
 for(const pattern of [
   /def plugin_start3/,
   /def plugin_prefs/,
@@ -122,7 +126,7 @@ for(const pattern of [
   /Authorization/,
   /Bearer/,
   /MongrelScoutToken/,
-  /PLUGIN_VERSION = "1\.14\.15"/,
+  /^PLUGIN_VERSION = "\d+\.\d+\.\d+"$/m,
   /HUD_BRIDGE_VERSION = 9/,
   /MongrelScoutCargoMissionCache/,
   /def _update_cargo_missions_from_journal/,
