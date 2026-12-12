@@ -65,7 +65,10 @@ assert spec and spec.loader
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
-assert plugin.PLUGIN_VERSION == "1.14.15"
+import re
+scout_heading = (Path(__file__).resolve().parents[1]/"downloads"/"mongrel-scout"/"README.md").read_text(encoding="utf-8").splitlines()[0]
+scout_release = re.fullmatch(r"## Scout (\d+\.\d+\.\d+) — .+", scout_heading)
+assert scout_release and plugin.PLUGIN_VERSION == scout_release.group(1), "Scout runtime and release notes disagree"
 assert plugin.HUD_BRIDGE_HOST == "127.0.0.1"
 assert plugin.HUD_BRIDGE_PORT == 43857
 assert plugin.HUD_EVENT_LIMIT == 256
