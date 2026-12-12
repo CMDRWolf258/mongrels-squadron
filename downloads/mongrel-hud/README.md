@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.45 — security information provenance
+
+Includes the merged security-source labeling improvements for current-system and navigation-target information. Legacy security labels remain supported; no BGS or reward policy changes.
+
 ## Mongrel HUD 0.18.44 — station service display compatibility
 
 - Standardizes explicitly reported Record Cleaner and Administrative Contact names and deduplicates case variants.
