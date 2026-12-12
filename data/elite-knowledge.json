@@ -1,6 +1,6 @@
 {
-  "version": "68",
-  "reviewedAt": "2026-12-09",
+  "version": "69",
+  "reviewedAt": "2026-12-12",
   "scope": "Engineering, ship-building, Background Simulation, asteroid mining, and Rhino surface-mining reference knowledge used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
     {
@@ -2805,7 +2805,7 @@
       ],
       "ruleOfThumb": "For conflict planning, governments are grouped into ethos families rather than compared only by exact visible government name.",
       "details": [
-        "Criminal: Anarchy.",
+        "Criminal government was formerly called Anarchy. Live journals can still report Anarchy as the government. This field does not specify system security.",
         "Autocratic: Dictatorship, Feudal, Patronage, Prison Colony, with some Theocracy/legacy exceptions.",
         "Corporate: Corporate.",
         "Social: Communism/Communist, Confederacy, Cooperative, Democracy, with some Theocracy/legacy exceptions.",
@@ -2829,7 +2829,7 @@
           "rows": [
             [
               "Criminal",
-              "Anarchy"
+              "Criminal (formerly Anarchy)"
             ],
             [
               "Autocratic",

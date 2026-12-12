@@ -1,6 +1,6 @@
 {
-  "version": "82",
-  "reviewedAt": "2026-09-14",
+  "version": "83",
+  "reviewedAt": "2026-12-12",
   "scope": "Squad-maintained MERC module purchase and Grade 5 upgrade cost planning reference for Elite Dangerous Operations, used by the Mongrels Field Manual Reference Database.",
   "entries": [
     {
@@ -15,7 +15,14 @@
         "operations modules",
         "grade 5 merc",
         "merc engineering",
-        "merc grind"
+        "merc grind",
+        "Rapid Plasma Accelerator",
+        "Heat Efficient Power Plant",
+        "Super Low Emissions Powerplant",
+        "Law & Disorder",
+        "129055876",
+        "129055874",
+        "129055873"
       ],
       "ruleOfThumb": "Plan the Merc Coin grind in two parts: save enough to buy the module, then budget the additional Merc Coin needed to take its available MERC engineering path to Grade 5.",
       "details": [
@@ -23,7 +30,9 @@
         "Purchase cost and Grade 5 upgrade cost are shown separately so a Commander can set a complete savings goal before starting the grind.",
         "Power Distributor purchase prices vary by module class. Its Grade 5 blueprint totals are listed separately for Balanced and Support Focused, matching the squad chart.",
         "Frontier has continued adding MERC offerings after this chart was created. Add new modules to this reference as they are documented rather than treating this snapshot as a permanent complete catalogue.",
-        "Law & Disorder adds Rapid Plasma Accelerator (large hardpoint) and Super Low Emissions Powerplant (core internal). Purchase prices, available engineering paths and upgrade costs are not yet verified."
+        "EDDN market reports on 11 December 2026 list the 3B fixed MERC Rapid Plasma Accelerator at 850 MC and the 5A and 6A MERC Heat Efficient Power Plants at 300 MC each. Check current stock in game.",
+        "Frontier called the new power plant “Super Low Emissions Powerplant” in the release notes. The EDCD catalogue calls the 5A and 6A entries “Heat Efficient Power Plant”.",
+        "Match the outfitting ID before assigning a MERC price. Standard versions share the same item names. Engineering paths, upgrade costs and complete savings targets for these three variants remain unverified."
       ],
       "quickFacts": [
         {
@@ -216,32 +225,50 @@
           ]
         },
         {
-          "title": "Law & Disorder MERC additions — costs pending verification",
+          "title": "Law & Disorder MERC purchases · EDDN, 11 Dec 2026",
+          "id": "law-disorder-merc",
           "columns": [
             "Module",
             "Purchase cost",
-            "Cost to Grade 5"
+            "Cost to Grade 5",
+            "Outfitting ID"
           ],
           "rows": [
             [
-              "Rapid Plasma Accelerator (large)",
+              "3B MERC Rapid Plasma Accelerator [Fixed]",
+              "850 MC",
               "Unverified",
-              "Unverified"
+              "129055876"
             ],
             [
-              "Super Low Emissions Powerplant",
+              "5A MERC Heat Efficient Power Plant",
+              "300 MC",
               "Unverified",
-              "Unverified"
+              "129055874"
+            ],
+            [
+              "6A MERC Heat Efficient Power Plant",
+              "300 MC",
+              "Unverified",
+              "129055873"
             ]
           ]
         }
       ],
-      "reviewedAt": "2026-09-14",
+      "reviewedAt": "2026-12-12",
       "stability": "squad-maintained-current-snapshot",
       "sources": [
         {
           "name": "Frontier — Law & Disorder update, 9 December 2026",
           "url": "https://steamdb.info/patchnotes/27235210/"
+        },
+        {
+          "name": "EDCD FDevIDs equipment catalogue, 87e3d79",
+          "url": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/outfitting.csv"
+        },
+        {
+          "name": "EDDN Outfitting3 market reports, 11 December 2026 (compressed JSONL)",
+          "url": "https://edgalaxydata.space/EDDN/2026-12/Outfitting3-2026-12-11.jsonl.bz2"
         }
       ]
     }

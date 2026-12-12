@@ -1,6 +1,6 @@
 {
-  "version": "72",
-  "reviewedAt": "2026-09-14",
+  "version": "73",
+  "reviewedAt": "2026-12-12",
   "scope": "Conventional ship combat and PvP reference knowledge used by the Mongrels Field Manual and Ask the Mongrels.",
   "entries": [
     {
@@ -466,7 +466,13 @@
         "FSD Destabiliser Mine Launcher",
         "Scanner Scrambler",
         "Kill Warrant Scanner",
-        "KWS"
+        "KWS",
+        "129051855",
+        "129055283",
+        "129051856",
+        "129051858",
+        "129051857",
+        "129051859"
       ],
       "ruleOfThumb": "Use the new equipment only where compatible; Kill Warrant Scanner is retired in Live.",
       "details": [
@@ -474,16 +480,75 @@
         "Emissions Sink Stabiliser: Copperhead-only optional internal that retains shields during silent running and changes capacitor and speed characteristics.",
         "FSD Destabiliser Mine Launcher: available in small, medium and large hardpoint sizes; creates a local mass-lock area.",
         "Scanner Scrambler: utility module that prolongs passive and manifest scans.",
-        "Historical Kill Warrant Scanner records remain valid historical data; the module is no longer available in Live."
+        "Historical Kill Warrant Scanner records remain valid historical data; the module is no longer available in Live.",
+        "The table records individual offers on 11 December 2026. Prices varied between markets. Check current availability and your own price in game.",
+        "Jameson Memorial is in Shinrarta Dezhra. Ivanovich Terminal is in Sharru Sector KC-V b2-6. A market listing does not override a ship restriction."
       ],
       "sources": [
         {
           "name": "Frontier — Law & Disorder update, 9 December 2026",
           "url": "https://steamdb.info/patchnotes/27235210/"
+        },
+        {
+          "name": "EDCD FDevIDs equipment catalogue, 87e3d79",
+          "url": "https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/outfitting.csv"
+        },
+        {
+          "name": "EDDN Outfitting3 market reports, 11 December 2026 (compressed JSONL)",
+          "url": "https://edgalaxydata.space/EDDN/2026-12/Outfitting3-2026-12-11.jsonl.bz2"
         }
       ],
-      "reviewedAt": "2026-12-09",
-      "stability": "release-notes-confirmed"
+      "reviewedAt": "2026-12-12",
+      "stability": "community-reviewed",
+      "tables": [
+        {
+          "title": "EDCD catalogue and EDDN offers · 11 December 2026",
+          "columns": [
+            "Equipment",
+            "Outfitting ID",
+            "Reported at",
+            "Observed price"
+          ],
+          "rows": [
+            [
+              "0E Manifest Scan Neutraliser",
+              "129051855",
+              "Ivanovich Terminal",
+              "1,015,440 Cr"
+            ],
+            [
+              "2F Emissions Sink Stabiliser",
+              "129055283",
+              "Jameson Memorial",
+              "1,180,498 Cr"
+            ],
+            [
+              "0F Scanner Scrambler",
+              "129051856",
+              "Jameson Memorial",
+              "723,122 Cr"
+            ],
+            [
+              "1I FSD Destabiliser Mine Launcher",
+              "129051858",
+              "Jameson Memorial",
+              "1,623,192 Cr"
+            ],
+            [
+              "2I FSD Destabiliser Mine Launcher",
+              "129051857",
+              "Jameson Memorial",
+              "3,306,618 Cr"
+            ],
+            [
+              "3I FSD Destabiliser Mine Launcher",
+              "129051859",
+              "Jameson Memorial",
+              "5,489,763 Cr"
+            ]
+          ]
+        }
+      ]
     }
   ]
 }

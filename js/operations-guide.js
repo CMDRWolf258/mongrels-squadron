@@ -5,7 +5,12 @@
   if (!select || !output || !tableBody) return;
 
   const esc = (s='') => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-  const mc = value => Number(String(value || '').replace(/[^0-9.]/g,'')) || 0;
+  const mc = value => {
+    const match = String(value ?? '').trim().match(/^(\d+)\s*MC$/i);
+    return match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null;
+  };
+  const cost = value => value === null ? 'Unverified' : value + ' MC';
+  const totalFor = target => target.purchase === null || target.grade5 === null ? null : target.purchase + target.grade5;
   const range = (total, highYield, lowYield) => `${Math.ceil(total/highYield)}–${Math.ceil(total/lowYield)}`;
 
   function buildTargets(entry) {
@@ -13,9 +18,10 @@
     const out = [];
     const hardpoints = tables.find(t => t.title === 'MERC Hardpoints');
     const optionals = tables.find(t => t.title === 'MERC Optional Internals');
-    for (const table of [hardpoints, optionals]) {
+    const additions = tables.find(t => t.id === 'law-disorder-merc');
+    for (const table of [hardpoints, optionals, additions]) {
       for (const row of table?.rows || []) {
-        out.push({ name: row[0], purchase: mc(row[1]), grade5: mc(row[2]), path: '' });
+        out.push({ name: row[0], purchase: mc(row[1]), grade5: mc(row[2]), path: table === additions ? 'Unverified' : '' });
       }
     }
 
@@ -35,7 +41,17 @@
   }
 
   function renderTarget(target) {
-    const total = target.purchase + target.grade5;
+    const total = totalFor(target);
+    if (total === null) {
+      output.innerHTML = `
+        <div class="status-strip" style="margin-top:14px">
+          <div class="status-item"><span>Purchase</span><strong class="accent">${cost(target.purchase)}</strong></div>
+          <div class="status-item"><span>G5 upgrade</span><strong>${cost(target.grade5)}</strong></div>
+          <div class="status-item"><span>Total savings target</span><strong>Unverified</strong></div>
+        </div>
+        <div class="guide-rule" style="margin-top:14px">The full cost is unknown. Run estimates and bonus bands require a verified total.</div>`;
+      return;
+    }
     const weekly = Math.ceil(total / 1000);
     output.innerHTML = `
       <div class="status-strip" style="margin-top:14px">
@@ -55,16 +71,17 @@
       const targets = buildTargets(entry);
       select.innerHTML = '';
       targets.forEach((target, index) => {
-        const total = target.purchase + target.grade5;
+        const total = totalFor(target);
         const option = document.createElement('option');
         option.value = String(index);
-        option.textContent = `${target.name}${target.path ? ` — ${target.path}` : ''} (${total} MC total)`;
+        const summary = total === null ? `buy ${cost(target.purchase)}, total unverified` : `${total} MC total`;
+        option.textContent = `${target.name}${target.path && target.path !== 'Unverified' ? ` — ${target.path}` : ''} (${summary})`;
         select.appendChild(option);
       });
       tableBody.innerHTML = targets.map(target => {
-        const total = target.purchase + target.grade5;
+        const total = totalFor(target);
         const path = target.path || '—';
-        return `<tr><td>${esc(target.name)}</td><td>${esc(path)}</td><td>${target.purchase ? `${target.purchase} MC` : '—'}</td><td>${target.grade5} MC</td><td>${total} MC</td><td>${range(total,150,100)}</td></tr>`;
+        return `<tr><td>${esc(target.name)}</td><td>${esc(path)}</td><td>${target.purchase === 0 ? '—' : cost(target.purchase)}</td><td>${cost(target.grade5)}</td><td>${cost(total)}</td><td>${total === null ? '—' : range(total,150,100)}</td></tr>`;
       }).join('');
       select.addEventListener('change', () => renderTarget(targets[Number(select.value)] || targets[0]));
       if (targets.length) renderTarget(targets[0]);

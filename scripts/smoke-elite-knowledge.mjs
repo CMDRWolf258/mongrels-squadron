@@ -61,6 +61,52 @@ const equipment=byId(combat,'law-disorder-equipment-reference');
 assert.ok(equipment.details.filter(row=>/Copperhead-only/.test(row)).length===2);
 assert.match(equipment.ruleOfThumb,/Kill Warrant Scanner is retired/);
 const merc=readJson('data/elite-knowledge-merc-modules.json');
-const pending=merc.entries[0].tables.find(t=>t.title.startsWith('Law & Disorder'));
-assert.equal(pending.rows.length,2);
-assert.ok(pending.rows.every(row=>row.slice(1).every(value=>value==='Unverified')));
+// EDCD FDevIDs and EDDN Outfitting3, Live 4.5.0.0 at Jameson Memorial,
+// 2026-12-11T00:00:23Z. These are purchase prices only.
+const additions=merc.entries[0].tables.find(t=>t.id==='law-disorder-merc');
+assert.deepEqual(additions.rows.map(row=>row.slice(1)),[
+  ['850 MC','Unverified','129055876'],
+  ['300 MC','Unverified','129055874'],
+  ['300 MC','Unverified','129055873'],
+]);
+assert.equal(equipment.tables[0].rows.length,6);
+assert.ok(equipment.tables[0].rows.some(row=>row[1]==='129051855' && row[2]==='Ivanovich Terminal'));
+const pickModules=new Function(assistantContext.slice(assistantContext.indexOf('function pickModules('),
+  assistantContext.indexOf('function selectNavigation('))+';return pickModules;')();
+assert.ok(pickModules('rapid plasma accelerator').has('merc'));
+assert.ok(pickModules('heat efficient power plant').has('knowledge'));
+assert.ok(pickModules('underworldcontact').has('knowledge'));
+assert.ok(!pickModules('exploration').has('merc'));
+assert.ok(assistantContext.includes("'/data/elite-knowledge-merc-modules.json'"));
+
+// Drive the real public calculator, including its async fetch and change handler.
+async function planner(data){
+  const select={options:[],appendChild(option){this.options.push(option)},addEventListener(type,fn){this.change=fn}};
+  const output={},body={};
+  const nodes={'#merc-goal-select':select,'#merc-goal-output':output,'#merc-module-rows':body};
+  const document={querySelector:id=>nodes[id],createElement:()=>({})};
+  new Function('document','fetch',readFileSync('js/operations-guide.js','utf8'))(document,async()=>({ok:true,json:async()=>data}));
+  await new Promise(resolve=>setImmediate(resolve));
+  return {select,output,body,choose(term){
+    const option=select.options.find(o=>o.textContent.includes(term));
+    assert.ok(option,term);
+    select.value=option.value;
+    select.change();
+    return output.innerHTML;
+  }};
+}
+const live=await planner(merc);
+assert.match(live.choose('Abrasion Blaster'),/565 MC.*4–6 Hard completions/s);
+assert.match(live.choose('Blueprint only'),/No MERC module purchase.*350 MC/s);
+assert.match(live.choose('6A MERC Power Distributor — Balanced'),/775 MC/);
+for (const [name,price] of additions.rows){
+  const result=live.choose(name);
+  assert.ok(result.includes(price));
+  assert.match(result,/G5 upgrade.*Unverified.*Total savings target.*Unverified/s);
+  assert.doesNotMatch(result,/>0 MC<|Hard completions|Easy completions|1,000-MC bonus bands/);
+  assert.match(live.body.innerHTML.split('<tr>').find(row=>row.includes(name)),/Unverified<\/td><td>Unverified<\/td><td>—/);
+}
+const missingPrice=structuredClone(merc);
+missingPrice.entries[0].tables[0].rows[0][1]='Unverified';
+assert.match((await planner(missingPrice)).choose('Abrasion Blaster'),/Purchase.*Unverified.*Total savings target.*Unverified/s);
+console.log('✓ MERC offers, unknown upgrades, original savings and blueprint-only targets');
