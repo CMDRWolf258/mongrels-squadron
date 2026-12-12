@@ -14,7 +14,9 @@ Source: [Frontier release notes via Steam](https://steamdb.info/patchnotes/27235
 - [x] #283: canonicalize explicit Record Cleaner and Administrative Contact labels; preserve historical and unknown labels. All five PR checks passed.
 - [x] #286: label Spansh security classifications explicitly in HUD destination and current-system panels; regression coverage for current-system metadata. Merged; not a journal observation.
 - [ ] Verify deployed Scout 1.14.15 ZIP version (source merge is not deployment proof).
-- [ ] Prepare a versioned HUD release including #283 and #286; verify deployed download.
+- [x] [#288](https://github.com/CMDRWolf258/mongrels-squadron/pull/288): HUD 0.18.45 source release merged, including #283 and #286; runtime/release-note version consistency tests updated. Cloudflare PR preview succeeded.
+- [ ] Verify production HUD ZIP independently; preview deployment is not production download proof.
+- Scout and HUD binary verification are independent of information-panel implementation; proceed with evidence-backed display improvements while these remain open.
 - [ ] Review HUD/iPad equipment and security display paths independently of unverified module statistics.
 - [ ] Evidence blocked: authentic station service identifiers and flags, module identifiers and stats, MERC prices and upgrade paths, quantitative BGS effects. Do not infer values or availability. Existing MERC reference already lists new modules with unverified costs.
 - [ ] Live gameplay validation when CMDR returns; does not block independent work.
