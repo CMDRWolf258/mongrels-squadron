@@ -12,7 +12,11 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"downloads"/"mongrel-hud"))
 import mongrel_hud as hud
 
-assert hud.APP_VERSION=="0.18.45"
+# Release notes and runtime must agree, without a duplicated version literal.
+import re
+release_heading = (ROOT/"downloads"/"mongrel-hud"/"README.md").read_text(encoding="utf-8").splitlines()[0]
+release_match = re.fullmatch(r"## Mongrel HUD (\d+\.\d+\.\d+) — .+", release_heading)
+assert release_match and hud.APP_VERSION == release_match.group(1), "HUD runtime and release notes disagree"
 assert "exploration" in hud.VALID_PROFILES
 assert "surveyor_dss" in hud.PANEL_IDS and "surveyor_body" in hud.PANEL_IDS
 legacy = hud.normalized_layout({"panels":{"surveyor":{"visible":True,"profiles":["surface","navigation"]}}})
