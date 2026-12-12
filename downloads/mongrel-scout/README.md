@@ -1,3 +1,9 @@
+## Scout 1.14.18 — Local intelligence and journal evidence
+
+Collection starts **off**. In EDMC's Mongrel Scout settings, enable local evidence and save to include Live events and the configured journal folder across profiles. Only enable it if all players using that folder agree. Scanning reads journals in the background. Scan resumes, Rescan all rereads complete records, and Cancel stops the scan. Disabling stops new collection. Clear asks for confirmation and stops collection before removing this feature's records, progress, cache and current export.
+
+The default database budget is 64 MiB and 90 days from collection. Adjust both in settings. Export JSON replaces the local file in %LOCALAPPDATA%/MongrelScout/evidence.json. Review locations and times before sharing. No automatic upload. Evidence is unverified and has no effect on rewards or navigation.
+
 ## Scout 1.14.17 — Local crime and target reports
 
 The HUD can read the last crime, victim, confirmation or payoff report for this session and separate global and unconfirmed scan amounts. These observations stay on the local bridge for your HUD and paired controller. They exclude victim and offender names. They never create a voucher, payment or squadron contribution. Old target scans with a single bounty remain readable.

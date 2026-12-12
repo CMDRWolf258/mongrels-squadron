@@ -1171,7 +1171,7 @@ assert.doesNotMatch(apiZipSource,/path:'MongrelScout\/README\.md'/);
 // Surveyor functionality, making a valid version label misleading.
 for (const endpoint of [zipSource,apiZipSource]) {
   for (const file of ['load.py','surveyor.py','surveyor_history.py',
-                      'surveyor_intel.py','surveyor_edd_bridge.py','mission_sync.py','raven_colonization.py']) {
+                      'surveyor_intel.py','surveyor_edd_bridge.py','mission_sync.py','raven_colonization.py','intelligence.py']) {
     assert.ok(endpoint.includes("source:'/downloads/mongrel-scout/"+file+"'"),
       'ZIP route missing static source '+file);
     assert.ok(endpoint.includes("path:'MongrelScout/"+file+"'"),
@@ -1242,3 +1242,7 @@ assert.match(tradeHudFeedSource,/const orderProgress=await buildOrderProgressFor
 assert.doesNotMatch(tradeHudFeedSource,/const orderProgress=access==='site_admin'/);
 assert.match(readFileSync('downloads/mongrel-hud/controller.html','utf8'),/LIVE TRADE PROFIT DIAGNOSTICS/);
 assert.match(readFileSync('downloads/mongrel-scout/load.py','utf8'),/server_rejected/);
+
+// Synthetic SQLite, worker and journal checks. The collector has no network client.
+execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_scout_intelligence.py'], {stdio:'inherit'});
+assert.doesNotMatch(readFileSync('downloads/mongrel-scout/intelligence.py','utf8'), /https?:|import (?:requests|urllib|socket|http)/);

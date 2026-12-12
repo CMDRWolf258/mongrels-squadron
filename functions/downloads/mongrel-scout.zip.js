@@ -1,4 +1,5 @@
 const FILES = [
+  { source:'/downloads/mongrel-scout/intelligence.py', path:'MongrelScout/intelligence.py' },
   { source:'/downloads/mongrel-scout/load.py', path:'MongrelScout/load.py' },
   { source:'/downloads/mongrel-scout/surveyor.py', path:'MongrelScout/surveyor.py' },
   { source:'/downloads/mongrel-scout/surveyor_history.py', path:'MongrelScout/surveyor_history.py' },

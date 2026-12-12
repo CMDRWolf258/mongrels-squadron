@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.17"
+PLUGIN_VERSION = "1.14.18"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1130,6 +1130,123 @@ def _schedule_surveyor_intelligence(cmdr: str, system_name: str, address: Any) -
         ).start()
 
 
+_intelligence = None
+_intel_settings = None
+INTEL_KEYS = ("MongrelLocalEvidence", "MongrelLocalDays", "MongrelLocalMiB")
+
+
+def _configure_intelligence():
+    global _intelligence
+    try:
+        if not config.get_bool(KEY_ENABLED):
+            if _intelligence:
+                _intelligence.close()
+                _intelligence = None
+            return
+        settings = (config.get_bool(INTEL_KEYS[0]), config.get_int(INTEL_KEYS[1]) or 90,
+                    config.get_int(INTEL_KEYS[2]) or 64, _surveyor_journal_directory())
+        if _intelligence is not None:
+            _intelligence.request("configure", settings)
+            return
+        spec = importlib.util.spec_from_file_location("mongrel_intelligence", Path(__file__).with_name("intelligence.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        enabled, days, size, folder = settings
+        _intelligence = module.Collector(PLUGIN_VERSION, folder, enabled, days, size)
+    except Exception:
+        # Never make Scout startup, the bridge or standard reporting depend on SQLite.
+        _set_status("Local intelligence unavailable")
+
+
+def _intelligence_settings(parent):
+    from tkinter import messagebox
+    global _intel_settings
+    enabled = tk.IntVar(value=int(bool(config.get_bool(INTEL_KEYS[0]))))
+    days = tk.StringVar(value=str(config.get_int(INTEL_KEYS[1]) or 90))
+    size = tk.StringVar(value=str(config.get_int(INTEL_KEYS[2]) or 64))
+    _intel_settings = (enabled, days, size)
+    panel = tk.Frame(parent)
+    panel.grid(row=11, column=0, columnspan=2, sticky=tk.W)
+    tk.Checkbutton(panel, text="Collect local evidence + journal history (all profiles on this PC)",
+                   variable=enabled).grid(row=0, columnspan=6, sticky=tk.W)
+    tk.Label(panel, text="Days").grid(row=1, column=0)
+    tk.Spinbox(panel, from_=1, to=3650, textvariable=days, width=5).grid(row=1, column=1)
+    tk.Label(panel, text="MiB").grid(row=1, column=2)
+    tk.Spinbox(panel, from_=8, to=512, textvariable=size, width=5).grid(row=1, column=3)
+    notice = tk.StringVar()
+    tk.Label(panel, textvariable=notice, wraplength=510).grid(row=3, columnspan=6, sticky=tk.W)
+
+    def command(action):
+        if _intelligence is None:
+            notice.set("Enable Scout and save settings first.")
+            return
+        if action in ("incremental", "full") and not _intelligence.enabled:
+            notice.set("Enable collection and save settings first.")
+            return
+        if action == "clear":
+            if not messagebox.askyesno("Clear local intelligence?",
+                    "Stop collection and erase local observations, saved reports, scan progress and evidence.json? Original journals and other Scout data are unaffected.",
+                    parent=parent):
+                return
+            enabled.set(0)
+            config.set(INTEL_KEYS[0], 0)
+        try:
+            _intelligence.request(action)
+            notice.set("Requested · " + action + (" · %LOCALAPPDATA%/MongrelScout/evidence.json" if action == "export" else ""))
+        except Exception:
+            notice.set("Local store busy or unavailable. Retry after checking disk space.")
+
+    for i, (title, action) in enumerate((("Scan", "incremental"), ("Rescan all", "full"),
+                                        ("Cancel", "cancel"), ("Export JSON", "export"), ("Clear…", "clear"))):
+        tk.Button(panel, text=title, command=lambda a=action: command(a)).grid(row=2, column=i, sticky=tk.EW)
+
+
+def _save_intelligence_settings():
+    if _intel_settings:
+        for key, var, bounds in zip(INTEL_KEYS, _intel_settings, ((0, 1), (1, 3650), (8, 512))):
+            try:
+                config.set(key, min(bounds[1], max(bounds[0], int(var.get()))))
+            except (TypeError, ValueError, tk.TclError):
+                pass
+    _configure_intelligence()
+
+
+def _intelligence_post(handler):
+    """Extra user-local capability, never sent to the controller or published in /state."""
+    service = _intelligence
+    supplied = handler.headers.get("X-Mongrel-Intelligence", "")
+    if (handler.client_address[0] != HUD_BRIDGE_HOST or handler.headers.get("Origin") is not None
+            or handler.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json"
+            or service is None or not service.secret or not supplied.isascii()
+            or not secrets.compare_digest(supplied.encode(), service.secret)):
+        handler._write_json({"ok": False, "error": "local_access_required"}, status=403)
+        return
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+        if not 0 < length <= 2200000:
+            raise ValueError()
+        body = json.loads(handler.rfile.read(length))
+        action = body["action"]
+        if action not in ("status", "incremental", "full", "cancel", "export", "remember", "recall"):
+            raise ValueError()
+        value = body.get("value")
+        if action == "export" and not re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", str(value)):
+            raise ValueError()
+        if action in ("remember", "recall") and not isinstance(value, dict):
+            raise ValueError()
+        if action in ("incremental", "full") and not service.enabled:
+            handler._write_json({"ok": False, "error": "disabled"}, status=409)
+            return
+        result = service.request(action, value, wait=action == "recall")
+    except (TypeError, KeyError, ValueError, RecursionError):
+        handler._write_json({"ok": False, "error": "invalid_request"}, status=400)
+        return
+    except Exception:
+        handler._write_json({"ok": False, "error": "local_store_busy"}, status=503)
+        return
+    handler._write_json({"ok": True, "result": result})
+
+
 def plugin_start3(plugin_dir: str) -> str:
     """EDMC plugin entry point."""
     if config.get_int(KEY_VERSION) < 1:
@@ -1144,6 +1261,7 @@ def plugin_start3(plugin_dir: str) -> str:
         config.set(KEY_SURVEY_EDD_ENABLED, 0)
         config.set(KEY_SURVEY_EDD_PORT, 0)
         config.set(KEY_VERSION, 3)
+    _configure_intelligence()
     _restore_owner_carrier()
     _restore_last_system_context()
     _restore_cargo_missions()
@@ -1250,8 +1368,9 @@ def plugin_prefs(parent: nb.Notebook, cmdr: str, is_beta: bool) -> Optional[tk.F
         "enrichment above to prevent those lookups."
     )
     nb.Checkbutton(frame, text="Report deliveries and carrier movements to Raven (disable other Raven reporters first)", variable=_raven_reporting_var).grid(row=10, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
+    _intelligence_settings(frame)
     nb.Label(frame, text=privacy, wraplength=520, justify=tk.LEFT).grid(
-        row=11, column=0, columnspan=2, sticky=tk.W, pady=(10, 4)
+        row=12, column=0, columnspan=2, sticky=tk.W, pady=(10, 4)
     )
     return frame
 
@@ -1266,6 +1385,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         config.set(KEY_RAVEN_REPORTING, int(_raven_reporting_var.get()))
     if _enabled_var is not None:
         config.set(KEY_ENABLED, int(_enabled_var.get()))
+    _save_intelligence_settings()
     if _survey_intel_var is not None:
         config.set(KEY_SURVEY_INTEL_ENABLED, int(_survey_intel_var.get()))
     if _token_var is not None:
@@ -1435,6 +1555,11 @@ def journal_entry(
             pass
 
     event = str(entry.get("event") or "")
+    try:
+        if _intelligence is not None:
+            _intelligence.observe(cmdr, entry, getattr(monitor, "gameversion", None))
+    except Exception:
+        pass
     _update_hud_system_context(system, entry, state, cmdr)
     _observe_surveyor(cmdr, system, entry, state)
     _schedule_surveyor_history(cmdr)
@@ -1803,6 +1928,10 @@ def cmdr_data(data: Any, is_beta: bool) -> None:
 
 def plugin_stop() -> None:
     """Stop the local HUD services when EDMC unloads the plugin."""
+    global _intelligence
+    if _intelligence is not None:
+        _intelligence.close()
+        _intelligence = None
     _stop_hud_site_feed()
     if _mission_sync_instance is not None:
         _mission_sync_instance.stop()
@@ -1887,6 +2016,9 @@ class _HudBridgeHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/v1/intelligence":
+            _intelligence_post(self)
+            return
         if parsed.path not in {"/v1/site-feed/ack", "/v1/mining/report", "/v1/mining/center", "/v1/cargo-priority", "/v1/route", "/v1/exploration/control", "/v1/colonization/control"}:
             self._write_json({"ok": False, "error": "not_found"}, status=404)
             return
