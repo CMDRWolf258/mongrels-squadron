@@ -375,9 +375,20 @@
     return timeline.phase === 'active' ? 'UNKNOWN' : '';
   }
 
+  function governmentLabel(raw, localized) {
+    if (/^(anarchy|\$government_anarchy;)$/i.test(String(raw || '').trim())) return 'Criminal ('+raw+')';
+    return localized || raw || '';
+  }
+
+  function intelligenceChip(title, label, raw, localized, source, updatedAt) {
+    const evidence = [...new Set([raw, localized, source, updatedAt ? fmt(updatedAt) : 'Report age unknown'].filter(Boolean))];
+    const origin = source ? ' · '+html(source)+' · '+html(updatedAt ? age(updatedAt) : 'age unknown') : '';
+    return '<span class="wolf-chip" title="'+html(evidence.join(' · '))+'">'+title+' <b>'+html(label)+'</b>'+origin+'</span>';
+  }
+
   function rowTemplate(faction, index) {
     return `<tr data-faction-row>
-      <td><input class="faction-name" data-faction="name" maxlength="120" value="${html(faction?.name || '')}" placeholder="Faction name"></td>
+      <td><input class="faction-name" data-faction="name" maxlength="120" value="${html(faction?.name || '')}" placeholder="Faction name">${faction?.government ? '<small class="wolf-row-source">Government · '+html(governmentLabel(faction.government))+'</small>' : ''}</td>
       <td><input data-faction="influence" type="number" min="0" max="100" step="0.01" value="${faction?.influence ?? ''}" placeholder="0.0"></td>
       <td><input data-faction="state" maxlength="120" value="${html(faction?.state || 'None')}" placeholder="None"></td>
       <td><input data-faction="pending" maxlength="240" value="${html(faction?.pending || '')}" placeholder="None"></td>
@@ -444,8 +455,9 @@
           ${lowWatch ? '<span class="wolf-chip low-watch">LOW 5 WATCH</span>' : ''}
           <span class="wolf-chip ${scoutActive ? 'wolf-scout-source-chip' : ''}">Active board <b>${html(snapshotSourceLabel)} · ${html(activeBoardAge)}</b></span>
           <span class="wolf-chip">BGS cycle <b>${html(cycle.cycleStartedAt ? `Started ${fmt(cycle.cycleStartedAt)}` : 'Current cycle window')}</b></span>
-          <span class="wolf-chip">Population <b>${html(system.population ? Number(system.population).toLocaleString() : '—')}</b></span>
-          <span class="wolf-chip" title="${html(system.securitySourceUpdated ? `Security report: ${fmt(system.securitySourceUpdated)}` : 'Security report age unknown')}">System security <b>${html(system.securityDisplay?.label || system.security || 'Unknown')}</b>${system.securitySourceUpdated ? ` · ${html(age(system.securitySourceUpdated))}` : ''}</span>
+          <span class="wolf-chip">Population <b>${html(system.population != null && system.population !== '' ? Number(system.population).toLocaleString() : '—')}</b></span>
+          ${intelligenceChip('System security', system.securityDisplay?.label || system.securityLocalized || system.security || 'Unknown', system.security, system.securityLocalized, system.securitySource, system.securitySourceUpdated)}
+          ${system.government || system.governmentLocalized ? intelligenceChip('Government', governmentLabel(system.government, system.governmentLocalized), system.government, system.governmentLocalized, system.governmentSource, system.governmentSourceUpdated) : ''}
           ${timeline && timeline.phase !== 'none' ? `<span class="wolf-chip wolf-conflict-day-chip">Conflict day <b>${html(dayText || 'DAY ?')}</b>${daySource ? ` · ${html(daySource)}` : ''}${timeline.overdue ? ' · VERIFY' : ''}</span>` : ''}
           ${score ? `<span class="wolf-chip wolf-conflict-score-chip">Conflict score <b>${html(conflictScoreText(system))}</b>${score.opponentFaction ? ` vs ${html(score.opponentFaction)}` : ''}${scoreAge ? ` · ${html(scoreAge)}` : ''}${score.stale ? ' · last known' : ''}</span>` : ''}
           ${system.hasCustomSettings ? '<span class="wolf-chip custom">Custom settings</span>' : '<span class="wolf-chip">System defaults</span>'}

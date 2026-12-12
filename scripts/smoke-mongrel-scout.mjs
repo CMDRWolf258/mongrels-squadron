@@ -9,7 +9,7 @@ import { normalizeScoutFacilityVisit, deriveStationHostCandidate, deriveMobileSt
 import { normalizeFacilityHostOverride, recordFacilityHostOverride, readFacilityHostOverridePayload } from '../lib/orrery-facility-host-overrides.js';
 import { latestStationVisits } from '../functions/api/orrery/facility-observations.js';
 import { normalizeScoutActivityBatch, systemAuthorized as activitySystemAuthorized } from '../lib/scout-activity.js';
-import { mergeEventsWithResult } from '../lib/frontier.js';
+import { mergeEventsWithResult, parseJournal } from '../lib/frontier.js';
 import { readOrderProgressSnapshot } from '../functions/api/operations/order-reports.js';
 
 const required=[
@@ -976,6 +976,42 @@ assert.equal(payload.systems[0].influence,42);
 assert.equal(payload.systems[0].conflictScore.factionWonDays,1,'Mongrel score must be normalized to the left side');
 assert.equal(payload.systems[0].conflictScore.opponentWonDays,0);
 assert.equal(payload.systems[0].conflictScore.opponentFaction,'Opponent Faction');
+
+// Selected EDDN 4.5.0.0 Location evidence. The localization and faction
+// identity below are synthetic probes for CAPI parity and Mongrel presence.
+const event4={event:'Location',timestamp:'2026-12-11T00:19:18Z',StarSystem:'LP 45-128',
+  SystemSecurity:'$GALAXY_MAP_SECURITY_high_criminal;',SystemSecurity_Localised:'Translated',
+  SystemGovernment:'$government_Anarchy;',SystemGovernment_Localised:'Criminal',Population:555680271,
+  Factions:[{Name:'Regiment of Imperial Mongrels',Government:'Anarchy',Influence:0.42}]};
+const [directBoard]=parseJournal(JSON.stringify(event4),[event4.StarSystem]).boardSnapshots;
+assert.equal(directBoard.security,event4.SystemSecurity);
+assert.equal(directBoard.securityLocalized,'Translated');
+assert.equal(directBoard.government,event4.SystemGovernment);
+assert.equal(directBoard.governmentLocalized,'Criminal');
+const reportFor=(board,external={})=>bgs.buildPayload(
+  {systems:[{name:board.system,present:true,...external}]},{systems:{}},control,{access:'site_admin'},
+  {systems:{[board.system]:board}}).systems[0];
+const journalReport=reportFor(directBoard);
+assert.equal(journalReport.securityDisplay.label,'High Criminal');
+assert.equal(journalReport.securitySource,'Frontier CAPI');
+assert.equal(journalReport.securitySourceUpdated,directBoard.updatedAt);
+assert.equal(journalReport.factions[0].government,'Anarchy');
+assert.equal(journalReport.government,'$government_Anarchy;');
+const fromCommunity=reportFor({...directBoard,security:'',securityLocalized:''},
+  {source:'EliteHub Vault / EDDN',security:'Anarchy',population:0,
+   sourceUpdated:'2026-12-11T03:00:00Z',systemReportedAt:'2026-12-10T00:00:00Z'});
+assert.equal(fromCommunity.securityDisplay.label,'Un-policed (legacy report)');
+assert.equal(fromCommunity.securitySource,'EliteHub Vault / EDDN');
+assert.equal(fromCommunity.securitySourceUpdated,'2026-12-10T00:00:00.000Z');
+assert.equal(fromCommunity.governmentSource,'Frontier CAPI');
+assert.equal(fromCommunity.activeSnapshotSource,'scout');
+const futureReport=reportFor(directBoard,{security:'Low',systemReportedAt:'2026-12-12T00:00:00Z'});
+assert.equal(futureReport.securityDisplay.label,'Low Security');
+assert.equal(futureReport.securityLocalized,'');
+assert.equal(futureReport.activeSnapshotSource,'scout');
+assert.equal(reportFor({...directBoard,security:'',securityLocalized:'Medium Criminal'}).securityDisplay.label,'Medium Criminal');
+assert.equal(reportFor({...directBoard,security:'$synthetic_unknown;'}).securityDisplay.classificationKnown,false);
+assert.equal(reportFor({...directBoard,security:'',securityLocalized:''},{security:'Low',systemReportedAt:null,sourceUpdated:event4.timestamp}).securitySourceUpdated,null);
 
 const mixedExternalBoard={
   name:'Scout Test',

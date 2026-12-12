@@ -2,6 +2,7 @@
 import unittest
 from datetime import datetime, timezone
 from enrich_bgs_boards import refresh_statistics
+from update_bgs import Schema, build_presence_selection
 import io
 import json
 import urllib.error
@@ -83,6 +84,24 @@ class RefreshStatisticsTests(unittest.TestCase):
 
     def board(self, faction, **extra):
         return dict(ok=True, stale=False, factions=[faction], **extra)
+
+    def test_government_selection_handles_optional_vault_schema(self):
+        def field(name, kind):
+            return {"name": name, "type": {"name": kind}}
+        for kind in [None, "String", "GovernmentEnum", "Nested"]:
+            system_fields = [field("name", "String"), field("security", "String")]
+            if kind:
+                system_fields.append(field("government", kind))
+            schema = Schema({"__schema": {"queryType": {"name": "Query"}, "types": [
+                {"name": "String", "kind": "SCALAR"}, {"name": "GovernmentEnum", "kind": "ENUM"},
+                {"name": "Nested", "kind": "OBJECT"},
+                {"name": "System", "fields": system_fields},
+                {"name": "Presence", "fields": [field("system", "System"), field("influence", "String")]},
+            ]}})
+            selection, meta = build_presence_selection(schema, {"name":"presences"}, "list", "Presence")
+            self.assertIn("security", selection)
+            self.assertEqual("government" in meta, kind in ("String", "GovernmentEnum"))
+            self.assertEqual("government" in selection, "government" in meta)
 
     def test_new_report_with_unchanged_values(self):
         old = {"System": self.board(self.faction("2026-12-08T12:00:00Z"))}

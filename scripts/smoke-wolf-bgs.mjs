@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { validatedConflictObservation, validatedConflictRows } from '../lib/bgs-conflict-validation.js';
 import { systemSecurityDisplay } from '../lib/system-security.js';
 for(const [raw,label] of [
+  ['$GALAXY_MAP_SECURITY_low_criminal;','Low Criminal'],
+  ['$GALAXY_MAP_SECURITY_medium_criminal;','Medium Criminal'],
+  ['$GALAXY_MAP_SECURITY_high_criminal;','High Criminal'],
   ['High','High Security'],['Medium Security','Medium Security'],['$SYSTEM_SECURITY_low;','Low Security'],
   ['Un-Policed','Un-policed'],['Low Criminal','Low Criminal'],['Medium Criminal Security','Medium Criminal'],['High Criminal','High Criminal'],
 ]){
@@ -14,6 +17,11 @@ for(const population of [undefined,null,'',1000]){
 }
 assert.equal(systemSecurityDisplay('NewUnknownEnum').classificationKnown,false);
 assert.equal(systemSecurityDisplay('').label,'Unknown');
+assert.equal(systemSecurityDisplay('$GAlAXY_MAP_INFO_state_anarchy;',0).label,'Un-policed');
+for (const population of [undefined,null,false,' ',100]) {
+  assert.equal(systemSecurityDisplay('$GAlAXY_MAP_INFO_state_anarchy;',population).classificationKnown,false);
+}
+assert.match(systemSecurityDisplay('未知').label,/未知/);
 
 const critical = [
   'wolf-bgs/index.html', 'css/wolf-bgs.css', 'css/wolf-bgs-rules.css', 'css/wolf-bgs-sliders.css', 'css/wolf-bgs-order-preview.css', 'css/wolf-bgs-conflicts.css', 'css/wolf-bgs-conflict-lab-v2.css', 'css/wolf-bgs-publish.css', 'css/wolf-bgs-reports.css', 'css/wolf-bgs-lab.css',
@@ -282,8 +290,19 @@ const wolfPage=readFileSync('wolf-bgs/index.html','utf8');
 assert.match(wolfPage,/Freshness policy/);
 assert.match(wolfPage,/Current BGS cycle/);
 assert.doesNotMatch(wolfPage,/Maximum data age/);
-assert.match(wolfPage,/wolf-bgs\.js\?v=25/);
+const mainScripts=[...wolfPage.matchAll(/<script src="\.\.\/js\/wolf-bgs\.js\?v=([1-9]\d*)"><\/script>/g)];
+assert.equal(mainScripts.length,1,'Load one cache-versioned main BGS script');
+assert.ok(Number(mainScripts[0][1])>=26,'Do not serve the pre-journal BGS client');
 const wolfMainClient=readFileSync('js/wolf-bgs.js','utf8');
+const renderFacts=new Function('html','age','fmt',wolfMainClient.slice(wolfMainClient.indexOf('function governmentLabel('),wolfMainClient.indexOf('function systemCard('))+
+  ';return {governmentLabel,intelligenceChip,rowTemplate}')(
+  v=>String(v).replaceAll('<','&lt;'),()=>'2h',v=>v);
+assert.equal(renderFacts.governmentLabel('$government_Anarchy;'),'Criminal ($government_Anarchy;)');
+assert.match(renderFacts.rowTemplate({name:'Test',government:'Anarchy'},0),/Criminal \(Anarchy\)/);
+assert.doesNotMatch(renderFacts.rowTemplate({name:'Test'},0),/Criminal/);
+const chip=renderFacts.intelligenceChip('System security','High Criminal','<raw>','<localized>','Frontier CAPI','2026-12-11T00:19:18Z');
+assert.match(chip,/High Criminal.*Frontier CAPI.*2h/);
+assert.doesNotMatch(chip,/<raw>|<localized>/);
 assert.match(wolfPage,/data-wolf-login[^>]*hidden/,'Wolf BGS login CTA must stay hidden until auth explicitly fails');
 assert.match(wolfPage,/data-wolf-retry[^>]*hidden/,'Wolf BGS retry CTA must exist for authenticated service failures');
 assert.match(wolfMainClient,/setGateState\('service-error'/,'Wolf BGS must distinguish service failure from signed-out state');
