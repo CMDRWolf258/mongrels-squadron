@@ -7,12 +7,14 @@ Source: [Frontier release notes via Steam](https://steamdb.info/patchnotes/27235
 - Verify both new MERC modules' purchase and upgrade costs and available engineering paths. Unknown is not zero.
 - Review remaining station-service display and equipment guidance in separate increments. No BGS or reward policy changes.
 
-## Phase 2 checkpoint — 10 December 2026
+## Phase 2 checkpoint — 11 December 2026
 
 - [x] #281: preserve raw and optional localized Scout security evidence; regression coverage.
 - [x] #282: Scout 1.14.15 source release merged. Live download verification remains open.
 - [x] #283: canonicalize explicit Record Cleaner and Administrative Contact labels; preserve historical and unknown labels. All five PR checks passed.
-- [ ] Verify deployed Scout ZIP version and prepare a versioned HUD release for #283.
+- [x] #286: label Spansh security classifications explicitly in HUD destination and current-system panels; regression coverage for current-system metadata. Merged; not a journal observation.
+- [ ] Verify deployed Scout 1.14.15 ZIP version (source merge is not deployment proof).
+- [ ] Prepare a versioned HUD release including #283 and #286; verify deployed download.
 - [ ] Review HUD/iPad equipment and security display paths independently of unverified module statistics.
 - [ ] Evidence blocked: authentic station service identifiers and flags, module identifiers and stats, MERC prices and upgrade paths, quantitative BGS effects. Do not infer values or availability. Existing MERC reference already lists new modules with unverified costs.
 - [ ] Live gameplay validation when CMDR returns; does not block independent work.
