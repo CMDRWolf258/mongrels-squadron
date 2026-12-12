@@ -370,6 +370,14 @@ def build_presence_selection(schema: Schema, relation: dict[str, Any], mode: str
             system_select.append(val)
             meta[semantic] = val
 
+    # Some Vault schemas omit government or expose a nested object.
+    government = schema.field(system_type, "government")
+    if government and not government.get("args") and not is_list_ref(government.get("type")):
+        base, _ = unwrap_type(government.get("type"))
+        if schema.kind(base) in {"ENUM", "SCALAR"}:
+            system_select.append("government")
+            meta["government"] = "government"
+
     # Replace the simple `system { name }` entry with the richer selection.
     node_select = [x for x in node_select if not x.startswith(system_field + " {")]
     node_select.append(f"{system_field} {{ {' '.join(dict.fromkeys(system_select))} }}")
@@ -530,6 +538,9 @@ def main() -> int:
             "pendingStates": [],
             "recoveringStates": [],
             "security": system.get(meta.get("security")) if meta.get("security") else None,
+            "government": system.get("government") if meta.get("government") else None,
+            # A later faction update must not refresh the system report.
+            "systemReportedAt": system.get(meta["systemUpdated"]) if meta.get("systemUpdated") else None,
             "population": system.get(meta.get("population")) if meta.get("population") else None,
             "sourceUpdated": source_updated,
             "source": "EliteHub Vault / EDDN",

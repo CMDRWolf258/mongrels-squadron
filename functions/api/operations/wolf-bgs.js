@@ -437,6 +437,25 @@ function normalizeSystemConflictScores(value, stale=false) {
   }).filter(Boolean);
 }
 
+// System metadata has its own clock. Never give it the timestamp of a
+// manual board, a different faction, a KV read or the latest fetch.
+function systemObservation(field, row, scout) {
+  const local = field+'Localized';
+  const direct = scout && (scout[field] || scout[local]);
+  const external = row.sourceKind !== 'scout' && (row[field] || row[local]);
+  const journalTime = normalizeSourceTime(scout?.updatedAt);
+  const providerTime = normalizeSourceTime('systemReportedAt' in row ? row.systemReportedAt : row.sourceUpdated);
+  const journal = direct && (!external || compareTime(journalTime,providerTime)>=0);
+  const report = journal ? scout : external ? row : {};
+  return {
+    raw:cleanText(report[field],'',80),
+    localized:cleanText(report[local],'',120),
+    source:journal ? directSnapshotSourceLabel(scout) : external ? cleanText(row.source,'Community report',80) : '',
+    updatedAt:journal ? journalTime : external ? providerTime : null,
+    population:report.population,
+  };
+}
+
 function buildSystem(row, externalBoard, control, scout = null, now = new Date()) {
   const name = String(row.name);
   const storedSettings = control.systemSettings[name] || null;
@@ -535,6 +554,8 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
     ? (pairScore || (mongrelConflict ? newestConflictScore(externalConflictScore, scoutConflictScore(scout,factions,activeConflictRows)) : null))
     : null;
 
+  const security = systemObservation('security', row, scout);
+  const government = systemObservation('government', row, scout);
   return {
     name,
     controlled: norm(activeController) === norm(MONGREL),
@@ -544,12 +565,16 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
     activeStates,
     pendingStates,
     recoveringStates,
-    security: activeSource==='scout' && scout?.security ? scout.security : (row.security || ''),
-    securityDisplay: activeSource==='scout' && scout?.security
-      ? systemSecurityDisplay(scout.security,scout.population)
-      : systemSecurityDisplay(row.security,row.population),
-    securitySourceUpdated: activeSource==='scout' && scout?.security ? (scout.updatedAt || null) : (row.sourceUpdated || null),
-    population: activeSource==='scout' && scout?.population !== null && scout?.population !== undefined ? scout.population : (row.population || null),
+    security:security.raw,
+    securityLocalized:security.localized,
+    securityDisplay:systemSecurityDisplay(security.raw || security.localized,security.population),
+    securitySource:security.source,
+    securitySourceUpdated:security.updatedAt,
+    government:government.raw,
+    governmentLocalized:government.localized,
+    governmentSource:government.source,
+    governmentSourceUpdated:government.updatedAt,
+    population:activeSource==='scout' ? (scout?.population ?? row.population ?? null) : (row.population ?? null),
     sourceUpdated: activeSource==='manual' ? manualUpdated : (activeSource==='scout' ? scoutUpdated : (externalBoardCompleteThrough || boardOldestUpdatedAt || externalUpdated || null)),
     externalSourceUpdated:externalUpdated || null,
     sourceFetchedAt: activeSource==='scout'
@@ -981,6 +1006,7 @@ function normalizeScoutFactions(value, updatedAt = null, sourceLabel = 'Mongrel 
     const recoveringStates = prettyStateList(row?.recoveringStates);
     return {
       name:cleanText(row?.name, '', 120),
+      government:cleanText(row?.government, '', 80),
       influence:percentOrNull(row?.influence),
       state:activeStates.length ? activeStates.join(', ') : prettyStateText(cleanText(row?.state, 'None', 120)),
       pending:pendingStates.join(', '),
@@ -1101,6 +1127,7 @@ function normalizeExternalFactions(value) {
     const recoveringStates = prettyStateList(row?.recoveringStates);
     return {
       name: cleanText(row?.name, '', 120),
+      government:cleanText(row?.government, '', 80),
       influence: percentOrNull(row?.influence),
       state: activeStates.length ? activeStates.join(', ') : prettyStateText(cleanText(row?.state, 'None', 120)),
       pending: pendingStates.join(', '),
