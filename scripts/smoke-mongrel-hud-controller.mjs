@@ -1242,3 +1242,46 @@ console.log("✓ Orbital outpost photos restored; exact Raven matches preserved 
   c.renderDataDisplay();
   assert.match(h.node("dataSystemMeta").textContent,/Security \(Spansh\): Anarchy/);
 }
+
+{
+  // Selected Live 4.5.0.0 Location fields from EDDN, plus synthetic escape/scope probes.
+  const h=harness(),c=h.controller;
+  const scope={system:"LP 45-128",address:"5067927332257",timestamp:"2026-12-11T00:19:18Z"};
+  const station={name:"Marusek Hub",marketId:"3226924032",services:["Contacts"],servicesSource:"Spansh"};
+  const sc={system:{name:scope.system,address:scope.address},
+    journalSystem:{...scope,security:"$GALAXY_MAP_SECURITY_high_criminal;",securityLabel:"High Criminal",government:"$government_Anarchy;"},
+    journalStation:{...scope,...station,services:["contacts","UnderworldContact","<untrusted>"]},
+    journalLoadout:{timestamp:scope.timestamp,equipment:[
+      {slot:"Slot",item:"Int_SilentRunning_MkII_Size2_Class3"},
+      {slot:"PowerPlant",item:"int_powerplant_size5_class5"},
+      {slot:"<slot>",item:"<unknown>"}]}};
+  c.setState({connected:true,scout:sc});
+  c.setDataReport({address:scope.address,status:"stale",data:{security:"Anarchy",stations:[station]}});
+  assert.match(h.node("dataSystemMeta").textContent,/Security \(journal\): High Criminal.*00:19:18Z.*Security \(Spansh\): Anarchy/);
+  assert.match(h.node("dataSystem").innerHTML,/Criminal.*government_Anarchy.*GALAXY_MAP_SECURITY_high_criminal/);
+  assert.match(h.node("dataSystem").innerHTML,/UnderworldContact/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/<untrusted>|Record Cleaner|Administrative Contact/);
+  assert.match(c.dataStation(station,true),/Journal services.*UnderworldContact.*REPORTED SERVICES.*Spansh/);
+  assert.doesNotMatch(c.dataStation({...station,marketId:"1"},true),/UnderworldContact/);
+  assert.doesNotMatch(c.dataStation({...station,name:"Other"},true),/UnderworldContact/);
+  for(const [filter,service] of [["cleaner","Record Cleaner"],["admincontact","Administrative Contact"]]){
+    assert.equal(c.dataStationMatches({services:[service]},filter),true);
+    assert.equal(c.dataStationMatches({services:["Contacts","UnderworldContact","Interstellar Factors"]},filter),false);
+  }
+  const equipment=c.dataOperations("ship",sc,{legalState:"Wanted",systemAddress:"1"},{},{},{});
+  assert.match(equipment,/Emissions Sink Stabiliser.*Int_SilentRunning_MkII_Size2_Class3/);
+  assert.doesNotMatch(equipment,/Wanted|<unknown>|<slot>/);
+  assert.match(equipment,/int_powerplant_size5_class5/);
+  assert.doesNotMatch(equipment.split("MERC purchase reference")[0],/Heat Efficient|Rapid Plasma/);
+  assert.match(equipment,/850 MC.*300 MC.*11 Dec 2026/);
+  c.setState({connected:false,scout:sc});
+  c.setDataReport({address:scope.address,status:"unavailable",data:null});
+  assert.match(h.node("dataSource").textContent,/disconnected/);
+  assert.match(h.node("dataSystem").innerHTML,/UnderworldContact/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/Reported 0 stations/);
+  c.setState({connected:true,scout:{...sc,system:{name:"Elsewhere",address:"77"}}});
+  c.setDataReport({address:"77",status:"unavailable"});
+  assert.doesNotMatch(h.node("dataSystemMeta").textContent,/Criminal|Anarchy/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/UnderworldContact|Marusek/);
+}
+console.log("✓ Journal and provider scope, contact filters, stale observations and equipment ambiguity");

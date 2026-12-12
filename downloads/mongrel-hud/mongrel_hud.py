@@ -55,7 +55,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.45"
+APP_VERSION = "0.18.46"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2095,6 +2095,33 @@ DISPLAY_SERVICE_FLAGS = {
     "frontlineSolutions": "Frontline Solutions", "apexInterstellar": "Apex Interstellar",
     "vistaGenomics": "Vista Genomics", "pioneerSupplies": "Pioneer Supplies", "bartender": "Bartender",
 }
+# Live 4.5 EDDN arrivals, EDCD FDevIDs security.csv. No government or
+# contact availability is inferred from a security level.
+JOURNAL_SECURITY = {
+    "$system_security_high;": "High Security",
+    "$system_security_medium;": "Medium Security",
+    "$system_security_low;": "Low Security",
+    "$galaxy_map_security_low_criminal;": "Low Criminal",
+    "$galaxy_map_security_medium_criminal;": "Medium Criminal",
+    "$galaxy_map_security_high_criminal;": "High Criminal",
+}
+
+
+def hud_journal_system(state):
+    system = state.get("system") or {}
+    obs = state.get("journalSystem") or {}
+    if (not isinstance(obs, dict) or not isinstance(system, dict)
+            or not obs.get("address") or not obs.get("system") or not obs.get("timestamp")
+            or str(obs["address"]) != str(system.get("address"))
+            or str(obs["system"]).casefold() != str(system.get("name")).casefold()):
+        return {}
+    raw = display_text(obs.get("security"))
+    label = JOURNAL_SECURITY.get(raw.casefold())
+    if raw.casefold() == "$galaxy_map_info_state_anarchy;" and str(obs.get("population")) == "0":
+        label = "Un-policed"
+    return {**obs, "securityLabel": label or display_text(obs.get("securityLocalized")) or raw}
+
+
 def display_service_key(value):
     key = re.sub(r"[^a-z0-9]", "", display_text(value).casefold())
     return {"interstellarfactors": "interstellarfactorscontact",
@@ -2263,7 +2290,7 @@ def display_system_dump(payload, name, address):
             "security": label(system.get("security")), "allegiance": label(system.get("allegiance")),
             "government": label(system.get("government")), "controllingFaction": label(system.get("controllingFaction")),
             "economy": label(system.get("primaryEconomy")), "power": label(system.get("power")),
-            "updatedAt": display_text(system.get("updateTime") or system.get("updatedAt")),
+            "updatedAt": display_text(system.get("updateTime") or system.get("updatedAt") or system.get("date")),
             "factions": sorted(factions, key=lambda f: -(f["influence"] or 0)),
             "stations": sorted(stations.values(), key=lambda s: (s["distance"] is None, s["distance"] or 0, s["name"].casefold())),
             "bodies": bodies}
@@ -7150,6 +7177,8 @@ class MongrelHudApp:
 
     def controller_state(self) -> dict[str, Any]:
         state = self.scout_state()
+        if "journalSystem" in state:
+            state["journalSystem"] = hud_journal_system(state)
         with self.lock:
             connected = self.snapshot.connected
         with self.store.lock:
@@ -7937,6 +7966,11 @@ class MongrelHudApp:
             ("CARGO", f"{int(status.get('cargo'))} t" if isinstance(status.get("cargo"), (int, float)) else "—"),
             ("MASS", f"{own.get('currentMass'):.1f} t" if isinstance(own.get("currentMass"), (int, float)) else "—"),
         ]
+        observed = hud_journal_system(state)
+        if observed.get("securityLabel"):
+            stamp = display_service_time(observed["timestamp"])
+            when = stamp.strftime("%d %b %H:%MZ") if stamp else "time unknown"
+            rows.append(("JOURNAL SEC", self.clip_line(observed["securityLabel"], 18) + " · " + when))
         navigation = state.get("navigation") or {}
         if navigation.get("active"):
             next_system = str(navigation.get("nextSystem") or "")
