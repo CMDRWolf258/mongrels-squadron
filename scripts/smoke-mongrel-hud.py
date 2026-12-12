@@ -1160,6 +1160,8 @@ assert [(r["category"].casefold(),r["name"].casefold()) for r in label_view["row
 print("✓ Full commodity reference, verified English labels, market categories and raw-symbol prevention")
 
 # EDGalaxyData EDDN Journal.Location, 2026-12-11, Live 4.5.0.0 (selected fields/services).
+assert plugin._hud_ship_type_label("MediumSmuggler01") == "Copperhead"
+assert plugin._hud_ship_type_label("unknown hull") == "unknown hull"
 observed = {
     "event": "Location", "timestamp": "2026-12-11T00:19:18Z", "StarSystem": "LP 45-128",
     "SystemAddress": 5067927332257, "SystemSecurity": "$GALAXY_MAP_SECURITY_high_criminal;",

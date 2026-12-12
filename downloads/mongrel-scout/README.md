@@ -1,6 +1,6 @@
 ## Scout 1.14.16 — Journal observations for the HUD and BGS
 
-The local HUD feed now includes timestamped system security and government, docked station services and the last reported loadout slots and items. Station services and loadout details stay local. The existing faction board upload includes reported system and faction governments. Unknown journal values are preserved. No change to rewards or BGS calculations.
+The local HUD feed now includes timestamped system security and government, docked station services and the last reported loadout slots and items. Station services and loadout details stay local. The Copperhead has a readable ship name even when EDMC supplies only its internal code. The existing faction board upload includes reported system and faction governments. Unknown journal values are preserved. No change to rewards or BGS calculations.
 
 ## Scout 1.14.15 — Law & Disorder security evidence
 

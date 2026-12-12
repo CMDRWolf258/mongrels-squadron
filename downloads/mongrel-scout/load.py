@@ -1682,6 +1682,8 @@ def _restore_last_system_context() -> None:
 def _hud_ship_type_label(value: Any) -> str:
     """Prefer readable ship types, including new hull IDs EDMC may not localise yet."""
     label = str(value or "").strip()
+    if label.casefold() == "mediumsmuggler01":  # EDCD FDevIDs shipyard.csv, ship 129051870
+        return "Copperhead"
     if re.sub(r"[^a-z0-9]", "", label.casefold()) == "anacondamkii":
         return "Anaconda Mk II"
     return label
