@@ -651,7 +651,10 @@ with tempfile.TemporaryDirectory() as td:
     assert app.bounty_ledger()["unclaimed"]==0
     app.process_scout_event({"type":"bounty.awarded","totalReward":500000})
     assert app.bounty_ledger()["unclaimed"]==500000
+    app.snapshot.data["target"]["legalAmounts"]={"GlobalBounty":10000,"LocalUnconfirmedPowerFine":500}
     combat="\n".join(app.combat_lines())
+    assert "GLOBAL BOUNTY  10,000 CR" in combat and "UNCONF. POWER FINE  500 CR" in combat
+    assert app.bounty_ledger()["unclaimed"]==500000
     assert "HONEY BADGER" in combat and "CURRENT 31.60 LY" in combat and "UNLADEN 31.13 LY" in combat and "MASS 1040.3 t" in combat and "SYS 2.0" in combat
     assert "TARGET LOADOUT" in combat
     assert "CRITICAL SYSTEMS" not in combat
@@ -1316,3 +1319,9 @@ with mock.patch.object(hud,"sourcing_verified_read",return_value=hud.json.dumps(
     assert out["ravenDesigns"]["matched"]==3
     assert lookup.call_args.args[0].full_url=="https://ravencolonial.net/api/v2/system/123"
 print("✓ Completed Raven system facility identities, market ID matching, name fallback and uncertain design rejection")
+
+scan={"legalAmounts":{"GlobalFine":0,"GlobalBounty":20000,"LocalUnconfirmedFactionFine":250,
+                      "LocalUnconfirmedPowerBounty":750}}
+assert hud.target_legal_lines(scan)==["GLOBAL BOUNTY  20,000 CR","UNCONF. FACTION FINE  250 CR","UNCONF. POWER BOUNTY  750 CR"]
+assert hud.target_legal_lines({"bounty":75})==[]
+assert hud.target_legal_lines({"legalAmounts":{"GlobalFine":"bad","GlobalBounty":False}})==[]

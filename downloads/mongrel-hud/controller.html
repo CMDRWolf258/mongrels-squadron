@@ -1397,7 +1397,7 @@ function dataJournalStation(c,station){
   var title="Journal services · "+o.name;
   var body='<div class="data-sub">'+dataText(o.timestamp)+' · '+(state.connected?'Scout':'Scout disconnected')+'</div>'+
     dataRows([["Station government",dataGovernment(o.government,o.governmentLocalized)]])+
-    (o.services.length?dataServices(o.services,true):'<div class="data-sub">No services listed in this observation.</div>');
+    (o.services.length?dataServices(o.services.map(v=>/^underworldcontact$/i.test(String(v).trim())?"Record Cleaner · "+v:/^blackmarket$/i.test(String(v).trim())?"Black Market · "+v:v),true):'<div class="data-sub">No services listed in this observation.</div>');
   return station?'<h5>'+dataText(title)+'</h5>'+body:'<details class="data-evidence"><summary>'+dataText(title)+'</summary>'+body+'</details>';
 }
 function dataStation(s,detail){
@@ -1430,7 +1430,10 @@ function dataStationMatches(s,filter){
   if(filter==="blackmarket")return dataArray(s.services).some(v=>/^black[ _-]*market$/i.test(String(v).trim()));
   if(filter==="cleaner"||filter==="admincontact"){
     var label=filter==="cleaner"?"record cleaner":"administrative contact";
-    return dataArray(s.services).some(v=>String(v).trim().toLowerCase()===label);
+    return dataArray(s.services).some(v=>{
+      var raw=String(v).trim().toLowerCase();
+      return raw===label||(filter==="cleaner"&&raw==="underworldcontact");
+    });
   }
   if(filter==="shipyard")return /shipyard/.test(services);
   if(filter==="repair")return /repair/.test(services);
@@ -1622,6 +1625,31 @@ const dataEquipmentNames=new Map([
   ["int_largecargorack_size6_class1","6D Mk II Cargo Rack"],
   ...["small","medium","large"].map(size=>["hpt_fsddestabiliserminelauncher_fixed_"+size,"FSD Destabiliser Mine Launcher · "+size])
 ]);
+function dataTargetAmounts(target){
+  var values=dataObj(target.legalAmounts),rows=[];
+  for(var [key,label] of [["Global","Global"],["LocalUnconfirmedFaction","Unconfirmed faction"],["LocalUnconfirmedPower","Unconfirmed power"]]){
+    for(var field of ["Bounty","Fine"]){
+      var value=values[key+field];
+      if(Number.isFinite(value))rows.push([label+" "+field.toLowerCase(),dataFmt(value," Cr")]);
+    }
+  }
+  return rows.length?dataRows(rows)+'<div class="data-sub">Journal amounts · '+dataText(target.legalObservedAt||target.timestamp)+'</div>':"";
+}
+function dataLastCrime(sc){
+  var report=dataObj(sc.lastCrime);
+  var label=new Map([["CommitCrime","Crime reported"],["CrimeVictim","Victim report"],["CrimeConfirm","Crime confirmation"],["CrimeBountyPayoff","Payoff report"]]).get(report.event);
+  if(!label||!report.timestamp)return "";
+  function values(row){
+    return dataRows([["Fine",dataFmt(row.Fine," Cr")],["Bounty",dataFmt(row.Bounty," Cr")],
+      ["Confirmed fine",dataFmt(row.ConfirmedFine," Cr")],["Confirmed bounty",dataFmt(row.ConfirmedBounty," Cr")],
+      ["Crime tier",row.CrimeTier],["Confirmed",typeof row.Confirmed==="boolean"?(row.Confirmed?"Yes":"No"):""]]);
+  }
+  return '<details class="data-evidence"><summary>Last journal event · '+label+'</summary>'+
+    '<div class="data-sub">'+dataText(report.timestamp)+' · Event only. Current debt and amount paid are unknown.</div>'+
+    dataRows([["Crime type",report.CrimeType],["Faction",report.Faction]])+values(report)+
+    dataArray(report.Jurisdictions).filter(row=>row&&typeof row==="object").map(row=>
+      '<h5>'+dataText([row.Type,row.Name_Localised||row.Name].filter(Boolean).join(" · "))+'</h5>'+values(row)).join("")+'</details>';
+}
 function dataShipEquipment(sc){
   var seen=dataObj(sc.journalLoadout),items=dataArray(seen.equipment).filter(m=>m&&m.slot&&m.item);
   var rows=items.map(m=>{
@@ -1646,7 +1674,7 @@ function dataOperations(mode,sc,status,ship,survey,nav){
   }
   if(mode==="route")return '<h4>ROUTE STATUS</h4>'+dataMetrics([["Remaining waypoints",dataFmt(nav.remainingTargets)]])+dataRows([["Destination",nav.destination],["Next system",nav.nextSystem],["Route",nav.active?"Active":nav.completed?"Complete":"Standby"]]);
   if(mode==="explore")return '<h4>EXPLORATION</h4>'+dataMetrics([["Known bodies",dataFmt(survey.knownBodies)],["Scanned",dataFmt(survey.personallyScannedBodies)],["Mapped",dataFmt(survey.personallyMappedBodies)]])+dataRows([["Estimated cartographic value",dataFmt(survey.currentSystemEstimate," Cr")],["Estimated completed biology",dataFmt(dataObj(survey.exobiology).currentSystemCompletedEstimate," Cr")]]);
-  return '<h4>'+dataText(ship.name||ship.type||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t")+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t")+'</div>'+dataRows([["Ship type",ship.type],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Jump range",dataFmt(ship.maxJumpRange," Ly")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+(state&&state.connected?"Latest Scout telemetry":"Scout disconnected · last telemetry")+' · '+dataText(status.timestamp||sc.updatedAt)+'</div>'+dataShipEquipment(sc);
+  return '<h4>'+dataText(ship.name||ship.type||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t")+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t")+'</div>'+dataRows([["Ship type",ship.type],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Jump range",dataFmt(ship.maxJumpRange," Ly")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+(state&&state.connected?"Latest Scout telemetry":"Scout disconnected · last telemetry")+' · '+dataText(status.timestamp||sc.updatedAt)+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
 }
 function dataColonization(sc){
   var cart=dataObj(sc.colonization),projects=dataArray(cart.projects),rows=dataArray(cart.rows);
@@ -1720,7 +1748,7 @@ function renderDataDisplay(){
   var dname=String(dest.name||""),same=String(dest.systemAddress||"")===c.addr&&!!c.addr&&String(status.systemAddress||"")===c.addr,matchStation=same?dataArray(report.stations).find(s=>s.name.toLowerCase()===dname.toLowerCase()):null,matchBody=same?dataArray(report.bodies).find(b=>b.name.toLowerCase()===dname.toLowerCase()):null;
   var remote=dataRemoteSelection(),liveBody=same?dataArray(survey.bodies).find(b=>String(b.name||"").toLowerCase()===dname.toLowerCase()):null;
   dataSet("dataTarget",pinned?'<div class="data-pin-bar"><span>PINNED · '+(pinned.cached?"cached selection":source.status==="stale"?"cached report":"directory selection")+' · not in-game target</span><button class="data-button" id="dataUnpin" type="button">FOLLOW TARGET</button></div>'+(pinned.kind==="stations"?dataStation(pinned.entry,false):dataBody(pinned.entry)):!(state&&state.connected)?'<div class="data-sub">Scout disconnected. Target not live.</div>':matchStation?dataStation(matchStation,false):matchBody?dataBody(matchBody):remote?dataRemoteTarget(remote):dname?'<h4>'+dataText(dname)+'</h4><div class="data-sub">'+(same?"Local target · detail not reported":"Destination outside current system or scope unavailable")+'</div>'+(liveBody?dataRows([["Body class",liveBody.class||liveBody.planetClass],["Estimated value",dataFmt(liveBody.currentValue," Cr")]]):""):dataIdle("Navigation standby","Select a system, station or body to view its reported details."));
-  dataSet("dataContact",state&&state.connected&&target.locked?'<h4>'+dataText(target.ship)+'</h4><div class="data-sub">'+dataText(target.pilotName)+'</div>'+dataRows([["Rank",target.pilotRank],["Faction",target.faction],["Legal status",target.legalStatus],["Bounty",dataFmt(target.bounty," Cr")],["Hull",dataFmt(target.hullHealth,"%")]])+dataBar(target.hullHealth)+dataRows([["Shields",dataFmt(target.shieldHealth,"%")]])+dataBar(target.shieldHealth)+dataRows([["Subsystem",dataObj(target.subsystem).name],["Scan stage",target.scanStage]])+'<div class="data-sub">Journal scan · '+dataText(target.timestamp)+'</div>':dataIdle("No ship contact","Target a ship to display its scan information.")+(state&&state.connected?'<div class="data-fallback-label">OWN SHIP STATUS · STANDBY</div>'+dataMetrics([["Hull",dataFmt(ship.hullHealth,"%")],["Main fuel",dataFmt(status.fuelMain," t")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]]):""));
+  dataSet("dataContact",state&&state.connected&&target.locked?'<h4>'+dataText(target.ship)+'</h4><div class="data-sub">'+dataText(target.pilotName)+'</div>'+dataRows([["Rank",target.pilotRank],["Faction",target.faction],["Legal status",target.legalStatus],["Bounty",dataFmt(target.bounty," Cr")]])+dataTargetAmounts(target)+dataRows([["Hull",dataFmt(target.hullHealth,"%")]])+dataBar(target.hullHealth)+dataRows([["Shields",dataFmt(target.shieldHealth,"%")]])+dataBar(target.shieldHealth)+dataRows([["Subsystem",dataObj(target.subsystem).name],["Scan stage",target.scanStage]])+'<div class="data-sub">Journal scan · '+dataText(target.timestamp)+'</div>':dataIdle("No ship contact","Target a ship to display its scan information.")+(state&&state.connected?'<div class="data-fallback-label">OWN SHIP STATUS · STANDBY</div>'+dataMetrics([["Hull",dataFmt(ship.hullHealth,"%")],["Main fuel",dataFmt(status.fuelMain," t")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]]):""));
   ["auto","ship","explore","route","cargo"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataOpsMode===k));
   var mode=dataOpsMode==="auto"?(nav.active?"route":(state&&state.profile)==="exploration"?"explore":"ship"):dataOpsMode;
   dataSet("dataOps",dataOperations(mode,sc,status,ship,survey,nav));

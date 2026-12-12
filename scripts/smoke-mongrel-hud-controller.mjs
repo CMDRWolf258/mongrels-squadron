@@ -1260,13 +1260,15 @@ console.log("✓ Orbital outpost photos restored; exact Raven matches preserved 
   assert.match(h.node("dataSystemMeta").textContent,/Security \(journal\): High Criminal.*00:19:18Z.*Security \(Spansh\): Anarchy/);
   assert.match(h.node("dataSystem").innerHTML,/Criminal.*government_Anarchy.*GALAXY_MAP_SECURITY_high_criminal/);
   assert.match(h.node("dataSystem").innerHTML,/UnderworldContact/);
-  assert.doesNotMatch(h.node("dataSystem").innerHTML,/<untrusted>|Record Cleaner|Administrative Contact/);
+  assert.match(h.node("dataSystem").innerHTML,/Record Cleaner · UnderworldContact/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/<untrusted>|Administrative Contact/);
   assert.match(c.dataStation(station,true),/Journal services.*UnderworldContact.*REPORTED SERVICES.*Spansh/);
   assert.doesNotMatch(c.dataStation({...station,marketId:"1"},true),/UnderworldContact/);
   assert.doesNotMatch(c.dataStation({...station,name:"Other"},true),/UnderworldContact/);
   for(const [filter,service] of [["cleaner","Record Cleaner"],["admincontact","Administrative Contact"]]){
     assert.equal(c.dataStationMatches({services:[service]},filter),true);
-    assert.equal(c.dataStationMatches({services:["Contacts","UnderworldContact","Interstellar Factors"]},filter),false);
+    assert.equal(c.dataStationMatches({services:["Contacts","voucherredemption","Interstellar Factors"]},filter),false);
+    assert.equal(c.dataStationMatches({services:["UnderworldContact"]},filter),filter==="cleaner");
   }
   const equipment=c.dataOperations("ship",sc,{legalState:"Wanted",systemAddress:"1"},{},{},{});
   assert.match(equipment,/Emissions Sink Stabiliser.*Int_SilentRunning_MkII_Size2_Class3/);
@@ -1285,3 +1287,24 @@ console.log("✓ Orbital outpost photos restored; exact Raven matches preserved 
   assert.doesNotMatch(h.node("dataSystem").innerHTML,/UnderworldContact|Marusek/);
 }
 console.log("✓ Journal and provider scope, contact filters, stale observations and equipment ambiguity");
+
+{
+  const h=harness(),c=h.controller;
+  const sc={system:{name:"Test",address:"123"},lastCrime:{
+    event:"CrimeBountyPayoff",timestamp:"2026-12-11T00:21:00Z",WasGlobalPayoff:0,
+    Jurisdictions:[{Type:"Faction",Name_Localised:"<test>",CrimeTier:2,Bounty:500,Fine:0}]},
+    target:{locked:true,legalStatus:"Wanted",legalAmounts:{GlobalBounty:20000,GlobalFine:0,
+      LocalUnconfirmedFactionBounty:500,LocalUnconfirmedPowerFine:750}}};
+  c.setState({connected:true,scout:sc});
+  c.setDataReport({address:"123",status:"unavailable"});
+  const contact=h.node("dataContact").innerHTML;
+  assert.match(contact,/Global bounty.*Global fine.*0 Cr.*Unconfirmed faction bounty.*Unconfirmed power fine/);
+  assert.doesNotMatch(contact,/21,250|21 250|redeemed/i);
+  const ship=c.dataOperations("ship",sc,{},{},{},{});
+  assert.match(ship,/Payoff report.*amount paid are unknown.*&lt;test&gt;.*Crime tier/);
+  assert.doesNotMatch(ship,/<test>|redeemed/i);
+  sc.target={locked:true,bounty:123};
+  c.renderDataDisplay();
+  assert.match(h.node("dataContact").innerHTML,/Bounty.*123 Cr/);
+  assert.doesNotMatch(h.node("dataContact").innerHTML,/Global bounty/);
+}

@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as folder:
                     scout_constants[target.id] = ast.literal_eval(node.value)
     assert set(scout_constants) == {"HUD_BRIDGE_VERSION","PLUGIN_VERSION"}
     callbacks = extracted(SCOUT/"load.py", {
-        "_journal_observations_locked","_update_hud_system_context","_update_hud_status","_observe_surveyor",
+        "_local_crime_observation","_journal_observations_locked","_update_hud_system_context","_update_hud_status","_observe_surveyor",
     }, {
         "Mapping":Mapping,"_hud_state":state,"_hud_condition":threading.Condition(),
         "_last_system_name":"","_last_system_address":"","config":NoCloud(),

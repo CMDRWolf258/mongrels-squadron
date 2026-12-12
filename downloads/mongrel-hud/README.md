@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.47 — Record Cleaner and legal observations
+
+Reported UnderworldContact services now appear as Record Cleaner. Scout 1.14.17 adds separate global and unconfirmed target amounts and a local last-event view in the Ship panel. The Target overlay shows positive amounts, and the controller includes explicit zeros. A scan, confirmation or payoff report does not establish a reward, current balance or payment total.
+
 ## Mongrel HUD 0.18.46 — Journal security, station services and equipment
 
 With Scout 1.14.16, Own Ship shows the last journal security reading and its UTC time. The iPad Data Display separates that observation from Spansh and EDData. Open the docked station list to see exactly what the journal reported. The Ship panel shows the last loadout and a dated MERC purchase reference. Shared item names cannot identify a MERC variant. Older Scout versions still support community reports.
