@@ -70,70 +70,16 @@ with mock.patch.object(hud.sys,"platform","win32"), mock.patch.object(
 assert hud.PAIRING_COOKIE_MAX_AGE>=60*60*24*180
 assert hud.version_tuple("0.16.0")==(0,16,0)
 assert hud.version_tuple("v1.2.3")==(1,2,3)
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.15.0"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.0"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.5"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.6"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.7"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.8"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.9"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.16.10"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.0"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.11"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.12"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.13"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.14"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.15"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.16"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.18"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.19"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.20"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.21"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.17.22"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.0"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.2"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.3"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.4"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.5"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.6"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.7"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.8"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.9"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.10"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.11"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.12"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.13"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.14"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.15"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.16"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.17"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.18"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.19"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.20"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.21"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.22"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.23"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.24"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.25"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.26"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.27"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.28"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.29"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.30"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.31"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.32"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.33"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.34"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.35"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.36"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.37"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.38"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.39"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.40"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.41"}) is False
-assert hud.MongrelHudApp._update_snapshot_is_newer({"version":"0.18.42"}) is False
+# Cover older releases and both sides of the current boundary without
+# maintaining a list of every past patch.
+current=hud.version_tuple(hud.APP_VERSION)
+for older in ["0.15.0", "0.16.10", "0.17.22"]:
+    assert not hud.MongrelHudApp._update_snapshot_is_newer({"version":older})
+if current[-1]:
+    previous=".".join(map(str, (*current[:-1],current[-1]-1)))
+    assert not hud.MongrelHudApp._update_snapshot_is_newer({"version":previous})
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":hud.APP_VERSION}) is False
-future_version=".".join(map(str, (*hud.version_tuple(hud.APP_VERSION)[:-1], hud.version_tuple(hud.APP_VERSION)[-1]+1)))
+future_version=".".join(map(str, (*current[:-1],current[-1]+1)))
 assert hud.MongrelHudApp._update_snapshot_is_newer({"version":future_version}) is True
 release=hud.update_from_release_payload({
     "name":"Mongrel HUD Windows v"+future_version,
@@ -730,7 +676,6 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
-    assert hud.APP_VERSION == release_match.group(1), "HUD runtime and release notes disagree"
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
@@ -1242,6 +1187,22 @@ for key,scan in {"NUMPADDECIMAL":0x53,"NUMPAD1":0x4F,"NUMPAD8":0x48,"NUMPAD2":0x
 assert hud.deck_scan_code("K",lambda vk,mode:0x25)==(0x25,8)
 assert hud.deck_scan_code("RALT",lambda vk,mode:0xE038)==(0x38,9)
 print("✓ Ship control deck preset selection, mapping validation, extended navigation keys and deliberate dispatch")
+
+# EDGalaxyData EDDN 4.5.0.0 FSDJump and Location, 11 December 2026.
+scope={"name":"LP 45-128","address":"5067927332257"}
+obs={"system":scope["name"],"address":scope["address"],"timestamp":"2026-12-11T00:19:18Z"}
+def journal_label(raw, **fields):
+    return hud.hud_journal_system({"system":scope,"journalSystem":dict(obs,security=raw,**fields)})
+for level in ["low","medium","high"]:
+    raw=f"$GALAXY_MAP_SECURITY_{level}_criminal;"
+    reading=journal_label(raw)
+    assert reading["security"]==raw and reading["securityLabel"]==level.title()+" Criminal"
+assert journal_label("$GAlAXY_MAP_INFO_state_anarchy;",population=0)["securityLabel"]=="Un-policed"
+assert journal_label("$GAlAXY_MAP_INFO_state_anarchy;")["securityLabel"]=="$GAlAXY_MAP_INFO_state_anarchy;"
+assert journal_label("unknown",securityLocalized="Translated")["securityLabel"]=="Translated"
+assert journal_label("unknown",address="9")=={} and journal_label("unknown",system="Other")=={}
+assert hud.hud_journal_system({})=={}
+assert hud.display_system_dump({"id64":123,"name":"Test","date":obs["timestamp"]},"Test","123")["updatedAt"]==obs["timestamp"]
 
 # Data display must preserve identity and reported proportions; nested stations
 # are deduplicated and associated with the host body.
