@@ -740,7 +740,7 @@
     populateGlobal(payload);
     populateSystemDefaults(payload);
     renderSystems(reopenSystem);
-    window.dispatchEvent(new CustomEvent('wolf-bgs-payload-updated', { detail:{ systems:payload.systems || [] } }));
+    window.dispatchEvent(new CustomEvent('wolf-bgs-payload-updated', { detail:{ systems:payload.systems || [], alerts:payload.alerts || [], comparisons:boardComparisons } }));
     return data;
   }
 

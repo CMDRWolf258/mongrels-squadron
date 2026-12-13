@@ -8,6 +8,7 @@
   <title>Wolf BGS Control | The Mongrels</title>
   <link rel="stylesheet" href="../css/global.css?v=71">
   <link rel="stylesheet" href="../css/wolf-bgs.css?v=24">
+  <link rel="stylesheet" href="../css/wolf-bgs-briefing.css?v=1">
   <link rel="stylesheet" href="../css/wolf-bgs-rules.css?v=2">
   <link rel="stylesheet" href="../css/wolf-bgs-sliders.css?v=2">
   <link rel="stylesheet" href="../css/wolf-bgs-order-preview.css?v=1">
@@ -72,7 +73,26 @@
       </div>
     </section>
 
-    <section class="section-sm" aria-label="Archived BGS observations">
+    <section class="section-sm" aria-label="Daily BGS intelligence briefing" id="daily-bgs-briefing">
+      <div class="container">
+        <div class="wolf-briefing-panel" data-bgs-briefing>
+          <div class="wolf-briefing-head">
+            <div><span class="wolf-briefing-label">Leadership · Read-only intelligence</span><h2>Daily BGS Intelligence Briefing</h2><p data-bgs-briefing-headline>Loading the already-authorized BGS board…</p></div>
+            <span class="wolf-chip">Advisory · No automation</span>
+          </div>
+          <div class="wolf-briefing-stats" data-bgs-briefing-stats role="status" aria-live="polite"></div>
+          <div class="wolf-briefing-rows" data-bgs-briefing-lead></div>
+          <details class="wolf-briefing-extra">
+            <summary data-bgs-briefing-more-label>No additional flagged systems</summary>
+            <div class="wolf-briefing-rows" data-bgs-briefing-more></div>
+          </details>
+          <p class="wolf-briefing-disclaimer" data-bgs-briefing-evidence>Report timestamps and current-cycle classifications are distinct from fetch times and BGS tick times.</p>
+          <div class="wolf-briefing-actions"><a href="#faction-alerts">Review existing Faction Alerts</a><a href="#bgs-control-deck">Open System Control Deck</a><a href="#bgs-sampled-archive">Inspect sampled archive</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-sm" aria-label="Archived BGS observations" id="bgs-sampled-archive">
       <div class="container">
         <details class="wolf-panel" data-bgs-archive>
           <summary><span><b>Archived BGS History</b><small>Sampled real GitHub refreshes · through Nov 27, 2026 · not live BGS data</small></span><strong>+</strong></summary>
@@ -98,7 +118,7 @@
       </div>
     </section>
 
-    <section class="section-sm wolf-faction-alerts-section" data-faction-alerts-section>
+    <section class="section-sm wolf-faction-alerts-section" id="faction-alerts" data-faction-alerts-section>
       <div class="container">
         <div class="wolf-faction-alerts-panel">
           <div class="wolf-faction-alerts-head">
@@ -590,7 +610,7 @@
       </div>
     </section>
 
-    <section class="section wolf-systems-section">
+    <section class="section wolf-systems-section" id="bgs-control-deck">
       <div class="container">
         <div class="section-heading"><div><p class="eyebrow">All Mongrel Systems</p><h2>System Control Deck</h2></div><p>Expand only the system you need. Manual status and system settings are saved independently so unfinished configuration edits never change a status submission.</p></div>
 
@@ -673,7 +693,8 @@
 <script src="../js/wolf-bgs-inheritance.js?v=3"></script>
 <script src="../js/wolf-bgs-observation.js?v=1"></script>
 <script src="../js/wolf-bgs-goals.js?v=1"></script>
-<script src="../js/wolf-bgs.js?v=29"></script>
+<script src="../js/wolf-bgs-briefing.js?v=1"></script>
+<script src="../js/wolf-bgs.js?v=30"></script>
 <script src="../js/wolf-bgs-discord.js?v=14"></script>
 <script src="../js/wolf-bgs-scout.js?v=4"></script>
 <script src="../js/wolf-bgs-scout-jobs.js?v=2"></script>
