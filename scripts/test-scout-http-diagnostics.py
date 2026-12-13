@@ -254,3 +254,67 @@ assert scout._local_market_rows(query)
 scout._observe_local_market("Other",{"event":"Location"})
 assert scout._local_market_rows(query)==[]
 print("Local market scope, depleted stock, pad evidence and capability checks passed")
+
+# Offline Raven requirements must never become an authoritative write/preview cache.
+import tempfile
+from unittest.mock import patch
+raven=scout._get_raven_module()
+now=datetime.now(timezone.utc)
+project={"id":"fixture","name":"Fixture Port","system":"Diaba","buildType":"Orbis",
+         "marketId":"123","complete":False,"need":{"steel":50},"carriers":["456"]}
+live={"projects":[project],"primary":"fixture","hidden":[],"stocks":{"456":{"steel":20}},
+      "updatedAt":now.isoformat(),"_deliveryPending":{"fixture":{"steel":10}}}
+with tempfile.TemporaryDirectory() as folder:
+    path=Path(folder)/"raven-requirements.json"
+    assert raven.save_offline_requirements("Fixture",live,path)
+    saved=raven.load_offline_requirements("fixture",path)
+    assert saved["projects"][0]["need"]=={"steel":50}
+    assert "stocks" not in saved and "carriers" not in saved["projects"][0]
+    assert "_deliveryPending" not in saved and "marketId" not in saved["projects"][0]
+    assert raven.load_offline_requirements("Other",path) is None
+    view=raven.offline_cart_view(saved,{"updatedAt":now.isoformat(),"capacity":100,
+        "items":[{"key":"steel","count":80,"missionCount":0}]})
+    assert view["remaining"]==50 and view["rows"][0]["ship"]==80
+    assert not view["rows"][0]["fulfilled"] and view["rows"][0]["carrierUnknown"]
+    assert view["toCollect"] is None and view["collectionTrips"] is None and view["deliveryTrips"] is None
+    assert view["rows"][0]["toCollect"] is None
+    payload=json.loads(path.read_text())
+    payload["snapshot"]["updatedAt"]=(now-timedelta(days=8)).isoformat()
+    path.write_text(json.dumps(payload))
+    assert raven.load_offline_requirements("Fixture",path) is None
+    path.write_text("{broken")
+    assert raven.load_offline_requirements("Fixture",path) is None
+    assert raven.save_offline_requirements("Fixture",live,path)
+
+    class ImmediateThread:
+        def __init__(self,target,**kwargs): self.target=target
+        def start(self): self.target()
+
+    scout.config.set(scout.KEY_RAVEN_ENABLED,1)
+    scout._raven_owner=""
+    scout._raven_cache=None
+    scout._raven_preview=None
+    scout._raven_refreshing=False
+    scout._raven_report_running=False
+    with patch.object(raven,"_offline_path",return_value=path), \
+            patch.object(scout.threading,"Thread",ImmediateThread), \
+            patch.object(raven.RavenClient,"snapshot",side_effect=raven.RavenSyncError("Network or TLS connection failed")):
+        restored=scout._raven_snapshot({"commander":"Fixture"})
+        assert restored["offlineSnapshot"] and restored["stale"] and not restored["connected"]
+        assert restored["remaining"]==50 and not restored["deliveryPending"]
+        assert scout._raven_cache is None and scout._raven_preview is None
+        other=scout._raven_snapshot({"commander":"Other"})
+        assert not other.get("offlineSnapshot") and not other["projects"]
+        restored=scout._raven_snapshot({"commander":"Fixture"})
+        assert restored["offlineSnapshot"]
+    empty={**live,"projects":[],"primary":"","stocks":{}}
+    with patch.object(raven,"_offline_path",return_value=path), \
+            patch.object(scout.threading,"Thread",ImmediateThread), \
+            patch.object(raven.RavenClient,"snapshot",return_value=empty):
+        scout._raven_refresh("Fixture",force=True)
+        recovered=scout._raven_snapshot({"commander":"Fixture"})
+        assert recovered["connected"] and not recovered["offlineSnapshot"] and not recovered["projects"]
+        assert raven.load_offline_requirements("Fixture",path)["projects"]==[]
+        assert scout._raven_offline is None
+    scout.config.set(scout.KEY_RAVEN_ENABLED,0)
+print("Offline Raven restart, owner isolation, expiry, corrupt file and live recovery passed")
