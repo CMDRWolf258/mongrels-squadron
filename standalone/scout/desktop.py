@@ -1,0 +1,164 @@
+"""Read-only desktop prototype for Mongrel Scout; no production services."""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, ttk
+
+from journal_reader import JournalReader, default_directory
+
+BG = "#091017"
+PANEL = "#111e29"
+TEXT = "#d9edf5"
+MUTED = "#8ca5b0"
+ACCENT = "#56d7ef"
+POLL_MS = 1000
+
+
+def display_snapshot(snapshot):
+    """Project only labeled historical observations; never imply live connectivity."""
+    if not isinstance(snapshot, dict) or snapshot.get("status") != "observed":
+        status = (snapshot or {}).get("status") if isinstance(snapshot, dict) else None
+        return {
+            "status": {"no_journal": "No journal files found", "unavailable": "Journal folder unavailable",
+                       "failed": "Reader error — retrying"}.get(status, "Reading journal files…"),
+            "commander": "Unknown", "ship": "Unknown", "system": "Unknown",
+            "game": "Unknown", "cargo": "Unknown", "event": "Unknown",
+            "dashboard": "Not associated",
+        }
+    obs = snapshot.get("observation") or {}
+    inv = snapshot.get("inventory") or {}
+    ship = inv.get("ship") or {}
+    cargo = inv.get("cargo")
+    pending = snapshot.get("unread")
+    state = ("Recovering historical journal…" if pending else
+             "Shutdown recorded · historical" if obs.get("shutdown_observed") else
+             "Journal read · live game unverified")
+    ship_name = ship.get("ShipName") or ship.get("type") or obs.get("ship") or "Unknown"
+    cargo_text = "Unknown"
+    if cargo is not None:
+        capacity = ship.get("CargoCapacity")
+        cargo_text = f"{cargo['count']} / {capacity} t" if capacity is not None else f"{cargo['count']} t"
+    elif inv.get("cargoAwaitingSidecar"):
+        cargo_text = "Awaiting matching cargo file"
+    game = " · ".join(str(obs[key]) for key in ("game_version", "expansion", "game_mode") if obs.get(key))
+    event = " · ".join(str(obs[key]) for key in ("last_event", "timestamp") if obs.get(key))
+    dashboard = snapshot.get("dashboard") or {}
+    return {"status": state, "commander": obs.get("commander") or "Unknown",
+            "ship": ship_name, "system": obs.get("system") or "Unknown",
+            "game": game or "Unknown", "cargo": cargo_text, "event": event or "Unknown",
+            "dashboard": ("Observed · identity unverified" if dashboard.get("status") == "observed"
+                          else "Unavailable / not verified")}
+
+
+class Desktop:
+    def __init__(self, root, directory):
+        self.root = root
+        self.directory = Path(directory)
+        self.reader = None
+        self.generation = 0
+        self.future = None
+        self.closed = False
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutJournal")
+        root.title("Mongrel Scout — Development")
+        root.geometry("720x540")
+        root.minsize(600, 480)
+        root.configure(bg=BG)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure("Scout.TButton", background=PANEL, foreground=TEXT, padding=(10, 6))
+        style.map("Scout.TButton", background=[("active", "#203447")])
+        frame = tk.Frame(root, bg=BG, padx=22, pady=18)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text="MONGREL SCOUT", font=("Segoe UI", 22, "bold"), bg=BG, fg=ACCENT).pack(anchor="w")
+        tk.Label(frame, text="DEVELOPMENT  /  READ-ONLY  /  NO REPORTING", bg=BG, fg=MUTED,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 12))
+        self.labels = {}
+        self.path_text = tk.StringVar(value=str(self.directory))
+        tk.Label(frame, textvariable=self.path_text, bg=BG, fg=MUTED, wraplength=620,
+                 justify="left").pack(anchor="w")
+        buttons = tk.Frame(frame, bg=BG)
+        buttons.pack(fill="x", pady=(6, 12))
+        ttk.Button(buttons, text="Choose journal folder", style="Scout.TButton",
+                   command=self.choose).pack(side="left", padx=(0, 8))
+        ttk.Button(buttons, text="Use default", style="Scout.TButton",
+                   command=lambda: self.change_directory(default_directory())).pack(side="left")
+        card = tk.Frame(frame, bg=PANEL, padx=14, pady=12)
+        card.pack(fill="both", expand=True)
+        for i, (key, label) in enumerate((
+            ("status", "Journal status"), ("commander", "Commander"), ("ship", "Ship"),
+            ("system", "System"), ("game", "Game"), ("cargo", "Observed cargo"),
+            ("event", "Last journal event"), ("dashboard", "Dashboard"),
+        )):
+            tk.Label(card, text=label, bg=PANEL, fg=MUTED, anchor="w",
+                     font=("Segoe UI", 10)).grid(row=i, column=0, sticky="nw", pady=5, padx=(0, 15))
+            value = tk.StringVar()
+            tk.Label(card, textvariable=value, bg=PANEL, fg=ACCENT if key == "status" else TEXT,
+                     anchor="w", justify="left", wraplength=410,
+                     font=("Segoe UI", 11)).grid(row=i, column=1, sticky="ew", pady=5)
+            self.labels[key] = value
+        card.columnconfigure(1, weight=1)
+        tk.Label(frame, text="Historical observations only. EDMC remains the active reporting application.",
+                 bg=BG, fg=MUTED, wraplength=620, justify="left").pack(anchor="w", pady=(12, 0))
+        self.render(None)
+        self.root.after(0, self.tick)
+
+    def render(self, snapshot):
+        for key, value in display_snapshot(snapshot).items():
+            self.labels[key].set(value)
+
+    def choose(self):
+        chosen = filedialog.askdirectory(parent=self.root, initialdir=str(self.directory))
+        if chosen:
+            self.change_directory(Path(chosen))
+
+    def change_directory(self, directory):
+        self.directory = Path(directory)
+        self.generation += 1
+        self.reader = None
+        self.path_text.set(str(self.directory))
+        self.render(None)
+
+    @staticmethod
+    def read(reader, directory):
+        reader = reader or JournalReader(directory)
+        return reader, reader.poll()
+
+    def tick(self):
+        if self.closed:
+            return
+        if self.future is not None and self.future.done():
+            generation, future = self.future_generation, self.future
+            self.future = None
+            if generation == self.generation:
+                try:
+                    self.reader, result = future.result()
+                except Exception:
+                    self.reader = None
+                    result = {"status": "failed"}
+                self.render(result)
+        if self.future is None:
+            self.future_generation = self.generation
+            self.future = self.executor.submit(self.read, self.reader, self.directory)
+        self.root.after(POLL_MS, self.tick)
+
+    def close(self):
+        self.closed = True
+        self.executor.shutdown(wait=False, cancel_futures=True)
+        self.root.destroy()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--journal-dir", type=Path, default=default_directory())
+    args = parser.parse_args()
+    root = tk.Tk()
+    Desktop(root, args.journal_dir)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
