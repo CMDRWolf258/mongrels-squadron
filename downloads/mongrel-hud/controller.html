@@ -2974,7 +2974,7 @@ function render(){
   renderRouteControls();
   renderSurveyorControls();
   var panelErrors=Array.isArray(state.renderErrors)?state.renderErrors:[],safePanelErrors=panelErrors.filter(function(row){return row&&/^[a-z]{1,20}$/.test(String(row.panel||""))&&/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(String(row.errorType||""))&&!String(row.errorType).includes("mscout_")});
-  el("connection").textContent=(state.connected?"Scout connected":"Scout waiting")+(safePanelErrors.length?" · Panel errors: "+safePanelErrors.map(function(row){return row.panel+" ("+row.errorType+")"}).join(", "):"");
+  el("connection").textContent=(state.connected?"Scout connected":"Scout waiting · retained data")+(state.scoutEventStatus&&state.scoutEventStatus!=="Event queue synchronized"?" · "+state.scoutEventStatus:"")+(safePanelErrors.length?" · Panel errors: "+safePanelErrors.map(function(row){return row.panel+" ("+row.errorType+")"}).join(", "):"");
   var trade=(state.scout&&state.scout.tradeActivity)||{};
   var reasons={
     no_sale_observed:"No MarketSell journal event seen since Scout started.",
@@ -3506,7 +3506,7 @@ async function restoreSavedCarrierPlan(){
     if(e&&e.code!=="not_found")setText(el("carrierPlotStatus"),"Saved-route restore unavailable · "+e.message);
   }
 }
-async function load(force){if(!force&&(mutationPending||Date.now()<interactionUntil))return;var epoch=mutationEpoch;try{var next=await api("/api/state");if(epoch!==mutationEpoch||mutationPending)return;state=next;el("pair").classList.add("hidden");render();restoreSavedCarrierPlan()}catch(e){intelOffline(e);if(e.code==="pair_required")el("pair").classList.remove("hidden")}}
+async function load(force){if(!force&&(mutationPending||Date.now()<interactionUntil))return;var epoch=mutationEpoch;try{var next=await api("/api/state");if(epoch!==mutationEpoch||mutationPending)return;state=next;el("pair").classList.add("hidden");render();restoreSavedCarrierPlan()}catch(e){el("connection").textContent=e.code==="pair_required"?"Pairing required":"HUD disconnected · retained data";intelOffline(e);if(e.code==="pair_required")el("pair").classList.remove("hidden")}}
 async function mutate(path,body){
   holdRefresh(900);mutationEpoch++;mutationPending++;
   // A profile response includes layout state. Apply each response before the
