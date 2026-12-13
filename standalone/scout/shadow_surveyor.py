@@ -1,0 +1,91 @@
+"""Opt-in historical Surveyor adapter using disposable, isolated storage."""
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from inventory import stamp
+
+CORE_PATH = Path(__file__).resolve().parents[2] / "downloads" / "mongrel-scout" / "surveyor.py"
+MAX_EVENTS = 2000
+ARRIVALS = {"Location", "FSDJump", "CarrierJump"}
+
+
+class ShadowSurveyor:
+    def __init__(self):
+        spec = importlib.util.spec_from_file_location("mongrel_shared_surveyor", CORE_PATH)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("shared_surveyor_unavailable")
+        self.core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.core)
+        self.directory = None
+        self.reset()
+
+    def close(self):
+        self.ledger = None
+        if self.directory is not None:
+            self.directory.cleanup()
+            self.directory = None
+
+    def reset(self, commander=""):
+        self.close()
+        self.commander = commander
+        self.address = None
+        self.system = ""
+        self.accepted = 0
+        self.attempts = 0
+        self.limited = False
+        self.failed = False
+        self.latest = None
+
+    def observe(self, commander, event):
+        if commander != self.commander:
+            self.reset(commander)
+        if not commander or self.failed or not isinstance(event, dict):
+            return
+        kind = event.get("event")
+        if not isinstance(kind, str) or kind not in self.core.SURVEY_EVENTS:
+            return
+        address = event.get("SystemAddress")
+        if type(address) is not int or not 0 < address < 2**64:
+            address = None
+        if kind in ARRIVALS:
+            # An arrival without a valid address invalidates the fallback.
+            self.address = address
+            self.system = event.get("StarSystem") if isinstance(event.get("StarSystem"), str) else ""
+        if stamp(event.get("timestamp")) is None or self.address is None:
+            return
+        if "SystemAddress" in event and address != self.address:
+            return
+        if self.attempts >= MAX_EVENTS:
+            self.limited = True
+            return
+        self.attempts += 1
+        try:
+            if self.ledger is None:
+                self.directory = TemporaryDirectory(prefix="mongrel-shadow-surveyor-")
+                self.ledger = self.core.Surveyor(Path(self.directory.name) / "shadow.sqlite3")
+            result = self.ledger.apply(commander, event, self.system,
+                                       self.address, historic=True)
+            if result is not None:
+                self.accepted += 1
+                bio = result.get("exobiology") or {}
+                self.latest = {
+                    "estimatedUnsold": result.get("unsoldEstimate"),
+                    "estimateCoverage": result.get("unsoldValueCoverage"),
+                    "observedCartographicSales": result.get("confirmedSalesLifetime"),
+                    "observedBiologicalSales": bio.get("confirmedSalesLifetime"),
+                }
+        except Exception:
+            # A malformed event or storage failure must not break the reader.
+            # Suppress the partial result instead of reporting it as complete.
+            self.failed = True
+            self.latest = None
+
+    def snapshot(self):
+        return {"historicalOnly": True, "liveGalaxyVerified": False,
+                "status": "failed" if self.failed else "limited" if self.limited else
+                "observed" if self.latest is not None else "no_observations",
+                "accepted": self.accepted, "totals": dict(self.latest) if self.latest is not None else None,
+                "systemContext": {"name": self.system, "address": str(self.address)}
+                if self.address is not None else None}
