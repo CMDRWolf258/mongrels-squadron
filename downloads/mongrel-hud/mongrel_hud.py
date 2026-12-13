@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.56"
+APP_VERSION = "0.18.57"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -3578,6 +3578,11 @@ class MongrelHudApp:
             except ValueError:
                 return
             if observed_time < started or observed_time > now + timedelta(minutes=2):
+                return
+            # Old or replayed arrival/request evidence must not advance a
+            # persisted journey or replace a newer schedule, including loops.
+            last_arrival = self._parse_voice_time(journey.get("completedAt"))
+            if last_arrival is not None and observed_time <= last_arrival:
                 return
             if kind == "carrier.jump_request":
                 target = str(event.get("destinationSystem") or "").strip()
@@ -9690,6 +9695,23 @@ class MongrelHudApp:
         width = round((530 if panel in {"navsteps", "navscout"} else 465) * scale)
         title = PANEL_TITLES.get(panel, "NAVIGATION")
         y = self._draw_title(canvas, title, scale, width)
+        saved = state.get("savedNavigation")
+        if isinstance(saved,dict) and panel in {"navcourse","navsteps","navsignal"}:
+            self._draw_text(canvas,8*scale,y,"SAVED FLIGHT PLAN · ACTIVATION UNVERIFIED",scale,10,HUD_AMBER,True)
+            y += 23*scale
+            if panel == "navcourse":
+                self._draw_text(canvas,8*scale,y,self.clip_line("DEST  "+str(saved.get("destination") or ""),52),scale,11,HUD_CYAN)
+                y += 21*scale
+                self._draw_text(canvas,8*scale,y,self.clip_line("SAVED NEXT  "+str(saved.get("nextSystem") or "—"),52),scale,10,HUD_WHITE)
+                y += 21*scale
+            elif panel == "navsteps":
+                saved_rows = saved.get("waypoints") or []
+                start = int(saved.get("waypointIndex") or 0)+1
+                for offset, row in enumerate(saved_rows[start:start+6],start=start):
+                    self._draw_text(canvas,8*scale,y,self.clip_line(f"{offset:02d}  "+str(row.get("system") or ""),55),scale,10,HUD_WHITE)
+                    y += 20*scale
+            self._draw_text(canvas,8*scale,y,"PROGRESS FROZEN · VERIFY ROUTE WHEN ONLINE",scale,9,HUD_AMBER)
+            return width,int(y+25*scale)
 
         if panel == "navcourse":
             self._draw_text(canvas, 8 * scale, y, "DESTINATION REACHED" if nav.get("completed") else "ROUTE ACTIVE" if active else "NAVIGATION STANDBY", scale, 10, HUD_GREEN if active or nav.get("completed") else HUD_MUTED, True)
