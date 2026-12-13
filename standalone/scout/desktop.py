@@ -10,6 +10,9 @@ from tkinter import filedialog, ttk, messagebox
 from journal_reader import JournalReader, default_directory
 from lifecycle import InstanceLock, load_preferences, save_preferences, settings_root
 from tray import Tray
+from lifecycle import load_background_preferences, save_background_preferences
+from startup import Startup
+import time
 
 BG = "#091017"
 PANEL = "#111e29"
@@ -66,9 +69,11 @@ class Desktop:
         self.closed = False
         self.hidden = False
         self.tray = Tray()
+        self.startup = Startup()
+        self.launch_deadline = time.monotonic() + 5
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutJournal")
         root.title("Mongrel Scout — Development")
-        root.geometry("760x620")
+        root.geometry("760x680")
         root.minsize(620, 550)
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.window_close)
@@ -97,8 +102,12 @@ class Desktop:
                  justify="left").pack(anchor="w", pady=(0, 6))
         tray_controls = tk.Frame(frame, bg=BG)
         tray_controls.pack(fill="x", pady=(0, 8))
-        self.close_to_tray = tk.BooleanVar(value=False)
-        self.tray_checkbox = tk.Checkbutton(tray_controls, text="Close window to tray (this run)",
+        close_pref, launch_pref = load_background_preferences(preferences_root)
+        self.close_to_tray = tk.BooleanVar(value=close_pref)
+        self.launch_minimized = tk.BooleanVar(value=launch_pref)
+        self.pending_launch_hide = launch_pref
+        self.tray_checkbox = tk.Checkbutton(tray_controls, text="Close window to tray",
+                                           command=self.save_background,
                                            variable=self.close_to_tray, bg=BG, fg=TEXT,
                                            activebackground=BG, activeforeground=TEXT,
                                            selectcolor=PANEL, state="disabled")
@@ -108,6 +117,20 @@ class Desktop:
         self.hide_button.pack(side="left", padx=8)
         ttk.Button(tray_controls, text="Exit", style="Scout.TButton",
                    command=self.close).pack(side="right")
+        startup_controls = tk.Frame(frame, bg=BG)
+        startup_controls.pack(fill="x", pady=(0, 6))
+        tk.Checkbutton(startup_controls, text="Launch minimized to tray", variable=self.launch_minimized,
+                       command=self.save_background, bg=BG, fg=TEXT, selectcolor=PANEL,
+                       activebackground=BG, activeforeground=TEXT).pack(side="left")
+        startup_status = self.startup.status()
+        self.start_with_windows = tk.BooleanVar(value=startup_status == "enabled")
+        self.startup_checkbox = tk.Checkbutton(startup_controls, text="Start with Windows",
+                         variable=self.start_with_windows, command=self.toggle_startup,
+                         bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG,
+                         activeforeground=TEXT, state="normal" if startup_status in {"enabled", "disabled"} else "disabled")
+        self.startup_checkbox.pack(side="left", padx=8)
+        self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
+        tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
         self.tray_text = tk.StringVar(value="Initializing optional tray…")
         tk.Label(frame, textvariable=self.tray_text, bg=BG, fg=MUTED).pack(anchor="w")
         card = tk.Frame(frame, bg=PANEL, padx=14, pady=12)
@@ -176,6 +199,20 @@ class Desktop:
             self.future = self.executor.submit(self.read, self.reader, self.directory)
         self.root.after(POLL_MS, self.tick)
 
+    def save_background(self):
+        try:
+            save_background_preferences(self.preferences_root, bool(self.close_to_tray.get()),
+                                        bool(self.launch_minimized.get()))
+            self.settings_text.set("Background preferences saved")
+        except (OSError, ValueError):
+            self.settings_text.set("Background preferences apply for this run only — not saved")
+
+    def toggle_startup(self):
+        status = self.startup.set_enabled(bool(self.start_with_windows.get()))
+        self.start_with_windows.set(status == "enabled")
+        self.startup_checkbox.configure(state="normal" if status in {"enabled", "disabled"} else "disabled")
+        self.startup_text.set("Windows startup: " + status)
+
     def hide_to_tray(self):
         if not self.tray.available():
             return
@@ -183,6 +220,7 @@ class Desktop:
         self.hidden = True
 
     def show_window(self):
+        self.pending_launch_hide = False
         self.root.deiconify()
         self.root.lift()
         self.hidden = False
@@ -203,6 +241,12 @@ class Desktop:
         if action == "open":
             self.show_window()
         ready = self.tray.available()
+        if self.pending_launch_hide:
+            if ready and time.monotonic() < self.launch_deadline:
+                self.pending_launch_hide = False
+                self.hide_to_tray()
+            elif time.monotonic() >= self.launch_deadline:
+                self.pending_launch_hide = False
         if self.hidden and not ready:
             self.show_window()
         self.hide_button.configure(state="normal" if ready else "disabled")
