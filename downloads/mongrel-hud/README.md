@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.57 — Navigation resilience
+
+Shows the saved flight itinerary with unverified activation and frozen progress in PC navigation panels and the iPad route manifest. Carrier tracking rejects older or replayed arrival/request evidence. Existing carrier itinerary persistence remains unchanged.
+
 ## Mongrel HUD 0.18.56 — Offline Raven requirements display
 
 Restored requirements are explicitly historical in the overlay, Data Display and iPad controls. No confirmed carrier stock, collection/delivery trips or completion are inferred; refresh Raven before sourcing against saved requirements.

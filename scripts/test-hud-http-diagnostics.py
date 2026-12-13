@@ -412,6 +412,26 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.assertEqual(conn.request.call_count, 2)
             network.assert_not_called()
 
+    def test_carrier_replayed_arrival_does_not_advance_loop(self):
+        from datetime import datetime, timezone, timedelta
+        now=datetime.now(timezone.utc)
+        route={"id":"12345678-1234-1234-1234-123456789abc","routeType":"fleet_carrier",
+               "status":"ready","source":"Sol","destination":"Diaba",
+               "waypoints":[{"system":"Sol"},{"system":"Diaba"},{"system":"Sol"},{"system":"Diaba"}]}
+        journey=hud._carrier_journey_create(route,"12345",now-timedelta(minutes=10))
+        self.app.store.data["carrierJourney"]=journey
+        def arrival(name,stamp):
+            self.app._observe_carrier_journey_event({"type":"carrier.jump","marketId":"12345",
+                "system":name,"timestamp":stamp.isoformat()})
+        first=now-timedelta(minutes=5)
+        arrival("Diaba",first)
+        arrival("Sol",now-timedelta(minutes=2))
+        self.assertEqual(journey["completedIndex"],2)
+        arrival("Diaba",first)
+        self.assertEqual(journey["completedIndex"],2)
+        arrival("Diaba",now)
+        self.assertEqual(journey["status"],"completed")
+
     def test_render_error_snapshot_only_contains_panel_and_type(self):
         self.app.panel_windows = {"mission": {"renderError": "private mscout_token", "renderErrorType": "ValueError"}}
         errors = self.app.controller_state()["renderErrors"]

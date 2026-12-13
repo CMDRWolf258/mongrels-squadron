@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.24"
+PLUGIN_VERSION = "1.14.25"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -184,6 +184,7 @@ KEY_SCOUT_LINK_ENABLED = "MongrelScoutChatGPTLinkEnabled"
 KEY_NAV_AUTO_COPY = "MongrelScoutRouteAutoCopy"
 KEY_NAV_CHECKPOINT = "MongrelScoutRouteCheckpoint"
 KEY_NAV_COMPLETED = "MongrelScoutRouteLastCompletion"
+KEY_NAV_SAVED = "MongrelScoutSavedFlightManifest"
 KEY_CARGO_MISSIONS = "MongrelScoutCargoMissionCache"
 KEY_MISSION_SYNC_PENDING = "MongrelScoutMissionSyncPending"
 KEY_CARGO_PRIORITY = "MongrelScoutCargoPriorityFaction"
@@ -199,10 +200,12 @@ _endpoint_var: Optional[tk.StringVar] = None
 _scout_link_var: Optional[tk.IntVar] = None
 _nav_auto_copy_var: Optional[tk.IntVar] = None
 _nav_id = ""
+_nav_scope = None
 _nav_index = 0
 _nav_copied = ""
 _nav_pending = ""
 _nav_completion_pending = ""
+_nav_saved_manifest = None
 _scout_link_send_lock = threading.Lock()
 _scout_link_last_sent = 0.0
 _scout_link_last_attempt = 0.0
@@ -2573,6 +2576,84 @@ def _refresh_hud_site_feed_once() -> bool:
         return False
 
 
+# Read-only last confirmed flight manifest. Never a substitute for remote
+# activation, completion, or permission to auto-copy. Caller holds _hud_condition.
+def _saved_flight_manifest():
+    global _nav_saved_manifest
+    if _nav_saved_manifest is None:
+        try:
+            raw = config.get_str(KEY_NAV_SAVED) or ""
+            value = json.loads(raw) if len(raw) <= 131072 else {}
+            _nav_saved_manifest = value if isinstance(value,dict) else {}
+        except (ValueError,TypeError,RecursionError):
+            _nav_saved_manifest = {}
+    return _nav_saved_manifest
+
+def _save_flight_manifest(route, ship, index):
+    global _nav_saved_manifest
+    owner = str(_hud_state.get("commander") or "").strip()
+    ship_id = str((_hud_state.get("ship") or {}).get("shipId") or "")
+    activation = route.get("activatedAt")
+    route_id = route.get("id")
+    kind = route.get("routeType") or "neutron_replot_waypoints"
+    if (not owner or not ship or not isinstance(activation,str) or not activation
+            or not isinstance(route_id,str) or not re.fullmatch(r"[0-9a-fA-F-]{24,64}",route_id)
+            or kind not in {"neutron_replot_waypoints","galaxy_exact_jumps"}):
+        return
+    rows = route.get("waypoints")
+    if not isinstance(rows,list) or not 0 <= index < len(rows) <= 512:
+        return
+    steps = []
+    for row in rows:
+        name = row.get("system") if isinstance(row,Mapping) else None
+        if not isinstance(name,str) or not 2 <= len(name.strip()) <= 140:
+            return
+        steps.append({"system":name.strip(),"fuelStop":row.get("fuelStop") is True,
+                      "neutron":row.get("neutron") is True})
+    value = {"owner":owner.casefold(),"ship":ship,"shipId":ship_id,"id":route_id,
+             "activatedAt":activation,"routeType":kind,"source":steps[0]["system"],
+             "destination":steps[-1]["system"],"waypoints":steps,"waypointIndex":index}
+    if value == _saved_flight_manifest():
+        return
+    raw = json.dumps(value,separators=(",",":"),ensure_ascii=False)
+    if len(raw)>131072:
+        return
+    try:
+        config.set(KEY_NAV_SAVED,raw)
+        _nav_saved_manifest = value
+    except Exception:
+        pass
+
+def _clear_saved_flight_manifest():
+    global _nav_saved_manifest
+    if _saved_flight_manifest():
+        _nav_saved_manifest = {}
+        try:
+            config.set(KEY_NAV_SAVED,"")
+        except Exception:
+            pass
+
+def _saved_flight_view(state):
+    value = _saved_flight_manifest()
+    ship = state.get("ship") or {}
+    owner = str(state.get("commander") or "").strip().casefold()
+    if not owner or owner != value.get("owner") or not ship.get("name") or str(ship["name"]).casefold() != str(value.get("ship") or "").casefold():
+        return None
+    # If either observation carries a hull ID, both must match.
+    if str(ship.get("shipId") or "") != str(value.get("shipId") or ""):
+        return None
+    rows, index = value.get("waypoints"), value.get("waypointIndex")
+    if (not isinstance(rows,list) or type(index) is not int or not 0 <= index < len(rows) <= 512
+            or not all(isinstance(w,dict) and isinstance(w.get("system"),str) and 2 <= len(w["system"]) <= 140 for w in rows)
+            or not re.fullmatch(r"[0-9a-fA-F-]{24,64}",str(value.get("id") or ""))):
+        return None
+    return {"id":value["id"],"routeType":value.get("routeType"),"ship":value["ship"],
+            "source":rows[0]["system"],"destination":rows[-1]["system"],
+            "waypoints":[{"system":w["system"],"fuelStop":w.get("fuelStop") is True,
+                          "neutron":w.get("neutron") is True} for w in rows],
+            "waypointIndex":index,"nextSystem":rows[index+1]["system"] if index+1<len(rows) else "",
+            "activation":str(value.get("activatedAt") or ""),"savedOnly":True}
+
 def _route_checkpoint() -> dict[str, Any]:
     try:
         data = json.loads(config.get_str(KEY_NAV_CHECKPOINT) or "{}")
@@ -2588,6 +2669,8 @@ def _save_route_checkpoint(route: Mapping[str, Any], ship: str, index: int, syst
         "routeId": str(route.get("id") or ""),
         "activation": str(route.get("activatedAt") or ""),
         "ship": ship, "index": index, "waypoint": system,
+        "owner": str(_hud_state.get("commander") or "").strip().casefold(),
+        "shipId": str((_hud_state.get("ship") or {}).get("shipId") or ""),
         "arrivedAt": str((_hud_state.get("lastEvent") or {}).get("timestamp") or ""),
     }, separators=(",", ":")))
 
@@ -2615,19 +2698,26 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
     The checkpoint is keyed by route ID + activation + ship. A copied system
     is still a Galaxy Map target, never an instruction to operate Elite.
     """
-    global _nav_id, _nav_index, _nav_copied, _nav_pending, _nav_completion_pending
+    global _nav_id, _nav_scope, _nav_index, _nav_copied, _nav_pending, _nav_completion_pending
     with _hud_condition:
         feed = _hud_state.get("siteFeed")
         route = feed.get("navigationRoute") if isinstance(feed, Mapping) else None
+        if not (_hud_state.get("siteFeedStatus") or {}).get("ok"):
+            # A cached feed may have been stopped elsewhere. Do not advance,
+            # auto-copy, or acknowledge completion against unverified state.
+            _hud_state["navigation"] = None
+            return {"ok":False,"error":"route_activation_unverified"} if force_copy else {"ok":True}
         current = str((_hud_state.get("system") or {}).get("name") or "").strip()
         ship = str((_hud_state.get("ship") or {}).get("name") or "").strip()
         if not isinstance(route, Mapping) or not route.get("autoCopy"):
             # Do not erase a saved checkpoint just because the cloud feed has
             # not loaded on startup. Clear it only after a real inactive feed.
             if isinstance(feed, Mapping):
+                _clear_saved_flight_manifest()
                 if _nav_id or _route_checkpoint():
                     config.set(KEY_NAV_CHECKPOINT, "")
                 _nav_id, _nav_index, _nav_copied, _nav_pending = "", 0, "", ""
+                _nav_scope = None
                 _nav_completion_pending = ""
             completed = _last_route_completion()
             _hud_state["navigation"] = ({"active": False, "completed": True, **completed}
@@ -2643,12 +2733,17 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
         names = [str(w.get("system") or "").strip() if isinstance(w, Mapping) else "" for w in waypoints]
         if not all(names):
             return {"ok": False, "error": "route_invalid"}
-        if _nav_id != route_id:
+        scope = (route_id, str(route.get("activatedAt") or ""), ship.casefold(),
+                 str(_hud_state.get("commander") or "").strip().casefold(),
+                 str((_hud_state.get("ship") or {}).get("shipId") or ""))
+        if _nav_id != route_id or _nav_scope != scope:
             saved = _route_checkpoint()
             valid = (
                 saved.get("routeId") == route_id
                 and saved.get("activation") == str(route.get("activatedAt") or "")
                 and str(saved.get("ship") or "").casefold() == ship.casefold()
+                and ("owner" not in saved or saved["owner"] == scope[3])
+                and ("shipId" not in saved or saved["shipId"] == scope[4])
                 and type(saved.get("index")) is int
                 and 0 <= saved["index"] < len(names)
                 and saved.get("waypoint") == names[saved["index"]]
@@ -2663,9 +2758,12 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                 }
                 return {"ok": False, "error": "route_off_route_replot_required"}
             _nav_id, _nav_index, _nav_copied, _nav_pending = route_id, start, "", ""
+            _nav_scope = scope
+            _nav_completion_pending = ""
             config.set(KEY_NAV_COMPLETED, "")
             _save_route_checkpoint(route, ship, start, names[start])
-        if _nav_index + 1 < len(names) and names[_nav_index + 1].casefold() == current.casefold():
+        if (_nav_index + 1 < len(names) and names[_nav_index].casefold() != current.casefold()
+                and names[_nav_index + 1].casefold() == current.casefold()):
             _nav_index += 1
             _save_route_checkpoint(route, ship, _nav_index, names[_nav_index])
         next_system = names[_nav_index + 1] if _nav_index + 1 < len(names) else ""
@@ -2714,6 +2812,7 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
             "nextFuelStop": next((str(w.get("system") or "") for w in waypoints[_nav_index + 1:] if isinstance(w, Mapping) and w.get("fuelStop") is True), "") if exact else "",
         }
         _hud_state["navigation"] = progress
+        _save_flight_manifest(route, ship, _nav_index)
         _hud_condition.notify_all()
         if completed:
             if _nav_completion_pending != route_id:
@@ -2757,9 +2856,14 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                 feed = _hud_state.get("siteFeed")
                 active = feed.get("navigationRoute") if isinstance(feed, Mapping) else None
                 current_ship = str((_hud_state.get("ship") or {}).get("name") or "").strip()
-                if (not isinstance(active, Mapping)
+                if (not (_hud_state.get("siteFeedStatus") or {}).get("ok")
+                        or not isinstance(active, Mapping)
                         or not active.get("autoCopy")
                         or str(active.get("id") or "") != route_id
+                        or str(active.get("activatedAt") or "") != scope[1]
+                        or _nav_scope != scope
+                        or str(_hud_state.get("commander") or "").strip().casefold() != scope[3]
+                        or str((_hud_state.get("ship") or {}).get("shipId") or "") != scope[4]
                         or current_ship.casefold() != ship.casefold()
                         or (config.get_int(KEY_NAV_AUTO_COPY) == -1 and not force_copy)
                         or _nav_index >= len(names) - 1
@@ -3437,6 +3541,9 @@ def _hud_state_snapshot() -> dict[str, Any]:
         snapshot = json.loads(json.dumps(_hud_state))
         snapshot["miningSession"] = _mining_session.snapshot(snapshot.get("cargo"), time.time())
         snapshot["missionIntelligence"] = _mission_intelligence.snapshot(time.time())
+        if not (snapshot.get("siteFeedStatus") or {}).get("ok"):
+            snapshot["navigation"] = None
+            snapshot["savedNavigation"] = _saved_flight_view(snapshot)
     snapshot.pop("journalCommander", None)
     snapshot["explorationCommunityEnabled"] = bool(config.get_bool(KEY_SURVEY_INTEL_ENABLED))
     snapshot["explorationEDDiscoveryEnabled"] = bool(config.get_bool(KEY_SURVEY_EDD_ENABLED))

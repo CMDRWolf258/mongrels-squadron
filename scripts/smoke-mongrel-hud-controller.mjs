@@ -1489,3 +1489,11 @@ console.log("✓ Partial local directory source labels");
   assert.match(h.node("ravenSummary").textContent,/Saved remaining/);
   assert.equal(h.node("sourcingSearch").disabled,true);
 }
+
+{
+  const h=harness();
+  h.controller.renderFlightManifest({id:"saved",savedOnly:true,waypointIndex:1,
+    waypoints:[{system:"Start"},{system:"Checkpoint"},{system:"Next"}]},null,{});
+  assert.match(h.node("routeManifest").innerHTML,/SAVED NEXT/);
+  assert.match(h.node("routeManifest").innerHTML,/LAST CONFIRMED/);
+}

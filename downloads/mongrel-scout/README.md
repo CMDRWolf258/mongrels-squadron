@@ -1,3 +1,7 @@
+## Scout 1.14.25 — Saved flight manifest
+
+Retains the last verified active ship-route manifest and checkpoint in local EDMC configuration (128 KiB maximum, 512 waypoints). Matched by commander, ship name and hull ID where available. When the site feed is unavailable, the itinerary is display-only: no automatic advancement, clipboard copying, completion writes or activation. A verified inactive feed clears the saved plan. Existing route checkpoints resume when the site confirms the active route.
+
 ## Scout 1.14.24 — Restart-safe Raven requirements
 
 One commander-scoped last-successful requirements snapshot at `%LOCALAPPDATA%/MongrelScout/raven-requirements.json` (256 KiB maximum; seven-day display limit; overwritten by the next accepted live report). No credentials, carrier inventory, journal or pending delivery estimates stored in this file. Read-only restoration does not feed Raven reporting, preview, deduplication or completion logic. Existing Raven refresh cadence is unchanged.
