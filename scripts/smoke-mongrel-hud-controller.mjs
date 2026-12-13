@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -1447,3 +1447,14 @@ console.log("✓ Personal mission display, expiry uncertainty, explicit cargo pr
  assert.equal(h.requests.length,0);
 }
 console.log("✓ Exploration Intelligence: scoped Surveyor data, FSS vs personal coverage, DSS ranking, biological progress, separate history and preset");
+
+{
+ const h=harness(),c=h.controller;
+ c.renderActivity({activity:{rows:[{label:"Market sale",timestamp:"2026-12-13T01:00:00Z",system:"<Diaba>",sources:["history"],details:{Count:10}}],matched:1,examined:20}});
+ assert.match(h.node("activityRows").innerHTML,/&lt;Diaba&gt;/);
+ assert.match(h.node("activityNotice").textContent,/1 matching summaries/);
+ assert.equal(h.requests.length,0);
+ c.clearActivity();assert.equal(h.node("activityRows").innerHTML,"");
+ c.renderActivity({problem:"disabled"});assert.match(h.node("activityNotice").textContent,/Enable local evidence/);
+}
+console.log("✓ Activity log redacted summary rendering and no automatic query");

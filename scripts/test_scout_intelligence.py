@@ -97,6 +97,30 @@ class Cases(unittest.TestCase):
                 s.record(r, ctx, False)
         self.assertEqual(s.summary()["count"], 10)
 
+    def test_activity_projection_and_search(self):
+        s,ctx=self.store(),{}
+        records=SAMPLE+[event("MarketSell",4,Type="Gold",Count=5,TotalSale=50000,Token="secret"),
+                        event("MiningRefined",5,Type="Platinum"),
+                        event("CollectCargo",6,Type="Gold",Count=2),
+                        event("MissionAccepted",7,Name="private mission",MissionID=123,Reward=1000),
+                        event("ScanOrganic",8,Species="Stratum",Commander="Hidden"),
+                        event("ReceiveText",9,Message="secret")]
+        with s.db:
+            for row in records:
+                s.record(row,ctx,True)
+        result=s.activity({"category":"all","query":""})
+        self.assertEqual(result["scope"],"retained_local_all_profiles")
+        self.assertEqual(len(result["rows"]),7)
+        raw=json.dumps(result)
+        for secret in ("PrivatePlayer","Hidden","private mission","secret","MissionID","shipRef","session"):
+            self.assertNotIn(secret,raw)
+        self.assertEqual([v["event"] for v in s.activity({"category":"mining","query":"gold"})["rows"]],["CollectCargo"])
+        self.assertEqual(s.activity({"category":"trade","query":"gold"})["rows"][0]["details"]["TotalSale"],50000)
+        self.assertEqual(s.activity({"category":"travel","query":"LP 45"})["rows"][0]["event"],"Location")
+        for invalid in ({"category":"bad"},{"query":"x"*81},{"path":"private"}):
+            with self.assertRaises(ValueError):
+                s.activity(invalid)
+
     def test_incremental_partial_rotation_resume(self):
         s = self.store()
         self.path.write_bytes(lines(SAMPLE)+b"bad\n[]\n"+lines([event("Docked", 5)])[:-1])

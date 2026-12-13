@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.53 — Commander Activity Log
+
+Open Intelligence → Commander Activity Log. Choose travel, trade, mining/pickups, combat/legal, missions or exploration and tap Search log. Searches are explicit, bounded to the most recently collected 500 observations in the category window, with up to 50 matches ordered by observation time. The local opt-in evidence store may cover multiple consenting profiles; it is not a verified individual ledger, and identical observations may deduplicate. No background activity query, raw evidence export, new cloud calls or persistent browser history. Scout 1.14.21 required. Existing collection controls and storage limits remain unchanged.
+
 ## Mongrel HUD 0.18.52 — Expanded Exploration Intelligence
 
 Data Display now offers Survey Intelligence, Exobiology Intelligence and Discovery History. The Exploration preset combines all three with Navigation Target; previously saved custom layouts are unchanged. Read-only modules use the existing identity-matched local Surveyor snapshot, distinguish FSS completion from personal scans, show the existing DSS advisor and expedition estimates, and separate completed biology, conditional bonuses, confirmed sales and current-system history sources. Disconnection, unmatched system identity or Surveyor failure suppresses the display. No new queries, valuation changes, storage or Scout update required. Existing expedition controls and PC overlays remain intact.
