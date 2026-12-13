@@ -288,3 +288,71 @@ with TemporaryDirectory() as directory:
                      event("Shutdown"))
     assert reader.poll()["navigationObservation"] == {"system":None,"target":None,"route_signal":None}
 print("Standalone historical system and navigation observation fixtures passed")
+
+
+# NavRoute sidecars associate only after complete journal reads, exact event
+# time and origin identity. Never restore a cleared route from a lingering file.
+from route_recovery import MAX_ROUTE_BYTES, MAX_WAYPOINTS
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    path = root / "Journal.2026-12-13T070000.01.log"
+    path.write_bytes(event("LoadGame",Commander="Pilot",Ship="Type8",ShipID=8) +
+                     event("Location",StarSystem="Diaba",SystemAddress=123,StarPos=[0,0,0]) +
+                     event("NavRoute",timestamp="2026-12-13T00:00:10Z"))
+    sidecar = root / "NavRoute.json"
+    reader = JournalReader(root)
+    assert reader.poll()["routeRecovery"]["status"] == "missing"
+    route = {"event":"NavRoute","timestamp":"2026-12-13T00:00:09Z","Route":[
+        {"StarSystem":"Diaba","SystemAddress":123,"StarPos":[0,0,0],"StarClass":"K"},
+        {"StarSystem":"Intermediate","SystemAddress":124,"StarPos":[3,4,0],"StarClass":"F"},
+        {"StarSystem":"Sol","SystemAddress":10477373803,"StarPos":[3,4,12],"StarClass":"G"}]}
+    sidecar.write_text(json.dumps(route),encoding="utf-8")
+    assert reader.poll()["routeRecovery"]["status"] == "timestamp_mismatch"
+    route["timestamp"] = "2026-12-13T00:00:10Z"
+    route["Route"][0]["SystemAddress"] = 999
+    sidecar.write_text(json.dumps(route),encoding="utf-8")
+    assert reader.poll()["routeRecovery"]["status"] == "origin_mismatch"
+    route["Route"][0]["SystemAddress"] = 123
+    sidecar.write_text(json.dumps(route),encoding="utf-8")
+    recovered = reader.poll()["routeRecovery"]
+    assert recovered["status"] == "matched_historical"
+    assert recovered["route"]["jumpCount"] == 2 and recovered["route"]["distanceLy"] == 17
+    assert recovered["route"]["waypoints"][-1]["name"] == "Sol"
+    recovered["route"]["waypoints"][0]["name"] = "tampered"
+    assert reader.poll()["routeRecovery"]["route"]["waypoints"][0]["name"] == "Diaba"
+    with path.open("ab") as stream:
+        stream.write(event("NavRouteClear",timestamp="2026-12-13T00:00:11Z"))
+    assert reader.poll()["routeRecovery"]["route"] is None
+    with path.open("ab") as stream:
+        stream.write(event("NavRoute",timestamp="2026-12-13T00:00:12Z") + b'{"event":')
+    assert reader.poll()["routeRecovery"]["status"] == "recovering"
+    with path.open("ab") as stream:
+        stream.write(b'"FSDJump","StarSystem":"Sol","timestamp":"2026-12-13T00:00:13Z"}\n')
+    assert reader.poll()["routeRecovery"]["route"] is None
+    with path.open("ab") as stream:
+        stream.write(event("NavRoute",timestamp="2026-12-13T00:00:14Z"))
+    assert reader.poll()["routeRecovery"]["status"] == "origin_unverified"
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    path = root / "Journal.2026-12-13T080000.01.log"
+    path.write_bytes(event("LoadGame",Commander="Pilot") +
+                     event("Location",StarSystem="Diaba",SystemAddress=123,StarPos=[0,0,0]) +
+                     event("NavRoute"))
+    sidecar = root / "NavRoute.json"
+    sidecar.write_bytes(b" " * (MAX_ROUTE_BYTES+1))
+    reader = JournalReader(root)
+    assert reader.poll()["routeRecovery"]["status"] == "oversized"
+    route["timestamp"] = "2026-12-13T00:00:00Z"
+    route["Route"][1]["StarPos"] = [True,4,0]
+    sidecar.write_text(json.dumps(route),encoding="utf-8")
+    assert reader.poll()["routeRecovery"]["status"] == "invalid_waypoint"
+    route["Route"][1]["StarPos"] = [3,4,0]
+    sidecar.write_text(json.dumps({**route,"Route":route["Route"][:1]*(MAX_WAYPOINTS+1)}),encoding="utf-8")
+    assert reader.poll()["routeRecovery"]["status"] == "invalid_waypoint_count"
+    sidecar.write_text(json.dumps(route),encoding="utf-8")
+    assert reader.poll()["routeRecovery"]["status"] == "matched_historical"
+    with path.open("ab") as stream:
+        stream.write(event("Commander",Name="Other"))
+    assert reader.poll()["routeRecovery"]["route"] is None
+print("Standalone bounded historical NavRoute sidecar recovery fixtures passed")

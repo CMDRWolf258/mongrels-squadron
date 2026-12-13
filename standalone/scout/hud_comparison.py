@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit
 from inventory_comparison import amount, boolean, free_space, production_totals, validated_totals
 from navigation_observation import address, project_navigation
+from route_recovery import validate_summary
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -210,6 +211,7 @@ def compare(development, production, now=None):
     nav["system"] = location if valid_location else None
     result["navigationObservation"] = nav
     result["navigationHistoricalOnly"] = True
+    result["routeRecovery"] = validate_summary(dev.get("routeRecovery"), nav["routeSignal"], nav["system"], dev_time)
     # Cargo details inherit the existing timestamp/vessel gate, and additionally
     # require matching explicit ship IDs and independently reconciled totals.
     cargo_field = result["fields"]["cargoCount"]
