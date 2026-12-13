@@ -3315,6 +3315,16 @@ function renderMiningBrowseResults(){
     html+='<details class="mining-browser-group" data-browse-group="center-only"'+(miningBrowser.groupExpanded["center-only"]?' open':'')+'>'
       +'<summary>Centers without deposits · '+centerOnly.length+'</summary><div class="mining-browser-group-items">'+centerHtml+'</div></details>';
   }
+  var historical=(Array.isArray(data.historicalDeposits)?data.historicalDeposits:[]).filter(function(row){
+    return (!commodity||row.commodity===commodity)&&(!body||row.body===body)
+      &&(!signal||String(row.signal)===signal)&&(!rigs||Number(row.rigs||0)>=rigs);
+  });
+  if(historical.length){
+    html+='<details class="mining-browser-group" data-browse-group="historical"'+(miningBrowser.groupExpanded.historical?' open':'')+'><summary>Historical shared deposits · '+historical.length+'</summary><p class="layout-hint">Saved reference · '+escapeHtml(data.historicalRetrievedAt||"Unknown retrieval time")+' · Current records unverified. Coordinates for manual reference only; navigation and sharing require a verified record.</p>'+historical.slice(0,500).map(function(row){
+      var coords=typeof row.latitude==="number"&&typeof row.longitude==="number"?row.latitude.toFixed(6)+", "+row.longitude.toFixed(6):"Unknown";
+      return '<div class="network-job"><div><strong>'+escapeHtml(row.commodity||"Deposit")+'</strong><div>'+escapeHtml(row.body||"Body")+' · Signal #'+escapeHtml(row.signal||"?")+' · '+escapeHtml(row.rigs==null?"?":row.rigs)+' rigs</div><small>'+escapeHtml(coords)+'</small></div></div>';
+    }).join("")+'</details>';
+  }
   container.innerHTML=html||'<p class="muted">No saved locations match these filters.</p>';
   container.querySelectorAll("[data-browse-navigate]").forEach(function(button){
     button.onclick=function(){
@@ -3406,7 +3416,7 @@ function populateMiningSignalOptions(){
   });
 }
 function populateMiningFilters(){
-  var data=miningBrowser.data||{},sites=data.deposits||[],centers=data.centers||[];
+  var data=miningBrowser.data||{},sites=(data.deposits||[]).concat(data.historicalDeposits||[]),centers=data.centers||[];
   browseFilterOptions("browseCommodity","All commodities",Array.from(new Set(sites.map(function(x){return String(x.commodity||"")}).filter(Boolean))).sort());
   browseFilterOptions("browseBody","All bodies",Array.from(new Set(sites.concat(centers).map(function(x){return String(x.body||"")}).filter(Boolean))).sort());
   populateMiningSignalOptions();
