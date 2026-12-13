@@ -228,7 +228,7 @@ assert.equal(stored.evaluation.lastTransition.type,'condition_cleared');
 const rareLocalHour=Number(new Intl.DateTimeFormat('en-US',{
   timeZone:RARE_SOURCE_WATCH_TIME_ZONE,hour:'2-digit',hourCycle:'h23',
 }).format(new Date(baseNow)));
-const rareNow=rareNow-(rareLocalHour===23?2*60*60*1000:0);
+const rareNow=baseNow-(rareLocalHour===23?2*60*60*1000:0);
 const rareEnv={TRADES:new FakeKV()};
 const rareWatch=normalizeTradeWatch({
   id:'87654321-abcd-4321-abcd-210987654321',
