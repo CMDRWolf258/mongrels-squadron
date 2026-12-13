@@ -48,7 +48,7 @@ prod = {"sessionId":"fixture","commander":"Pilot","updatedAt":stamp,
 app.snapshot = hud.ScoutSnapshot(prod, True)
 app.last_scout_success = time.time()
 copied = capture_hud_snapshot(app)
-assert copied["system"] == {"name":"Diaba"}
+assert copied["system"] == {"name":"Diaba","address":None}
 assert "credentials" not in copied and "items" not in copied["cargo"]
 assert copied["cargo"]["comparisonTotals"] == {"drones":5,"steel":25}
 copied["system"]["name"] = "Other"

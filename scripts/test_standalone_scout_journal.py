@@ -250,3 +250,41 @@ with TemporaryDirectory() as directory:
     result = reader.poll()
     assert not result["unread"] and not result["observation"]["commander"]
 print("Standalone Scout bounded cold session recovery fixtures passed")
+
+
+# Navigation observations retain exact unsigned IDs and coordinates, never
+# substitute a combat target, and clear on arrivals and session boundaries.
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    path = root / "Journal.2026-12-13T040000.01.log"
+    path.write_bytes(event("LoadGame", Commander="Pilot", Ship="Type8", ShipID=8) +
+                     event("Location", StarSystem="Diaba", SystemAddress=18446744073709551614,
+                           StarPos=[-12.5,0,42]) +
+                     event("NavRoute") +
+                     event("FSDTarget", Name="Sol", SystemAddress=10477373803,
+                           StarClass="G", RemainingJumpsInRoute=2))
+    reader = JournalReader(root)
+    nav = reader.poll()["navigationObservation"]
+    assert nav["system"]["address"] == "18446744073709551614"
+    assert nav["system"]["coordinates"] == [-12.5,0,42]
+    assert nav["target"]["remainingJumps"] == 2
+    assert nav["route_signal"]["event"] == "NavRoute"
+    with path.open("ab") as stream:
+        stream.write(event("ShipTargeted", Ship="Other"))
+    assert reader.poll()["navigationObservation"] == nav
+    with path.open("ab") as stream:
+        stream.write(event("FSDJump", StarSystem="Sol", SystemAddress=10477373803, StarPos=[0,0,0]))
+    nav = reader.poll()["navigationObservation"]
+    assert nav["system"]["name"] == "Sol" and nav["target"] is None and nav["route_signal"] is None
+    with path.open("ab") as stream:
+        stream.write(event("FSDTarget", Name="Other") + event("NavRouteClear"))
+    nav = reader.poll()["navigationObservation"]
+    assert nav["target"] is None and nav["route_signal"]["event"] == "NavRouteClear"
+    with path.open("ab") as stream:
+        stream.write(event("LoadGame", Commander="Pilot", Ship="Type8", ShipID=8))
+    assert reader.poll()["navigationObservation"] == {"system":None,"target":None,"route_signal":None}
+    with path.open("ab") as stream:
+        stream.write(event("Location", StarSystem="New", SystemAddress=True, StarPos=[0,0,1e9]) +
+                     event("Shutdown"))
+    assert reader.poll()["navigationObservation"] == {"system":None,"target":None,"route_signal":None}
+print("Standalone historical system and navigation observation fixtures passed")

@@ -114,3 +114,31 @@ assert standalone_totals({"count":129,"items":[{"name":"item"+str(i),"count":1} 
 assert standalone_totals({"count":1,"items":[{"name":"steel","count":True}]}) is None
 assert production_totals({**rich_prod["cargo"],"used":29}) is None
 print("Expanded historical ship and reconciled cargo manifest fixtures passed")
+
+
+# System addresses survive above JS's exact integer range. Game FSD target
+# never compares with the production combat target or activated squadron route.
+from navigation_observation import project_navigation
+from dev_bridge import project
+nav = {"system":{"name":"Diaba","address":"18446744073709551614","coordinates":[1,-2,3],
+                 "observedAt":stamp,"source":"Location"},
+       "target":{"name":"Sol","address":"10477373803","starClass":"G","remainingJumps":0,
+                 "observedAt":stamp,"source":"FSDTarget","secret":"private"},
+       "route_signal":{"event":"NavRoute","observedAt":stamp}}
+nav_dev = {**dev,"navigationObservation":project_navigation(nav)}
+nav_prod = {**prod,"system":{"name":"Diaba","address":18446744073709551614},
+            "target":{"name":"Enemy"},"navigation":{"active":True}}
+result = compare(nav_dev,nav_prod,now)
+assert result["fields"]["systemAddress"]["status"] == "match"
+assert result["navigationObservation"]["target"]["name"] == "Sol"
+assert result["navigationObservation"]["target"]["remainingJumps"] == 0
+assert "secret" not in result["navigationObservation"]["target"]
+assert result["navigationHistoricalOnly"] and not result["reportingEnabled"]
+assert compare(nav_dev,{**nav_prod,"system":{"name":"Diaba","address":123}},now)["fields"]["systemAddress"]["status"] == "difference"
+assert compare(nav_dev,prod,now)["fields"]["systemAddress"]["status"] == "unknown"
+invalid = project_navigation({**nav,"system":{**nav["system"],"address":True,"coordinates":[0,0,float("nan")]}})
+assert invalid["system"]["address"] is None and invalid["system"]["coordinates"] is None
+assert compare({**nav_dev,"navigationObservation":{**nav_dev["navigationObservation"],
+    "system":{**nav_dev["navigationObservation"]["system"],"name":"Other"}}},nav_prod,now)["fields"]["systemAddress"]["status"] == "unknown"
+assert project({"status":"unavailable","navigationObservation":nav})["navigationObservation"]["target"] is None
+print("System identity and standalone navigation-only comparison fixtures passed")
