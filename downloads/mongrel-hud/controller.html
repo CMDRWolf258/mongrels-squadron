@@ -336,6 +336,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-hide{width:44px;height:48px;min-width:44px;min-height:48px;border:1px solid #355c6d;border-radius:7px;background:#132e3b;color:#a6e8f4;font-size:1.4rem;touch-action:manipulation}
 .data-hide:active{background:#24505e}
 .data-hide:disabled{opacity:.35}
+.data-context-recommendation{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0}.data-context-recommendation .data-button{min-height:44px}.data-context-recommendation .data-sub{flex:1;min-width:130px;overflow-wrap:anywhere}
 .data-banner-tools{display:flex;align-items:center;justify-content:flex-end;gap:5px}
 #dataTab .data-banner-tools button{min-height:44px}
 .data-layout-modal{max-width:540px}
@@ -538,6 +539,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
       <div class="data-detail-head"><h2>DISPLAY LAYOUT</h2><button id="dataLayoutClose" type="button" class="data-button">DONE</button></div>
       <div class="data-sub">Choose a module for each slot and which slots to show. Selecting an already assigned module swaps the two slots. Expanding temporarily overrides the arrangement.</div>
       <div class="data-kicker">DISPLAY PROFILES</div>
+      <div class="data-context-recommendation"><div id="dataContextSuggestion" class="data-sub">Waiting for telemetry</div><button id="dataContextApply" class="data-button" type="button" disabled>LOAD SUGGESTED LAYOUT</button></div>
       <div class="data-profile-tools"><select id="dataProfileSelect" aria-label="Saved display profile"></select><button id="dataProfileLoad" class="data-button" type="button">LOAD</button><button id="dataProfileDelete" class="data-button" type="button">DELETE</button></div>
       <div class="data-profile-tools"><input id="dataProfileName" maxlength="40" placeholder="Profile name" aria-label="Profile name"><button id="dataProfileSave" class="data-button" type="button">SAVE CURRENT</button></div>
       <div id="dataProfileNotice" class="data-sub" role="status"></div>
@@ -1232,7 +1234,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1345,7 +1347,10 @@ function dataProfilePresets(){
     {name:"Exploration",layout:{visible:["System","Target","Ops"],primary:"System",directory:"map",ops:"explore"}},
     {name:"Combat",layout:{visible:["Contact","Target","Ops"],primary:"Contact",directory:"bodies",ops:"ship"}},
     {name:"Colonization",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"colonization",Target:"target",Ops:"cargo",Contact:"contact"}}},
-    {name:"Fleet Carrier",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"carrier",Target:"target",Ops:"cargo",Contact:"contact"}}}
+    {name:"Fleet Carrier",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"carrier",Target:"target",Ops:"cargo",Contact:"contact"}}},
+    {name:"Mining",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"context",Target:"target",Ops:"cargo",Contact:"contact"}}},
+    {name:"Context Intelligence",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"context",Target:"target",Ops:"operations",Contact:"contact"}}},
+    {name:"Navigation",layout:{visible:["System","Target","Ops"],primary:"Target",modules:{System:"context",Target:"target",Ops:"route",Contact:"contact"}}}
   ];
 }
 function renderDataProfiles(){
@@ -1403,7 +1408,7 @@ function renderDataLayoutMenu(){
   dataSet("dataLayoutPreview",dataPlacements(dataLayout,"").map(p=>'<div class="'+(p.key===dataLayout.primary&&(count===2||count===3)?"primary":"")+'" style="grid-column:'+p.column+';grid-row:'+p.row+'">'+dataText(dataSlotName(p.key))+'</div>').join(""));
   setText(el("dataLayoutNote"),dataFocus?"Temporary expanded view is active. Done returns to the display.":count===3?"Primary on the left; two panels stacked on the right.":count===2?"Two full-height panels.":count===1?"One full-screen panel.":"Four equal quadrants.");
 }
-function openDataLayout(){dataLayoutOpen=true;renderDataLayoutMenu();el("dataLayoutOverlay").classList.remove("hidden")}
+function openDataLayout(){dataLayoutOpen=true;renderDataLayoutMenu();renderDataContextSuggestion();el("dataLayoutOverlay").classList.remove("hidden")}
 function closeDataLayout(){dataLayoutOpen=false;el("dataLayoutOverlay").classList.add("hidden")}
 function dataKnown(v){return v!==undefined&&v!==null&&v!==""&&v!=="—"}
 function dataMetrics(rows){return '<div class="data-metrics">'+rows.filter(r=>dataKnown(r[1])).map(r=>'<div class="data-metric"><strong>'+dataText(r[1])+'</strong><span>'+escapeHtml(r[0])+'</span></div>').join("")+'</div>'}
@@ -1889,6 +1894,54 @@ function dataShipEquipment(sc){
     dataRows([["3B Rapid Plasma Accelerator · fixed","850 MC"],["5A / 6A Heat Efficient Power Plant","300 MC each"]])+
     '<div class="data-sub">EDDN Outfitting3 · 11 Dec 2026 · EDCD names. Upgrade costs and engineering paths unverified. Check current stock in game.</div></details>';
 }
+
+/* Local presentation only: report explicit signals, not inferred gameplay intent.
+   Never switch layouts, change controls, request providers or save preferences automatically. */
+function dataContext(app){
+  var a=dataObj(app),sc=dataObj(a.scout),sys=dataObj(sc.system),ship=dataObj(sc.ship),status=dataObj(sc.status),dest=dataObj(status.destination),nav=dataObj(sc.navigation),contact=dataObj(sc.target),cargo=dataObj(sc.cargo),cart=dataObj(sc.colonization),journey=dataObj(a.carrierJourney),mining=dataObj(a.miningBrowserNavigation);
+  var result={connected:a.connected===true,system:sys.name||"",ship:ship.name||ship.type||"",destination:"",stamp:sc.updatedAt||"",signals:[],suggestion:null,ops:"ship"};
+  if(a.connected!==true)return result;
+  result.destination=nav.active===true&&nav.destination?nav.destination:dest.name||"";
+  function add(preset,reason,source,stamp){result.signals.push({preset,reason,source,stamp:stamp||""})}
+  if(journey.status==="active"&&!journey.paused)add("Fleet Carrier","Tracked carrier journey active","HUD route tracker");
+  if(nav.active===true)add("Navigation","Ship route active","Scout navigation");
+  if(mining.status==="active"||mining.status==="queued"||a.locationNav||a.depositNav)add("Mining","Mining navigation selected or active","HUD mining navigation");
+  if(a.profile==="exploration")add("Exploration","Exploration HUD profile selected","HUD profile");
+  if(contact.locked===true)add("Combat","Ship contact locked; hostility not established","Scout target journal",contact.timestamp);
+  if(dataArray(cargo.missionNeeds).some(v=>v&&typeof v.stillNeeded==="number"&&v.stillNeeded>0))add("Hauling","Cargo mission has outstanding reported needs","Scout cargo");
+  if(cart.enabled===true&&dataArray(cart.projects).length&&typeof cart.remaining==="number"&&cart.remaining>0)add("Colonization","Selected construction projects report outstanding materials"+(cart.stale||cart.error?" · cached or uncertain":""),"Raven / Scout",cart.updatedAt);
+  if(!result.signals.length&&result.destination)add("Navigation","Navigation destination reported","Status.json",status.timestamp);
+  // Preserve the existing route/exploration AUTO precedence; extend to explicit cargo needs.
+  if(nav.active===true)result.ops="route";
+  else if(a.profile==="exploration")result.ops="explore";
+  else if(result.signals.some(s=>s.preset==="Hauling"))result.ops="cargo";
+  result.suggestion=result.signals[0]?.preset||null;
+  return result;
+}
+function dataContextModule(app){
+  var c=dataContext(app);
+  if(!c.connected)return dataIdle("Context unavailable","Scout disconnected or waiting. No live activity or layout recommendation is established.");
+  var html='<h4>OPERATIONAL CONTEXT</h4>'+dataRows([["Current system",c.system],["Ship",c.ship],["Reported destination",c.destination],["Suggested layout",c.suggestion||"None"]])+
+    '<div class="data-sub">Scout snapshot · '+dataText(c.stamp||"Observation time unknown")+' · Individual sources may have different report ages.</div>';
+  if(c.signals.length)html+='<h5>REPORTED SIGNALS</h5>'+c.signals.map(s=>'<div class="data-module-summary"><strong>'+dataText(s.reason)+'</strong></div><div class="data-module-source">'+dataText(s.source)+(s.stamp?' · '+dataText(s.stamp):' · Separate observation time unavailable')+'</div>').join("");
+  else html+='<div class="data-sub">No supported activity signal in the current snapshot.</div>';
+  return html+'<div class="data-module-source">Read only · Suggestions are advisory. Open Layout to apply a preset; saved profiles and flight controls are never changed automatically.</div>';
+}
+function renderDataContextSuggestion(){
+  var c=dataContext(state),button=el("dataContextApply");
+  var text=!c.connected?"Scout disconnected · no layout suggested":c.suggestion?"Suggested: "+c.suggestion+" · "+c.signals[0].reason:"No activity-specific layout suggested";
+  setText(el("dataContextSuggestion"),text);
+  button.disabled=!c.suggestion;
+}
+function applyDataContextSuggestion(){
+  // Re-evaluate at the moment of the explicit tap; never act on a stale suggestion.
+  var c=dataContext(state);
+  if(!c.suggestion)return false;
+  var index=dataProfilePresets().findIndex(p=>p.name===c.suggestion);
+  if(index<0)return false;
+  return loadDataProfile("p"+index);
+}
+
 function dataOperations(mode,sc,status,ship,survey,nav){
   var cargo=dataObj(sc.cargo),used=typeof cargo.used==="number"?cargo.used:status.cargo,cap=typeof cargo.capacity==="number"?cargo.capacity:ship.cargoCapacity;
   if(mode==="cargo"){
@@ -1943,9 +1996,9 @@ function renderDataModules(c,status,ship,survey,nav){
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k];
     if(dataModuleNative[m])return;
-    var html=m==="colonization"?dataColonization(c.sc):m==="carrier"?dataCarrier(c.sc,state):["factions","stations","bodies","map"].includes(m)?dataModuleDirectory(m,c.report,k):dataOperations(m,c.sc,status,ship,survey,nav);
+    var html=m==="context"?dataContextModule(state):m==="colonization"?dataColonization(c.sc):m==="carrier"?dataCarrier(c.sc,state):["factions","stations","bodies","map"].includes(m)?dataModuleDirectory(m,c.report,k):dataOperations(m,c.sc,status,ship,survey,nav);
     // Scout disconnect must not silently present last ship/carrier readings as live.
-    if(!(state&&state.connected)&&!["factions","stations","bodies","map"].includes(m))html='<div class="data-module-source">Scout disconnected · Last reported data</div>'+html;
+    if(!(state&&state.connected)&&!["context","factions","stations","bodies","map"].includes(m))html='<div class="data-module-source">Scout disconnected · Last reported data</div>'+html;
     dataSet("dataModuleExtra"+k,html);
   });
 }
@@ -1977,15 +2030,17 @@ function renderDataDisplay(){
   dataSet("dataTarget",pinned?'<div class="data-pin-bar"><span>PINNED · '+(pinned.cached?"cached selection":source.status==="stale"?"cached report":"directory selection")+' · not in-game target</span><button class="data-button" id="dataUnpin" type="button">FOLLOW TARGET</button></div>'+(pinned.kind==="stations"?dataStation(pinned.entry,false):dataBody(pinned.entry)):!(state&&state.connected)?'<div class="data-sub">Scout disconnected. Target not live.</div>':matchStation?dataStation(matchStation,false):matchBody?dataBody(matchBody):remote?dataRemoteTarget(remote):dname?'<h4>'+dataText(dname)+'</h4><div class="data-sub">'+(same?"Local target · detail not reported":"Destination outside current system or scope unavailable")+'</div>'+(liveBody?dataRows([["Body class",liveBody.class||liveBody.planetClass],["Estimated value",dataFmt(liveBody.currentValue," Cr")]]):""):dataIdle("Navigation standby","Select a system, station or body to view its reported details."));
   dataSet("dataContact",state&&state.connected&&target.locked?'<h4>'+dataText(target.ship)+'</h4><div class="data-sub">'+dataText(target.pilotName)+'</div>'+dataRows([["Rank",target.pilotRank],["Faction",target.faction],["Legal status",target.legalStatus],["Bounty",dataFmt(target.bounty," Cr")]])+dataTargetAmounts(target)+dataRows([["Hull",dataFmt(target.hullHealth,"%")]])+dataBar(target.hullHealth)+dataRows([["Shields",dataFmt(target.shieldHealth,"%")]])+dataBar(target.shieldHealth)+dataRows([["Subsystem",dataObj(target.subsystem).name],["Scan stage",target.scanStage]])+'<div class="data-sub">Journal scan · '+dataText(target.timestamp)+'</div>':dataIdle("No ship contact","Target a ship to display its scan information.")+(state&&state.connected?'<div class="data-fallback-label">OWN SHIP STATUS · STANDBY</div>'+dataMetrics([["Hull",dataFmt(ship.hullHealth,"%")],["Main fuel",dataFmt(status.fuelMain," t")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]]):""));
   ["auto","ship","explore","route","cargo"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataOpsMode===k));
-  var mode=dataOpsMode==="auto"?(nav.active?"route":(state&&state.profile)==="exploration"?"explore":"ship"):dataOpsMode;
+  var mode=dataOpsMode==="auto"?dataContext(state).ops:dataOpsMode;
   dataSet("dataOps",dataOperations(mode,sc,status,ship,survey,nav));
   renderDataModules(c,status,ship,survey,nav);
+  if(dataLayoutOpen)renderDataContextSuggestion();
   refreshDataDisplay(false);
   refreshDataRemote(false);
 }
 applyDataLayout();
 dataPanelKeys.forEach(k=>{el("dataExpand"+k).onclick=function(){setDataFocus(k)};el("dataHide"+k).onclick=function(){if(!dataFocus)setDataVisible(k,false)};el("dataVisible"+k).onchange=function(){setDataVisible(k,el("dataVisible"+k).checked)};el("dataModule"+k).onchange=function(){setDataModule(k,el("dataModule"+k).value)};el("dataModuleExtra"+k).onclick=function(e){var toggle=e.target.closest("[data-tree-toggle]");if(toggle){var i=Number(toggle.getAttribute("data-tree-toggle"));if(dataTreeClosed.has(i))dataTreeClosed.delete(i);else dataTreeClosed.add(i);renderDataDisplay();return}var b=e.target.closest("[data-object-kind]");if(b)openDataDetail(b.getAttribute("data-object-kind"),Number(b.getAttribute("data-object-index")))}});
 el("dataLayoutOpen").onclick=openDataLayout;
+el("dataContextApply").onclick=applyDataContextSuggestion;
 el("dataLayoutClose").onclick=closeDataLayout;
 el("dataLayoutDone").onclick=closeDataLayout;
 el("dataLayoutReset").onclick=resetDataLayout;

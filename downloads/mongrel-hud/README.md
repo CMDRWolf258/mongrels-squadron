@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.49 — Context-aware Data Display
+
+Data Display now offers a Context Intelligence module and Mining, Context Intelligence and Navigation presets. In Layout, a suggested preset is derived only from explicit, connected local telemetry and existing HUD tracking, with reported sources. Tap Load Suggested Layout to use it; the active layout and saved profiles are never switched automatically. Existing AUTO Operations now also shows cargo when reported mission needs are outstanding (after route and exploration precedence). Disconnected telemetry never suggests a layout. A selected project, ship contact or destination does not establish gameplay intent, hostility or a BGS effect. No new network requests, polling, APIs or Cloudflare runtime work. Scout remains unchanged.
+
 ## Mongrel HUD 0.18.48 — Local intelligence and diagnostics
 
 Open Intelligence on a paired controller to review evidence coverage, scan journals, export to the PC and check connection health. Enable collection first in Scout 1.14.18 or later. The page uses local status and existing requests. For current and destination systems, Data Display can reuse a matching saved community directory if Spansh is unavailable. Check the source and age before relying on any report. Cached data never drives controls, routing or commodity searches.
