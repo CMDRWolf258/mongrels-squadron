@@ -7,6 +7,22 @@ import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import importlib.util
+import types
+
+# Headless Linux site CI need not install Tk. The Windows qualification
+# workflow separately exercises the real Tk backend.
+try:
+    import tkinter
+    from tkinter import ttk, simpledialog, messagebox
+except ModuleNotFoundError as exc:
+    if exc.name not in {"tkinter", "_tkinter"}:
+        raise
+    tk = types.ModuleType("tkinter")
+    tk.ttk = types.SimpleNamespace()
+    tk.simpledialog = types.SimpleNamespace(askstring=Mock())
+    tk.messagebox = types.SimpleNamespace(showerror=Mock())
+    tk.Menu = Mock()
+    sys.modules["tkinter"] = tk
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "standalone" / "scout"))
