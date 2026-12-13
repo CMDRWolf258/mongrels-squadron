@@ -89,10 +89,23 @@ def system_detail(value, context):
               **{k:bounded_integer(value.get(k)) for k in ("reportedBodyCount","knownBodies","personallyScannedBodies",
                   "personallyMappedBodies","potentialFirstBodies","currentSystemEstimate","currentSystemValueCoverage")},
               "honked":boolean(value.get("honked")),"fssComplete":boolean(value.get("fssComplete")),
-              "bodies":normalized[:MAX_BODY_ROWS],"bodyCountTruncated":omitted+max(0,len(normalized)-MAX_BODY_ROWS)}
-    while result["bodies"] and len(json.dumps(result,ensure_ascii=True).encode("ascii")) > MAX_DETAIL_BYTES:
-        result["bodies"].pop()
-        result["bodyCountTruncated"] += 1
+              "bodies":normalized[:MAX_BODY_ROWS],"bodyCountTruncated":omitted+max(0,len(normalized)-MAX_BODY_ROWS),
+              "mappingAdvisor":mapping_detail(value.get("mappingAdvisor")),
+              "exobiology":biological_detail(value.get("exobiology"))}
+    # Keep aggregate counts and top recommendations within the same bridge budget.
+    while len(json.dumps(result,ensure_ascii=True).encode("ascii")) > MAX_DETAIL_BYTES:
+        bio, advisor = result["exobiology"],result["mappingAdvisor"]
+        if result["bodies"]:
+            result["bodies"].pop()
+            result["bodyCountTruncated"] += 1
+        elif bio and bio["biologicalBodies"]:
+            bio["biologicalBodies"].pop()
+            bio["biologicalBodiesTruncated"] += 1
+        elif advisor and advisor["targets"]:
+            advisor["targets"].pop()
+            advisor["targetsTruncated"] += 1
+        else:
+            return None
     return result
 
 
@@ -102,5 +115,92 @@ def from_ledger_snapshot(result, context):
         return None
     return system_detail({**system, **{k:result.get(k) for k in (
         "knownBodies","personallyScannedBodies","personallyMappedBodies","potentialFirstBodies",
-        "currentSystemEstimate","currentSystemValueCoverage","bodies","bodyCountTruncated")},
+        "currentSystemEstimate","currentSystemValueCoverage","bodies","bodyCountTruncated","mappingAdvisor","exobiology")},
         "reportedBodyCount":system.get("bodyCount")},context)
+
+
+def mapping_detail(value):
+    """Preserve the shared advisor's order; never invent a travel time."""
+    if not isinstance(value,dict) or value.get("rankingBasis") != "provisional_dss_gain_and_arrival_distance_heuristic_not_eta":
+        return None
+    rows = value.get("targets")
+    total, omitted = bounded_integer(value.get("eligibleCount")), bounded_integer(value.get("targetsTruncated"))
+    lo, hi = (bounded_integer(value.get(k)) for k in ("potentialGainMin","potentialGainMax"))
+    if (not isinstance(rows,list) or len(rows)>8 or total is None or omitted is None
+            or total != len(rows)+omitted or lo is None or hi is None or hi<lo):
+        return None
+    targets = []
+    for i,row in enumerate(rows,1):
+        if not isinstance(row,dict):
+            return None
+        ident = body_id(row.get("bodyId"))
+        low, high = bounded_integer(row.get("dssGainMin")), bounded_integer(row.get("dssGainMax"))
+        if ident is None or low is None or high is None or not 0<low<=high or row.get("rank")!=i:
+            return None
+        targets.append({"bodyId":ident,"name":label(row.get("name")),"planetClass":label(row.get("planetClass")),
+                        "rank":i,"distanceLs":amount(row.get("distanceLs")),
+                        "dssGainMin":low,"dssGainMax":high,
+                        "firstMappingCandidate":boolean(row.get("firstMappingCandidate"))})
+    if len({x["bodyId"] for x in targets})!=len(targets):
+        return None
+    return {"rankingBasis":value["rankingBasis"],"eligibleCount":total,
+            "potentialGainMin":lo,"potentialGainMax":hi,
+            "unvaluedScans":bounded_integer(value.get("unvaluedScans")),
+            "targets":targets,"targetsTruncated":omitted}
+
+
+def biological_detail(value):
+    """Only observed genus/species and sample progress, not habitat guesses."""
+    if not isinstance(value,dict):
+        return None
+    rows = value.get("biologicalBodies")
+    omitted = bounded_integer(value.get("biologicalBodiesTruncated"))
+    if not isinstance(rows,list) or len(rows)>60 or omitted is None:
+        return None
+    result = {"biologicalBodies":[],"biologicalBodiesTruncated":omitted,
+              "currentSystemCompletedEstimate":bounded_integer(value.get("currentSystemCompletedEstimate")),
+              "currentSystemValuedCompletedCount":bounded_integer(value.get("currentSystemValuedCompletedCount")),
+              "outstandingStatus":"not_reconciled_by_origin"}
+    for row in rows:
+        if not isinstance(row,dict) or body_id(row.get("bodyId")) is None:
+            return None
+        genera, species = row.get("confirmedGenuses"),row.get("sampledSpecies")
+        if not isinstance(genera,list) or not isinstance(species,list) or len(genera)>64 or len(species)>2000:
+            return None
+        genus_rows = []
+        for genus in genera[:8]:
+            if isinstance(genus,dict) and label(genus.get("id")):
+                genus_rows.append({"id":label(genus["id"]),"name":label(genus.get("name"))})
+        samples = []
+        for sample in species[:8]:
+            if not isinstance(sample,dict) or not label(sample.get("speciesId")):
+                continue
+            n, complete = bounded_integer(sample.get("samples")),boolean(sample.get("completed"))
+            if n is None or n>3 or complete is None or complete!=(n==3):
+                continue
+            base = bounded_integer(sample.get("estimatedBaseValue"))
+            footfall = row.get("footfallStatus")
+            bonus = bounded_integer(sample.get("firstLoggedBonusEstimate"))
+            # First footfall can indicate a possible bonus, never guarantee it.
+            if footfall!="first_footfall_indicated" or base is None or bonus!=4*base:
+                bonus = None
+            samples.append({"speciesId":label(sample["speciesId"]),"genus":label(sample.get("genus")),
+                            "species":label(sample.get("species")),"samples":n,"completed":complete,
+                            "estimatedBaseValue":base,"firstLoggedBonusEstimate":bonus})
+        # Support repeated projection without losing the original truncation count.
+        prior_g = bounded_integer(row.get("genusesTruncated",0))
+        prior_s = bounded_integer(row.get("speciesTruncated",0))
+        if prior_g is None or prior_s is None:
+            return None
+        result["biologicalBodies"].append({"bodyId":body_id(row["bodyId"]),"bodyName":label(row.get("bodyName")),
+            "signals":bounded_integer(row.get("signals")),
+            "footfallStatus":row.get("footfallStatus") if row.get("footfallStatus") in
+                ("first_footfall_indicated","previous_footfall_recorded","unverified") else "unverified",
+            "confirmedGenuses":genus_rows,"sampledSpecies":samples,
+            "genusesTruncated":prior_g+len(genera)-len(genus_rows),
+            "speciesTruncated":prior_s+len(species)-len(samples)})
+    if len({x["bodyId"] for x in result["biologicalBodies"]})!=len(result["biologicalBodies"]):
+        return None
+    result["biologicalBodiesTruncated"]+=max(0,len(result["biologicalBodies"])-6)
+    result["biologicalBodies"]=result["biologicalBodies"][:6]
+    return result

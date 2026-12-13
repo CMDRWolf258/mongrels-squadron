@@ -181,6 +181,39 @@ class ComparisonDialog:
                     value = body["currentValue"]
                     self.table.insert("","end",values=(name,kind,
                         f"{value:,} Cr" if value is not None else "Unknown",state,"Historical estimate"))
+                advisor = detail.get("mappingAdvisor") or {}
+                for target in advisor.get("targets", []):
+                    self.table.insert("","end",values=("DSS #" + str(target["rank"]) + " " + target["name"],
+                        str(target["distanceLs"]) + " ls" if target["distanceLs"] is not None else "Distance unknown",
+                        f'{target["dssGainMin"]:,}–{target["dssGainMax"]:,} Cr',
+                        "Potential gain","Historical heuristic"))
+                if advisor:
+                    self.table.insert("","end",values=("DSS targets omitted","Not comparable",
+                        advisor["targetsTruncated"],"Unknown","Bounded historical view"))
+                bio = detail.get("exobiology") or {}
+                if bio:
+                    self.table.insert("","end",values=("Completed bio base (Cr)","Not comparable",
+                        bio["currentSystemCompletedEstimate"] if bio["currentSystemCompletedEstimate"] is not None else "Unknown",
+                        "Estimate","Not reconciled to sales"))
+                    self.table.insert("","end",values=("Bio body rows omitted","Not comparable",
+                        bio["biologicalBodiesTruncated"],"Unknown","Bounded historical view"))
+                for body in bio.get("biologicalBodies", []):
+                    name = body["bodyName"] or "Body " + body["bodyId"]
+                    genera = ", ".join(g["name"] or g["id"] for g in body["confirmedGenuses"])
+                    self.table.insert("","end",values=(name + " bio",
+                        str(body["signals"]) + " signals" if body["signals"] is not None else "Signals unknown",
+                        genera or "Genus unknown","Historical",body["footfallStatus"]))
+                    for specimen in body["sampledSpecies"]:
+                        value = specimen["estimatedBaseValue"]
+                        bonus = specimen["firstLoggedBonusEstimate"]
+                        self.table.insert("","end",values=(specimen["species"] or specimen["speciesId"],
+                            f'{specimen["samples"]}/3 samples',
+                            f"{value:,} Cr" if value is not None else "Value unknown",
+                            "Completed" if specimen["completed"] else "In progress",
+                            f"Possible bonus {bonus:,} Cr" if bonus is not None else "Bonus unverified"))
+                    if body["genusesTruncated"] or body["speciesTruncated"]:
+                        self.table.insert("","end",values=("Bio details omitted",body["genusesTruncated"],
+                            body["speciesTruncated"],"Unknown","Genus / species rows"))
         self.status.set(summary)
 
     def refresh(self):
