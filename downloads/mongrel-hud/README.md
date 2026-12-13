@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.58 — Historical squadron reference
+
+Shows saved orders, BGS watch entries and alerts separately from the live squadron feed. Historical alerts do not activate the alert lamp; no historical reward, claim or completion actions. Mining continues to use existing local observations and saved centers; shared deposit restart persistence is not part of this update.
+
 ## Mongrel HUD 0.18.57 — Navigation resilience
 
 Shows the saved flight itinerary with unverified activation and frozen progress in PC navigation panels and the iPad route manifest. Carrier tracking rejects older or replayed arrival/request evidence. Existing carrier itinerary persistence remains unchanged.
