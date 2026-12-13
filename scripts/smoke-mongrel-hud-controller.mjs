@@ -1476,3 +1476,16 @@ console.log("✓ Activity log redacted summary rendering and no automatic query"
  assert.match(c.dataBody({name:"Test A",source:"Local Surveyor",updatedAt:"2026-12-13T00:00:00Z"}),/Local Surveyor body report/);
 }
 console.log("✓ Partial local directory source labels");
+
+{
+  const h=harness();
+  h.controller.setState({connected:true,scout:{colonization:{enabled:true,offlineSnapshot:true,stale:true,
+    error:"Saved requirements only",updatedAt:"2026-12-13T00:00:00Z",remaining:50,
+    projects:[{id:"fixture",system:"Diaba",name:"Fixture Port"}],rows:[{key:"steel",name:"Steel",need:50}]}}});
+  h.controller.renderRavenCart();
+  h.controller.renderSourcingControls();
+  assert.match(h.node("ravenStatus").textContent,/Saved Raven requirements/);
+  assert.match(h.node("ravenStatus").textContent,/Progress unverified/);
+  assert.match(h.node("ravenSummary").textContent,/Saved remaining/);
+  assert.equal(h.node("sourcingSearch").disabled,true);
+}

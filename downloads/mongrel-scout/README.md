@@ -1,3 +1,7 @@
+## Scout 1.14.24 — Restart-safe Raven requirements
+
+One commander-scoped last-successful requirements snapshot at `%LOCALAPPDATA%/MongrelScout/raven-requirements.json` (256 KiB maximum; seven-day display limit; overwritten by the next accepted live report). No credentials, carrier inventory, journal or pending delivery estimates stored in this file. Read-only restoration does not feed Raven reporting, preview, deduplication or completion logic. Existing Raven refresh cadence is unchanged.
+
 ## Scout 1.14.23 — Local market observations
 
 Session-only cache of up to 12 visited ordinary station markets (250 items per market), using explicit docking identity, observed pad counts and matching market timestamps/IDs. Cleared on commander change, LoadGame, Shutdown or restart; no uploads or disk history. Protected local capability only, used on demand after sourcing query failure.

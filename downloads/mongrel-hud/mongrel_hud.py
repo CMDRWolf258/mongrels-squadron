@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.55"
+APP_VERSION = "0.18.56"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1943,6 +1943,8 @@ SOURCING_MAX_MATERIALS = 40
 
 def sourcing_request(state, body):
     cart = state.get("colonization") or {}
+    if cart.get("offlineSnapshot"):
+        raise ValueError("raven_requirements_unverified")
     if not cart.get("enabled") or not cart.get("projects"):
         raise ValueError("select_raven_projects_first")
     systems = sorted({str(p.get("system") or "") for p in (cart.get("projects") or []) + (cart.get("availableProjects") or []) if p.get("system")})
@@ -8785,7 +8787,9 @@ class MongrelHudApp:
             # them moves when either warning appears or clears.
             nonlocal y
             y += 5 * scale
-            if data.get("stale") or not self.snapshot.connected:
+            if data.get("offlineSnapshot"):
+                line("SAVED RAVEN · " + self.clip_line(data.get("updatedAt"), 22), HUD_AMBER)
+            elif data.get("stale") or not self.snapshot.connected:
                 line("STALE DATA · check Raven / Scout", HUD_AMBER)
             elif data.get("error"):
                 line(self.clip_line(data.get("error"), 48), HUD_AMBER)
@@ -8793,6 +8797,8 @@ class MongrelHudApp:
                 y += step
             if data.get("reportError"):
                 line("RAVEN REPORT UNCERTAIN · CHECK RAVEN", HUD_AMBER)
+            elif data.get("offlineSnapshot"):
+                line("PROGRESS UNVERIFIED · CHECK RAVEN", HUD_AMBER)
             elif data.get("deliveryPending"):
                 line("DELIVERY ESTIMATE · SYNCING RAVEN", HUD_AMBER)
             else:
@@ -8800,7 +8806,10 @@ class MongrelHudApp:
 
         rows = data.get("rows") or []
         if not rows:
-            line("Delivery estimate: no materials remaining" if projects and data.get("deliveryPending") else "All materials delivered" if projects else "No selected Raven projects", HUD_AMBER if projects and data.get("deliveryPending") else HUD_GREEN if projects else HUD_MUTED)
+            if data.get("offlineSnapshot"):
+                line("No saved material rows · unverified", HUD_AMBER)
+            else:
+                line("Delivery estimate: no materials remaining" if projects and data.get("deliveryPending") else "All materials delivered" if projects else "No selected Raven projects", HUD_AMBER if projects and data.get("deliveryPending") else HUD_GREEN if projects else HUD_MUTED)
             warning_footer()
             return width, int(y + pad)
         cols = [("need", "NEED")]
@@ -8830,7 +8839,7 @@ class MongrelHudApp:
         def amount(key):
             value = data.get(key)
             return "—" if value is None else f"{value:,}" if isinstance(value, int) else str(value)
-        line("Remaining: " + amount("remaining") + " t", HUD_AMBER if data.get("deliveryPending") else HUD_WHITE, True)
+        line(("Saved remaining: " if data.get("offlineSnapshot") else "Remaining: ") + amount("remaining") + " t", HUD_AMBER if data.get("deliveryPending") or data.get("offlineSnapshot") else HUD_WHITE, True)
         line("Collection trips: " + amount("collectionTrips"), HUD_CYAN)
         line("Delivery trips: " + amount("deliveryTrips"), HUD_CYAN)
         warning_footer()

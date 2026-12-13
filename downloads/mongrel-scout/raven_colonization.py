@@ -9,6 +9,7 @@ import json
 import hashlib
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 import re
 from collections import defaultdict, deque
@@ -364,6 +365,115 @@ def project_view(raw):
             "system": str(raw.get("systemName") or ""), "marketId": str(raw.get("marketId") or ""),
             "complete": raw.get("complete") is True, "need": cargo_map(raw.get("commodities")),
             "carriers": carriers}
+
+# Single bounded last-good requirements file. No credentials, carrier stock,
+# journal data, delivery previews, or reporting ledger.
+OFFLINE_MAX_BYTES = 256 * 1024
+OFFLINE_MAX_AGE = 7 * 86400
+
+def _offline_path():
+    base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
+    return base / "MongrelScout" / "raven-requirements.json"
+
+def _offline_owner(commander):
+    if not isinstance(commander,str) or not commander.strip():
+        raise ValueError("missing_commander")
+    return hashlib.sha256(commander.strip().casefold().encode()).hexdigest()
+
+def offline_fresh(snapshot):
+    try:
+        stamp = datetime.fromisoformat(snapshot["updatedAt"].replace("Z","+00:00"))
+        if stamp.tzinfo is None:
+            return False
+        age = (datetime.now(timezone.utc)-stamp).total_seconds()
+        return 0 <= age <= OFFLINE_MAX_AGE
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        return False
+
+def _offline_requirements(snapshot):
+    if not isinstance(snapshot,dict) or not offline_fresh(snapshot):
+        raise ValueError("invalid_offline_snapshot")
+    def label(value, limit, required=False):
+        if not isinstance(value,str) or len(value)>limit or (required and not value.strip()):
+            raise ValueError("invalid_offline_label")
+        return value
+    raw = snapshot.get("projects")
+    if not isinstance(raw,list) or len(raw)>100:
+        raise ValueError("invalid_offline_projects")
+    projects = []
+    for p in raw:
+        if not isinstance(p,dict) or p.get("complete") is True:
+            raise ValueError("invalid_offline_project")
+        needs = p.get("need")
+        if not isinstance(needs,dict) or len(needs)>250 or any(
+                not isinstance(k,str) or not re.fullmatch(r"[a-z0-9]{1,80}",k)
+                or type(v) is not int or not 0 <= v <= 10**9 for k,v in needs.items()):
+            raise ValueError("invalid_offline_need")
+        projects.append({"id":label(p.get("id"),180,True),"name":label(p.get("name"),200,True),
+            "system":label(p.get("system"),140,True),"buildType":label(p.get("buildType",""),100),
+            "need":dict(needs)})
+    ids = {p["id"] for p in projects}
+    if len(ids)!=len(projects):
+        raise ValueError("duplicate_offline_project")
+    primary, hidden = snapshot.get("primary",""), snapshot.get("hidden",[])
+    if not isinstance(primary,str) or (primary and primary not in ids) or not isinstance(hidden,list) or len(hidden)>1000 or any(not isinstance(h,str) for h in hidden):
+        raise ValueError("invalid_offline_selection")
+    return {"projects":projects,"primary":primary,"hidden":[h for h in hidden if h in ids],
+            "updatedAt":snapshot["updatedAt"]}
+
+def save_offline_requirements(commander, snapshot, path=None):
+    path = Path(path) if path is not None else _offline_path()
+    tmp = None
+    try:
+        value = _offline_requirements(snapshot)
+        payload = json.dumps({"version":1,"owner":_offline_owner(commander),"snapshot":value},
+                             ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
+        if len(payload)>OFFLINE_MAX_BYTES:
+            raise ValueError("offline_snapshot_too_large")
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent,prefix=".raven-requirements-",delete=False) as stream:
+            tmp = Path(stream.name)
+            stream.write(payload)
+        os.replace(tmp,path)
+        return True
+    except (OSError, ValueError, TypeError, OverflowError):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+    finally:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+def load_offline_requirements(commander, path=None):
+    path = Path(path) if path is not None else _offline_path()
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(OFFLINE_MAX_BYTES+1)
+        if len(raw)>OFFLINE_MAX_BYTES:
+            return None
+        payload = json.loads(raw)
+        if (not isinstance(payload,dict) or payload.get("version")!=1
+                or payload.get("owner")!=_offline_owner(commander)):
+            return None
+        return _offline_requirements(payload["snapshot"])
+    except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
+        return None
+
+def offline_cart_view(snapshot, cargo, *, source="raven", selected=()):
+    # Never suitable for reporting, completion or delivery previews.
+    view = cart_view({**snapshot,"projects":[{**p,"carriers":[]} for p in snapshot["projects"]],
+                      "stocks":{}},cargo,source=source,selected=selected)
+    for row in view["rows"]:
+        row.update(carrier=None,carrierKnownStock=None,carrierUnknown=True,fulfilled=False,
+                   toCollect=None,available=None)
+    view.update(showCarrier=False,toCollect=None,collectionTrips=None,deliveryTrips=None,
+                marketKnown=False)
+    return view
 
 class RavenSyncError(RuntimeError):
     """An explicitly sanitized error safe to display on the paired controller."""

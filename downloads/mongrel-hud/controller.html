@@ -2010,6 +2010,7 @@ function dataColonization(sc){
   var cart=dataObj(sc.colonization),projects=dataArray(cart.projects),rows=dataArray(cart.rows);
   if(!cart.enabled)return dataIdle("Colonization Logistics","Enable Raven Colonial in Mongrel Scout preferences.");
   var note=cart.error?(cart.stale?"STALE · ":"")+cart.error:cart.updatedAt?"Raven report · "+cart.updatedAt:"Waiting for Raven report";
+  if(cart.offlineSnapshot)note="SAVED RAVEN REQUIREMENTS · "+(cart.updatedAt||"Unknown age")+" · Progress unverified; refresh before hauling. "+note;
   if(cart.deliveryPending)note+=" · Local delivery estimate · awaiting Raven";
   if(cart.reportError)note+=" · "+cart.reportError;
   var html='<div class="data-module-summary"><strong>CONSTRUCTION LOGISTICS</strong></div><div class="data-module-source">'+dataText(note)+'</div>';
@@ -2803,6 +2804,7 @@ function renderRavenCart(){
   var cart=(state&&state.scout&&state.scout.colonization)||{}, enabled=!!cart.enabled;
   // Automatic polling stays silent. A persistent warning is not a refresh notification.
   var status=!enabled?"Enable Raven Colonial in Mongrel Scout preferences.":cart.error?(cart.stale?"Stale · ":"")+cart.error:cart.updatedAt?(cart.reportingEnabled?"Reporting ON":"Read only"):"Waiting for commander / Raven";
+  if(cart.offlineSnapshot)status="Saved Raven requirements · "+(cart.updatedAt||"Unknown age")+" · Progress unverified. "+status;
   setText(el("ravenStatus"),status+(cart.deliveryPending?" · Local delivery estimate · awaiting Raven":"")+(cart.reportError?" · "+cart.reportError:""));
   if(ravenManualRefresh&&ravenManualRefresh.requested&&!cart.refreshing&&(cart.error||cart.updatedAt!==ravenManualRefresh.before&&cart.updatedAt)){
     setText(el("ravenNotice"),cart.error?"Refresh failed · "+cart.error:"Raven refreshed");
@@ -2823,7 +2825,7 @@ function renderRavenCart(){
   var html=rows.map(function(p){return '<div><label>'+(cart.source==="manual"?'<input type="checkbox" data-raven-project="'+escapeHtml(p.id)+'" '+(selected.includes(p.id)?"checked":"")+' '+(!enabled?"disabled":"")+'> ':'')+escapeHtml((p.name||p.id)+(p.buildType?" ("+p.buildType+")":""))+(p.system?" · "+escapeHtml(p.system):"")+'</label></div>'}).join("");
   if(projects._ravenRendered!==html){projects.innerHTML=html;projects._ravenRendered=html}
   function amount(v){return v==null?"—":Number(v).toLocaleString()}
-  setText(el("ravenSummary"),enabled&&cart.remaining!=null?"Remaining "+amount(cart.remaining)+" t · Collection trips "+amount(cart.collectionTrips)+" · Delivery trips "+amount(cart.deliveryTrips):"");
+  setText(el("ravenSummary"),enabled&&cart.remaining!=null?(cart.offlineSnapshot?"Saved remaining ":"Remaining ")+amount(cart.remaining)+" t · Collection trips "+amount(cart.collectionTrips)+" · Delivery trips "+amount(cart.deliveryTrips):"");
 }
 async function ravenAction(body){
   var manual=body.action==="refresh";
@@ -2875,7 +2877,7 @@ function renderSourcingControls(){
     el("sourcingPad").value=small.includes(ship)?"1":medium.includes(ship)?"2":"3";
   }
   var hasReference=reference==="custom"?el("sourcingCustomSystem").value.trim().length>=2:reference==="current"?!!(scout.system||{}).name:!!el("sourcingSystem").value;
-  el("sourcingSearch").disabled=sourcingBusy||!(state&&state.connected&&cart.enabled&&materials.length&&hasReference);
+  el("sourcingSearch").disabled=sourcingBusy||!(state&&state.connected&&cart.enabled&&!cart.offlineSnapshot&&materials.length&&hasReference);
   ["sourcingReference","sourcingSystem","sourcingCustomSystem","sourcingPaste","sourcingCommodity","sourcingRadius","sourcingPad","sourcingDays"].forEach(function(id){el(id).disabled=sourcingBusy});
 }
 function sourcingAge(stamp){

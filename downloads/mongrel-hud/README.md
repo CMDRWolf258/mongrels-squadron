@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.56 — Offline Raven requirements display
+
+Restored requirements are explicitly historical in the overlay, Data Display and iPad controls. No confirmed carrier stock, collection/delivery trips or completion are inferred; refresh Raven before sourcing against saved requirements.
+
 ## Mongrel HUD 0.18.55 — Historical commodity sourcing backup
 
 Spansh remains primary. Failed commodity queries may show separate same-system local Scout observations matching report age and pad requirements. Historical prices and stock never count toward the recommended collection plan. No additional external calls or continuous polling.
