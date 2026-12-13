@@ -1,3 +1,7 @@
+## Scout 1.14.28 — Raven read recovery
+
+Automatic construction refresh failures back off from the existing 45-second cadence to 90, 180, 360 and at most 600 seconds. Successful accepted reads reset the delay. Explicit refreshes and existing delivery verification retain their existing behavior; no write retries are added.
+
 ## Scout 1.14.27 — Read-only site feed recovery
 
 Normal 30-second manifest cadence and 10-minute full safety refresh retained. Failed reads back off progressively to ten minutes; authentication, rate limits and Cloudflare 1102 wait at least five minutes. Explicit unsupported manifest responses retain legacy full-feed compatibility without repeated manifest requests. No change to reporting, reward or mission write retry behavior. A fresh successful read restores the normal cadence.
