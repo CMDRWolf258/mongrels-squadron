@@ -288,7 +288,14 @@ def compare(development, production, now=None):
                                  "productionObservedAt":prod_fuel_time.isoformat() if prod_fuel_time else None,
                                  "standaloneSource":"conditionalStatusEstimate" if e else None}
     # Persistent production totals and bounded replay have different scopes.
-    result["explorationDiagnostics"] = project_exploration(dev.get("explorationDiagnostics"))
+    survey = project_exploration(dev.get("explorationDiagnostics"))
+    detail = survey["systemDetail"]
+    location = nav["system"] or {}
+    if detail is not None and (detail["address"] != address(location.get("address"))
+            or detail["name"].casefold() != label(location.get("name")).casefold()
+            or timestamp(detail["lastObservedAt"]) > dev_time):
+        survey["systemDetail"] = None
+    result["explorationDiagnostics"] = survey
     result["status"] = "compared_historical"
     return result
 

@@ -7,7 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from inventory import stamp
-from exploration_diagnostics import COUNTS, EVENT_GROUP
+from copy import deepcopy
+from exploration_diagnostics import COUNTS, EVENT_GROUP, from_ledger_snapshot
 
 CORE_PATH = Path(__file__).resolve().parents[2] / "downloads" / "mongrel-scout" / "surveyor.py"
 MAX_EVENTS = 2000
@@ -58,6 +59,7 @@ class ShadowSurveyor:
         self.limited = False
         self.failed = False
         self.latest = None
+        self.latest_system = None
 
     def observe(self, commander, event):
         if commander != self.commander:
@@ -70,6 +72,8 @@ class ShadowSurveyor:
         address = event.get("SystemAddress")
         if type(address) is not int or not 0 < address < 2**64:
             address = None
+        if kind in ARRIVALS:
+            self.latest = self.latest_system = None
         if stamp(event.get("timestamp")) is None:
             if kind in ARRIVALS:
                 self.address = None
@@ -108,7 +112,10 @@ class ShadowSurveyor:
     def snapshot(self):
         if not self.failed and self.accepted and self.latest is None:
             try:
-                result = self.ledger.snapshot(self.commander)
+                # Explicit historical address; never set the live meta pointer.
+                with self.ledger.lock, self.ledger._connect() as conn:
+                    result = self.ledger._snapshot(conn, self.commander, str(self.address) if self.address is not None else "")
+                self.latest_system = from_ledger_snapshot(result, {"name":self.system,"address":str(self.address)})
                 bio = result.get("exobiology") or {}
                 self.latest = {
                     "estimatedUnsold": result.get("unsoldEstimate"),
@@ -124,5 +131,6 @@ class ShadowSurveyor:
                 "observed" if self.latest is not None else "no_observations",
                 "accepted": self.accepted, "eventCounts": dict(self.event_counts),
                 "totals": dict(self.latest) if self.latest is not None else None,
+                "systemDetail": deepcopy(self.latest_system) if not self.failed and not self.limited else None,
                 "systemContext": {"name": self.system, "address": str(self.address)}
                 if self.address is not None else None}
