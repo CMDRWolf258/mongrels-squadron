@@ -292,3 +292,16 @@ scout._refresh_route_navigation()
 assert scout._saved_flight_view(scout._hud_state) is None
 assert config.get_str(scout.KEY_NAV_SAVED)==""
 print("Saved flight manifest restart, outage freeze, scope, recovery and cancellation passed")
+
+# Reactivation of the same job without an intervening inactive feed resets progress.
+scout._hud_state["siteFeed"]={"navigationRoute":saved_route}
+scout._hud_state["system"]={"name":"START"}
+scout._refresh_route_navigation()
+scout._hud_state["system"]={"name":"NEUTRON 1"}
+scout._refresh_route_navigation()
+assert scout._hud_state["navigation"]["waypointIndex"]==1
+scout._hud_state["siteFeed"]={"navigationRoute":{**saved_route,"activatedAt":"2026-10-10T08:00:00Z"}}
+scout._hud_state["system"]={"name":"START"}
+scout._refresh_route_navigation()
+assert scout._hud_state["navigation"]["waypointIndex"]==0
+assert scout._saved_flight_view(scout._hud_state)["nextSystem"]=="NEUTRON 1"
