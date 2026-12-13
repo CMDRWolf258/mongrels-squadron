@@ -164,6 +164,23 @@ class ComparisonDialog:
                 self.table.insert("", "end", values=(label, "Not comparable",
                     f"{value:,}" if type(value) is int else str(value) if value is not None else "Unknown",
                     "Unknown", "Bounded historical replay"))
+        if isinstance(result,dict) and result.get("status") == "compared_historical":
+            detail = (result.get("explorationDiagnostics") or {}).get("systemDetail")
+            if detail:
+                for label, value in (("Surveyed system",detail["name"]),
+                    ("Reported bodies",detail["reportedBodyCount"]),("Known bodies",detail["knownBodies"]),
+                    ("Personally scanned",detail["personallyScannedBodies"]),("Personally mapped",detail["personallyMappedBodies"]),
+                    ("Potential first bodies",detail["potentialFirstBodies"]),("FSS complete",detail["fssComplete"]),
+                    ("System estimate (Cr)",detail["currentSystemEstimate"]),("Body rows omitted",detail["bodyCountTruncated"])):
+                    self.table.insert("","end",values=(label,"Not comparable",
+                        str(value) if value is not None else "Unknown","Unknown","Historical system"))
+                for body in detail["bodies"]:
+                    name = body["name"] or ("Body " + body["bodyId"])
+                    kind = body["planetClass"] or body["starType"] or "Unknown class"
+                    state = "Mapped" if body["personallyMapped"] else "Scanned" if body["personallyScanned"] else "Not confirmed"
+                    value = body["currentValue"]
+                    self.table.insert("","end",values=(name,kind,
+                        f"{value:,} Cr" if value is not None else "Unknown",state,"Historical estimate"))
         self.status.set(summary)
 
     def refresh(self):

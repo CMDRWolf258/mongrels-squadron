@@ -32,6 +32,13 @@ with TemporaryDirectory() as directory:
             assert result["historicalOnly"] and not result["liveGalaxyVerified"]
             assert result["accepted"] == 2 and result["totals"]["estimatedUnsold"] > 0
             assert result["eventCounts"]["arrivals"] == 1 and result["eventCounts"]["bodyScans"] == 1
+            detail = result["systemDetail"]
+            assert detail["address"] == "123" and detail["knownBodies"] == 1
+            assert detail["bodies"][0]["name"] == "Diaba 2"
+            assert detail["bodies"][0]["personallyScanned"] is True
+            assert detail["bodies"][0]["currentValue"] > 0
+            detail["bodies"][0]["name"] = "tampered"
+            assert shadow.snapshot()["systemDetail"]["bodies"][0]["name"] == "Diaba 2"
             assert shadow.ledger.path != production
             actual = shadow.ledger.snapshot("Pilot")
             assert actual["system"] is None, "historical replay must not activate a live system"
@@ -43,6 +50,7 @@ with TemporaryDirectory() as directory:
             shadow.observe("Pilot", event("FSDJump", StarSystem="Unknown"))
             shadow.observe("Pilot", scan)
             assert shadow.snapshot()["systemContext"] is None
+            assert shadow.snapshot()["systemDetail"] is None
             assert shadow.snapshot()["accepted"] == 2
             shadow.observe("Pilot", arrival)
             with patch.object(ss, "MAX_EVENTS", shadow.attempts):

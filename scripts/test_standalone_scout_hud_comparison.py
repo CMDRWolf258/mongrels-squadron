@@ -208,3 +208,23 @@ assert project_exploration({**survey,"accepted":1})["status"] == "failed"
 assert project({"status":"observed","unread":True,"shadowSurveyor":survey})["explorationDiagnostics"]["totals"] is None
 assert project({"status":"observed","observation":{"shutdown_observed":True},"shadowSurveyor":survey})["explorationDiagnostics"]["totals"] is None
 print("Exploration replay projection and scope isolation fixtures passed")
+
+
+from exploration_diagnostics import system_detail, MAX_BODY_ROWS
+context = {"name":"Diaba","address":"123"}
+body = {"name":"Diaba 2","bodyId":"2","systemAddress":"123","planetClass":"Water world",
+        "personallyScanned":True,"personallyMapped":False,"currentValue":1000,"private":"omit"}
+detail = {"name":"Diaba","address":"123","lastObservedAt":stamp,"knownBodies":1,
+          "bodies":[body],"bodyCountTruncated":0}
+d = system_detail(detail,context)
+assert d["bodies"][0]["currentValue"] == 1000 and "private" not in d["bodies"][0]
+assert system_detail(d,context) == d
+assert system_detail(detail,{"name":"Other","address":"123"}) is None
+assert system_detail({**detail,"bodies":[body,body]},context) is None
+large = system_detail({**detail,"bodies":[{**body,"bodyId":str(i)} for i in range(20)]},context)
+assert len(large["bodies"]) <= MAX_BODY_ROWS and len(large["bodies"])+large["bodyCountTruncated"] == 20
+rich_survey = {**survey,"systemContext":context,"systemDetail":detail}
+assert project_exploration(rich_survey)["systemDetail"] == d
+assert project_exploration({**rich_survey,"status":"limited"})["systemDetail"] is None
+assert compare({**dev,"explorationDiagnostics":project_exploration(rich_survey)},prod,now)["explorationDiagnostics"]["systemDetail"] is None
+print("Bounded historical system/body diagnostic projection fixtures passed")

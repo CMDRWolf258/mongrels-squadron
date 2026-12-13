@@ -95,6 +95,9 @@ class Bridge:
 
     def publish(self, snapshot):
         projected = project(snapshot)
+        # Optional body details must not crowd out the existing state contract.
+        if len(json.dumps(projected, ensure_ascii=True).encode("ascii")) > MAX_BODY - 128:
+            projected["explorationDiagnostics"]["systemDetail"] = None
         # A large manifest must not crowd out the existing state contract.
         if len(json.dumps(projected, ensure_ascii=True).encode("ascii")) > MAX_BODY - 128:
             projected["cargoTotals"] = None
