@@ -75,7 +75,7 @@ with patch("tkinter.simpledialog.askstring", return_value=None) as ask:
     panel.open()
     ask.assert_not_called()
 panel = HudDevelopmentComparison(app, dialog_factory=factory)
-with patch("tkinter.simpledialog.askstring", side_effect=["http://127.0.0.1:43857","x"*43"]), patch("tkinter.messagebox.showerror") as error:
+with patch("tkinter.simpledialog.askstring", side_effect=["http://127.0.0.1:43857","x"*43]), patch("tkinter.messagebox.showerror") as error:
     panel.open()
     error.assert_called_once()
 assert factory.call_count == 1
