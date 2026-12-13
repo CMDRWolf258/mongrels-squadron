@@ -1273,4 +1273,5 @@ execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_stand
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_desktop.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_lifecycle.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_tray.py'], {stdio:'inherit'});
+execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_startup.py'], {stdio:'inherit'});
 assert.doesNotMatch(readFileSync('downloads/mongrel-scout/intelligence.py','utf8'), /https?:|import (?:requests|urllib|socket|http)/);
