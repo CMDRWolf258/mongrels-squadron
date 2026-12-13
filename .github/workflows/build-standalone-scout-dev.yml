@@ -1,0 +1,61 @@
+name: Build standalone Scout development Windows
+on:
+  pull_request:
+    paths:
+      - 'standalone/scout/**'
+      - 'downloads/mongrel-scout/intelligence.py'
+      - 'downloads/mongrel-scout/surveyor.py'
+      - '.github/workflows/build-standalone-scout-dev.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install development build dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r standalone/scout/requirements-windows.txt -r standalone/scout/build-requirements-windows.txt
+          python -m pip check
+      - name: Build standalone executable
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 standalone/scout/desktop.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify executable outside checkout
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'scout-exe-qualification'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          Copy-Item dist/MongrelScout.exe $work
+          $exe = Join-Path $work 'MongrelScout.exe'
+          $report = Join-Path $work 'qualification.json'
+          $p = Start-Process -FilePath $exe -ArgumentList @('--self-test', ('"' + $report + '"')) -WorkingDirectory $work -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'Packaged Scout qualification timed out' }
+          if (-not (Test-Path $report)) { throw 'Qualification report missing' }
+          Get-Content $report
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          if ($p.ExitCode -ne 0 -or $result.ok -ne $true -or $result.packaged -ne $true -or $result.version -ne '0.1.0-dev.1') { throw 'Packaged Scout qualification failed' }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $exe
+      - name: Prepare private development archive
+        if: ${{ github.event.repository.private == true }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path private-scout | Out-Null
+          Copy-Item dist/MongrelScout.exe private-scout/
+          Copy-Item standalone/scout/DEVELOPMENT-README.md private-scout/README.md
+          Copy-Item downloads/mongrel-scout/THIRD_PARTY_NOTICES.md private-scout/
+          Copy-Item downloads/mongrel-scout/licenses/Apache-2.0.txt private-scout/
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'scout-exe-qualification/qualification.json') private-scout/
+          (Get-FileHash -Algorithm SHA256 private-scout/MongrelScout.exe).Hash.ToLowerInvariant() + '  MongrelScout.exe' | Set-Content -Encoding ascii private-scout/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event.repository.private == true }}
+        with:
+          name: MongrelScout-0.1.0-dev.1-windows
+          path: private-scout/
+          if-no-files-found: error
+          retention-days: 7
