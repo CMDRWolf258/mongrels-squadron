@@ -1,3 +1,7 @@
+## Scout 1.14.19 — Local mining session telemetry
+
+MiningRefined records start a local session automatically. Explicit SRV cargo pickups are recorded separately as unclassified cargo, never as proven mined tonnes. Docking, system/ship changes, entering supercruise, logout and death end the session. The latest session is kept in memory until the next session or Scout restart; no historical replay, new data upload or change to activity eligibility. The existing local HUD snapshot carries the shared session and, when an already-received Market journal report provides recent positive prices and enough demand, indicative gross value. No additional market retrieval or new Cloudflare operation.
+
 ## Scout 1.14.18 — Local intelligence and journal evidence
 
 Collection starts **off**. In EDMC's Mongrel Scout settings, enable local evidence and save to include Live events and the configured journal folder across profiles. Only enable it if all players using that folder agree. Scanning reads journals in the background. Scan resumes, Rescan all rereads complete records, and Cancel stops the scan. Disabling stops new collection. Clear asks for confirmation and stops collection before removing this feature's records, progress, cache and current export.
