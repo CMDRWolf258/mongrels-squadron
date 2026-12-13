@@ -353,6 +353,8 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.assertEqual(fetch.call_count,1)
             self.app.snapshot.data["system"]={"name":"Elsewhere","address":"999"}
             self.assertEqual(self.app.data_display()["status"],"unavailable")
+            self.app.snapshot.data["status"]={"destination":{"name":"Test","systemAddress":"123"}}
+            self.assertIsNone(self.app.data_display(target=True)["data"])
             self.app.snapshot.data["system"]={"name":"Test","address":"123"}
             self.app.snapshot.data["status"]={"destination":{"name":"Remote","systemAddress":"555"}}
             self.assertEqual(self.app.data_display(target=True)["status"],"unavailable")

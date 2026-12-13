@@ -7429,6 +7429,8 @@ class MongrelHudApp:
             record = self.data_display_cache.get(key)
             if record and now-record["attempt"] < (30 if force else 300):
                 cached=record["response"]
+                if target and cached.get("status")=="local":
+                    return {**cached,"status":"unavailable","source":"Spansh","data":None}
                 if cached.get("status") in ("local","unavailable") and not target:
                     local=local_display_directory(scout,name,address)
                     return {**cached,"status":"local" if local else "unavailable","source":"Local journal" if local else "Spansh","data":local}

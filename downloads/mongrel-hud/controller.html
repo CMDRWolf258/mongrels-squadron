@@ -1533,7 +1533,7 @@ function dataBody(b){
     dataRows([["Atmosphere",b.atmosphere],["Volcanism",b.volcanism],["Reserves",b.reserveLevel]])+
     (rings.length?'<h5>RINGS</h5>'+dataRows(rings.map(r=>[String(r.name||"").startsWith(b.name+" ")?r.name.slice(b.name.length+1):r.name,r.type])):"")+
     (signals.length?'<h5>REPORTED SIGNALS</h5>'+dataMetrics(signals.map(r=>[dataSignalLabel(r[0]),r[1]])):"")+
-    (materials.length?'<h5>RAW MATERIALS · SURFACE ABUNDANCE</h5><div class="data-materials">'+materials.map(m=>'<div class="data-material"><span>'+dataText(m.name)+'</span><strong>'+dataFmt(m.percent,"%")+'</strong></div>').join("")+'</div>':b.landable===true?'<h5>RAW MATERIALS</h5><div class="data-sub">Material percentages not reported.</div>':"")+(b.updatedAt?'<div class="data-sub">'+dataText(b.source||"Spansh")+' body report: '+dataText(b.updatedAt)+'</div>':"");
+    (materials.length?'<h5>RAW MATERIALS · SURFACE ABUNDANCE</h5><div class="data-materials">'+materials.map(m=>'<div class="data-material"><span>'+dataText(m.name)+'</span><strong>'+dataFmt(m.percent,"%")+'</strong></div>').join("")+'</div>':b.landable===true?'<h5>RAW MATERIALS</h5><div class="data-sub">Material percentages not reported.</div>':"")+(b.updatedAt||b.source?'<div class="data-sub">'+dataText(b.source||"Spansh")+' body report: '+dataText(b.updatedAt||"Observation time unknown")+'</div>':"");
 }
 function dataStationMatches(s,filter){
   var kind=String(s.type||"").toLowerCase(),services=dataArray(s.services).join(" ").toLowerCase();
@@ -2035,12 +2035,13 @@ function dataCarrier(sc,app){
   return html+'<div class="data-module-source">Read only · HUD carrier journal / route tracking</div>';
 }
 function dataModuleDirectory(module,report,slot){
-  if(module==="map")return '<div class="data-list">'+dataSystemTree(report)+'</div>';
+  var source=report.partial?'<div class="data-sub">Partial local observations · Missing records do not mean absent.</div>':"";
+  if(module==="map")return source+ '<div class="data-list">'+dataSystemTree(report)+'</div>';
   var rows=dataArray(report[module]);
-  if(module==="factions")return rows.length?rows.map(v=>dataFaction(v,report.controllingFaction)).join(""):dataIdle("Faction intelligence","No factions reported.");
+  if(module==="factions")return source+(rows.length?rows.map(v=>dataFaction(v,report.controllingFaction)).join(""):dataIdle("Faction intelligence","No factions reported."));
   var query=String(dataModuleFilters[slot]||"").toLowerCase().trim();
   var visible=rows.map((v,i)=>({v,i})).filter(x=>!query||[x.v.name,x.v.type,x.v.primaryEconomy,x.v.body,x.v.faction,...dataArray(x.v.services),...dataArray(x.v.economies).map(e=>e.name),...dataArray(x.v.materials).map(m=>m.name)].some(v=>String(v||"").toLowerCase().includes(query)));
-  return '<div class="data-sub">'+visible.length+' / '+rows.length+' reported</div><div class="data-list">'+(visible.length?visible.map(({v,i})=>'<button type="button" data-object-kind="'+module+'" data-object-index="'+i+'"><span class="data-directory-title"><strong>'+dataText(v.name)+'</strong><small>'+[v.type,v.primaryEconomy].filter(Boolean).map(dataText).join(" · ")+'</small></span><small>'+dataFmt(v.distance," Ls")+' ›</small></button>').join(""):'<div class="data-sub">No matching objects.</div>')+'</div>';
+  return source+'<div class="data-sub">'+visible.length+' / '+rows.length+' reported</div><div class="data-list">'+(visible.length?visible.map(({v,i})=>'<button type="button" data-object-kind="'+module+'" data-object-index="'+i+'"><span class="data-directory-title"><strong>'+dataText(v.name)+'</strong><small>'+[v.type,v.primaryEconomy].filter(Boolean).map(dataText).join(" · ")+'</small></span><small>'+dataFmt(v.distance," Ls")+' ›</small></button>').join(""):'<div class="data-sub">No matching objects.</div>')+'</div>';
 }
 
 function dataMiningSession(sc,connected){
