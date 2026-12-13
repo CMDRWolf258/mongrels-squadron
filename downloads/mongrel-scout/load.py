@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.21"
+PLUGIN_VERSION = "1.14.22"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1758,6 +1758,24 @@ def _journal_observations_locked(entry, name, address, cmdr):
     if not scope["system"] or not scope["address"] or not scope["timestamp"]:
         return
     if arrival:
+        # Additional local display evidence only; not the BGS upload payload.
+        def label(value):
+            return value.strip()[:160] if isinstance(value, str) else ""
+        factions = []
+        raw_factions = entry.get("Factions")
+        if isinstance(raw_factions, list):
+            for row in raw_factions[:100]:
+                if not isinstance(row, Mapping) or not label(row.get("Name")):
+                    continue
+                inf = row.get("Influence")
+                factions.append({"name": label(row["Name"]),
+                    "influence": round(inf*100, 2) if type(inf) in (int,float) and 0 <= inf <= 1 else None,
+                    "state": label(row.get("FactionState")),
+                    "states": [label(x) for x in _state_names(row.get("ActiveStates"))[:30]],
+                    "pending": [label(x) for x in _state_names(row.get("PendingStates"))[:30]],
+                    "recovering": [label(x) for x in _state_names(row.get("RecoveringStates"))[:30]],
+                    "government": label(row.get("Government")), "allegiance": label(row.get("Allegiance"))})
+        controller = entry.get("SystemFaction")
         _hud_state["journalSystem"] = {
             **scope,
             "security": str(entry.get("SystemSecurity") or ""),
@@ -1765,6 +1783,10 @@ def _journal_observations_locked(entry, name, address, cmdr):
             "government": str(entry.get("SystemGovernment") or ""),
             "governmentLocalized": str(entry.get("SystemGovernment_Localised") or ""),
             "population": entry.get("Population"),
+            "factions": factions,
+            "controllingFaction": label(controller.get("Name")) if isinstance(controller, Mapping) else "",
+            "allegiance": label(entry.get("SystemAllegiance")),
+            "economy": label(entry.get("SystemEconomy_Localised") or entry.get("SystemEconomy")),
         }
     docked = event == "Docked" or (event in {"Location", "CarrierJump"} and entry.get("Docked") is True)
     services = entry.get("StationServices")
@@ -1772,6 +1794,7 @@ def _journal_observations_locked(entry, name, address, cmdr):
     if docked and market and entry.get("StationName") and isinstance(services, list):
         _hud_state["journalStation"] = {
             **scope, "marketId": market, "name": str(entry["StationName"]),
+            "type": str(entry.get("StationType") or "")[:100],
             "services": [v for v in services[:120] if isinstance(v, str) and v.strip()],
             "government": str(entry.get("StationGovernment") or ""),
             "governmentLocalized": str(entry.get("StationGovernment_Localised") or ""),

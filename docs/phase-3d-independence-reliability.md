@@ -49,3 +49,8 @@ Source baseline: main `a884509ad0d19d332c02ee4b81bfe3ceca37b205`, Scout 1.14.21 
 - [ ] Physical test on Serenity (deferred from 3A/3C): EDMC restart, paired iPad orientations, actual gameplay events, interrupted networks, saved layouts, mining/mission/exploration modules and release update.
 
 Stage 2 begins with the narrow local directory fallback. This audit is not authorization to remove essential providers, rewrite EDMC hosting, change squadron policy or alter existing remote reporting.
+
+### Stage 2A — Local directory fallback
+
+- [x] HUD 0.18.54, Scout 1.14.22: existing Spansh and identity-matched community cache take precedence; cold failure displays explicit local partial arrival, docking and personal Surveyor records. No remote destination borrowing or community cache writes. Per-source timestamps and unknown coverage retained; no added upstream requests. Scout exposes local faction board and station type without changing BGS upload or reward behavior.
+- [ ] Live Serenity outage test, including system and commander changes. Local directory only includes current scoped observations and bounded Surveyor snapshot; full historical station/material/ring coverage is not yet implemented. Stage 2B commodity sourcing remains separate.

@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.53"
+APP_VERSION = "0.18.54"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2598,6 +2598,69 @@ def enrich_display_raven(report, name, address):
             note_provider("Raven", exc)
             report["ravenDesigns"] = {"status": "unavailable", "matched": 0}
     return report
+
+
+
+def local_display_directory(state, name, address):
+    """Read-only partial current-system evidence, never a provider cache entry."""
+    def scoped(row):
+        return (isinstance(row,dict) and str(row.get("address") or "")==address
+                and display_text(row.get("system")).casefold()==name.casefold()
+                and display_service_time(row.get("timestamp")) is not None)
+    current=state.get("system") or {}
+    if str(current.get("address") or "")!=address or display_text(current.get("name")).casefold()!=name.casefold():
+        return None
+    j=hud_journal_system(state)
+    if not scoped(j):
+        j={}
+    report={"name":name,"address":address,"source":"Local journal","partial":True,
+            "population":display_number(j.get("population")),"security":j.get("securityLabel",""),
+            "government":display_text(j.get("governmentLocalized") or j.get("government")),
+            "allegiance":display_text(j.get("allegiance")),"economy":display_text(j.get("economy")),
+            "controllingFaction":display_text(j.get("controllingFaction")),"updatedAt":j.get("timestamp",""),
+            "factions":[],"stations":[],"bodies":[]}
+    for row in (j.get("factions") or [])[:100]:
+        if not isinstance(row,dict) or not display_text(row.get("name")):
+            continue
+        v=display_number(row.get("influence"))
+        report["factions"].append({"name":display_text(row["name"]),"influence":v if v is not None and 0<=v<=100 else None,
+            "state":display_text(row.get("state")),
+            **{k:[display_text(x) for x in row[k][:30] if display_text(x)] if isinstance(row.get(k),list) else [] for k in ("states","pending","recovering")},
+            "government":display_text(row.get("government")),"allegiance":display_text(row.get("allegiance")),
+            "source":"Local journal","updatedAt":j["timestamp"]})
+    station=state.get("journalStation") or {}
+    if scoped(station) and display_text(station.get("name")) and str(station.get("marketId") or "").isdecimal():
+        row={"name":display_text(station["name"]),"marketId":str(station["marketId"]),"type":display_text(station.get("type")),
+             "government":display_text(station.get("governmentLocalized") or station.get("government")),
+             "services":display_service_labels(station.get("services")),"servicesKnown":isinstance(station.get("services"),list),
+             "servicesSource":"Local journal","servicesUpdatedAt":station["timestamp"],"updatedAt":station["timestamp"],"source":"Local journal"}
+        # An unidentified docking type could be a temporary construction site.
+        if not display_construction_site(row):
+            report["stations"].append(row)
+    survey=state.get("exploration") or {}
+    sys=survey.get("system") or {}
+    if (str(sys.get("address") or "")==address and display_text(sys.get("name")).casefold()==name.casefold()
+            and (state.get("explorationStatus") or {}).get("ok") is not False):
+        for b in (survey.get("bodies") or [])[:40]:
+            if not isinstance(b,dict) or not display_text(b.get("name")):
+                continue
+            if not (b.get("personallyScanned") is True or b.get("personallyMapped") is True):
+                continue
+            if b.get("scanType") in ("External","NavBeaconDetail") and b.get("personallyMapped") is not True:
+                continue
+            ident=str(b.get("bodyId",""))
+            if not ident.isdecimal() or int(ident)>=1000000:
+                continue
+            kind=display_text(b.get("starType") or b.get("planetClass"))
+            signals={display_text(x.get("type")):x["count"] for x in (b.get("signals") or [])[:40] if isinstance(x,dict) and display_text(x.get("type")) and type(x.get("count")) is int and x["count"]>=0}
+            stamp=display_text(b.get("lastDataAcquiredAt"))
+            report["bodies"].append({"name":display_text(b["name"]),"bodyId":int(ident),"type":kind,
+                "kind":"Star" if b.get("starType") else "Planet" if b.get("planetClass") else "",
+                "distance":display_number(b.get("distanceLs")),"temperature":display_number(b.get("surfaceTemperature")),
+                "atmosphere":display_text(b.get("atmosphereType") or b.get("atmosphere")),"volcanism":display_text(b.get("volcanism")),
+                "landable":b.get("landable") if type(b.get("landable")) is bool else None,"signals":signals,
+                "source":"Local Surveyor","updatedAt":stamp if display_service_time(stamp) else ""})
+    return report if j or report["stations"] or report["bodies"] else None
 
 
 def fetch_display_system(name, address):
@@ -7365,7 +7428,13 @@ class MongrelHudApp:
             key = (address, name.casefold())
             record = self.data_display_cache.get(key)
             if record and now-record["attempt"] < (30 if force else 300):
-                return record["response"]
+                cached=record["response"]
+                if target and cached.get("status")=="local":
+                    return {**cached,"status":"unavailable","source":"Spansh","data":None}
+                if cached.get("status") in ("local","unavailable") and not target:
+                    local=local_display_directory(scout,name,address)
+                    return {**cached,"status":"local" if local else "unavailable","source":"Local journal" if local else "Spansh","data":local}
+                return cached
             response = {"ok":True, "status":"available", "address":address, "name":name, "source":"Spansh", "data":None}
             compatible = version_tuple(scout.get("pluginVersion")) >= (1, 14, 18)
             try:
@@ -7376,11 +7445,17 @@ class MongrelHudApp:
             except (OSError, ValueError, RuntimeError) as exc:
                 note_provider("Spansh", exc)
                 previous = record["response"] if record else {}
+                if previous.get("status")=="local":
+                    previous={}
                 if compatible and not previous.get("data"):
                     previous = stored_directory(address, name)
                 response.update(status="stale" if previous.get("data") else "unavailable",
                                 data=previous.get("data"), fetchedAt=previous.get("fetchedAt"),
                                 error="Community system lookup failed")
+                if not response["data"] and not target:
+                    local=local_display_directory(scout,name,address)
+                    if local:
+                        response.update(status="local",source="Local journal",data=local,fetchedAt=None)
             self.data_display_cache[key] = {"attempt":time.monotonic(), "response":response}
             while len(self.data_display_cache)>12:
                 self.data_display_cache.pop(next(iter(self.data_display_cache)))

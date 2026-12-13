@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.54 — Local system directory fallback
+
+When Spansh fails and no matching community cache is available, Data Display can show a partial current-system directory from existing Scout arrival/docking evidence and personal Surveyor body records. Each report is marked local; missing objects, services and material abundances remain unknown. Identity mismatches and unavailable Surveyor snapshots are excluded. Existing community cache is preferred, remote destinations never borrow local observations, and local fallback is never persisted as a community report. Scout 1.14.22 adds local faction/station metadata; older supported Scouts can still supply existing fields. No additional provider requests or Cloudflare runtime work.
+
 ## Mongrel HUD 0.18.53 — Commander Activity Log
 
 Open Intelligence → Commander Activity Log. Choose travel, trade, mining/pickups, combat/legal, missions or exploration and tap Search log. Searches are explicit, bounded to the most recently collected 500 observations in the category window, with up to 50 matches ordered by observation time. The local opt-in evidence store may cover multiple consenting profiles; it is not a verified individual ledger, and identical observations may deduplicate. No background activity query, raw evidence export, new cloud calls or persistent browser history. Scout 1.14.21 required. Existing collection controls and storage limits remain unchanged.
