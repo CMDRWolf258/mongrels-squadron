@@ -1,0 +1,21 @@
+name: Windows updater recovery
+on:
+  pull_request:
+    paths:
+      - 'downloads/mongrel-hud/mongrel_hud.py'
+      - 'scripts/test_hud_updater.py'
+      - '.github/workflows/windows-updater-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rollback:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise actual Windows updater with inert files
+        run: python scripts/test_hud_updater.py
