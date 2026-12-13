@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.54"
+APP_VERSION = "0.18.55"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -2834,7 +2834,7 @@ def sourcing_collection_plan(results, needs):
     return plan
 
 
-def aggregate_sourcing(request, batches):
+def aggregate_sourcing(request, batches, *, make_plan=True):
     needs = request["needs"]
     stations = {}
     for rows, local in batches:
@@ -2887,7 +2887,7 @@ def aggregate_sourcing(request, batches):
             "averagePrice": round(cost / covered) if covered else None, "matched": len(materials),
             "updatedAt": min(r["updatedAt"] for r in materials)})
     # Plan over ALL returned candidates before limiting alternatives.
-    plan = sourcing_collection_plan(results, needs)
+    plan = sourcing_collection_plan(results, needs) if make_plan else []
     # Return a bounded union of convenience, supply and price candidates.
     # Price is a weighted average for the offered subset, not a full-list quote.
     def convenience(r):
@@ -2902,6 +2902,29 @@ def aggregate_sourcing(request, batches):
     return list(unique.values())
 
 
+
+def historical_sourcing(request, failed_keys):
+    """Separate same-system local observations; never allocate historical stock."""
+    keys = sorted(set(failed_keys) & set(request["needs"]))
+    if not keys:
+        return []
+    response = local_intelligence("local_market", {"system":request["system"], "keys":keys})
+    rows = response.get("result") if response.get("ok") is True else None
+    if not isinstance(rows,list):
+        return []
+    allowed_types = {"coriolis","coriolisstarport","orbis","orbisstarport","ocellus","ocellusstarport",
+        "outpost","asteroidbase","planetaryport","planetaryoutpost","surfaceport","surfaceoutpost",
+        "settlement","surfacesettlement","dockableplanetstation","dodec","dodecstarport"}
+    filtered = []
+    for row in rows[:480]:
+        if (not isinstance(row,dict) or row.get("commodityName") not in keys
+                or str(row.get("systemName") or "").casefold() != request["system"].casefold()
+                or re.sub(r"[^a-z0-9]","",str(row.get("stationType") or "").casefold()) not in allowed_types
+                or not re.fullmatch(r"[0-9]{1,20}",str(row.get("systemAddress") or ""))):
+            continue
+        filtered.append({**row,"distance":0,"distanceToArrival":None,
+                         "_sourcingProvider":"Local Scout observation"})
+    return aggregate_sourcing(request, [(filtered, False)], make_plan=False)
 
 # Ship deck: fixed single-action catalog, read-only game bindings, and local
 # foreground-checked keyboard delivery. One bounded camera-only photo preset;
@@ -6122,9 +6145,15 @@ class MongrelHudApp:
                     with self.sourcing_lock:
                         self.sourcing_job["done"] += 1
                 results = aggregate_sourcing(request, batches)
+                historical = []
+                if errors:
+                    try:
+                        historical = historical_sourcing(request, errors)
+                    except Exception:
+                        pass  # Older Scout or local capability unavailable; preserve Spansh results.
                 with self.sourcing_lock:
                     self.sourcing_job.update({"status": "complete" if batches else "failed",
-                        "results": results, "failedQueries": errors, "diagnostics": diagnostics,
+                        "results": results, "historicalResults": historical, "failedQueries": errors, "diagnostics": diagnostics,
                         "providers": ["Spansh"] if batches else [],
                         "providerAgeLimited": False,
                         "completedAt": datetime.now(timezone.utc).isoformat()})

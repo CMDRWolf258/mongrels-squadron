@@ -219,3 +219,38 @@ scout._journal_observations_locked({"event":"Location","StarSystem":"Test","Syst
 assert scout._hud_state["journalSystem"]["factions"][0]["influence"]==12.5
 assert scout._hud_state["journalSystem"]["factions"][1]["influence"] is None
 assert scout._hud_state["journalSystem"]["controllingFaction"]=="Mongrels"
+
+# Session-only market backup, explicit docking/sidecar scope and pad evidence.
+from datetime import datetime, timezone, timedelta
+stamp=(datetime.now(timezone.utc)-timedelta(minutes=1)).isoformat()
+later=datetime.now(timezone.utc).isoformat()
+dock={"event":"Docked","StarSystem":"Diaba","SystemAddress":123,"MarketID":456,
+      "StationName":"Test Port","StationType":"Orbis","LandingPads":{"Large":2},"timestamp":stamp}
+market={"event":"Market","MarketID":456,"timestamp":later,
+        "Items":[{"Name":"$steel_name;","Stock":50,"BuyPrice":100},{"Name":"gold","Stock":0,"BuyPrice":5}]}
+query={"system":"Diaba","keys":["steel","gold"]}
+scout._observe_local_market("Fixture",dock)
+scout._observe_local_market("Fixture",{**market,"MarketID":789})
+assert scout._local_market_rows(query)==[]
+scout._observe_local_market("Fixture",market)
+rows=scout._local_market_rows(query)
+assert len(rows)==1 and rows[0]["stock"]==50 and rows[0]["maxLandingPadSize"]==3
+assert scout._local_market_rows({**query,"system":"Sol"})==[]
+assert intel_post({"action":"local_market","value":query}, {})==403
+assert intel_post({"action":"local_market","value":query}, credential)==200
+assert intel_post({"action":"local_market","value":{"system":"Diaba","keys":["../file"]}}, credential)==400
+scout._observe_local_market("Fixture",{"event":"Undocked"})
+scout._observe_local_market("Fixture",{**market,"timestamp":datetime.now(timezone.utc).isoformat(),"Items":[]})
+assert len(scout._local_market_rows(query))==1
+scout._observe_local_market("Fixture",dock)
+scout._observe_local_market("Fixture",{**market,"timestamp":(datetime.now(timezone.utc)+timedelta(seconds=1)).isoformat(),"Items":[]})
+assert scout._local_market_rows(query)==[]
+scout._observe_local_market("Fixture",{**dock,"LandingPads":{}})
+scout._observe_local_market("Fixture",market)
+assert scout._local_market_rows(query)==[]
+scout._observe_local_market("Fixture",dock)
+scout._observe_local_market("Fixture",{**market,"timestamp":(datetime.now(timezone.utc)+timedelta(seconds=2)).isoformat()})
+assert scout._local_market_rows(query)
+scout._observe_local_market("Other",{"event":"Location"})
+assert scout._local_market_rows(query)==[]
+print("Local market scope, depleted stock, pad evidence and capability checks passed")

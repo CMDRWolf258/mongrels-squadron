@@ -923,6 +923,14 @@ console.log("✓ Quiet background Raven refresh, manual-only feedback and stable
   assert.match(output,/1\.24 LY · 124 Ls/);
   assert.ok(output.indexOf("Stop 1 · Rare")<output.indexOf("Alternative stations"));
   assert.ok(output.indexOf("Alternative stations")<output.indexOf("Common"));
+  h.controller.setSourcingResult({status:"failed",request:{system:"Diaba",radius:50,needs:{steel:{name:"Steel",quantity:20}}},results:[],failedQueries:["steel"],historicalResults:[common]});
+  h.controller.renderSourcingResults();
+  const historical=h.node("sourcingResults").innerHTML;
+  assert.match(historical,/Historical local market backup/);
+  assert.match(historical,/Past stock/);
+  assert.match(historical,/Past Cr\/t/);
+  assert.match(historical,/not confirmed/);
+  assert.doesNotMatch(historical,/Recommended collection|All required quantities covered/);
 }
 
 {

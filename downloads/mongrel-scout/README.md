@@ -1,3 +1,7 @@
+## Scout 1.14.23 — Local market observations
+
+Session-only cache of up to 12 visited ordinary station markets (250 items per market), using explicit docking identity, observed pad counts and matching market timestamps/IDs. Cleared on commander change, LoadGame, Shutdown or restart; no uploads or disk history. Protected local capability only, used on demand after sourcing query failure.
+
 ## Scout 1.14.22 — Local directory evidence
 
 Arrival journal observations now include scoped faction names, explicitly reported influence and states, controlling faction, allegiance and economy. The docking observation includes station type. These fields are local display evidence only; no change to BGS uploads, orders, rewards or existing reporting. HUD 0.18.54 uses them for a partial current-system directory if community data and its cache are unavailable.

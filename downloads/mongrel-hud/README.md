@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.55 — Historical commodity sourcing backup
+
+Spansh remains primary. Failed commodity queries may show separate same-system local Scout observations matching report age and pad requirements. Historical prices and stock never count toward the recommended collection plan. No additional external calls or continuous polling.
+
 ## Mongrel HUD 0.18.54 — Local system directory fallback
 
 When Spansh fails and no matching community cache is available, Data Display can show a partial current-system directory from existing Scout arrival/docking evidence and personal Surveyor body records. Each report is marked local; missing objects, services and material abundances remain unknown. Identity mismatches and unavailable Surveyor snapshots are excluded. Existing community cache is preferred, remote destinations never borrow local observations, and local fallback is never persisted as a community report. Scout 1.14.22 adds local faction/station metadata; older supported Scouts can still supply existing fields. No additional provider requests or Cloudflare runtime work.

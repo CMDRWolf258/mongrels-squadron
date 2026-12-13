@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.22"
+PLUGIN_VERSION = "1.14.23"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1227,7 +1227,7 @@ def _intelligence_post(handler):
             raise ValueError()
         body = json.loads(handler.rfile.read(length))
         action = body["action"]
-        if action not in ("status", "incremental", "full", "cancel", "export", "remember", "recall", "activity"):
+        if action not in ("status", "incremental", "full", "cancel", "export", "remember", "recall", "activity", "local_market"):
             raise ValueError()
         value = body.get("value")
         if action == "export" and not re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", str(value)):
@@ -1242,7 +1242,8 @@ def _intelligence_post(handler):
         if action in ("incremental", "full", "activity") and not service.enabled:
             handler._write_json({"ok": False, "error": "disabled"}, status=409)
             return
-        result = service.request(action, value, wait=action in ("recall", "activity"))
+        result = (_local_market_rows(value) if action == "local_market" else
+                  service.request(action, value, wait=action in ("recall", "activity")))
     except (TypeError, KeyError, ValueError, RecursionError):
         handler._write_json({"ok": False, "error": "invalid_request"}, status=400)
         return
@@ -1566,6 +1567,10 @@ def journal_entry(
     except Exception:
         pass
     _update_hud_system_context(system, entry, state, cmdr)
+    try:
+        _observe_local_market(cmdr, entry)
+    except Exception:
+        pass  # Read-only local backup must not affect existing journal handling.
     _observe_surveyor(cmdr, system, entry, state)
     _schedule_surveyor_history(cmdr)
     if event in {"FSDJump", "Location", "CarrierJump"}:
@@ -1728,6 +1733,115 @@ def _local_crime_observation(entry):
         report["Jurisdictions"] = [fields(row, keys) for row in jurisdictions[:40] if isinstance(row, Mapping)]
     return report
 
+
+# Session-only market observations. Access under _hud_condition; never uploaded
+# or included in the continuously polled HUD state.
+_local_market_owner = ""
+_local_market_dock = None
+_local_markets = {}
+_LOCAL_MARKET_LIMIT = 12
+_LOCAL_MARKET_TYPES = {"coriolis", "coriolisstarport", "orbis", "orbisstarport",
+    "ocellus", "ocellusstarport", "outpost", "asteroidbase", "planetaryport",
+    "planetaryoutpost", "surfaceport", "surfaceoutpost", "settlement",
+    "surfacesettlement", "dockableplanetstation", "dodec", "dodecstarport"}
+
+def _market_stamp(value):
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            return None
+        return stamp.timestamp()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+def _observe_local_market(cmdr, entry):
+    global _local_market_owner, _local_market_dock
+    owner = str(cmdr or "").strip().casefold()
+    event = entry.get("event")
+    with _hud_condition:
+        if owner != _local_market_owner or event in {"LoadGame", "Shutdown"}:
+            _local_markets.clear()
+            _local_market_dock = None
+            _local_market_owner = owner
+        if not owner:
+            return
+        if event in {"Location", "FSDJump", "CarrierJump", "Docked", "Undocked", "SupercruiseEntry"}:
+            _local_market_dock = None
+        if event == "Docked" or (event in {"Location", "CarrierJump"} and entry.get("Docked") is True):
+            name, station = entry.get("StarSystem"), entry.get("StationName")
+            address, market = _decimal_text(entry.get("SystemAddress")), _decimal_text(entry.get("MarketID"))
+            kind = re.sub(r"[^a-z0-9]", "", str(entry.get("StationType") or "").casefold())
+            pads = entry.get("LandingPads")
+            stamp = _market_stamp(entry.get("timestamp"))
+            if (not isinstance(name, str) or not name.strip() or not isinstance(station, str)
+                    or not station.strip() or not address or not market or kind not in _LOCAL_MARKET_TYPES
+                    or not isinstance(pads, Mapping) or stamp is None):
+                return
+            pad = max((n for n, label in ((1,"Small"),(2,"Medium"),(3,"Large"))
+                       if type(pads.get(label)) is int and pads[label] > 0), default=0)
+            if pad:
+                _local_market_dock = {"systemName":name.strip()[:140], "systemAddress":address,
+                    "stationName":station.strip()[:180], "stationType":str(entry["StationType"])[:80],
+                    "marketId":market, "maxLandingPadSize":pad, "_dockedAt":stamp}
+        if event != "Market" or not _local_market_dock:
+            return
+        dock = _local_market_dock
+        stamp = _market_stamp(entry.get("timestamp"))
+        if (_decimal_text(entry.get("MarketID")) != dock["marketId"] or stamp is None
+                or stamp < dock["_dockedAt"] or stamp > time.time()+300):
+            return
+        data = entry
+        if not isinstance(data.get("Items"), list):
+            try:
+                with (Path(_surveyor_journal_directory()) / "Market.json").open("rb") as stream:
+                    raw = stream.read(2*1024*1024+1)
+                if len(raw) > 2*1024*1024:
+                    return
+                data = json.loads(raw)
+            except (OSError, ValueError, TypeError):
+                return
+        if (not isinstance(data, Mapping) or _decimal_text(data.get("MarketID")) != dock["marketId"]
+                or data.get("timestamp") != entry.get("timestamp") or not isinstance(data.get("Items"), list)):
+            return
+        for source in (entry, data):
+            for field, expected in (("StarSystem",dock["systemName"]),("StationName",dock["stationName"])):
+                if source.get(field) and str(source[field]).strip().casefold() != expected.casefold():
+                    return
+            if source.get("SystemAddress") is not None and _decimal_text(source["SystemAddress"]) != dock["systemAddress"]:
+                return
+        previous = _local_markets.get(dock["marketId"])
+        if previous and stamp <= previous["_stamp"]:
+            return
+        items = {}
+        for item in data["Items"][:250]:
+            if not isinstance(item, Mapping):
+                continue
+            key = _commodity_key(item.get("Name"))
+            stock, price = item.get("Stock"), item.get("BuyPrice")
+            if (re.fullmatch(r"[a-z0-9]{1,80}",key) and type(stock) is int and stock > 0
+                    and type(price) is int and price > 0):
+                items[key] = {"commodityName":key, "stock":stock, "buyPrice":price}
+        # Replace the whole observation, including empty/depleted markets.
+        _local_markets.pop(dock["marketId"],None)
+        _local_markets[dock["marketId"]] = {**dock, "_stamp":stamp,
+            "updatedAt":str(entry["timestamp"]), "items":items}
+        while len(_local_markets) > _LOCAL_MARKET_LIMIT:
+            _local_markets.pop(next(iter(_local_markets)))
+
+def _local_market_rows(value):
+    if (not isinstance(value, dict) or set(value) != {"system","keys"}
+            or not isinstance(value["system"],str) or not 1 <= len(value["system"]) <= 140
+            or not isinstance(value["keys"],list) or not 1 <= len(value["keys"]) <= 40
+            or any(not isinstance(k,str) or not re.fullmatch(r"[a-z0-9]{1,80}",k) for k in value["keys"])):
+        raise ValueError("invalid_market_lookup")
+    keys = set(value["keys"])
+    with _hud_condition:
+        return [{**{k: market[k] for k in ("systemName","systemAddress","stationName","stationType",
+                    "marketId","maxLandingPadSize","updatedAt")}, **item, "distance":0,
+                    "_sourcingProvider":"Local Scout observation"}
+                for market in _local_markets.values()
+                if market["systemName"].casefold() == value["system"].casefold()
+                for key,item in market["items"].items() if key in keys]
 
 def _journal_observations_locked(entry, name, address, cmdr):
     """Short-lived HUD evidence. Never carry a station report across visits."""
