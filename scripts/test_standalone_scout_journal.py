@@ -124,3 +124,55 @@ with TemporaryDirectory() as directory:
     part7.write_bytes(event("Fileheader", gameversion="4.1.0", part=7))
     assert not reader.poll()["observation"]["commander"]
 print("Standalone Scout continuity and unassociated dashboard fixtures passed")
+
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    reader = JournalReader(root)
+    journal = root / "Journal.2026-12-13T030000.01.log"
+    journal.write_bytes(event("Fileheader", gameversion="4.0.0", part=1) +
+                        event("LoadGame", Commander="Pilot", Ship="Type8", ShipID=8, FuelLevel=12.5) +
+                        event("Loadout", Ship="Type8", ShipID=8, ShipName="Moscow Mule",
+                              CargoCapacity=395, MaxJumpRange=32.1, UnladenMass=500.0,
+                              FuelCapacity={"Main": 32, "Reserve": 1.0}) +
+                        event("Materials", Raw=[{"Name":"iron","Count":30}], Manufactured=[], Encoded=[]))
+    def append(kind, **fields):
+        with journal.open("ab") as stream:
+            stream.write(event(kind, **fields))
+        return reader.poll()["inventory"]
+    result = reader.poll()["inventory"]
+    assert result["historicalOnly"]
+    assert result["ship"]["shipId"] == 8 and result["ship"]["CargoCapacity"] == 395
+    assert result["ship"]["FuelCapacity"]["Main"] == 32
+    assert result["materials"]["Raw"] == [{"name":"iron","count":30}]
+    cargo = [{"Name":"steel","Count":20,"MissionID":123,"Stolen":2},
+             {"Name":"steel","Count":10,"MissionID":124,"Stolen":0}]
+    assert append("Cargo", Vessel="Ship", Count=30, Inventory=cargo)["cargo"]["items"][0]["missionId"] == 123
+    assert append("Cargo", Vessel="SRV", Count=1, Inventory=[{"Name":"gold","Count":1}])["cargo"]["count"] == 30
+    assert append("MarketSell", Count=10)["cargo"] is None
+    assert append("MaterialCollected", Name="iron", Count=1)["materials"] is None
+    sidecar = root / "Cargo.json"
+    sidecar.write_bytes(event("Cargo", Vessel="Ship", Count=30, Inventory=cargo,
+                              timestamp="2026-12-12T00:00:00Z"))
+    pending = append("Cargo", Vessel="Ship", Count=30)
+    assert pending["cargoAwaitingSidecar"] and pending["cargo"] is None
+    sidecar.write_bytes(event("Cargo", Vessel="SRV", Count=30, Inventory=cargo))
+    assert reader.poll()["inventory"]["cargo"] is None
+    sidecar.write_bytes(event("Cargo", Vessel="Ship", Count=29, Inventory=cargo))
+    assert reader.poll()["inventory"]["cargo"] is None
+    sidecar.write_bytes(event("Cargo", Vessel="Ship", Count=30, Inventory=cargo))
+    resolved = reader.poll()["inventory"]
+    assert resolved["cargo"]["source"] == "matchedCargoSidecar" and not resolved["cargoAwaitingSidecar"]
+    assert append("Cargo", Vessel="Ship", Count=31, Inventory=cargo)["cargo"] is None
+    assert append("Cargo", Vessel="Ship", Count=0, Inventory=[])["cargo"]["items"] == []
+    assert append("Cargo", Vessel="Ship", Count=30, Inventory=cargo)["cargo"]["count"] == 30
+    switched = append("Loadout", Ship="Type8", ShipID=9, CargoCapacity=200)
+    assert switched["ship"]["shipId"] == 9 and switched["cargo"] is None
+    append("Cargo", Vessel="Ship", Count=30)
+    assert append("LaunchSRV")["cargoAwaitingSidecar"] is False
+    assert append("Commander", Name="Other")["ship"] is None
+    assert append("Cargo", Vessel="Ship", Count=30, Inventory=cargo)["cargo"] is None
+    (root / "Status.json").write_bytes(event("Status", Flags=1, Fuel={"FuelMain": 10.5, "FuelReservoir": 0.3}))
+    dash = reader.poll()["dashboard"]
+    assert dash["fuel"]["FuelMain"] == 10.5 and not dash["commanderVerified"]
+print("Standalone Scout ship, cargo, material and fuel observation fixtures passed")
