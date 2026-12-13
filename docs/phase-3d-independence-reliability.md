@@ -98,3 +98,9 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 
 - Scout 1.14.27 preserves normal 30-second manifest and 600-second full safety cadence. Failed read cycles back off 60/120/240/480/600 seconds; auth/rate-limit/1102 at least 300 seconds. Manifest transient failure no longer triggers another full read immediately. Explicit unsupported manifests use existing full-feed fallback with a ten-minute compatibility window. Endpoint/token change resets the local scheduler. Retry timing surfaced in siteFeedStatus; no new timers, writes, polling or cloud resources. Existing optional link scheduler unchanged.
 - [ ] Automated checks and Windows release verification. [ ] Physical recovery on Serenity; verify Raven/mining backoff separately in next stage.
+
+### Stage 4B — Raven and mining read recovery
+
+- Scout 1.14.28 bounds automatic Raven read retries at ten minutes, resets after an accepted read or commander change, retains forced refresh and existing delivery verification paths unchanged.
+- HUD 0.18.61 maintains independent periodic deposit/center backoff and per-endpoint check times; a skipped endpoint retains its prior observation. No new polls, write retries, or remote storage. Explicit post-report refresh unchanged.
+- [ ] Automated checks, Windows artifact and Serenity outage/recovery testing; local bridge recovery remains a separate stage.
