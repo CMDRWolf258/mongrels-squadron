@@ -28,6 +28,8 @@ with TemporaryDirectory() as directory:
     assert result["observation"]["commander"] == "First"
     assert result["observation"]["system"] == "Diaba"
     assert result["observation"]["ship"] == "SideWinder"
+    assert result["observation"]["system_source"] == "Location"
+    assert result["observation"]["system_timestamp"] == "2026-12-13T00:00:00Z"
     offset = reader.offset
     assert reader.poll() == result and reader.offset == offset
     jump = event("FSDJump", StarSystem="Sol")
@@ -54,6 +56,7 @@ with TemporaryDirectory() as directory:
         stream.write(event("Commander", Name="Second"))
     obs = reader.poll()["observation"]
     assert obs["commander"] == "Second" and not obs["system"] and not obs["ship"]
+    assert not obs["system_timestamp"] and not obs["system_source"]
     part99 = root / "Journal.2026-12-13T000000.99.log"
     part100 = root / "Journal.2026-12-13T000000.100.log"
     part99.write_bytes(event("Commander", Name="WrongPart"))

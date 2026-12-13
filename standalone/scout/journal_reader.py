@@ -25,6 +25,8 @@ JOURNAL_NAME = re.compile(r"Journal\.\d{4}-\d{2}-\d{2}T\d{6}\.\d+\.log\Z", re.I)
 class Observation:
     commander: str = ""
     system: str = ""
+    system_timestamp: str = ""
+    system_source: str = ""
     ship: str = ""
     timestamp: str = ""
     game_version: str = ""
@@ -45,6 +47,8 @@ class Observation:
             if commander and commander != self.commander:
                 self.commander = commander
                 self.system = ""
+                self.system_timestamp = ""
+                self.system_source = ""
                 self.ship = ""
                 self.game_mode = ""
                 self.expansion = ""
@@ -56,6 +60,8 @@ class Observation:
                 self.shutdown_observed = False
         elif kind in {"Location", "FSDJump", "CarrierJump"} and self.commander:
             self.system = text(event.get("StarSystem"))
+            self.system_timestamp = text(stamp) if self.system else ""
+            self.system_source = kind if self.system else ""
         elif kind == "Shutdown":
             self.shutdown_observed = True
         self.last_event = kind[:100]

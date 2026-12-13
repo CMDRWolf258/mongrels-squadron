@@ -9,7 +9,7 @@ tk = types.ModuleType("tkinter")
 tk.ttk = tk.filedialog = tk.messagebox = types.SimpleNamespace()
 sys.modules.setdefault("tkinter", tk)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "standalone" / "scout"))
-from comparison_ui import ComparisonDialog, presentation
+from comparison_ui import ComparisonDialog, presentation, evidence
 from desktop import Desktop
 
 sample = {"status":"compared_historical","fields":{
@@ -20,6 +20,9 @@ assert summary == "Historical comparison complete"
 assert rows[0] == ("System","Diaba","Diaba","Match")
 assert rows[-1] == ("Cargo count","0","30","Difference")
 assert rows[1][-1] == "Unknown"
+assert evidence(sample, "system") == "Evidence unavailable"
+assert evidence({"status":"compared_historical","fields":{"cargoCount":{"reason":"cargo_times_not_aligned"}}}, "cargoCount") == "Cargo times differ"
+assert evidence({"status":"stale_development"}, "system") == ""
 for status in ("stale_development","connection_or_contract_error","commander_not_matched"):
     _, rows = presentation({**sample,"status":status})
     assert all(row[1:] == ("Unknown","Unknown","Unknown") for row in rows)

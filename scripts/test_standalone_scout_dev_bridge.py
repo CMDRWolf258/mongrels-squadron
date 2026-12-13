@@ -44,6 +44,12 @@ try:
     assert state["historicalOnly"] and not state["liveGalaxyVerified"] and not state["reportingEnabled"]
     assert state["recovering"] and state["system"] == "Diaba" and state["cargoCount"] == 30
     assert state["ship"]["cargoCapacity"] == 395
+    assert state["cargoObservedAt"] == "" and state["cargoSource"] == ""
+    assert state["systemObservedAt"] == ""
+    bridge.publish({"status":"observed","observation":{"ship":"stale"}})
+    assert request("/dev/v1/state")[1]["ship"]["type"] == ""
+    bridge.publish(snapshot)
+    state = request("/dev/v1/state")[1]
     assert "DO NOT SEND" not in json.dumps(state) and "items" not in json.dumps(state)
     assert request("/dev/v1/health")[1]["lastPublishedAt"] == state["lastPublishedAt"]
     bridge.publish({"status":"unavailable", "observation":snapshot["observation"]})

@@ -45,10 +45,17 @@ def project(snapshot):
         "shutdownObserved": bool(obs.get("shutdown_observed")),
         "commander": _text(obs.get("commander")),
         "system": _text(obs.get("system")),
+        "systemObservedAt": _text(obs.get("system_timestamp")),
+        "systemSource": obs.get("system_source") if obs.get("system_source") in ("Location", "FSDJump", "CarrierJump") else "",
         "ship": {"name": _text(ship.get("ShipName")),
-                 "type": _text(ship.get("type") or obs.get("ship")),
+                 "type": _text(ship.get("type")),
+                 "shipId": _count(ship.get("shipId")),
+                 "observedAt": _text(ship.get("timestamp")),
+                 "source": ship.get("source") if ship.get("source") in ("LoadGame", "Loadout") else "",
                  "cargoCapacity": _count(ship.get("CargoCapacity"))},
         "cargoCount": _count(cargo.get("count")),
+        "cargoObservedAt": _text(cargo.get("timestamp")),
+        "cargoSource": cargo.get("source") if cargo.get("source") in ("journal", "matchedCargoSidecar") else "",
         "observedAt": _text(obs.get("timestamp")),
     }
 

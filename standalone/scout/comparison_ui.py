@@ -41,12 +41,32 @@ def presentation(result):
                      display(field.get("standalone")), state.capitalize()))
     return STATUS.get(status, "Comparison not available"), rows
 
+EVIDENCE = {
+    "snapshot_values_only": "Snapshot only",
+    "cargo_timestamps_aligned": "Cargo times aligned",
+    "ship_identity_mismatch": "Different ship IDs",
+    "value_unavailable": "Value unavailable",
+    "standalone_provenance_missing": "Missing source evidence",
+    "standalone_field_after_snapshot": "Field time inconsistent",
+    "production_ship_hold_unverified": "Ship hold unverified",
+    "cargo_time_missing": "Missing cargo time",
+    "cargo_times_not_aligned": "Cargo times differ",
+    "production_cargo_after_sample": "Future cargo time",
+}
+
+
+def evidence(result, key):
+    if not isinstance(result, dict) or result.get("status") != "compared_historical":
+        return ""
+    field = result.get("fields", {}).get(key, {})
+    return EVIDENCE.get(field.get("reason"), "Evidence unavailable")
+
 
 class ComparisonDialog:
     def __init__(self, root, endpoint, token):
         self.window = tk.Toplevel(root)
         self.window.title("Mongrel Scout — HUD-source comparison")
-        self.window.geometry("780x390")
+        self.window.geometry("970x390")
         self.window.configure(bg="#091017")
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.endpoint, self.token = endpoint, token
@@ -59,10 +79,11 @@ class ComparisonDialog:
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=15, pady=(14, 5))
         tk.Label(self.window, text="Historical observations only · No production changes",
                  bg="#091017", fg="#8ca5b0").pack(anchor="w", padx=15)
-        self.table = ttk.Treeview(self.window, columns=("field","production","standalone","status"),
+        self.table = ttk.Treeview(self.window, columns=("field","production","standalone","status","evidence"),
                                   show="headings", height=5)
         for key, title, width in (("field","Observation",140), ("production","EDMC Scout",230),
-                                  ("standalone","Standalone",230), ("status","Result",110)):
+                                  ("standalone","Standalone",200), ("status","Result",100),
+                                  ("evidence","Evidence",190)):
             self.table.heading(key, text=title)
             self.table.column(key, width=width, minwidth=85)
         self.table.pack(fill="both", expand=True, padx=15, pady=10)
@@ -79,8 +100,8 @@ class ComparisonDialog:
         summary, rows = presentation(result)
         for row in self.table.get_children():
             self.table.delete(row)
-        for row in rows:
-            self.table.insert("", "end", values=row, tags=(row[-1],))
+        for (key, _), row in zip(LABELS, rows):
+            self.table.insert("", "end", values=(*row, evidence(result, key)), tags=(row[-1],))
         self.status.set(summary)
 
     def refresh(self):
