@@ -1,0 +1,121 @@
+"""Local, manual HUD-source comparison dialog for development Scout.
+
+No production HUD mutation, persistent token, recurring polling, or LAN UI.
+"""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import tkinter as tk
+from tkinter import ttk
+
+from hud_comparison import fetch_comparison
+
+LABELS = (("system", "System"), ("shipName", "Ship name"), ("shipType", "Ship type"),
+          ("cargoCapacity", "Cargo capacity"), ("cargoCount", "Cargo count"))
+STATUS = {
+    "compared_historical": "Historical comparison complete",
+    "no_publication": "Waiting for standalone publication",
+    "stale_development": "Standalone publication is stale",
+    "development_not_ready": "Standalone reader is recovering or unavailable",
+    "commander_not_matched": "Commander identity does not match",
+    "observation_times_not_aligned": "Observation times are not aligned",
+    "production_unavailable": "EDMC Scout observation unavailable",
+    "invalid_development_contract": "Incompatible standalone bridge",
+    "connection_or_contract_error": "Connection or response unavailable",
+}
+
+
+def presentation(result):
+    status = result.get("status") if isinstance(result, dict) else None
+    fields = result.get("fields", {}) if status == "compared_historical" else {}
+    rows = []
+    for key, label in LABELS:
+        field = fields.get(key, {})
+        def display(value):
+            return str(value) if value is not None and value != "" else "Unknown"
+        state = field.get("status", "unknown")
+        if state not in {"match", "difference", "unknown"}:
+            state = "unknown"
+        rows.append((label, display(field.get("production")),
+                     display(field.get("standalone")), state.capitalize()))
+    return STATUS.get(status, "Comparison not available"), rows
+
+
+class ComparisonDialog:
+    def __init__(self, root, endpoint, token):
+        self.window = tk.Toplevel(root)
+        self.window.title("Mongrel Scout — HUD-source comparison")
+        self.window.geometry("780x390")
+        self.window.configure(bg="#091017")
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        self.endpoint, self.token = endpoint, token
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutCompare")
+        self.future = None
+        self.closed = False
+        self.after_id = None
+        self.status = tk.StringVar(value="Press Compare to read both local sources.")
+        tk.Label(self.window, text="SCOUT SOURCE COMPARISON", bg="#091017", fg="#56d7ef",
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=15, pady=(14, 5))
+        tk.Label(self.window, text="Historical observations only · No production changes",
+                 bg="#091017", fg="#8ca5b0").pack(anchor="w", padx=15)
+        self.table = ttk.Treeview(self.window, columns=("field","production","standalone","status"),
+                                  show="headings", height=5)
+        for key, title, width in (("field","Observation",140), ("production","EDMC Scout",230),
+                                  ("standalone","Standalone",230), ("status","Result",110)):
+            self.table.heading(key, text=title)
+            self.table.column(key, width=width, minwidth=85)
+        self.table.pack(fill="both", expand=True, padx=15, pady=10)
+        self.table.tag_configure("Match", foreground="#166534")
+        self.table.tag_configure("Difference", foreground="#b45309")
+        self.button = ttk.Button(self.window, text="Compare now", command=self.refresh)
+        self.button.pack(anchor="w", padx=15)
+        tk.Label(self.window, textvariable=self.status, bg="#091017", fg="#d9edf5",
+                 wraplength=735, justify="left").pack(anchor="w", padx=15, pady=10)
+        self.render(None)
+        self.status.set("Press Compare to read both local sources.")
+
+    def render(self, result):
+        summary, rows = presentation(result)
+        for row in self.table.get_children():
+            self.table.delete(row)
+        for row in rows:
+            self.table.insert("", "end", values=row, tags=(row[-1],))
+        self.status.set(summary)
+
+    def refresh(self):
+        if self.closed or self.future is not None:
+            return
+        self.render(None)
+        self.status.set("Reading both local sources…")
+        self.button.configure(state="disabled")
+        self.future = self.worker.submit(fetch_comparison, self.endpoint, self.token)
+        self.after_id = self.window.after(100, self.check)
+
+    def check(self):
+        self.after_id = None
+        if self.closed:
+            return
+        if not self.future.done():
+            self.after_id = self.window.after(100, self.check)
+            return
+        try:
+            result = self.future.result()
+        except Exception:
+            result = {"status":"connection_or_contract_error"}
+        self.future = None
+        self.render(result)
+        self.status.set(self.status.get() + " · sampled " +
+                        datetime.now(timezone.utc).strftime("%H:%M:%S UTC") +
+                        " · refresh for a new sample")
+        self.button.configure(state="normal")
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        if self.after_id is not None:
+            self.window.after_cancel(self.after_id)
+        self.worker.shutdown(wait=False, cancel_futures=True)
+        self.token = None
+        self.window.destroy()
