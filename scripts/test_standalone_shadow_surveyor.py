@@ -37,6 +37,9 @@ with TemporaryDirectory() as directory:
             assert detail["bodies"][0]["name"] == "Diaba 2"
             assert detail["bodies"][0]["personallyScanned"] is True
             assert detail["bodies"][0]["currentValue"] > 0
+            advisor = detail["mappingAdvisor"]
+            assert advisor["eligibleCount"] == 1 and advisor["targets"][0]["dssGainMin"] > 0
+            assert advisor["targets"][0]["firstMappingCandidate"] is True
             detail["bodies"][0]["name"] = "tampered"
             assert shadow.snapshot()["systemDetail"]["bodies"][0]["name"] == "Diaba 2"
             assert shadow.ledger.path != production

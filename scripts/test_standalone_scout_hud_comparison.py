@@ -228,3 +228,30 @@ assert project_exploration(rich_survey)["systemDetail"] == d
 assert project_exploration({**rich_survey,"status":"limited"})["systemDetail"] is None
 assert compare({**dev,"explorationDiagnostics":project_exploration(rich_survey)},prod,now)["explorationDiagnostics"]["systemDetail"] is None
 print("Bounded historical system/body diagnostic projection fixtures passed")
+
+
+from exploration_diagnostics import mapping_detail, biological_detail
+advisor = {"rankingBasis":"provisional_dss_gain_and_arrival_distance_heuristic_not_eta",
+           "eligibleCount":1,"targetsTruncated":0,"potentialGainMin":1000,"potentialGainMax":1200,
+           "targets":[{"bodyId":"2","rank":1,"name":"Diaba 2","distanceLs":500,
+                       "dssGainMin":1000,"dssGainMax":1200,"firstMappingCandidate":True}]}
+m = mapping_detail(advisor)
+assert m["targets"][0]["dssGainMin"] == 1000 and mapping_detail(m) == m
+assert mapping_detail({**advisor,"eligibleCount":2}) is None
+bio = {"biologicalBodiesTruncated":0,"currentSystemCompletedEstimate":1000,"currentSystemValuedCompletedCount":1,
+       "biologicalBodies":[{"bodyId":"2","bodyName":"Diaba 2","signals":2,
+          "footfallStatus":"first_footfall_indicated","confirmedGenuses":[{"id":"g","name":"Stratum"}],
+          "sampledSpecies":[{"speciesId":"s","species":"Stratum example","genus":"Stratum",
+                 "samples":3,"completed":True,"estimatedBaseValue":1000,"firstLoggedBonusEstimate":4000,
+                 "samplePositions":[{"latitude":20}]}]}]}
+b = biological_detail(bio)
+assert b["biologicalBodies"][0]["sampledSpecies"][0]["firstLoggedBonusEstimate"] == 4000
+assert "samplePositions" not in b["biologicalBodies"][0]["sampledSpecies"][0]
+assert biological_detail(b) == b
+bio["biologicalBodies"][0]["footfallStatus"] = "unverified"
+assert biological_detail(bio)["biologicalBodies"][0]["sampledSpecies"][0]["firstLoggedBonusEstimate"] is None
+d2 = system_detail({**detail,"mappingAdvisor":advisor,"exobiology":bio},context)
+assert d2["mappingAdvisor"]["eligibleCount"] == 1 and d2["exobiology"]["biologicalBodies"][0]["signals"] == 2
+assert system_detail(d2,context) == d2
+assert project_exploration({**rich_survey,"status":"limited","systemDetail":d2})["systemDetail"] is None
+print("Historical DSS and biological opportunity projection fixtures passed")
