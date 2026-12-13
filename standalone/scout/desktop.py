@@ -5,9 +5,10 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import filedialog, ttk, messagebox
 
 from journal_reader import JournalReader, default_directory
+from lifecycle import InstanceLock, load_preferences, save_preferences, settings_root
 
 BG = "#091017"
 PANEL = "#111e29"
@@ -54,9 +55,10 @@ def display_snapshot(snapshot):
 
 
 class Desktop:
-    def __init__(self, root, directory):
+    def __init__(self, root, directory, preferences_root, preference_status):
         self.root = root
         self.directory = Path(directory)
+        self.preferences_root = preferences_root
         self.reader = None
         self.generation = 0
         self.future = None
@@ -85,7 +87,11 @@ class Desktop:
         ttk.Button(buttons, text="Choose journal folder", style="Scout.TButton",
                    command=self.choose).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Use default", style="Scout.TButton",
-                   command=lambda: self.change_directory(default_directory())).pack(side="left")
+                   command=lambda: self.change_directory(default_directory(), use_default=True)).pack(side="left")
+        self.settings_text = tk.StringVar(value=("Local preferences ready" if preference_status in {"loaded", "missing"} else
+                                                "Settings unavailable or unsupported — retained without changes"))
+        tk.Label(frame, textvariable=self.settings_text, bg=BG, fg=MUTED, wraplength=620,
+                 justify="left").pack(anchor="w", pady=(0, 6))
         card = tk.Frame(frame, bg=PANEL, padx=14, pady=12)
         card.pack(fill="both", expand=True)
         for i, (key, label) in enumerate((
@@ -115,8 +121,13 @@ class Desktop:
         if chosen:
             self.change_directory(Path(chosen))
 
-    def change_directory(self, directory):
-        self.directory = Path(directory)
+    def change_directory(self, directory, *, use_default=False):
+        self.directory = Path(directory).absolute()
+        try:
+            save_preferences(self.preferences_root, None if use_default else self.directory)
+            self.settings_text.set("Local preference saved")
+        except (OSError, ValueError):
+            self.settings_text.set("Using folder for this run only — preference not saved")
         self.generation += 1
         self.reader = None
         self.path_text.set(str(self.directory))
@@ -153,12 +164,34 @@ class Desktop:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--journal-dir", type=Path, default=default_directory())
+    parser.add_argument("--journal-dir", type=Path, help="Override saved folder for this run only.")
     args = parser.parse_args()
-    root = tk.Tk()
-    Desktop(root, args.journal_dir)
-    root.mainloop()
+    preferences_root = settings_root()
+    lock = InstanceLock(preferences_root)
+    app = None
+    try:
+        try:
+            acquired = lock.acquire()
+        except OSError:
+            acquired = False
+        if not acquired:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showwarning("Mongrel Scout", "Standalone Scout is already running or its local lock is unavailable.", parent=root)
+            root.destroy()
+            return 1
+        saved, status = load_preferences(preferences_root)
+        root = tk.Tk()
+        app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status)
+        root.mainloop()
+        return 0
+    finally:
+        # Keep the instance lock until the background journal worker has stopped.
+        if app is not None:
+            app.closed = True
+            app.executor.shutdown(wait=True, cancel_futures=True)
+        lock.close()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
