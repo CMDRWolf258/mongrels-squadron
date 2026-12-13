@@ -47,8 +47,10 @@
   let activeBoardView = '';
   let priorBoardReports = null;
   let boardComparisons = new Map();
+  let briefingPreviousBoards = null;
 
   function trackBoardObservations(systems, comparePrevious = true) {
+    briefingPreviousBoards = comparePrevious ? priorBoardReports : null;
     const helper = window.WolfBgsObservation;
     if (!helper) {
       priorBoardReports = null;
@@ -65,6 +67,13 @@
   const influence = value => num(value) === null ? '—' : `${Number(value).toFixed(1)}%`;
   const listFromText = value => String(value || '').split(',').map(v => v.trim()).filter(Boolean);
   const systemKey = system => String(system?.name || '').toLowerCase();
+
+  function dispatchBoardPayload() {
+    window.dispatchEvent(new CustomEvent('wolf-bgs-payload-updated', { detail:{
+      systems:payload.systems || [], alerts:payload.alerts || [], comparisons:boardComparisons,
+      previousBoards:briefingPreviousBoards, viewer:payload.viewer, source:payload.meta?.source
+    } }));
+  }
 
   function setAccess(ok) {
     if (gate) gate.hidden = ok;
@@ -740,7 +749,7 @@
     populateGlobal(payload);
     populateSystemDefaults(payload);
     renderSystems(reopenSystem);
-    window.dispatchEvent(new CustomEvent('wolf-bgs-payload-updated', { detail:{ systems:payload.systems || [], alerts:payload.alerts || [], comparisons:boardComparisons } }));
+    dispatchBoardPayload();
     return data;
   }
 
@@ -933,7 +942,7 @@
       populateGlobal(payload);
       populateSystemDefaults(payload);
       renderSystems(reopenSystem);
-      window.dispatchEvent(new CustomEvent('wolf-bgs-payload-updated', { detail:{ systems:payload.systems || [] } }));
+      dispatchBoardPayload();
       if (resetUi) setAccess(true);
       return payload;
     } catch (error) {

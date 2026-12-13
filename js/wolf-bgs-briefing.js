@@ -9,7 +9,9 @@
   const names = value => Array.isArray(value) ? value.filter(Boolean).map(String) : [];
   const presentNumber = value => value === null || value === undefined || value === ''
     || !Number.isFinite(Number(value)) ? null : Number(value);
-  const validTime = value => Boolean(value) && Number.isFinite(Date.parse(value));
+  const validTime = value => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value));
+  const coherent = s => s?.boardComplete === true && s?.boardMixedAge === false && validTime(s?.activeSnapshotTime);
+  const percent = v => {const n=presentNumber(v);return n!==null && n>=0 && n<=100 ? n : null;};
   const reportLabel = system => {
     const source = lower(system.activeSnapshotSource);
     if (source === 'manual') return 'Manual faction board';
@@ -34,14 +36,37 @@
     for (const alert of alerts) {
       const key = lower(alert?.system);
       if (!key) continue;
-      alertsBySystem.set(key, (alertsBySystem.get(key) || 0) + 1);
+      if (!alertsBySystem.has(key)) alertsBySystem.set(key, []);
+      alertsBySystem.get(key).push(alert);
     }
     const rows = systems.filter(system => String(system?.name || '').trim()).map(system => {
       const quality = observationQuality(system);
       const verified = quality === 'Current for configured cycle';
-      const influence = presentNumber(system.influence);
+      const influence = percent(system.influence);
       const goal = root.WolfBgsGoalWatch?.evaluate(system) || { configured:false, verified:false, items:[] };
-      const comparison = differences.get(lower(system.name)) || null;
+      const before = data?.previousBoards?.get?.(lower(system.name));
+      const comparison = system.activeSnapshotSource === 'manual' ? null : differences.get(lower(system.name)) || null;
+      const newer = ['newer-same','newer-different','partial'].includes(comparison?.code);
+      const comparable = newer && comparison.code !== 'partial' && coherent(before) && coherent(system)
+        && ['external','scout'].includes(system.activeSnapshotSource) && before.activeSnapshotSource === system.activeSnapshotSource
+        && (system.activeSnapshotSource !== 'scout' || lower(before.scoutSourceKind)===lower(system.scoutSourceKind))
+        && Date.parse(system.activeSnapshotTime)>Date.parse(before.activeSnapshotTime);
+      const priorInfluence = percent(before?.influence);
+      const changes = [];
+      if (comparable && priorInfluence !== null && influence !== null && influence !== priorInfluence) {
+        const points = Math.round((influence-priorInfluence)*100)/100;
+        changes.push({label:'Influence',before:priorInfluence.toFixed(2)+'%',after:influence.toFixed(2)+'% ('+(points>0?'+':'')+points+' pp)',at:before.activeSnapshotTime});
+      }
+      if (comparable) for (const [field,label] of [['activeStates','Active states'],['pendingStates','Pending states']]) {
+        if (!Array.isArray(before[field]) || !Array.isArray(system[field])) continue;
+        const normalized = v => [...new Set(names(v).map(lower))].sort().join('|');
+        if (normalized(before[field]) !== normalized(system[field])) changes.push({label,before:names(before[field]).join(', ') || 'None reported',after:names(system[field]).join(', ') || 'None reported',at:before.activeSnapshotTime});
+      }
+      if (before && before.securitySource && before.securitySource === system.securitySource && validTime(before.securitySourceUpdated) && validTime(system.securitySourceUpdated)
+        && Date.parse(system.securitySourceUpdated)>Date.parse(before.securitySourceUpdated) && before.security && system.security && lower(before.security)!==lower(system.security)) {
+        changes.push({label:'Security',before:before.securityDisplay?.label || before.security,after:system.securityDisplay?.label || system.security,at:before.securitySourceUpdated});
+      }
+      const retained = alertsBySystem.get(lower(system.name)) || [];
       const issues = [];
       let rank = 9;
       const flag = (level, title, investigation) => {
@@ -62,6 +87,8 @@
         if (item.status === 'below' || item.status === 'above' || item.status === 'observed-avoid') {
           flag(3, item.label + ': ' + item.detail,
             'Investigate reported goal deviation; this is advisory, not an order or proven BGS effect.');
+        } else if (item.kind === 'preferred' && item.status === 'not-observed') {
+          flag(7, 'Preferred state not currently observed', 'Review the reported active states against existing goals. No activity or order is recommended.');
         } else if (item.status === 'invalid') {
           flag(5, 'Goal configuration needs review',
             'Inspect the existing configured target values; no comparison was calculated.');
@@ -80,8 +107,9 @@
       if (comparison?.code === 'same-time-conflict') flag(2,
         'Conflicting values · same observation time',
         'Resolve source ambiguity before treating the values as a change.');
-      if (alertsBySystem.has(lower(system.name))) flag(2,
-        alertsBySystem.get(lower(system.name)) + ' retained faction alert(s)',
+      if (changes.some(c=>c.label==='Security')) flag(3,'Newer security report differs','Review the independently dated security observation; no causal attribution.');
+      if (retained.length) flag(retained.some(a=>a.family==='retreat')?0:2,
+        retained.length + ' retained faction alert(s)',
         'Check the existing Faction Alerts panel for alert status and provenance.');
       const active = names(system.activeStates);
       const pending = names(system.pendingStates);
@@ -91,18 +119,18 @@
         'Review the reported state against existing objectives; no activity-to-state effect is inferred.');
       return {
         name:String(system.name), rank, issues, quality, verified, influence,
-        source:reportLabel(system), observedAt:validTime(system.activeSnapshotTime) ? system.activeSnapshotTime : null,
+        source:reportLabel(system)+(system.activeSnapshotSource==='external' && data.source?' · '+data.source:''), observedAt:validTime(system.activeSnapshotTime) ? system.activeSnapshotTime : null,
         fetchedAt:validTime(system.sourceFetchedAt) ? system.sourceFetchedAt : null,
         active, pending, security:system.securityDisplay?.label || system.securityLocalized || system.security || '',
         securitySource:system.securitySource || '', securityUpdated:system.securitySourceUpdated || null,
-        goal, comparison, control:system.control || '', attention:issues.length > 0,
+        goal, comparison, changes, retained, conflicts:[...(Array.isArray(system.activeConflictRows)?system.activeConflictRows:[]).map(f=>({phase:'Active',name:f.name,type:f.type||f.state})),...(Array.isArray(system.pendingConflictRows)?system.pendingConflictRows:[]).map(f=>({phase:'Pending',name:f.name,type:f.type||f.state}))], control:system.control || '', attention:issues.length > 0,
       };
     });
     rows.sort((a,b) => a.rank-b.rank || b.issues.length-a.issues.length || a.name.localeCompare(b.name));
     const flagged = rows.filter(row => row.attention);
     const comparisonsList = rows.filter(row => row.comparison);
     return {
-      rows, flagged, shown:flagged.slice(0,6), remainder:flagged.slice(6),
+      rows, flagged, shown:flagged.slice(0,6), remainder:flagged.slice(6), other:rows.filter(row=>!row.attention),
       systems:rows.length,
       current:rows.filter(row => row.verified).length,
       incomplete:rows.filter(row => !row.verified).length,
@@ -139,7 +167,7 @@
       : '<p>No configured Goal Watch targets for this system.</p>';
     const field = (label, value) => '<span><b>' + safe(label) + '</b> ' + safe(value) + '</span>';
     return '<details class="wolf-briefing-row"><summary><span class="wolf-briefing-row-main"><strong>'
-      + safe(row.name) + '</strong><small>' + safe(row.issues[0]?.title || 'Review') + '</small></span>'
+      + safe(row.name) + '</strong><small>' + safe(row.issues[0]?.title || 'No flagged concern') + '</small></span>'
       + '<span class="wolf-briefing-row-source">' + safe(row.source) + ' · ' + safe(stamp(row.observedAt))
       + '</span></summary><div class="wolf-briefing-detail"><div class="wolf-briefing-facts">'
       + field('Influence', row.influence === null ? 'Unknown' : row.influence.toFixed(1) + '%')
@@ -152,7 +180,10 @@
       + field('Observation source', row.source)
       + field('Observation', stamp(row.observedAt))
       + field('Retrieved', row.fetchedAt ? stamp(row.fetchedAt) : 'Not reported')
-      + '</div>' + goalDetails
+      + '</div>' + (row.comparison?.code==='same-time-conflict'?'<p>Goal Watch reflects the selected report; the discrepancy remains unresolved.</p>':'') + goalDetails
+      + (row.conflicts.length?'<p>Validated conflict participants: '+safe(row.conflicts.map(f=>[f.phase,f.name,f.type].filter(Boolean).join(' · ')).join('; '))+'</p>':'')
+      + (row.retained.length?'<ul>'+row.retained.map(a=>'<li>'+safe(a.detail||a.family)+' · '+safe(a.phase||'Unknown')+' · detected '+safe(stamp(a.firstSeenAt))+' · '+(a.reviewedAt?'Acknowledged; still retained':'Unreviewed')+'</li>').join('')+'</ul>':'')
+      + row.changes.map(c=>'<p><b>'+safe(c.label)+'</b> '+safe(c.before)+' → '+safe(c.after)+' · prior report '+safe(stamp(c.at))+'; no tick or cause inferred.</p>').join('')
       + '<div><strong>Investigation suggestions · advisory only</strong><ul>'
       + row.issues.map(issue => '<li><b>' + safe(issue.title) + ':</b> ' + safe(issue.investigation) + '</li>').join('')
       + '</ul></div>'
@@ -162,7 +193,8 @@
       + '</div></details>';
   };
   function render(detail) {
-    const briefing = evaluate(detail || {}, detail?.comparisons);
+    if (detail?.viewer?.access !== 'site_admin') return;
+    const briefing = evaluate(detail, detail.comparisons);
     if (headline) headline.textContent = briefing.flagged.length
       ? briefing.flagged.length + ' monitored systems flagged for review'
       : 'No existing priority or evidence flags in the loaded board';
@@ -175,13 +207,12 @@
     if (lead) lead.innerHTML = briefing.shown.length
       ? briefing.shown.map(rowMarkup).join('')
       : '<p class="wolf-section-intro">No attention flags in the available records. This does not prove that every system is healthy.</p>';
-    if (extra) extra.innerHTML = briefing.remainder.map(rowMarkup).join('');
-    if (extraLabel) extraLabel.textContent = briefing.remainder.length
-      ? 'Show ' + briefing.remainder.length + ' additional flagged systems' : 'No additional flagged systems';
+    if (extra) extra.innerHTML = briefing.remainder.map(rowMarkup).join('') + briefing.other.map(rowMarkup).join('');
+    if (extraLabel) extraLabel.textContent = 'Additional flagged systems ('+briefing.remainder.length+') · other monitored systems ('+briefing.other.length+')';
     if (evidence) evidence.textContent = 'Same-session evidence: ' + briefing.changedReports + ' newer reports with differing values; '
       + briefing.ambiguousReports + ' conflicting same-time reports; ' + briefing.refetches
       + ' refetches without an established newer observation. No prior browser-session baseline or continuous history is assumed. '
-      + 'Changes are not attributed to squadron activity; activity correlation is unavailable in this payload. '
+      + 'Changes are not attributed to squadron activity; activity correlation is unavailable in this payload. Acknowledgment is not alert resolution. '
       + 'Each system has its own report timing; no common BGS tick is inferred.';
   }
   root.addEventListener('wolf-bgs-payload-updated', event => render(event.detail));
