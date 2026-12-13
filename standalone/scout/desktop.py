@@ -67,6 +67,7 @@ class Desktop:
         self.root = root
         self.dev_bridge = dev_bridge
         self.bridge_url = bridge_url
+        self.comparison_dialog = None
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
@@ -145,6 +146,8 @@ class Desktop:
         if self.dev_bridge is not None:
             ttk.Button(frame, text="Development bridge connection", style="Scout.TButton",
                        command=self.show_bridge).pack(anchor="w", pady=(0, 6))
+            ttk.Button(frame, text="Compare with EDMC Scout", style="Scout.TButton",
+                       command=self.show_comparison).pack(anchor="w", pady=(0, 6))
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
         tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
         self.tray_text = tk.StringVar(value="Initializing optional tray…")
@@ -233,6 +236,15 @@ class Desktop:
         self.startup_checkbox.configure(state="normal" if status in {"enabled", "disabled"} else "disabled")
         self.startup_text.set("Windows startup: " + status)
 
+    def show_comparison(self):
+        if self.dev_bridge is None:
+            return
+        if self.comparison_dialog is not None and not self.comparison_dialog.closed:
+            self.comparison_dialog.window.lift()
+            return
+        from comparison_ui import ComparisonDialog
+        self.comparison_dialog = ComparisonDialog(self.root, self.bridge_url, self.dev_bridge.token)
+
     def show_bridge(self):
         if self.dev_bridge is None:
             return
@@ -318,6 +330,8 @@ class Desktop:
 
     def close(self):
         self.closed = True
+        if self.comparison_dialog is not None:
+            self.comparison_dialog.close()
         self.tray.close()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
