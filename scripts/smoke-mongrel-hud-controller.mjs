@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,renderSavedSquadronReference,renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -1512,5 +1512,18 @@ console.log("✓ Partial local directory source labels");
  h.controller.renderSavedSquadronReference(null);
  assert.equal(node.hidden,true);
  assert.equal(node.innerHTML,"");
+ assert.equal(h.requests.length,0);
+}
+
+{
+ const h=harness();
+ h.controller.setMiningBrowserReference({deposits:[],centers:[],historicalRetrievedAt:"2026-12-13T00:00:00Z",
+ historicalDeposits:[{id:321,body:"Diaba 1 a",commodity:"<Gold>",signal:3,rigs:5,latitude:1,longitude:2}]});
+ const output=h.node("browseResults").innerHTML;
+ assert.match(output,/Historical shared deposits/);
+ assert.match(output,/&lt;Gold&gt;/);
+ assert.match(output,/1\.000000, 2\.000000/);
+ assert.match(output,/Current records unverified/);
+ assert.doesNotMatch(output,/data-browse-navigate|data-browse-share|data-browse-review/);
  assert.equal(h.requests.length,0);
 }
