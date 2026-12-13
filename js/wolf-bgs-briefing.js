@@ -29,7 +29,7 @@
   function evaluate(data, comparisons) {
     const systems = Array.isArray(data?.systems) ? data.systems : [];
     const alerts = Array.isArray(data?.alerts) ? data.alerts : [];
-    const differences = comparisons instanceof Map ? comparisons : new Map();
+    const differences = comparisons && typeof comparisons.get === 'function' ? comparisons : new Map();
     const alertsBySystem = new Map();
     for (const alert of alerts) {
       const key = lower(alert?.system);
@@ -85,11 +85,16 @@
         'Check the existing Faction Alerts panel for alert status and provenance.');
       const active = names(system.activeStates);
       const pending = names(system.pendingStates);
+      const opportunity = [...active.map(state => ({state,phase:'active'})), ...pending.map(state => ({state,phase:'pending'}))]
+        .filter(item => ['boom','civil liberty'].includes(lower(item.state)));
+      if (opportunity.length) flag(8, 'Relevant state reported: ' + opportunity.map(item => item.state + ' (' + item.phase + ')').join(', '),
+        'Review the reported state against existing objectives; no activity-to-state effect is inferred.');
       return {
         name:String(system.name), rank, issues, quality, verified, influence,
         source:reportLabel(system), observedAt:validTime(system.activeSnapshotTime) ? system.activeSnapshotTime : null,
         fetchedAt:validTime(system.sourceFetchedAt) ? system.sourceFetchedAt : null,
         active, pending, security:system.securityDisplay?.label || system.securityLocalized || system.security || '',
+        securitySource:system.securitySource || '', securityUpdated:system.securitySourceUpdated || null,
         goal, comparison, control:system.control || '', attention:issues.length > 0,
       };
     });
@@ -142,6 +147,7 @@
       + field('Active', row.active.length ? row.active.join(', ') : 'Not reported')
       + field('Pending', row.pending.length ? row.pending.join(', ') : 'Not reported')
       + field('Security', row.security || 'Unknown')
+      + field('Security observation', (row.securitySource || 'Source unspecified') + ' · ' + stamp(row.securityUpdated))
       + field('Controller', row.control || 'Unknown')
       + field('Observation source', row.source)
       + field('Observation', stamp(row.observedAt))
