@@ -45,3 +45,17 @@ assert model._extract_jump_model({"Modules":[]}) is None
 model._update_current_jump_range_locked(ship, {})
 assert ship["currentJumpRange"] is None
 print("Standalone FSD candidate exactly matches production Scout formulas")
+
+
+from inventory import ShipInventory
+inventory = ShipInventory()
+inventory.observe({"event":"Loadout","timestamp":"2026-12-13T00:00:00Z",
+                   "Ship":"Type8","ShipID":8,"UnladenMass":500,**loadout},"Pilot")
+assert inventory.snapshot()["ship"]["jumpModel"] == jump
+assert inventory.snapshot()["ship"]["fuelScoopInstalled"]
+assert "currentJumpRange" not in inventory.snapshot()["ship"], "Do not combine unassociated dashboard fuel"
+inventory.observe({"event":"Loadout","timestamp":"2026-12-13T00:00:01Z",
+                   "Ship":"Type8","ShipID":9,"Modules":[]},"Pilot")
+assert "jumpModel" not in inventory.snapshot()["ship"]
+assert inventory.snapshot()["ship"]["fuelScoopInstalled"] is False
+print("Standalone historical loadout projection fixtures passed")
