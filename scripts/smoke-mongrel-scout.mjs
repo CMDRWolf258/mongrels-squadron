@@ -1269,4 +1269,5 @@ execFileSync(process.platform==='win32'?'python':'python3', ['scripts/package-sc
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_journal.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_shadow_intelligence.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_shadow_surveyor.py'], {stdio:'inherit'});
+execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_ship_model.py'], {stdio:'inherit'});
 assert.doesNotMatch(readFileSync('downloads/mongrel-scout/intelligence.py','utf8'), /https?:|import (?:requests|urllib|socket|http)/);

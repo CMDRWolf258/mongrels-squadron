@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+from ship_model import _extract_jump_model, _fuel_scoop_installed
 
 MAX_SIDECAR = 256 * 1024
 MAX_ROWS = 1000
@@ -140,6 +141,14 @@ class ShipInventory:
                                             if (val := amount(capacity.get(key))) is not None}
             elif (value := amount(capacity)) is not None:
                 observed["FuelCapacity"] = {"Main": value}
+            if kind == "Loadout" and isinstance(event.get("Modules"), list):
+                try:
+                    model = _extract_jump_model(event)
+                    if model is not None:
+                        observed["jumpModel"] = model
+                    observed["fuelScoopInstalled"] = _fuel_scoop_installed(event)
+                except (ValueError, TypeError, OverflowError, ArithmeticError):
+                    pass  # A malformed loadout must not prevent journal recovery.
             self.ship = observed
         elif kind in {"ShipyardSwap", "ShipyardBuy", "ShipyardNew", "Died"}:
             self.ship_id = None
