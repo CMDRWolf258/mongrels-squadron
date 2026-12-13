@@ -24,7 +24,7 @@ The new **Archived BGS History** panel loads this public-source archive only on 
 ## Next independently supportable work
 
 - [x] Audit actual BGS retention and recover GitHub-backed archived influence trends. A sampled read-only viewer exists with explicit temporal coverage and provenance; full post-migration history remains unavailable without separate approval for storage.
-- [ ] Aggregate changes from already-loaded observations into an optional daily BGS briefing. Clearly distinguish newly observed data from refetches and from unconfirmed tick timing.
+- [x] Implement optional Daily BGS Intelligence Briefing in the existing site-admin view, derived from the loaded payload and latest in-page comparison. Display-only prioritization, retained alerts, goal checks, board quality, states, conflict participants and independently sourced security; influence differences only for coherent same-source timestamped reports. No new API, static asset, storage, or scheduled jobs. Automated checks and production/manual verification are tracked separately.
 - [ ] Compare available activity reports with subsequent observations conservatively; no causal attribution.
 - [ ] Propose and separately approve any additional Cloudflare storage, scheduled work or retrieval needed for richer history.
 
@@ -35,3 +35,7 @@ Existing BGS Control already exposes configured target minimum/maximum, preferre
 There is no longitudinal evidence created by refreshing this browser page. Old observations not already retained cannot be reconstructed. A browser observation comparison should never be treated as confirmed historical BGS effects.
 
 PR #301 tested goal boundaries (including zero), preferred/avoided states, source incompleteness, stale and mixed-age reports, missing values and invalid target ranges with synthetic fixtures. The full site smoke suite passed on the final PR head. Physical gameplay validation can follow later on Serenity.
+
+## Daily briefing scope and remaining evidence gaps
+
+The briefing is collapsed by default, ranks only the display (retreat and retained alerts first), and exposes remaining monitored systems on expansion. Existing alert acknowledgment is not resolution. Newness is relative to the latest comparison in the open page session, not the current calendar day; reload and manual writes reset the comparison baseline. No new data requests, including the archive, are made by the briefing. Existing JavaScript/HTML transfers grow slightly; no additional static resource request is introduced. Current security is displayed with its own source and timestamp; no security trend or activity causality is inferred. No persistent day-over-day comparison can be reconstructed from the current payload. A separate Stage 2 proposal would require explicit approval of retention, costs, deduplication and access. Production browser validation remains pending until independently performed.

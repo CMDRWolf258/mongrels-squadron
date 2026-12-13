@@ -47,8 +47,10 @@
   let activeBoardView = '';
   let priorBoardReports = null;
   let boardComparisons = new Map();
+  let briefingPreviousBoards = null;
 
   function trackBoardObservations(systems, comparePrevious = true) {
+    briefingPreviousBoards = comparePrevious ? priorBoardReports : null;
     const helper = window.WolfBgsObservation;
     if (!helper) {
       priorBoardReports = null;
@@ -69,6 +71,12 @@
   function setAccess(ok) {
     if (gate) gate.hidden = ok;
     if (privateView) privateView.hidden = !ok;
+    if (!ok) {
+      const briefing = document.querySelector('[data-bgs-briefing-body]');
+      if (briefing) briefing.textContent = '';
+      const briefingSummary = document.querySelector('[data-bgs-briefing-summary]');
+      if (briefingSummary) briefingSummary.textContent = 'Awaiting authorized data';
+    }
   }
 
   function setGateState(state, detail = {}) {
@@ -184,7 +192,46 @@
     return `${Math.round(hours / 24)}d ago`;
   }
 
+
+  function populateBriefing(data) {
+    const target = document.querySelector('[data-bgs-briefing-body]');
+    const summary = document.querySelector('[data-bgs-briefing-summary]');
+    if (!target || !summary || !window.WolfBgsBriefing) return;
+    if (data?.viewer?.access !== 'site_admin') {
+      target.textContent = '';
+      summary.textContent = 'Site-admin data required';
+      return;
+    }
+    const brief = window.WolfBgsBriefing.build(data, boardComparisons, briefingPreviousBoards);
+    const f = brief.flags;
+    const time = value => value || 'Unknown';
+    const label = value => html(value);
+    const goals = item => '<li>'+label(item.label)+' · '+label(item.status)+' · '+label(item.detail)+'</li>';
+    const card = row => '<details class="wolf-goal-watch-item"><summary><b>'+label(row.name)+'</b> · '+label(influence(row.influence))+' · '+label(row.reasons.join(' / ') || 'No flagged concern')+'</summary>'
+      + '<p>Last reported board: '+label(row.quality)+' · '+label(row.complete?'complete':'incomplete')+(row.mixed?' · mixed age':'')+' · '+label(row.provider)+' · '+label(time(row.at))+'</p>'
+      + '<p>Retrieval: '+label(time(row.fetched))+' · Control: '+label(row.control)+'</p>'
+      + '<p>Mongrel active states: '+label(row.active)+' · Pending: '+label(row.pending)+'</p>'
+      + '<p>Security: '+label(row.security)+' · '+label(row.securitySource)+' · '+label(time(row.securityAt))+'</p>'
+      + (row.goal.configured?'<ul>'+row.goal.items.map(goals).join('')+'</ul>':'<p>No configured goal.</p>')
+      + (row.conflicts.length?'<p>Validated conflict participants: '+label(row.conflicts.map(c=>[c.phase,c.name,c.type].filter(Boolean).join(' · ')).join('; '))+'</p>':'')
+      + (row.retained.length?'<ul>'+row.retained.map(a=>'<li>'+label(a.detail || a.family)+' · '+label(a.phase || 'Unknown')+' · detected '+label(time(a.firstSeenAt))+' · '+(a.reviewedAt?'Acknowledged, still retained':'Unreviewed')+'</li>').join('')+'</ul>':'')
+      + (row.comparison?'<p>'+label(row.comparison.label)+' · '+label(row.comparison.detail)+'</p>':'<p>No new comparable observation established in this page session.</p>')
+      + (row.delta?'<p>Reported influence: '+label(influence(row.delta.before))+' → '+label(influence(row.delta.after))+' ('+label((row.delta.points>0?'+':'')+row.delta.points)+' pp) since '+label(row.delta.at)+'; not a daily tick or causal attribution.</p>':'<p>No comparable influence change established.</p>')
+      + (row.advisory.length?'<p><b>Advisory investigation:</b> '+label(row.advisory.join(' '))+'</p>':'')+'</details>';
+    summary.textContent = f.attention+' of '+brief.systems.length+' systems flagged · '+brief.alerts+' retained alerts · '+f.newer+' newer reports in latest comparison';
+    const first = brief.systems.filter(s=>s.priority>0).slice(0,6);
+    const rest = brief.systems.filter(s=>!first.includes(s));
+    target.innerHTML = '<p class="wolf-section-intro">Read-only operational view · snapshot generation '+label(time(brief.snapshot))+' (not a universal tick). Priority is for display only, not Daily Orders.</p>'
+      + '<p>Board coverage: '+f.current+' current for their own cycle · '+f.stale+' stale · '+f.unknown+' undated/unknown · '+f.incomplete+' incomplete · '+f.mixed+' mixed-age (quality flags may overlap).</p>'
+      + '<p>Latest in-page comparison: '+(brief.baseline?f.newer+' genuinely newer report timestamps · '+f.refetched+' retrieval-only reports · '+f.conflicts+' same-time discrepancies · '+f.changed+' comparable influence changes.':'No previous page response; historical comparison unavailable.')+'</p>'
+      + '<p>'+brief.alerts+' retained alerts · '+brief.unreviewed+' unreviewed. Acknowledgment does not establish resolution.</p>'
+      + '<p class="wolf-section-intro">No reliable daily influence history or activity-to-observation comparison in this payload. The sampled archive is separate; no causal relationship or exact tick is inferred. Last reported values may be stale or incomplete.</p>'
+      + '<div class="wolf-goal-watch-list">'+(first.length?first.map(card).join(''):'<p>No attention flags in the loaded systems; this does not establish that all conditions are safe.</p>')+'</div>'
+      + (rest.length?'<details><summary>Remaining monitored systems ('+rest.length+')</summary><div class="wolf-goal-watch-list">'+rest.map(card).join('')+'</div></details>':'');
+  }
+
   function populateSummary(data) {
+    populateBriefing(data);
     const set = (sel, value) => { const el = document.querySelector(sel); if (el) el.textContent = value; };
     set('[data-summary-presence]', Number(data.meta?.presenceCount || 0).toLocaleString());
     set('[data-summary-controlled]', Number(data.meta?.controlledCount || 0).toLocaleString());

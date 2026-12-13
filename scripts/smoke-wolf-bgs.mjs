@@ -64,7 +64,7 @@ const baseClient=readFileSync('js/wolf-bgs.js','utf8');
 for (const pattern of [/submit-status/,/save-system/,/save-global/,/save-system-defaults/,/toggle-favorite/,/toggle-queue-selector/,/queueSelected/,/populateAlerts/,/ack-alerts/,/remove-alert/,/data-remove-faction-alert/,/setBoardView/,/matchesBoardView/,/freshnessStatus/,/parsedTime/,/Active board/,/Refresh with Scout:/,/Conflict Score/,/conflictScoreText/,/conflictDayText/,/data-conflict-score-a/,/data-conflict-score-updated/,/data-conflict-day-source/,/Programmed Automation/,/Advanced Intelligence Suggestion/,/data-faction-row/]) assert.match(baseClient,pattern);
 
 assert.match(page,/wolf-bgs-observation\.js\?v=1/,'Observation helper must be published');
-assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=29'),'Observation helper must initialize before dashboard');
+assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=30'),'Observation helper must initialize before dashboard');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, !resetUi\)/,'Compare only successive existing page fetches');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, false\)/,'Manual edits must reset the observation baseline');
 
@@ -95,7 +95,7 @@ assert.equal(observed.differences.get('test system').code,'newer-same');
 // write settings, publish orders, or change BGS observations.
 assert.match(page,/wolf-bgs-goals\.js\?v=1/,'Goal watch helper must be published');
 assert.match(page,/wolf-bgs\.css\?v=24/,'Goal watch CSS revision must be delivered');
-assert.ok(page.indexOf('wolf-bgs-goals.js?v=1')<page.indexOf('wolf-bgs.js?v=29'),'Evaluate goals only after helper initialization');
+assert.ok(page.indexOf('wolf-bgs-goals.js?v=2')<page.indexOf('wolf-bgs.js?v=30'),'Evaluate goals only after helper initialization');
 assert.match(baseClient,/WolfBgsGoalWatch\?\.evaluate\(system\)/);
 assert.match(baseClient,/Configured Goal Watch · Advisory/);
 assert.match(baseClient,/data-goal-watch/);
@@ -511,3 +511,48 @@ console.log('✓ Wolf BGS Control Mandalore lab, ±3-point influence-assisted mu
 const reportsClient=readFileSync('js/wolf-bgs-reports.js','utf8');
 for(const pattern of [/CURRENT CYCLE REPORTS/,/admin=1/,/data-admin-edit/,/data-admin-delete/,/mutate\('PATCH'/,/mutate\('DELETE'/,/Save Changes/]) assert.match(reportsClient,pattern);
 new Function(reportsClient);
+
+{
+
+  // Daily briefing is derived from existing authorized payload and comparisons.
+  const briefing = goalScope.WolfBgsBriefing.build;
+  const report = {name:'Alpha', activeSnapshotSource:'external', activeSnapshotTime:'2026-12-12T01:00:00Z', boardComplete:true, boardMixedAge:false, dataCondition:'current', influence:0, activeStates:['Boom'], pendingStates:['Civil Liberty'], settings:{targetMin:10}};
+  const next = {...report, activeSnapshotTime:'2026-12-13T01:00:00Z', influence:12, securityDisplay:{label:'High'}, securitySource:'Scout', securitySourceUpdated:'2026-12-12T03:00:00Z'};
+  const danger = {...next,name:'Beta',retreatPending:true,boardComplete:false,dataCondition:'stale'};
+  const payload = {systems:[next,danger],alerts:[{system:'Beta',family:'retreat',reviewedAt:'2026-12-12T05:00:00Z'}]};
+  const comparison = compareObservation(report,next);
+  const previous = new Map([['alpha',report]]);
+  const result = briefing(payload,new Map([['alpha',comparison]]),previous);
+  assert.equal(result.systems[0].name,'Beta');
+  assert.equal(result.alerts,1);
+  assert.equal(result.unreviewed,0);
+  assert.equal(result.flags.current,1);
+  assert.equal(result.flags.stale,1);
+  assert.equal(result.flags.incomplete,1);
+  assert.equal(result.flags.newer,1);
+  assert.equal(result.flags.changed,1);
+  assert.equal(result.systems[1].delta.points,12);
+  assert.equal(result.systems[1].active,'Boom');
+  assert.equal(result.systems[1].pending,'Civil Liberty');
+  assert.equal(result.systems[1].securitySource,'Scout');
+  assert.equal(result.systems[1].goal.items[0].status,'in-band');
+  for(const variant of [{...next,boardMixedAge:true},{...next,boardComplete:false},{...next,activeSnapshotSource:'manual'},{...next,activeSnapshotSource:'scout'},{...next,activeSnapshotTime:report.activeSnapshotTime},{...next,activeSnapshotTime:null}]){
+    const compared=compareObservation(report,variant);
+    const result=briefing({systems:[variant]},new Map([['alpha',compared]]),previous);
+    assert.equal(result.systems[0].delta,null);
+    assert.equal(result.flags.changed,0);
+  }
+  const repeated={...report,sourceFetchedAt:'2026-12-13T02:00:00Z'};
+  const refetch=briefing({systems:[repeated]},new Map([['alpha',compareObservation({...report,sourceFetchedAt:'2026-12-12T02:00:00Z'},repeated)]]),previous);
+  assert.equal(refetch.flags.refetched,1);
+  assert.equal(refetch.flags.newer,0);
+  assert.equal(briefing({systems:[next]}).baseline,false);
+  assert.equal(briefing({systems:[next]}).systems[0].delta,null);
+  assert.equal(briefing({systems:[{...next,activeSnapshotTime:null}]}).flags.unknown,1);
+  assert.equal(briefing({systems:[]}).flags.attention,0);
+  assert.match(page,/<div data-wolf-private hidden>[\s\S]*id="daily-bgs-briefing"/);
+  assert.match(baseClient,/data\?\.viewer\?\.access !== 'site_admin'/);
+  assert.match(baseClient,/populateBriefing\(data\)/);
+  assert.doesNotMatch(readFileSync('js/wolf-bgs-goals.js','utf8'),/\b(?:fetch|localStorage|sessionStorage|setInterval)\s*\(/);
+
+}

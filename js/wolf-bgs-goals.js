@@ -90,4 +90,75 @@
     return { configured:true, verified, items };
   }
   root.WolfBgsGoalWatch = Object.freeze({ evaluate });
+
+  // Daily briefing is a presentation of already-loaded site-admin data.
+  // Priority is display-only; it does not feed the Daily Orders engine.
+  function buildBriefing(payload, comparisons = new Map(), previous = null) {
+    const rows = Array.isArray(payload?.systems) ? payload.systems : [];
+    const alerts = Array.isArray(payload?.alerts) ? payload.alerts : [];
+    const alertMap = new Map();
+    for (const alert of alerts) {
+      const id = key(alert.system);
+      if (!alertMap.has(id)) alertMap.set(id, []);
+      alertMap.get(id).push(alert);
+    }
+    const dated = value => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value));
+    const coherent = s => s?.boardComplete === true && s?.boardMixedAge === false && dated(s?.activeSnapshotTime);
+    const flags = {current:0, stale:0, unknown:0, incomplete:0, mixed:0, conflicts:0, newer:0, refetched:0, changed:0, attention:0};
+    const systems = rows.filter(s => key(s?.name)).map(s => {
+      const id = key(s.name);
+      const comparison = comparisons.get(id) || null;
+      const before = previous?.get(id);
+      const quality = !dated(s.activeSnapshotTime) ? 'unknown' : s.dataCondition === 'current' ? 'current' : s.dataCondition === 'stale' ? 'stale' : 'unknown';
+      flags[quality]++;
+      if (s.boardComplete !== true) flags.incomplete++;
+      if (s.boardMixedAge === true) flags.mixed++;
+      if (comparison?.code === 'same-time-conflict') flags.conflicts++;
+      const newer = s.activeSnapshotSource !== 'manual' && ['newer-same','newer-different','partial'].includes(comparison?.code);
+      const refetched = ['retrieved','retrieved-unknown'].includes(comparison?.code);
+      if (newer) flags.newer++;
+      if (refetched) flags.refetched++;
+      const comparable = newer && coherent(s) && coherent(before) && comparison.code !== 'partial'
+        && ['external','scout'].includes(s.activeSnapshotSource)
+        && before.activeSnapshotSource === s.activeSnapshotSource && Date.parse(s.activeSnapshotTime) > Date.parse(before.activeSnapshotTime);
+      const current = percent(s.influence), prior = percent(before?.influence);
+      const delta = comparable && current !== null && prior !== null && current !== prior
+        ? { before:prior, after:current, points:Math.round((current-prior)*100)/100, at:before.activeSnapshotTime } : null;
+      if (delta) flags.changed++;
+      const goal = evaluate(s);
+      const retained = alertMap.get(id) || [];
+      const reasons = [];
+      let priority = 0;
+      const add = (rank, label) => { priority = Math.max(priority,rank); reasons.push(label); };
+      if (s.retreatPending) add(5,'Reported retreat pending');
+      else if (s.retreatRisk) add(5,'Existing retreat-risk indicator');
+      if (retained.length) add(retained.some(a=>a.family==='retreat')?5:4,'Retained faction alerts');
+      if (s.mongrelConflict) add(4,'Reported active Mongrel conflict');
+      else if (s.activeConflict) add(3,'Reported active system conflict');
+      if (s.pendingConflict) add(3,'Reported pending system conflict');
+      if (comparison?.code === 'same-time-conflict') add(4,'Conflicting values at the same report time');
+      if (['older-report','source-changed'].includes(comparison?.code)) add(2,comparison.label);
+      if (goal.items.some(i=>['below','above','observed-avoid','invalid'].includes(i.status))) add(3,'Configured goal needs review');
+      if (quality !== 'current' || s.boardComplete !== true || s.boardMixedAge === true) add(2,'Verify report quality');
+      if (goal.items.some(i=>i.kind==='preferred' && i.status==='not-observed')) add(1,'Preferred state not currently observed');
+      if (newer && comparison.code==='newer-different') add(2,'Newer report with differing values');
+      if (priority) flags.attention++;
+      const stateList = (values, fallback) => Array.isArray(values) ? values.map(name).filter(Boolean).join(', ') || 'None reported' : present(fallback) ? name(fallback) : 'Unknown';
+      const advisory = [];
+      if (quality !== 'current' || !coherent(s) || comparison?.code === 'same-time-conflict') advisory.push('Seek a complete, current report before relying on this board.');
+      if (s.retreatPending || s.retreatRisk || retained.length || s.activeConflict || s.pendingConflict) advisory.push('Review existing faction alerts and conflict details; no order is recommended.');
+      if (goal.items.some(i=>['below','above','observed-avoid','not-observed','invalid'].includes(i.status))) advisory.push('Review configured goals against verified observations.');
+      return {name:s.name, priority, reasons, quality, complete:s.boardComplete === true, mixed:s.boardMixedAge === true,
+        source:s.activeSnapshotSource || 'Unknown', provider:s.activeSnapshotSource==='scout' ? s.scoutSourceKind || s.scoutSource || 'Scout' : s.activeSnapshotSource==='external' ? payload.meta?.source || 'External' : s.activeSnapshotSource==='manual' ? 'Manual submission' : 'Unknown',
+        at:s.activeSnapshotTime || null, fetched:s.sourceFetchedAt || null, influence:current, control:s.control || 'Unknown',
+        active:stateList(s.activeStates,s.state), pending:stateList(s.pendingStates), goal, retained,
+        security:s.securityDisplay?.label || s.securityLocalized || s.security || 'Unknown', securitySource:s.securitySource || 'Unknown', securityAt:s.securitySourceUpdated || null,
+        conflicts:[...(s.activeConflictRows || []).map(f=>({phase:'Active',name:f.name,type:f.type || f.state})),...(s.pendingConflictRows || []).map(f=>({phase:'Pending',name:f.name,type:f.type || f.state}))],
+        comparison:comparison && s.activeSnapshotSource !== 'manual' ? comparison : null, delta, advisory};
+    }).sort((a,b)=>b.priority-a.priority || a.name.localeCompare(b.name));
+    return {systems, flags, alerts:alerts.length, unreviewed:alerts.filter(a=>!a.reviewedAt).length, baseline:previous !== null,
+      snapshot:payload?.meta?.generatedAt || null};
+  }
+  root.WolfBgsBriefing = Object.freeze({ build:buildBriefing });
+
 })(typeof window !== 'undefined' ? window : globalThis);
