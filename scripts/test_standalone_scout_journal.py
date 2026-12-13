@@ -70,3 +70,57 @@ with TemporaryDirectory() as directory:
         journal.unlink()
     assert reader.poll()["observation"] is None
 print("Standalone Scout bounded journal, partial writes, rotation and identity fixtures passed")
+
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    reader = JournalReader(root)
+    path = root / "Journal.2026-12-13T020000.01.log"
+    path.write_bytes(event("Fileheader", gameversion="4.0.0", part=1) +
+                     event("LoadGame", Commander="First", Ship="Python", GameMode="Solo", Odyssey=True) +
+                     event("Location", StarSystem="Diaba"))
+    result = reader.poll()
+    assert result["observation"]["game_mode"] == "Solo"
+    assert result["observation"]["expansion"] == "Odyssey"
+    assert result["dashboard"]["status"] == "missing"
+    status = root / "Status.json"
+    status.write_bytes(event("Status", Flags=42, Flags2=3))
+    dashboard = reader.poll()["dashboard"]
+    assert dashboard["Flags"] == 42 and dashboard["Flags2"] == 3
+    assert not dashboard["commanderVerified"] and dashboard["historicalOnly"]
+    status.write_bytes(b'{"event": "Status"')
+    assert reader.poll()["dashboard"]["status"] == "invalid"
+    status.write_bytes(event("Status", Flags=True))
+    assert reader.poll()["dashboard"]["status"] == "invalid"
+    status.write_bytes(b"x" * (64 * 1024 + 1))
+    assert reader.poll()["dashboard"]["status"] == "oversized"
+    part2 = root / "Journal.2026-12-13T020000.02.log"
+    part2.write_bytes(event("Fileheader", gameversion="4.0.0", part=2) +
+                      event("FSDJump", StarSystem="Sol"))
+    obs = reader.poll()["observation"]
+    assert obs["commander"] == "First" and obs["ship"] == "Python" and obs["system"] == "Sol"
+    # A gap, a different version, or unconsumed prior bytes must clear context.
+    part4 = root / "Journal.2026-12-13T020000.04.log"
+    part4.write_bytes(event("Fileheader", gameversion="4.0.0", part=4))
+    assert not reader.poll()["observation"]["commander"]
+    with part4.open("ab") as stream:
+        stream.write(event("LoadGame", Commander="Second", Ship="Cobra"))
+    assert reader.poll()["observation"]["commander"] == "Second"
+    part5 = root / "Journal.2026-12-13T020000.05.log"
+    part5.write_bytes(event("Fileheader", gameversion="4.1.0", part=5))
+    assert not reader.poll()["observation"]["commander"]
+    with part5.open("ab") as stream:
+        stream.write(event("LoadGame", Commander="Third", Ship="Python"))
+    assert reader.poll()["observation"]["commander"] == "Third"
+    with part5.open("ab") as stream:
+        stream.write(event("FSDJump", StarSystem="Unconsumed"))
+    part6 = root / "Journal.2026-12-13T020000.06.log"
+    part6.write_bytes(event("Fileheader", gameversion="4.1.0", part=6))
+    assert not reader.poll()["observation"]["commander"]
+    with part6.open("ab") as stream:
+        stream.write(event("LoadGame", Commander="Fourth", Ship="Python") + event("Shutdown"))
+    assert reader.poll()["observation"]["shutdown_observed"]
+    part7 = root / "Journal.2026-12-13T020000.07.log"
+    part7.write_bytes(event("Fileheader", gameversion="4.1.0", part=7))
+    assert not reader.poll()["observation"]["commander"]
+print("Standalone Scout continuity and unassociated dashboard fixtures passed")
