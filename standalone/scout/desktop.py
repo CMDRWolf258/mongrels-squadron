@@ -9,6 +9,7 @@ from tkinter import filedialog, ttk, messagebox
 
 from journal_reader import JournalReader, default_directory
 from lifecycle import InstanceLock, load_preferences, save_preferences, settings_root
+from tray import Tray
 
 BG = "#091017"
 PANEL = "#111e29"
@@ -63,12 +64,14 @@ class Desktop:
         self.generation = 0
         self.future = None
         self.closed = False
+        self.hidden = False
+        self.tray = Tray()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutJournal")
         root.title("Mongrel Scout — Development")
-        root.geometry("720x540")
-        root.minsize(600, 480)
+        root.geometry("760x620")
+        root.minsize(620, 550)
         root.configure(bg=BG)
-        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.protocol("WM_DELETE_WINDOW", self.window_close)
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure("Scout.TButton", background=PANEL, foreground=TEXT, padding=(10, 6))
@@ -92,6 +95,21 @@ class Desktop:
                                                 "Settings unavailable or unsupported — retained without changes"))
         tk.Label(frame, textvariable=self.settings_text, bg=BG, fg=MUTED, wraplength=620,
                  justify="left").pack(anchor="w", pady=(0, 6))
+        tray_controls = tk.Frame(frame, bg=BG)
+        tray_controls.pack(fill="x", pady=(0, 8))
+        self.close_to_tray = tk.BooleanVar(value=False)
+        self.tray_checkbox = tk.Checkbutton(tray_controls, text="Close window to tray (this run)",
+                                           variable=self.close_to_tray, bg=BG, fg=TEXT,
+                                           activebackground=BG, activeforeground=TEXT,
+                                           selectcolor=PANEL, state="disabled")
+        self.tray_checkbox.pack(side="left")
+        self.hide_button = ttk.Button(tray_controls, text="Hide to tray", style="Scout.TButton",
+                                      command=self.hide_to_tray, state="disabled")
+        self.hide_button.pack(side="left", padx=8)
+        ttk.Button(tray_controls, text="Exit", style="Scout.TButton",
+                   command=self.close).pack(side="right")
+        self.tray_text = tk.StringVar(value="Initializing optional tray…")
+        tk.Label(frame, textvariable=self.tray_text, bg=BG, fg=MUTED).pack(anchor="w")
         card = tk.Frame(frame, bg=PANEL, padx=14, pady=12)
         card.pack(fill="both", expand=True)
         for i, (key, label) in enumerate((
@@ -110,7 +128,9 @@ class Desktop:
         tk.Label(frame, text="Historical observations only. EDMC remains the active reporting application.",
                  bg=BG, fg=MUTED, wraplength=620, justify="left").pack(anchor="w", pady=(12, 0))
         self.render(None)
+        self.tray.start()
         self.root.after(0, self.tick)
+        self.root.after(200, self.tray_tick)
 
     def render(self, snapshot):
         for key, value in display_snapshot(snapshot).items():
@@ -156,8 +176,44 @@ class Desktop:
             self.future = self.executor.submit(self.read, self.reader, self.directory)
         self.root.after(POLL_MS, self.tick)
 
+    def hide_to_tray(self):
+        if not self.tray.available():
+            return
+        self.root.withdraw()
+        self.hidden = True
+
+    def show_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.hidden = False
+
+    def window_close(self):
+        if self.close_to_tray.get() and self.tray.available():
+            self.hide_to_tray()
+        else:
+            self.close()
+
+    def tray_tick(self):
+        if self.closed:
+            return
+        action = self.tray.actions()
+        if action == "exit":
+            self.close()
+            return
+        if action == "open":
+            self.show_window()
+        ready = self.tray.available()
+        if self.hidden and not ready:
+            self.show_window()
+        self.hide_button.configure(state="normal" if ready else "disabled")
+        self.tray_checkbox.configure(state="normal" if ready else "disabled")
+        self.tray_text.set("Tray available · reporting disabled" if ready else
+                           "Tray unavailable — window remains accessible")
+        self.root.after(200, self.tray_tick)
+
     def close(self):
         self.closed = True
+        self.tray.close()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
 
@@ -189,6 +245,8 @@ def main():
         # Keep the instance lock until the background journal worker has stopped.
         if app is not None:
             app.closed = True
+            app.tray.close()
+            app.tray.join()
             app.executor.shutdown(wait=True, cancel_futures=True)
         lock.close()
 

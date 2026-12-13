@@ -19,3 +19,9 @@ jobs:
           python-version: '3.12'
       - run: python scripts/test_standalone_scout_lifecycle.py
       - run: python scripts/test_standalone_scout_desktop.py
+      - run: python scripts/test_standalone_scout_tray.py
+      - run: python -m pip install --disable-pip-version-check -r standalone/scout/requirements-windows.txt
+      - run: python -m pip check
+      - name: Verify Windows tray backend can be constructed
+        run: |
+          python -c "import sys; sys.path.insert(0, 'standalone/scout'); from tray import windows_icon; icon=windows_icon(lambda: None, lambda: None); assert icon.icon.size == (64,64)"

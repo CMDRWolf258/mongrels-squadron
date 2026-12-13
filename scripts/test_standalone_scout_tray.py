@@ -1,0 +1,99 @@
+"""Offline tray worker and window lifecycle fixtures."""
+import sys
+import threading
+import types
+from pathlib import Path
+from unittest.mock import Mock
+
+tk = types.ModuleType("tkinter")
+tk.filedialog = tk.ttk = tk.messagebox = types.SimpleNamespace()
+sys.modules.setdefault("tkinter", tk)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "standalone" / "scout"))
+from tray import Tray
+from desktop import Desktop
+
+
+class FakeIcon:
+    def __init__(self):
+        self.visible = False
+        self.stopped = threading.Event()
+        self.started = threading.Event()
+
+    def run(self, setup):
+        setup(self)
+        self.started.set()
+        self.stopped.wait(5)
+
+    def stop(self):
+        self.stopped.set()
+
+
+icon = FakeIcon()
+actions = []
+def factory(open_window, exit_app):
+    actions.extend((open_window, exit_app))
+    return icon
+
+tray = Tray(factory)
+tray.start()
+assert icon.started.wait(2) and tray.available()
+actions[0]()
+actions[0]()
+assert tray.actions() == "open" and tray.actions() is None
+actions[0]()
+actions[1]()
+assert tray.actions() == "exit"
+tray.close()
+tray.join()
+assert tray.finished.is_set() and not tray.available()
+
+def broken(*args):
+    raise RuntimeError("tray unavailable")
+tray = Tray(broken)
+tray.start()
+tray.join()
+assert tray.finished.is_set() and not tray.available()
+tray.close()
+
+# Closing before backend initialization must stop it once setup runs.
+gate = threading.Event()
+late = FakeIcon()
+def delayed(*args):
+    gate.wait(2)
+    return late
+tray = Tray(delayed)
+tray.start()
+tray.close()
+gate.set()
+tray.join()
+assert tray.finished.is_set() and not tray.available() and late.stopped.is_set()
+
+app = Desktop.__new__(Desktop)
+app.closed = False
+app.hidden = False
+app.root = Mock()
+app.tray = Mock()
+app.tray.available.return_value = False
+app.tray.actions.return_value = None
+app.close_to_tray = Mock()
+app.close_to_tray.get.return_value = True
+app.close = Mock()
+app.hide_button = Mock()
+app.tray_checkbox = Mock()
+app.tray_text = Mock()
+app.hide_to_tray()
+app.root.withdraw.assert_not_called()
+app.tray.available.return_value = True
+app.window_close()
+assert app.hidden
+app.close.assert_not_called()
+app.tray.available.return_value = False
+app.tray_tick()
+assert not app.hidden
+app.root.deiconify.assert_called_once()
+app.window_close()
+app.close.assert_called_once()
+app.tray.actions.return_value = "exit"
+app.tray_tick()
+assert app.close.call_count == 2
+print("Standalone Scout tray lifecycle and fail-visible fixtures passed")
