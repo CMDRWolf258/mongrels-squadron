@@ -6,6 +6,7 @@ No collector, database, transport, credentials or EDMC lifecycle is started.
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,9 @@ MAX_PROJECTED_BYTES = 64 * 1024
 
 
 def load_core():
+    if getattr(sys, "frozen", False):
+        import intelligence
+        return intelligence
     spec = importlib.util.spec_from_file_location("mongrel_shared_intelligence", CORE_PATH)
     if spec is None or spec.loader is None:
         raise RuntimeError("shared_intelligence_unavailable")
