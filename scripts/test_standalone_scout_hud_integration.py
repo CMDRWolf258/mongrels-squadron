@@ -11,7 +11,8 @@ import importlib.util
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "standalone" / "scout"))
 from hud_dev_integration import capture_hud_snapshot, fetch_hud_comparison, HudDevelopmentComparison
-from hud_dev_launcher import development_app_class
+from hud_dev_launcher import development_app_class, ExclusiveControllerServer, main
+from http.server import BaseHTTPRequestHandler
 from dev_bridge import Bridge
 
 # Actual HUD class and snapshot contract, without constructor/worker/network I/O.
@@ -97,4 +98,27 @@ dev.check_for_update()
 assert dev.update["error"] == "source_development_build"
 dev.close_development()
 assert dev.root is None and dev.development_panel.closed
+# Occupied controller port fails before HUD construction or worker startup.
+server = ExclusiveControllerServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+try:
+    try:
+        duplicate = ExclusiveControllerServer(server.server_address, BaseHTTPRequestHandler)
+    except OSError:
+        pass
+    else:
+        duplicate.server_close()
+        raise AssertionError("Second development controller bound the same port")
+    fake_hud = SimpleNamespace(CONTROLLER_HOST="127.0.0.1", CONTROLLER_PORT=server.server_port,
+                               MongrelHudApp=Mock())
+    with patch.dict(sys.modules, {"mongrel_hud":fake_hud}), patch.object(sys, "argv",
+            ["hud_dev_launcher.py","--enable-development-comparison"]):
+        try:
+            main()
+        except SystemExit as exc:
+            assert "exit the normal HUD first" in str(exc)
+        else:
+            raise AssertionError("Launcher accepted an occupied controller port")
+    fake_hud.MongrelHudApp.assert_not_called()
+finally:
+    server.server_close()
 print("HUD development snapshot isolation, loopback comparison and explicit desktop menu fixtures passed")

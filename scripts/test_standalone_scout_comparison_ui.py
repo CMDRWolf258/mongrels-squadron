@@ -34,6 +34,7 @@ dialog.endpoint = "http://127.0.0.1:12345"
 dialog.token = "test"
 dialog.window = Mock()
 dialog.worker = Mock()
+dialog.fetcher = Mock()
 dialog.button = Mock()
 dialog.status = Mock()
 dialog.status.get.return_value = "Historical comparison complete"

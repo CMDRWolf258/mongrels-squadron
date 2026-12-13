@@ -9,12 +9,23 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import sys
+import socket
 import threading
 import tkinter as tk
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 
 from hud_dev_integration import HudDevelopmentComparison
+
+
+class ExclusiveControllerServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def development_app_class(hud):
@@ -58,7 +69,7 @@ def main():
     # Reserve the ordinary controller port BEFORE constructing the app:
     # its constructor starts normal HUD workers. Never start two HUDs.
     try:
-        server = ThreadingHTTPServer((hud.CONTROLLER_HOST, hud.CONTROLLER_PORT), BaseHTTPRequestHandler)
+        server = ExclusiveControllerServer((hud.CONTROLLER_HOST, hud.CONTROLLER_PORT), BaseHTTPRequestHandler)
     except OSError:
         raise SystemExit("HUD controller port unavailable; exit the normal HUD first")
     mdns_handle = None

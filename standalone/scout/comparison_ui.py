@@ -111,7 +111,7 @@ class ComparisonDialog:
         self.render(None)
         self.status.set("Reading both local sources…")
         self.button.configure(state="disabled")
-        self.future = self.worker.submit(getattr(self, "fetcher", fetch_comparison), self.endpoint, self.token)
+        self.future = self.worker.submit(self.fetcher, self.endpoint, self.token)
         self.after_id = self.window.after(100, self.check)
 
     def check(self):
