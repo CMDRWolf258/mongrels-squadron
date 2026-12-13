@@ -11,6 +11,7 @@ import time
 from functools import partial
 
 from comparison_ui import ComparisonDialog
+from inventory_comparison import amount, boolean, production_totals
 from hud_comparison import (compare, count, fetch_development, label, mapping,
                             unavailable_comparison, validate_connection)
 
@@ -34,9 +35,14 @@ def capture_hud_snapshot(app, now=None):
             "updatedAt": label(data.get("updatedAt")),
             "system": {"name": label(system.get("name"))},
             "ship": {"name": label(ship.get("name")), "type": label(ship.get("type")),
-                     "shipId": count(ship.get("shipId")), "cargoCapacity": count(ship.get("cargoCapacity"))},
+                     "shipId": count(ship.get("shipId")), "cargoCapacity": count(ship.get("cargoCapacity")),
+                     "ident": label(ship.get("ident")),
+                     **{key: amount(ship.get(key)) for key in ("maxJumpRange", "unladenMass", "fuelCapacity", "fuelReserveCapacity")},
+                     "fuelScoopInstalled": boolean(ship.get("fuelScoopInstalled"))},
             "cargo": {"used": count(cargo.get("used")), "vessel": label(cargo.get("vessel")),
-                      "updatedAt": label(cargo.get("updatedAt"))},
+                      "updatedAt": label(cargo.get("updatedAt")),
+                      "capacity": count(cargo.get("capacity")), "free": count(cargo.get("free")),
+                      "comparisonTotals": production_totals(cargo)},
         }
 
 

@@ -44,6 +44,7 @@ try:
     assert state["historicalOnly"] and not state["liveGalaxyVerified"] and not state["reportingEnabled"]
     assert state["recovering"] and state["system"] == "Diaba" and state["cargoCount"] == 30
     assert state["ship"]["cargoCapacity"] == 395
+    assert state["cargoTotals"] == {"steel":30}
     assert state["cargoObservedAt"] == "" and state["cargoSource"] == ""
     assert state["systemObservedAt"] == ""
     bridge.publish({"status":"observed","observation":{"ship":"stale"}})

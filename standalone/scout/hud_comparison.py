@@ -9,6 +9,7 @@ import http.client
 import json
 import re
 from urllib.parse import urlsplit
+from inventory_comparison import amount, boolean, free_space, production_totals, validated_totals
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -132,6 +133,14 @@ def compare(development, production, now=None):
                      dev_ship.get("observedAt"), dev_ship.get("source"), None),
         "cargoCapacity": (count(dev_ship.get("cargoCapacity")), count(prod_ship.get("cargoCapacity")),
                           dev_ship.get("observedAt"), dev_ship.get("source"), None),
+        "shipId": (dev_ship_id, prod_ship_id, dev_ship.get("observedAt"), dev_ship.get("source"), None),
+        "shipIdent": (label(dev_ship.get("ident")), label(prod_ship.get("ident")),
+                      dev_ship.get("observedAt"), dev_ship.get("source"), None),
+        **{key: (amount(dev_ship.get(key)), amount(prod_ship.get(key)),
+                 dev_ship.get("observedAt"), dev_ship.get("source"), None)
+           for key in ("maxJumpRange", "unladenMass", "fuelCapacity", "fuelReserveCapacity")},
+        "fuelScoopInstalled": (boolean(dev_ship.get("fuelScoopInstalled")), boolean(prod_ship.get("fuelScoopInstalled")),
+                               dev_ship.get("observedAt"), dev_ship.get("source"), None),
         "cargoCount": (count(dev.get("cargoCount")), count(prod_cargo.get("used")),
                        dev.get("cargoObservedAt"), dev.get("cargoSource"), prod_cargo.get("updatedAt")),
     }
@@ -141,7 +150,7 @@ def compare(development, production, now=None):
                    ("journal", "matchedCargoSidecar") if key == "cargoCount" else ("LoadGame", "Loadout"))
         source = source if source in allowed else None
         reason = "snapshot_values_only"
-        if key != "system" and ship_mismatch:
+        if key not in ("system", "shipId") and ship_mismatch:
             reason = "ship_identity_mismatch"
         elif a is None or b is None or a == "" or b == "":
             reason = "value_unavailable"
@@ -163,7 +172,8 @@ def compare(development, production, now=None):
         comparable = reason in {"snapshot_values_only", "cargo_timestamps_aligned"}
         if not comparable:
             state = "unknown"
-        elif (a.casefold() == b.casefold()) if isinstance(a, str) and isinstance(b, str) else a == b:
+        elif (abs(a-b) <= 0.01 if key in ("maxJumpRange", "unladenMass", "fuelCapacity", "fuelReserveCapacity")
+              else a.casefold() == b.casefold() if isinstance(a, str) and isinstance(b, str) else a == b):
             state = "match"
         else:
             state = "difference"
@@ -173,6 +183,40 @@ def compare(development, production, now=None):
             "standaloneSource": source,
             "productionObservedAt": prod_cargo_stamp.isoformat() if key == "cargoCount" and prod_cargo_stamp else None,
         }
+    # Cargo details inherit the existing timestamp/vessel gate, and additionally
+    # require matching explicit ship IDs and independently reconciled totals.
+    cargo_field = result["fields"]["cargoCount"]
+    reason = cargo_field["reason"]
+    if reason == "cargo_timestamps_aligned" and (dev_ship_id is None or prod_ship_id is None):
+        reason = "ship_identity_unverified"
+    a_totals = validated_totals(dev.get("cargoTotals"), dev.get("cargoCount"))
+    b_totals = (validated_totals(prod_cargo.get("comparisonTotals"), prod_cargo.get("used"))
+                if "comparisonTotals" in prod_cargo else production_totals(prod_cargo))
+    manifest_reason = reason
+    if manifest_reason == "cargo_timestamps_aligned" and (a_totals is None or b_totals is None):
+        manifest_reason = "cargo_manifest_unverified"
+    def detail(a, b, why, equal=None):
+        status = "unknown"
+        if why == "cargo_timestamps_aligned":
+            status = "match" if (a == b if equal is None else equal) else "difference"
+        return {**cargo_field, "standalone":a, "production":b, "reason":why, "status":status}
+    result["fields"]["cargoManifest"] = detail(
+        len(a_totals) if a_totals is not None else None,
+        len(b_totals) if b_totals is not None else None, manifest_reason, a_totals == b_totals)
+    result["cargoCommodities"] = []
+    if manifest_reason == "cargo_timestamps_aligned":
+        for key in sorted(a_totals.keys() | b_totals.keys()):
+            result["cargoCommodities"].append({"key":key, **detail(a_totals.get(key, 0), b_totals.get(key, 0), manifest_reason)})
+    a_free = free_space(dev_ship.get("cargoCapacity"), dev.get("cargoCount"))
+    b_free = free_space(prod_cargo.get("capacity"), prod_cargo.get("used"))
+    free_reason = reason
+    ship_stamp = timestamp(dev_ship.get("observedAt"))
+    if free_reason == "cargo_timestamps_aligned" and (
+            a_free is None or b_free is None or count(prod_cargo.get("free")) != b_free
+            or ship_stamp is None or dev_ship.get("source") not in ("LoadGame", "Loadout")
+            or ship_stamp > dev_cargo_stamp):
+        free_reason = "cargo_capacity_unverified"
+    result["fields"]["cargoFree"] = detail(a_free, b_free, free_reason)
     result["status"] = "compared_historical"
     return result
 

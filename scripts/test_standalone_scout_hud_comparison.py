@@ -75,3 +75,42 @@ try:
 finally:
     bridge.close()
 print("Standalone HUD comparison freshness, isolation and loopback fixtures passed")
+
+# Expanded comparison: false/zero are actual observations, not missing data.
+from inventory_comparison import standalone_totals, production_totals
+rich_dev = {**dev, "ship":{**dev["ship"],"ident":"W-258","maxJumpRange":25.001,
+                         "unladenMass":200,"fuelCapacity":32,"fuelReserveCapacity":0.5,
+                         "fuelScoopInstalled":False},
+            "cargoTotals":{"steel":20,"drones":10}}
+rich_prod = {**prod, "ship":{**prod["ship"],"ident":"w-258","maxJumpRange":25.0,
+                            "unladenMass":200,"fuelCapacity":32,"fuelReserveCapacity":0.5,
+                            "fuelScoopInstalled":False},
+             "cargo":{"used":30,"capacity":395,"free":365,"limpets":10,"vessel":"Ship",
+                      "updatedAt":stamp,"items":[{"key":"steel","count":17}],
+                      "stolenItems":[{"key":"steel","count":3}]}}
+result = compare(rich_dev,rich_prod,now)
+for key in ("shipId","shipIdent","maxJumpRange","unladenMass","fuelCapacity","fuelReserveCapacity",
+            "fuelScoopInstalled","cargoFree","cargoManifest"):
+    assert result["fields"][key]["status"] == "match", key
+assert result["fields"]["fuelScoopInstalled"]["standalone"] is False
+assert result["fields"]["cargoFree"]["standalone"] == 365
+assert all(row["status"] == "match" for row in result["cargoCommodities"])
+different = compare({**rich_dev,"cargoTotals":{"steel":19,"drones":11}},rich_prod,now)
+assert different["fields"]["cargoManifest"]["status"] == "difference"
+assert all(row["status"] == "difference" for row in different["cargoCommodities"])
+# Existing dev total is 30; a production total of 30 proves equal hold size.
+assert different["fields"]["cargoCount"]["status"] == "match"
+assert compare({**rich_dev,"cargoTotals":{"steel":2}},rich_prod,now)["fields"]["cargoManifest"]["status"] == "unknown"
+assert compare(rich_dev,{**rich_prod,"cargo":{**rich_prod["cargo"],"free":400}},now)["fields"]["cargoFree"]["status"] == "unknown"
+missing_id = compare(rich_dev,{**rich_prod,"ship":{**rich_prod["ship"],"shipId":None}},now)
+assert missing_id["fields"]["cargoManifest"]["reason"] == "ship_identity_unverified"
+assert not missing_id["cargoCommodities"]
+assert standalone_totals({"count":30,"items":[{"name":"$Steel_Name;","count":20,"missionId":123},
+                        {"name":"Limpets","count":10}]}) == {"drones":10,"steel":20}
+assert production_totals(rich_prod["cargo"]) == {"drones":10,"steel":20}
+assert standalone_totals({"count":0,"items":[]}) == {}
+assert production_totals({"vessel":"Ship","used":0,"limpets":0,"items":[],"stolenItems":[]}) == {}
+assert standalone_totals({"count":129,"items":[{"name":"item"+str(i),"count":1} for i in range(129)]}) is None
+assert standalone_totals({"count":1,"items":[{"name":"steel","count":True}]}) is None
+assert production_totals({**rich_prod["cargo"],"used":29}) is None
+print("Expanded historical ship and reconciled cargo manifest fixtures passed")

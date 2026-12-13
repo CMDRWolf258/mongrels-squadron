@@ -18,7 +18,7 @@ sample = {"status":"compared_historical","fields":{
 summary, rows = presentation(sample)
 assert summary == "Historical comparison complete"
 assert rows[0] == ("System","Diaba","Diaba","Match")
-assert rows[-1] == ("Cargo count","0","30","Difference")
+assert ("Cargo count","0","30","Difference") in rows
 assert rows[1][-1] == "Unknown"
 assert evidence(sample, "system") == "Evidence unavailable"
 assert evidence({"status":"compared_historical","fields":{"cargoCount":{"reason":"cargo_times_not_aligned"}}}, "cargoCount") == "Cargo times differ"
