@@ -963,3 +963,121 @@
   window.WolfBgsGetSystems = () => (payload?.systems || []).map(system => ({name:system.name})).filter(system => system.name);
   load(true);
 })();
+
+
+// Historical BGS observations: static public-source archive, loaded on demand.
+// This viewer makes no authenticated API call, KV access, scheduled refresh or write.
+(() => {
+  const panel=document.querySelector('[data-bgs-archive]');
+  if(!panel)return;
+  const input=panel.querySelector('[data-bgs-archive-system]');
+  const options=panel.querySelector('[data-bgs-archive-options]');
+  const action=panel.querySelector('[data-bgs-archive-view]');
+  const status=panel.querySelector('[data-bgs-archive-status]');
+  const result=panel.querySelector('[data-bgs-archive-result]');
+  const summary=panel.querySelector('[data-bgs-archive-summary]');
+  const chart=panel.querySelector('[data-bgs-archive-chart]');
+  const table=panel.querySelector('[data-bgs-archive-table]');
+  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const shortDate=value=>{
+    const t=Date.parse(value||'');
+    return Number.isFinite(t)
+      ?new Intl.DateTimeFormat('en-US',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'}).format(new Date(t))
+      :'Unknown';
+  };
+  let archive=null,loading=null;
+  function archivePoints(row) {
+    return (Array.isArray(row?.points)?row.points:[])
+      .filter(p=>p&&Number.isFinite(Number(p.influence))
+        &&Number(p.influence)>=0&&Number(p.influence)<=100
+        &&Number.isFinite(Date.parse(p.archivedAt||'')))
+      .sort((a,b)=>Date.parse(a.archivedAt)-Date.parse(b.archivedAt));
+  }
+  function plotPoints(system,points){
+    const w=740,h=255,left=50,right=26,top=18,bottom=46;
+    const minInf=Math.min(...points.map(p=>Number(p.influence)));
+    const maxInf=Math.max(...points.map(p=>Number(p.influence)));
+    const low=Math.max(0,Math.floor((minInf-4)/5)*5);
+    const high=Math.min(100,Math.max(low+5,Math.ceil((maxInf+4)/5)*5));
+    const minTime=Date.parse(points[0].archivedAt);
+    const maxTime=Date.parse(points[points.length-1].archivedAt);
+    const x=t=>left+(maxTime===minTime?(w-left-right)/2:((t-minTime)/(maxTime-minTime))*(w-left-right));
+    const y=n=>top+(1-(n-low)/(high-low))*(h-top-bottom);
+    const grid=[0,1,2,3,4].map(i=>{
+      const v=low+(high-low)*i/4,py=y(v).toFixed(1);
+      return '<line x1="'+left+'" x2="'+(w-right)+'" y1="'+py+'" y2="'+py+'" stroke="#344857" stroke-width="1"/>'
+        +'<text x="'+(left-8)+'" y="'+(Number(py)+4)+'" fill="#a4bbc9" text-anchor="end" font-size="11">'+v.toFixed(1)+'%</text>';
+    }).join('');
+    const coords=points.map(p=>[x(Date.parse(p.archivedAt)),y(Number(p.influence))]);
+    const path=coords.map(([px,py],i)=>(i?'L':'M')+px.toFixed(1)+' '+py.toFixed(1)).join(' ');
+    const dots=points.map((p,i)=>{
+      const [px,py]=coords[i];
+      const description='Archived '+shortDate(p.archivedAt)+' · '+Number(p.influence).toFixed(2)
+        +'% · source report '+String(p.reportedAt||'unknown');
+      return '<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="4.3" fill="#b5ddeb" stroke="#274c6a" stroke-width="1.5"><title>'+esc(description)+'</title></circle>';
+    }).join('');
+    const axis='<text x="'+left+'" y="'+(h-12)+'" font-size="12" fill="#b0c3d4">'+esc(shortDate(points[0].archivedAt))+'</text>'
+      +'<text x="'+(w-right)+'" y="'+(h-12)+'" text-anchor="end" font-size="12" fill="#b0c3d4">'+esc(shortDate(points[points.length-1].archivedAt))+'</text>';
+    return '<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(system+' · '+points.length+' sampled historical influence observations')+'">'
+      +grid+(points.length>1?'<path d="'+path+'" stroke="#78b6e5" stroke-width="2" fill="none" stroke-dasharray="5 5"/>':'')
+      +dots+axis+'</svg>';
+  }
+  function render(){
+    if(!archive)return;
+    const systemName=String(input?.value||'').trim();
+    const row=archive.systems.find(s=>String(s.name||'').toLowerCase()===systemName.toLowerCase());
+    if(!row){result.hidden=true;status.textContent='Choose a system from the archive list to show its retained observations.';return}
+    const points=archivePoints(row);
+    if(!points.length){result.hidden=true;status.textContent='No valid timestamped influence observations were recovered for this system.';return}
+    const first=points[0],last=points[points.length-1];
+    const delta=Number(last.influence)-Number(first.influence);
+    status.textContent=points.length+' archived reports for '+row.name+' · sampled, not continuous · last capture '+shortDate(last.archivedAt);
+    result.hidden=false;
+    const chip=(label,value)=>'<span class="wolf-chip">'+esc(label)+' <b>'+esc(value)+'</b></span>';
+    summary.innerHTML=chip('System',row.name)
+      +chip('Archived observations',points.length)
+      +chip('First archived',shortDate(first.archivedAt))
+      +chip('Last archived',shortDate(last.archivedAt))
+      +chip('Last archived INF',Number(last.influence).toFixed(2)+'%')
+      +(points.length>1?chip('Sampled endpoint difference',(delta>0?'+':'')+delta.toFixed(2)+' pp'):'');
+    chart.innerHTML=plotPoints(row.name,points);
+    const header='<table class="wolf-bgs-archive-table"><thead><tr><th>Archived (UTC)</th><th>Mongrel influence</th><th>Source report time (raw)</th><th>Reported state (raw)</th><th>Source commit</th></tr></thead><tbody>';
+    const rows=points.map(p=>{
+      const commit=String(p.commit||'');
+      const link=/^[0-9a-f]{12}$/.test(commit)
+        ?'<a href="https://github.com/CMDRWolf258/mongrels-squadron/commit/'+commit+'" target="_blank" rel="noopener noreferrer">'+esc(commit)+'</a>'
+        :esc(commit);
+      return '<tr><td>'+esc(shortDate(p.archivedAt))+'</td><td>'+Number(p.influence).toFixed(2)
+        +'%</td><td>'+esc(p.reportedAt||'Unknown')+'</td><td>'+esc(p.state||'Unknown')
+        +'</td><td>'+link+'</td></tr>';
+    }).join('');
+    table.innerHTML=header+rows+'</tbody></table>';
+  }
+  async function load(){
+    if(archive)return archive;
+    if(loading)return loading;
+    status.textContent='Loading archived GitHub observations…';
+    loading=(async()=>{
+      const response=await fetch('/data/bgs-archived-history.json',{credentials:'same-origin',cache:'force-cache'});
+      if(!response.ok)throw Error('Archive unavailable ('+response.status+')');
+      const data=await response.json();
+      if(data.schemaVersion!==1||data.metadata?.archiveOnly!==true
+        ||!Array.isArray(data.systems)||!data.metadata?.endAt)throw Error('Archive format is incompatible');
+      archive=data;
+      options.innerHTML=archive.systems.map(s=>'<option value="'+esc(s.name)+'"></option>').join('');
+      if(!input.value)input.value=archive.systems.find(s=>s.name==='NGC 2546 Sector UZ-G d10-16')?.name
+        ||archive.systems[0]?.name||'';
+      render();
+      return archive;
+    })().catch(error=>{
+      status.textContent='Archived observations could not be loaded. Current BGS Control remains unaffected.';
+      console.error('BGS historical archive unavailable',error);
+      return null;
+    }).finally(()=>{loading=null});
+    return loading;
+  }
+  action?.addEventListener('click',()=>{if(archive)render();else load()});
+  input?.addEventListener('change',()=>{if(archive)render()});
+  input?.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();if(archive)render();else load()}});
+  panel.addEventListener('toggle',()=>{if(panel.open)load()},{passive:true});
+})();
