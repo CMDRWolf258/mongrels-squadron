@@ -3403,7 +3403,7 @@ async function navigateMiningSearchResult(kind,id){
 }
 function populateMiningSignalOptions(){
   var data=miningBrowser.data||{},body=el("browseBody").value;
-  var signals=Array.from(new Set((data.deposits||[]).concat(data.centers||[])
+  var signals=Array.from(new Set((data.deposits||[]).concat(data.centers||[],data.historicalDeposits||[])
     .filter(function(row){return !body||row.body===body})
     .map(function(row){return Number(row.signal)})
     .filter(function(n){return Number.isInteger(n)&&n>=1&&n<=999})))
