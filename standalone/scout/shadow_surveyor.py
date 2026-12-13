@@ -49,11 +49,16 @@ class ShadowSurveyor:
         address = event.get("SystemAddress")
         if type(address) is not int or not 0 < address < 2**64:
             address = None
+        if stamp(event.get("timestamp")) is None:
+            if kind in ARRIVALS:
+                self.address = None
+                self.system = ""
+            return
         if kind in ARRIVALS:
             # An arrival without a valid address invalidates the fallback.
             self.address = address
             self.system = event.get("StarSystem") if isinstance(event.get("StarSystem"), str) else ""
-        if stamp(event.get("timestamp")) is None or self.address is None:
+        if self.address is None:
             return
         if "SystemAddress" in event and address != self.address:
             return
