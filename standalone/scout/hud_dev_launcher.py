@@ -1,0 +1,87 @@
+"""Explicit source-tree HUD launch with an optional development comparison menu.
+
+Use INSTEAD OF normal HUD, never alongside it. Normal HUD retains its existing
+EDMC data source, store, controller and background services. No production
+download/package files are changed by this development entry point.
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+import threading
+import tkinter as tk
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+
+from hud_dev_integration import HudDevelopmentComparison
+
+
+def development_app_class(hud):
+    class DevelopmentHudApp(hud.MongrelHudApp):
+        development_panel = None
+
+        def refresh_ui(self):
+            if self.root is not None and self.development_panel is None:
+                self.development_panel = HudDevelopmentComparison(self)
+                menu = tk.Menu(self.root)
+                menu.add_command(label="Development Scout comparison", command=self.development_panel.open)
+                self.root.configure(menu=menu)
+                self.root.protocol("WM_DELETE_WINDOW", self.close_development)
+            super().refresh_ui()
+
+        def close_development(self):
+            if self.development_panel is not None:
+                self.development_panel.close()
+            if self.root is not None:
+                self.root.destroy()
+                self.root = None
+
+        def check_for_update(self, manual=True):
+            self._set_update_status(checking=False, available=False, error="source_development_build")
+
+        def install_available_update(self):
+            self.check_for_update()
+
+    return DevelopmentHudApp
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--enable-development-comparison", action="store_true", required=True)
+    parser.parse_args()
+    if getattr(sys, "frozen", False):
+        raise SystemExit("Source development launcher only")
+    hud_dir = Path(__file__).resolve().parents[2] / "downloads" / "mongrel-hud"
+    sys.path.insert(0, str(hud_dir))
+    import mongrel_hud as hud
+    # Reserve the ordinary controller port BEFORE constructing the app:
+    # its constructor starts normal HUD workers. Never start two HUDs.
+    try:
+        server = ThreadingHTTPServer((hud.CONTROLLER_HOST, hud.CONTROLLER_PORT), BaseHTTPRequestHandler)
+    except OSError:
+        raise SystemExit("HUD controller port unavailable; exit the normal HUD first")
+    mdns_handle = None
+    serving = False
+    try:
+        controller = hud.resource_path("controller.html").read_text(encoding="utf-8")
+        data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MongrelHUD"
+        app = development_app_class(hud)(hud.LocalStore(data_dir / "state.json"), controller)
+        server.RequestHandlerClass = hud.make_handler(app)
+        threading.Thread(target=app.poll_scout, name="MongrelHudScoutPoll", daemon=True).start()
+        threading.Thread(target=server.serve_forever, name="MongrelHudController", daemon=True).start()
+        serving = True
+        mdns_handle = hud._start_mdns_service()
+        app.start_gui()
+    finally:
+        try:
+            if mdns_handle is not None:
+                hud._stop_mdns_service(mdns_handle)
+        finally:
+            if serving:
+                server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    main()

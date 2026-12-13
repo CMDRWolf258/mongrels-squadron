@@ -1,0 +1,96 @@
+"""Opt-in, local-only comparison against the HUD's existing EDMC snapshot.
+
+This module has no production writes, settings, controller routes, polling or
+provider calls. The owning Tk application must close the panel before its root.
+"""
+from __future__ import annotations
+
+import http.client
+import math
+import time
+from functools import partial
+
+from comparison_ui import ComparisonDialog
+from hud_comparison import (compare, count, fetch_development, label, mapping,
+                            unavailable_comparison, validate_connection)
+
+MAX_HUD_CACHE_AGE = 5
+
+
+def capture_hud_snapshot(app, now=None):
+    """Copy only comparison fields atomically; never return the HUD's live dict."""
+    with app.lock:
+        snapshot = app.snapshot
+        last = getattr(app, "last_scout_success", None)
+        now = time.time() if now is None else now
+        if (snapshot.connected is not True or type(last) not in (int, float)
+                or not math.isfinite(last) or not -2 <= now-last <= MAX_HUD_CACHE_AGE):
+            return {}
+        data = mapping(snapshot.data)
+        system, ship, cargo = (mapping(data.get(key)) for key in ("system", "ship", "cargo"))
+        return {
+            "sessionId": label(data.get("sessionId")),
+            "commander": label(data.get("commander")),
+            "updatedAt": label(data.get("updatedAt")),
+            "system": {"name": label(system.get("name"))},
+            "ship": {"name": label(ship.get("name")), "type": label(ship.get("type")),
+                     "shipId": count(ship.get("shipId")), "cargoCapacity": count(ship.get("cargoCapacity"))},
+            "cargo": {"used": count(cargo.get("used")), "vessel": label(cargo.get("vessel")),
+                      "updatedAt": label(cargo.get("updatedAt"))},
+        }
+
+
+def fetch_hud_comparison(app, endpoint, token):
+    try:
+        development = fetch_development(endpoint, token)
+        production = capture_hud_snapshot(app)
+        result = compare(development, production)
+    except (OSError, ValueError, http.client.HTTPException, RecursionError):
+        result = unavailable_comparison()
+    result["productionSource"] = "hud_cached_edmc_snapshot"
+    return result
+
+
+class HudDevelopmentComparison:
+    """One optional desktop-only dialog; credentials supplied per opening."""
+    def __init__(self, app, *, dialog_factory=ComparisonDialog):
+        self.app = app
+        self.dialog_factory = dialog_factory
+        self.dialog = None
+        self.opening = False
+        self.closed = False
+
+    def open(self):
+        from tkinter import simpledialog, messagebox
+        if self.closed or self.opening:
+            return
+        if self.dialog is not None and not self.dialog.closed:
+            self.dialog.window.lift()
+            return
+        self.opening = True
+        try:
+            root = self.app.root
+            endpoint = simpledialog.askstring("Development Scout", "Loopback URL from standalone Scout:", parent=root)
+            if endpoint is None:
+                return
+            token = simpledialog.askstring("Development Scout", "Session token:", show="*", parent=root)
+            if token is None:
+                return
+            try:
+                validate_connection(endpoint, token)
+            except ValueError:
+                messagebox.showerror("Development Scout", "Invalid local endpoint or session token.", parent=root)
+                return
+            if self.closed:
+                return
+            self.dialog = self.dialog_factory(root, endpoint, token,
+                                              fetcher=partial(fetch_hud_comparison, self.app))
+            self.dialog.window.title("Mongrel HUD — development Scout comparison")
+        finally:
+            self.opening = False
+
+    def close(self):
+        self.closed = True
+        if self.dialog is not None:
+            self.dialog.close()
+            self.dialog = None
