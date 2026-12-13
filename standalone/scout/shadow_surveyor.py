@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from inventory import stamp
@@ -13,11 +14,15 @@ ARRIVALS = {"Location", "FSDJump", "CarrierJump"}
 
 class ShadowSurveyor:
     def __init__(self):
-        spec = importlib.util.spec_from_file_location("mongrel_shared_surveyor", CORE_PATH)
-        if spec is None or spec.loader is None:
-            raise RuntimeError("shared_surveyor_unavailable")
-        self.core = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.core)
+        if getattr(sys, "frozen", False):
+            import surveyor
+            self.core = surveyor
+        else:
+            spec = importlib.util.spec_from_file_location("mongrel_shared_surveyor", CORE_PATH)
+            if spec is None or spec.loader is None:
+                raise RuntimeError("shared_surveyor_unavailable")
+            self.core = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self.core)
         self.directory = None
         self.reset()
 
