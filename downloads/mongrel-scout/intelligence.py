@@ -27,6 +27,9 @@ CATEGORIES = {
     "redemption": "Bounty RedeemVoucher",
     "market": "Market MarketBuy MarketSell",
     "body": "Scan",
+    "mission": "MissionAccepted MissionCompleted MissionFailed MissionAbandoned MissionRedirected CargoDepot",
+    "mining": "MiningRefined CollectCargo MaterialCollected",
+    "exploration": "FSSDiscoveryScan FSSAllBodiesFound SAAScanComplete ScanOrganic SellExplorationData MultiSellExplorationData SellOrganicData",
 }
 EVENTS = {event: group for group, events in CATEGORIES.items() for event in events.split()}
 # Names outside the supported vocabulary are leads only. Never copy unknown values.
@@ -38,6 +41,7 @@ IGNORE = set(("Music ReceiveText SendText Friends SquadronStartup LoadoutEquipMo
               "Shipyard MissionAccepted MissionCompleted MissionFailed MissionAbandoned "
               "CollectCargo MiningRefined MaterialCollected HullDamage ShieldState UnderAttack "
               "Resurrect Died LoadGame Commander Fileheader Shutdown Undocked SupercruiseEntry").split())
+IGNORE.difference_update(EVENTS)
 COMMON = "StarSystem SystemAddress MarketID StationType StationName"
 FIELDS = {
     "system": "SystemSecurity SystemGovernment SystemAllegiance SystemEconomy SystemSecondEconomy Population Docked",
@@ -50,6 +54,9 @@ FIELDS = {
     "redemption": "Type Faction Amount TotalReward Reward",
     "market": "Type Count BuyPrice SellPrice TotalSale TotalCost AvgPricePaid BlackMarket IllegalGoods StolenGoods",
     "body": "BodyID BodyName PlanetClass StarType Landable Atmosphere TerraformState Volcanism SurfaceGravity SurfaceTemperature",
+    "mission": "Reward ItemsDelivered TotalItemsToDeliver Count Commodity DestinationSystem",
+    "mining": "Type Count Category",
+    "exploration": "BodyID BodyName BodyCount Count TotalEarnings ScanType Species Genus",
 }
 NESTED = {
     "StationEconomies": ("services", "Name Proportion"),
@@ -129,6 +136,54 @@ def project(entry, category):
                    and not PRIVATE.search(k))
     return fields, extra[:96]
 
+
+
+ACTIVITY_GROUPS = {"travel":("system","services"),"trade":("market",),"mining":("mining",),
+                   "combat":("redemption","crime"),"missions":("mission",),"exploration":("body","exploration")}
+ACTIVITY_EVENTS = {
+    "travel":{"Location","FSDJump","CarrierJump","Docked"},
+    "trade":{"MarketBuy","MarketSell"},
+    "mining":{"MiningRefined","CollectCargo","MaterialCollected"},
+    "combat":{"Bounty","RedeemVoucher","CommitCrime","CrimeVictim","CrimeConfirm","CrimeBountyPayoff","PayFines","PayBounties"},
+    "missions":{"MissionAccepted","MissionCompleted","MissionFailed","MissionAbandoned","MissionRedirected","CargoDepot"},
+    "exploration":{"Scan","FSSDiscoveryScan","FSSAllBodiesFound","SAAScanComplete","ScanOrganic","SellExplorationData","MultiSellExplorationData","SellOrganicData"},
+}
+ACTIVITY_LABELS = {"CollectCargo":"Cargo pickup (origin unknown)","MaterialCollected":"Material collected (origin unknown)",
+    "MiningRefined":"Commodity refined","Bounty":"Bounty reported","RedeemVoucher":"Voucher redemption reported",
+    "MarketBuy":"Market purchase","MarketSell":"Market sale","Scan":"Body scan report","ScanOrganic":"Organic scan report"}
+ACTIVITY_FIELDS = {"trade":("Type","Count","TotalSale","TotalCost"),"mining":("Type","Count","Category"),
+    "combat":("Type","TotalReward","Amount","Fine","Bounty"),"missions":("Commodity","Count","ItemsDelivered","TotalItemsToDeliver","Reward","DestinationSystem"),
+    "exploration":("BodyName","PlanetClass","StarType","BodyCount","Count","TotalEarnings","ScanType","Species"),"travel":()}
+
+def activity_summary(payload, live, history):
+    row = json.loads(payload)
+    event = row.get("event")
+    group = next((g for g, events in ACTIVITY_EVENTS.items() if event in events), None)
+    if not group:
+        return None
+    fields, scope = row.get("fields") or {}, row.get("scope") or {}
+    def safe(v):
+        if isinstance(v,str):
+            return v[:160]
+        if type(v) is int and abs(v)<=10**15:
+            return v
+        return None
+    details = {}
+    for k in ACTIVITY_FIELDS[group]:
+        v=safe(fields.get(k+"_Localised",fields.get(k)))
+        if v is not None:
+            details[k]=v
+    return {"event":event,"category":group,"label":ACTIVITY_LABELS.get(event,event),
+            "timestamp":row.get("timestamp"),"system":safe(scope.get("StarSystem")) or "",
+            "sources":[k for k,v in (("live",live),("history",history)) if v],"details":details}
+
+def activity_filter(value):
+    if not isinstance(value,dict) or set(value)-{"category","query"}:
+        raise ValueError("invalid_activity_filter")
+    category,query=value.get("category","all"),value.get("query","")
+    if not isinstance(category,str) or category not in ("all",*ACTIVITY_GROUPS) or not isinstance(query,str) or len(query)>80:
+        raise ValueError("invalid_activity_filter")
+    return category,query.strip().casefold()
 
 def open_database(root):
     path = root / "intelligence.sqlite3"
@@ -324,6 +379,25 @@ class Store:
                     latest=last, lastEvent=recent.get("event"), lastStamp=recent.get("timestamp"),
                     sources=sources, reports=reports, fetchedAt=fetched, bytes=self.used(), limit=self.limit,
                     days=self.days, recovered=self.recovered, research=RESEARCH)
+
+    def activity(self,value):
+        category,query=activity_filter(value)
+        groups=tuple(ACTIVITY_GROUPS) if category=="all" else (category,)
+        categories=tuple(k for g in groups for k in ACTIVITY_GROUPS[g])
+        placeholders=",".join("?" for _ in categories)
+        rows,examined=[],0
+        for payload,live,history in self.db.execute(
+                "SELECT payload,live,history FROM observations WHERE category IN ("+placeholders+") ORDER BY received DESC,rowid DESC LIMIT 500",categories):
+            examined+=1
+            row=activity_summary(payload,live,history)
+            if not row or row["category"] not in groups:
+                continue
+            searchable=" ".join(str(v) for v in (row["event"],row["label"],row["system"],*row["details"].values())).casefold()
+            if not query or query in searchable:
+                rows.append(row)
+        rows.sort(key=lambda v:v["timestamp"],reverse=True)
+        return {"rows":rows[:50],"examined":examined,"matched":len(rows),"windowLimit":500,"resultLimit":50,
+                "scope":"retained_local_all_profiles","deduplicated":True}
 
     def export(self, scout, hud):
         """One bounded, manually requested JSON file, atomically replaced on this PC."""
@@ -588,6 +662,8 @@ class Collector:
                     dirty = True
                 elif action == "recall" and self.enabled:
                     result = store.recall(value["address"], value["name"])
+                elif action == "activity":
+                    result = store.activity(value) if self.enabled else {"disabled": True}
                 if reply:
                     reply.put_nowait(result)
                 if active and not self.stop.is_set():

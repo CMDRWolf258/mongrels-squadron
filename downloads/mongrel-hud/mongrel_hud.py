@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.52"
+APP_VERSION = "0.18.53"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1830,6 +1830,29 @@ def stored_directory(address, name):
             or not isinstance(saved.get("fetchedAt"), (float, int))):
         return {}
     return saved
+
+
+
+def activity_snapshot(app, body):
+    if not isinstance(body,dict) or set(body)-{"category","query"}:
+        raise ValueError("invalid_activity_filter")
+    category, query = body.get("category","all"),body.get("query","")
+    if (category not in ("all","travel","trade","mining","combat","missions","exploration")
+            or not isinstance(query,str) or len(query)>80):
+        raise ValueError("invalid_activity_filter")
+    with app.lock:
+        connected, version = app.snapshot.connected, app.snapshot.data.get("pluginVersion")
+    if not connected:
+        return {"ok":True,"problem":"disconnected"}
+    if version_tuple(version)<(1,14,21):
+        return {"ok":True,"problem":"incompatible"}
+    answer = local_intelligence("activity",{"category":category,"query":query})
+    data = answer.get("result")
+    if not isinstance(data,dict) or data.get("disabled"):
+        return {"ok":True,"problem":"disabled" if isinstance(data,dict) and data.get("disabled") else answer.get("error") or "unavailable"}
+    if not isinstance(data.get("rows"),list) or len(data["rows"])>50:
+        return {"ok":True,"problem":"invalid response"}
+    return {"ok":True,"activity":data}
 
 
 def intelligence_snapshot(app, action):
@@ -10598,6 +10621,8 @@ def make_handler(app: MongrelHudApp):
             try:
                 if path == "/api/intelligence":
                     result = intelligence_snapshot(app, body.get("action"))
+                elif path == "/api/activity-log":
+                    result = activity_snapshot(app, body)
                 elif path == "/api/profile":
                     profile = app.set_profile(str(body.get("profile") or ""))
                     result = {"ok": True, "profile": profile, "layout": app.layout_snapshot()}

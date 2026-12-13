@@ -206,3 +206,10 @@ assert intel_post({"action":"clear"}, credential) == 400
 assert intel_post({"action":"export","value":"path/to/file"}, credential) == 400
 assert intel_post({"action":"export","value":"1.0.0"}, credential) == 200
 print("Local intelligence access and command restrictions passed")
+
+assert intel_post({"action":"activity","value":{"category":"travel","query":"Diaba"}}, {}) == 403
+assert intel_post({"action":"activity","value":{"category":"travel","query":"Diaba"}}, credential) == 200
+assert intel_post({"action":"activity","value":{"category":"invalid"}}, credential) == 400
+assert intel_post({"action":"activity","value":{"path":"private"}}, credential) == 400
+scout._intelligence.enabled=False
+assert intel_post({"action":"activity","value":{"category":"all"}}, credential) == 409

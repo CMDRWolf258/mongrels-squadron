@@ -283,6 +283,29 @@ class HudDiagnosticsTests(unittest.TestCase):
                 else:
                     local.assert_not_called()
 
+    def test_activity_requires_pairing_and_local_capability(self):
+        self.app.snapshot.data["pluginVersion"]="1.14.21"
+        handler_type=hud.make_handler(self.app)
+        for paired,same,body,expected in [(False,True,{},401),(True,False,{},403),(True,True,{"path":"private"},400),(True,True,{"category":"travel","query":"Diaba"},200)]:
+            handler=object.__new__(handler_type)
+            handler.path="/api/activity-log"
+            handler.same_origin=lambda:same
+            handler.authorized=lambda:paired
+            handler.json_body=lambda:body
+            sent=[]
+            handler.send_json=lambda payload,status=200:sent.append((status,payload))
+            with patch.object(hud,"local_intelligence",return_value={"ok":True,"result":{"rows":[]}}) as local:
+                handler.do_POST()
+                self.assertEqual(sent[0][0],expected)
+                if expected==200:
+                    local.assert_called_once_with("activity",body)
+                else:
+                    local.assert_not_called()
+        self.app.snapshot.connected=False
+        with patch.object(hud,"local_intelligence") as local:
+            self.assertEqual(hud.activity_snapshot(self.app,{})["problem"],"disconnected")
+            local.assert_not_called()
+
     def test_display_only_persistent_fallback(self):
         self.app.snapshot.data.update(pluginVersion="1.14.18", system={"name":"Test", "address":"123"})
         saved = {}

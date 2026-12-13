@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.20"
+PLUGIN_VERSION = "1.14.21"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1227,17 +1227,22 @@ def _intelligence_post(handler):
             raise ValueError()
         body = json.loads(handler.rfile.read(length))
         action = body["action"]
-        if action not in ("status", "incremental", "full", "cancel", "export", "remember", "recall"):
+        if action not in ("status", "incremental", "full", "cancel", "export", "remember", "recall", "activity"):
             raise ValueError()
         value = body.get("value")
         if action == "export" and not re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", str(value)):
             raise ValueError()
         if action in ("remember", "recall") and not isinstance(value, dict):
             raise ValueError()
-        if action in ("incremental", "full") and not service.enabled:
+        if action == "activity":
+            if (not isinstance(value, dict) or set(value)-{"category", "query"}
+                    or value.get("category", "all") not in ("all","travel","trade","mining","combat","missions","exploration")
+                    or not isinstance(value.get("query", ""), str) or len(value.get("query", "")) > 80):
+                raise ValueError()
+        if action in ("incremental", "full", "activity") and not service.enabled:
             handler._write_json({"ok": False, "error": "disabled"}, status=409)
             return
-        result = service.request(action, value, wait=action == "recall")
+        result = service.request(action, value, wait=action in ("recall", "activity"))
     except (TypeError, KeyError, ValueError, RecursionError):
         handler._write_json({"ok": False, "error": "invalid_request"}, status=400)
         return

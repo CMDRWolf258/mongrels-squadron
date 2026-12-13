@@ -420,6 +420,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .controller-tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
 .controller-tabs button{font-size:clamp(.67rem,1.45vw,.88rem);padding:5px;overflow-wrap:anywhere}
 #intelTab{--ice:#9acfff;--edge:#263e54;--dim:#9cb5c9;color:#dbe8f5;font-variant-numeric:tabular-nums}
+.activity-search{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.activity-search>*{min-width:0;min-height:44px;flex:1 1 120px}.activity-entry{padding:8px 0;border-top:1px solid #203549;overflow-wrap:anywhere}.activity-entry strong{color:#dcecff}
 .intel-head,.intel-card summary,.intel-line{display:flex;gap:10px;align-items:center;justify-content:space-between}
 .intel-head{padding:6px 0 14px}
 .intel-head h2{font-size:1.5rem;margin:0;letter-spacing:.015em}
@@ -513,6 +514,15 @@ main.data-wide>.controller-tabs button{min-height:39px}
         <details class="intel-card" id="intelLocal" open>
           <summary>Local intelligence <span id="intelSpace"></span></summary>
           <div class="intel-content"><div id="intelCoverage"></div><div id="intelSources"></div></div>
+        </details>
+        <details class="intel-card" id="intelActivity">
+          <summary>Commander Activity Log</summary>
+          <div class="intel-content">
+            <div class="intel-sub">Local retained journal observations · all consenting profiles on this PC · not a verified accounting ledger. Collection must be enabled in Scout.</div>
+            <div class="activity-search"><select id="activityCategory" aria-label="Activity category"><option value="all">All activity</option><option value="travel">Travel</option><option value="trade">Trading</option><option value="mining">Mining / pickups</option><option value="combat">Combat / legal</option><option value="missions">Missions</option><option value="exploration">Exploration</option></select><input id="activityQuery" type="search" maxlength="80" placeholder="System, commodity, event…" aria-label="Search activity"><button type="button" id="activitySearch">Search log</button></div>
+            <div id="activityNotice" class="intel-sub" role="status">Search to load up to 50 matches from the latest 500 retained observations in the selected categories.</div>
+            <div id="activityRows"></div>
+          </div>
         </details>
       </div>
       <details class="intel-card" id="intelHealth" open>
@@ -1051,7 +1061,7 @@ function showControllerTab(name){
   el("controllerMain").classList.toggle("data-wide",controllerTab==="data");
   el("controllerMain").classList.toggle("intel-wide",controllerTab==="intel");
   if(controllerTab!=="data"){setDataFocus("");closeDataLayout()}else applyDataLayout();
-  if(controllerTab==="intel")refreshIntelligence("status");
+  if(controllerTab==="intel")refreshIntelligence("status");else clearActivity();
   if(controllerTab==="deck")readDeck();
   if(controllerTab==="data"){renderDataDisplay();refreshDataDisplay(false)}
 }
@@ -1781,6 +1791,7 @@ function renderIntelChecks(rows){
 }
 function renderIntelligence(result){
   var s=result.store||{},scan=s.scan||{},known=Number.isInteger(s.count),counts=s.counts||{},sources=s.sources||{};
+  if(!s.enabled||result.problem)clearActivity();
   function count(key){return known?(counts[key]??0):null}
   setText(el("intelEnabled"),!known?"Unavailable":s.enabled?"Enabled":"Disabled");
   el("intelCounts").innerHTML=intelMetrics([["Unique",s.count],["Systems",count("system")],["Services",count("services")],
@@ -1807,7 +1818,42 @@ function renderIntelligence(result){
   setText(el("intelHealthTime"),result.health?"Local check":"Offline");
   renderIntelChecks(result.health||[]);
 }
+
+var activityRequest=0,activityBusy=false;
+function clearActivity(){
+  activityRequest++;activityBusy=false;
+  el("activitySearch").disabled=false;
+  el("activityRows").innerHTML="";
+  setText(el("activityNotice"),"Search to load up to 50 matches from the latest 500 retained observations in the selected categories.");
+}
+function renderActivity(result){
+  var a=result&&result.activity;
+  if(!a||!Array.isArray(a.rows)){
+    el("activityRows").innerHTML="";
+    setText(el("activityNotice"),result&&result.problem==="disabled"?"Enable local evidence collection in Scout.":result&&result.problem==="incompatible"?"Update Scout to 1.14.21 or later.":"Local activity unavailable; check connection and retry.");
+    return;
+  }
+  var rows=a.rows.slice(0,50);
+  setText(el("activityNotice"),rows.length+" shown · "+a.matched+" matching summaries in "+a.examined+" examined observations (up to 500, most recently collected). Identical observations may deduplicate. Older newly supported events require Rescan all.");
+  el("activityRows").innerHTML=rows.map(v=>'<div class="activity-entry"><strong>'+escapeHtml(v.label||v.event||"Observation")+'</strong><div class="intel-sub">'+escapeHtml(v.timestamp||"Time unknown")+' · '+escapeHtml(v.system||"System unknown")+' · '+escapeHtml((v.sources||[]).join(" + "))+'</div><div class="intel-sub">'+Object.entries(v.details||{}).map(([k,x])=>escapeHtml(k+": "+x)).join(" · ")+'</div></div>').join("")||'<div class="intel-sub">No matches in this bounded window; not proof the activity did not occur.</div>';
+}
+async function searchActivity(){
+  if(controllerTab!=="intel"||activityBusy||!el("intelActivity").open)return;
+  activityBusy=true;var id=++activityRequest;
+  el("activitySearch").disabled=true;el("activityRows").innerHTML="";
+  setText(el("activityNotice"),"Searching local records…");
+  try{
+    var response=await api("/api/activity-log",{category:el("activityCategory").value||"all",query:String(el("activityQuery").value||"").slice(0,80)});
+    if(id===activityRequest&&controllerTab==="intel"&&el("intelActivity").open)renderActivity(response);
+  }catch(e){if(id===activityRequest)renderActivity({problem:"unavailable"})}
+  finally{if(id===activityRequest){activityBusy=false;el("activitySearch").disabled=false}}
+}
+el("activitySearch").onclick=searchActivity;
+el("activityQuery").onkeydown=function(e){if(e.key==="Enter"){e.preventDefault();searchActivity()}};
+el("intelActivity").ontoggle=function(){if(!el("intelActivity").open)clearActivity()};
+
 function intelOffline(error){
+  clearActivity();
   if(controllerTab!=="intel")return;
   renderIntelligence({problem:"disconnected"});
   setText(el("intelNotice"),error.status===401?"Pair this controller with the HUD again.":"Local status unavailable. Check the HUD connection.");

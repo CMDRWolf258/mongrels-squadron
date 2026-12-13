@@ -34,3 +34,10 @@ HUD 0.18.49, Scout unchanged at 1.14.18. Existing controller snapshot and render
 - [x] Identity mismatch, disconnected Scout or local Surveyor failure suppress system-specific data. Bounded existing snapshot; no new requests, storage, background work or Scout change. HUD 0.18.52.
 - [x] Synthetic controller tests covering identity, missing/invalid counts, FSS completion, source separation, sampling and preset assignment.
 - [ ] Physical iPad and live exploration test on Serenity. Current-system discovery history only; broader commander activity history is Stage 5. Existing Surveyor estimates and unknown evidence retain their limitations.
+
+## Stage 5 — Commander Activity Log
+
+- [x] Extend existing opt-in evidence categories for selected mining, mission and exploration observations. No new database, remote requests, identity tracking or changes to retention. Historical checkpoints require explicit Rescan all for newly supported records.
+- [x] Paired Intelligence tab activity search by category and text (newest 500 collected candidate records per search, 50 results sorted by event time). Summary only, no raw export, secrets or session IDs. All consenting profiles in the configured journal folder; cannot attribute to a specific commander. Deduplication and bounded coverage mean this is not an accounting ledger.
+- [x] Existing user-local capability and pairing/same-origin checks, disabled collection rejects search, explicit user requests only, no browser persistence. Scout 1.14.21 / HUD 0.18.53. Synthetic privacy, filter and access tests.
+- [ ] Physical Serenity verification of full scan, search, collection toggle and paired iPad view; historical completeness and individual commander attribution are not established. Phase 3C implementation complete after release checks; all hardware verification remains deferred.

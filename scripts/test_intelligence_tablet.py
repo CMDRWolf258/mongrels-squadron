@@ -49,7 +49,7 @@ def check():
             assert page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth &&
                 document.documentElement.scrollHeight <= innerHeight &&
                 [...document.querySelectorAll('#intelTab button, #intelTab summary')].every(
-                    e => e.getBoundingClientRect().height >= 44)"""), (width, height)
+                    e => !e.getClientRects().length || e.getBoundingClientRect().height >= 44)"""), (width, height)
         page.tap("#intelCheck9 summary")
         page.tap("#intelResearch summary")
         page.tap("#intelRefresh")
