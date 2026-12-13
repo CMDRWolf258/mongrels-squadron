@@ -965,6 +965,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
     <div class="top"><h2>FACTION ALERTS</h2><button class="alert-ack" id="ackFactionAlerts" type="button">ACK FACTION</button></div>
     <div class="status" id="siteFeedStatus">Waiting for Scout site feed…</div>
     <div id="factionAlerts"><span class="muted">No faction alert data yet.</span></div>
+    <div id="savedSquadronReference" hidden></div>
   </div>
 
   <div class="card">
@@ -2275,6 +2276,16 @@ function tradeSelection(){
   var choice=(state&&state.tradeRouteSelection)||{};
   return {mode:choice.mode==="custom"?"custom":"all",selectedIds:Array.isArray(choice.selectedIds)?choice.selectedIds:[]};
 }
+function renderSavedSquadronReference(saved){
+  var node=el("savedSquadronReference");
+  node.hidden=!saved||saved.readOnly!==true;
+  if(node.hidden){node.innerHTML="";return}
+  var rows=function(items,formatter){return (Array.isArray(items)?items:[]).map(formatter).join("")};
+  var orderRows=rows(saved.orders,function(r){return '<div class="network-job"><div><strong>'+escapeHtml(r.system||"Squad-wide")+'</strong><small> · '+escapeHtml(r.priority||"")+'</small><div>'+escapeHtml(r.task||"")+'</div></div></div>'});
+  var watchRows=rows(saved.watch,function(r){return '<div class="network-job"><div><strong>'+escapeHtml(r.system||"System")+'</strong>'+ (typeof r.influence==="number"?" · "+r.influence.toFixed(1)+"%":"")+'<div>'+escapeHtml(r.detail||"")+'</div></div></div>'});
+  var alertRows=rows(saved.alerts,function(r){return '<div class="network-job"><div><strong>'+escapeHtml(r.title||"Alert")+'</strong><div>'+escapeHtml(r.detail||"")+'</div></div></div>'});
+  node.innerHTML='<h3>SAVED SQUADRON REFERENCE</h3><p class="layout-hint">Historical only · '+escapeHtml(saved.generatedAt||"Unknown report time")+' · Current orders, BGS state and alerts unverified. No actions or reward confirmation.</p><h4>Previously reported orders</h4>'+(orderRows||'<p class="muted">No saved order entries.</p>')+'<h4>Previously reported BGS watch</h4>'+(watchRows||'<p class="muted">No saved watch entries.</p>')+'<h4>Previously reported alerts</h4>'+(alertRows||'<p class="muted">No saved alert entries.</p>');
+}
 function renderTradeRouteChoices(){
   var feed=(state&&state.siteFeed)||(state&&state.scout&&state.scout.siteFeed)||{};
   var routes=Array.isArray(feed.trade&&feed.trade.routes)?feed.trade.routes:[];
@@ -3102,6 +3113,7 @@ function render(){
   el("recentTargetIntel").innerHTML=recent.length?recent.map(function(row){var g=row.groups||{},count=function(k){return (g[k]||[]).reduce(function(n,x){return n+(Number(x.count)||1)},0)},frames=Number(row.framesCaptured)||0,read=Number(row.framesRead)||0,frameText=frames?(" · FRAMES "+read+"/"+frames):"";return '<div class="recent-target"><strong>'+escapeHtml(row.pilotName||row.ship||"Target")+(row.ship&&row.pilotName?' · '+escapeHtml(row.ship):'')+'</strong><small>OFF '+count("offense")+' · DEF '+count("defense")+' · SPECIAL '+count("special")+frameText+' · '+escapeHtml(age(row.capturedAt))+' ago</small></div>'}).join(""):'<span class="muted">No captured targets this session.</span>';
   var feed=state.siteFeed||scout.siteFeed||{},feedStatus=state.siteFeedStatus||scout.siteFeedStatus||{};
   el("siteFeedStatus").textContent=feedStatus.ok===true?("Site feed updated "+(feed.generatedAt?age(feed.generatedAt)+" ago":"")):((feed.generatedAt?"Retained site feed · last good "+age(feed.generatedAt)+" ago · ":"Site feed · ")+diagnosticText(feedStatus));
+  renderSavedSquadronReference(feedStatus.ok===true?null:scout.savedSquadron);
   var mission=feed.mission&&typeof feed.mission==="object"?feed.mission:{},missionOrders=Array.isArray(mission.orders)?mission.orders:[],missionSystems=Array.isArray(mission.systems)?mission.systems:Array.from(new Set(missionOrders.map(function(o){return o.system}).filter(Boolean)));
   var wantedMission=state.missionSystem||"all";
   if(!missionSystems.includes(wantedMission))wantedMission="all";
@@ -3119,8 +3131,8 @@ function render(){
   var renderAlertList=function(rows,empty){return rows.length?rows.map(function(a){var acknowledged=Boolean(a.acknowledged),tone=a.indicator==="red"?"alert-red":a.indicator==="amber"?"alert-amber":"alert-cyan";return '<div class="alert-item '+tone+' '+(acknowledged?"is-acknowledged":"")+'"><div class="alert-head"><div><strong>'+escapeHtml(a.title||"Alert")+'</strong><div class="muted">'+escapeHtml(a.detail||"")+'</div></div>'+(acknowledged?'<span class="ack-state">ACKNOWLEDGED</span>':'<button class="alert-ack" type="button" data-alert-ack="'+escapeAttr(a.id||"")+'">ACK</button>')+'</div></div>'}).join(""):'<span class="muted">'+empty+'</span>'};
   el("ackFactionAlerts").disabled=factionAlerts.every(function(a){return Boolean(a.acknowledged)});
   el("ackOrderAlerts").disabled=orderAlerts.every(function(a){return Boolean(a.acknowledged)});
-  el("factionAlerts").innerHTML=renderAlertList(factionAlerts,"No active faction alerts.");
-  el("orderAlerts").innerHTML=renderAlertList(orderAlerts,"No recent Daily Order changes.");
+  el("factionAlerts").innerHTML=renderAlertList(factionAlerts,feedStatus.ok===false?"Current faction alerts unavailable.":"No active faction alerts.");
+  el("orderAlerts").innerHTML=renderAlertList(orderAlerts,feedStatus.ok===false?"Current order changes unavailable.":"No recent Daily Order changes.");
   document.querySelectorAll("[data-alert-ack]").forEach(function(button){button.onclick=async function(){try{await api("/api/alert-ack",{alertId:button.getAttribute("data-alert-ack")});await load()}catch(e){el("siteFeedStatus").textContent="Acknowledge failed · "+e.message}}});
   var notesBox=el("hudNotes");if(document.activeElement!==notesBox&&!notesDirty&&notesBox.value!==(state.notes||""))notesBox.value=state.notes||"";
   el("ownShipName").textContent=own.name||own.type||"YOUR SHIP";
