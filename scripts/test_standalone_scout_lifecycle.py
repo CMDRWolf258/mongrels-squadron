@@ -63,3 +63,19 @@ with TemporaryDirectory() as directory:
         lock.close()
         assert production.read_bytes() == b"production sentinel"
 print("Standalone Scout local preferences and cross-process ownership fixtures passed")
+
+
+from lifecycle import load_background_preferences, save_background_preferences
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    folder = root / "Journals"
+    assert load_background_preferences(root) == (False, False)
+    save_preferences(root, folder)
+    save_background_preferences(root, True, True)
+    assert load_preferences(root) == (folder, "loaded")
+    assert load_background_preferences(root) == (True, True)
+    save_preferences(root, None)
+    assert load_background_preferences(root) == (True, True)
+    save_background_preferences(root, False, False)
+    assert load_preferences(root) == (None, "loaded")
+print("Background preferences persist without losing journal configuration")

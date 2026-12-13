@@ -14,40 +14,68 @@ def settings_root() -> Path:
     return base / "MongrelScoutStandaloneDev"
 
 
-def load_preferences(root: Path) -> tuple[Path | None, str]:
-    """Do not overwrite an unreadable or future-version settings file."""
+def _read_preferences(root: Path) -> tuple[dict, str]:
+    """Read only known schema; preserve incompatible settings."""
     try:
         with (root / "settings.json").open("rb") as stream:
             raw = stream.read(MAX_SETTINGS + 1)
         if len(raw) > MAX_SETTINGS:
-            return None, "invalid"
+            return {}, "invalid"
         value = json.loads(raw)
         if not isinstance(value, dict) or type(value.get("schema")) is not int:
-            return None, "invalid"
+            return {}, "invalid"
         if value["schema"] != 1:
-            return None, "unsupported"
+            return {}, "unsupported"
         folder = value.get("journalDirectory")
-        if folder is None:
-            return None, "loaded"
-        if not isinstance(folder, str) or not folder or "\0" in folder or len(folder) > 4096:
-            return None, "invalid"
-        path = Path(folder)
-        return (path, "loaded") if path.is_absolute() else (None, "invalid")
+        if folder is not None and (not isinstance(folder, str) or not folder or "\0" in folder
+                                   or len(folder) > 4096 or not Path(folder).is_absolute()):
+            return {}, "invalid"
+        for key in ("closeToTray", "launchMinimized"):
+            if key in value and type(value[key]) is not bool:
+                return {}, "invalid"
+        return value, "loaded"
     except FileNotFoundError:
-        return None, "missing"
+        return {}, "missing"
     except OSError:
-        return None, "unavailable"
+        return {}, "unavailable"
     except (ValueError, UnicodeError, RecursionError):
-        return None, "invalid"
+        return {}, "invalid"
+
+
+def load_preferences(root: Path) -> tuple[Path | None, str]:
+    value, status = _read_preferences(root)
+    folder = value.get("journalDirectory")
+    return (Path(folder) if folder is not None else None), status
+
+
+def load_background_preferences(root: Path) -> tuple[bool, bool]:
+    value, _ = _read_preferences(root)
+    return value.get("closeToTray", False), value.get("launchMinimized", False)
 
 
 def save_preferences(root: Path, folder: Path | None) -> None:
-    if load_preferences(root)[1] not in {"loaded", "missing"}:
+    value, status = _read_preferences(root)
+    if status not in {"loaded", "missing"}:
         raise OSError("Existing settings unavailable or unsupported; not overwritten")
-    value = str(folder) if folder is not None else None
-    if folder is not None and (not folder.is_absolute() or len(value) > 4096 or "\0" in value):
+    path = str(folder) if folder is not None else None
+    if folder is not None and (not folder.is_absolute() or len(path) > 4096 or "\0" in path):
         raise ValueError("Invalid journal directory")
-    raw = json.dumps({"schema": 1, "journalDirectory": value}, ensure_ascii=True).encode("utf-8")
+    value.update(schema=1, journalDirectory=path)
+    _save(root, value)
+
+
+def save_background_preferences(root: Path, close_to_tray: bool, launch_minimized: bool) -> None:
+    if type(close_to_tray) is not bool or type(launch_minimized) is not bool:
+        raise ValueError("Invalid background preferences")
+    value, status = _read_preferences(root)
+    if status not in {"loaded", "missing"}:
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1, closeToTray=close_to_tray, launchMinimized=launch_minimized)
+    _save(root, value)
+
+
+def _save(root: Path, value: dict) -> None:
+    raw = json.dumps(value, ensure_ascii=True).encode("utf-8")
     if len(raw) > MAX_SETTINGS:
         raise ValueError("Settings too large")
     root.mkdir(parents=True, exist_ok=True)
