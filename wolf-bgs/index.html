@@ -23,6 +23,19 @@
   <link rel="stylesheet" href="../css/wolf-bgs-history.css?v=1">
   <link rel="stylesheet" href="../css/wolf-bgs-dry-run.css?v=4">
   <link rel="stylesheet" href="../css/scout-jobs.css?v=6">
+<style>
+.wolf-bgs-archive-controls{display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;margin:1rem 0}
+.wolf-bgs-archive-controls label{flex:1 1 260px;display:grid;gap:.35rem;color:#b7c8d2;font-size:.85rem}
+.wolf-bgs-archive-controls input{width:100%;max-width:34rem;min-height:42px}
+.wolf-bgs-archive-plot{overflow-x:auto;background:rgba(7,14,22,.75);border:1px solid rgba(92,210,255,.16);padding:.5rem}
+.wolf-bgs-archive-plot svg{width:100%;min-width:310px;height:auto;display:block}
+.wolf-bgs-archive-summary{display:flex;flex-wrap:wrap;gap:.45rem;margin:.75rem 0}
+.wolf-bgs-archive-summary .wolf-chip{display:inline-flex;gap:.35rem;align-items:center}
+.wolf-bgs-archive-table{width:100%;border-collapse:collapse;min-width:670px}
+.wolf-bgs-archive-table th,.wolf-bgs-archive-table td{text-align:left;padding:.55rem;border-bottom:1px solid rgba(92,210,255,.15);font-size:.79rem}
+.wolf-bgs-archive-table th{color:#a9d8e4}
+.wolf-bgs-archive-table a{color:#9ccded}
+</style>
 </head>
 <body class="visual-page page-command wolf-bgs-page">
 <header class="site-header">
@@ -56,6 +69,32 @@
           <article><span>Daily Order Slots</span><strong data-summary-slots>—</strong><small>Global maximum</small></article>
           <article><span>Source Snapshot</span><strong data-summary-updated>—</strong><small data-summary-source>EliteHub Vault / EDDN</small></article>
         </div>
+      </div>
+    </section>
+
+    <section class="section-sm" aria-label="Archived BGS observations">
+      <div class="container">
+        <details class="wolf-panel" data-bgs-archive>
+          <summary><span><b>Archived BGS History</b><small>Sampled real GitHub refreshes · through Nov 27, 2026 · not live BGS data</small></span><strong>+</strong></summary>
+          <div class="wolf-panel-body">
+            <p class="wolf-section-intro">View historical Mongrel influence observations recovered from dated repository snapshots. This is a sampled, incomplete archive, not a continuous timeline or proof of BGS tick timing. Current system data and goals remain in the System Control Deck below.</p>
+            <div class="wolf-bgs-archive-controls">
+              <label><span>System</span><input type="search" list="wolf-bgs-archive-systems" data-bgs-archive-system placeholder="Search archived systems..." autocomplete="off" aria-label="Archived BGS system"></label>
+              <datalist id="wolf-bgs-archive-systems" data-bgs-archive-options></datalist>
+              <button type="button" class="btn btn-secondary btn-compact" data-bgs-archive-view>Show archived observations</button>
+            </div>
+            <p class="wolf-section-intro" role="status" aria-live="polite" data-bgs-archive-status>Open this panel to load the sampled archive.</p>
+            <div data-bgs-archive-result hidden>
+              <div class="wolf-bgs-archive-summary" data-bgs-archive-summary></div>
+              <div class="wolf-bgs-archive-plot" data-bgs-archive-chart></div>
+              <p class="wolf-section-intro">Points show when a report was preserved in a sampled GitHub refresh, not the date of a confirmed BGS tick. Dashed connections are visual guides only. No interpolation or causal conclusions are implied.</p>
+              <details class="wolf-section">
+                <summary>Source observations and GitHub commit references</summary>
+                <div class="wolf-table-scroll" data-bgs-archive-table></div>
+              </details>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -634,7 +673,7 @@
 <script src="../js/wolf-bgs-inheritance.js?v=3"></script>
 <script src="../js/wolf-bgs-observation.js?v=1"></script>
 <script src="../js/wolf-bgs-goals.js?v=1"></script>
-<script src="../js/wolf-bgs.js?v=28"></script>
+<script src="../js/wolf-bgs.js?v=29"></script>
 <script src="../js/wolf-bgs-discord.js?v=14"></script>
 <script src="../js/wolf-bgs-scout.js?v=4"></script>
 <script src="../js/wolf-bgs-scout-jobs.js?v=2"></script>
