@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.27"
+PLUGIN_VERSION = "1.14.28"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -163,6 +163,8 @@ _raven_preview_seen = deque(maxlen=256)
 _raven_error = ""
 _raven_refreshing = False
 _raven_last_attempt = 0.0
+_raven_read_failures = 0
+_raven_read_retry_at = 0.0
 _raven_market = None
 _raven_dock = ""
 _raven_dock_type = ""
@@ -374,9 +376,14 @@ def _raven_reconcile_report_warning(identity, data, module):
         _raven_report_error = ""
 
 
+def _raven_read_delay(failures):
+    return min(600.0,RAVEN_REFRESH_SECONDS * (2 ** min(max(0,failures),4)))
+
+
 def _raven_refresh(commander, force=False):
     """Single-flight Raven reads, independent of the site feed and HUD poll."""
     global _raven_owner, _raven_cache, _raven_error, _raven_refreshing, _raven_last_attempt
+    global _raven_read_failures, _raven_read_retry_at
     global _raven_offline, _raven_offline_loaded
     global _raven_preview, _raven_preview_epoch, _raven_refresh_pending
     if not commander or not config.get_bool(KEY_RAVEN_ENABLED):
@@ -393,12 +400,14 @@ def _raven_refresh(commander, force=False):
             _raven_preview_seen.clear()
             _raven_error = ""
             _raven_last_attempt = 0.0
+            _raven_read_failures = 0
+            _raven_read_retry_at = 0.0
         if _raven_refreshing or _raven_report_running:
             if force:
                 _raven_refresh_pending = True
             return
         now = time.monotonic()
-        if not force and _raven_last_attempt and now - _raven_last_attempt < RAVEN_REFRESH_SECONDS:
+        if not force and (now < _raven_read_retry_at or (_raven_last_attempt and now - _raven_last_attempt < RAVEN_REFRESH_SECONDS)):
             return
         _raven_last_attempt = now
         _raven_refreshing = True
@@ -407,6 +416,7 @@ def _raven_refresh(commander, force=False):
         completion_checks = [t for t in _raven_report_targets if t and t[0] == "completion"] if _raven_report_owner == identity else []
     def worker():
         global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending, _raven_report_error
+        global _raven_read_failures, _raven_read_retry_at
         global _raven_offline, _raven_offline_loaded
         try:
             module = _get_raven_module()
@@ -436,6 +446,8 @@ def _raven_refresh(commander, force=False):
                     _raven_offline = None
                     _raven_offline_loaded = True
                     _raven_error = ""
+                    _raven_read_failures = 0
+                    _raven_read_retry_at = 0.0
                     # Persist only accepted upstream reads, never journal estimates.
                     try:
                         module.save_offline_requirements(commander, data)
@@ -460,6 +472,8 @@ def _raven_refresh(commander, force=False):
                     # Only the adapter's explicitly sanitized diagnostic may leave Scout.
                     safe = _raven_module is not None and isinstance(exc, _raven_module.RavenSyncError)
                     detail = str(exc) if safe else "Local Raven adapter unavailable or incompatible"
+                    _raven_read_failures = min(5,_raven_read_failures+1)
+                    _raven_read_retry_at = time.monotonic()+_raven_read_delay(_raven_read_failures)
                     _raven_error = "Raven refresh failed · " + detail
                     if _raven_cache is not None:
                         _raven_error += " · last successful data retained"
