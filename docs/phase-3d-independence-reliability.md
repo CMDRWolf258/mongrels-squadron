@@ -109,3 +109,10 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 
 - HUD 0.18.62 validates state/event session identity and exact sequence range, reports bounded-buffer gaps, atomically commits bounty ledger and consumed cursor, and rejects duplicate same-session events. No inferred route arrival across reconnect. Local disconnected poll backoff capped at two seconds; no new polling or cloud calls. Existing trusted-device persistence unchanged. Controller distinguishes HUD disconnection from Scout disconnection.
 - Limitations: events lost during a stopped Scout process or evicted from its bounded queue cannot be recovered by this change; no cross-session journal deduplication. Best-effort downstream carrier/voice side effects may be omitted if interrupted after checkpoint. Persistent gap warning requires future reconciliation UX. Physical restart/pairing testing and release verification deferred.
+
+### Stage 5A — Private build parity
+
+- The #323 merge's production Windows build and site smoke workflows completed successfully, including release qualification and rolling publish jobs. This is a CI observation, not a downloaded binary integrity check.
+- Private Scout ZIP builder now derives its entries from both member download manifests, checks required module/document coverage, rejects divergent or invalid paths, verifies ZIP integrity and byte-for-byte source parity, and adds the two private test guides at the archive root. The normal Scout smoke test executes the builder in a temporary directory; private workflow uses the same script for its artifact.
+- Private HUD build now includes production TLS dependencies and collects their modules, with the same packaged TLS self-test and non-gating live Spansh warning. No production runtime, version bump, new scheduled workflows or cloud requests in the installed apps. Dependency version locking and updater rollback tests remain separate.
+- [ ] Verify PR CI; private Windows build is workflow_dispatch-only and requires an actual manual run to validate the packaged executable. Physical install/update testing on Serenity remains deferred.
