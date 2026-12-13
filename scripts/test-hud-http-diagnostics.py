@@ -473,6 +473,30 @@ class HudDiagnosticsTests(unittest.TestCase):
             report=self.app.browse_mining_system("123")
             self.assertFalse(report["historicalDeposits"])
 
+    def test_passive_connection_health_distinguishes_age_and_failure(self):
+        from datetime import datetime, timezone
+        now = 1800000000
+        stamp = datetime.fromtimestamp(now-30, timezone.utc).isoformat()
+        old = datetime.fromtimestamp(now-3600, timezone.utc).isoformat()
+        state = {"siteFeedStatus":{"ok":False,"updatedAt":stamp,"errorCode":"1102","upstreamStatus":503},
+                 "savedSquadron":{"generatedAt":old}}
+        self.app.mining_status={"depositsOk":True,"centersOk":False,"updatedAt":stamp,"centersSource":"cache"}
+        self.app.sourcing_job={"status":"complete","completedAt":old,"failedQueries":[]}
+        rows={r["name"]:r for r in hud.connection_health(self.app,state,True,now)}
+        self.assertEqual(rows["Cloudflare upstream"]["state"],"unavailable")
+        self.assertIn("not a global outage",rows["Cloudflare upstream"]["detail"])
+        self.assertEqual(rows["Squadron website feed"]["state"],"unavailable")
+        self.assertEqual(rows["Shared mining deposits"]["state"],"connected")
+        self.assertEqual(rows["Shared mining centers"]["state"],"unavailable")
+        self.assertEqual(rows["Spansh market sourcing"]["state"],"last known")
+        self.assertEqual(rows["Spansh route planning"]["state"],"unknown")
+        state["siteFeedStatus"]["updatedAt"]=old
+        rows={r["name"]:r for r in hud.connection_health(self.app,state,True,now)}
+        self.assertEqual(rows["Cloudflare upstream"]["state"],"last known failure")
+        rows={r["name"]:r for r in hud.connection_health(self.app,state,False,now)}
+        self.assertEqual(rows["Squadron website feed"]["state"],"unknown")
+        self.assertEqual(rows["Cloudflare upstream"]["state"],"unknown")
+
     def test_render_error_snapshot_only_contains_panel_and_type(self):
         self.app.panel_windows = {"mission": {"renderError": "private mscout_token", "renderErrorType": "ValueError"}}
         errors = self.app.controller_state()["renderErrors"]
