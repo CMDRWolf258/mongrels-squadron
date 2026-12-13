@@ -416,6 +416,63 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-image-credit{font-size:.66rem;color:#9abdc9;line-height:1.3;margin:4px 0;overflow-wrap:anywhere}
 .data-image-credit a{color:#91dbea}
 @media(max-width:620px){#dataTab .data-hero .data-raven-visual{width:40%;max-width:160px}.data-detail .data-hero .data-raven-visual{width:43%}}
+.controller-tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+.controller-tabs button{font-size:clamp(.67rem,1.45vw,.88rem);padding:5px;overflow-wrap:anywhere}
+#intelTab{--ice:#9acfff;--edge:#263e54;--dim:#9cb5c9;color:#dbe8f5;font-variant-numeric:tabular-nums}
+.intel-head,.intel-card summary,.intel-line{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.intel-head{padding:6px 0 14px}
+.intel-head h2{font-size:1.5rem;margin:0;letter-spacing:.015em}
+.intel-kicker{color:var(--ice);font-size:.64rem;font-weight:800;letter-spacing:.12em}
+#intelTab button{min-height:44px;border-radius:8px;padding:7px 10px;background:#10253a;border:1px solid #385e7e;color:#d2e9ff;font-weight:700;font-size:.82rem}
+#intelTab button:disabled{opacity:.46}
+#intelTab #intelExport{background:#15426c;border-color:#549ee4}
+#intelTab button:active:not(:disabled){background:#245789}
+#intelNotice{font-size:.85rem;flex:1;text-align:right;color:var(--ice)}
+.intel-grid,.intel-stack{display:grid;grid-template-columns:minmax(0,1.13fr) minmax(0,1fr);gap:12px;align-items:start}
+.intel-stack{grid-template-columns:minmax(0,1fr)}
+.intel-card{background:linear-gradient(150deg,#101f2e,#09131e 60%);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
+.intel-card summary{list-style:none;min-height:44px;cursor:pointer;padding:0 14px;font-weight:700;font-size:.96rem}
+.intel-card summary::-webkit-details-marker{display:none}
+.intel-card summary span{margin-left:auto;color:var(--ice);font-size:.78rem;letter-spacing:.02em}
+.intel-card summary:after{content:"+";font-size:1.12rem;color:#8db6d9}
+.intel-card[open]>summary:after,.intel-card details[open]>summary:after{content:"−"}
+.intel-card[open]>summary{border-bottom:1px solid var(--edge);background:#14263a}
+.intel-content{padding:10px 14px}
+.intel-metrics,.intel-buttons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.intel-metrics>div{background:#07121d;border:1px solid #1a3044;border-radius:7px;padding:6px 9px;color:var(--dim);font-size:.76rem;overflow-wrap:anywhere}
+.intel-metrics b{display:block;font-weight:650;font-size:1.15rem;line-height:1.2;color:#e2f0ff}
+.intel-metrics b.intel-total{color:#7ec6ff}
+.intel-sub,.intel-line,#intelResearch ol{color:var(--dim);line-height:1.4;font-size:.79rem;margin:6px 0;overflow-wrap:anywhere}
+.intel-line strong{font-weight:500;text-align:right;color:#dcecff}
+.intel-scan{color:#c9e1f9;font-size:.84rem;margin:10px 0}
+.intel-scan progress{width:100%;height:8px;accent-color:#6cbaff}
+.intel-buttons{grid-template-columns:repeat(4,minmax(0,1fr))}
+.intel-card details{border-top:1px solid #203549}
+.intel-card details summary{padding:0;font-weight:600;font-size:.85rem}
+#intelChecks details:first-child{border-top:0}
+#intelChecks summary span{font-size:.78rem;color:#a4bacd;font-weight:500;text-align:right}
+#intelChecks summary:before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:#627990}
+#intelChecks summary.good:before{background:#6dcfff;box-shadow:0 0 8px #388dda88}
+#intelChecks summary.good span{color:#82d2ff}
+#intelChecks summary.bad:before{background:#ed91a7}
+#intelChecks summary.bad span{color:#f6b4c4}
+@media(max-width:900px){.intel-grid{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px}.intel-content{padding:8px 10px}.intel-buttons{grid-template-columns:1fr 1fr}.intel-card summary{font-size:.88rem;padding:0 10px}.intel-metrics>div{padding:6px}.intel-card summary{gap:6px}main.deck-wide .controller-tabs button{font-size:.7rem}}
+@media(max-width:700px){.intel-grid{grid-template-columns:minmax(0,1fr)}.intel-head{flex-wrap:wrap}#intelNotice{flex-basis:100%;order:3;text-align:left}.controller-tabs{gap:4px}.controller-tabs button,main.deck-wide .controller-tabs button{font-size:.62rem}}
+@media(min-width:920px){
+  #intelCounts .intel-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}
+  #intelCounts .intel-metrics>div{padding:6px;font-size:.73rem}
+}
+@media(min-width:920px) and (max-height:850px){
+  main.intel-wide{padding:8px 14px}
+  main.intel-wide .controller-tabs{margin:6px 0}
+  .intel-head{padding:0 0 6px}
+  .intel-head h2{font-size:1.16rem}
+  .intel-content{padding:4px 12px}
+  .intel-sub,.intel-line,.intel-scan{margin:4px 0}
+  .intel-card details summary{min-height:44px}
+  .intel-stack{gap:8px}
+  #intelChecks+.intel-sub{margin:2px 0}
+}
 </style>
 </head>
 <body>
@@ -424,8 +481,47 @@ main.data-wide>.controller-tabs button{min-height:39px}
 </div>
 <main id="controllerMain">
   <div class="top"><div class="brand">MONGREL HUD</div><div class="status" id="connection">Connecting…</div></div>
-  <div class="controller-tabs"><button type="button" id="hudTabButton" class="active">HUD CONTROL</button><button type="button" id="carrierTabButton">CARRIER PA</button><button type="button" id="deckTabButton">CONTROL PANEL</button><button type="button" id="dataTabButton">DATA DISPLAY</button></div>
+  <div class="controller-tabs"><button type="button" id="hudTabButton" class="active">HUD CONTROL</button><button type="button" id="carrierTabButton">CARRIER PA</button><button type="button" id="deckTabButton">CONTROL PANEL</button><button type="button" id="dataTabButton">DATA DISPLAY</button><button type="button" id="intelTabButton">INTELLIGENCE</button></div>
 
+  <section id="intelTab" class="hidden" aria-label="Local intelligence">
+    <div class="intel-head">
+      <div><div class="intel-kicker">MONGREL SCOUT / LOCAL ONLY</div><h2>Intelligence</h2></div>
+      <div id="intelNotice" role="status" aria-live="polite"></div>
+      <button type="button" id="intelRefresh">Refresh status</button>
+    </div>
+    <div class="intel-grid">
+      <div class="intel-stack">
+        <details class="intel-card" id="intelEvidence" open>
+          <summary>Evidence collection <span id="intelEnabled"></span></summary>
+          <div class="intel-content">
+            <div id="intelCounts"></div>
+            <div class="intel-sub" id="intelLast"></div>
+            <div class="intel-scan" id="intelScan"></div>
+            <div class="intel-buttons">
+              <button type="button" id="intelScanNew" disabled>Scan new</button>
+              <button type="button" id="intelFull" disabled>Rescan all</button>
+              <button type="button" id="intelCancel" disabled>Cancel</button>
+              <button type="button" id="intelExport" disabled>Export JSON</button>
+            </div>
+            <div class="intel-sub" id="intelFile"></div>
+            <details id="intelResearch"><summary>Unverified research <span id="intelOpen"></span></summary>
+              <div class="intel-sub">Collection alone cannot verify a gameplay change.</div><ol id="intelGaps"></ol>
+            </details>
+          </div>
+        </details>
+        <details class="intel-card" id="intelLocal" open>
+          <summary>Local intelligence <span id="intelSpace"></span></summary>
+          <div class="intel-content"><div id="intelCoverage"></div><div id="intelSources"></div></div>
+        </details>
+      </div>
+      <details class="intel-card" id="intelHealth" open>
+        <summary>Connection health <span id="intelHealthTime"></span></summary>
+        <div class="intel-content"><div id="intelChecks"></div>
+          <div class="intel-sub">Tap a row for details. Refresh reads local status only.</div>
+        </div>
+      </details>
+    </div>
+  </section>
   <section id="dataTab" class="hidden">
     <div class="data-banner"><div><div class="data-kicker">MONGREL // SYSTEM INTELLIGENCE</div><h2 id="dataSystemName">Awaiting telemetry</h2><div id="dataSystemMeta" class="data-sub"></div></div><div><div class="data-status" id="dataSource">Waiting for Scout</div><div class="data-banner-tools"><button class="data-button" id="dataRefresh" type="button">REFRESH DATA</button><button class="data-button" id="dataLayoutOpen" type="button" aria-label="Configure Data Display layout">LAYOUT · 4</button></div></div></div>
     <div class="data-grid" id="dataGrid">
@@ -945,12 +1041,14 @@ var flaggedDepositToReview=null;
  var savedDepositScope="",savedDepositOpen=Object.create(null);
 function showControllerTab(name){
   deckCancelInputs();
-  controllerTab=["carrier","deck","data"].includes(name)?name:"hud";
+  controllerTab=["carrier","deck","data","intel"].includes(name)?name:"hud";
   if(controllerTab!=="data")closeDataDetail();
-  ["hud","carrier","deck","data"].forEach(function(tab){el(tab+"Tab").classList.toggle("hidden",controllerTab!==tab);el(tab+"TabButton").classList.toggle("active",controllerTab===tab)});
-  el("controllerMain").classList.toggle("deck-wide",controllerTab==="deck"||controllerTab==="data");
+  ["hud","carrier","deck","data","intel"].forEach(function(tab){el(tab+"Tab").classList.toggle("hidden",controllerTab!==tab);el(tab+"TabButton").classList.toggle("active",controllerTab===tab)});
+  el("controllerMain").classList.toggle("deck-wide",controllerTab==="deck"||controllerTab==="data"||controllerTab==="intel");
   el("controllerMain").classList.toggle("data-wide",controllerTab==="data");
+  el("controllerMain").classList.toggle("intel-wide",controllerTab==="intel");
   if(controllerTab!=="data"){setDataFocus("");closeDataLayout()}else applyDataLayout();
+  if(controllerTab==="intel")refreshIntelligence("status");
   if(controllerTab==="deck")readDeck();
   if(controllerTab==="data"){renderDataDisplay();refreshDataDisplay(false)}
 }
@@ -1601,12 +1699,141 @@ async function refreshDataRemote(force){
     }
   }finally{dataRemoteLoading=false;if(controllerTab==="data")renderDataDisplay()}
 }
+var intelBusy=false,intelAttempt=0,intelFeedback="";
+function intelAge(value){
+  if(value==null||value==="")return "Unknown";
+  var stamp=typeof value==="number"?value*1000:Date.parse(value);
+  if(!Number.isFinite(stamp))return "Unknown";
+  var seconds=Math.floor((Date.now()-stamp)/1000);
+  if(seconds< -60)return "Check clock";
+  if(seconds<60)return "Just now";
+  if(seconds<3600)return Math.floor(seconds/60)+" min ago";
+  if(seconds<86400)return Math.floor(seconds/3600)+" h ago";
+  return Math.floor(seconds/86400)+" d ago";
+}
+function cachedAge(source){
+  var observed=dataObj(source.data).updatedAt;
+  return observed&&Number.isFinite(Date.parse(observed))?" · reported "+intelAge(observed):" · retrieved "+intelAge(source.fetchedAt);
+}
+function intelFold(details){
+  try{localStorage.setItem("mongrel.intel."+details.id,details.open?"open":"closed")}catch(_){}
+}
+function intelRestore(details){
+  try{var saved=localStorage.getItem("mongrel.intel."+details.id);if(saved)details.open=saved==="open"}catch(_){}
+  details.ontoggle=function(){intelFold(details)};
+}
+function intelMetrics(items){
+  return '<div class="intel-metrics">'+items.map(function(pair,i){
+    return '<div><b class="'+(i===0?"intel-total":"")+'">'+dataText(pair[1])+'</b>'+escapeHtml(pair[0])+'</div>';
+  }).join("")+'</div>';
+}
+function intelRecovery(state){
+  return ({
+    "connected":"Last successful local check or request. No action needed.",
+    "disconnected":"Check that EDMC is running and Mongrel Scout is enabled.",
+    "not configured":"Check the integration settings on the PC.",
+    "disabled":"Enable this feature in Mongrel Scout settings if needed.",
+    "incompatible":"Update Scout and restart EDMC. Other HUD controls remain available.",
+    "stale":"Last observation is over five minutes old. Use the normal display or check the game connection.",
+    "timeout":"The request timed out. Retry from its usual panel later.",
+    "TLS validation failed":"Check the PC clock and trusted certificates. Keep verification enabled.",
+    "authentication failed":"Check the local Windows profile or provider sign-in. No credentials are shown here.",
+    "rate limited":"Wait before trying again. Repeated requests can prolong the limit.",
+    "unavailable":"Check the service or local storage and try again later.",
+    "network or TLS failure":"Check the connection and certificate trust on the PC.",
+    "invalid response":"The service returned an unusable reply. Check for an update.",
+    "DNS failure":"Check the PC network and DNS settings.",
+    "unknown":"No observation yet. Use this feature normally to record a result.",
+    "recovered":"A damaged store was set aside. Rescan the original journals to restore available history.",
+    "interrupted":"Check disk space and run Scan new to resume.",
+    "folder unavailable":"Check EDMC’s journal folder setting.",
+    "no journals":"Check the selected journal folder and start Elite.",
+    "complete":"All available complete lines were examined. Partial lines wait for the next scan.",
+    "cancelled":"Scan new resumes at the last committed record.",
+    "scanning":"The background scanner can be cancelled safely.",
+    "idle":"Scan new checks for unread journal records."
+  })[state]||"Check the integration on the PC.";
+}
+function renderIntelChecks(rows){
+  var host=el("intelChecks");
+  // Keep disclosure elements mounted as ages and progress change.
+  if(host.datasetCount!==rows.length){
+    host.innerHTML=rows.map(function(row,i){return '<details id="intelCheck'+i+'"><summary></summary><div class="intel-sub"></div></details>'}).join("");
+    host.datasetCount=rows.length;
+    host.querySelectorAll("details").forEach(intelRestore);
+  }
+  rows.forEach(function(row,i){
+    var item=el("intelCheck"+i),summary=item.querySelector&&item.querySelector("summary");
+    if(!summary)return;
+    var label=row.state||"unknown";
+    summary.className=["connected","complete","scanning"].includes(label)?"good":["unknown","disabled","not configured","idle","cancelled"].includes(label)?"":"bad";
+    summary.innerHTML=escapeHtml(row.name)+'<span>'+escapeHtml(label.charAt(0).toUpperCase()+label.slice(1))+'</span>';
+    item.querySelector("div").textContent=(row.detail?row.detail+" · ":"")+"Last success or observation · "+intelAge(row.last)+
+      (row.attempt?" · Last request · "+intelAge(row.attempt):"")+". "+intelRecovery(label);
+  });
+}
+function renderIntelligence(result){
+  var s=result.store||{},scan=s.scan||{},known=Number.isInteger(s.count),counts=s.counts||{},sources=s.sources||{};
+  function count(key){return known?(counts[key]??0):null}
+  setText(el("intelEnabled"),!known?"Unavailable":s.enabled?"Enabled":"Disabled");
+  el("intelCounts").innerHTML=intelMetrics([["Unique",s.count],["Systems",count("system")],["Services",count("services")],
+    ["Crime",count("crime")],["Targets",count("target")],["Vouchers",count("redemption")],
+    ["Equipment",count("equipment")],["Markets",count("market")],["Bodies",count("body")],["Unclassified",count("unclassified")]]);
+  setText(el("intelLast"),s.lastEvent?"Last collected · "+s.lastEvent+" · "+s.lastStamp:known?"No observations collected":"Waiting for local storage");
+  var active=scan.state==="scanning",scanText="Journal scan · "+(scan.state||"unknown");
+  if(Number.isInteger(scan.total))scanText+=" · "+scan.files+"/"+scan.total+" files · "+scan.lines+" lines";
+  if(scan.skipped||scan.errors)scanText+=" · "+scan.skipped+" skipped · "+scan.errors+" file errors";
+  if(s.dropped)scanText+=" · "+s.dropped+" dropped";
+  el("intelScan").innerHTML=escapeHtml(scanText)+(active&&scan.total?'<progress value="'+Number(scan.files)+'" max="'+Number(scan.total)+'"></progress>':"");
+  el("intelScanNew").disabled=el("intelFull").disabled=!s.enabled||!s.ready||active;
+  el("intelCancel").disabled=!active;
+  el("intelExport").disabled=!known||!s.ready||!s.count;
+  setText(el("intelFile"),(s.exported?"Exported "+intelAge(s.exported)+" · ":"")+"PC only · %LOCALAPPDATA%/MongrelScout/evidence.json");
+  setText(el("intelOpen"),s.research?String(s.research.length):"—");
+  el("intelGaps").innerHTML=(s.research||[]).map(v=>"<li>"+escapeHtml(v)+"</li>").join("");
+  setText(el("intelSpace"),known?(s.bytes/1048576).toFixed(1)+" / "+(s.limit/1048576)+" MiB":"—");
+  el("intelCoverage").innerHTML=intelMetrics([["Systems",s.systems],["Stations",s.stations],["Bodies",s.bodies]]);
+  var sourceRows=[["Live journal",intelAge(sources.live)],["Journal history",intelAge(sources.history)],
+    ["Community directories",known?s.reports+" · last saved "+intelAge(s.fetchedAt):"—"],["Retention",known?s.days+" days from collection":"—"]];
+  el("intelSources").innerHTML='<div class="intel-sub">Unique journal locations by ID · age from observation</div>'+sourceRows.map(pair=>'<div class="intel-line">'+escapeHtml(pair[0])+'<strong>'+escapeHtml(pair[1])+'</strong></div>').join("");
+  setText(el("intelNotice"),result.problem?intelRecovery(result.problem):s.error||intelFeedback||(s.enabled?"Observations stay on this PC.":"Enable collection in EDMC’s Mongrel Scout settings."));
+  setText(el("intelHealthTime"),result.health?"Local check":"Offline");
+  renderIntelChecks(result.health||[]);
+}
+function intelOffline(error){
+  if(controllerTab!=="intel")return;
+  renderIntelligence({problem:"disconnected"});
+  setText(el("intelNotice"),error.status===401?"Pair this controller with the HUD again.":"Local status unavailable. Check the HUD connection.");
+}
+async function refreshIntelligence(action){
+  if(controllerTab!=="intel"||(!action&&Date.now()-intelAttempt<4000))return;
+  if(intelBusy){
+    if(action&&action!=="status")setText(el("intelNotice"),"Status check in progress. Tap again when ready.");
+    return;
+  }
+  intelAttempt=Date.now();intelBusy=true;
+  if(action&&action!=="status")setText(el("intelNotice"),"Sending local request…");
+  try{
+    var result=await api("/api/intelligence",{action:action||"status"});
+    if(action)intelFeedback=result.problem?"":({full:"Full scan requested",incremental:"Scan requested",cancel:"Cancellation requested",export:"Export requested on the PC"})[action]||"";
+    renderIntelligence(result);
+    intelFeedback="";
+  }catch(e){
+    intelOffline(e);
+  }finally{intelBusy=false}
+}
+["intelEvidence","intelResearch","intelLocal","intelHealth"].forEach(id=>intelRestore(el(id)));
+el("intelTabButton").onclick=function(){showControllerTab("intel")};
+for(var [button,command] of Object.entries({intelRefresh:"status",intelScanNew:"incremental",intelFull:"full",intelCancel:"cancel",intelExport:"export"})){
+  el(button).onclick=refreshIntelligence.bind(null,command);
+}
+
 function dataRemoteTarget(selection){
   var source=dataRemoteMatches(dataRemoteReport,selection)?dataRemoteReport:{},r=dataObj(source.data);
   var header='<h4>'+dataText(selection.name)+'</h4><div class="data-sub">EXTERNAL SYSTEM · Selected navigation target</div>';
   if(!source.data)return header+'<div class="data-sub">'+(source.status==="unavailable"?"Spansh system report unavailable":"Awaiting destination system report…")+'</div>';
   var main=dataArray(r.bodies).find(b=>b.mainStar===true);
-  var freshness=source.status==="stale"?"Spansh unavailable · cached destination report":source.fetchedAt?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":"Spansh · community report";
+  var freshness=source.status==="stale"?"Spansh unavailable · cached destination report"+cachedAge(source):source.fetchedAt?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":"Spansh · community report";
   return header+dataMetrics([["Population",dataFmt(r.population)],["Reported facilities",dataArray(r.stations).length],["Reported bodies",dataArray(r.bodies).length]])+
     dataRows([["Primary star",main&&main.type],["Security (Spansh)",r.security],["Allegiance",r.allegiance],["Government (Spansh)",dataGovernment(r.government)],["Controlling faction",r.controllingFaction],["Economy",r.economy],["Power",r.power]])+
     '<div class="data-sub">'+dataText(freshness)+'</div>'+(r.updatedAt?'<div class="data-sub">System report: '+dataText(r.updatedAt)+'</div>':"");
@@ -1732,7 +1959,7 @@ function renderDataDisplay(){
   var journal=security?"Security (journal): "+security+" · "+observed.timestamp:"";
   setText(el("dataSystemMeta"),[journal,report.security?"Security (Spansh): "+report.security:"",report.allegiance,dataGovernment(report.government)].filter(Boolean).join(" · ")||(state&&state.connected?"Location via Scout":"Last location via Scout"));
   var source=dataReport&&String(dataReport.address)===c.addr?dataReport:{};
-  setText(el("dataSource"),!(state&&state.connected)?"Scout disconnected · last observation":dataLoading?"Receiving Spansh data…":source.status==="available"?(source.fetchedAt?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":"Spansh · retrieval time unknown"):source.status==="stale"?"Spansh unavailable · cached data":source.status==="unavailable"?"Spansh unavailable":"Awaiting community data");
+  setText(el("dataSource"),!(state&&state.connected)?"Scout disconnected · last observation"+(source.data?" · Spansh"+cachedAge(source):""):dataLoading?"Receiving Spansh data…":source.status==="available"?(source.fetchedAt?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":"Spansh · retrieval time unknown"):source.status==="stale"?"Spansh unavailable · cached data"+cachedAge(source):source.status==="unavailable"?"Spansh unavailable":"Awaiting community data");
   var raven=dataObj(report.ravenDesigns);
   var observationRows=dataRows([["Government (journal)",dataGovernment(observed.government,observed.governmentLocalized)],
     ["Localized security",observed.securityLocalized!==security?observed.securityLocalized:""],
@@ -2473,6 +2700,7 @@ el("sourcingResults").onclick=async function(e){
 
 function render(){
   if(!state)return;
+  if(controllerTab==="intel")refreshIntelligence();
   renderDataDisplay();
   renderRavenCart();
   renderSourcingControls();
@@ -2999,7 +3227,7 @@ async function restoreSavedCarrierPlan(){
     if(e&&e.code!=="not_found")setText(el("carrierPlotStatus"),"Saved-route restore unavailable · "+e.message);
   }
 }
-async function load(force){if(!force&&(mutationPending||Date.now()<interactionUntil))return;var epoch=mutationEpoch;try{var next=await api("/api/state");if(epoch!==mutationEpoch||mutationPending)return;state=next;el("pair").classList.add("hidden");render();restoreSavedCarrierPlan()}catch(e){if(e.code==="pair_required")el("pair").classList.remove("hidden")}}
+async function load(force){if(!force&&(mutationPending||Date.now()<interactionUntil))return;var epoch=mutationEpoch;try{var next=await api("/api/state");if(epoch!==mutationEpoch||mutationPending)return;state=next;el("pair").classList.add("hidden");render();restoreSavedCarrierPlan()}catch(e){intelOffline(e);if(e.code==="pair_required")el("pair").classList.remove("hidden")}}
 async function mutate(path,body){
   holdRefresh(900);mutationEpoch++;mutationPending++;
   // A profile response includes layout state. Apply each response before the

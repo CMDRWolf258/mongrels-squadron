@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -1308,3 +1308,44 @@ console.log("✓ Journal and provider scope, contact filters, stale observations
   assert.match(h.node("dataContact").innerHTML,/Bounty.*123 Cr/);
   assert.doesNotMatch(h.node("dataContact").innerHTML,/Global bounty/);
 }
+
+// The paired Intelligence tab is local only, independent of flight/data actions.
+{
+  const h=harness(), c=h.controller;
+  assert.match(html,/id="intelTab" class="hidden"/);
+  c.showControllerTab('intel');
+  assert.equal(h.requests.length,1);
+  const snapshot={health:[],store:{enabled:true,ready:true,count:0,counts:{},systems:0,bodies:0,stations:0,
+    research:['Test <contact>'],days:90,limit:67108864,bytes:32768,scan:{state:'idle'}}};
+  h.respond(h.requests[0],null,snapshot);
+  await tick();
+  assert.equal(h.node('intelEnabled').textContent,'Enabled');
+  assert.match(h.node('intelCounts').innerHTML,/>0<\/b>Unique/);
+  assert.match(h.node('intelGaps').innerHTML,/&lt;contact&gt;/);
+  assert.equal(h.node('intelExport').disabled,true);
+  assert.equal(h.node('intelScanNew').disabled,false);
+  assert.equal(h.node('intelCancel').disabled,true);
+  snapshot.store.count=1;
+  snapshot.store.scan={state:'scanning',files:1,total:3,lines:12,skipped:0,errors:0};
+  for(const [id,action] of [['intelScanNew','incremental'],['intelCancel','cancel'],['intelExport','export']]){
+    const pending=h.node(id).onclick();
+    const req=h.requests.at(-1);
+    assert.equal(req.body.action,action);
+    assert.equal(req.path,'/api/intelligence');
+    h.respond(req,null,snapshot);
+    await pending;
+    assert.equal(h.node('intelCancel').disabled,false);
+    assert.equal(h.node('intelFull').disabled,true);
+  }
+  assert.ok(h.requests.every(r=>r.path==='/api/intelligence'));
+  c.renderIntelligence({problem:'incompatible',health:[]});
+  assert.match(h.node('intelNotice').textContent,/Update Scout/);
+  assert.match(h.node('intelCounts').innerHTML,/—<\/b>Unique/);
+  assert.equal(h.node('intelExport').disabled,true);
+  c.showControllerTab('hud');
+  assert.ok(h.node('intelTab').classList.contains('hidden'));
+  c.setState({connected:true,scout:{system:{name:'A',address:'123'}}});
+  c.setDataReport({address:'123',data:{},status:'stale',fetchedAt:Date.now()/1000-3601});
+  assert.match(h.node('dataSource').textContent,/Spansh unavailable.*cached.*1 h ago/);
+}
+console.log("✓ Local Intelligence controls, missing vs zero, old Scout and stale directory age");

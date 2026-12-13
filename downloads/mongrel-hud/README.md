@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.48 — Local intelligence and diagnostics
+
+Open Intelligence on a paired controller to review evidence coverage, scan journals, export to the PC and check connection health. Enable collection first in Scout 1.14.18 or later. The page uses local status and existing requests. For current and destination systems, Data Display can reuse a matching saved community directory if Spansh is unavailable. Check the source and age before relying on any report. Cached data never drives controls, routing or commodity searches.
+
 ## Mongrel HUD 0.18.47 — Record Cleaner and legal observations
 
 Reported UnderworldContact services now appear as Record Cleaner. Scout 1.14.17 adds separate global and unconfirmed target amounts and a local last-event view in the Ship panel. The Target overlay shows positive amounts, and the controller includes explicit zeros. A scan, confirmation or payoff report does not establish a reward, current balance or payment total.
