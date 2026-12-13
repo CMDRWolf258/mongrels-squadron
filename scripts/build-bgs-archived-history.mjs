@@ -83,7 +83,7 @@ export function buildArchivedBgsHistory(captures=[]) {
   };
 }
 
-export function selectedDailyCommits(log='',step=3,maxDays=90) {
+export function selectedDailyCommits(log='',step=7,maxDays=90) {
   const daily=new Map();
   for(const row of String(log).split('\n')){
     const [sha,date]=row.trim().split('|');
@@ -97,7 +97,7 @@ export function selectedDailyCommits(log='',step=3,maxDays=90) {
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
-  const step=Number(process.env.BGS_ARCHIVE_DAY_STEP||3);
+  const step=Number(process.env.BGS_ARCHIVE_DAY_STEP||7);
   const maxDays=Number(process.env.BGS_ARCHIVE_MAX_DAYS||90);
   const log=execFileSync('git',['log','--format=%H|%cI','--','data/live-bgs.json'],{encoding:'utf8',maxBuffer:8*1024*1024});
   const selected=selectedDailyCommits(log,step,maxDays);
