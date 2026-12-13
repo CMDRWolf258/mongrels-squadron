@@ -16,7 +16,7 @@ jobs:
           python-version: '3.12'
       - name: Validate Scout, Surveyor, HUD and paired-controller integration
         run: |
-          python -m py_compile downloads/mongrel-scout/load.py downloads/mongrel-scout/surveyor.py downloads/mongrel-scout/surveyor_history.py downloads/mongrel-scout/surveyor_intel.py downloads/mongrel-scout/surveyor_edd_bridge.py downloads/mongrel-scout/mission_sync.py downloads/mongrel-hud/mongrel_hud.py
+          python -m py_compile downloads/mongrel-scout/load.py downloads/mongrel-scout/surveyor.py downloads/mongrel-scout/surveyor_history.py downloads/mongrel-scout/surveyor_intel.py downloads/mongrel-scout/surveyor_edd_bridge.py downloads/mongrel-scout/mission_sync.py downloads/mongrel-scout/intelligence.py downloads/mongrel-scout/raven_colonization.py downloads/mongrel-hud/mongrel_hud.py
           python scripts/test-scout-mission-sync.py
           python scripts/test_surveyor.py
           python scripts/test_surveyor_bio.py
@@ -53,31 +53,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Package complete current Scout plugin, including mission sync
-        run: |
-          python - <<'PY'
-          import re, zipfile
-          from pathlib import Path
-          src = Path('downloads/mongrel-scout')
-          expected = [
-            'load.py', 'mission_sync.py', 'surveyor.py', 'surveyor_intel.py',
-            'surveyor_history.py', 'surveyor_edd_bridge.py',
-            'README.md', 'SURVEYOR_BIO_PREDICTIONS.md', 'EXOBIOLOGY_TESTING.md',
-            'THIRD_PARTY_NOTICES.md', 'licenses/Apache-2.0.txt',
-          ]
-          for name in expected:
-              assert (src/name).is_file(), name
-          version = re.search(r'^PLUGIN_VERSION\s*=\s*["\x27]([^"\x27]+)', (src/'load.py').read_text(), re.M)
-          assert version, 'Scout version unavailable'
-          Path('package').mkdir(exist_ok=True)
-          path = Path('package/MongrelScout-Exobiology-TEST.zip')
-          with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
-              for name in expected:
-                  z.write(src/name, 'MongrelScout/'+name)
-          with zipfile.ZipFile(path) as z:
-              assert set(z.namelist()) == {'MongrelScout/'+name for name in expected}
-          print('Validated Scout', version.group(1), 'with', len(expected), 'required files')
-          PY
+      - name: Package and verify complete current Scout plugin
+        run: python scripts/package-scout-test.py --output package/MongrelScout-Exobiology-TEST.zip
       - uses: actions/upload-artifact@v4
         with:
           name: MongrelScout-Exobiology-TEST
@@ -94,11 +71,18 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build dependencies
-        run: python -m pip install --disable-pip-version-check pyinstaller pillow "rapidocr-onnxruntime==1.4.4" zeroconf
+        run: python -m pip install --disable-pip-version-check pyinstaller pillow "rapidocr-onnxruntime==1.4.4" zeroconf certifi truststore
       - name: Build independent Exobiology test HUD
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name MongrelHUD --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --add-data "downloads/mongrel-hud/controller.html;." downloads/mongrel-hud/mongrel_hud.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name MongrelHUD --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." downloads/mongrel-hud/mongrel_hud.py
+          $report = Join-Path $PWD "sourcing-tls-report.json"
+          $proc = Start-Process -FilePath (Join-Path $PWD "dist/MongrelHUD.exe") -ArgumentList "--sourcing-self-test", "`"$report`"" -Wait -PassThru
+          if (-not (Test-Path $report)) { throw "Packaged HUD TLS self-test produced no report" }
+          Get-Content $report
+          $check = Get-Content $report -Raw | ConvertFrom-Json
+          if ($proc.ExitCode -ne 0 -or -not $check.ok) { throw "Packaged HUD TLS self-test failed" }
+          if (-not $check.liveMarket.ok) { Write-Warning "Live Spansh probe failed: $($check.liveMarket.error)" }
           New-Item -ItemType Directory -Force -Path package | Out-Null
           Copy-Item dist/MongrelHUD.exe package/MongrelHUD.exe
           Copy-Item downloads/mongrel-hud/README.md package/README.md
