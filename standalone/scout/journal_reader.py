@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 from datetime import datetime
+from inventory import ShipInventory
 
 
 MAX_LINE = 256 * 1024
@@ -88,8 +89,14 @@ def status_snapshot(directory: Path) -> dict:
                 flags[key] = value
         if "Flags" not in flags:
             return {"status": "invalid"}
+        from inventory import amount
+        fuel = data.get("Fuel")
+        levels = ({key: value for key in ("FuelMain", "FuelReservoir")
+                   if (value := amount(fuel.get(key))) is not None}
+                  if isinstance(fuel, dict) else {})
         return {"status": "observed", "timestamp": timestamp,
-                "commanderVerified": False, "historicalOnly": True, **flags}
+                "commanderVerified": False, "historicalOnly": True, **flags,
+                "fuel": levels}
     except FileNotFoundError:
         return {"status": "missing"}
     except OSError:
@@ -116,6 +123,7 @@ class JournalReader:
         self.offset = 0
         self.discarding = False
         self.observation = Observation()
+        self.inventory = ShipInventory()
 
     def _reset(self, path=None, identity=None):
         self.path = path
@@ -123,6 +131,7 @@ class JournalReader:
         self.offset = 0
         self.discarding = False
         self.observation = Observation()
+        self.inventory = ShipInventory()
 
     def _continuous(self, newest: Path, stream) -> bool:
         if self.path is None or self.discarding or self.observation.shutdown_observed:
@@ -162,10 +171,10 @@ class JournalReader:
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
                 if newest != self.path:
-                    retained = self.observation if self._continuous(newest, stream) else None
+                    retained = (self.observation, self.inventory) if self._continuous(newest, stream) else None
                     self._reset(newest, identity)
                     if retained is not None:
-                        self.observation = retained
+                        self.observation, self.inventory = retained
                 elif identity != self.identity or stat.st_size < self.offset:
                     self._reset(newest, identity)
                 stream.seek(self.offset)
@@ -191,7 +200,16 @@ class JournalReader:
                     except (ValueError, UnicodeError, RecursionError):
                         continue
                     if isinstance(event, dict):
+                        previous_commander = self.observation.commander
                         self.observation.accept(event)
+                        if previous_commander != self.observation.commander:
+                            self.inventory = ShipInventory()
+                        if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
+                            self.inventory.observe(event, self.observation.commander)
+                # Resolve only after all available journal entries have been read.
+                # A still-unread mutation might otherwise invalidate the reference.
+                if stream.tell() == self.offset and os.fstat(stream.fileno()).st_size == self.offset:
+                    self.inventory.resolve(self.directory)
                 return self.snapshot("observed", unread=stat.st_size > self.offset)
         except OSError:
             # Do not serve previously observed identity as a fresh successful read.
@@ -201,7 +219,8 @@ class JournalReader:
         return {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
                 "unread": unread, "observation": asdict(self.observation)
                 if status == "observed" else None,
-                "dashboard": status_snapshot(self.directory)}
+                "dashboard": status_snapshot(self.directory),
+                "inventory": self.inventory.snapshot() if status == "observed" else None}
 
 
 def main() -> int:
