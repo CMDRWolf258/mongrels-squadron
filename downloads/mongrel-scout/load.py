@@ -3044,7 +3044,7 @@ def _site_read_delay(failures, report):
 
 
 def _manifest_compatibility_failure(report):
-    # Only an explicitly unsupported/invalid manifest warrants legacy fallback.
+    # Compatibility fallback: only an explicitly unsupported/invalid manifest warrants legacy fallback.
     # A timeout, resource limit, auth error or server failure does not.
     return (report.get("upstreamStatus") in (404,405,501)
             or report.get("error") == "invalid_hud_manifest")
