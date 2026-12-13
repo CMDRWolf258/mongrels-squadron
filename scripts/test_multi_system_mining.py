@@ -21,7 +21,7 @@ tree = ast.parse(file.read_text(encoding="utf-8"))
 wanted = {
     "local_mining_scope", "local_mining_point", "short_body_name",
     "body_type_for_short_name", "great_circle_nav",
-    "canonical_multisystem_center",
+    "canonical_multisystem_center", "_mining_reference_rows", "_mining_reference_entries",
 }
 functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
 assert {x.name for x in functions} == wanted
@@ -36,7 +36,7 @@ method_names = {
     "_next_local_mining_id_locked", "set_site_center", "report_deposit",
     "_nearest_local_mining_deposit", "review_local_mining_deposit",
     "publish_local_mining_record",
-    "mining_commodity_choices", "mining_browser_catalog",
+    "mining_commodity_choices", "mining_browser_catalog", "_remember_mining_reference",
     "refresh_mining_browser_directory", "select_mining_browser_system",
     "browse_mining_system", "navigate_mining_browser_result",
     "mining_browser_navigation_status", "_mining_nav_on_current_body",
@@ -46,6 +46,8 @@ methods = [x for x in classes[0].body if isinstance(x, ast.FunctionDef) and x.na
 assert {x.name for x in methods} == method_names
 container = ast.ClassDef(name="Harness", bases=[], keywords=[], body=methods, decorator_list=[])
 scope = {
+    "MINING_REFERENCE_AGE": 30*86400, "MINING_REFERENCE_SYSTEMS": 8,
+    "MINING_REFERENCE_ROWS": 500, "MINING_REFERENCE_BYTES": 512*1024,
     "Any": Any, "math": math, "re": re, "time": time, "json": json, "urllib": urllib,
     "MULTI_MINING_REMOTE_READS_ENABLED": False,  # Isolate offline regression from new optional network reads
     "SCOUT_MINING_REPORT_URL": "http://127.0.0.1:43857/v1/mining/report",
@@ -94,6 +96,7 @@ def make(store, state):
     app.scout_state = lambda: app.current
     app.mining_lock = threading.RLock()
     app.mining_sites = []
+    app.mining_status = {"ok":False,"depositsOk":False}
     app.mining_centers = []
     return app
 

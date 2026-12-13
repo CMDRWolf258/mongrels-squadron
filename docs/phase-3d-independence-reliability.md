@@ -82,3 +82,9 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 - HUD 0.18.58 renders separate historical reference on iPad and cold-cache PC mission/alert panels. No active alert cue from an unverified feed.
 - Existing local mining observations and saved mining centers are retained unchanged. Shared deposit restart persistence remains a separate follow-up; do not restore shared coordinates into live navigation or report workflows without validating scope and provenance.
 - [ ] Automated checks and release verification. [ ] Physical Serenity outage/restart/reconnection testing.
+
+### Stage 3C follow-up — Shared mining deposit reference
+
+- HUD 0.18.59 retains validated shared deposit coordinates from the existing periodic 10-16 read and on-demand multi-system reads. Exact system address/name, body, signal, ID and finite coordinate checks; maximum eight systems, 500 rows per system, 512 KiB serialized reference, 30-day display limit. Unchanged references are refreshed at most hourly; successful empty reads remove older entries. No new network requests or Scout changes.
+- Historical systems appear in the local browser catalog, with separate historicalDeposits and retrieval timestamp when live records are unavailable. Historical rows are never loaded into compass, navigation, sharing, duplicate-review or central-report data. Previously saved local deposits and centers remain unchanged.
+- [ ] Automated checks and Windows release verification. [ ] Physical iPad browser restart/outage, recovery, filters and coordinates; existing 10-16 data with missing explicit ID64 is excluded from this reference.
