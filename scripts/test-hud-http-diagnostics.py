@@ -359,6 +359,32 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.app.snapshot.data["status"]={"destination":{"name":"Remote","systemAddress":"555"}}
             self.assertEqual(self.app.data_display(target=True)["status"],"unavailable")
 
+    def test_historical_market_fallback_never_enters_plan(self):
+        from datetime import datetime, timezone, timedelta
+        now=datetime.now(timezone.utc)
+        request={"system":"Diaba","radius":50,"pad":3,"days":1,
+                 "needs":{"steel":{"name":"Steel","quantity":10},"gold":{"name":"Gold","quantity":10}}}
+        row={"commodityName":"steel","systemName":"Diaba","systemAddress":"123",
+             "stationName":"Test Port","stationType":"Orbis","marketId":"456","maxLandingPadSize":3,
+             "updatedAt":now.isoformat(),"stock":20,"buyPrice":100}
+        invalid=[{**row,"marketId":"457","systemName":"Sol"},
+                 {**row,"marketId":"458","maxLandingPadSize":2},
+                 {**row,"marketId":"459","updatedAt":(now-timedelta(days=2)).isoformat()},
+                 {**row,"marketId":"460","commodityName":"gold"},
+                 {**row,"marketId":"461","stationType":"FleetCarrier"}]
+        with patch.object(hud,"local_intelligence",return_value={"ok":True,"result":[row,*invalid]}) as local, \
+                patch.object(hud,"sourcing_collection_plan") as plan:
+            self.assertEqual(hud.historical_sourcing(request,[]),[])
+            local.assert_not_called()
+            result=hud.historical_sourcing(request,["steel"])
+            local.assert_called_once_with("local_market",{"system":"Diaba","keys":["steel"]})
+            self.assertEqual(len(result),1)
+            self.assertEqual(result[0]["materials"][0]["provider"],"Local Scout observation")
+            self.assertNotIn("planOrder",result[0])
+            plan.assert_not_called()
+        with patch.object(hud,"local_intelligence",return_value={"error":"incompatible"}):
+            self.assertEqual(hud.historical_sourcing(request,["steel"]),[])
+
     def test_loopback_capability_stays_local(self):
         key = "a"*64
         root = Path(self.temp.name) / "MongrelScout"
