@@ -1,3 +1,7 @@
+## Scout 1.14.26 — Saved squadron reference
+
+Keeps a bounded 64 KiB display-only projection of the last successful squadron feed in EDMC configuration, scoped to the same commander, endpoint and credential fingerprint, with a 48-hour display limit. Includes order text, BGS watch entries and alert text; excludes action IDs, balances, progress counters and navigation activation. No new network polling or cloud storage. This is a local historical copy, not verification of current access or orders.
+
 ## Scout 1.14.25 — Saved flight manifest
 
 Retains the last verified active ship-route manifest and checkpoint in local EDMC configuration (128 KiB maximum, 512 waypoints). Matched by commander, ship name and hull ID where available. When the site feed is unavailable, the itinerary is display-only: no automatic advancement, clipboard copying, completion writes or activation. A verified inactive feed clears the saved plan. Existing route checkpoints resume when the site confirms the active route.
