@@ -1265,4 +1265,6 @@ assert.match(readFileSync('downloads/mongrel-scout/load.py','utf8'),/server_reje
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_scout_intelligence.py'], {stdio:'inherit'});
 // Exercise the actual private ZIP builder on every Scout smoke run.
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/package-scout-test.py'], {stdio:'inherit'});
+// Independent Scout foundation must work without EDMC or provider access.
+execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_journal.py'], {stdio:'inherit'});
 assert.doesNotMatch(readFileSync('downloads/mongrel-scout/intelligence.py','utf8'), /https?:|import (?:requests|urllib|socket|http)/);
