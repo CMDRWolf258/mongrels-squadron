@@ -82,3 +82,47 @@ assert other.is_active("Wolf258",7582) is True
 assert module.stamp("not-a-time")==""
 assert module.mission_id(None) is None
 print("Scout mission cross-PC client acceptance PASSED (bootstrap, active IDs, retry, tombstones)")
+
+# Exercise production display-only journal ledger without importing EDMC.
+import ast
+from collections.abc import Mapping
+source=ROOT/"downloads/mongrel-scout/load.py"
+tree=ast.parse(source.read_text(encoding="utf-8"))
+names={"MiningSession","MissionIntelligence","_cmdr_cache_key","_commodity_key","_commodity_display"}
+nodes=[n for n in tree.body if isinstance(n,(ast.ClassDef,ast.FunctionDef)) and n.name in names]
+import re
+scope={"datetime":datetime,"Mapping":Mapping,"re":re,"Any":object}
+exec(compile(ast.Module(body=nodes,type_ignores=[]),str(source),"exec"),scope)
+ledger=scope["MissionIntelligence"]()
+def obs(kind, minute=0, cmdr="Wolf258", **kw):
+    ledger.observe(cmdr,{"event":kind,"timestamp":f"2026-12-13T01:{minute:02}:00Z",**kw},"Diaba","Port")
+now=scope["MiningSession"].stamp("2026-12-13T01:05:00Z")
+big=2**63+12
+obs("MissionAccepted",MissionID=big,Name="Mission_Delivery",LocalisedName="Deliver Gold",Commodity="Gold",Count=100,Reward=500000,Expiry="2026-12-13T02:00:00Z",DestinationSystem="Old",DestinationStation="Old Port",Wing=False)
+obs("MissionAccepted",MissionID=2,Name="Mission_Massacre",KillCount=5,Target="Pirates")
+s=ledger.snapshot(now)
+assert not s["fullBoard"] and len(s["active"])==2
+assert s["active"][0]["id"]==str(big) and s["active"][0]["expirySeconds"]==3300
+assert s["active"][0]["remaining"] is None
+obs("Missions",1,Active=[{"MissionID":big},{"MissionID":2},{"MissionID":3,"Name":"Mission_Courier"}])
+assert ledger.snapshot(now)["fullBoard"]
+obs("CargoDepot",2,MissionID=big,TotalItemsToDeliver=100,ItemsDelivered=45,CargoType="Gold")
+obs("MissionRedirected",3,MissionID=big,NewDestinationSystem="New")
+row=ledger.snapshot(now)["active"][0]
+assert row["remaining"]==55 and row["destinationSystem"]=="New" and "destinationStation" not in row
+obs("CargoDepot",2,MissionID=big,ItemsDelivered=1)
+assert ledger.snapshot(now)["active"][0]["delivered"]==45
+obs("MissionCompleted",4,MissionID=big,Reward=500000)
+s=ledger.snapshot(now)
+assert len(s["active"])==2 and s["recentOutcomes"][0]["reportedReward"]==500000
+obs("Missions",5,Active=[{"MissionID":2}])
+assert len(ledger.snapshot(now)["active"])==1 and len(ledger.snapshot(now)["recentOutcomes"])==1
+obs("Missions",6,Active=[{"MissionID":None}])
+assert len(ledger.snapshot(now)["active"])==1
+obs("MissionRedirected",7,MissionID=999,NewDestinationSystem="Unknown")
+assert len(ledger.snapshot(now)["active"])==1
+obs("Missions",8,cmdr="Other",Active=[])
+assert ledger.snapshot(now)["fullBoard"] and not ledger.snapshot(now)["recentOutcomes"] and not ledger.snapshot(now)["active"]
+obs("Shutdown",9,cmdr="Other")
+assert ledger.snapshot(now)["status"]=="waiting"
+print("Mission Intelligence: membership, full-width IDs, explicit progress, redirects, stale events, closure and commander isolation passed")

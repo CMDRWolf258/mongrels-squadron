@@ -17,3 +17,11 @@ HUD 0.18.49, Scout unchanged at 1.14.18. Existing controller snapshot and render
 - [x] Current hold and limpets only from coherent ship inventory; conditional time-to-full assumes net fill equals refined output and excludes unverified surface pickups. Gross hold/output estimates use only existing observed Market items with positive demand covering quantities, at most six hours old. No extra requests, price claims, net profit or reward changes.
 - [x] Synthetic Scout and controller tests, HUD overlay fixtures and release version updates (Scout 1.14.19, HUD 0.18.50).
 - [ ] Verify physical game journal events, both mining styles and paired iPad/PC overlay on Serenity. A surface cargo pickup does not establish mining origin; surface-specific verified collection and live pricing coverage remain evidence-dependent. Session history does not survive Scout restart.
+
+## Stage 3 — Personal Mission Intelligence
+
+- [x] Separate read-only local journal mission membership/details ledger with full-width IDs, bounded active records and recent observed outcomes. Login, logout and commander switches reset it. Full board membership is distinct from detailed acceptance, redirects and depot observations; no invented completion, progress or reward.
+- [x] Interchangeable iPad Mission Intelligence module and Missions preset, with explicit context suggestion. Existing squadron Mission Control and cargo allocation remain separate and unchanged.
+- [x] Advertised credit rewards, actual reported terminal rewards, deadlines (passed is not failed), destinations, cargo progress and target requirements where supplied. Unknown stays unknown; no kill attribution or automatic mission actions.
+- [x] Synthetic journal and controller regression fixtures, Scout 1.14.20 and HUD 0.18.51. No new storage, sync, API or Cloudflare runtime consumption.
+- [ ] Physical Serenity testing and real journal evidence for redirects, mission variants, expirations and non-cargo progress. Older accepted mission details are not reconstructed from history in this stage.

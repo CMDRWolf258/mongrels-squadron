@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.51 — Personal Mission Intelligence
+
+The new Missions preset uses the interchangeable Mission Intelligence module, Navigation Target and Cargo Manifest. Shows locally observed active mission membership, objectives where reported, destination and redirects, advertised credits, absolute expiry and deadline, explicit cargo depot progress and recent journal outcomes. Missing fields stay unknown. The existing grouped cargo allocation is separate, and squadron Mission Control and rewards are unchanged. Requires Scout 1.14.20; no new polling, API, storage or cloud operations.
+
 ## Mongrel HUD 0.18.50 — Mining Intelligence
 
 The Data Display Mining preset includes Mining Intelligence, navigation target and cargo. Select Mining Intelligence in any module slot. The optional **Mining Session** PC overlay is off by default, independently configurable in Overlay Options, and does not replace the existing surface deposit Mining Intel overlay. Both displays share Scout 1.14.19's existing local snapshot. Refined output, elapsed wall time, gross rate, SRV pickups (unverified origin), current ship hold, limpets and conditional fill projection are separated. Value is unknown unless a recent already-observed market quote covers the quantity; estimates are gross, not profit. Older Scout versions show an upgrade notice. No new polling, paid infrastructure or changes to rewards.

@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -1407,3 +1407,21 @@ console.log("✓ Context Intelligence: explicit local signals, no automatic layo
  assert.match(html,/data-panel-visible="miningintel"/);
 }
 console.log("✓ Mining Intelligence shared snapshot, safe disconnected display, independent overlay and preset");
+
+{
+ const h=harness(),c=h.controller;
+ const board={status:"observed",fullBoard:true,updatedAt:"2026-12-13T01:00:00Z",active:[{id:"9223372036854775820",name:"Deliver <Gold>",destinationSystem:"Diaba",reward:500000,expirySeconds:-1,required:100,delivered:45,remaining:55}],recentOutcomes:[{name:"Courier",outcome:"MissionCompleted",reportedReward:5000}]};
+ const sc={missionIntelligence:board};
+ const out=c.dataMissionIntelligence(sc,true);
+ assert.match(out,/Deliver &lt;Gold&gt;/);assert.match(out,/9223372036854775820/);assert.match(out,/45 \/ 100 t/);assert.match(out,/deadline passed · outcome unconfirmed/);assert.match(out,/RECENT JOURNAL OUTCOMES/);
+ assert.doesNotMatch(c.dataMissionIntelligence(sc,false),/Diaba/);
+ assert.match(c.dataMissionIntelligence({},true),/Scout update required/);
+ assert.equal(c.dataContext({connected:true,scout:sc}).suggestion,"Missions");
+ const before=JSON.stringify(c.getDataLayout());
+ c.setState({connected:true,scout:sc});c.openDataLayout();
+ assert.equal(JSON.stringify(c.getDataLayout()),before);
+ assert.equal(h.node("dataContextApply").onclick(),true);
+ assert.equal(c.getDataLayout().modules.System,"missions");
+ assert.equal(h.requests.length,0);
+}
+console.log("✓ Personal mission display, expiry uncertainty, explicit cargo progress and local preset");
