@@ -11,6 +11,7 @@ import hmac
 import json
 import secrets
 import threading
+from inventory_comparison import amount, boolean, standalone_totals
 
 SCHEMA = 1
 MAX_BODY = 16 * 1024
@@ -34,6 +35,7 @@ def project(snapshot):
     inv = (data.get("inventory") or {}) if observed else {}
     ship = inv.get("ship") or {}
     cargo = inv.get("cargo") or {}
+    fuel = ship.get("FuelCapacity") or {}
     return {
         "schemaVersion": SCHEMA,
         "source": "standalone-scout-development",
@@ -52,8 +54,15 @@ def project(snapshot):
                  "shipId": _count(ship.get("shipId")),
                  "observedAt": _text(ship.get("timestamp")),
                  "source": ship.get("source") if ship.get("source") in ("LoadGame", "Loadout") else "",
-                 "cargoCapacity": _count(ship.get("CargoCapacity"))},
+                 "cargoCapacity": _count(ship.get("CargoCapacity")),
+                 "ident": _text(ship.get("ShipIdent")),
+                 "maxJumpRange": amount(ship.get("MaxJumpRange")),
+                 "unladenMass": amount(ship.get("UnladenMass")),
+                 "fuelCapacity": amount(fuel.get("Main")),
+                 "fuelReserveCapacity": amount(fuel.get("Reserve")),
+                 "fuelScoopInstalled": boolean(ship.get("fuelScoopInstalled"))},
         "cargoCount": _count(cargo.get("count")),
+        "cargoTotals": standalone_totals(cargo),
         "cargoObservedAt": _text(cargo.get("timestamp")),
         "cargoSource": cargo.get("source") if cargo.get("source") in ("journal", "matchedCargoSidecar") else "",
         "observedAt": _text(obs.get("timestamp")),
@@ -78,6 +87,9 @@ class Bridge:
 
     def publish(self, snapshot):
         projected = project(snapshot)
+        # A large manifest must not crowd out the existing state contract.
+        if len(json.dumps(projected, ensure_ascii=True).encode("ascii")) > MAX_BODY - 128:
+            projected["cargoTotals"] = None
         with self._lock:
             self._state = projected
             self._updated_at = datetime.now(timezone.utc).isoformat()

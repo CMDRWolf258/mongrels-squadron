@@ -12,7 +12,11 @@ from tkinter import ttk
 from hud_comparison import fetch_comparison
 
 LABELS = (("system", "System"), ("shipName", "Ship name"), ("shipType", "Ship type"),
-          ("cargoCapacity", "Cargo capacity"), ("cargoCount", "Cargo count"))
+          ("shipId", "Ship ID"), ("shipIdent", "Ship callsign"),
+          ("maxJumpRange", "Max jump range (ly)"), ("unladenMass", "Unladen mass (t)"),
+          ("fuelCapacity", "Main fuel tank (t)"), ("fuelReserveCapacity", "Reserve tank (t)"),
+          ("fuelScoopInstalled", "Fuel scoop"), ("cargoCapacity", "Cargo capacity"),
+          ("cargoCount", "Cargo count"), ("cargoFree", "Cargo free"), ("cargoManifest", "Cargo types"))
 STATUS = {
     "compared_historical": "Historical comparison complete",
     "no_publication": "Waiting for standalone publication",
@@ -33,6 +37,8 @@ def presentation(result):
     for key, label in LABELS:
         field = fields.get(key, {})
         def display(value):
+            if type(value) is bool:
+                return "Yes" if value else "No"
             return str(value) if value is not None and value != "" else "Unknown"
         state = field.get("status", "unknown")
         if state not in {"match", "difference", "unknown"}:
@@ -52,6 +58,9 @@ EVIDENCE = {
     "cargo_time_missing": "Missing cargo time",
     "cargo_times_not_aligned": "Cargo times differ",
     "production_cargo_after_sample": "Future cargo time",
+    "ship_identity_unverified": "Ship ID unverified",
+    "cargo_manifest_unverified": "Inventory incomplete",
+    "cargo_capacity_unverified": "Capacity unverified",
 }
 
 
@@ -66,7 +75,7 @@ class ComparisonDialog:
     def __init__(self, root, endpoint, token, *, fetcher=fetch_comparison):
         self.window = tk.Toplevel(root)
         self.window.title("Mongrel Scout — HUD-source comparison")
-        self.window.geometry("970x390")
+        self.window.geometry("970x640")
         self.window.configure(bg="#091017")
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.endpoint, self.token = endpoint, token
@@ -80,14 +89,19 @@ class ComparisonDialog:
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=15, pady=(14, 5))
         tk.Label(self.window, text="Historical observations only · No production changes",
                  bg="#091017", fg="#8ca5b0").pack(anchor="w", padx=15)
-        self.table = ttk.Treeview(self.window, columns=("field","production","standalone","status","evidence"),
-                                  show="headings", height=5)
+        table_frame = tk.Frame(self.window, bg="#091017")
+        table_frame.pack(fill="both", expand=True, padx=15, pady=10)
+        self.table = ttk.Treeview(table_frame, columns=("field","production","standalone","status","evidence"),
+                                  show="headings", height=14)
         for key, title, width in (("field","Observation",140), ("production","EDMC Scout",230),
                                   ("standalone","Standalone",200), ("status","Result",100),
                                   ("evidence","Evidence",190)):
             self.table.heading(key, text=title)
             self.table.column(key, width=width, minwidth=85)
-        self.table.pack(fill="both", expand=True, padx=15, pady=10)
+        scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.table.yview)
+        self.table.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        self.table.pack(side="left", fill="both", expand=True)
         self.table.tag_configure("Match", foreground="#166534")
         self.table.tag_configure("Difference", foreground="#b45309")
         self.button = ttk.Button(self.window, text="Compare now", command=self.refresh)
@@ -103,6 +117,11 @@ class ComparisonDialog:
             self.table.delete(row)
         for (key, _), row in zip(LABELS, rows):
             self.table.insert("", "end", values=(*row, evidence(result, key)), tags=(row[-1],))
+        if isinstance(result, dict) and result.get("status") == "compared_historical":
+            for item in result.get("cargoCommodities", []):
+                state = item["status"].capitalize()
+                self.table.insert("", "end", values=("Cargo: " + item["key"], item["production"],
+                                  item["standalone"], state, "Cargo times aligned"), tags=(state,))
         self.status.set(summary)
 
     def refresh(self):

@@ -42,13 +42,15 @@ stamp = datetime.now(timezone.utc).isoformat()
 prod = {"sessionId":"fixture","commander":"Pilot","updatedAt":stamp,
         "system":{"name":"Diaba","secret":"not copied"},
         "ship":{"name":"Albatross","type":"Type8","shipId":8,"cargoCapacity":395},
-        "cargo":{"used":30,"vessel":"Ship","updatedAt":stamp,"items":["not copied"]},
+        "cargo":{"used":30,"vessel":"Ship","updatedAt":stamp,"capacity":395,"free":365,"limpets":5,
+                 "items":[{"key":"steel","count":25,"missionId":"not copied"}],"stolenItems":[]},
         "credentials":"not copied"}
 app.snapshot = hud.ScoutSnapshot(prod, True)
 app.last_scout_success = time.time()
 copied = capture_hud_snapshot(app)
 assert copied["system"] == {"name":"Diaba"}
 assert "credentials" not in copied and "items" not in copied["cargo"]
+assert copied["cargo"]["comparisonTotals"] == {"drones":5,"steel":25}
 copied["system"]["name"] = "Other"
 assert prod["system"]["name"] == "Diaba"
 assert capture_hud_snapshot(app, app.last_scout_success+6) == {}
@@ -62,10 +64,13 @@ try:
                     "timestamp":stamp,"system_timestamp":stamp,"system_source":"Location"},
                     "inventory":{"ship":{"ShipName":"Albatross","type":"Type8","shipId":8,
                                  "CargoCapacity":395,"timestamp":stamp,"source":"Loadout"},
-                                 "cargo":{"count":30,"timestamp":stamp,"source":"journal"}}})
+                                 "cargo":{"count":30,"timestamp":stamp,"source":"journal",
+                                          "items":[{"name":"steel","count":25},{"name":"drones","count":5}]}}})
     result = fetch_hud_comparison(app, endpoint, bridge.token)
     assert result["productionSource"] == "hud_cached_edmc_snapshot"
     assert result["fields"]["cargoCount"]["status"] == "match"
+    assert result["fields"]["cargoManifest"]["status"] == "match"
+    assert result["fields"]["cargoFree"]["status"] == "match"
     assert result["historicalOnly"] and not result["reportingEnabled"]
     assert fetch_hud_comparison(app,endpoint,"x"*43)["status"] == "connection_or_contract_error"
     app.snapshot.connected = False

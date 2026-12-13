@@ -36,7 +36,7 @@ try:
                 "observation":{"commander":"Synthetic", "system":"Diaba",
                                "timestamp":"2026-12-13T00:00:00Z", "private":"DO NOT SEND"},
                 "inventory":{"ship":{"ShipName":"Synthetic ship","CargoCapacity":395},
-                             "cargo":{"count":30,"items":[{"Name":"steel","Count":30}]}},
+                             "cargo":{"count":30,"items":[{"name":"steel","count":30,"missionId":123}]}},
                 "secret":"DO NOT SEND"}
     bridge.publish(snapshot)
     code, state = request("/dev/v1/state")
@@ -44,13 +44,14 @@ try:
     assert state["historicalOnly"] and not state["liveGalaxyVerified"] and not state["reportingEnabled"]
     assert state["recovering"] and state["system"] == "Diaba" and state["cargoCount"] == 30
     assert state["ship"]["cargoCapacity"] == 395
+    assert state["cargoTotals"] == {"steel":30}
     assert state["cargoObservedAt"] == "" and state["cargoSource"] == ""
     assert state["systemObservedAt"] == ""
     bridge.publish({"status":"observed","observation":{"ship":"stale"}})
     assert request("/dev/v1/state")[1]["ship"]["type"] == ""
     bridge.publish(snapshot)
     state = request("/dev/v1/state")[1]
-    assert "DO NOT SEND" not in json.dumps(state) and "items" not in json.dumps(state)
+    assert "DO NOT SEND" not in json.dumps(state) and "items" not in json.dumps(state) and "missionId" not in json.dumps(state)
     assert request("/dev/v1/health")[1]["lastPublishedAt"] == state["lastPublishedAt"]
     bridge.publish({"status":"unavailable", "observation":snapshot["observation"]})
     state = request("/dev/v1/state")[1]
