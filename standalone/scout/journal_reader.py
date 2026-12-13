@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from datetime import datetime
 from inventory import ShipInventory
+from shadow_intelligence import ShadowIntelligence
 
 
 MAX_LINE = 256 * 1024
@@ -132,6 +133,7 @@ class JournalReader:
         self.discarding = False
         self.observation = Observation()
         self.inventory = ShipInventory()
+        self.shadow = ShadowIntelligence()
         self.partial_line = False
 
     def _reset(self, path=None, identity=None):
@@ -141,6 +143,7 @@ class JournalReader:
         self.discarding = False
         self.observation = Observation()
         self.inventory = ShipInventory()
+        self.shadow = ShadowIntelligence()
         self.partial_line = False
 
     def _continuous(self, newest: Path, stream) -> bool:
@@ -220,10 +223,10 @@ class JournalReader:
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
                 if newest != self.path:
-                    retained = (self.observation, self.inventory) if self._continuous(newest, stream) else None
+                    retained = (self.observation, self.inventory, self.shadow) if self._continuous(newest, stream) else None
                     self._reset(newest, identity)
                     if retained is not None:
-                        self.observation, self.inventory = retained
+                        self.observation, self.inventory, self.shadow = retained
                 elif identity != self.identity or stat.st_size < self.offset:
                     self._reset(newest, identity)
                 stream.seek(self.offset)
@@ -255,8 +258,10 @@ class JournalReader:
                         self.observation.accept(event)
                         if previous_commander != self.observation.commander:
                             self.inventory = ShipInventory()
+                            self.shadow.reset(self.observation.commander)
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
+                            self.shadow.observe(self.observation.commander, event)
                 # Resolve only after all available journal entries have been read.
                 # A still-unread mutation might otherwise invalidate the reference.
                 size = os.fstat(stream.fileno()).st_size
@@ -273,7 +278,8 @@ class JournalReader:
                 "unread": unread, "replayingPriorPart": replaying, "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
-                "inventory": self.inventory.snapshot() if status == "observed" else None}
+                "inventory": self.inventory.snapshot() if status == "observed" else None,
+                "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None}
 
 
 def main() -> int:
