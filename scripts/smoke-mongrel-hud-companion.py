@@ -872,7 +872,8 @@ assert "Check for Update" in source and "_powershell_release_json" in source and
 assert "update_digest_mismatch" in source and "MongrelHUD.new.exe" in source
 assert "PYINSTALLER_RESET_ENVIRONMENT" in source
 assert "Copy-WithRetry" in source and "copy_retry_exhausted" in source
-assert "Get-FileHash -LiteralPath $Target" in source and "target_hash_mismatch" in source
+assert "Get-UpdateHash $Target" in source and "target_hash_mismatch" in source
+assert "[System.Security.Cryptography.SHA256]::Create()" in source
 assert "apply-update.log" in source and "replacement verified" in source and "rollback restored previous executable" in source
 assert "_update_snapshot_is_newer" in source
 assert "CARRIER_VOICE_CUES" in source and "handle_voice_event" in source and "_voice_loop" in source
