@@ -54,3 +54,42 @@ finally:
 assert bridge._thread is None
 assert Bridge().token != bridge.token
 print("Standalone development bridge authentication, isolation and projection fixtures passed")
+
+
+# Ensure desktop startup is opt-in and lifecycle ordering retains the lock.
+import types
+from unittest.mock import Mock, patch
+tk = types.ModuleType("tkinter")
+tk.filedialog = tk.ttk = tk.messagebox = types.SimpleNamespace()
+sys.modules.setdefault("tkinter", tk)
+import desktop
+
+events = []
+lock = Mock()
+lock.acquire.return_value = True
+lock.close.side_effect = lambda: events.append("release")
+app = Mock()
+app.restart_requested = False
+app.executor.shutdown.side_effect = lambda **kwargs: events.append("worker")
+app.tray.join.side_effect = lambda: events.append("tray")
+root = Mock()
+dev = Mock()
+dev.start.return_value = "http://127.0.0.1:12345"
+dev.close.side_effect = lambda: events.append("bridge")
+with patch.object(desktop, "InstanceLock", return_value=lock), \
+     patch.object(desktop, "load_preferences", return_value=(None, "missing")), \
+     patch.object(desktop.tk, "Tk", return_value=root, create=True), \
+     patch.object(desktop, "Desktop", return_value=app) as factory, \
+     patch("dev_bridge.Bridge", return_value=dev) as bridge_factory:
+    with patch.object(sys, "argv", ["desktop.py"]):
+        assert desktop.main() == 0
+    bridge_factory.assert_not_called()
+    assert factory.call_args.kwargs["dev_bridge"] is None
+    assert events == ["tray", "worker", "release"]
+    events.clear()
+    with patch.object(sys, "argv", ["desktop.py", "--dev-bridge"]):
+        assert desktop.main() == 0
+    bridge_factory.assert_called_once()
+    assert factory.call_args.kwargs["dev_bridge"] is dev
+    assert events == ["tray", "worker", "bridge", "release"]
+print("Standalone desktop development bridge opt-in and shutdown fixtures passed")
