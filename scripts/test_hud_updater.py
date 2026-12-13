@@ -97,16 +97,24 @@ def test():
             staged = work / "MongrelHUD.new.exe"
             log = work / "apply-update.log"
             def apply(expected_hash):
-                return subprocess.run(
+                # Use a real, already exited child rather than an invented PID.
+                child = subprocess.Popen([sys.executable, "-c", "pass"])
+                assert child.wait(timeout=15) == 0
+                result = subprocess.run(
                     ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                     "-File", str(script), "2147483647", str(target), str(staged), expected_hash, str(log)],
-                    timeout=120, check=False)
-            assert apply("0" * 64).returncode != 0
-            assert "staged_hash_mismatch" in log.read_text(encoding="utf-8-sig")
+                     "-File", str(script), str(child.pid), str(target), str(staged), expected_hash, str(log)],
+                    timeout=120, check=False, capture_output=True, text=True)
+                trace = log.read_text(encoding="utf-8-sig") if log.exists() else "(no updater log)"
+                print(trace, result.stdout, result.stderr, flush=True)
+                return result, trace
+            result, trace = apply("a" * 64)
+            assert result.returncode != 0
+            assert "staged_hash_mismatch" in trace, trace
             assert target.read_bytes() == original
             assert not list(root.glob("HUD.exe.old.*"))
-            assert apply(hashlib.sha256(dummy).hexdigest()).returncode != 0
-            assert "rollback restored previous executable" in log.read_text(encoding="utf-8-sig")
+            result, trace = apply(hashlib.sha256(dummy).hexdigest())
+            assert result.returncode != 0
+            assert "rollback restored previous executable" in trace, trace
             assert target.read_bytes() == original
             assert stale_backup.read_bytes() == b"unrelated previous backup"
             backups = list(root.glob("HUD.exe.old.*"))
