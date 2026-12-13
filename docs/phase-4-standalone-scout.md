@@ -19,3 +19,7 @@ Initial limits: modern journal filenames only; newest file only; rotation can lo
 5. Explicit migration with backups, EDMC reporting disabled, one bridge/uploader, and reversible switch back. Verify real gameplay, reporting, navigation, mining, colonization, exploration and reconnect on Serenity.
 
 Deferred Phase 3D physical performance/recovery work remains in the reliability roadmap. Existing site, plugin and HUD versions are unchanged by Stage 4.1.
+
+## Stage 4.2A — Journal continuity and dashboard observation
+
+The reader now retains its prior commander, ship and system only for an adjacent part of the same filename session, when the previous file has no unread bytes, its identity is unchanged, shutdown has not been observed, and the new file header confirms its part and game version. Otherwise it discards context. It records explicitly observed game mode, expansion and shutdown. Status.json is read separately with a 64 KiB limit, stable file-read check, timezone-bearing timestamp and integer flag validation; unavailable or malformed data is never replaced with prior dashboard values. The dashboard remains historical and unassociated with a commander. No live/legacy authorization, cargo or other sidecar association, raw data upload, bridge or production application change. Cold startup still begins at the newest journal part; unconsumed or missing previous parts are not replayed and same-size rewrites are not detected. Fixtures exercise these boundaries.
