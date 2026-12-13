@@ -222,6 +222,18 @@ assert.equal(stored.evaluation.currentBest,null);
 assert.deepEqual(stored.evaluation.rankedMarkets,[]);
 assert.equal(stored.evaluation.lastTransition.type,'condition_cleared');
 
+// Keep the two synthetic rare allocation observations on one Central calendar day.
+// If the suite runs at 11 PM CT, its +60-minute sample otherwise crosses
+// midnight and is correctly rejected as an observation from the prior day.
+const rareLocalHour=Number(new Intl.DateTimeFormat('en-US',{
+  timeZone:RARE_SOURCE_WATCH_TIME_ZONE,hour:'2-digit',hourCycle:'h23',
+}).format(new Date(baseNow)));
+const rareNow=baseNow-(rareLocalHour===23?2*60*60*1000:0);
+const rareLocalDate=value=>new Intl.DateTimeFormat('en-CA',{
+  timeZone:RARE_SOURCE_WATCH_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit',
+}).format(new Date(value));
+assert.equal(rareLocalDate(rareNow+60*60*1000),rareLocalDate(rareNow),
+  'Synthetic rare allocation observations must stay on the same Central calendar day');
 const rareEnv={TRADES:new FakeKV()};
 const rareWatch=normalizeTradeWatch({
   id:'87654321-abcd-4321-abcd-210987654321',
@@ -243,18 +255,18 @@ const rareWatch=normalizeTradeWatch({
   },
   createdById:'111111111111111111',
   createdByName:'CMDR Wolf258',
-  createdAt:new Date(baseNow-20*60*1000).toISOString(),
-  updatedAt:new Date(baseNow-20*60*1000).toISOString(),
+  createdAt:new Date(rareNow-20*60*1000).toISOString(),
+  updatedAt:new Date(rareNow-20*60*1000).toISOString(),
   evaluation:{
     state:'healthy',
-    lastEvaluatedAt:new Date(baseNow-10*60*1000).toISOString(),
-    lastSuccessfulAt:new Date(baseNow-10*60*1000).toISOString(),
+    lastEvaluatedAt:new Date(rareNow-10*60*1000).toISOString(),
+    lastSuccessfulAt:new Date(rareNow-10*60*1000).toISOString(),
     matchCount:1,
     currentBest:{
       marketId:'rare-555',stationName:'Cheranovsky City',systemName:'Ngurii',
       price:19700,volume:24,reportedVolume:24,allocationVolume:24,
-      allocationPrice:19700,allocationObservedAt:new Date(baseNow-10*60*1000).toISOString(),
-      observedAt:new Date(baseNow-10*60*1000).toISOString(),
+      allocationPrice:19700,allocationObservedAt:new Date(rareNow-10*60*1000).toISOString(),
+      observedAt:new Date(rareNow-10*60*1000).toISOString(),
       commanderSensitiveSupply:true,
     },
   },
@@ -271,12 +283,12 @@ const rareZeroRow=[{
   system_id64:'987',
   system_name:'Ngurii',
   system_x:10,system_y:20,system_z:30,
-  market_updated_at:new Date(baseNow-60000).toISOString(),
+  market_updated_at:new Date(rareNow-60000).toISOString(),
   distance:250,
   market:[{commodity:'Soontill Relics',category:'Consumer Items',buy_price:19700,sell_price:0,supply:0,demand:0}],
 }];
 const rareCleared=await evaluateTradeWatches(rareEnv,{
-  now:baseNow,
+  now:rareNow,
   force:true,
   concurrency:1,
   fetchImpl:async ()=>new Response(JSON.stringify({count:1,results:rareZeroRow}),{status:200,headers:{'Content-Type':'application/json'}}),
@@ -292,11 +304,11 @@ assert.equal(rareStored.evaluation.knownRareSource.reportedVolume,0);
 
 const rareHighRow=[{
   ...rareZeroRow[0],
-  market_updated_at:new Date(baseNow+59*60*1000).toISOString(),
+  market_updated_at:new Date(rareNow+59*60*1000).toISOString(),
   market:[{commodity:'Soontill Relics',category:'Consumer Items',buy_price:17000,sell_price:0,supply:700,demand:0}],
 }];
 const rareRaised=await evaluateTradeWatches(rareEnv,{
-  now:baseNow+60*60*1000,
+  now:rareNow+60*60*1000,
   force:true,
   concurrency:1,
   fetchImpl:async ()=>new Response(JSON.stringify({count:1,results:rareHighRow}),{status:200,headers:{'Content-Type':'application/json'}}),
