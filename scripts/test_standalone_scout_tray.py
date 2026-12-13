@@ -71,6 +71,8 @@ assert tray.finished.is_set() and not tray.available() and late.stopped.is_set()
 app = Desktop.__new__(Desktop)
 app.closed = False
 app.hidden = False
+app.pending_launch_hide = False
+app.launch_deadline = 0
 app.root = Mock()
 app.tray = Mock()
 app.tray.available.return_value = False
@@ -97,3 +99,21 @@ app.tray.actions.return_value = "exit"
 app.tray_tick()
 assert app.close.call_count == 2
 print("Standalone Scout tray lifecycle and fail-visible fixtures passed")
+
+# The startup preference only hides after a working tray is available.
+import time
+app.tray.actions.return_value = None
+app.pending_launch_hide = True
+app.launch_deadline = time.monotonic() + 5
+app.tray.available.return_value = False
+app.tray_tick()
+assert not app.hidden and app.pending_launch_hide
+app.tray.available.return_value = True
+app.tray_tick()
+assert app.hidden and not app.pending_launch_hide
+app.show_window()
+app.pending_launch_hide = True
+app.launch_deadline = 0
+app.tray_tick()
+assert not app.hidden and not app.pending_launch_hide
+print("Standalone Scout safe launch-minimized fixtures passed")
