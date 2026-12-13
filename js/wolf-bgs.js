@@ -417,6 +417,7 @@
     const freshness = freshnessStatus(system);
     const observationComparison = boardComparisons.get(String(system.name || '').trim().toLowerCase());
     const settings = system.settings || {};
+    const goalWatch = window.WolfBgsGoalWatch?.evaluate(system);
     const factions = Array.isArray(system.factions) && system.factions.length ? system.factions : [{
       name:'Regiment of Imperial Mongrels', influence:system.influence, state:system.state,
       pending:(system.pendingStates || []).join(', '), recovering:(system.recoveringStates || []).join(', '), source:'External source',
@@ -436,6 +437,19 @@
       ? (capiActive
         ? '<div class="wolf-scout-refresh-help"><strong>Direct Frontier board:</strong> This faction board came from a connected Mongrel journal. A newer Live Scout pass, Frontier sync, or manual board will replace it automatically.</div>'
         : '<div class="wolf-scout-refresh-help"><strong>Refresh with Scout:</strong> Live Scout updates immediately on FSDJump, Location, or CarrierJump. If you are already parked in this system, jump out and back in to force a fresh full faction board.</div>')
+      : '';
+    const goalStatusLabel = {
+      'in-band':'In configured band', below:'Below configured band', above:'Above configured band',
+      observed:'Observed', 'not-observed':'Not currently observed',
+      'observed-avoid':'Avoided state observed', unverified:'Unverified', invalid:'Configuration needs review',
+    };
+    const goalMarkup = goalWatch?.configured
+      ? '<section class="wolf-section" data-goal-watch><h3>Configured Goal Watch · Advisory</h3>'
+        + '<p class="wolf-section-intro">Uses current Mongrel faction observations and existing configured targets. Incomplete, mixed-age, or stale boards cannot confirm progress. Does not change Daily Orders.</p>'
+        + '<div class="wolf-goal-watch-list">'
+        + goalWatch.items.map(item => '<div class="wolf-goal-watch-item" data-goal-kind="'+html(item.kind)+'" data-goal-status="'+html(item.status)+'">'
+          + '<strong>'+html(item.label)+' · '+html(goalStatusLabel[item.status] || 'Observation')+'</strong><p>'+html(item.detail)+'</p></div>').join('')
+        + '</div></section>'
       : '';
     const controllerValue = manualNewer ? (system.manualController || system.control || '') : (system.control || '');
     const score = system.conflictScore || null;
@@ -491,6 +505,7 @@
               <div class="wolf-save-row"><span>Manual status last submitted: ${html(system.manualUpdatedAt ? `${fmt(system.manualUpdatedAt)} by ${system.manualUpdatedBy || 'Wolf'}` : 'never')}</span><button type="button" class="btn btn-primary" data-submit-status>Submit Status</button></div>
             </section>
 
+            ${goalMarkup}
             <section class="wolf-section">
               <h3>Strategy</h3><p class="wolf-section-intro">Defines what the programmed BGS logic should try to accomplish here. Priority is the same value shown in this system's collapsed header.</p>
               <div class="wolf-system-settings-grid">
