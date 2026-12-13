@@ -176,3 +176,71 @@ with TemporaryDirectory() as directory:
     dash = reader.poll()["dashboard"]
     assert dash["fuel"]["FuelMain"] == 10.5 and not dash["commanderVerified"]
 print("Standalone Scout ship, cargo, material and fuel observation fixtures passed")
+
+
+# Cold startup reconstructs a contiguous session, not an earlier session.
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / "Journal.2026-12-12T230000.01.log").write_bytes(
+        event("LoadGame", Commander="Previous", Ship="Cobra", ShipID=1))
+    first = root / "Journal.2026-12-13T040000.01.log"
+    first.write_bytes(event("Fileheader", gameversion="4.0.0", part=1) +
+                      event("LoadGame", Commander="Pilot", Ship="Type8", ShipID=8) +
+                      event("Location", StarSystem="Diaba") +
+                      event("Cargo", Vessel="Ship", Count=2, Inventory=[{"Name":"steel","Count":2}]))
+    second = root / "Journal.2026-12-13T040000.02.log"
+    second.write_bytes(event("Fileheader", gameversion="4.0.0", part=2) +
+                       event("FSDJump", StarSystem="Sol"))
+    reader = JournalReader(root)
+    first_result = reader.poll()
+    assert first_result["unread"] and first_result["replayingPriorPart"]
+    assert first_result["observation"]["commander"] == "Pilot"
+    result = reader.poll()
+    assert not result["unread"] and not result["replayingPriorPart"]
+    assert result["observation"]["commander"] == "Pilot"
+    assert result["observation"]["system"] == "Sol"
+    assert result["inventory"]["cargo"]["count"] == 2
+    # A later mutation in the recovered journal must invalidate previous cargo.
+    with second.open("ab") as stream:
+        stream.write(event("MarketSell", Count=1))
+    restarted = JournalReader(root)
+    assert restarted.poll()["replayingPriorPart"]
+    assert restarted.poll()["inventory"]["cargo"] is None
+    # A missing part prevents recovery from crossing the gap.
+    second.unlink()
+    third = root / "Journal.2026-12-13T040000.03.log"
+    third.write_bytes(event("Fileheader", gameversion="4.0.0", part=3))
+    result = JournalReader(root).poll()
+    assert not result["unread"] and not result["observation"]["commander"]
+    assert result["inventory"]["ship"] is None
+
+# Prior-file replay is bounded in count and bytes.
+from unittest.mock import patch
+import journal_reader as jr
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    for number in range(1, 5):
+        (root / f"Journal.2026-12-13T050000.{number:02}.log").write_bytes(
+            event("Fileheader", gameversion="4.0.0", part=number) +
+            event("LoadGame", Commander=f"Pilot{number}", Ship="Cobra", ShipID=number))
+    with patch.object(jr, "MAX_REPLAY_PARTS", 2):
+        reader = JournalReader(root)
+        assert reader.poll()["observation"]["commander"] == "Pilot3"
+        assert reader.poll()["observation"]["commander"] == "Pilot4"
+    with patch.object(jr, "MAX_PRIOR_BYTES", 1):
+        result = JournalReader(root).poll()
+        assert not result["replayingPriorPart"] and result["observation"]["commander"] == "Pilot4"
+
+# A partial line in an old part must not retain identity across the rotation.
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    first = root / "Journal.2026-12-13T060000.01.log"
+    first.write_bytes(event("Fileheader", gameversion="4.0.0", part=1) +
+                      event("LoadGame", Commander="Pilot", Ship="Cobra", ShipID=1) + b'{"event":')
+    second = root / "Journal.2026-12-13T060000.02.log"
+    second.write_bytes(event("Fileheader", gameversion="4.0.0", part=2))
+    reader = JournalReader(root)
+    assert reader.poll()["replayingPriorPart"]
+    result = reader.poll()
+    assert not result["unread"] and not result["observation"]["commander"]
+print("Standalone Scout bounded cold session recovery fixtures passed")
