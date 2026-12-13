@@ -5,7 +5,9 @@ Only existing BGS Control responses and configured goals may be used in Stage 1.
 ## Completed
 
 - [x] [#300](https://github.com/CMDRWolf258/mongrels-squadron/pull/300) compares successive BGS Control responses in the open browser session. A fetch timestamp, an observation timestamp and a confirmed change are separate concepts. Comparison results are not stored as historical facts and do not establish a BGS tick.
-- [ ] **Configured Goal Watch** (this branch): read-only indicators in system cards for inherited or per-system influence targets and preferred/avoided Mongrel states. An incomplete, stale, mixed-age or undated faction board cannot confirm progress. No changes to rule engines, alerts or Daily Orders. Confirm merge and deployment before checking this item.
+- [x] [#301](https://github.com/CMDRWolf258/mongrels-squadron/pull/301) adds read-only Goal Watch indicators for inherited or per-system influence targets and preferred/avoided Mongrel states. Incomplete, stale, mixed-age or undated boards remain unverified. Regression tests and required PR site smoke checks passed before merge. Cloudflare confirmed the PR preview; production rollout and live gameplay remain separately verifiable. No changes to rule engines, alerts or Daily Orders.
+
+- [x] [#303](https://github.com/CMDRWolf258/mongrels-squadron/pull/303) stabilized the synthetic rare-trade allocation test across Central midnight, after the first post-merge smoke run exposed a calendar rollover issue. This affects test fixtures only, not the 1–8 PM Central rare-goods schedule or the live trade evaluator.
 
 ## Next independently supportable work
 
@@ -20,4 +22,4 @@ Existing BGS Control already exposes configured target minimum/maximum, preferre
 
 There is no longitudinal evidence created by refreshing this browser page. Old observations not already retained cannot be reconstructed. A browser observation comparison should never be treated as confirmed historical BGS effects.
 
-Verify goal calculations with synthetic current/stale/partial fixtures and the site's normal smoke tests. Physical gameplay validation can follow later on Serenity.
+PR #301 tested goal boundaries (including zero), preferred/avoided states, source incompleteness, stale and mixed-age reports, missing values and invalid target ranges with synthetic fixtures. The full site smoke suite passed on the final PR head. Physical gameplay validation can follow later on Serenity.
