@@ -10,6 +10,7 @@ import json
 import re
 from urllib.parse import urlsplit
 from inventory_comparison import amount, boolean, free_space, production_totals, validated_totals
+from navigation_observation import address, project_navigation
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -183,6 +184,32 @@ def compare(development, production, now=None):
             "standaloneSource": source,
             "productionObservedAt": prod_cargo_stamp.isoformat() if key == "cargoCount" and prod_cargo_stamp else None,
         }
+    # Production system address is comparable at snapshot level; production
+    # combat target and squadron route are not the game FSD target/route.
+    nav = project_navigation(dev.get("navigationObservation") and {
+        "system": mapping(dev.get("navigationObservation")).get("system"),
+        "target": mapping(dev.get("navigationObservation")).get("target"),
+        "route_signal": mapping(dev.get("navigationObservation")).get("routeSignal"),
+    })
+    location = nav["system"] or {}
+    loc_stamp = timestamp(location.get("observedAt"))
+    valid_location = (loc_stamp is not None and loc_stamp <= dev_time and
+                      loc_stamp == timestamp(dev.get("systemObservedAt")) and
+                      location.get("source") == dev.get("systemSource") and
+                      label(location.get("name")).casefold() == label(dev.get("system")).casefold())
+    a_address = address(location.get("address")) if valid_location else None
+    b_address = address(mapping(prod.get("system")).get("address"))
+    state = "unknown" if a_address is None or b_address is None else "match" if a_address == b_address else "difference"
+    result["fields"]["systemAddress"] = {**result["fields"]["system"],
+        "standalone":a_address,"production":b_address,"status":state,
+        "reason":"snapshot_values_only" if state != "unknown" else "value_unavailable"}
+    for key in ("target","routeSignal"):
+        sample = nav[key]
+        if sample is not None and timestamp(sample["observedAt"]) > dev_time:
+            nav[key] = None
+    nav["system"] = location if valid_location else None
+    result["navigationObservation"] = nav
+    result["navigationHistoricalOnly"] = True
     # Cargo details inherit the existing timestamp/vessel gate, and additionally
     # require matching explicit ship IDs and independently reconciled totals.
     cargo_field = result["fields"]["cargoCount"]

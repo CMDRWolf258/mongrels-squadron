@@ -10,6 +10,7 @@ import re
 from datetime import datetime
 from inventory import ShipInventory
 from shadow_intelligence import ShadowIntelligence
+from navigation_observation import NavigationObservation
 
 
 MAX_LINE = 256 * 1024
@@ -141,6 +142,7 @@ class JournalReader:
         self.observation = Observation()
         self.inventory = ShipInventory()
         self.shadow = ShadowIntelligence()
+        self.navigation = NavigationObservation()
         self.partial_line = False
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
@@ -153,6 +155,7 @@ class JournalReader:
         self.observation = Observation()
         self.inventory = ShipInventory()
         self.shadow = ShadowIntelligence()
+        self.navigation = NavigationObservation()
         self.partial_line = False
 
     def _continuous(self, newest: Path, stream) -> bool:
@@ -232,10 +235,10 @@ class JournalReader:
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
                 if newest != self.path:
-                    retained = (self.observation, self.inventory, self.shadow) if self._continuous(newest, stream) else None
+                    retained = (self.observation, self.inventory, self.shadow, self.navigation) if self._continuous(newest, stream) else None
                     self._reset(newest, identity, preserve_surveyor=retained is not None)
                     if retained is not None:
-                        self.observation, self.inventory, self.shadow = retained
+                        self.observation, self.inventory, self.shadow, self.navigation = retained
                 elif identity != self.identity or stat.st_size < self.offset:
                     self._reset(newest, identity)
                 stream.seek(self.offset)
@@ -267,11 +270,13 @@ class JournalReader:
                         self.observation.accept(event)
                         if previous_commander != self.observation.commander:
                             self.inventory = ShipInventory()
+                            self.navigation.reset()
                             self.shadow.reset(self.observation.commander)
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.reset(self.observation.commander)
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
+                            self.navigation.observe(event, self.observation.commander)
                             self.shadow.observe(self.observation.commander, event)
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.observe(self.observation.commander, event)
@@ -291,6 +296,7 @@ class JournalReader:
                 "unread": unread, "replayingPriorPart": replaying, "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
+                "navigationObservation": self.navigation.snapshot() if status == "observed" else None,
                 "inventory": self.inventory.snapshot() if status == "observed" else None,
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()

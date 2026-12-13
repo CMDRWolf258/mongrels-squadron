@@ -12,6 +12,7 @@ from functools import partial
 
 from comparison_ui import ComparisonDialog
 from inventory_comparison import amount, boolean, production_totals
+from navigation_observation import address
 from hud_comparison import (compare, count, fetch_development, label, mapping,
                             unavailable_comparison, validate_connection)
 
@@ -33,7 +34,7 @@ def capture_hud_snapshot(app, now=None):
             "sessionId": label(data.get("sessionId")),
             "commander": label(data.get("commander")),
             "updatedAt": label(data.get("updatedAt")),
-            "system": {"name": label(system.get("name"))},
+            "system": {"name": label(system.get("name")), "address": address(system.get("address"))},
             "ship": {"name": label(ship.get("name")), "type": label(ship.get("type")),
                      "shipId": count(ship.get("shipId")), "cargoCapacity": count(ship.get("cargoCapacity")),
                      "ident": label(ship.get("ident")),

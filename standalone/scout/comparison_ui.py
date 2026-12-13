@@ -11,7 +11,7 @@ from tkinter import ttk
 
 from hud_comparison import fetch_comparison
 
-LABELS = (("system", "System"), ("shipName", "Ship name"), ("shipType", "Ship type"),
+LABELS = (("system", "System"), ("systemAddress", "System address"), ("shipName", "Ship name"), ("shipType", "Ship type"),
           ("shipId", "Ship ID"), ("shipIdent", "Ship callsign"),
           ("maxJumpRange", "Max jump range (ly)"), ("unladenMass", "Unladen mass (t)"),
           ("fuelCapacity", "Main fuel tank (t)"), ("fuelReserveCapacity", "Reserve tank (t)"),
@@ -122,6 +122,19 @@ class ComparisonDialog:
                 state = item["status"].capitalize()
                 self.table.insert("", "end", values=("Cargo: " + item["key"], item["production"],
                                   item["standalone"], state, "Cargo times aligned"), tags=(state,))
+        if isinstance(result, dict) and result.get("status") == "compared_historical":
+            nav = result.get("navigationObservation") or {}
+            location, target, signal = (nav.get(k) or {} for k in ("system", "target", "routeSignal"))
+            for label, value in (
+                    ("Star coordinates", location.get("coordinates")),
+                    ("Game FSD target", target.get("name")),
+                    ("FSD target address", target.get("address")),
+                    ("Target star class", target.get("starClass")),
+                    ("Reported jumps", target.get("remainingJumps")),
+                    ("Route event", signal.get("event"))):
+                self.table.insert("", "end", values=(label, "Not comparable",
+                                  str(value) if value is not None and value != "" else "Unknown",
+                                  "Unknown", "Historical only"))
         self.status.set(summary)
 
     def refresh(self):
