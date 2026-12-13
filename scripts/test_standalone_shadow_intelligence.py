@@ -34,3 +34,29 @@ assert shadow.snapshot()["latest"]["system"]["fields"]["StarSystem"] == "Sol"
 shadow.reset()
 assert not shadow.snapshot()["latest"]
 print("Standalone shared intelligence projection fixtures passed")
+
+
+# The standalone reader actually feeds the same projector during replay.
+from tempfile import TemporaryDirectory
+import json
+from journal_reader import JournalReader
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    timestamp = entry["timestamp"]
+    def line(kind, **fields):
+        return (json.dumps({"event":kind,"timestamp":timestamp,**fields})+"\n").encode()
+    p = root / "Journal.2026-12-13T000000.01.log"
+    p.write_bytes(line("Fileheader",gameversion="4.0",part=1)+line("Commander",Name="Pilot")+
+                  line("Location",StarSystem="Diaba",SystemAddress=123))
+    reader = JournalReader(root)
+    result = reader.poll()
+    assert result["shadowIntelligence"]["counts"] == {"system":1}
+    assert reader.poll()["shadowIntelligence"]["counts"] == {"system":1}
+    second = root / "Journal.2026-12-13T000000.02.log"
+    second.write_bytes(line("Fileheader",gameversion="4.0",part=2)+
+                       line("MarketBuy",Type="steel",Count=10,TotalCost=100))
+    assert reader.poll()["shadowIntelligence"]["counts"] == {"system":1,"market":1}
+    with second.open("ab") as stream:
+        stream.write(line("Commander",Name="Other"))
+    assert reader.poll()["shadowIntelligence"]["counts"] == {}
+print("Shared intelligence reader integration fixtures passed")
