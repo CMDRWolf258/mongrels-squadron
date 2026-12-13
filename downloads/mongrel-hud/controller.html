@@ -1235,7 +1235,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1351,7 +1351,8 @@ function dataProfilePresets(){
     {name:"Fleet Carrier",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"carrier",Target:"target",Ops:"cargo",Contact:"contact"}}},
     {name:"Mining",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"mining",Target:"target",Ops:"cargo",Contact:"contact"}}},
     {name:"Context Intelligence",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"context",Target:"target",Ops:"operations",Contact:"contact"}}},
-    {name:"Navigation",layout:{visible:["System","Target","Ops"],primary:"Target",modules:{System:"context",Target:"target",Ops:"route",Contact:"contact"}}}
+    {name:"Navigation",layout:{visible:["System","Target","Ops"],primary:"Target",modules:{System:"context",Target:"target",Ops:"route",Contact:"contact"}}},
+    {name:"Missions",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"missions",Target:"target",Ops:"cargo",Contact:"contact"}}}
   ];
 }
 function renderDataProfiles(){
@@ -1912,6 +1913,7 @@ function dataContext(app){
   if(contact.locked===true)add("Combat","Ship contact locked; hostility not established","Scout target journal",contact.timestamp);
   if(dataArray(cargo.missionNeeds).some(v=>v&&typeof v.stillNeeded==="number"&&v.stillNeeded>0))add("Hauling","Cargo mission has outstanding reported needs","Scout cargo");
   if(cart.enabled===true&&dataArray(cart.projects).length&&typeof cart.remaining==="number"&&cart.remaining>0)add("Colonization","Selected construction projects report outstanding materials"+(cart.stale||cart.error?" · cached or uncertain":""),"Raven / Scout",cart.updatedAt);
+  if(dataArray(dataObj(sc.missionIntelligence).active).length)add("Missions","Active journal mission records","Scout mission intelligence",sc.missionIntelligence.updatedAt);
   if(!result.signals.length&&result.destination)add("Navigation","Navigation destination reported","Status.json",status.timestamp);
   // Preserve the existing route/exploration AUTO precedence; extend to explicit cargo needs.
   if(nav.active===true)result.ops="route";
@@ -2016,13 +2018,45 @@ function dataMiningSession(sc,connected){
   return html+'<div class="data-module-source">Local journal observations since Scout started; no historical replay. Rates include idle time. Refined output is not necessarily still in the hold.</div>';
 }
 
+
+function dataMissionIntelligence(sc,connected){
+  if(!connected)return dataIdle("Mission intelligence unavailable","Scout disconnected. Active status and progress are not current.");
+  var board=sc&&sc.missionIntelligence;
+  if(!board||typeof board!=="object")return dataIdle("Scout update required","Mission Intelligence needs Scout 1.14.20 or later.");
+  if(board.status!=="observed")return dataIdle("Waiting for missions","Open the in-game mission list or accept a mission to supply journal observations.");
+  var rows=dataArray(board.active),unknown="Unknown",fmt=(v,suffix)=>typeof v==="number"&&Number.isFinite(v)?dataFmt(v,suffix):unknown;
+  var html='<h4>PERSONAL MISSION INTELLIGENCE</h4>'+dataMetrics([[board.fullBoard?"Observed active":"Known active",rows.length]])+
+    '<div class="data-sub">'+dataText(board.fullBoard?"Active membership observed from journal board":"Partial journal coverage; other missions may exist")+(board.truncated?" · Display limit reached":"")+' · '+dataText(board.updatedAt||"Observation time unknown")+'</div>';
+  if(board.boardAt)html+='<div class="data-sub">Last full board observation · '+dataText(board.boardAt)+'</div>';
+  rows.forEach(m=>{
+    if(!m||typeof m!=="object")return;
+    var expiry=typeof m.expirySeconds==="number"&&Number.isFinite(m.expirySeconds)?m.expirySeconds<=0?"Reported deadline passed · outcome unconfirmed":Math.ceil(m.expirySeconds/60)+" min remaining":unknown;
+    var progress=typeof m.required==="number"&&typeof m.delivered==="number"&&m.required>0&&m.delivered>=0&&m.delivered<=m.required?fmt(m.delivered)+" / "+fmt(m.required," t"):unknown;
+    html+='<h5>'+dataText(m.name||"Mission details unavailable")+'</h5>'+dataRows([
+      ["Mission ID",m.id],["Faction",m.faction||unknown],["Origin", [m.originSystem,m.originStation].filter(Boolean).join(" · ")||unknown],
+      ["Destination", [m.destinationSystem,m.destinationStation].filter(Boolean).join(" · ")||unknown],
+      ["Expiry",m.expiry||unknown],["Deadline",expiry],["Advertised credits",fmt(m.reward," Cr")],
+      ["Wing mission",typeof m.wing==="boolean"?(m.wing?"Yes":"No"):unknown],
+      ["Commodity",m.commodity],["Required cargo",typeof m.required==="number"?fmt(m.required," t"):null],
+      ["Delivered",typeof m.required==="number"?progress:null],["Remaining delivery",typeof m.remaining==="number"?fmt(m.remaining," t"):null],
+      ["Target",m.target],["Target type",m.targetType],["Required targets",typeof m.targetCount==="number"?fmt(m.targetCount):null]
+    ])+'<div class="data-module-source">Journal · '+dataText(m.observedAt||"Unknown observation time")+(m.progressAt?' · Depot progress '+dataText(m.progressAt):"")+(m.redirectedAt?' · Redirect '+dataText(m.redirectedAt):"")+'</div>';
+  });
+  if(!rows.length)html+='<div class="data-sub">'+(board.fullBoard?"No active missions in the observed board.":"No active mission records observed.")+'</div>';
+  var needs=dataArray(dataObj(sc.cargo).missionNeeds);
+  if(needs.length)html+='<h5>EXISTING CARGO ALLOCATION · GROUPED BY FACTION / COMMODITY</h5>'+dataRows(needs.map(v=>[(v.name||"Commodity")+" · "+(v.faction||"Unknown faction"),fmt(v.stillNeeded," t to collect")]))+'<div class="data-sub">Separate Scout cargo allocation, may include synced mission details. Not individual mission completion or a change to priorities.</div>';
+  var outcomes=dataArray(board.recentOutcomes);
+  if(outcomes.length)html+='<h5>RECENT JOURNAL OUTCOMES</h5>'+outcomes.map(v=>dataRows([[v.name||"Mission",({MissionCompleted:"Completed",MissionFailed:"Failed",MissionAbandoned:"Abandoned"})[v.outcome]||"Unknown"],["Observed",v.observedAt],["Reported reward",typeof v.reportedReward==="number"?fmt(v.reportedReward," Cr"):null]])).join("");
+  return html+'<div class="data-module-source">Read only · Local journal session · Advertised rewards are not earned credits; no inferred kill progress, automatic navigation or mission actions.</div>';
+}
+
 function renderDataModules(c,status,ship,survey,nav){
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k];
     if(dataModuleNative[m])return;
-    var html=m==="mining"?dataMiningSession(c.sc,!!(state&&state.connected)):m==="context"?dataContextModule(state):m==="colonization"?dataColonization(c.sc):m==="carrier"?dataCarrier(c.sc,state):["factions","stations","bodies","map"].includes(m)?dataModuleDirectory(m,c.report,k):dataOperations(m,c.sc,status,ship,survey,nav);
+    var html=m==="missions"?dataMissionIntelligence(c.sc,!!(state&&state.connected)):m==="mining"?dataMiningSession(c.sc,!!(state&&state.connected)):m==="context"?dataContextModule(state):m==="colonization"?dataColonization(c.sc):m==="carrier"?dataCarrier(c.sc,state):["factions","stations","bodies","map"].includes(m)?dataModuleDirectory(m,c.report,k):dataOperations(m,c.sc,status,ship,survey,nav);
     // Scout disconnect must not silently present last ship/carrier readings as live.
-    if(!(state&&state.connected)&&!["mining","context","factions","stations","bodies","map"].includes(m))html='<div class="data-module-source">Scout disconnected · Last reported data</div>'+html;
+    if(!(state&&state.connected)&&!["missions","mining","context","factions","stations","bodies","map"].includes(m))html='<div class="data-module-source">Scout disconnected · Last reported data</div>'+html;
     dataSet("dataModuleExtra"+k,html);
   });
 }

@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.19"
+PLUGIN_VERSION = "1.14.20"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1588,6 +1588,10 @@ def journal_entry(
         _observe_mining_session(cmdr, entry, system, station)
     except Exception:
         pass  # Local telemetry must not interfere with existing journal processing.
+    try:
+        _observe_mission_intelligence(cmdr, entry, system, station)
+    except Exception:
+        pass  # Read-only display cannot interfere with mission sync or activity.
     if event in {"Missions", "MissionAccepted", "CargoDepot",
                  "MissionCompleted", "MissionFailed", "MissionAbandoned"}:
         try:
@@ -3096,10 +3100,162 @@ def _observe_mining_session(cmdr, entry, system, station):
         _mining_session.observe(cmdr, entry, location.get("name") or system, location.get("address"), ship.get("shipId"), in_srv, station)
 
 
+
+class MissionIntelligence:
+    """Session-local journal display ledger. Not used by sync, allocation or rewards."""
+    LIMIT = 128
+    def __init__(self):
+        self.owner = ""
+        self.rows = {}
+        self.outcomes = {}
+        self.full = False
+        self.truncated = False
+        self.updated = ""
+        self.board_at = ""
+        self.last_at = None
+
+    @staticmethod
+    def mid(value):
+        # Preserve full-width Frontier IDs without a JavaScript number roundtrip.
+        return str(value) if type(value) is int and 0 < value < 2**64 else None
+
+    @staticmethod
+    def text(value, limit=160):
+        return value.strip()[:limit] if isinstance(value,str) else ""
+
+    @staticmethod
+    def number(value):
+        return value if type(value) is int and 0 <= value <= 10**15 else None
+
+    def observe(self, commander, e, system="", station=""):
+        owner = _cmdr_cache_key(commander)
+        if owner != self.owner:
+            self.__init__()
+            self.owner = owner
+        kind = e.get("event")
+        if kind not in {"LoadGame","Shutdown","Missions","MissionAccepted","MissionRedirected","CargoDepot","MissionCompleted","MissionFailed","MissionAbandoned"}:
+            return
+        stamp = e.get("timestamp")
+        at = MiningSession.stamp(stamp)
+        if at is None or (self.last_at is not None and at < self.last_at):
+            return
+        if kind in {"LoadGame","Shutdown"}:
+            self.__init__()
+            self.owner = owner
+            self.last_at = at
+            return
+        if kind == "Missions":
+            active = e.get("Active")
+            if not isinstance(active,list) or any(not isinstance(row,Mapping) or not self.mid(row.get("MissionID")) for row in active):
+                return
+            ids = {self.mid(row["MissionID"]) for row in active}
+            self.rows = {k:v for k,v in self.rows.items() if k in ids}
+            self.outcomes = {k:v for k,v in self.outcomes.items() if k not in ids}
+            self.full = True
+            self.truncated = len(ids) > self.LIMIT
+            for row in active:
+                mid = self.mid(row["MissionID"])
+                if mid not in self.rows and len(self.rows) >= self.LIMIT:
+                    continue
+                dest = self.rows.setdefault(mid,{"id":mid})
+                self._details(dest,row)
+                dest["observedAt"] = stamp
+            self.board_at = stamp
+        else:
+            mid = self.mid(e.get("MissionID"))
+            if not mid:
+                return
+            if kind in {"MissionCompleted","MissionFailed","MissionAbandoned"}:
+                old = self.rows.pop(mid,{})
+                if mid not in self.outcomes and len(self.outcomes) >= 20:
+                    self.outcomes.pop(next(iter(self.outcomes)))
+                self.outcomes[mid] = {"id":mid,"name":old.get("name") or self.text(e.get("Name")) or "Mission","outcome":kind,"observedAt":stamp}
+                if kind == "MissionCompleted" and self.number(e.get("Reward")) is not None:
+                    self.outcomes[mid]["reportedReward"] = e["Reward"]
+            elif mid not in self.outcomes:
+                # Depot/redirect alone do not establish that an unseen mission is active.
+                if mid not in self.rows and kind != "MissionAccepted":
+                    return
+                if mid not in self.rows and len(self.rows) >= self.LIMIT:
+                    self.truncated = True
+                    self.full = False
+                    return
+                row = self.rows.setdefault(mid,{"id":mid})
+                if kind == "MissionAccepted":
+                    self._details(row,e)
+                    row["acceptedAt"] = stamp
+                    if system:
+                        row["originSystem"] = self.text(system)
+                    if station:
+                        row["originStation"] = self.text(station)
+                elif kind == "MissionRedirected":
+                    for src,dst in (("NewDestinationSystem","destinationSystem"),("NewDestinationStation","destinationStation")):
+                        if src in e and isinstance(e[src],str):
+                            row[dst] = self.text(e[src])
+                    # A changed system with no new station must not retain an old station.
+                    if "NewDestinationSystem" in e and "NewDestinationStation" not in e:
+                        row.pop("destinationStation",None)
+                    row["redirectedAt"] = stamp
+                elif kind == "CargoDepot":
+                    total,done = self.number(e.get("TotalItemsToDeliver")),self.number(e.get("ItemsDelivered"))
+                    if total is not None and total > 0:
+                        row["required"] = total
+                    if done is not None:
+                        row["delivered"] = done
+                    if self.text(e.get("CargoType")):
+                        row["commodity"] = _commodity_display(e["CargoType"],e.get("CargoType_Localised"))
+                    row["progressAt"] = stamp
+                row["observedAt"] = stamp
+        self.updated,self.last_at = stamp,at
+
+    def _details(self, row, e):
+        for src,dst in (("Name","name"),("LocalisedName","name"),("Faction","faction"),("DestinationSystem","destinationSystem"),("DestinationStation","destinationStation"),("Target","target"),("TargetType","targetType")):
+            value = self.text(e.get(src),240)
+            if value:
+                row[dst] = value
+        expiry = e.get("Expiry")
+        if MiningSession.stamp(expiry) is not None:
+            row["expiry"] = expiry
+        reward = self.number(e.get("Reward"))
+        if reward is not None:
+            row["reward"] = reward
+        if type(e.get("Wing")) is bool:
+            row["wing"] = e["Wing"]
+        if self.text(e.get("Commodity")):
+            row["commodity"] = _commodity_display(e["Commodity"],e.get("Commodity_Localised"))
+            count = self.number(e.get("Count"))
+            if count is not None and count > 0:
+                row["required"] = count
+        kills = self.number(e.get("KillCount"))
+        if kills is not None:
+            row["targetCount"] = kills
+
+    def snapshot(self, now):
+        rows = []
+        for value in self.rows.values():
+            row = dict(value)
+            expiry = MiningSession.stamp(row.get("expiry"))
+            row["expirySeconds"] = int(expiry-now) if expiry is not None else None
+            total,done = row.get("required"),row.get("delivered")
+            row["remaining"] = total-done if type(total) is int and type(done) is int and 0 <= done <= total else None
+            rows.append(row)
+        rows.sort(key=lambda v:(v["expirySeconds"] is None,v["expirySeconds"] or 0,v["id"]))
+        return {"status":"observed" if self.updated else "waiting","fullBoard":self.full and not self.truncated,"truncated":self.truncated,"boardAt":self.board_at,"updatedAt":self.updated,"active":rows,"recentOutcomes":list(reversed(list(self.outcomes.values())))}
+
+
+_mission_intelligence = MissionIntelligence()
+
+
+def _observe_mission_intelligence(cmdr, entry, system, station):
+    with _hud_condition:
+        _mission_intelligence.observe(cmdr,entry,system,station)
+
+
 def _hud_state_snapshot() -> dict[str, Any]:
     with _hud_condition:
         snapshot = json.loads(json.dumps(_hud_state))
         snapshot["miningSession"] = _mining_session.snapshot(snapshot.get("cargo"), time.time())
+        snapshot["missionIntelligence"] = _mission_intelligence.snapshot(time.time())
     snapshot.pop("journalCommander", None)
     snapshot["explorationCommunityEnabled"] = bool(config.get_bool(KEY_SURVEY_INTEL_ENABLED))
     snapshot["explorationEDDiscoveryEnabled"] = bool(config.get_bool(KEY_SURVEY_EDD_ENABLED))

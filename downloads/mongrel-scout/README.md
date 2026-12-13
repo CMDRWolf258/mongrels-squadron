@@ -1,3 +1,7 @@
+## Scout 1.14.20 — Local Mission Intelligence
+
+Read-only session-local mission board from Frontier journal Missions, acceptance, redirect, depot and terminal events. All observed mission types can appear. Missing objectives, destination, expiry, advertised reward and progress remain unknown. An active-ID snapshot confirms membership, not completion or detailed objectives; the last 20 observed outcomes are separate. No history replay or additional sync, storage or upload. Existing cargo allocation, cross-PC sync and squadron rewards remain unchanged. Reset on commander change, login or shutdown.
+
 ## Scout 1.14.19 — Local mining session telemetry
 
 MiningRefined records start a local session automatically. Explicit SRV cargo pickups are recorded separately as unclassified cargo, never as proven mined tonnes. Docking, system/ship changes, entering supercruise, logout and death end the session. The latest session is kept in memory until the next session or Scout restart; no historical replay, new data upload or change to activity eligibility. The existing local HUD snapshot carries the shared session and, when an already-received Market journal report provides recent positive prices and enough demand, indicative gross value. No additional market retrieval or new Cloudflare operation.
