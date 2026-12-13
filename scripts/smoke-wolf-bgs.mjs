@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { existsSync, readFileSync } from 'node:fs';
 import { validatedConflictObservation, validatedConflictRows } from '../lib/bgs-conflict-validation.js';
 import { systemSecurityDisplay } from '../lib/system-security.js';
@@ -60,6 +61,34 @@ assert.ok(page.indexOf('wolf-bgs-conflicts.js') < page.indexOf('wolf-bgs-lab.js'
 
 const baseClient=readFileSync('js/wolf-bgs.js','utf8');
 for (const pattern of [/submit-status/,/save-system/,/save-global/,/save-system-defaults/,/toggle-favorite/,/toggle-queue-selector/,/queueSelected/,/populateAlerts/,/ack-alerts/,/remove-alert/,/data-remove-faction-alert/,/setBoardView/,/matchesBoardView/,/freshnessStatus/,/parsedTime/,/Active board/,/Refresh with Scout:/,/Conflict Score/,/conflictScoreText/,/conflictDayText/,/data-conflict-score-a/,/data-conflict-score-updated/,/data-conflict-day-source/,/Programmed Automation/,/Advanced Intelligence Suggestion/,/data-faction-row/]) assert.match(baseClient,pattern);
+
+assert.match(page,/wolf-bgs-observation\.js\?v=1/,'Observation helper must be published');
+assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=27'),'Observation helper must initialize before dashboard');
+assert.match(baseClient,/trackBoardObservations\(payload\.systems, !resetUi\)/,'Compare only successive existing page fetches');
+assert.match(baseClient,/trackBoardObservations\(payload\.systems, false\)/,'Manual edits must reset the observation baseline');
+
+const observationScope={};
+runInNewContext(readFileSync('js/wolf-bgs-observation.js','utf8'),observationScope);
+const {compare:compareObservation,compareBoards}=observationScope.WolfBgsObservation;
+const priorReport={
+  name:'Test system',activeSnapshotSource:'external',activeSnapshotTime:'2026-12-11T00:00:00Z',
+  sourceFetchedAt:'2026-12-11T01:00:00Z',boardComplete:true,influence:45,
+  factions:[{name:'Mongrels',influence:45,state:'Boom'}],
+};
+const laterReport={...priorReport,activeSnapshotTime:'2026-12-12T00:00:00Z'};
+assert.equal(compareObservation(priorReport,laterReport).code,'newer-same','New timestamp with unchanged board is not a BGS change');
+assert.equal(compareObservation(priorReport,{...laterReport,influence:46}).code,'newer-different');
+assert.equal(compareObservation(priorReport,{...priorReport,sourceFetchedAt:'2026-12-11T02:00:00Z'}).code,'retrieved','A fetch alone must not imply a tick');
+assert.equal(compareObservation(priorReport,{...priorReport,influence:46}).code,'same-time-conflict');
+assert.equal(compareObservation(priorReport,{...laterReport,activeSnapshotSource:'scout'}).code,'source-changed','Cross-provider reports are not comparable');
+assert.equal(compareObservation(priorReport,{...priorReport,activeSnapshotTime:'2026-12-10T00:00:00Z'}).code,'older-report');
+assert.equal(compareObservation(priorReport,{...laterReport,boardComplete:false}).code,'partial','Incomplete boards cannot establish a reliable comparison');
+assert.equal(compareObservation({...priorReport,activeSnapshotTime:null},{...priorReport,activeSnapshotTime:null,sourceFetchedAt:'2026-12-11T02:00:00Z'}).code,'retrieved-unknown');
+assert.equal(compareObservation(priorReport,priorReport),null);
+assert.equal(compareObservation(priorReport,{...priorReport,name:'Different'}),null);
+const observed=compareBoards(new Map([['test system',priorReport]]),[laterReport]);
+assert.equal(observed.current.size,1);
+assert.equal(observed.differences.get('test system').code,'newer-same');
 
 const inheritanceClient=readFileSync('js/wolf-bgs-inheritance.js','utf8');
 assert.match(inheritanceClient,/wolf-bgs-write/);

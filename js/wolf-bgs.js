@@ -45,6 +45,20 @@
   let currentPage = 1;
   let pageSize = 20;
   let activeBoardView = '';
+  let priorBoardReports = null;
+  let boardComparisons = new Map();
+
+  function trackBoardObservations(systems, comparePrevious = true) {
+    const helper = window.WolfBgsObservation;
+    if (!helper) {
+      priorBoardReports = null;
+      boardComparisons = new Map();
+      return;
+    }
+    const result = helper.compareBoards(comparePrevious ? priorBoardReports : null, systems);
+    priorBoardReports = result.current;
+    boardComparisons = result.differences;
+  }
 
   const html = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
   const num = value => value === null || value === undefined || value === '' ? null : (Number.isFinite(Number(value)) ? Number(value) : null);
@@ -401,6 +415,7 @@
   function systemCard(system, lowWatch = false) {
     const status = systemStatus(system);
     const freshness = freshnessStatus(system);
+    const observationComparison = boardComparisons.get(String(system.name || '').trim().toLowerCase());
     const settings = system.settings || {};
     const factions = Array.isArray(system.factions) && system.factions.length ? system.factions : [{
       name:'Regiment of Imperial Mongrels', influence:system.influence, state:system.state,
@@ -454,6 +469,7 @@
         <div class="wolf-system-topline">
           ${lowWatch ? '<span class="wolf-chip low-watch">LOW 5 WATCH</span>' : ''}
           <span class="wolf-chip ${scoutActive ? 'wolf-scout-source-chip' : ''}">Active board <b>${html(snapshotSourceLabel)} · ${html(activeBoardAge)}</b></span>
+          ${observationComparison ? '<span class="wolf-chip" title="'+html(observationComparison.detail)+'">Since previous fetch <b>'+html(observationComparison.label)+'</b></span>' : ''}
           <span class="wolf-chip">BGS cycle <b>${html(cycle.cycleStartedAt ? `Started ${fmt(cycle.cycleStartedAt)}` : 'Current cycle window')}</b></span>
           <span class="wolf-chip">Population <b>${html(system.population != null && system.population !== '' ? Number(system.population).toLocaleString() : '—')}</b></span>
           ${intelligenceChip('System security', system.securityDisplay?.label || system.securityLocalized || system.security || 'Unknown', system.security, system.securityLocalized, system.securitySource, system.securitySourceUpdated)}
@@ -703,6 +719,7 @@
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
     payload = data;
+    trackBoardObservations(payload.systems, false); // Manual edits are not new gameplay observations.
     populateSummary(payload);
     populateAlerts(payload);
     populateGlobal(payload);
@@ -892,6 +909,7 @@
       }
 
       payload = await response.json();
+      trackBoardObservations(payload.systems, !resetUi);
       if (viewer) viewer.textContent = `${payload.viewer?.displayName || 'CMDR Wolf258'} · site admin`;
       if (resetUi && pageSizeEl) { pageSizeEl.value = '20'; pageSize = 20; }
       if (resetUi && sort) sort.value = 'influence-desc';
