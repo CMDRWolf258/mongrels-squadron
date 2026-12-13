@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from inventory_comparison import amount, boolean, free_space, production_totals, validated_totals
 from navigation_observation import address, project_navigation
 from route_recovery import validate_summary
+from fuel_estimate import project_estimate, main_ship, close_times
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -246,6 +247,45 @@ def compare(development, production, now=None):
             or ship_stamp > dev_cargo_stamp):
         free_reason = "cargo_capacity_unverified"
     result["fields"]["cargoFree"] = detail(a_free, b_free, free_reason)
+    fuel = project_estimate(dev.get("fuelEstimate"))
+    e = fuel["estimate"]
+    prod_status = mapping(prod.get("status"))
+    fuel_reason = "fuel_estimate_unavailable"
+    dev_fuel_time = timestamp(e.get("observedAt")) if e else None
+    prod_fuel_time = timestamp(prod_status.get("timestamp"))
+    if e:
+        if (e["shipId"] != dev_ship_id or dev_ship_id is None or prod_ship_id != dev_ship_id
+                or e["cargo"] != count(dev.get("cargoCount"))
+                or timestamp(e["shipObservedAt"]) != timestamp(dev_ship.get("observedAt"))
+                or timestamp(e["cargoObservedAt"]) != dev_cargo_stamp):
+            fuel_reason = "fuel_identity_unverified"
+        elif (not close_times(dev_fuel_time,dev_time) or dev_fuel_time > now
+              or not close_times(dev_fuel_time,prod_fuel_time) or prod_fuel_time > now
+              or not main_ship(prod_status.get("flags"),prod_status.get("flags2",0))
+              or count(prod_status.get("cargo")) != e["cargo"]):
+            fuel_reason = "fuel_samples_not_aligned"
+        else:
+            fuel_reason = "fuel_historical_only"
+    result["fuelEstimate"] = fuel if fuel_reason == "fuel_historical_only" else {
+        "historicalOnly":True,"commanderVerified":False,"status":fuel["status"],"estimate":None}
+    for key, b in (("fuelMain",prod_status.get("fuelMain")),("fuelReserve",prod_status.get("fuelReserve")),
+                   ("currentMass",prod_ship.get("currentMass")),("jumpFuelUsed",prod_ship.get("jumpFuelUsed")),
+                   ("currentJumpRange",prod_ship.get("currentJumpRange"))):
+        a, b = amount(e.get(key)) if e else None, amount(b)
+        reason = fuel_reason
+        # Production formula values are derived from the dashboard but do not
+        # carry independent field timestamps; require ship timestamp alignment.
+        if reason == "fuel_historical_only" and key not in ("fuelMain","fuelReserve") and timestamp(prod_ship.get("timestamp")) != prod_fuel_time:
+            reason = "fuel_samples_not_aligned"
+        status = "unknown"
+        if reason == "fuel_historical_only" and a is not None and b is not None:
+            status = "match" if abs(a-b) <= 0.01 else "difference"
+        elif reason == "fuel_historical_only":
+            reason = "value_unavailable"
+        result["fields"][key] = {"standalone":a,"production":b,"status":status,"reason":reason,
+                                 "standaloneObservedAt":dev_fuel_time.isoformat() if dev_fuel_time else None,
+                                 "productionObservedAt":prod_fuel_time.isoformat() if prod_fuel_time else None,
+                                 "standaloneSource":"conditionalStatusEstimate" if e else None}
     result["status"] = "compared_historical"
     return result
 

@@ -12,6 +12,7 @@ from inventory import ShipInventory
 from shadow_intelligence import ShadowIntelligence
 from navigation_observation import NavigationObservation
 from route_recovery import RouteRecovery
+from fuel_estimate import estimate
 
 
 MAX_LINE = 256 * 1024
@@ -101,14 +102,14 @@ def status_snapshot(directory: Path) -> dict:
                 flags[key] = value
         if "Flags" not in flags:
             return {"status": "invalid"}
-        from inventory import amount
+        from inventory import amount, count
         fuel = data.get("Fuel")
         levels = ({key: value for key in ("FuelMain", "FuelReservoir")
                    if (value := amount(fuel.get(key))) is not None}
                   if isinstance(fuel, dict) else {})
         return {"status": "observed", "timestamp": timestamp,
                 "commanderVerified": False, "historicalOnly": True, **flags,
-                "fuel": levels}
+                "fuel": levels, "cargo": count(data.get("Cargo"))}
     except FileNotFoundError:
         return {"status": "missing"}
     except OSError:
@@ -298,7 +299,7 @@ class JournalReader:
             return self.snapshot("unavailable")
 
     def snapshot(self, status: str, unread: bool = False, replaying: bool = False) -> dict:
-        return {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
+        result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
                 "unread": unread, "replayingPriorPart": replaying, "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
@@ -308,6 +309,8 @@ class JournalReader:
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
+        result["fuelEstimate"] = estimate(result)
+        return result
 
 
 def main() -> int:

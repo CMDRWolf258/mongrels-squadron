@@ -15,7 +15,10 @@ LABELS = (("system", "System"), ("systemAddress", "System address"), ("shipName"
           ("shipId", "Ship ID"), ("shipIdent", "Ship callsign"),
           ("maxJumpRange", "Max jump range (ly)"), ("unladenMass", "Unladen mass (t)"),
           ("fuelCapacity", "Main fuel tank (t)"), ("fuelReserveCapacity", "Reserve tank (t)"),
-          ("fuelScoopInstalled", "Fuel scoop"), ("cargoCapacity", "Cargo capacity"),
+          ("fuelScoopInstalled", "Fuel scoop"), ("fuelMain", "Main fuel (t)"),
+          ("fuelReserve", "Reserve fuel (t)"), ("currentMass", "Estimated mass (t)"),
+          ("jumpFuelUsed", "Model jump fuel (t)"), ("currentJumpRange", "Estimated jump range (ly)"),
+          ("cargoCapacity", "Cargo capacity"),
           ("cargoCount", "Cargo count"), ("cargoFree", "Cargo free"), ("cargoManifest", "Cargo types"))
 STATUS = {
     "compared_historical": "Historical comparison complete",
@@ -61,6 +64,10 @@ EVIDENCE = {
     "ship_identity_unverified": "Ship ID unverified",
     "cargo_manifest_unverified": "Inventory incomplete",
     "cargo_capacity_unverified": "Capacity unverified",
+    "fuel_estimate_unavailable": "No qualified estimate",
+    "fuel_identity_unverified": "Ship/cargo unverified",
+    "fuel_samples_not_aligned": "Fuel samples differ",
+    "fuel_historical_only": "Conditional estimate",
 }
 
 

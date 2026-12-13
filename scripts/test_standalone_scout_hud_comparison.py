@@ -164,3 +164,29 @@ assert compare({**with_route,"routeRecovery":{**summary,"route":{**summary["rout
                nav_prod,now)["routeRecovery"]["status"] == "invalid"
 assert project({"status":"observed","unread":True,"routeRecovery":route})["routeRecovery"]["route"] is None
 print("Historical route summary isolation and association fixtures passed")
+
+
+# Both sides must use consistent main-ship dashboard times and cargo.
+from fuel_estimate import estimate
+from ship_model import _extract_jump_model
+model = _extract_jump_model({"Modules":[{"Slot":"FrameShiftDrive","Item":"int_hyperdrive_size5_class5"}]})
+sample = {"status":"observed","observation":{"commander":"Pilot","timestamp":stamp},
+          "inventory":{"ship":{"source":"Loadout","timestamp":stamp,"shipId":8,"UnladenMass":500,
+                       "CargoCapacity":395,"FuelCapacity":{"Main":32,"Reserve":1},"jumpModel":model},
+                       "cargo":{"source":"journal","timestamp":stamp,"count":30}},
+          "dashboard":{"status":"observed","timestamp":stamp,"Flags":1<<24,"Flags2":0,"cargo":30,
+                       "fuel":{"FuelMain":12,"FuelReservoir":1}}}
+f = estimate(sample,now)
+e = f["estimate"]
+fuel_dev = {**dev,"fuelEstimate":f}
+fuel_prod = {**prod,"ship":{**prod["ship"],"timestamp":stamp,
+                             **{k:e[k] for k in ("currentMass","jumpFuelUsed","currentJumpRange")}},
+              "status":{"timestamp":stamp,"flags":1<<24,"flags2":0,"cargo":30,"fuelMain":12,"fuelReserve":1}}
+result = compare(fuel_dev,fuel_prod,now)
+assert result["fields"]["currentJumpRange"]["status"] == "match"
+assert result["fields"]["fuelMain"]["reason"] == "fuel_historical_only"
+assert not result["fuelEstimate"]["commanderVerified"]
+assert compare(fuel_dev,{**fuel_prod,"status":{**fuel_prod["status"],"flags":1<<26}},now)["fields"]["currentJumpRange"]["status"] == "unknown"
+assert compare(fuel_dev,{**fuel_prod,"ship":{**fuel_prod["ship"],"timestamp":""}},now)["fields"]["currentJumpRange"]["status"] == "unknown"
+assert compare(fuel_dev,{**fuel_prod,"status":{**fuel_prod["status"],"cargo":31}},now)["fields"]["fuelMain"]["status"] == "unknown"
+print("Historical fuel and FSD comparison qualification fixtures passed")
