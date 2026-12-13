@@ -116,7 +116,10 @@ with TemporaryDirectory() as directory:
         stream.write(event("FSDJump", StarSystem="Unconsumed"))
     part6 = root / "Journal.2026-12-13T020000.06.log"
     part6.write_bytes(event("Fileheader", gameversion="4.1.0", part=6))
-    assert not reader.poll()["observation"]["commander"]
+    draining = reader.poll()
+    assert draining["replayingPriorPart"] and draining["observation"]["system"] == "Unconsumed"
+    continued = reader.poll()
+    assert not continued["replayingPriorPart"] and continued["observation"]["commander"] == "Third"
     with part6.open("ab") as stream:
         stream.write(event("LoadGame", Commander="Fourth", Ship="Python") + event("Shutdown"))
     assert reader.poll()["observation"]["shutdown_observed"]
