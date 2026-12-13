@@ -1458,3 +1458,13 @@ console.log("✓ Exploration Intelligence: scoped Surveyor data, FSS vs personal
  c.renderActivity({problem:"disabled"});assert.match(h.node("activityNotice").textContent,/Enable local evidence/);
 }
 console.log("✓ Activity log redacted summary rendering and no automatic query");
+
+{
+ const h=harness(),c=h.controller;
+ c.setState({connected:true,scout:{system:{name:"Test",address:"123"}}});
+ c.setDataReport({address:"123",status:"local",data:{name:"Test",address:"123",partial:true,source:"Local journal",factions:[],stations:[],bodies:[]}});
+ assert.match(h.node("dataSource").textContent,/local journal only/);
+ assert.match(h.node("dataDirectory").innerHTML,/Missing records do not mean absent/);
+ assert.match(c.dataBody({name:"Test A",source:"Local Surveyor",updatedAt:"2026-12-13T00:00:00Z"}),/Local Surveyor body report/);
+}
+console.log("✓ Partial local directory source labels");

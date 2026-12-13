@@ -330,6 +330,33 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.app.snapshot.data["system"] = {"name": "Different", "address": "123"}
             self.assertEqual(self.app.data_display()["status"], "unavailable")
 
+    def test_cold_directory_local_evidence(self):
+        stamp="2026-12-13T00:00:00Z"
+        scope={"system":"Test","address":"123","timestamp":stamp}
+        self.app.snapshot.data.update(pluginVersion="1.14.22",system={"name":"Test","address":"123"},
+            journalSystem={**scope,"population":0,"factions":[{"name":"Mongrels","influence":12.5}]},
+            journalStation={**scope,"name":"Port","marketId":"345","services":["Repair"],"type":"Orbis"},
+            exploration={"system":{"name":"Test","address":"123"},"bodies":[{"name":"Test A","bodyId":"1","personallyScanned":True,"planetClass":"Water world","lastDataAcquiredAt":stamp},
+                       {"name":"External","bodyId":"2","scanType":"External"}]})
+        with patch.object(hud,"fetch_display_system",side_effect=TimeoutError()) as fetch, patch.object(hud,"local_intelligence",return_value={"ok":True,"result":None}) as local:
+            result=self.app.data_display()
+            self.assertEqual(result["status"],"local")
+            self.assertTrue(result["data"]["partial"])
+            self.assertEqual(result["data"]["factions"][0]["influence"],12.5)
+            self.assertEqual(result["data"]["stations"][0]["services"],["Repair"])
+            self.assertEqual([b["name"] for b in result["data"]["bodies"]],["Test A"])
+            self.assertIsNone(result["fetchedAt"])
+            self.assertEqual(fetch.call_count,1)
+            self.assertTrue(all(c.args[0]=="recall" for c in local.call_args_list))
+            self.app.snapshot.data.pop("journalStation")
+            self.assertEqual(self.app.data_display()["data"]["stations"],[])
+            self.assertEqual(fetch.call_count,1)
+            self.app.snapshot.data["system"]={"name":"Elsewhere","address":"999"}
+            self.assertEqual(self.app.data_display()["status"],"unavailable")
+            self.app.snapshot.data["system"]={"name":"Test","address":"123"}
+            self.app.snapshot.data["status"]={"destination":{"name":"Remote","systemAddress":"555"}}
+            self.assertEqual(self.app.data_display(target=True)["status"],"unavailable")
+
     def test_loopback_capability_stays_local(self):
         key = "a"*64
         root = Path(self.temp.name) / "MongrelScout"

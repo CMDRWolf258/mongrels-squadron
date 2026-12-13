@@ -1,3 +1,7 @@
+## Scout 1.14.22 — Local directory evidence
+
+Arrival journal observations now include scoped faction names, explicitly reported influence and states, controlling faction, allegiance and economy. The docking observation includes station type. These fields are local display evidence only; no change to BGS uploads, orders, rewards or existing reporting. HUD 0.18.54 uses them for a partial current-system directory if community data and its cache are unavailable.
+
 ## Scout 1.14.21 — Local Commander Activity Log
 
 The opt-in evidence store now retains selected mission, mining and exploration journal summaries alongside travel, trade and combat reports. Existing retention and disk budgets apply. Paired HUD searches return bounded redacted summaries while collection is enabled. The store may cover all consenting profiles in the configured journal folder; identities are deliberately not retained. No raw journal, secret, session ID or export file is returned. Rescan all explicitly for newly supported historical events. Identical observations may deduplicate; this is not a transaction or reward ledger. Review expanded fields before sharing manual evidence exports.

@@ -213,3 +213,9 @@ assert intel_post({"action":"activity","value":{"category":"invalid"}}, credenti
 assert intel_post({"action":"activity","value":{"path":"private"}}, credential) == 400
 scout._intelligence.enabled=False
 assert intel_post({"action":"activity","value":{"category":"all"}}, credential) == 409
+
+scout._hud_state["system"]={"name":"Test","address":"123"}
+scout._journal_observations_locked({"event":"Location","StarSystem":"Test","SystemAddress":123,"timestamp":"2026-12-13T00:00:00Z","Factions":[{"Name":"Mongrels","Influence":0.125},{"Name":"Unknown","Influence":2}],"SystemFaction":{"Name":"Mongrels"}},"Test","123","Fixture")
+assert scout._hud_state["journalSystem"]["factions"][0]["influence"]==12.5
+assert scout._hud_state["journalSystem"]["factions"][1]["influence"] is None
+assert scout._hud_state["journalSystem"]["controllingFaction"]=="Mongrels"
