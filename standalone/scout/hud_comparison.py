@@ -118,6 +118,8 @@ def compare(development, production, now=None):
     dev_ship, prod_ship = mapping(dev.get("ship")), mapping(prod.get("ship"))
     prod_cargo = mapping(prod.get("cargo"))
     cargo_stamp = timestamp(prod_cargo.get("updatedAt"))
+    # Cargo evidence has its own timestamp; old cargo is not comparable.
+    cargo_aligned = cargo_stamp is not None and abs((dev_time-cargo_stamp).total_seconds()) <= MAX_OBSERVATION_SKEW
     pairs = {
         "system": (label(dev.get("system")), label(mapping(prod.get("system")).get("name"))),
         "shipName": (label(dev_ship.get("name")), label(prod_ship.get("name"))),
@@ -125,7 +127,7 @@ def compare(development, production, now=None):
         "cargoCapacity": (count(dev_ship.get("cargoCapacity")), count(prod_ship.get("cargoCapacity"))),
         # The initial production zero is not evidence of an observed cargo hold.
         "cargoCount": (count(dev.get("cargoCount")),
-                       count(prod_cargo.get("used")) if cargo_stamp is not None else None),
+                       count(prod_cargo.get("used")) if cargo_aligned else None),
     }
     for key, (a, b) in pairs.items():
         if a is None or b is None or a == "" or b == "":
@@ -150,3 +152,19 @@ def fetch_comparison(endpoint, token):
     except (OSError, ValueError, http.client.HTTPException, RecursionError):
         return {"source": "standalone-scout-comparison", "historicalOnly": True,
                 "reportingEnabled": False, "status": "connection_or_contract_error", "fields": {}}
+
+
+def main():
+    import argparse
+    from getpass import getpass
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("endpoint", help="Development bridge loopback URL")
+    args = parser.parse_args()
+    token = getpass("Development session token: ")
+    result = fetch_comparison(args.endpoint, token)
+    print(json.dumps(result, indent=2, ensure_ascii=True))
+    return 0 if result["status"] == "compared_historical" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
