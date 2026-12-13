@@ -40,7 +40,8 @@ jobs:
           Get-Content $report
           $result = Get-Content $report -Raw | ConvertFrom-Json
           if ($p.ExitCode -ne 0 -or $result.ok -ne $true -or $result.packaged -ne $true -or $result.version -ne '0.1.0-dev.1') { throw 'Packaged Scout qualification failed' }
-          Get-FileHash -Algorithm SHA256 -LiteralPath $exe
+          python -c "import hashlib,sys; print('SHA256:', hashlib.file_digest(open(sys.argv[1], 'rb'), 'sha256').hexdigest())" $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Prepare private development archive
         if: ${{ github.event.repository.private == true }}
         shell: pwsh
@@ -51,7 +52,8 @@ jobs:
           Copy-Item downloads/mongrel-scout/THIRD_PARTY_NOTICES.md private-scout/
           Copy-Item downloads/mongrel-scout/licenses/Apache-2.0.txt private-scout/
           Copy-Item (Join-Path $env:RUNNER_TEMP 'scout-exe-qualification/qualification.json') private-scout/
-          (Get-FileHash -Algorithm SHA256 private-scout/MongrelScout.exe).Hash.ToLowerInvariant() + '  MongrelScout.exe' | Set-Content -Encoding ascii private-scout/SHA256.txt
+          python -c "import hashlib,pathlib; p=pathlib.Path('private-scout'); (p/'SHA256.txt').write_text(hashlib.file_digest((p/'MongrelScout.exe').open('rb'), 'sha256').hexdigest()+'  MongrelScout.exe\n', encoding='ascii')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: ${{ github.event.repository.private == true }}
         with:
