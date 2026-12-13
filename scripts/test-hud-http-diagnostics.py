@@ -385,6 +385,12 @@ class HudDiagnosticsTests(unittest.TestCase):
         with patch.object(hud,"local_intelligence",return_value={"error":"incompatible"}):
             self.assertEqual(hud.historical_sourcing(request,["steel"]),[])
 
+    def test_saved_raven_requirements_cannot_drive_sourcing(self):
+        with self.assertRaisesRegex(ValueError,"raven_requirements_unverified"):
+            hud.sourcing_request({"colonization":{"enabled":True,"offlineSnapshot":True,
+                "projects":[{"system":"Diaba"}],"rows":[{"key":"steel","need":50}]}},
+                {"reference":"project","system":"Diaba"})
+
     def test_loopback_capability_stays_local(self):
         key = "a"*64
         root = Path(self.temp.name) / "MongrelScout"
