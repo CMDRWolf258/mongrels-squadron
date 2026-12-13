@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.62"
+APP_VERSION = "0.18.63"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -10628,17 +10628,27 @@ class MongrelHudApp:
             update_dir.mkdir(parents=True, exist_ok=True)
             archive = update_dir / UPDATE_ASSET_NAME
             staged = update_dir / "MongrelHUD.new.exe"
+            archive.unlink(missing_ok=True)
+            staged.unlink(missing_ok=True)
             _powershell_download(str(release.get("url") or ""), archive)
 
             expected = str(release.get("digest") or "").removeprefix("sha256:")
             if not expected or not secrets.compare_digest(_file_sha256(archive), expected):
                 raise RuntimeError("update_digest_mismatch")
+            expected_size = int(release.get("size") or 0)
+            if expected_size > 0 and archive.stat().st_size != expected_size:
+                raise RuntimeError("update_size_mismatch")
 
             with zipfile.ZipFile(archive) as bundle:
-                members = {Path(name).name: name for name in bundle.namelist()}
-                member = members.get("MongrelHUD.exe")
-                if not member:
+                members = [entry for entry in bundle.infolist()
+                           if entry.filename.replace(chr(92), "/").rsplit("/", 1)[-1].casefold() == "mongrelhud.exe"]
+                if not members:
                     raise RuntimeError("update_exe_missing")
+                if len(members) != 1 or members[0].filename != "MongrelHUD.exe":
+                    raise RuntimeError("update_exe_ambiguous")
+                member = members[0]
+                if member.file_size < 1_000_000:
+                    raise RuntimeError("update_exe_invalid")
                 with bundle.open(member) as source, staged.open("wb") as destination:
                     while True:
                         chunk = source.read(1024 * 1024)
@@ -10671,6 +10681,11 @@ function Copy-WithRetry([string]$Source,[string]$Destination,[int]$Attempts=300)
   }
   throw ('copy_retry_exhausted: ' + $last)
 }
+$backup=$null
+$originalHash=$null
+$backupVerified=$false
+$targetTouched=$false
+$parentExited=$false
 try {
   if (Test-Path -LiteralPath $LogPath) { Remove-Item -LiteralPath $LogPath -Force -ErrorAction SilentlyContinue }
   Write-UpdateLog ('start pid=' + $ProcessId + ' target=' + $Target)
@@ -10678,16 +10693,21 @@ try {
     if (-not (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue)) { break }
     Start-Sleep -Milliseconds 100
   }
+  if (Get-Process -Id $ProcessId -ErrorAction SilentlyContinue) { throw 'parent_exit_timeout' }
+  $parentExited=$true
   Write-UpdateLog 'hud child process exited; waiting for executable lock to clear'
 
   $actualStaged=(Get-FileHash -LiteralPath $Staged -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($actualStaged -ne $ExpectedHash.ToLowerInvariant()) { throw 'staged_hash_mismatch' }
 
-  $backup=$Target + '.old'
-  if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue }
+  $originalHash=(Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant()
+  $backup=$Target + '.old.' + [guid]::NewGuid().ToString('N')
   Copy-WithRetry $Target $backup 300
-  Write-UpdateLog 'backup created'
+  if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ne $originalHash) { throw 'backup_hash_mismatch' }
+  $backupVerified=$true
+  Write-UpdateLog 'backup created and verified'
 
+  $targetTouched=$true
   Copy-WithRetry $Staged $Target 300
   $actualTarget=(Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($actualTarget -ne $actualStaged) { throw 'target_hash_mismatch' }
@@ -10703,22 +10723,30 @@ try {
   Write-UpdateLog 'success'
 } catch {
   Write-UpdateLog ('failure: ' + $_.Exception.Message)
-  $backup=$Target + '.old'
-  if (Test-Path -LiteralPath $backup) {
+  $safeToLaunch=$parentExited -and (-not $targetTouched)
+  if ($targetTouched -and $backupVerified) {
     try {
+      if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ne $originalHash) { throw 'rollback_backup_hash_mismatch' }
       Copy-WithRetry $backup $Target 100
+      if ((Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $originalHash) { throw 'rollback_target_hash_mismatch' }
+      $safeToLaunch=$true
       Write-UpdateLog 'rollback restored previous executable'
     } catch {
-      Write-UpdateLog ('rollback failed: ' + $_.Exception.Message)
+      Write-UpdateLog ('rollback failed: ' + $_.Exception.Message + ' backup=' + $backup)
     }
   }
-  try {
-    $env:PYINSTALLER_RESET_ENVIRONMENT='1'
-    Start-Process -FilePath $Target
-    Write-UpdateLog 'fallback launch attempted'
-  } catch {
-    Write-UpdateLog ('fallback launch failed: ' + $_.Exception.Message)
+  if ($safeToLaunch) {
+    try {
+      $env:PYINSTALLER_RESET_ENVIRONMENT='1'
+      Start-Process -FilePath $Target
+      Write-UpdateLog 'fallback launch attempted'
+    } catch {
+      Write-UpdateLog ('fallback launch failed: ' + $_.Exception.Message)
+    }
+  } else {
+    Write-UpdateLog 'fallback launch suppressed'
   }
+  exit 1
 }
 """,
                 encoding="utf-8",

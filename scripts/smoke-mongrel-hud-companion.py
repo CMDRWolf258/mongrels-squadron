@@ -18,6 +18,10 @@ release_heading = (ROOT/"downloads"/"mongrel-hud"/"README.md").read_text(encodin
 release_match = re.fullmatch(r"## Mongrel HUD (\d+\.\d+\.\d+) — .+", release_heading)
 assert release_match and hud.APP_VERSION == release_match.group(1), "HUD runtime and release notes disagree"
 
+from test_hud_updater import test as test_update_recovery
+test_update_recovery()
+
+
 # Exercise the post-deployment reader offline using inert data, including
 # mismatched builds even when the published ZIP digest itself is valid.
 def test_hud_release():
