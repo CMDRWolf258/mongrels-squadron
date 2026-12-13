@@ -388,3 +388,27 @@ assert calls[5]==("manifest",1360)
 assert scout._hud_state["siteFeedStatus"]["retryDelaySeconds"] is None
 assert link.call_count==15
 print("Read-only backoff, resource-limit suppression and healthy recovery passed")
+
+# Automatic Raven read backoff preserves explicit refresh and resets on success.
+assert [scout._raven_read_delay(n) for n in range(6)]==[45,90,180,360,600,600]
+scout.config.set(scout.KEY_RAVEN_ENABLED,1)
+scout._raven_owner=""
+scout._raven_refreshing=False
+scout._raven_report_running=False
+with tempfile.TemporaryDirectory() as folder:
+    with patch.object(raven,"_offline_path",return_value=Path(folder)/"raven.json"), \
+         patch.object(scout.threading,"Thread",ImmediateThread), \
+         patch.object(raven.RavenClient,"snapshot",side_effect=raven.RavenSyncError("Network or TLS connection failed")) as read:
+        scout._raven_refresh("Recovery Fixture")
+        assert scout._raven_read_failures==1
+        scout._raven_refresh("Recovery Fixture")
+        assert read.call_count==1
+        scout._raven_refresh("Recovery Fixture",force=True)
+        assert read.call_count==2 and scout._raven_read_failures==2
+    with patch.object(raven,"_offline_path",return_value=Path(folder)/"raven.json"), \
+         patch.object(scout.threading,"Thread",ImmediateThread), \
+         patch.object(raven.RavenClient,"snapshot",return_value=empty):
+        scout._raven_refresh("Recovery Fixture",force=True)
+        assert scout._raven_read_failures==0 and scout._raven_read_retry_at==0
+scout.config.set(scout.KEY_RAVEN_ENABLED,0)
+print("Automatic Raven backoff and explicit read recovery passed")

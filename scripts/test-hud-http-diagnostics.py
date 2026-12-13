@@ -497,6 +497,27 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.assertEqual(rows["Squadron website feed"]["state"],"unknown")
         self.assertEqual(rows["Cloudflare upstream"]["state"],"unknown")
 
+    def test_independent_mining_read_recovery(self):
+        self.assertEqual([self.app._mining_read_delay(n,{}) for n in range(6)],[60,120,240,480,600,600])
+        self.assertEqual(self.app._mining_read_delay(1,{"upstreamStatus":429}),300)
+        self.app.mining_status={"ok":False,"centersOk":False,"centersCheckedAt":"2026-12-13T00:00:00Z",
+            "centersDiagnostics":{"detail":"Retained failure","upstreamStatus":503}}
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[]) as read:
+            self.app._refresh_mining_data_once(deposits_due=True,centers_due=False)
+            self.assertEqual(read.call_count,1)
+            self.assertEqual(read.call_args.args[0],hud.MINING_DATA_URL)
+            status=self.app.mining_status
+            self.assertTrue(status["depositsOk"])
+            self.assertFalse(status["centersOk"])
+            self.assertEqual(status["centersCheckedAt"],"2026-12-13T00:00:00Z")
+            self.assertEqual(status["centersDiagnostics"]["upstreamStatus"],503)
+            stamp=status["depositsCheckedAt"]
+            self.app._refresh_mining_data_once(deposits_due=False,centers_due=True)
+            self.assertEqual(read.call_count,2)
+            self.assertEqual(read.call_args.args[0],hud.MINING_CENTERS_URL)
+            self.assertTrue(self.app.mining_status["ok"])
+            self.assertEqual(self.app.mining_status["depositsCheckedAt"],stamp)
+
     def test_render_error_snapshot_only_contains_panel_and_type(self):
         self.app.panel_windows = {"mission": {"renderError": "private mscout_token", "renderErrorType": "ValueError"}}
         errors = self.app.controller_state()["renderErrors"]

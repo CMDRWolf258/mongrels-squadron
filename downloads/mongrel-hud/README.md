@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.61 — Independent mining read recovery
+
+Periodic shared deposits and centers maintain independent read retry delays (60 seconds healthy, 120/240/480/600 seconds on repeated failure, at least 300 seconds for auth/rate-limit/1102). A skipped read retains its own previous result and timestamp. Existing explicit post-report refresh and local data remain unchanged; no write retries or extra polling.
+
 ## Mongrel HUD 0.18.60 — Passive connection health
 
 The Intelligence page distinguishes current observed responses, prior observations, failures and untested services. Includes the squadron website feed, reported Cloudflare upstream errors, shared deposits and centers, and Spansh market sourcing. Route-planner status remains unknown unless independently observed; a successful cached market result does not establish provider availability. No new probes or polling.
