@@ -59,6 +59,7 @@ route={
 }
 scout._hud_state["ship"]={"name":"Leaf On the Wind"}
 scout._hud_state["system"]={"name":"NGC 2546 Sector UZ-G d10-16"}
+scout._hud_state["siteFeedStatus"]={"ok":True}
 scout._hud_state["siteFeed"]={"navigationRoute":route}
 scout._refresh_route_navigation()
 assert widget.copies==["TEST NEUTRON A"],widget.copies
@@ -257,3 +258,37 @@ assert widget.copies==["SCOOP STAR","FINISH"],widget.copies
 assert scout._hud_state["navigation"]["scheduledFuelStops"]==1
 
 print("Scout neutron and fuel-aware Galaxy route clipboard, checkpoint and refuel checks passed")
+
+# Verified flight manifest survives a restart but never activates from disk.
+scout._hud_state["siteFeed"]={"navigationRoute":None}
+scout._refresh_route_navigation()
+saved_route={**restart_route,"id":"12345678-1234-1234-1234-123456789abc"}
+scout._hud_state["commander"]="Fixture"
+scout._hud_state["ship"]={"name":"Leaf On the Wind","shipId":"987"}
+scout._hud_state["system"]={"name":"START"}
+scout._hud_state["siteFeed"]={"navigationRoute":saved_route}
+scout._refresh_route_navigation()
+scout._hud_state["system"]={"name":"NEUTRON 1"}
+scout._refresh_route_navigation()
+assert scout._saved_flight_view(scout._hud_state)["nextSystem"]=="NEUTRON 2"
+checkpoint=scout._route_checkpoint()
+copies=len(widget.copies)
+scout._hud_state["siteFeedStatus"]={"ok":False}
+scout._hud_state["siteFeed"]=None
+scout._nav_saved_manifest=None
+scout._hud_state["system"]={"name":"NEUTRON 2"}
+assert scout._refresh_route_navigation(force_copy=True)["error"]=="route_activation_unverified"
+assert scout._route_checkpoint()==checkpoint and len(widget.copies)==copies
+saved=scout._saved_flight_view(scout._hud_state)
+assert saved["savedOnly"] and saved["waypointIndex"]==1 and saved["nextSystem"]=="NEUTRON 2"
+assert scout._saved_flight_view({**scout._hud_state,"commander":"Other"}) is None
+assert scout._saved_flight_view({**scout._hud_state,"ship":{"name":"Leaf On the Wind","shipId":"999"}}) is None
+scout._hud_state["siteFeedStatus"]={"ok":True}
+scout._hud_state["siteFeed"]={"navigationRoute":saved_route}
+scout._refresh_route_navigation()
+assert scout._hud_state["navigation"]["waypointIndex"]==2
+scout._hud_state["siteFeed"]={"navigationRoute":None}
+scout._refresh_route_navigation()
+assert scout._saved_flight_view(scout._hud_state) is None
+assert config.get_str(scout.KEY_NAV_SAVED)==""
+print("Saved flight manifest restart, outage freeze, scope, recovery and cancellation passed")
