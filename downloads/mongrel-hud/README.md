@@ -1,6 +1,6 @@
 ## Mongrel HUD 0.18.63 — Verified update recovery
 
-Update downloads must match the advertised SHA-256 and size (when supplied) and contain one unambiguous root executable. Previous temporary downloads are discarded. The installer verifies a fresh attempt-specific backup before replacement, verifies restored bytes on rollback, and does not relaunch an unverified replacement or launch a second HUD while the old process remains running. Failed rollback backups remain beside the executable for manual recovery; see the local update log. Settings and pairing storage are unchanged. This is not a guarantee of recovery after power loss or of detecting every delayed startup failure.
+The updater checks downloads before installation and verifies a fresh backup before replacing the HUD. If an update fails, it attempts to restore the previous working version. If recovery cannot be verified, the backup remains beside the application for manual recovery. Your settings and paired devices are unchanged. A sudden power loss or a later startup failure may still require manual recovery.
 
 ## Mongrel HUD 0.18.62 — Local bridge recovery
 
