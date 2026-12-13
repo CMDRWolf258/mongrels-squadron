@@ -104,3 +104,8 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 - Scout 1.14.28 bounds automatic Raven read retries at ten minutes, resets after an accepted read or commander change, retains forced refresh and existing delivery verification paths unchanged.
 - HUD 0.18.61 maintains independent periodic deposit/center backoff and per-endpoint check times; a skipped endpoint retains its prior observation. No new polls, write retries, or remote storage. Explicit post-report refresh unchanged.
 - [ ] Automated checks, Windows artifact and Serenity outage/recovery testing; local bridge recovery remains a separate stage.
+
+### Stage 4C — Local bridge reconnection
+
+- HUD 0.18.62 validates state/event session identity and exact sequence range, reports bounded-buffer gaps, atomically commits bounty ledger and consumed cursor, and rejects duplicate same-session events. No inferred route arrival across reconnect. Local disconnected poll backoff capped at two seconds; no new polling or cloud calls. Existing trusted-device persistence unchanged. Controller distinguishes HUD disconnection from Scout disconnection.
+- Limitations: events lost during a stopped Scout process or evicted from its bounded queue cannot be recovered by this change; no cross-session journal deduplication. Best-effort downstream carrier/voice side effects may be omitted if interrupted after checkpoint. Persistent gap warning requires future reconciliation UX. Physical restart/pairing testing and release verification deferred.
