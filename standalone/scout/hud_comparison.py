@@ -13,6 +13,7 @@ from inventory_comparison import amount, boolean, free_space, production_totals,
 from navigation_observation import address, project_navigation
 from route_recovery import validate_summary
 from fuel_estimate import project_estimate, main_ship, close_times
+from exploration_diagnostics import project_exploration
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -286,6 +287,8 @@ def compare(development, production, now=None):
                                  "standaloneObservedAt":dev_fuel_time.isoformat() if dev_fuel_time else None,
                                  "productionObservedAt":prod_fuel_time.isoformat() if prod_fuel_time else None,
                                  "standaloneSource":"conditionalStatusEstimate" if e else None}
+    # Persistent production totals and bounded replay have different scopes.
+    result["explorationDiagnostics"] = project_exploration(dev.get("explorationDiagnostics"))
     result["status"] = "compared_historical"
     return result
 

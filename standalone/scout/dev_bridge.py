@@ -15,6 +15,7 @@ from inventory_comparison import amount, boolean, standalone_totals
 from navigation_observation import project_navigation
 from route_recovery import route_summary
 from fuel_estimate import project_estimate
+from exploration_diagnostics import project_exploration
 
 SCHEMA = 1
 MAX_BODY = 16 * 1024
@@ -55,6 +56,7 @@ def project(snapshot):
         "navigationObservation": project_navigation(data.get("navigationObservation") if observed else None),
         "routeRecovery": route_summary(data.get("routeRecovery") if observed and not data.get("unread") and not obs.get("shutdown_observed") else None),
         "fuelEstimate": project_estimate(data.get("fuelEstimate") if observed and not data.get("unread") and not obs.get("shutdown_observed") else None),
+        "explorationDiagnostics": project_exploration(data.get("shadowSurveyor") if observed and not data.get("unread") and not obs.get("shutdown_observed") else None),
         "ship": {"name": _text(ship.get("ShipName")),
                  "type": _text(ship.get("type")),
                  "shipId": _count(ship.get("shipId")),

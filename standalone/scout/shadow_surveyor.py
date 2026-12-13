@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from inventory import stamp
+from exploration_diagnostics import COUNTS, EVENT_GROUP
 
 CORE_PATH = Path(__file__).resolve().parents[2] / "downloads" / "mongrel-scout" / "surveyor.py"
 MAX_EVENTS = 2000
@@ -52,6 +53,7 @@ class ShadowSurveyor:
         self.address = None
         self.system = ""
         self.accepted = 0
+        self.event_counts = dict.fromkeys(COUNTS, 0)
         self.attempts = 0
         self.limited = False
         self.failed = False
@@ -93,6 +95,9 @@ class ShadowSurveyor:
                                        self.address, historic=True)
             if result is not None:
                 self.accepted += 1
+                group = EVENT_GROUP.get(kind)
+                if group is not None:
+                    self.event_counts[group] += 1
                 self.latest = None
         except Exception:
             # A malformed event or storage failure must not break the reader.
@@ -117,6 +122,7 @@ class ShadowSurveyor:
         return {"historicalOnly": True, "liveGalaxyVerified": False,
                 "status": "failed" if self.failed else "limited" if self.limited else
                 "observed" if self.latest is not None else "no_observations",
-                "accepted": self.accepted, "totals": dict(self.latest) if self.latest is not None else None,
+                "accepted": self.accepted, "eventCounts": dict(self.event_counts),
+                "totals": dict(self.latest) if self.latest is not None else None,
                 "systemContext": {"name": self.system, "address": str(self.address)}
                 if self.address is not None else None}

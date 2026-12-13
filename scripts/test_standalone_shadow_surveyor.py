@@ -31,6 +31,7 @@ with TemporaryDirectory() as directory:
             result = shadow.snapshot()
             assert result["historicalOnly"] and not result["liveGalaxyVerified"]
             assert result["accepted"] == 2 and result["totals"]["estimatedUnsold"] > 0
+            assert result["eventCounts"]["arrivals"] == 1 and result["eventCounts"]["bodyScans"] == 1
             assert shadow.ledger.path != production
             actual = shadow.ledger.snapshot("Pilot")
             assert actual["system"] is None, "historical replay must not activate a live system"
@@ -47,6 +48,8 @@ with TemporaryDirectory() as directory:
             with patch.object(ss, "MAX_EVENTS", shadow.attempts):
                 shadow.observe("Pilot", event("FSSDiscoveryScan", BodyCount=2))
                 assert shadow.snapshot()["status"] == "limited"
+                from exploration_diagnostics import project_exploration
+                assert project_exploration(shadow.snapshot())["totals"] is None
             previous = shadow.ledger.path
             shadow.reset("Other")
             assert not previous.exists() and shadow.snapshot()["totals"] is None

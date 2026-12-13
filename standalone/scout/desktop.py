@@ -71,6 +71,10 @@ class Desktop:
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
+        self.shadow_surveyor = None
+        if dev_bridge is not None:
+            from shadow_surveyor import ShadowSurveyor
+            self.shadow_surveyor = ShadowSurveyor()
         self.generation = 0
         self.future = None
         self.closed = False
@@ -200,9 +204,18 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory):
-        reader = reader or JournalReader(directory)
+    def read(reader, directory, shadow_surveyor=None):
+        if reader is None:
+            if shadow_surveyor is not None:
+                shadow_surveyor.reset()
+            reader = JournalReader(directory, shadow_surveyor=shadow_surveyor)
         return reader, reader.poll()
+
+    def close_surveyor(self):
+        # Called only after the journal executor has joined.
+        if self.shadow_surveyor is not None:
+            self.shadow_surveyor.close()
+            self.shadow_surveyor = None
 
     def tick(self):
         if self.closed:
@@ -219,7 +232,11 @@ class Desktop:
                 self.render(result)
         if self.future is None:
             self.future_generation = self.generation
-            self.future = self.executor.submit(self.read, self.reader, self.directory)
+            shadow = getattr(self, "shadow_surveyor", None)
+            if shadow is not None:
+                self.future = self.executor.submit(self.read, self.reader, self.directory, shadow)
+            else:
+                self.future = self.executor.submit(self.read, self.reader, self.directory)
         self.root.after(POLL_MS, self.tick)
 
     def save_background(self):
@@ -383,6 +400,7 @@ def main():
             app.tray.close()
             app.tray.join()
             app.executor.shutdown(wait=True, cancel_futures=True)
+            app.close_surveyor()
         if dev_bridge is not None:
             dev_bridge.close()
         lock.close()

@@ -190,3 +190,21 @@ assert compare(fuel_dev,{**fuel_prod,"status":{**fuel_prod["status"],"flags":1<<
 assert compare(fuel_dev,{**fuel_prod,"ship":{**fuel_prod["ship"],"timestamp":""}},now)["fields"]["currentJumpRange"]["status"] == "unknown"
 assert compare(fuel_dev,{**fuel_prod,"status":{**fuel_prod["status"],"cargo":31}},now)["fields"]["fuelMain"]["status"] == "unknown"
 print("Historical fuel and FSD comparison qualification fixtures passed")
+
+
+from exploration_diagnostics import COUNTS, project_exploration
+survey = {"status":"observed","accepted":3,"eventCounts":{**dict.fromkeys(COUNTS,0),"arrivals":1,"bodyScans":2},
+          "totals":{"estimatedUnsold":3000000,"estimateCoverage":2,"observedCartographicSales":0,
+                    "observedBiologicalSales":0,"private":"not copied"},
+          "systemContext":{"name":"Diaba","address":"123"}}
+projected = project_exploration(survey)
+assert projected["totals"]["estimatedUnsold"] == 3000000
+assert "private" not in projected["totals"]
+result = compare({**dev,"explorationDiagnostics":projected},{**prod,"exploration":{"unsoldEstimate":9000000}},now)
+assert result["explorationDiagnostics"] == projected
+assert "estimatedUnsold" not in result["fields"]
+assert project_exploration({**survey,"status":"limited"})["totals"] is None
+assert project_exploration({**survey,"accepted":1})["status"] == "failed"
+assert project({"status":"observed","unread":True,"shadowSurveyor":survey})["explorationDiagnostics"]["totals"] is None
+assert project({"status":"observed","observation":{"shutdown_observed":True},"shadowSurveyor":survey})["explorationDiagnostics"]["totals"] is None
+print("Exploration replay projection and scope isolation fixtures passed")
