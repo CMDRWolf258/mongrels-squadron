@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import difflib
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -55,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.47"
+APP_VERSION = "0.18.48"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1756,9 +1757,154 @@ class ScoutSnapshot:
 
 
 
-# Read-only sourcing requests travel directly from the PC to Ardent, not the
-# squad site. The source endpoint excludes the reference system from nearby
-# searches, so query its complete export list once as well.
+# No diagnostics polling of providers. Retain only the last outcome and success
+# time of each existing request type, never the URL, body or exception text.
+_provider_lock = threading.Lock()
+_provider_health = {}
+PROVIDERS = ("Spansh", "EDData", "Raven")
+
+
+def failure_kind(exc):
+    code = getattr(exc, "code", None)
+    reason = getattr(exc, "reason", exc)
+    if code in (401, 403):
+        return "authentication failed"
+    if code == 429:
+        return "rate limited"
+    if isinstance(reason, (TimeoutError, socket.timeout)) or code in (408, 504):
+        return "timeout"
+    if isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(reason):
+        return "TLS validation failed"
+    if isinstance(reason, socket.gaierror):
+        return "DNS failure"
+    if isinstance(reason, (ValueError, TypeError)):
+        return "invalid response"
+    return "unavailable"
+
+
+def note_provider(provider, exc=None):
+    with _provider_lock:
+        now = time.time()
+        last = _provider_health.get(provider, {}).get("last")
+        _provider_health[provider] = {"name": provider, "state": failure_kind(exc) if exc else "connected",
+                                     "attempt": now, "last": last if exc else now}
+
+
+def local_intelligence(action, value=None):
+    """Direct loopback only. Never follow a redirect, use a proxy or return a secret."""
+    root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "MongrelScout"
+    conn = http.client.HTTPConnection("127.0.0.1", 43857, timeout=2)
+    try:
+        with (root / "intelligence.key").open("rb") as stream:
+            key = stream.read(65)
+        if not re.fullmatch(b"[0-9a-f]{64}", key):
+            return {"error": "not configured"}
+        data = json.dumps({"action": action, "value": value}, allow_nan=False, separators=(",", ":")).encode()
+        if len(data) > 2200000:
+            return {"error": "large report"}
+        conn.request("POST", "/v1/intelligence", body=data,
+                     headers={"Content-Type": "application/json", "X-Mongrel-Intelligence": key.decode()})
+        response = conn.getresponse()
+        if response.status != 200:
+            return {"error": {403: "authentication failed", 404: "incompatible", 409: "disabled"}.get(
+                response.status, "unavailable")}
+        result = json.loads(response.read(3 * 1024 * 1024))
+        if isinstance(result, dict) and result.get("ok") is True:
+            return {"ok": True, "result": result.get("result")}
+        return {"error": "invalid response"}
+    except FileNotFoundError:
+        return {"error": "not configured"}
+    except (OSError, ValueError, TypeError, RecursionError, http.client.HTTPException) as exc:
+        return {"error": failure_kind(exc)}
+    finally:
+        conn.close()
+
+
+def stored_directory(address, name):
+    saved = local_intelligence("recall", {"address": address, "name": name}).get("result")
+    data = saved.get("data") if isinstance(saved, dict) else None
+    if (not isinstance(data, dict) or str(data.get("address")) != address
+            or str(data.get("name")).casefold() != name.casefold()
+            or not isinstance(saved.get("fetchedAt"), (float, int))):
+        return {}
+    return saved
+
+
+def intelligence_snapshot(app, action):
+    if action not in ("status", "incremental", "full", "cancel", "export"):
+        raise ValueError("invalid_intelligence_action")
+    with app.lock:
+        connected = app.snapshot.connected
+        scout = app.snapshot.data
+        last = getattr(app, "last_scout_success", None)
+    version = scout.get("pluginVersion")
+    transport = ""
+    if not connected:
+        transport = "disconnected"
+    elif version_tuple(version) < (1, 14, 18):
+        transport = "incompatible"
+    if not transport and action != "status":
+        outcome = local_intelligence(action, APP_VERSION if action == "export" else None)
+        transport = outcome.get("error")
+    answer = {} if transport else local_intelligence("status")
+    transport = transport or answer.get("error")
+    stats = answer.get("result") or {}
+    if not isinstance(stats, dict):
+        stats, transport = {}, "invalid response"
+    now = time.time()
+
+    def health(name, state, stamp=None, detail=None):
+        return {"name": name, "state": state, "last": stamp, "detail": detail}
+
+    def epoch(value):
+        dt = display_service_time(value)
+        return dt.timestamp() if dt else None
+
+    stamp = epoch(scout.get("updatedAt")) or epoch((scout.get("status") or {}).get("timestamp"))
+    edmc = "unknown" if not connected or stamp is None else "stale" if now - stamp > 300 else "connected"
+    raven = scout.get("colonization") or {}
+    adapter = ("unknown" if not connected or "enabled" not in raven else
+               "disabled" if not raven["enabled"] else "stale" if raven.get("stale") else
+               "unavailable" if raven.get("error") else "connected" if raven.get("connected") else "unknown")
+    adapter_note = None
+    if adapter in {"unavailable", "stale"}:
+        # The adapter may have retained a previous snapshot. Forward only
+        # recognized error classes, never its message, URL or credentials.
+        message = str(raven.get("error", ""))
+        for pattern, label in (("HTTP 401", "authentication failed"), ("HTTP 403", "authentication failed"),
+                               ("HTTP 429", "rate limited"), ("HTTP 504", "timeout"),
+                               ("Network or TLS", "network or TLS failure"), ("invalid project", "invalid response")):
+            if pattern in message:
+                adapter_note = "Cached totals retained" if adapter == "stale" else None
+                adapter = label
+                break
+    disk = transport or ("unavailable" if not stats.get("ready") or stats.get("error") else
+                         "recovered" if stats.get("recovered") else "connected")
+    scan = stats.get("scan") or {}
+    rows = [
+        health("EDMC journal", edmc, stamp),
+        health("Scout", transport if transport in ("incompatible", "disconnected") else "connected", last, version),
+        health("HUD", "connected", now, APP_VERSION),
+        health("iPad controller", "connected", now, "Paired request"),
+        health("Local storage", disk, now if stats.get("ready") else None),
+        health("Evidence", transport or ("disabled" if not stats.get("enabled") else
+               "interrupted" if stats.get("dropped") or disk == "unavailable" else "connected"), epoch(stats.get("lastLive"))),
+        health("Journal scan", transport or ("disabled" if not stats.get("enabled") else scan.get("state", "unknown")),
+               (stats.get("sources") or {}).get("history")),
+        health("Raven adapter", adapter, epoch(raven.get("updatedAt")), adapter_note),
+    ]
+    with _provider_lock:
+        for provider in PROVIDERS:
+            row = dict(_provider_health.get(provider) or health(provider, "unknown"))
+            if row["state"] == "connected" and now - row["last"] > 300:
+                row["state"] = "stale"
+            rows.append(row)
+    # Commodity sourcing in this release uses Spansh. Never probe a dormant service.
+    rows.append(health("Ardent Insight", "not configured", detail="This HUD uses Spansh for sourcing."))
+    return {"ok": True, "health": rows, "store": stats, "problem": transport, "action": action}
+
+
+# Read-only sourcing uses the existing direct Spansh station query.
 SPANSH_STATION_SEARCH = "https://spansh.co.uk/api/stations/search"
 # The station search and field schema are also used by SRVSurvey and COVAS:NEXT.
 SPANSH_STATION_TYPES = (
@@ -1859,6 +2005,20 @@ def sourcing_certificate_error(exc):
 
 
 def sourcing_verified_read(req):
+    provider = {"spansh.co.uk": "Spansh", "api.eddata.dev": "EDData",
+                "ravencolonial.net": "Raven"}.get(urlparse(req.full_url).hostname)
+    try:
+        data = _read_verified_https(req)
+    except (OSError, RuntimeError, ValueError) as exc:
+        if provider:
+            note_provider(provider, exc)
+        raise
+    if provider:
+        note_provider(provider)
+    return data
+
+
+def _read_verified_https(req):
     # Normal HTTPS validation always applies. Use Windows' native chain
     # builder only for missing-issuer errors; never retry invalid names,
     # expired certificates, or explicitly distrusted certificates.
@@ -2409,7 +2569,8 @@ def enrich_display_raven(report, name, address):
                 raise ValueError("raven_response_too_large")
             records = raven_completed_designs(json.loads(raw), name, address, legacy=True)
             report["ravenDesigns"] = {"status": "available", "matched": apply_raven_designs(report, records), "reported": len(records)}
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, ValueError, RuntimeError) as exc:
+            note_provider("Raven", exc)
             report["ravenDesigns"] = {"status": "unavailable", "matched": 0}
     return report
 
@@ -2434,7 +2595,8 @@ def fetch_display_system(name, address):
                 raise ValueError("station_services_response_too_large")
             matched = enrich_display_eddata_services(report, json.loads(raw), name, address)
             report["serviceCrosscheck"] = {"status":"available", "matched":matched}
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, ValueError, RuntimeError) as exc:
+            note_provider("EDData", exc)
             report["serviceCrosscheck"] = {"status":"unavailable", "matched":0}
     return report
 
@@ -3037,6 +3199,7 @@ class MongrelHudApp:
                     previous = self.snapshot.data.get("navigation") if isinstance(self.snapshot.data, dict) else None
                     self._observe_navigation_arrival(previous, data)
                     self.snapshot = ScoutSnapshot(data, True, "")
+                    self.last_scout_success = time.time()
                 try:
                     self.poll_scout_events(data)
                 except Exception:
@@ -7179,11 +7342,17 @@ class MongrelHudApp:
             if record and now-record["attempt"] < (30 if force else 300):
                 return record["response"]
             response = {"ok":True, "status":"available", "address":address, "name":name, "source":"Spansh", "data":None}
+            compatible = version_tuple(scout.get("pluginVersion")) >= (1, 14, 18)
             try:
                 response["data"] = fetch_display_system(name, address)
                 response["fetchedAt"] = time.time()
+                if compatible:
+                    local_intelligence("remember", response)
             except (OSError, ValueError, RuntimeError) as exc:
+                note_provider("Spansh", exc)
                 previous = record["response"] if record else {}
+                if compatible and not previous.get("data"):
+                    previous = stored_directory(address, name)
                 response.update(status="stale" if previous.get("data") else "unavailable",
                                 data=previous.get("data"), fetchedAt=previous.get("fetchedAt"),
                                 error="Community system lookup failed")
@@ -10379,7 +10548,9 @@ def make_handler(app: MongrelHudApp):
                 self.send_json({"ok": False, "error": "pair_required"}, 401)
                 return
             try:
-                if path == "/api/profile":
+                if path == "/api/intelligence":
+                    result = intelligence_snapshot(app, body.get("action"))
+                elif path == "/api/profile":
                     profile = app.set_profile(str(body.get("profile") or ""))
                     result = {"ok": True, "profile": profile, "layout": app.layout_snapshot()}
                 elif path == "/api/layout":

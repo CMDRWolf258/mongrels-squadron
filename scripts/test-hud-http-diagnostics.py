@@ -223,6 +223,111 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.app.snapshot.data["siteFeedStatus"] = {"ok": True}
         self.assertEqual(self.app.site_feed_status_lines(self.app.scout_state(), True), [])
 
+    def test_health_reads_local_state_without_probing_services(self):
+        self.app.snapshot.data.update(pluginVersion="1.14.18", updatedAt="2000-01-01T00:00:00Z",
+                                      colonization={"enabled": True, "error": "HTTP 403 secret", "stale": True})
+        with patch.object(hud.urllib.request, "urlopen") as network, \
+                patch.object(hud, "local_intelligence", return_value={"ok": True, "result": {
+                    "enabled": False, "ready": True, "count": 0}}) as local:
+            result = hud.intelligence_snapshot(self.app, "status")
+            components = {item["name"]: item["state"] for item in result["health"]}
+            self.assertEqual(components["EDMC journal"], "stale")
+            self.assertEqual(components["Raven adapter"], "authentication failed")
+            self.assertEqual(components["Evidence"], "disabled")
+            self.assertEqual(components["Ardent Insight"], "not configured")
+            self.assertNotIn("secret", json.dumps(result))
+            local.assert_called_once_with("status")
+            local.reset_mock()
+            self.app.snapshot.data["pluginVersion"] = "1.14.17"
+            self.assertEqual(hud.intelligence_snapshot(self.app, "export")["problem"], "incompatible")
+            self.app.snapshot.connected = False
+            self.assertEqual(hud.intelligence_snapshot(self.app, "status")["problem"], "disconnected")
+            local.assert_not_called()
+            network.assert_not_called()
+
+    def test_health_failure_classes_and_last_success(self):
+        for exc, label in [(TimeoutError(), "timeout"), (urllib.error.URLError(TimeoutError()), "timeout"),
+                           (hud.ssl.SSLCertVerificationError("private"), "TLS validation failed"),
+                           (bridge_failure("local",401), "authentication failed"),
+                           (bridge_failure("local",429), "rate limited"),
+                           (bridge_failure("local",503), "unavailable"),
+                           (ValueError(), "invalid response")]:
+            self.assertEqual(hud.failure_kind(exc), label)
+        with patch.dict(hud._provider_health, {}, clear=True):
+            hud.note_provider("Spansh")
+            success = hud._provider_health["Spansh"]["last"]
+            hud.note_provider("Spansh", TimeoutError("private"))
+            self.assertEqual(hud._provider_health["Spansh"]["last"], success)
+            self.assertEqual(hud._provider_health["Spansh"]["state"], "timeout")
+            self.assertNotIn("private", json.dumps(hud._provider_health))
+
+    def test_intelligence_requires_pairing_and_same_origin(self):
+        handler_type = hud.make_handler(self.app)
+        self.app.snapshot.data["pluginVersion"] = "1.14.18"
+        for paired, same, action, expected in [(False, True, "status", 401), (True, False, "export", 403),
+                                              (True, True, "clear", 400), (True, True, "remember", 400),
+                                              (True, True, "recall", 400), (True, True, "export", 200)]:
+            handler = object.__new__(handler_type)
+            handler.path = "/api/intelligence"
+            handler.same_origin = lambda: same
+            handler.authorized = lambda: paired
+            handler.json_body = lambda: {"action": action, "value": "private", "path": "/anything"}
+            sent = []
+            handler.send_json = lambda payload, status=200: sent.append((status, payload))
+            with patch.object(hud, "local_intelligence", return_value={"ok": True, "result": {}}) as local:
+                handler.do_POST()
+                self.assertEqual(sent[0][0], expected)
+                if expected == 200:
+                    self.assertEqual(local.call_args_list[0].args, ("export", hud.APP_VERSION))
+                    self.assertNotIn("private", json.dumps(sent))
+                else:
+                    local.assert_not_called()
+
+    def test_display_only_persistent_fallback(self):
+        self.app.snapshot.data.update(pluginVersion="1.14.18", system={"name":"Test", "address":"123"})
+        saved = {}
+        def channel(action, value):
+            if action == "remember":
+                saved.update(json.loads(json.dumps(value)))
+            return {"ok": True, "result": saved.copy()}
+        directory = {"address": "123", "name": "Test", "stations": [{"economies":[{"percent":125.3}]}]}
+        with patch.object(hud, "fetch_display_system", side_effect=[directory, TimeoutError(), TimeoutError()]) as fetch, \
+                patch.object(hud, "local_intelligence", side_effect=channel) as local:
+            result = self.app.data_display()
+            local.assert_called_once_with("remember", result)
+            self.app.data_display_cache.clear()  # Simulate a cold HUD.
+            stale = self.app.data_display()
+            self.assertEqual(stale["status"], "stale")
+            self.assertEqual(stale["data"], directory)
+            self.assertEqual(stale["fetchedAt"], result["fetchedAt"])
+            self.assertEqual(self.app.data_display(), stale)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(self.app.sourcing_cache, {})
+            self.assertNotIn("navigation", self.app.snapshot.data)
+            self.app.snapshot.data["system"] = {"name": "Different", "address": "123"}
+            self.assertEqual(self.app.data_display()["status"], "unavailable")
+
+    def test_loopback_capability_stays_local(self):
+        key = "a"*64
+        root = Path(self.temp.name) / "MongrelScout"
+        root.mkdir()
+        (root / "intelligence.key").write_text(key)
+        with patch.dict(hud.os.environ, {"LOCALAPPDATA": self.temp.name}), \
+                patch.object(hud.http.client, "HTTPConnection") as client, \
+                patch.object(hud.urllib.request, "urlopen") as network:
+            conn = client.return_value
+            conn.getresponse.return_value = Response({"ok": True, "result": {"count": 0}})
+            result = hud.local_intelligence("status")
+            self.assertEqual(result["result"]["count"], 0)
+            self.assertNotIn(key, json.dumps(result))
+            self.assertEqual(client.call_args.args, ("127.0.0.1", 43857))
+            self.assertEqual(conn.request.call_args.args, ("POST", "/v1/intelligence"))
+            self.assertEqual(conn.request.call_args.kwargs["headers"]["X-Mongrel-Intelligence"], key)
+            conn.getresponse.return_value = Response({}, 302)
+            self.assertEqual(hud.local_intelligence("status")["error"], "unavailable")
+            self.assertEqual(conn.request.call_count, 2)
+            network.assert_not_called()
+
     def test_render_error_snapshot_only_contains_panel_and_type(self):
         self.app.panel_windows = {"mission": {"renderError": "private mscout_token", "renderErrorType": "ValueError"}}
         errors = self.app.controller_state()["renderErrors"]
