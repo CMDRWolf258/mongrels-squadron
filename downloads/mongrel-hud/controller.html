@@ -2491,13 +2491,16 @@ function renderCarrierRoute(){
 function renderRouteControls(){
   var scout=(state&&state.scout)||{},nav=scout.navigation||{};
   var feed=(scout.siteFeed)||{},observed=feed.navigationRoute||null;
-  var active=routeCloudLoaded?routeCloudActive:observed;
+  var saved=scout.savedNavigation||null,unverified=!!(scout.siteFeedStatus&&scout.siteFeedStatus.ok===false);
+  var active=unverified?null:(routeCloudLoaded?routeCloudActive:observed);
   var route=routePreview;
   var summary=route?("READY · "+String(route.routeType==="galaxy_exact_jumps"?"GALAXY · EXACT JUMPS":"NEUTRON · REPLOT WAYPOINTS")+" · "+String(route.ship||"?")+" · "+String(route.source||"?")+" → "+String(route.destination||"?")+" · "+Math.max(0,Number(route.navigationTargetCount)||0)+" targets"+(route.routeType==="galaxy_exact_jumps"?" · "+Number(route.fuelStops||0)+" refuel stops":"")):"No route selected. Load a ready route first.";
   setText(el("routeSummary"),summary);
   var next=String(nav.nextSystem||"");
   var complete=!!nav.completed,activeNow=!!(active&&!complete),remaining=Number(nav.remainingTargets);
-  if(complete && nav.destination) setText(el("routeCurrent"),"ARRIVED · "+String(nav.destination));
+  if(saved) setText(el("routeCurrent"),"SAVED FLIGHT PLAN · "+String(saved.ship||"")+" → "+String(saved.destination||"")+" · ACTIVATION UNVERIFIED");
+  else if(unverified) setText(el("routeCurrent"),"Route activation unverified · refresh site feed.");
+  else if(complete && nav.destination) setText(el("routeCurrent"),"ARRIVED · "+String(nav.destination));
   else setText(el("routeCurrent"),active?(
     "ACTIVE · "+String(active.ship||"?")+" → "+String(active.destination||"?")+
     (next?" · NEXT "+next+" · "+String((Number(nav.waypointIndex)||0)+1)+"/"+String(nav.waypointCount||"?"):" · awaiting Scout feed")
@@ -2507,7 +2510,9 @@ function renderRouteControls(){
       String(nav.completedTargets||0)+" TARGETS REACHED · "+String(Number.isFinite(remaining)?remaining:"?")+" REMAINING"+
       (Number.isInteger(nav.estimatedRemainingJumps)?" · ABOUT "+nav.estimatedRemainingJumps+" PLANNED JUMPS":" · JUMPS UNKNOWN"):
     "No active flight plan.";
-  if(nav.refuelPending) progress="REFUEL REQUIRED · FILL MAIN TANK BEFORE NEXT JUMP";
+  if(saved) progress="Last confirmed checkpoint: "+String((saved.waypoints[saved.waypointIndex]||{}).system||"Unknown")+" · "+(saved.nextSystem?"Previously planned next: "+saved.nextSystem:"End of saved manifest")+" · No automatic advancement or clipboard copy.";
+  else if(unverified) progress="Waiting for verified route state.";
+  else if(nav.refuelPending) progress="REFUEL REQUIRED · FILL MAIN TANK BEFORE NEXT JUMP";
   setText(el("routeProgress"),progress);
   var exact=el("routeMode").value==="galaxy";
   el("routePlot").textContent=exact?"PLOT FUEL-AWARE GALAXY ROUTE":"PLOT NEUTRON ROUTE";
@@ -2516,15 +2521,15 @@ function renderRouteControls(){
     "Exact jump/fuel planning requires current Scout Loadout data, a confirmed fuel scoop and full main tank. Fuel stops hold clipboard advancement until refueled.":
     "Neutron mode uses replot waypoints. Intermediate normal jumps are handled by Elite's Galaxy Map.");
   el("routeLoad").disabled=routeControlBusy || !state.connected;
-  el("routeStart").disabled=routeControlBusy || !state.connected || !route || route.status!=="ready" || (
+  el("routeStart").disabled=routeControlBusy || !state.connected || unverified || !route || route.status!=="ready" || (
     active && String(active.id||"")===String(route.id||"")
   );
-  el("routeStop").disabled=routeControlBusy || !state.connected || !active;
+  el("routeStop").disabled=routeControlBusy || !state.connected || !(active||observed||routeCloudActive);
   el("routePlot").disabled=routeControlBusy || !state.connected;
   el("routeCheck").disabled=routeControlBusy || !state.connected || !routePendingId;
   el("routeCopyNext").disabled=routeControlBusy || !state.connected || !activeNow || !nav.nextSystem || !nav.routeId;
   el("routeReplot").disabled=routeControlBusy || !state.connected || !(active||route) || !(active&&active.destination||route&&route.destination);
-  renderFlightManifest(route,active,nav);
+  renderFlightManifest(saved||route,active,nav);
   renderCarrierRoute();
   renderScoutNetwork(feed.scout);
 }
@@ -2532,11 +2537,11 @@ function renderFlightManifest(route,active,nav){
   var elList=el("routeManifest"),selected=route || ((state&&state.scout&&state.scout.siteFeed)||{}).navigationRoute;
   var rows=selected&&Array.isArray(selected.waypoints)?selected.waypoints:[];
   if(!rows.length){var empty='<div class="layout-hint" style="padding:12px">No route manifest loaded. Plot or load a ready route.</div>';if(elList.innerHTML!==empty)elList.innerHTML=empty;return}
-  var following=nav.completed&&nav.routeId===selected.id?rows.length:active&&active.id===selected.id&&nav.routeId===selected.id&&Number.isInteger(nav.waypointIndex)?nav.waypointIndex+1:-1;
+  var following=selected.savedOnly?selected.waypointIndex+1:nav.completed&&nav.routeId===selected.id?rows.length:active&&active.id===selected.id&&nav.routeId===selected.id&&Number.isInteger(nav.waypointIndex)?nav.waypointIndex+1:-1;
   var html=rows.map(function(w,i){
     var system=escapeHtml(String(w&&w.system||"UNKNOWN"));
     var kind=w&&w.fuelStop===true?"REFUEL":w&&w.neutron===true?"NEUTRON":i===0?"START":i===rows.length-1?"ARRIVAL":"VIA";
-    var status=following===i?"NEXT":following>i&&following>=0?"PASSED":kind;
+    var status=following===i?(selected.savedOnly?"SAVED NEXT":"NEXT"):following>i&&following>=0?(selected.savedOnly?"LAST CONFIRMED":"PASSED"):kind;
     var cl=following===i?" is-next":following>i&&following>=0?" is-reached":"";
     return '<div class="waypoint-line'+cl+'"><span class="wp-number">'+String(i).padStart(2,"0")+'</span><span class="wp-name">'+system+'</span><span class="wp-type">'+escapeHtml(status)+'</span></div>';
   }).join("");
