@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { existsSync, readFileSync } from 'node:fs';
 import { validatedConflictObservation, validatedConflictRows } from '../lib/bgs-conflict-validation.js';
 import { systemSecurityDisplay } from '../lib/system-security.js';
+import { buildArchivedBgsHistory, selectedDailyCommits } from './build-bgs-archived-history.mjs';
 for(const [raw,label] of [
   ['$GALAXY_MAP_SECURITY_low_criminal;','Low Criminal'],
   ['$GALAXY_MAP_SECURITY_medium_criminal;','Medium Criminal'],
@@ -63,7 +64,7 @@ const baseClient=readFileSync('js/wolf-bgs.js','utf8');
 for (const pattern of [/submit-status/,/save-system/,/save-global/,/save-system-defaults/,/toggle-favorite/,/toggle-queue-selector/,/queueSelected/,/populateAlerts/,/ack-alerts/,/remove-alert/,/data-remove-faction-alert/,/setBoardView/,/matchesBoardView/,/freshnessStatus/,/parsedTime/,/Active board/,/Refresh with Scout:/,/Conflict Score/,/conflictScoreText/,/conflictDayText/,/data-conflict-score-a/,/data-conflict-score-updated/,/data-conflict-day-source/,/Programmed Automation/,/Advanced Intelligence Suggestion/,/data-faction-row/]) assert.match(baseClient,pattern);
 
 assert.match(page,/wolf-bgs-observation\.js\?v=1/,'Observation helper must be published');
-assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=28'),'Observation helper must initialize before dashboard');
+assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=29'),'Observation helper must initialize before dashboard');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, !resetUi\)/,'Compare only successive existing page fetches');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, false\)/,'Manual edits must reset the observation baseline');
 
@@ -94,7 +95,7 @@ assert.equal(observed.differences.get('test system').code,'newer-same');
 // write settings, publish orders, or change BGS observations.
 assert.match(page,/wolf-bgs-goals\.js\?v=1/,'Goal watch helper must be published');
 assert.match(page,/wolf-bgs\.css\?v=24/,'Goal watch CSS revision must be delivered');
-assert.ok(page.indexOf('wolf-bgs-goals.js?v=1')<page.indexOf('wolf-bgs.js?v=28'),'Evaluate goals only after helper initialization');
+assert.ok(page.indexOf('wolf-bgs-goals.js?v=1')<page.indexOf('wolf-bgs.js?v=29'),'Evaluate goals only after helper initialization');
 assert.match(baseClient,/WolfBgsGoalWatch\?\.evaluate\(system\)/);
 assert.match(baseClient,/Configured Goal Watch · Advisory/);
 assert.match(baseClient,/data-goal-watch/);
@@ -128,6 +129,71 @@ assert.equal(goalStatus({...goalSystem,settings:{desiredStates:'boom',avoidState
 assert.equal(goalStatus({...goalSystem,settings:{desiredStates:'boom',avoidStates:'CIVIL UNREST'},activeStates:['BOOM']})[1],'not-observed');
 assert.equal(goalStatus({...goalSystem,settings:{desiredStates:['Boom'],avoidStates:[]},activeStates:null,state:'Boom'})[0],'observed','Use a known active state when its array is unavailable');
 assert.equal(goalStatus({...goalSystem,settings:{desiredStates:['Boom'],avoidStates:[]},activeStates:null,state:''})[0],'unverified','Missing state observations cannot establish absence');
+
+// Actual archived BGS reports are a sampled public-source record, not a
+// server-side timeline. Their source timestamps must remain distinct from capture times.
+assert.match(page,/data-bgs-archive/);
+assert.match(page,/Archived BGS History/);
+assert.match(baseClient,/fetch\('\/data\/bgs-archived-history\.json'/);
+assert.match(baseClient,/sampled, not continuous/);
+assert.match(baseClient,/data-bgs-archive-status/,'Historical archive should have an accessible status surface');
+const archive=JSON.parse(readFileSync('data/bgs-archived-history.json','utf8'));
+assert.equal(archive.schemaVersion,1);
+assert.equal(archive.metadata.archiveOnly,true);
+assert.equal(archive.metadata.kind,'sampled-github-bgs-refresh-archive');
+assert.ok(archive.metadata.snapshotCount>=2);
+assert.ok(archive.metadata.systemCount>=1);
+assert.equal(archive.systems.length,archive.metadata.systemCount);
+assert.ok(Date.parse(archive.metadata.startAt)<=Date.parse(archive.metadata.endAt));
+assert.ok(archive.metadata.endAt<='2026-11-27T23:59:59Z','Archive never implies newer live data');
+assert.ok(archive.systems.some(row=>row.name==='Diaba'&&row.points.length>=2));
+assert.ok(archive.systems.some(row=>row.name==='NGC 2546 Sector UZ-G d10-16'&&row.points.length>=2));
+for(const row of archive.systems){
+  assert.ok(row.name,'System name is required');
+  let previous=null,previousKey='';
+  for(const point of row.points){
+    assert.ok(/^[0-9a-f]{12}$/.test(point.commit),'Every point must reference a historical source commit');
+    assert.ok(Number.isFinite(Date.parse(point.archivedAt)),'Capture time must be valid');
+    assert.ok(point.archivedAt>=archive.metadata.startAt&&point.archivedAt<=archive.metadata.endAt);
+    assert.ok(Number.isFinite(point.influence)&&point.influence>=0&&point.influence<=100);
+    assert.ok(point.reportedAt,'Original source report timestamp must be retained');
+    if(previous)assert.ok(point.archivedAt>=previous,'Archive capture dates are ordered');
+    previous=point.archivedAt;
+    const sourceKey=JSON.stringify([point.reportedAt,point.influence,point.state,point.control,point.security]);
+    assert.notEqual(sourceKey,previousKey,'Consecutive identical reports should be deduplicated');
+    previousKey=sourceKey;
+  }
+}
+// Builder regression: only coherent snapshots, no fabricated timezone, zero is a real value.
+const syntheticSha='a'.repeat(40),syntheticNextSha='b'.repeat(40);
+const syntheticAt='2026-09-20T10:00:00Z',syntheticNextAt='2026-09-21T10:00:00Z';
+const syntheticRow={name:'Example',influence:0,state:'None',control:'Example faction',security:'Low',sourceUpdated:'2026-09-20T09:00:00.000000',present:true};
+const capture=(commit,generatedAt,row)=>({
+  commit,presence:{syncOk:true,requestedSystems:1,successfulSystems:1,generatedAt,systems:[row]},
+});
+const retained=buildArchivedBgsHistory([
+  capture(syntheticSha,syntheticAt,syntheticRow),
+  capture(syntheticNextSha,syntheticNextAt,{...syntheticRow,influence:20,sourceUpdated:'2026-09-21T09:00:00.000000'}),
+]);
+assert.equal(retained.metadata.snapshotCount,2);
+assert.equal(retained.systems[0].points[0].influence,0);
+assert.equal(retained.systems[0].points[0].reportedAt,syntheticRow.sourceUpdated);
+assert.equal(retained.systems[0].points[1].influence,20);
+const duplicate=buildArchivedBgsHistory([
+  capture(syntheticSha,syntheticAt,syntheticRow),
+  capture(syntheticNextSha,syntheticNextAt,syntheticRow),
+]);
+assert.equal(duplicate.systems[0].points.length,1,'Repeated report values do not become invented daily data');
+const invalid=buildArchivedBgsHistory([
+  {commit:syntheticSha,presence:{...capture(syntheticSha,syntheticAt,syntheticRow).presence,syncOk:false}},
+]);
+assert.equal(invalid.metadata.snapshotCount,0,'Incomplete source refreshes must not become history');
+assert.equal(invalid.metadata.skipped.length,1);
+const selectedCommits=selectedDailyCommits(
+  syntheticNextSha+'|2026-09-21T11:00:00Z\n'+syntheticSha+'|2026-09-21T10:00:00Z\n'+'c'.repeat(40)+'|2026-09-20T10:00:00Z',
+  1,30);
+assert.equal(selectedCommits.length,2,'Only one committed sample should represent a calendar day');
+assert.equal(selectedCommits.at(-1).commit,syntheticNextSha);
 
 const inheritanceClient=readFileSync('js/wolf-bgs-inheritance.js','utf8');
 assert.match(inheritanceClient,/wolf-bgs-write/);
