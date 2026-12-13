@@ -348,3 +348,43 @@ scout.config.set(scout.KEY_SAVED_SQUADRON,"{broken")
 scout._saved_squadron_reference=None
 assert scout._saved_squadron_view({"commander":"Fixture"}) is None
 print("Saved squadron reference projection, identity, expiry and restart checks passed")
+
+# Deterministic clock: no network, sleep, extra polls or writes.
+assert [scout._site_read_delay(n,{}) for n in range(7)] == [30,60,120,240,480,600,600]
+assert scout._site_read_delay(1,{"errorCode":"1102"})==300
+assert scout._site_read_delay(1,{"upstreamStatus":429})==300
+assert scout._manifest_compatibility_failure({"upstreamStatus":404})
+assert not scout._manifest_compatibility_failure({"upstreamStatus":503})
+class LoopClock:
+    def __init__(self): self.now=1000
+    def monotonic(self): return self.now
+    def time(self): return self.now
+    def is_set(self): return self.now>1420
+    def wait(self,seconds):
+        assert seconds==30
+        self.now+=seconds
+        return self.is_set()
+clock=LoopClock()
+calls=[]
+def full():
+    calls.append(("full",clock.now))
+    scout._set_site_feed_status(ok=True)
+    return True
+def manifest():
+    calls.append(("manifest",clock.now))
+    if clock.now==1030:
+        return {"ok":False,"upstreamStatus":503,"errorCode":"1102","error":"1102"}
+    return {"ok":True,"manifest":{"channels":{"orders":"1"}}}
+with patch.object(scout.time,"monotonic",clock.monotonic), \
+     patch.object(scout.time,"time",clock.time), \
+     patch.object(scout,"_hud_site_feed_stop",clock), \
+     patch.object(scout,"_refresh_hud_site_feed_once",full), \
+     patch.object(scout,"_refresh_hud_site_manifest_once",manifest), \
+     patch.object(scout,"_schedule_optional_scout_link_upload") as link:
+    scout._hud_site_feed_loop()
+assert calls[:5]==[("full",1000),("manifest",1000),("manifest",1030),("full",1330),("manifest",1330)],calls
+assert ("full",1030) not in calls
+assert calls[5]==("manifest",1360)
+assert scout._hud_state["siteFeedStatus"]["retryDelaySeconds"] is None
+assert link.call_count==15
+print("Read-only backoff, resource-limit suppression and healthy recovery passed")

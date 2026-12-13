@@ -93,3 +93,8 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 
 - HUD 0.18.60 expands the existing Intelligence connection-health section using existing status observations only. Separate squadron feed, reported Cloudflare errors, mining deposits/centers, and market search outcomes. Old successes/failures are historical, not current availability; a local Scout outage does not imply upstream outage. No independent Spansh route health claim or global Cloudflare outage claim. No new probes, schedules or storage.
 - [ ] Verify automated checks and release; [ ] test paired iPad with actual disconnects, provider failures and recovery on Serenity.
+
+### Stage 4A — Site-feed read recovery
+
+- Scout 1.14.27 preserves normal 30-second manifest and 600-second full safety cadence. Failed read cycles back off 60/120/240/480/600 seconds; auth/rate-limit/1102 at least 300 seconds. Manifest transient failure no longer triggers another full read immediately. Explicit unsupported manifests use existing full-feed fallback with a ten-minute compatibility window. Endpoint/token change resets the local scheduler. Retry timing surfaced in siteFeedStatus; no new timers, writes, polling or cloud resources. Existing optional link scheduler unchanged.
+- [ ] Automated checks and Windows release verification. [ ] Physical recovery on Serenity; verify Raven/mining backoff separately in next stage.

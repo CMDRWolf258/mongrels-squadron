@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.26"
+PLUGIN_VERSION = "1.14.27"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -3030,49 +3030,92 @@ def _hud_manifest_signature(payload: Mapping[str, Any]) -> str:
     return json.dumps(normalized, sort_keys=True, separators=(",", ":"))
 
 
+def _site_read_delay(failures, report):
+    """Bounded read-only retry delay; healthy cadence is never accelerated."""
+    base = HUD_SITE_FEED_REFRESH_SECONDS
+    if failures <= 0:
+        return base
+    delay = min(600.0, base * (2 ** min(failures,5)))
+    status = report.get("upstreamStatus")
+    code = str(report.get("errorCode") or report.get("error") or "")
+    if status in (401,403,429) or code in ("1102","cloudflare_1102","scout_token_missing"):
+        delay = max(delay,300.0)
+    return delay
+
+
+def _manifest_compatibility_failure(report):
+    # Compatibility fallback: only an explicitly unsupported/invalid manifest warrants legacy fallback.
+    # A timeout, resource limit, auth error or server failure does not.
+    return (report.get("upstreamStatus") in (404,405,501)
+            or report.get("error") == "invalid_hud_manifest")
+
+
 def _hud_site_feed_loop() -> None:
     last_manifest_signature = ""
     last_full_refresh = 0.0
-    last_feed_endpoint = ""
+    next_read = 0.0
+    legacy_until = 0.0
+    failures = 0
+    scope = None
 
     while not _hud_site_feed_stop.is_set():
         now = time.monotonic()
-        current_feed_endpoint = _hud_site_feed_endpoint()
-        full_due = (
-            last_full_refresh <= 0
-            or current_feed_endpoint != last_feed_endpoint
-            or now - last_full_refresh >= HUD_SITE_FEED_SAFETY_REFRESH_SECONDS
-        )
-        manifest_result: Optional[dict[str, Any]] = None
-        manifest_signature = ""
-
-        if not full_due:
-            manifest_result = _refresh_hud_site_manifest_once()
-            if manifest_result.get("ok"):
-                manifest = manifest_result.get("manifest")
-                manifest_signature = _hud_manifest_signature(manifest) if isinstance(manifest, Mapping) else ""
-                if not manifest_signature or not last_manifest_signature or manifest_signature != last_manifest_signature:
+        current_scope = (_hud_site_feed_endpoint(), (config.get_str(KEY_TOKEN) or "").strip())
+        if current_scope != scope:
+            scope = current_scope
+            next_read = legacy_until = last_full_refresh = 0.0
+            failures = 0
+            last_manifest_signature = ""
+        if now >= next_read:
+            full_due = (last_full_refresh <= 0 or failures > 0
+                        or now-last_full_refresh >= HUD_SITE_FEED_SAFETY_REFRESH_SECONDS)
+            manifest_signature = ""
+            failure = None
+            if not full_due and now >= legacy_until:
+                manifest_result = _refresh_hud_site_manifest_once()
+                if manifest_result.get("ok"):
+                    manifest = manifest_result.get("manifest")
+                    manifest_signature = _hud_manifest_signature(manifest) if isinstance(manifest, Mapping) else ""
+                    full_due = not manifest_signature or not last_manifest_signature or manifest_signature != last_manifest_signature
+                elif _manifest_compatibility_failure(manifest_result):
+                    legacy_until = now + HUD_SITE_FEED_SAFETY_REFRESH_SECONDS
                     full_due = True
-            else:
-                # Compatibility fallback: a missing/broken manifest must never
-                # prevent the legacy full feed from continuing to refresh.
-                full_due = True
-
-        if full_due:
-            if _refresh_hud_site_feed_once():
-                last_full_refresh = time.monotonic()
-                last_feed_endpoint = _hud_site_feed_endpoint()
-                baseline = _refresh_hud_site_manifest_once()
-                if baseline.get("ok"):
-                    manifest = baseline.get("manifest")
-                    baseline_signature = _hud_manifest_signature(manifest) if isinstance(manifest, Mapping) else ""
-                    if baseline_signature:
-                        last_manifest_signature = baseline_signature
-        elif manifest_signature:
-            last_manifest_signature = manifest_signature
-
+                else:
+                    failure = manifest_result
+                    _set_site_feed_status(ok=False,error=str(failure.get("error") or "manifest_unavailable"),details=failure)
+            if full_due and failure is None:
+                if _refresh_hud_site_feed_once():
+                    last_full_refresh = time.monotonic()
+                    if now >= legacy_until:
+                        baseline = _refresh_hud_site_manifest_once()
+                        if baseline.get("ok"):
+                            manifest = baseline.get("manifest")
+                            last_manifest_signature = _hud_manifest_signature(manifest) if isinstance(manifest, Mapping) else ""
+                        elif _manifest_compatibility_failure(baseline):
+                            legacy_until = now + HUD_SITE_FEED_SAFETY_REFRESH_SECONDS
+                        else:
+                            # The full feed just succeeded. Don't invalidate it
+                            # on the optional baseline failure; defer next read.
+                            failure = baseline
+                    else:
+                        last_manifest_signature = ""
+                else:
+                    with _hud_condition:
+                        failure = dict(_hud_state.get("siteFeedStatus") or {})
+            elif manifest_signature:
+                last_manifest_signature = manifest_signature
+            failures = failures+1 if failure is not None else 0
+            delay = _site_read_delay(failures,failure or {})
+            next_read = time.monotonic()+delay
+            with _hud_condition:
+                report = _hud_state.get("siteFeedStatus")
+                if isinstance(report,dict):
+                    report["retryDelaySeconds"] = int(delay) if failures else None
+                    report["retryNotBefore"] = (time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(time.time()+delay))
+                                                if failures else None)
+        # Preserve the existing independent optional link scheduler. No writes
+        # are retried by this read-backoff mechanism.
         _schedule_optional_scout_link_upload()
-
         if _hud_site_feed_stop.wait(HUD_SITE_FEED_REFRESH_SECONDS):
             break
 
