@@ -200,6 +200,7 @@ _endpoint_var: Optional[tk.StringVar] = None
 _scout_link_var: Optional[tk.IntVar] = None
 _nav_auto_copy_var: Optional[tk.IntVar] = None
 _nav_id = ""
+_nav_scope = None
 _nav_index = 0
 _nav_copied = ""
 _nav_pending = ""
@@ -2668,6 +2669,8 @@ def _save_route_checkpoint(route: Mapping[str, Any], ship: str, index: int, syst
         "routeId": str(route.get("id") or ""),
         "activation": str(route.get("activatedAt") or ""),
         "ship": ship, "index": index, "waypoint": system,
+        "owner": str(_hud_state.get("commander") or "").strip().casefold(),
+        "shipId": str((_hud_state.get("ship") or {}).get("shipId") or ""),
         "arrivedAt": str((_hud_state.get("lastEvent") or {}).get("timestamp") or ""),
     }, separators=(",", ":")))
 
@@ -2695,7 +2698,7 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
     The checkpoint is keyed by route ID + activation + ship. A copied system
     is still a Galaxy Map target, never an instruction to operate Elite.
     """
-    global _nav_id, _nav_index, _nav_copied, _nav_pending, _nav_completion_pending
+    global _nav_id, _nav_scope, _nav_index, _nav_copied, _nav_pending, _nav_completion_pending
     with _hud_condition:
         feed = _hud_state.get("siteFeed")
         route = feed.get("navigationRoute") if isinstance(feed, Mapping) else None
@@ -2714,6 +2717,7 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                 if _nav_id or _route_checkpoint():
                     config.set(KEY_NAV_CHECKPOINT, "")
                 _nav_id, _nav_index, _nav_copied, _nav_pending = "", 0, "", ""
+                _nav_scope = None
                 _nav_completion_pending = ""
             completed = _last_route_completion()
             _hud_state["navigation"] = ({"active": False, "completed": True, **completed}
@@ -2729,12 +2733,17 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
         names = [str(w.get("system") or "").strip() if isinstance(w, Mapping) else "" for w in waypoints]
         if not all(names):
             return {"ok": False, "error": "route_invalid"}
-        if _nav_id != route_id:
+        scope = (route_id, str(route.get("activatedAt") or ""), ship.casefold(),
+                 str(_hud_state.get("commander") or "").strip().casefold(),
+                 str((_hud_state.get("ship") or {}).get("shipId") or ""))
+        if _nav_id != route_id or _nav_scope != scope:
             saved = _route_checkpoint()
             valid = (
                 saved.get("routeId") == route_id
                 and saved.get("activation") == str(route.get("activatedAt") or "")
                 and str(saved.get("ship") or "").casefold() == ship.casefold()
+                and ("owner" not in saved or saved["owner"] == scope[3])
+                and ("shipId" not in saved or saved["shipId"] == scope[4])
                 and type(saved.get("index")) is int
                 and 0 <= saved["index"] < len(names)
                 and saved.get("waypoint") == names[saved["index"]]
@@ -2749,6 +2758,8 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                 }
                 return {"ok": False, "error": "route_off_route_replot_required"}
             _nav_id, _nav_index, _nav_copied, _nav_pending = route_id, start, "", ""
+            _nav_scope = scope
+            _nav_completion_pending = ""
             config.set(KEY_NAV_COMPLETED, "")
             _save_route_checkpoint(route, ship, start, names[start])
         if (_nav_index + 1 < len(names) and names[_nav_index].casefold() != current.casefold()
@@ -2849,6 +2860,10 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                         or not isinstance(active, Mapping)
                         or not active.get("autoCopy")
                         or str(active.get("id") or "") != route_id
+                        or str(active.get("activatedAt") or "") != scope[1]
+                        or _nav_scope != scope
+                        or str(_hud_state.get("commander") or "").strip().casefold() != scope[3]
+                        or str((_hud_state.get("ship") or {}).get("shipId") or "") != scope[4]
                         or current_ship.casefold() != ship.casefold()
                         or (config.get_int(KEY_NAV_AUTO_COPY) == -1 and not force_copy)
                         or _nav_index >= len(names) - 1
