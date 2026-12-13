@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import json
 import math
 import re
@@ -25,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.25"
+PLUGIN_VERSION = "1.14.26"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -185,6 +186,7 @@ KEY_NAV_AUTO_COPY = "MongrelScoutRouteAutoCopy"
 KEY_NAV_CHECKPOINT = "MongrelScoutRouteCheckpoint"
 KEY_NAV_COMPLETED = "MongrelScoutRouteLastCompletion"
 KEY_NAV_SAVED = "MongrelScoutSavedFlightManifest"
+KEY_SAVED_SQUADRON = "MongrelScoutSavedSquadronReference"
 KEY_CARGO_MISSIONS = "MongrelScoutCargoMissionCache"
 KEY_MISSION_SYNC_PENDING = "MongrelScoutMissionSyncPending"
 KEY_CARGO_PRIORITY = "MongrelScoutCargoPriorityFaction"
@@ -2543,12 +2545,99 @@ def _set_site_feed_status(*, ok: bool, error: str = "", details: Optional[Mappin
         _hud_condition.notify_all()
 
 
+# Bounded display-only projection, deliberately not restored into siteFeed.
+_saved_squadron_reference = None
+_SQUADRON_REFERENCE_MAX = 65536
+_SQUADRON_REFERENCE_AGE = 48 * 3600
+
+def _squadron_scope(commander, endpoint, token):
+    if not isinstance(commander,str) or not commander.strip() or not token or not endpoint:
+        return ""
+    return hashlib.sha256(json.dumps([commander.strip().casefold(),endpoint,token],
+                                     separators=(",",":")).encode()).hexdigest()
+
+def _squadron_projection(payload):
+    def label(value,limit=240):
+        return " ".join(value.split())[:limit] if isinstance(value,str) else ""
+    def records(value,limit):
+        return [r for r in value[:limit] if isinstance(r,Mapping)] if isinstance(value,list) else []
+    mission = payload.get("mission")
+    mission = mission if isinstance(mission,Mapping) else {}
+    orders = [{"system":label(r.get("system"),140),"task":label(r.get("task"),240),
+               "priority":label(r.get("priority"),40)}
+              for r in records(mission.get("orders"),40) if label(r.get("task"))]
+    watch = []
+    for row in records(mission.get("attention"),20):
+        inf = row.get("influence")
+        notes = row.get("alerts")
+        detail = next((label(x) for x in notes[:5] if label(x)), "") if isinstance(notes,list) else ""
+        watch.append({"system":label(row.get("system"),140),
+                      "influence":inf if type(inf) in (int,float) and math.isfinite(inf) and 0<=inf<=100 else None,
+                      "detail":detail or label(row.get("objective"))})
+    alerts = [{"type":label(r.get("type"),20).casefold(),"title":label(r.get("title"),180),
+               "detail":label(r.get("detail"),240)}
+              for r in records(payload.get("alerts"),40)
+              if r.get("type") in ("faction","orders") and label(r.get("title"))]
+    return {"orders":orders,"watch":watch,"alerts":alerts}
+
+def _saved_squadron_value():
+    global _saved_squadron_reference
+    if _saved_squadron_reference is None:
+        try:
+            raw = config.get_str(KEY_SAVED_SQUADRON) or ""
+            data = json.loads(raw) if len(raw)<=_SQUADRON_REFERENCE_MAX else {}
+            _saved_squadron_reference = data if isinstance(data,dict) else {}
+        except (ValueError,TypeError,RecursionError):
+            _saved_squadron_reference = {}
+    return _saved_squadron_reference
+
+def _save_squadron_reference(payload,scope):
+    global _saved_squadron_reference
+    if not scope:
+        return
+    stamp = payload.get("generatedAt")
+    if not isinstance(stamp,str) or len(stamp)>64:
+        return
+    try:
+        report = datetime.fromisoformat(stamp.replace("Z","+00:00"))
+        if report.tzinfo is None or not 0<=time.time()-report.timestamp()<=_SQUADRON_REFERENCE_AGE:
+            return
+        value = {"scope":scope,"generatedAt":stamp,**_squadron_projection(payload)}
+        raw = json.dumps(value,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+        if len(raw)<=_SQUADRON_REFERENCE_MAX and value != _saved_squadron_value():
+            config.set(KEY_SAVED_SQUADRON,raw)
+            _saved_squadron_reference = value
+    except (ValueError,TypeError,OverflowError,OSError):
+        pass
+
+def _saved_squadron_view(state):
+    # Never display across commander, endpoint or credential changes.
+    scope = _squadron_scope(state.get("commander"),_hud_site_feed_endpoint(),
+                            (config.get_str(KEY_TOKEN) or "").strip())
+    value = _saved_squadron_value()
+    if not scope or value.get("scope")!=scope:
+        return None
+    try:
+        stamp = datetime.fromisoformat(value["generatedAt"].replace("Z","+00:00"))
+        if stamp.tzinfo is None or not 0<=time.time()-stamp.timestamp()<=_SQUADRON_REFERENCE_AGE:
+            return None
+        # Re-project untrusted local config; no IDs or arbitrary nested fields.
+        mission = {"orders":value.get("orders"),"attention":[
+            {**r,"objective":r.get("detail")} for r in value.get("watch",[])[:20]
+            if isinstance(r,dict)]}
+        return {"generatedAt":value["generatedAt"],"readOnly":True,
+                **_squadron_projection({"mission":mission,"alerts":value.get("alerts")})}
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,OSError):
+        return None
+
 def _refresh_hud_site_feed_once() -> bool:
     endpoint = _hud_site_feed_endpoint()
     token = (config.get_str(KEY_TOKEN) or "").strip()
     if not token:
         _set_site_feed_status(ok=False, error="scout_token_missing", details={"endpoint": _public_hud_endpoint(endpoint), "detail": "Scout token is unavailable"})
         return False
+    with _hud_condition:
+        scope = _squadron_scope(_hud_state.get("commander"),endpoint,token)
     try:
         response = _session.get(endpoint, headers=_site_feed_headers(token))
         payload, details = _hud_response_details(response, endpoint)
@@ -2560,6 +2649,11 @@ def _refresh_hud_site_feed_once() -> bool:
             _set_site_feed_status(ok=False, error="invalid_hud_feed", details={**details, "detail": f"HTTP {response.status_code} · invalid HUD feed ({details['responseFormat']})"})
             return False
         with _hud_condition:
+            if scope == _squadron_scope(_hud_state.get("commander"),_hud_site_feed_endpoint(),(config.get_str(KEY_TOKEN) or "").strip()):
+                try:
+                    _save_squadron_reference(payload,scope)
+                except Exception:
+                    pass  # Reference storage cannot break a successful live feed.
             _hud_state["siteFeed"] = dict(payload)
             _hud_state["siteFeedStatus"] = {
                 **details,
@@ -3544,6 +3638,7 @@ def _hud_state_snapshot() -> dict[str, Any]:
         if not (snapshot.get("siteFeedStatus") or {}).get("ok"):
             snapshot["navigation"] = None
             snapshot["savedNavigation"] = _saved_flight_view(snapshot)
+            snapshot["savedSquadron"] = _saved_squadron_view(snapshot)
     snapshot.pop("journalCommander", None)
     snapshot["explorationCommunityEnabled"] = bool(config.get_bool(KEY_SURVEY_INTEL_ENABLED))
     snapshot["explorationEDDiscoveryEnabled"] = bool(config.get_bool(KEY_SURVEY_EDD_ENABLED))
