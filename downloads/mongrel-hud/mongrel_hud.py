@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.58"
+APP_VERSION = "0.18.59"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -786,6 +786,68 @@ def canonical_multisystem_center(value: Any, expected_address: str) -> dict[str,
         "longitude": lon, "source": "multisystem", "updatedAt": value.get("updatedAt"),
     }
 
+
+# Historical central deposits are never installed into active mining data.
+MINING_REFERENCE_AGE = 30 * 86400
+MINING_REFERENCE_SYSTEMS = 8
+MINING_REFERENCE_ROWS = 500
+MINING_REFERENCE_BYTES = 512 * 1024
+
+def _mining_reference_rows(rows, address, system_name):
+    if (not isinstance(rows,list) or not re.fullmatch(r"[0-9]{1,20}",address)
+            or not isinstance(system_name,str) or not 1 <= len(system_name.strip()) <= 160):
+        return []
+    result = []
+    seen = set()
+    for row in rows[:2000]:
+        if not isinstance(row,dict):
+            continue
+        if str(row.get("systemAddress") or "") != address or str(row.get("systemName") or "").casefold()!=system_name.casefold():
+            continue
+        body = row.get("body")
+        commodity = row.get("commodity")
+        if (not isinstance(body,str) or not 1<=len(body.strip())<=200
+                or not isinstance(commodity,str) or not 1<=len(commodity.strip())<=100):
+            continue
+        full = body.casefold().startswith((system_name+" ").casefold())
+        if not full and not (address==TEN16_ID64 and re.fullmatch(r"[a-z]?\s*\d+(?:\s*[a-z]+)?",body,re.I)):
+            continue
+        try:
+            ident, signal = row.get("id"), row.get("signal")
+            lat, lon = row.get("latitude"),row.get("longitude")
+            if (type(ident) is not int or not 0<ident<2**53 or ident in seen
+                    or type(signal) is not int or not 1<=signal<=999
+                    or type(lat) not in (int,float) or type(lon) not in (int,float)
+                    or not math.isfinite(lat) or not math.isfinite(lon)
+                    or not -90<=lat<=90 or not -180<=lon<=180):
+                continue
+        except (ValueError,TypeError,OverflowError):
+            continue
+        rigs = row.get("rigs")
+        result.append({"id":ident,"systemAddress":address,"systemName":system_name,
+            "body":body,"commodity":commodity,"signal":signal,"latitude":lat,"longitude":lon,
+            "rigs":rigs if type(rigs) is int and 0<=rigs<=100 else None})
+        seen.add(ident)
+        if len(result)>=MINING_REFERENCE_ROWS:
+            break
+    return result
+
+def _mining_reference_entries(value, now=None):
+    now = time.time() if now is None else now
+    if not isinstance(value,dict) or len(value)>MINING_REFERENCE_SYSTEMS:
+        return {}
+    result = {}
+    for address,entry in value.items():
+        if not isinstance(address,str) or not isinstance(entry,dict):
+            continue
+        name, stamp = entry.get("systemName"),entry.get("retrievedAt")
+        if (type(stamp) not in (int,float) or not math.isfinite(stamp)
+                or not 0<=now-stamp<=MINING_REFERENCE_AGE):
+            continue
+        rows = _mining_reference_rows(entry.get("rows"),address,name)
+        if rows:
+            result[address]={"systemName":name,"retrievedAt":stamp,"rows":rows}
+    return result
 
 def cached_mining_center(value: Any) -> dict[str, Any]:
     # Older saved, measured coordinates may predate a confirmed central ID.
@@ -6336,6 +6398,30 @@ class MongrelHudApp:
             raise HudRequestError(scout_diagnostics(envelope, url, 200, invalid_error))
         return payload
 
+    def _remember_mining_reference(self, address, name, rows):
+        """One small local reference per observed system, only after a successful read."""
+        now = time.time()
+        validated = _mining_reference_rows(rows,address,name)
+        try:
+            with self.store.lock:
+                entries = _mining_reference_entries(self.store.data.get("sharedMiningReference"),now)
+                prior = entries.get(address)
+                if validated:
+                    if prior and prior["rows"]==validated and now-prior["retrievedAt"]<3600:
+                        return
+                    entries[address]={"systemName":name,"retrievedAt":now,"rows":validated}
+                else:
+                    # A successful empty or unusable report supersedes older data.
+                    entries.pop(address,None)
+                entries = dict(sorted(entries.items(),key=lambda item:item[1]["retrievedAt"],reverse=True)[:MINING_REFERENCE_SYSTEMS])
+                while entries and len(json.dumps(entries,ensure_ascii=False).encode())>MINING_REFERENCE_BYTES:
+                    entries.pop(next(reversed(entries)))
+                if entries!=self.store.data.get("sharedMiningReference",{}):
+                    self.store.data["sharedMiningReference"]=entries
+                    self.store.save()
+        except (OSError,ValueError,TypeError,OverflowError):
+            pass  # Never interfere with the live mining read.
+
     def _refresh_mining_data_once(self) -> bool:
         # The periodic 10-16 feed must never be replaced with another
         # system's data. Other systems are fetched on demand into a separate
@@ -6376,6 +6462,7 @@ class MongrelHudApp:
                 })
             with self.mining_lock:
                 self.mining_sites = rows
+            self._remember_mining_reference(TEN16_ID64,TEN16_SYSTEM,rows)
             deposit_ok = True
         except Exception as exc:
             deposit_diagnostics = exc.diagnostics if isinstance(exc, HudRequestError) else scout_diagnostics(None, MINING_DATA_URL, None, "invalid_mining_payload")
@@ -6443,12 +6530,16 @@ class MongrelHudApp:
             saved = list(self.store.data.get("localMiningDeposits") or [])
             saved += list(self.store.data.get("localMiningCenters") or [])
             selected = str(self.store.data.get("miningBrowserSystem") or "")
+            historical = _mining_reference_entries(self.store.data.get("sharedMiningReference"))
         with self.mining_lock:
             shared = list(self.mining_sites) + list(self.mining_centers)
             known_remote = list(getattr(self, "mining_browser_directory", []))
         systems: dict[str, dict[str, str]] = {
             TEN16_ID64: {"systemName": TEN16_SYSTEM, "systemAddress": TEN16_ID64}
         }
+        for addr,entry in historical.items():
+            if addr!=TEN16_ID64:
+                systems[addr]={"systemAddress":addr,"systemName":entry["systemName"]}
         for row in saved + shared + known_remote:
             if not isinstance(row, dict):
                 continue
@@ -6555,6 +6646,11 @@ class MongrelHudApp:
                     centers += [dict(row) for row in remote.get("centers", [])
                                 if str(row.get("id")) not in known_centers]
         warning = ""
+        with self.mining_lock:
+            live_deposits = (addr==TEN16_ID64 and self.mining_status.get("depositsOk") is True)
+            remote = getattr(self,"mining_browser_remote_cache",{}).get(addr)
+            if addr!=TEN16_ID64 and isinstance(remote,dict) and remote.get("expires",0)>time.monotonic():
+                live_deposits = True
         if addr != TEN16_ID64 and MULTI_MINING_REMOTE_READS_ENABLED:
             cached = getattr(self, "mining_browser_remote_cache", {}).get(addr)
             if not isinstance(cached, dict) or cached.get("expires", 0) <= time.monotonic():
@@ -6563,6 +6659,7 @@ class MongrelHudApp:
                         raise ValueError("invalid_system_address")
                     suffix = "?systemAddress=" + addr
                     raw_sites = self._load_mining_bridge_payload(MINING_DATA_URL + suffix, "mining_browser_unavailable")
+                    self._remember_mining_reference(addr,record["systemName"],raw_sites)
                     raw_centers = self._load_mining_bridge_payload(MINING_CENTERS_URL + suffix, "mining_browser_unavailable")
                     shared_sites = [
                         {**row, "storage": "shared"}
@@ -6583,8 +6680,21 @@ class MongrelHudApp:
                         }
                     deposits += shared_sites
                     centers += shared_centers
+                    live_deposits = True
                 except (OSError, ValueError, HudRequestError):
                     warning = "Shared records temporarily unavailable; displaying local records."
+        # Historical rows are a separate response collection, never candidates
+        # for navigation, duplicate review, sharing or live signal selection.
+        historical_deposits = []
+        historical_retrieved_at = None
+        if not live_deposits:
+            with self.store.lock:
+                reference = _mining_reference_entries(self.store.data.get("sharedMiningReference")).get(addr)
+            if reference and reference["systemName"].casefold()==record["systemName"].casefold():
+                known = {str(row.get("id")) for row in deposits if row.get("storage")=="shared"}
+                historical_deposits = [row for row in reference["rows"] if str(row["id"]) not in known]
+                if historical_deposits:
+                    historical_retrieved_at = datetime.fromtimestamp(reference["retrievedAt"],timezone.utc).isoformat()
         # Older 1 km flags remain for the commander to review explicitly.
         # Supply nearest-match evidence only for flagged local rows. No reads.
         for row in deposits:
@@ -6604,6 +6714,8 @@ class MongrelHudApp:
             "ok": True, "system": record,
             "deposits": [safe_row(row) for row in deposits[:2000]],
             "centers": [safe_row(row) for row in centers[:1000]],
+            "historicalDeposits": historical_deposits,
+            "historicalRetrievedAt": historical_retrieved_at,
             "truncated": len(deposits) > 2000 or len(centers) > 1000,
             "warning": warning,
         }
