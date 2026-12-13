@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.61"
+APP_VERSION = "0.18.62"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -3432,24 +3432,34 @@ class MongrelHudApp:
             return json.loads(json.dumps(self.snapshot.data))
 
     def poll_scout(self) -> None:
+        failures = 0
         while True:
             try:
                 with urllib.request.urlopen(SCOUT_STATE_URL, timeout=1.0) as response:
                     data = json.load(response)
+                if not isinstance(data,dict) or not isinstance(data.get("sessionId"),str) or not data["sessionId"]:
+                    raise ValueError("invalid_scout_snapshot")
                 with self.lock:
-                    previous = self.snapshot.data.get("navigation") if isinstance(self.snapshot.data, dict) else None
+                    same_session = self.snapshot.connected and self.snapshot.data.get("sessionId")==data["sessionId"]
+                    previous = self.snapshot.data.get("navigation") if same_session else None
+                    if not same_session:
+                        self.navigation_arrival = None
                     self._observe_navigation_arrival(previous, data)
                     self.snapshot = ScoutSnapshot(data, True, "")
                     self.last_scout_success = time.time()
+                failures = 0
                 try:
                     self.poll_scout_events(data)
                 except Exception:
-                    pass
+                    with self.lock:
+                        self.scout_event_status = "Event queue unavailable; retrying"
             except Exception as exc:
+                failures = min(4,failures+1)
                 with self.lock:
                     self.snapshot.connected = False
                     self.snapshot.error = str(exc)
-            time.sleep(POLL_SECONDS)
+                    self.scout_event_status = "Scout disconnected; event recovery pending"
+            time.sleep(min(2.0,POLL_SECONDS*2**failures))
 
     def _observe_navigation_arrival(self, previous: Any, data: dict[str, Any]) -> None:
         """Detect a *confirmed* waypoint transition, not an ordinary FSD jump."""
@@ -3483,53 +3493,80 @@ class MongrelHudApp:
             return
         with self.store.lock:
             cursor = self.store.data.get("eventCursor")
-            if not isinstance(cursor, dict):
-                cursor = {"sessionId": "", "seq": 0}
-            after = int(cursor.get("seq") or 0) if str(cursor.get("sessionId") or "") == session_id else 0
+            cursor = cursor if isinstance(cursor,dict) else {}
+            seq = cursor.get("seq")
+            after = seq if cursor.get("sessionId")==session_id and type(seq) is int and seq>=0 else 0
         url = f"{SCOUT_EVENTS_URL}?after={after}&wait=0"
         with urllib.request.urlopen(url, timeout=1.0) as response:
             payload = json.load(response)
-        events = payload.get("events") or []
+        # State and events can belong to different processes during restart.
+        if not isinstance(payload,dict) or payload.get("sessionId")!=session_id:
+            raise ValueError("scout_event_session_changed")
+        latest, events = payload.get("latestSeq"),payload.get("events")
+        if (type(latest) is not int or latest<after or not isinstance(events,list)
+                or len(events)>256 or payload.get("after")!=after):
+            raise ValueError("invalid_scout_event_queue")
+        expected = after+1
+        gap = bool(events and isinstance(events[0],dict) and type(events[0].get("seq")) is int
+                   and events[0]["seq"]>expected)
+        if gap:
+            expected = events[0]["seq"]
         for event in events:
-            if isinstance(event, dict):
-                self.process_scout_event(event)
-        latest = int(payload.get("latestSeq") or after)
-        with self.store.lock:
-            next_cursor = {"sessionId": session_id, "seq": latest}
-            if self.store.data.get("eventCursor") != next_cursor:
-                self.store.data["eventCursor"] = next_cursor
+            if (not isinstance(event,dict) or event.get("sessionId")!=session_id
+                    or type(event.get("seq")) is not int or event["seq"]!=expected or expected>latest):
+                raise ValueError("invalid_scout_event_sequence")
+            expected+=1
+        if expected!=latest+1:
+            raise ValueError("incomplete_scout_event_queue")
+        if gap:
+            with self.store.lock:
+                self.store.data["eventRecoveryGap"]={"sessionId":session_id,"missing":events[0]["seq"]-after-1}
                 self.store.save()
+        for event in events:
+            self.process_scout_event(event, cursor={"sessionId":session_id,"seq":event["seq"]})
+        with self.lock:
+            self.scout_event_status = "Event history incomplete; missing events not reconstructed" if self.store.data.get("eventRecoveryGap") else "Event queue synchronized"
 
-    def process_scout_event(self, event: dict[str, Any]) -> None:
+    def process_scout_event(self, event: dict[str, Any], cursor=None) -> None:
         event_type = str(event.get("type") or "")
-        if event_type == "bounty.awarded":
-            amount = max(0, int(event.get("totalReward") or 0))
-            if amount <= 0:
+        amount = max(0,int(event.get("totalReward") or 0)) if event_type=="bounty.awarded" else max(0,int(event.get("amount") or 0)) if event_type=="bounty.redeemed" else 0
+        # Commit persistent bounty changes and event checkpoint together.
+        # Downstream cues are best effort, never replayed after checkpoint.
+        with self.store.lock:
+            old_cursor = self.store.data.get("eventCursor")
+            if cursor and isinstance(old_cursor,dict) and old_cursor.get("sessionId")==cursor["sessionId"] and old_cursor.get("seq",0)>=cursor["seq"]:
                 return
-            self.run_bounty += amount
-            self.run_kills += 1
-            self.last_bounty = amount
-            with self.store.lock:
-                ledger = self.store.data.setdefault("bounty", {"unclaimed": 0})
-                ledger["unclaimed"] = max(0, int(ledger.get("unclaimed") or 0) + amount)
-                self.store.save()
-        elif event_type == "bounty.redeemed":
-            amount = max(0, int(event.get("amount") or 0))
-            with self.store.lock:
-                ledger = self.store.data.setdefault("bounty", {"unclaimed": 0})
-                ledger["unclaimed"] = max(0, int(ledger.get("unclaimed") or 0) - amount)
-                self.store.save()
-        elif event_type == "ship.died":
-            with self.store.lock:
-                ledger = self.store.data.setdefault("bounty", {"unclaimed": 0})
-                ledger["unclaimed"] = 0
-                self.store.save()
+            had_bounty = "bounty" in self.store.data
+            old_bounty = dict(self.store.data.get("bounty") or {})
+            if event_type in ("bounty.awarded","bounty.redeemed","ship.died"):
+                ledger = self.store.data.setdefault("bounty",{"unclaimed":0})
+                old_amount = int(ledger.get("unclaimed") or 0)
+                ledger["unclaimed"] = 0 if event_type=="ship.died" else max(0,old_amount+(amount if event_type=="bounty.awarded" else -amount))
+            if cursor:
+                self.store.data["eventCursor"]=cursor
+            if cursor or event_type in ("bounty.awarded","bounty.redeemed","ship.died"):
+                try:
+                    self.store.save()
+                except Exception:
+                    if had_bounty:
+                        self.store.data["bounty"]=old_bounty
+                    else:
+                        self.store.data.pop("bounty",None)
+                    if cursor:
+                        if old_cursor is None:
+                            self.store.data.pop("eventCursor",None)
+                        else:
+                            self.store.data["eventCursor"]=old_cursor
+                    raise
+        if event_type=="bounty.awarded":
+            if amount<=0:
+                return
+            self.run_bounty+=amount
+            self.run_kills+=1
+            self.last_bounty=amount
         self._observe_carrier_live_event(event)
         self._observe_carrier_journey_event(event)
         self.handle_voice_event(event)
-
-
-
 
     def carrier_live_snapshot(self) -> dict[str, Any]:
         with self.store.lock:
@@ -7720,6 +7757,7 @@ class MongrelHudApp:
             "ok": True,
             "version": APP_VERSION,
             "connected": connected,
+            "scoutEventStatus": getattr(self,"scout_event_status","Waiting for event queue"),
             "profile": profile,
             "scout": state,
             "navigationArrival": self._arrival_for_controller(),
