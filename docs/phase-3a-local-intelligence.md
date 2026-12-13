@@ -2,11 +2,13 @@
 
 ## Implementation checklist
 
+The five local features are released. Use `python3 scripts/verify_mongrel_downloads.py` from a matching checkout to verify a future release. The product versions are independent of HUD manifest version 1 and Scout bridge version 9, which remain unchanged.
+
 - [x] Scout 1.14.18 adds opt-in collection, configurable storage and retention, a bounded worker, journal checkpoints, redacted manual export and a local clear control.
 - [x] The same local database accepts time-stamped community directory reports and supports a read-only fallback. The user-local capability is separate from site credentials. The bridge accepts no remote clear action, journal path or export destination.
 - [x] HUD 0.18.48 connects Data Display to the persistent cache. The paired Intelligence tab shows evidence counts, outstanding research, local coverage and connection health. Controls request new records, rescan all, cancel or export on the PC.
 - [x] [Scout #297](https://github.com/CMDRWolf258/mongrels-squadron/pull/297) merged after all five checks passed. Both public routes delivered the same verified 1.14.18 ZIP. SHA-256 `abfe6e9aeba06ab967522884f154513cb7671c0d429ad3a8de9d9b6bd15f0379`.
-- [ ] Verify release packages and document the hardware checklist.
+- [x] [Windows release qualification and build](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/49064923691) passed. The [production HUD ZIP](https://mongrels-squadron.pages.dev/api/downloads/mongrel-hud) matched the GitHub release asset (115,335,341 bytes). SHA-256 `cf755cc3dd5784eb1081bf75760940d383691c6bb385f362aaa2d099ef7b8727`. The embedded runtime version, controller and README matched HUD 0.18.48. The [production Scout download](https://mongrels-squadron.pages.dev/api/downloads/mongrel-scout) and [alternate route](https://mongrels-squadron.pages.dev/downloads/mongrel-scout.zip) were checked separately. These links roll forward on future releases.
 
 ## Storage and privacy
 
@@ -27,3 +29,20 @@ The paired Intelligence page reads local status while visible. Tap a health row 
 The Data Display stores already requested community directories when collection is enabled. If Spansh fails, the HUD checks its existing memory cache and then Scout by system address and name. A cached report shows its source and age. EDData service supplements and Raven designs belong to the report that supplied them. Missing services remain unknown. Raven logistics keeps its own read-back and stale-data safeguards. There is no replay into ship state, controls, routes, markets, rewards or external reporting.
 
 The controller requires the existing pairing cookie and origin check for every command. The HUD uses direct loopback with a per-user key to reach Scout. Neither raw observations nor the exported file are served by these controls. Scan and export commands are requests. Confirm the progress or export time before using the result. Older Scout versions retain the existing controls and show an upgrade notice for Intelligence.
+
+## Verification record · 13 December 2026
+
+- [HUD #298](https://github.com/CMDRWolf258/mongrels-squadron/pull/298) passed all five checks on head `d8edbc4`. The release build used merged commit `c867053`. Earlier Scout and HUD versions can continue using their existing controls. New evidence controls require both updates.
+- Local site, HUD, controller and Surveyor suites passed. The 14 HUD diagnostics tests cover pairing, origin checks, sanitized failures, older Scout versions, cache identity and isolation from controls. Scout tests cover synthetic journal data, privacy, source separation, retention, interruptions, schema migration and corruption recovery. These tests do not establish in-game behavior.
+- An offline loopback test with temporary profiles rejected an unpaired export, completed a paired synthetic export and recovered a previously captured public Spansh directory for LP 45-128 with 43 stations and 28 bodies after the in-memory cache was cleared. Outbound HTTP was blocked. Activity added to the two distribution functions is limited to including the new Python file in ZIP downloads.
+- A separate synthetic stress test cancelled after 384 of 18,002 lines and resumed the remaining 17,618 with 70 concurrent live observations. The next scan parsed zero unchanged lines. The journal digest was unchanged. The queue reported zero drops, and budget eviction kept the database under the configured 8 MiB.
+- The offline Chromium test `python scripts/test_intelligence_tablet.py` uses Playwright for development only. It checked 768 × 1024 and 820 × 1180 portrait, 1024 × 768 and 1180 × 820 landscape, default page fit, 44-pixel touch targets, disclosure state, local commands and return to the HUD controls.
+
+## Hardware checks remaining on Serenity
+
+- [ ] **EDMC on Windows** — Confirm collection is initially off, enable it with the configured journal folder and compare the first Live records against the game version and session. Check startup responsiveness during a large import and normal play.
+- [ ] **Journal and storage** — Check real session rotation, scan cancellation and resume across an EDMC restart. Confirm the export timestamp and inspect the redacted JSON before sharing. Use a disposable profile for any clear or recovery test.
+- [ ] **Windows HUD** — Confirm the packaged app connects under the same Windows user, shows current and destination ages after an outage, and keeps historical reports separate from controls, navigation and commodity sourcing.
+- [ ] **Paired iPad** — Check Safari in both orientations, retained disclosure state, local scan controls, export to PC and reconnection after a network interruption. Verify normal flight, camera, Data Display and logistics controls remain usable.
+
+Collection and export cannot establish Administrative Contact mappings, missing provider flags, crime sequences, MERC engineering costs or fitted variants, equipment performance or quantitative BGS attribution on their own. The linked Phase 2 checklist specifies the corroboration needed for each.
