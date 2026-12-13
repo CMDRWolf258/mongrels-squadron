@@ -7,10 +7,12 @@ import json
 import os
 from pathlib import Path
 import re
+from datetime import datetime
 
 
 MAX_LINE = 256 * 1024
 MAX_READ = 1024 * 1024
+MAX_STATUS = 64 * 1024
 JOURNAL_NAME = re.compile(r"Journal\.\d{4}-\d{2}-\d{2}T\d{6}\.\d+\.log\Z", re.I)
 
 
@@ -22,6 +24,9 @@ class Observation:
     timestamp: str = ""
     game_version: str = ""
     last_event: str = ""
+    game_mode: str = ""
+    expansion: str = ""
+    shutdown_observed: bool = False
 
     def accept(self, event: dict) -> None:
         kind = event.get("event")
@@ -36,16 +41,61 @@ class Observation:
                 self.commander = commander
                 self.system = ""
                 self.ship = ""
-            if kind == "LoadGame" and self.commander:
+                self.game_mode = ""
+                self.expansion = ""
+            if kind == "LoadGame" and commander:
                 self.ship = text(event.get("Ship"))
+                self.game_mode = text(event.get("GameMode"))
+                self.expansion = ("Odyssey" if event.get("Odyssey") is True else
+                                  "Horizons" if event.get("Horizons") is True else "")
+                self.shutdown_observed = False
         elif kind in {"Location", "FSDJump", "CarrierJump"} and self.commander:
             self.system = text(event.get("StarSystem"))
+        elif kind == "Shutdown":
+            self.shutdown_observed = True
         self.last_event = kind[:100]
         self.timestamp = text(stamp)
 
 
 def text(value) -> str:
     return value[:256] if isinstance(value, str) else ""
+
+
+def status_snapshot(directory: Path) -> dict:
+    """Read a bounded, stable dashboard file without asserting commander identity."""
+    try:
+        with (directory / "Status.json").open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            raw = stream.read(MAX_STATUS + 1)
+            after = os.fstat(stream.fileno())
+        if len(raw) > MAX_STATUS:
+            return {"status": "oversized"}
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or len(raw) != after.st_size:
+            return {"status": "changing"}
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("event") != "Status":
+            return {"status": "invalid"}
+        timestamp = data.get("timestamp")
+        if not isinstance(timestamp, str):
+            return {"status": "invalid"}
+        parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            return {"status": "invalid"}
+        flags = {}
+        for key in ("Flags", "Flags2"):
+            value = data.get(key)
+            if type(value) is int and 0 <= value < 2**64:
+                flags[key] = value
+        if "Flags" not in flags:
+            return {"status": "invalid"}
+        return {"status": "observed", "timestamp": timestamp,
+                "commanderVerified": False, "historicalOnly": True, **flags}
+    except FileNotFoundError:
+        return {"status": "missing"}
+    except OSError:
+        return {"status": "unavailable"}
+    except (ValueError, UnicodeError, RecursionError):
+        return {"status": "invalid"}
 
 
 def default_directory() -> Path:
@@ -57,7 +107,7 @@ class JournalReader:
     """Bounded incremental read of the newest modern journal, with volatile cursor.
 
     This is an observation, not proof of a running game or live-galaxy eligibility.
-    On file changes we discard context rather than assume identity across sessions.
+    Continuity is retained only for a verified adjacent part of the same session.
     """
     def __init__(self, directory: Path):
         self.directory = Path(directory)
@@ -74,6 +124,30 @@ class JournalReader:
         self.discarding = False
         self.observation = Observation()
 
+    def _continuous(self, newest: Path, stream) -> bool:
+        if self.path is None or self.discarding or self.observation.shutdown_observed:
+            return False
+        old_session, old_part, _ = self.path.name.rsplit(".", 2)
+        session, part, _ = newest.name.rsplit(".", 2)
+        if old_session != session or int(part) != int(old_part) + 1:
+            return False
+        try:
+            old = self.path.stat()
+            if (old.st_dev, old.st_ino) != self.identity or old.st_size != self.offset:
+                return False
+            line = stream.readline(MAX_LINE + 1)
+            if len(line) > MAX_LINE or not line.endswith(b"\n"):
+                return False
+            header = json.loads(line)
+            return (isinstance(header, dict) and header.get("event") == "Fileheader"
+                    and type(header.get("part")) is int and header["part"] == int(part)
+                    and bool(self.observation.game_version)
+                    and header.get("gameversion") == self.observation.game_version)
+        except (OSError, ValueError, UnicodeError, RecursionError):
+            return False
+        finally:
+            stream.seek(0)
+
     def poll(self) -> dict:
         try:
             candidates = (p for p in self.directory.iterdir()
@@ -87,7 +161,12 @@ class JournalReader:
             with newest.open("rb") as stream:
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
-                if newest != self.path or identity != self.identity or stat.st_size < self.offset:
+                if newest != self.path:
+                    retained = self.observation if self._continuous(newest, stream) else None
+                    self._reset(newest, identity)
+                    if retained is not None:
+                        self.observation = retained
+                elif identity != self.identity or stat.st_size < self.offset:
                     self._reset(newest, identity)
                 stream.seek(self.offset)
                 remaining = MAX_READ
@@ -121,7 +200,8 @@ class JournalReader:
     def snapshot(self, status: str, unread: bool = False) -> dict:
         return {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
                 "unread": unread, "observation": asdict(self.observation)
-                if status == "observed" else None}
+                if status == "observed" else None,
+                "dashboard": status_snapshot(self.directory)}
 
 
 def main() -> int:
