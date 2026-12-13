@@ -75,3 +75,10 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 - On a failed/unavailable site feed, the last scoped manifest is display-only. Existing checkpoint is preserved, clipboard (including pending callbacks) and remote completion/advancement are suspended; no inferred activation. Verified inactive feed clears the manifest. On recovery, existing checkpoint logic resumes; multiple waypoints passed during outage are not inferred.
 - HUD 0.18.57 renders saved manifests in route controls and PC panels with unverified activation/frozen progress. Existing local carrier itineraries remain; older/replayed carrier arrival/request events cannot advance a looping journey.
 - [ ] Automated checks and release verification. [ ] Physical Serenity restart, outage, recovery, fuel stop and carrier jump testing. No new provider or cloud polling.
+
+### Stage 3C — Squadron intelligence reference (orders and alerts)
+
+- Scout 1.14.26 saves a bounded last-good 64 KiB historical projection from existing feed reads, scoped by commander/endpoint/credential fingerprint and limited to 48 hours of display. Orders, BGS watch and alert text only; never restored into the operational feed, navigation, acknowledgement, claims or accounting.
+- HUD 0.18.58 renders separate historical reference on iPad and cold-cache PC mission/alert panels. No active alert cue from an unverified feed.
+- Existing local mining observations and saved mining centers are retained unchanged. Shared deposit restart persistence remains a separate follow-up; do not restore shared coordinates into live navigation or report workflows without validating scope and provenance.
+- [ ] Automated checks and release verification. [ ] Physical Serenity outage/restart/reconnection testing.
