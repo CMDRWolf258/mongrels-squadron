@@ -25,3 +25,12 @@ HUD 0.18.49, Scout unchanged at 1.14.18. Existing controller snapshot and render
 - [x] Advertised credit rewards, actual reported terminal rewards, deadlines (passed is not failed), destinations, cargo progress and target requirements where supplied. Unknown stays unknown; no kill attribution or automatic mission actions.
 - [x] Synthetic journal and controller regression fixtures, Scout 1.14.20 and HUD 0.18.51. No new storage, sync, API or Cloudflare runtime consumption.
 - [ ] Physical Serenity testing and real journal evidence for redirects, mission variants, expirations and non-cargo progress. Older accepted mission details are not reconstructed from history in this stage.
+
+## Stage 4 — Expanded Exploration Intelligence
+
+- [x] Three interchangeable read-only Data Display modules (Survey Intelligence, Exobiology Intelligence, Discovery History) and expanded Exploration preset. Preserve saved custom layouts, existing HUD overlays and expedition controls.
+- [x] Present existing local FSS count/completion and personal scan coverage separately; DSS opportunities use existing Surveyor ranking, not ETA. Separate current-system, expedition, outstanding estimates and journal sales. No added accounting model.
+- [x] Biological signals, confirmed genera, sample progress, completed base estimates, conditional first-log bonuses and actual Vista sales. Current-system history separates journal, identity-verified EDDiscovery and community records; never combines valuations.
+- [x] Identity mismatch, disconnected Scout or local Surveyor failure suppress system-specific data. Bounded existing snapshot; no new requests, storage, background work or Scout change. HUD 0.18.52.
+- [x] Synthetic controller tests covering identity, missing/invalid counts, FSS completion, source separation, sampling and preset assignment.
+- [ ] Physical iPad and live exploration test on Serenity. Current-system discovery history only; broader commander activity history is Stage 5. Existing Surveyor estimates and unknown evidence retain their limitations.

@@ -1235,7 +1235,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1345,7 +1345,7 @@ function dataProfilePresets(){
   return [
     {name:"Hauling",layout:{visible:["Target","System","Ops"],primary:"Target",directory:"stations",ops:"cargo"}},
     {name:"BGS",layout:{visible:["System","Target","Ops"],primary:"System",directory:"factions",ops:"ship"}},
-    {name:"Exploration",layout:{visible:["System","Target","Ops"],primary:"System",directory:"map",ops:"explore"}},
+    {name:"Exploration",layout:{visible:["System","Target","Contact","Ops"],primary:"System",directory:"map",ops:"explore",modules:{System:"survey",Target:"target",Contact:"discoveries",Ops:"biology"}}},
     {name:"Combat",layout:{visible:["Contact","Target","Ops"],primary:"Contact",directory:"bodies",ops:"ship"}},
     {name:"Colonization",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"colonization",Target:"target",Ops:"cargo",Contact:"contact"}}},
     {name:"Fleet Carrier",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"carrier",Target:"target",Ops:"cargo",Contact:"contact"}}},
@@ -2050,13 +2050,98 @@ function dataMissionIntelligence(sc,connected){
   return html+'<div class="data-module-source">Read only · Local journal session · Advertised rewards are not earned credits; no inferred kill progress, automatic navigation or mission actions.</div>';
 }
 
+
+/* Exploration displays consume only the existing Surveyor snapshot. Identity
+   is required before presenting a system-specific record; no provider requests. */
+function dataSurveyScope(sc,connected){
+  if(!connected)return {error:"Scout disconnected. Exploration records are not live."};
+  var survey=dataObj(sc&&sc.exploration),sys=dataObj(survey.system),current=dataObj(sc&&sc.system);
+  if(!survey.system)return {error:"Waiting for local Surveyor observations."};
+  if(sc.explorationStatus&&sc.explorationStatus.ok===false)return {error:"Local Surveyor unavailable; previous records may be stale."};
+  if(!sys.address||!current.address||String(sys.address)!==String(current.address))return {error:"Surveyor system identity not verified against current location."};
+  return {survey,sys};
+}
+function dataSurveyNumber(v,suffix){
+  return typeof v==="number"&&Number.isFinite(v)&&v>=0?dataFmt(v,suffix):"Unknown";
+}
+function dataSurveyRange(low,high,suffix){
+  return typeof low==="number"&&Number.isFinite(low)&&low>=0&&typeof high==="number"&&Number.isFinite(high)&&high>=low?
+    dataFmt(low)+(low===high?"":" – "+dataFmt(high))+(suffix||""):"Unknown";
+}
+function dataSurveyIntel(sc,connected){
+  var ctx=dataSurveyScope(sc,connected);
+  if(ctx.error)return dataIdle("Survey Intelligence",ctx.error);
+  var s=ctx.survey,sys=ctx.sys,e=dataObj(s.expedition),a=dataObj(s.mappingAdvisor),fmt=dataSurveyNumber;
+  var count=Number.isInteger(sys.bodyCount)&&sys.bodyCount>=0?sys.bodyCount:null;
+  var scanned=Number.isInteger(s.personallyScannedBodies)&&s.personallyScannedBodies>=0?s.personallyScannedBodies:null;
+  var pct=count>0&&scanned!==null&&scanned<=count?scanned/count*100:null;
+  var h='<h4>'+dataText(sys.name||"Current system")+'</h4><div class="data-sub">Local Surveyor · '+dataText(sys.lastObservedAt||"Observation time unknown")+'</div>'+
+    dataMetrics([["Reported FSS body count",fmt(count)],["Personally scanned",fmt(scanned)],["Personally mapped",fmt(s.personallyMappedBodies)],["Potential first bodies",fmt(s.potentialFirstBodies)]])+
+    dataRows([["FSS completion",sys.fssComplete===true?"All bodies found event recorded":"Not confirmed"],["Personal scan coverage",pct===null?"Unknown":fmt(scanned)+" / "+fmt(count)+" · "+Math.round(pct)+"%"]])+dataBar(pct)+
+    '<div class="data-sub">FSS discovery and personal scan coverage are distinct. Asteroid clusters excluded. Mapped count is not a percentage of all bodies.</div>'+
+    '<h5>CARTOGRAPHIC INTELLIGENCE</h5>'+dataMetrics([["Current system estimate",fmt(s.currentSystemEstimate," Cr")],["Valued observations",fmt(s.currentSystemValueCoverage)],["Estimated DSS gain",dataSurveyRange(s.additionalMappingPotentialMin,s.additionalMappingPotentialMax," Cr")]])+
+    dataRows([["Confirmed journal sales (lifetime)",fmt(s.confirmedSalesLifetime," Cr")],["Estimated outstanding",fmt(s.unsoldEstimate," Cr")],["Outstanding valuation coverage",fmt(s.unsoldValueCoverage)]])+
+    '<div class="data-sub">Estimates exclude unscanned bodies and unmeasured bonuses. Outstanding estimates may include unreconciled sales; not guaranteed unsold data.</div>'+
+    '<h5>EXPEDITION</h5>'+ (e.active===true?dataMetrics([["Estimated new scan/map gains",fmt(e.estimate," Cr")],["Current system gain",fmt(e.currentSystemGain," Cr")],["Counted scans",fmt(e.countedScans)],["Counted maps",fmt(e.countedMaps)]])+dataRows([["Started",e.startedAt],["Prior data",e.existingDataExcluded===true?"Excluded for current system":"Existing expedition rules apply"]]):'<div class="data-sub">No active expedition. Use existing Exploration HUD controls to start or manage one.</div>')+
+    '<h5>DSS OPPORTUNITIES · EXISTING SURVEYOR RANKING</h5>';
+  var targets=dataArray(a.targets);
+  if(targets.length)h+=targets.map(t=>'<div class="data-module-summary"><strong>'+dataText(t.rank)+'. '+dataText(t.name)+'</strong></div>'+dataRows([["Body class",t.planetClass],["Distance from arrival",fmt(t.distanceLs," Ls")],["Estimated additional DSS gain",dataSurveyRange(t.dssGainMin,t.dssGainMax," Cr")],["Reasons",dataArray(t.reasons).join(" · ")]] )).join("");
+  else h+='<div class="data-sub">No ranked, valued unmapped personal scans reported.</div>';
+  h+=dataRows([["Additional ranked targets",fmt(a.targetsTruncated)],["Unvalued scans",fmt(a.unvaluedScans)]])+'<div class="data-module-source">Ranking is a heuristic using DSS gain and arrival distance, not a route, ETA or earnings/hour calculation.</div>';
+  return h;
+}
+function dataBioIntel(sc,connected){
+  var ctx=dataSurveyScope(sc,connected);
+  if(ctx.error)return dataIdle("Exobiology Intelligence",ctx.error);
+  var s=ctx.survey,b=dataObj(s.exobiology),e=dataObj(dataObj(s.expedition).exobiology),fmt=dataSurveyNumber,worlds=dataArray(b.biologicalBodies).filter(v=>v&&typeof v==="object");
+  if(!s.exobiology)return dataIdle("Exobiology Intelligence","No biological snapshot supplied by Surveyor.");
+  var h='<h4>'+dataText(ctx.sys.name||"Current system")+'</h4><div class="data-sub">Local Surveyor · '+dataText(ctx.sys.lastObservedAt||"Observation time unknown")+'</div>'+
+    dataMetrics([["Completed known base estimate",fmt(b.currentSystemCompletedEstimate," Cr")],["Valued completed species",fmt(b.currentSystemValuedCompletedCount)],["Confirmed Vista sales (lifetime)",fmt(b.confirmedSalesLifetime," Cr")]])+
+    '<div class="data-sub">Completed samples are not proof of unsold data. First-logged bonuses are conditional, not guaranteed.</div>';
+  if(s.expedition&&s.expedition.active===true)h+='<h5>EXPEDITION BIOLOGY</h5>'+dataRows([["Completed species",fmt(e.completedSpecies)],["Estimated base",fmt(e.estimatedBase," Cr")],["Conditional first-log total",fmt(e.potentialTotal," Cr")],["Confirmed Vista sales during expedition",fmt(e.confirmedVistaSales," Cr")],["Uncertain values",fmt(e.uncertainValues)]])+'<div class="data-sub">Sales during expedition are not reconciled to individual samples.</div>';
+  h+='<h5>OBSERVED BIOLOGICAL WORLDS</h5>';
+  if(!worlds.length)h+='<div class="data-sub">No biological observations in the available snapshot; this does not rule out life.</div>';
+  worlds.forEach(w=>{
+    var genera=dataArray(w.confirmedGenuses).filter(x=>x&&typeof x==="object"),samples=dataArray(w.sampledSpecies).filter(x=>x&&typeof x==="object");
+    h+='<div class="data-module-summary"><strong>'+dataText(w.bodyName||"Unnamed body")+'</strong></div>'+
+      dataRows([["Reported signals",fmt(w.signals)],["DSS genera",genera.length?genera.map(g=>g.name||g.genus||"Unknown genus").join(" · "):"Not reported"],["Footfall evidence",w.footfallStatus==="first_footfall_indicated"?"First footfall indicated":w.footfallStatus==="previous_footfall_recorded"?"Previous footfall recorded":"Unverified"],["HMC opportunity",w.hmcBiologicalOpportunity===true?"Biological signals reported":null]])+
+      samples.map(x=>'<div class="data-sub">'+dataText(x.species||"Observed organism")+' · '+(x.completed===true?"Complete":Number.isInteger(x.samples)&&x.samples>=0&&x.samples<=3?x.samples+"/3 recorded":"Sample progress unknown")+'</div>'+dataBar(x.completed===true?100:Number.isInteger(x.samples)&&x.samples>=0&&x.samples<=3?x.samples/3*100:null)+dataRows([["Base estimate",fmt(x.estimatedBaseValue," Cr")],["Conditional first-log total",fmt(x.firstLoggedTotalEstimate," Cr")],["Observed",x.lastScanAt]])).join("");
+    if(!samples.length)h+='<div class="data-sub">No sampled species recorded. Signals and genera do not establish species identity.</div>';
+  });
+  return h+dataRows([["Additional biological worlds not displayed",fmt(b.biologicalBodiesTruncated)]])+'<div class="data-module-source">Partial biological price catalog. Unidentified organisms and possible bonuses remain uncertain.</div>';
+}
+function dataDiscoveryIntel(sc,connected){
+  var ctx=dataSurveyScope(sc,connected);
+  if(ctx.error)return dataIdle("Discovery History",ctx.error);
+  var s=ctx.survey,fmt=dataSurveyNumber,owned=dataArray(s.bodies),edd=dataObj(s.eddiscoveryHistory),intel=dataObj(s.intelligence);
+  var h='<h4>'+dataText(ctx.sys.name||"Current system")+'</h4><div class="data-sub">Current-system recorded history · Not a galaxy-wide activity log</div><h5>LOCAL JOURNAL BODY RECORDS</h5>';
+  owned.forEach(b=>{
+    if(!b||typeof b!=="object")return;
+    var first=b.wasDiscovered===false&&b.personallyScanned===true?"Potential first discovery at scan":b.wasDiscovered===true?"Previously discovered":"Discovery unverified";
+    h+='<div class="data-module-summary"><strong>'+dataText(b.name||"Unnamed body")+'</strong></div>'+
+      dataRows([["Personal scan",b.personallyScanned===true?"Recorded":"Not established"],["Personal mapping",b.personallyMapped===true?"Recorded":b.starType?"Not applicable":"Not established"],["Discovery",first],["Journal estimate",fmt(b.currentValue," Cr")],["Body class",b.planetClass||b.starType]]);
+  });
+  if(!owned.length)h+='<div class="data-sub">No local body records supplied.</div>';
+  h+=dataRows([["Additional local records not displayed",fmt(s.bodyCountTruncated)]]);
+  var old=edd.verifiedSystemIdentity===true?dataArray(edd.bodies):[];
+  h+='<h5>EDDISCOVERY HISTORY · SEPARATE SOURCE</h5>';
+  if(old.length)h+=old.slice(0,40).filter(x=>x&&typeof x==="object").map(b=>dataRows([[b.name||"Archived body",fmt(b.estimatedValue," Cr")],["Historical mapping",b.personallyMapped===true?"Recorded":"Unverified"]])).join("")+'<div class="data-sub">Archived estimates may already be sold. Never added to journal or expedition estimates. '+old.length+' supplied; up to 40 shown.</div>';
+  else h+='<div class="data-sub">No identity-verified EDDiscovery body history supplied.</div>';
+  var ext=dataArray(intel.reportedBodies);
+  h+='<h5>COMMUNITY CATALOGUE · SEPARATE SOURCE</h5>'+dataRows([["Reported catalogue status",intel.status],["Providers",dataArray(intel.providers).join(" · ")]]);
+  if(ext.length)h+=ext.slice(0,40).filter(x=>x&&typeof x==="object").map(b=>dataRows([[b.name||"Catalogue body","Community reported"]])).join("")+'<div class="data-sub">'+ext.length+' supplied; up to 40 shown. Community records do not prove personal scanning or ownership.</div>';
+  else h+='<div class="data-sub">No community body records supplied. Absence is not proof of first discovery.</div>';
+  return h+dataRows([["Additional catalogue records not supplied",fmt(intel.reportedBodiesTruncated)]])+'<div class="data-module-source">Potential first discoveries are not confirmed awards. Sources remain separate, even for the same body.</div>';
+}
+
 function renderDataModules(c,status,ship,survey,nav){
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k];
     if(dataModuleNative[m])return;
-    var html=m==="missions"?dataMissionIntelligence(c.sc,!!(state&&state.connected)):m==="mining"?dataMiningSession(c.sc,!!(state&&state.connected)):m==="context"?dataContextModule(state):m==="colonization"?dataColonization(c.sc):m==="carrier"?dataCarrier(c.sc,state):["factions","stations","bodies","map"].includes(m)?dataModuleDirectory(m,c.report,k):dataOperations(m,c.sc,status,ship,survey,nav);
+    var connected=!!(state&&state.connected);
+    var html=m==="survey"?dataSurveyIntel(c.sc,connected):m==="biology"?dataBioIntel(c.sc,connected):m==="discoveries"?dataDiscoveryIntel(c.sc,connected):m==="missions"?dataMissionIntelligence(c.sc,!!(state&&state.connected)):m==="mining"?dataMiningSession(c.sc,!!(state&&state.connected)):m==="context"?dataContextModule(state):m==="colonization"?dataColonization(c.sc):m==="carrier"?dataCarrier(c.sc,state):["factions","stations","bodies","map"].includes(m)?dataModuleDirectory(m,c.report,k):dataOperations(m,c.sc,status,ship,survey,nav);
     // Scout disconnect must not silently present last ship/carrier readings as live.
-    if(!(state&&state.connected)&&!["missions","mining","context","factions","stations","bodies","map"].includes(m))html='<div class="data-module-source">Scout disconnected · Last reported data</div>'+html;
+    if(!(state&&state.connected)&&!["survey","biology","discoveries","missions","mining","context","factions","stations","bodies","map"].includes(m))html='<div class="data-module-source">Scout disconnected · Last reported data</div>'+html;
     dataSet("dataModuleExtra"+k,html);
   });
 }

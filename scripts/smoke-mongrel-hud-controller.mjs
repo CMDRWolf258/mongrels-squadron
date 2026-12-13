@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -1425,3 +1425,25 @@ console.log("✓ Mining Intelligence shared snapshot, safe disconnected display,
  assert.equal(h.requests.length,0);
 }
 console.log("✓ Personal mission display, expiry uncertainty, explicit cargo progress and local preset");
+
+{
+ const h=harness(),c=h.controller;
+ const survey={system:{name:"<Test>",address:"123",bodyCount:10,fssComplete:true,lastObservedAt:"2026-12-13T01:00:00Z"},personallyScannedBodies:5,personallyMappedBodies:2,potentialFirstBodies:1,currentSystemEstimate:1000000,confirmedSalesLifetime:50000,unsoldEstimate:300000,additionalMappingPotentialMin:100000,additionalMappingPotentialMax:200000,mappingAdvisor:{targets:[{rank:1,name:"Water world",dssGainMin:100000,dssGainMax:200000,distanceLs:10}]},expedition:{active:true,estimate:500000,exobiology:{completedSpecies:1,estimatedBase:100000}},bodies:[{name:"Test A",personallyScanned:true,wasDiscovered:false,currentValue:100000}],eddiscoveryHistory:{verifiedSystemIdentity:true,bodies:[{name:"Archived",estimatedValue:30000}]},intelligence:{reportedBodies:[{name:"Catalogue"}]},exobiology:{currentSystemCompletedEstimate:100000,confirmedSalesLifetime:300000,biologicalBodies:[{bodyName:"Test B",signals:2,sampledSpecies:[{species:"Stratum",samples:2,estimatedBaseValue:100000,firstLoggedTotalEstimate:500000}]}]}};
+ const sc={system:{address:"123"},exploration:survey,explorationStatus:{ok:true}};
+ const out=c.dataSurveyIntel(sc,true);
+ assert.match(out,/&lt;Test&gt;/);assert.match(out,/5 \/ 10 · 50%/);assert.match(out,/All bodies found event recorded/);assert.match(out,/Water world/);assert.match(out,/unreconciled sales/);
+ assert.match(c.dataSurveyIntel({...sc,exploration:{...survey,personallyScannedBodies:11}},true),/Personal scan coverage<\/span><strong>Unknown/);
+ assert.doesNotMatch(c.dataSurveyIntel({...sc,system:{address:"456"}},true),/Water world/);
+ assert.doesNotMatch(c.dataBioIntel(sc,false),/Stratum/);
+ assert.doesNotMatch(c.dataDiscoveryIntel({...sc,explorationStatus:{ok:false}},true),/Archived/);
+ const bio=c.dataBioIntel(sc,true);assert.match(bio,/Stratum/);assert.match(bio,/2\/3 recorded/);assert.match(bio,/Conditional first-log total/);
+ const history=c.dataDiscoveryIntel(sc,true);assert.match(history,/Potential first discovery at scan/);assert.match(history,/Archived/);assert.match(history,/Catalogue/);
+ assert.doesNotMatch(c.dataDiscoveryIntel({...sc,exploration:{...survey,eddiscoveryHistory:{verifiedSystemIdentity:false,bodies:[{name:"Hidden archive"}]}}},true),/Hidden archive/);
+ c.setState({connected:true,profile:"exploration",scout:sc});
+ assert.equal(c.loadDataProfile("p2"),true);
+ assert.equal(c.getDataLayout().modules.System,"survey");
+ assert.equal(c.getDataLayout().modules.Contact,"discoveries");
+ assert.equal(c.getDataLayout().modules.Ops,"biology");
+ assert.equal(h.requests.length,0);
+}
+console.log("✓ Exploration Intelligence: scoped Surveyor data, FSS vs personal coverage, DSS ranking, biological progress, separate history and preset");

@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.52 — Expanded Exploration Intelligence
+
+Data Display now offers Survey Intelligence, Exobiology Intelligence and Discovery History. The Exploration preset combines all three with Navigation Target; previously saved custom layouts are unchanged. Read-only modules use the existing identity-matched local Surveyor snapshot, distinguish FSS completion from personal scans, show the existing DSS advisor and expedition estimates, and separate completed biology, conditional bonuses, confirmed sales and current-system history sources. Disconnection, unmatched system identity or Surveyor failure suppresses the display. No new queries, valuation changes, storage or Scout update required. Existing expedition controls and PC overlays remain intact.
+
 ## Mongrel HUD 0.18.51 — Personal Mission Intelligence
 
 The new Missions preset uses the interchangeable Mission Intelligence module, Navigation Target and Cargo Manifest. Shows locally observed active mission membership, objectives where reported, destination and redirects, advertised credits, absolute expiry and deadline, explicit cargo depot progress and recent journal outcomes. Missing fields stay unknown. The existing grouped cargo allocation is separate, and squadron Mission Control and rewards are unchanged. Requires Scout 1.14.20; no new polling, API, storage or cloud operations.
