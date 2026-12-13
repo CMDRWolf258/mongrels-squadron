@@ -3128,9 +3128,10 @@ function render(){
 
   var alerts=Array.isArray(feed.alerts)?feed.alerts:[];
   var factionAlerts=alerts.filter(function(a){return String(a.type||"").toLowerCase()==="faction"}),orderAlerts=alerts.filter(function(a){return String(a.type||"").toLowerCase()==="orders"});
-  var renderAlertList=function(rows,empty){return rows.length?rows.map(function(a){var acknowledged=Boolean(a.acknowledged),tone=a.indicator==="red"?"alert-red":a.indicator==="amber"?"alert-amber":"alert-cyan";return '<div class="alert-item '+tone+' '+(acknowledged?"is-acknowledged":"")+'"><div class="alert-head"><div><strong>'+escapeHtml(a.title||"Alert")+'</strong><div class="muted">'+escapeHtml(a.detail||"")+'</div></div>'+(acknowledged?'<span class="ack-state">ACKNOWLEDGED</span>':'<button class="alert-ack" type="button" data-alert-ack="'+escapeAttr(a.id||"")+'">ACK</button>')+'</div></div>'}).join(""):'<span class="muted">'+empty+'</span>'};
-  el("ackFactionAlerts").disabled=factionAlerts.every(function(a){return Boolean(a.acknowledged)});
-  el("ackOrderAlerts").disabled=orderAlerts.every(function(a){return Boolean(a.acknowledged)});
+  var historicalAlerts=feedStatus.ok===false||state.connected===false;
+  var renderAlertList=function(rows,empty){return rows.length?rows.map(function(a){var acknowledged=Boolean(a.acknowledged),tone=a.indicator==="red"?"alert-red":a.indicator==="amber"?"alert-amber":"alert-cyan";return '<div class="alert-item '+tone+' '+(acknowledged?"is-acknowledged":"")+'"><div class="alert-head"><div><strong>'+escapeHtml(a.title||"Alert")+'</strong><div class="muted">'+escapeHtml(a.detail||"")+'</div></div>'+(historicalAlerts?'<span class="ack-state">HISTORICAL</span>':acknowledged?'<span class="ack-state">ACKNOWLEDGED</span>':'<button class="alert-ack" type="button" data-alert-ack="'+escapeAttr(a.id||"")+'">ACK</button>')+'</div></div>'}).join(""):'<span class="muted">'+empty+'</span>'};
+  el("ackFactionAlerts").disabled=historicalAlerts||factionAlerts.every(function(a){return Boolean(a.acknowledged)});
+  el("ackOrderAlerts").disabled=historicalAlerts||orderAlerts.every(function(a){return Boolean(a.acknowledged)});
   el("factionAlerts").innerHTML=renderAlertList(factionAlerts,feedStatus.ok===false?"Current faction alerts unavailable.":"No active faction alerts.");
   el("orderAlerts").innerHTML=renderAlertList(orderAlerts,feedStatus.ok===false?"Current order changes unavailable.":"No recent Daily Order changes.");
   document.querySelectorAll("[data-alert-ack]").forEach(function(button){button.onclick=async function(){try{await api("/api/alert-ack",{alertId:button.getAttribute("data-alert-ack")});await load()}catch(e){el("siteFeedStatus").textContent="Acknowledge failed · "+e.message}}});
