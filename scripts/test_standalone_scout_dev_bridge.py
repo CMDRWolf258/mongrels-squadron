@@ -1,0 +1,56 @@
+"""Exercise actual loopback HTTP with synthetic data; no production services."""
+import json
+from pathlib import Path
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener, ProxyHandler
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "standalone" / "scout"))
+from dev_bridge import Bridge
+
+opener = build_opener(ProxyHandler({}))
+bridge = Bridge()
+url = bridge.start()
+try:
+    def request(path, token=bridge.token, headers=None, method="GET"):
+        fields = {} if token is None else {"Authorization": "Bearer " + token}
+        fields.update(headers or {})
+        try:
+            with opener.open(Request(url + path, headers=fields, method=method), timeout=4) as response:
+                assert response.headers.get("Cache-Control") == "no-store"
+                assert response.headers.get("Access-Control-Allow-Origin") is None
+                return response.status, json.load(response)
+        except HTTPError as exc:
+            with exc:
+                return exc.code, json.load(exc)
+
+    assert url.startswith("http://127.0.0.1:")
+    assert request("/dev/v1/state", None)[0] == 401
+    assert request("/dev/v1/state", "wrong")[0] == 401
+    assert request("/dev/v1/state", headers={"Host":"example.com"})[0] == 403
+    assert request("/dev/v1/state", headers={"Origin":"https://example.com"})[0] == 403
+    assert request("/dev/v1/state", method="POST")[0] == 405
+    assert request("/v1/state")[0] == 404
+    assert request("/dev/v1/state")[1]["readerStatus"] == "not_read"
+    snapshot = {"status":"observed", "unread":True,
+                "observation":{"commander":"Synthetic", "system":"Diaba",
+                               "timestamp":"2026-12-13T00:00:00Z", "private":"DO NOT SEND"},
+                "inventory":{"ship":{"ShipName":"Synthetic ship","CargoCapacity":395},
+                             "cargo":{"count":30,"items":[{"Name":"steel","Count":30}]}},
+                "secret":"DO NOT SEND"}
+    bridge.publish(snapshot)
+    code, state = request("/dev/v1/state")
+    assert code == 200 and state["source"] == "standalone-scout-development"
+    assert state["historicalOnly"] and not state["liveGalaxyVerified"] and not state["reportingEnabled"]
+    assert state["recovering"] and state["system"] == "Diaba" and state["cargoCount"] == 30
+    assert state["ship"]["cargoCapacity"] == 395
+    assert "DO NOT SEND" not in json.dumps(state) and "items" not in json.dumps(state)
+    assert request("/dev/v1/health")[1]["lastPublishedAt"] == state["lastPublishedAt"]
+    bridge.publish({"status":"unavailable", "observation":snapshot["observation"]})
+    state = request("/dev/v1/state")[1]
+    assert not state["commander"] and not state["system"] and state["cargoCount"] is None
+finally:
+    bridge.close()
+assert bridge._thread is None
+assert Bridge().token != bridge.token
+print("Standalone development bridge authentication, isolation and projection fixtures passed")
