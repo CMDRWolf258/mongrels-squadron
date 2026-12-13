@@ -318,3 +318,33 @@ with tempfile.TemporaryDirectory() as folder:
         assert scout._raven_offline is None
     scout.config.set(scout.KEY_RAVEN_ENABLED,0)
 print("Offline Raven restart, owner isolation, expiry, corrupt file and live recovery passed")
+
+# Saved squadron reference is a separate projection, not an actionable feed.
+scout.config.set(scout.KEY_TOKEN,"mscout_fixture_only")
+scout._saved_squadron_reference=None
+stamp=datetime.now(timezone.utc).isoformat()
+scope=scout._squadron_scope("Fixture",scout._hud_site_feed_endpoint(),"mscout_fixture_only")
+payload={"generatedAt":stamp,"mission":{"orders":[{"id":"private-order-id","system":"Diaba","task":"Trade","priority":"High","progress":{"current":100}}],
+    "attention":[{"system":"Diaba","influence":25.5,"alerts":["Watch influence"]}]},
+    "alerts":[{"id":"private-alert-id","type":"faction","title":"Watch","detail":"Prior report","acknowledged":False}],
+    "navigationRoute":{"autoCopy":True},"rewards":{"balance":1000}}
+scout._save_squadron_reference(payload,scope)
+scout._saved_squadron_reference=None
+saved=scout._saved_squadron_view({"commander":"Fixture"})
+assert saved["readOnly"] and saved["orders"][0]["task"]=="Trade"
+assert saved["watch"][0]["influence"]==25.5 and saved["alerts"][0]["title"]=="Watch"
+raw=scout.config.get_str(scout.KEY_SAVED_SQUADRON)
+assert all(x not in raw for x in ("private-order-id","private-alert-id","mscout_fixture_only","navigationRoute","rewards","progress"))
+assert scout._saved_squadron_view({"commander":"Other"}) is None
+scout.config.set(scout.KEY_TOKEN,"changed")
+assert scout._saved_squadron_view({"commander":"Fixture"}) is None
+scout.config.set(scout.KEY_TOKEN,"mscout_fixture_only")
+expired=json.loads(raw)
+expired["generatedAt"]=(datetime.now(timezone.utc)-timedelta(days=3)).isoformat()
+scout.config.set(scout.KEY_SAVED_SQUADRON,json.dumps(expired))
+scout._saved_squadron_reference=None
+assert scout._saved_squadron_view({"commander":"Fixture"}) is None
+scout.config.set(scout.KEY_SAVED_SQUADRON,"{broken")
+scout._saved_squadron_reference=None
+assert scout._saved_squadron_view({"commander":"Fixture"}) is None
+print("Saved squadron reference projection, identity, expiry and restart checks passed")
