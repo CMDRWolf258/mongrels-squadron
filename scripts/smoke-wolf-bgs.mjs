@@ -93,7 +93,7 @@ assert.equal(observed.differences.get('test system').code,'newer-same');
 
 // Phase 3B: goals use the existing configured objectives; nothing here can
 // write settings, publish orders, or change BGS observations.
-assert.match(page,/wolf-bgs-goals\.js\?v=1/,'Goal watch helper must be published');
+assert.match(page,/wolf-bgs-goals\.js\?v=2/,'Goal watch helper must be published');
 assert.match(page,/wolf-bgs\.css\?v=24/,'Goal watch CSS revision must be delivered');
 assert.ok(page.indexOf('wolf-bgs-goals.js?v=2')<page.indexOf('wolf-bgs.js?v=30'),'Evaluate goals only after helper initialization');
 assert.match(baseClient,/WolfBgsGoalWatch\?\.evaluate\(system\)/);
@@ -536,6 +536,13 @@ new Function(reportsClient);
   assert.equal(result.systems[1].pending,'Civil Liberty');
   assert.equal(result.systems[1].securitySource,'Scout');
   assert.equal(result.systems[1].goal.items[0].status,'in-band');
+  const changedStates={...next,activeStates:['Civil Liberty'],security:'High',securitySource:'Scout',securitySourceUpdated:'2026-12-13T01:00:00Z'};
+  const earlierSecurity={...report,security:'Low',securitySource:'Scout',securitySourceUpdated:'2026-12-12T01:00:00Z'};
+  const stateResult=briefing({systems:[changedStates]},new Map([['alpha',compareObservation(earlierSecurity,changedStates)]]),new Map([['alpha',earlierSecurity]])).systems[0];
+  assert.equal(stateResult.stateChanges[0].before,'Boom');
+  assert.equal(stateResult.stateChanges[0].after,'Civil Liberty');
+  assert.equal(stateResult.securityChange.before,'Low');
+  assert.equal(briefing({systems:[{...changedStates,securitySource:'External'}]},new Map(),new Map([['alpha',earlierSecurity]])).systems[0].securityChange,null);
   for(const variant of [{...next,boardMixedAge:true},{...next,boardComplete:false},{...next,activeSnapshotSource:'manual'},{...next,activeSnapshotSource:'scout'},{...next,activeSnapshotTime:report.activeSnapshotTime},{...next,activeSnapshotTime:null}]){
     const compared=compareObservation(report,variant);
     const result=briefing({systems:[variant]},new Map([['alpha',compared]]),previous);

@@ -212,11 +212,14 @@
       + '<p>Retrieval: '+label(time(row.fetched))+' · Control: '+label(row.control)+'</p>'
       + '<p>Mongrel active states: '+label(row.active)+' · Pending: '+label(row.pending)+'</p>'
       + '<p>Security: '+label(row.security)+' · '+label(row.securitySource)+' · '+label(time(row.securityAt))+'</p>'
+      + (row.comparison?.code==='same-time-conflict'?'<p>Goal Watch reflects the selected report only; the discrepancy remains unresolved.</p>':'')
       + (row.goal.configured?'<ul>'+row.goal.items.map(goals).join('')+'</ul>':'<p>No configured goal.</p>')
       + (row.conflicts.length?'<p>Validated conflict participants: '+label(row.conflicts.map(c=>[c.phase,c.name,c.type].filter(Boolean).join(' · ')).join('; '))+'</p>':'')
       + (row.retained.length?'<ul>'+row.retained.map(a=>'<li>'+label(a.detail || a.family)+' · '+label(a.phase || 'Unknown')+' · detected '+label(time(a.firstSeenAt))+' · '+(a.reviewedAt?'Acknowledged, still retained':'Unreviewed')+'</li>').join('')+'</ul>':'')
       + (row.comparison?'<p>'+label(row.comparison.label)+' · '+label(row.comparison.detail)+'</p>':'<p>No new comparable observation established in this page session.</p>')
       + (row.delta?'<p>Reported influence: '+label(influence(row.delta.before))+' → '+label(influence(row.delta.after))+' ('+label((row.delta.points>0?'+':'')+row.delta.points)+' pp) since '+label(row.delta.at)+'; not a daily tick or causal attribution.</p>':'<p>No comparable influence change established.</p>')
+      + row.stateChanges.map(c=>'<p>'+label(c.label)+': '+label(c.before)+' → '+label(c.after)+' · prior observation '+label(c.at)+'</p>').join('')
+      + (row.securityChange?'<p>Reported security: '+label(row.securityChange.before)+' → '+label(row.securityChange.after)+' · prior security observation '+label(row.securityChange.at)+'; cause and tick timing unknown.</p>':'')
       + (row.advisory.length?'<p><b>Advisory investigation:</b> '+label(row.advisory.join(' '))+'</p>':'')+'</details>';
     summary.textContent = f.attention+' of '+brief.systems.length+' systems flagged · '+brief.alerts+' retained alerts · '+f.newer+' newer reports in latest comparison';
     const first = brief.systems.filter(s=>s.priority>0).slice(0,6);

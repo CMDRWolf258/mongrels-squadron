@@ -114,7 +114,7 @@
       if (s.boardComplete !== true) flags.incomplete++;
       if (s.boardMixedAge === true) flags.mixed++;
       if (comparison?.code === 'same-time-conflict') flags.conflicts++;
-      const newer = s.activeSnapshotSource !== 'manual' && ['newer-same','newer-different','partial'].includes(comparison?.code);
+      const newer = ['external','scout'].includes(s.activeSnapshotSource) && dated(before?.activeSnapshotTime) && dated(s.activeSnapshotTime) && Date.parse(s.activeSnapshotTime)>Date.parse(before.activeSnapshotTime) && ['newer-same','newer-different','partial'].includes(comparison?.code);
       const refetched = ['retrieved','retrieved-unknown'].includes(comparison?.code);
       if (newer) flags.newer++;
       if (refetched) flags.refetched++;
@@ -125,6 +125,13 @@
       const delta = comparable && current !== null && prior !== null && current !== prior
         ? { before:prior, after:current, points:Math.round((current-prior)*100)/100, at:before.activeSnapshotTime } : null;
       if (delta) flags.changed++;
+      const stateChanges = [];
+      if (comparable) for (const [field,label] of [['activeStates','Active states'],['pendingStates','Pending states']]) {
+        if (!Array.isArray(before[field]) || !Array.isArray(s[field])) continue;
+        if (JSON.stringify(choices(before[field]).map(key).sort()) !== JSON.stringify(choices(s[field]).map(key).sort())) stateChanges.push({label,before:choices(before[field]).join(', ') || 'None reported',after:choices(s[field]).join(', ') || 'None reported',at:before.activeSnapshotTime});
+      }
+      const securityChange = before && present(before.securitySource) && before.securitySource === s.securitySource && dated(before.securitySourceUpdated) && dated(s.securitySourceUpdated) && Date.parse(s.securitySourceUpdated)>Date.parse(before.securitySourceUpdated) && present(before.security) && present(s.security) && key(before.security)!==key(s.security)
+        ? {before:before.securityDisplay?.label || before.security,after:s.securityDisplay?.label || s.security,at:before.securitySourceUpdated} : null;
       const goal = evaluate(s);
       const retained = alertMap.get(id) || [];
       const reasons = [];
@@ -142,6 +149,7 @@
       if (quality !== 'current' || s.boardComplete !== true || s.boardMixedAge === true) add(2,'Verify report quality');
       if (goal.items.some(i=>i.kind==='preferred' && i.status==='not-observed')) add(1,'Preferred state not currently observed');
       if (newer && comparison.code==='newer-different') add(2,'Newer report with differing values');
+      if (securityChange) add(2,'Newer security report differs');
       if (priority) flags.attention++;
       const stateList = (values, fallback) => Array.isArray(values) ? values.map(name).filter(Boolean).join(', ') || 'None reported' : present(fallback) ? name(fallback) : 'Unknown';
       const advisory = [];
@@ -154,7 +162,7 @@
         active:stateList(s.activeStates,s.state), pending:stateList(s.pendingStates), goal, retained,
         security:s.securityDisplay?.label || s.securityLocalized || s.security || 'Unknown', securitySource:s.securitySource || 'Unknown', securityAt:s.securitySourceUpdated || null,
         conflicts:[...(s.activeConflictRows || []).map(f=>({phase:'Active',name:f.name,type:f.type || f.state})),...(s.pendingConflictRows || []).map(f=>({phase:'Pending',name:f.name,type:f.type || f.state}))],
-        comparison:comparison && s.activeSnapshotSource !== 'manual' ? comparison : null, delta, advisory};
+        comparison:comparison && s.activeSnapshotSource !== 'manual' ? comparison : null, delta, stateChanges, securityChange, advisory};
     }).sort((a,b)=>b.priority-a.priority || a.name.localeCompare(b.name));
     return {systems, flags, alerts:alerts.length, unreviewed:alerts.filter(a=>!a.reviewedAt).length, baseline:previous !== null,
       snapshot:payload?.meta?.generatedAt || null};
