@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.60"
+APP_VERSION = "0.18.61"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1961,9 +1961,9 @@ def connection_health(app, scout, connected, now):
         mining = dict(app.mining_status)
     for key,label in (("deposits","Shared mining deposits"),("centers","Shared mining centers")):
         data = dict(status(mining.get(key+"Diagnostics")))
-        data.update(ok=mining.get(key+"Ok"),updatedAt=mining.get("updatedAt"))
+        data.update(ok=mining.get(key+"Ok"),updatedAt=mining.get(key+"CheckedAt",mining.get("updatedAt")))
         # The report time is the attempt, not the last successful record time.
-        stamp = epoch(mining.get("updatedAt")) if data["ok"] is True else None
+        stamp = epoch(data.get("updatedAt")) if data["ok"] is True else None
         retained = key=="centers" and mining.get("centersSource")=="cache"
         result.append(observed(label,data,stamp,retained,300))
     with app.sourcing_lock:
@@ -6488,90 +6488,101 @@ class MongrelHudApp:
         except (OSError,ValueError,TypeError,OverflowError):
             pass  # Never interfere with the live mining read.
 
-    def _refresh_mining_data_once(self) -> bool:
+    def _refresh_mining_data_once(self, *, deposits_due=True, centers_due=True) -> bool:
         # The periodic 10-16 feed must never be replaced with another
         # system's data. Other systems are fetched on demand into a separate
         # ID64-keyed browser cache, leaving legacy compass data untouched.
+        with self.mining_lock:
+            previous = dict(self.mining_status)
         deposit_error = ""
         center_error = ""
-        deposit_ok = False
-        center_ok = False
-        deposit_diagnostics = None
-        center_diagnostics = None
-
-        try:
-            payload = self._load_mining_bridge_payload(MINING_DATA_URL, "invalid_mining_payload")
-            rows: list[dict[str, Any]] = []
-            for raw in payload:
-                if not isinstance(raw, dict):
-                    continue
-                try:
-                    site_id = int(raw.get("id"))
-                    signal = int(raw.get("signal"))
-                except (TypeError, ValueError):
-                    continue
-                lat = raw.get("latitude")
-                lon = raw.get("longitude")
-                rows.append({
-                    "id": site_id,
-                    "systemName": str(raw.get("systemName") or TEN16_SYSTEM).strip(),
-                    "systemAddress": str(raw.get("systemAddress") or "").strip(),
-                    "commodity": str(raw.get("commodity") or "").strip(),
-                    "body": str(raw.get("body") or "").strip().lower(),
-                    "bodyType": str(raw.get("bodyType") or "").strip().lower(),
-                    "signal": signal,
-                    "latitude": float(lat) if isinstance(lat, (int, float)) else None,
-                    "longitude": float(lon) if isinstance(lon, (int, float)) else None,
-                    "rigs": int(raw.get("rigs")) if isinstance(raw.get("rigs"), (int, float)) else None,
-                    "preferred": bool(raw.get("preferred")),
-                    "notes": str(raw.get("notes") or "").strip(),
-                })
-            with self.mining_lock:
-                self.mining_sites = rows
-            self._remember_mining_reference(TEN16_ID64,TEN16_SYSTEM,rows)
-            deposit_ok = True
-        except Exception as exc:
-            deposit_diagnostics = exc.diagnostics if isinstance(exc, HudRequestError) else scout_diagnostics(None, MINING_DATA_URL, None, "invalid_mining_payload")
-            deposit_error = deposit_diagnostics["detail"][:160]
-
-        try:
-            center_payload = self._load_mining_bridge_payload(MINING_CENTERS_URL, "invalid_mining_centers_payload")
-            centers: list[dict[str, Any]] = []
-            for raw in center_payload:
-                try:
-                    center = canonical_mining_center(raw)
-                except ValueError as exc:
-                    raise HudRequestError(scout_diagnostics(None, MINING_CENTERS_URL, 200, "invalid_mining_center_response")) from exc
-                centers.append({
-                    "id": center["id"],
-                    "systemName": center["systemName"],
-                    "systemAddress": center["systemAddress"],
-                    "body": center["body"],
-                    "bodyType": str(raw.get("bodyType") or "").strip().lower(),
-                    "signal": center["signal"],
-                    "latitude": center["latitude"],
-                    "longitude": center["longitude"],
-                    "updatedAt": raw.get("updatedAt"),
-                })
-            with self.mining_lock:
-                self.mining_centers = centers
-                self.mining_centers_source = "central"
-                cached_centers = [dict(row) for row in centers]
-            with self.store.lock:
-                self.store.data["miningCenters"] = cached_centers
-                self.store.save()
-            center_ok = True
-        except Exception as exc:
-            center_diagnostics = exc.diagnostics if isinstance(exc, HudRequestError) else scout_diagnostics(None, MINING_CENTERS_URL, None, "invalid_mining_centers_payload")
-            center_error = center_diagnostics["detail"][:160]
-            with self.mining_lock:
-                self.mining_centers_source = "cache" if self.mining_centers else "unavailable"
+        deposit_ok = previous.get("depositsOk") is True
+        center_ok = previous.get("centersOk") is True
+        deposit_diagnostics = previous.get("depositsDiagnostics")
+        center_diagnostics = previous.get("centersDiagnostics")
+        if deposits_due:
+            deposit_ok = False
+            deposit_diagnostics = None
+            try:
+                payload = self._load_mining_bridge_payload(MINING_DATA_URL, "invalid_mining_payload")
+                rows: list[dict[str, Any]] = []
+                for raw in payload:
+                    if not isinstance(raw, dict):
+                        continue
+                    try:
+                        site_id = int(raw.get("id"))
+                        signal = int(raw.get("signal"))
+                    except (TypeError, ValueError):
+                        continue
+                    lat = raw.get("latitude")
+                    lon = raw.get("longitude")
+                    rows.append({
+                        "id": site_id,
+                        "systemName": str(raw.get("systemName") or TEN16_SYSTEM).strip(),
+                        "systemAddress": str(raw.get("systemAddress") or "").strip(),
+                        "commodity": str(raw.get("commodity") or "").strip(),
+                        "body": str(raw.get("body") or "").strip().lower(),
+                        "bodyType": str(raw.get("bodyType") or "").strip().lower(),
+                        "signal": signal,
+                        "latitude": float(lat) if isinstance(lat, (int, float)) else None,
+                        "longitude": float(lon) if isinstance(lon, (int, float)) else None,
+                        "rigs": int(raw.get("rigs")) if isinstance(raw.get("rigs"), (int, float)) else None,
+                        "preferred": bool(raw.get("preferred")),
+                        "notes": str(raw.get("notes") or "").strip(),
+                    })
+                with self.mining_lock:
+                    self.mining_sites = rows
+                self._remember_mining_reference(TEN16_ID64,TEN16_SYSTEM,rows)
+                deposit_ok = True
+            except Exception as exc:
+                deposit_diagnostics = exc.diagnostics if isinstance(exc, HudRequestError) else scout_diagnostics(None, MINING_DATA_URL, None, "invalid_mining_payload")
+                deposit_error = deposit_diagnostics["detail"][:160]
+        elif deposit_diagnostics:
+            deposit_error = str(deposit_diagnostics.get("detail") or "")[:160]
+        if centers_due:
+            center_ok = False
+            center_diagnostics = None
+            try:
+                center_payload = self._load_mining_bridge_payload(MINING_CENTERS_URL, "invalid_mining_centers_payload")
+                centers: list[dict[str, Any]] = []
+                for raw in center_payload:
+                    try:
+                        center = canonical_mining_center(raw)
+                    except ValueError as exc:
+                        raise HudRequestError(scout_diagnostics(None, MINING_CENTERS_URL, 200, "invalid_mining_center_response")) from exc
+                    centers.append({
+                        "id": center["id"],
+                        "systemName": center["systemName"],
+                        "systemAddress": center["systemAddress"],
+                        "body": center["body"],
+                        "bodyType": str(raw.get("bodyType") or "").strip().lower(),
+                        "signal": center["signal"],
+                        "latitude": center["latitude"],
+                        "longitude": center["longitude"],
+                        "updatedAt": raw.get("updatedAt"),
+                    })
+                with self.mining_lock:
+                    self.mining_centers = centers
+                    self.mining_centers_source = "central"
+                    cached_centers = [dict(row) for row in centers]
+                with self.store.lock:
+                    self.store.data["miningCenters"] = cached_centers
+                    self.store.save()
+                center_ok = True
+            except Exception as exc:
+                center_diagnostics = exc.diagnostics if isinstance(exc, HudRequestError) else scout_diagnostics(None, MINING_CENTERS_URL, None, "invalid_mining_centers_payload")
+                center_error = center_diagnostics["detail"][:160]
+                with self.mining_lock:
+                    self.mining_centers_source = "cache" if self.mining_centers else "unavailable"
+        elif center_diagnostics:
+            center_error = str(center_diagnostics.get("detail") or "")[:160]
 
         errors = []
         if deposit_error:
             errors.append("deposits:" + deposit_error)
         if center_error:
             errors.append("centers:" + center_error)
+        stamp = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         with self.mining_lock:
             self.mining_status = {
                 "ok": deposit_ok and center_ok,
@@ -6580,14 +6591,35 @@ class MongrelHudApp:
                 "centersSource": self.mining_centers_source,
                 "depositsDiagnostics": deposit_diagnostics,
                 "centersDiagnostics": center_diagnostics,
-                "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "depositsCheckedAt": stamp if deposits_due else previous.get("depositsCheckedAt"),
+                "centersCheckedAt": stamp if centers_due else previous.get("centersCheckedAt"),
+                "updatedAt": stamp,
                 "error": " · ".join(errors)[:220],
             }
         return deposit_ok or center_ok
 
+    @staticmethod
+    def _mining_read_delay(failures, diagnostics):
+        delay = min(600.0,MINING_REFRESH_SECONDS * (2 ** min(max(0,failures),4)))
+        if failures and (diagnostics.get("upstreamStatus") in (401,403,429)
+                         or str(diagnostics.get("errorCode")) in ("1102","cloudflare_1102")):
+            delay = max(300.0,delay)
+        return delay
+
     def _mining_sync_loop(self) -> None:
+        failures = {"deposits":0,"centers":0}
+        next_read = {"deposits":0.0,"centers":0.0}
         while True:
-            self._refresh_mining_data_once()
+            now = time.monotonic()
+            due = {key:now>=next_read[key] for key in failures}
+            if any(due.values()):
+                self._refresh_mining_data_once(deposits_due=due["deposits"],centers_due=due["centers"])
+                with self.mining_lock:
+                    report = dict(self.mining_status)
+                for key in failures:
+                    if due[key]:
+                        failures[key] = 0 if report.get(key+"Ok") is True else min(5,failures[key]+1)
+                        next_read[key] = time.monotonic()+self._mining_read_delay(failures[key],report.get(key+"Diagnostics") or {})
             time.sleep(MINING_REFRESH_SECONDS)
 
     def mining_browser_catalog(self) -> dict[str, Any]:
