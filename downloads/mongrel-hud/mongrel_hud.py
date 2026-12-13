@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.57"
+APP_VERSION = "0.18.58"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -8461,6 +8461,21 @@ class MongrelHudApp:
         width = round(520 * scale); y = self._draw_title(canvas, "MISSION CONTROL", scale, width)
         y = self._draw_site_feed_status(canvas, scale, width, y, state, bool(mission))
         if not mission:
+            saved = state.get("savedSquadron")
+            if isinstance(saved, dict) and saved.get("readOnly") is True:
+                self._draw_text(canvas,8*scale,y,"SAVED ORDERS · CURRENT STATE UNVERIFIED",scale,9,HUD_AMBER,True)
+                y += 20*scale
+                self._draw_text(canvas,8*scale,y,self.clip_line(saved.get("generatedAt"),64),scale,8,HUD_MUTED)
+                y += 18*scale
+                for row in (saved.get("orders") or [])[:5]:
+                    self._draw_text(canvas,8*scale,y,self.clip_line(row.get("system") or "Squad-wide",56),scale,9,HUD_CYAN,True)
+                    y += 18*scale
+                    item = self._draw_text(canvas,18*scale,y,self.clip_line(row.get("task"),75),scale,10,HUD_WHITE,False,"nw",width-36*scale)
+                    bounds = canvas.bbox(item)
+                    y = max(y+20*scale,float(bounds[3])+5*scale) if bounds else y+20*scale
+                for row in (saved.get("watch") or [])[:4]:
+                    self._draw_text(canvas,8*scale,y,self.clip_line(f"WATCH · {row.get('system') or 'System'} · {row.get('detail') or ''}",68),scale,8,HUD_AMBER)
+                    y += 19*scale
             return width, round(y + 8 * scale)
 
         all_orders = [row for row in (mission.get("orders") if isinstance(mission.get("orders"), list) else []) if isinstance(row, dict)]
@@ -8536,6 +8551,24 @@ class MongrelHudApp:
             if isinstance(row, dict) and str(row.get("type") or "").casefold() == kind
         ]
         width = round(540 * scale); y = self._draw_title(canvas, title, scale, width)
+        saved = state.get("savedSquadron")
+        status = state.get("siteFeedStatus") or {}
+        if status.get("ok") is False or not self.snapshot.connected:
+            y = self._draw_site_feed_status(canvas,scale,width,y,state,bool(alerts))
+            historical = alerts
+            if not historical and isinstance(saved,dict) and saved.get("readOnly") is True:
+                historical = [row for row in (saved.get("alerts") or []) if row.get("type")==kind]
+                self._draw_text(canvas,8*scale,y,self.clip_line("SAVED ALERTS · "+str(saved.get("generatedAt") or ""),68),scale,8,HUD_AMBER,True)
+                y += 18*scale
+            self._draw_text(canvas,8*scale,y,"HISTORICAL ONLY · CURRENT ALERTS UNVERIFIED",scale,9,HUD_AMBER,True)
+            y += 20*scale
+            for row in historical[:10]:
+                self._draw_text(canvas,8*scale,y,self.clip_line(row.get("title") or "Alert",65),scale,10,HUD_WHITE)
+                y += 19*scale
+                if row.get("detail"):
+                    self._draw_text(canvas,18*scale,y,self.clip_line(row.get("detail"),68),scale,8,HUD_MUTED)
+                    y += 17*scale
+            return width, round(y+8*scale)
         unacked = [row for row in alerts if not bool(row.get("acknowledged"))]
         # The lamp means "needs attention", not merely "alerts exist".
         # No unacknowledged rows = extinguished lamp.
