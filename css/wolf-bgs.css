@@ -113,6 +113,14 @@
 .wolf-toggle-list label{display:flex;align-items:flex-start;gap:.5rem;font-size:.86rem;min-width:0}
 .wolf-toggle-list input{width:auto;margin-top:.16rem;flex:0 0 auto}
 .wolf-notes-field{margin-top:.7rem}
+/* Read-only configured goal status, separate from the automated order engine. */
+.wolf-goal-watch-list{display:grid;gap:.5rem}
+.wolf-goal-watch-item{min-width:0;border-left:3px solid rgba(92,210,255,.45);padding:.55rem .7rem;background:rgba(12,22,27,.55)}
+.wolf-goal-watch-item strong{display:block;color:#d9e7ec;font-size:.8rem}
+.wolf-goal-watch-item p{margin:.2rem 0 0;color:var(--muted);font-size:.78rem;overflow-wrap:anywhere}
+.wolf-goal-watch-item[data-goal-status="in-band"],.wolf-goal-watch-item[data-goal-status="observed"]{border-left-color:rgba(106,195,171,.65)}
+.wolf-goal-watch-item[data-goal-status="below"],.wolf-goal-watch-item[data-goal-status="above"],.wolf-goal-watch-item[data-goal-status="observed-avoid"],.wolf-goal-watch-item[data-goal-status="invalid"]{border-left-color:rgba(219,126,130,.75)}
+.wolf-goal-watch-item[data-goal-status="unverified"]{border-left-color:rgba(155,169,185,.45)}
 .wolf-automation-preview{border-left:3px solid rgba(92,210,255,.5);padding:.8rem .9rem;background:rgba(12,22,27,.55)}
 .wolf-automation-preview strong{display:block;margin-bottom:.25rem}
 .wolf-automation-preview p{margin:.25rem 0;color:var(--muted);font-size:.85rem}

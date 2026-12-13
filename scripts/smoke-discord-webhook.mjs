@@ -212,7 +212,7 @@ for(const pattern of [
   /data-discord-sync-rewards/,
   /data-discord-status/,
   /wolf-bgs-discord\.js\?v=14/,
-  /wolf-bgs\.css\?v=23/,
+  /wolf-bgs\.css\?v=24/,
 ])assert.match(page,pattern);
 
 console.log('✓ Discord operations webhook helper, admin-only test endpoint, safe payload, and Wolf BGS test control are wired');

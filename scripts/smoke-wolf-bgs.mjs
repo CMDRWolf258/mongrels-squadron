@@ -63,7 +63,7 @@ const baseClient=readFileSync('js/wolf-bgs.js','utf8');
 for (const pattern of [/submit-status/,/save-system/,/save-global/,/save-system-defaults/,/toggle-favorite/,/toggle-queue-selector/,/queueSelected/,/populateAlerts/,/ack-alerts/,/remove-alert/,/data-remove-faction-alert/,/setBoardView/,/matchesBoardView/,/freshnessStatus/,/parsedTime/,/Active board/,/Refresh with Scout:/,/Conflict Score/,/conflictScoreText/,/conflictDayText/,/data-conflict-score-a/,/data-conflict-score-updated/,/data-conflict-day-source/,/Programmed Automation/,/Advanced Intelligence Suggestion/,/data-faction-row/]) assert.match(baseClient,pattern);
 
 assert.match(page,/wolf-bgs-observation\.js\?v=1/,'Observation helper must be published');
-assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=27'),'Observation helper must initialize before dashboard');
+assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=28'),'Observation helper must initialize before dashboard');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, !resetUi\)/,'Compare only successive existing page fetches');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, false\)/,'Manual edits must reset the observation baseline');
 
@@ -89,6 +89,45 @@ assert.equal(compareObservation(priorReport,{...priorReport,name:'Different'}),n
 const observed=compareBoards(new Map([['test system',priorReport]]),[laterReport]);
 assert.equal(observed.current.size,1);
 assert.equal(observed.differences.get('test system').code,'newer-same');
+
+// Phase 3B: goals use the existing configured objectives; nothing here can
+// write settings, publish orders, or change BGS observations.
+assert.match(page,/wolf-bgs-goals\.js\?v=1/,'Goal watch helper must be published');
+assert.match(page,/wolf-bgs\.css\?v=24/,'Goal watch CSS revision must be delivered');
+assert.ok(page.indexOf('wolf-bgs-goals.js?v=1')<page.indexOf('wolf-bgs.js?v=28'),'Evaluate goals only after helper initialization');
+assert.match(baseClient,/WolfBgsGoalWatch\?\.evaluate\(system\)/);
+assert.match(baseClient,/Configured Goal Watch · Advisory/);
+assert.match(baseClient,/data-goal-watch/);
+const goalScope={};
+runInNewContext(readFileSync('js/wolf-bgs-goals.js','utf8'),goalScope);
+const goalEvaluate=goalScope.WolfBgsGoalWatch.evaluate;
+const goalSystem={
+  name:'10-16',influence:25,activeStates:['Boom'],state:'Boom',
+  boardComplete:true,boardMixedAge:false,dataCondition:'current',
+  activeSnapshotTime:'2026-12-12T20:00:00Z',
+  settings:{targetMin:15,targetMax:30,desiredStates:['Boom','Civil Liberty'],avoidStates:['Bust','Civil Unrest']},
+};
+const goalStatus=system=>Array.from(goalEvaluate(system).items,item=>item.status);
+assert.deepEqual(goalStatus(goalSystem),['in-band','not-observed','not-observed']);
+assert.match(goalEvaluate(goalSystem).items[1].detail,/Observed: Boom/);
+assert.match(goalEvaluate(goalSystem).items[1].detail,/Not currently observed: Civil Liberty/);
+assert.deepEqual(goalStatus({...goalSystem,influence:12,activeStates:['Civil Unrest']}),['below','not-observed','observed-avoid']);
+assert.equal(goalStatus({...goalSystem,influence:35})[0],'above');
+assert.equal(goalStatus({...goalSystem,influence:15})[0],'in-band','Target minimum is inclusive');
+assert.equal(goalStatus({...goalSystem,influence:30})[0],'in-band','Target maximum is inclusive');
+assert.deepEqual(goalStatus({...goalSystem,dataCondition:'stale',influence:12,activeStates:['Civil Unrest']}),['unverified','unverified','unverified']);
+assert.deepEqual(goalStatus({...goalSystem,boardMixedAge:true}),['unverified','unverified','unverified']);
+assert.deepEqual(goalStatus({...goalSystem,boardComplete:false}),['unverified','unverified','unverified']);
+assert.deepEqual(goalStatus({...goalSystem,activeSnapshotTime:null}),['unverified','unverified','unverified']);
+assert.equal(goalStatus({...goalSystem,influence:null})[0],'unverified','Unknown influence must not be cast to zero');
+assert.equal(goalStatus({...goalSystem,settings:{targetMin:0,targetMax:0},influence:0})[0],'in-band','Explicit zero is a valid boundary and observation');
+assert.equal(goalStatus({...goalSystem,settings:{targetMin:50,targetMax:10}})[0],'invalid','Inverted targets are not silently used');
+assert.equal(goalStatus({...goalSystem,settings:{targetMin:'unknown',targetMax:50}})[0],'invalid');
+assert.equal(goalEvaluate({...goalSystem,settings:{targetMin:null,targetMax:null,desiredStates:[],avoidStates:[]}}).configured,false);
+assert.equal(goalStatus({...goalSystem,settings:{desiredStates:'boom',avoidStates:'CIVIL UNREST'},activeStates:['BOOM']})[0],'observed');
+assert.equal(goalStatus({...goalSystem,settings:{desiredStates:'boom',avoidStates:'CIVIL UNREST'},activeStates:['BOOM']})[1],'not-observed');
+assert.equal(goalStatus({...goalSystem,settings:{desiredStates:['Boom'],avoidStates:[]},activeStates:null,state:'Boom'})[0],'observed','Use a known active state when its array is unavailable');
+assert.equal(goalStatus({...goalSystem,settings:{desiredStates:['Boom'],avoidStates:[]},activeStates:null,state:''})[0],'unverified','Missing state observations cannot establish absence');
 
 const inheritanceClient=readFileSync('js/wolf-bgs-inheritance.js','utf8');
 assert.match(inheritanceClient,/wolf-bgs-write/);
