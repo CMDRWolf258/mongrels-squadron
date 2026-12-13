@@ -29,7 +29,7 @@ def capture_hud_snapshot(app, now=None):
                 or not math.isfinite(last) or not -2 <= now-last <= MAX_HUD_CACHE_AGE):
             return {}
         data = mapping(snapshot.data)
-        system, ship, cargo = (mapping(data.get(key)) for key in ("system", "ship", "cargo"))
+        system, ship, cargo, status = (mapping(data.get(key)) for key in ("system", "ship", "cargo", "status"))
         return {
             "sessionId": label(data.get("sessionId")),
             "commander": label(data.get("commander")),
@@ -39,7 +39,12 @@ def capture_hud_snapshot(app, now=None):
                      "shipId": count(ship.get("shipId")), "cargoCapacity": count(ship.get("cargoCapacity")),
                      "ident": label(ship.get("ident")),
                      **{key: amount(ship.get(key)) for key in ("maxJumpRange", "unladenMass", "fuelCapacity", "fuelReserveCapacity")},
-                     "fuelScoopInstalled": boolean(ship.get("fuelScoopInstalled"))},
+                     "fuelScoopInstalled": boolean(ship.get("fuelScoopInstalled")),
+                     "timestamp": label(ship.get("timestamp")),
+                     **{key: amount(ship.get(key)) for key in ("currentMass","jumpFuelUsed","currentJumpRange")}},
+            "status": {"timestamp": label(status.get("timestamp")), "flags": status.get("flags") if type(status.get("flags")) is int else None,
+                       "flags2": status.get("flags2") if type(status.get("flags2")) is int else None,
+                       "cargo": count(status.get("cargo")), "fuelMain": amount(status.get("fuelMain")), "fuelReserve": amount(status.get("fuelReserve"))},
             "cargo": {"used": count(cargo.get("used")), "vessel": label(cargo.get("vessel")),
                       "updatedAt": label(cargo.get("updatedAt")),
                       "capacity": count(cargo.get("capacity")), "free": count(cargo.get("free")),

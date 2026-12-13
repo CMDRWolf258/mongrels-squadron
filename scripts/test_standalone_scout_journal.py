@@ -356,3 +356,25 @@ with TemporaryDirectory() as directory:
         stream.write(event("Commander",Name="Other"))
     assert reader.poll()["routeRecovery"]["route"] is None
 print("Standalone bounded historical NavRoute sidecar recovery fixtures passed")
+
+
+# Real local reader pipeline: a matching dashboard and journal loadout/cargo.
+with TemporaryDirectory() as directory:
+    from datetime import datetime, timezone
+    root = Path(directory)
+    t = datetime.now(timezone.utc).isoformat()
+    path = root / "Journal.2026-12-13T090000.01.log"
+    path.write_bytes(event("LoadGame",timestamp=t,Commander="Pilot",Ship="Type8",ShipID=8) +
+                     event("Loadout",timestamp=t,Ship="Type8",ShipID=8,CargoCapacity=395,
+                           UnladenMass=500,FuelCapacity={"Main":32,"Reserve":1},
+                           Modules=[{"Slot":"FrameShiftDrive","Item":"int_hyperdrive_size5_class5"}]) +
+                     event("Cargo",timestamp=t,Vessel="Ship",Count=30,Inventory=[{"Name":"steel","Count":30}]))
+    (root/"Status.json").write_text(json.dumps({"timestamp":t,"event":"Status","Flags":1<<24,
+        "Flags2":0,"Cargo":30,"Fuel":{"FuelMain":12,"FuelReservoir":1}}),encoding="utf-8")
+    reader = JournalReader(root)
+    result = reader.poll()
+    assert result["fuelEstimate"]["estimate"]["currentMass"] == 543
+    with path.open("ab") as stream:
+        stream.write(event("MarketSell",timestamp=t,Count=1))
+    assert reader.poll()["fuelEstimate"]["estimate"] is None
+print("Standalone reader fuel estimate pipeline fixtures passed")

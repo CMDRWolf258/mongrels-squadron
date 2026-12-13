@@ -59,3 +59,35 @@ inventory.observe({"event":"Loadout","timestamp":"2026-12-13T00:00:01Z",
 assert "jumpModel" not in inventory.snapshot()["ship"]
 assert inventory.snapshot()["ship"]["fuelScoopInstalled"] is False
 print("Standalone historical loadout projection fixtures passed")
+
+
+# Candidate calculation uses the shared formula only with coherent historical
+# journal and dashboard data; a dashboard alone cannot prove commander identity.
+from datetime import datetime, timezone, timedelta
+from fuel_estimate import estimate, project_estimate
+now = datetime.now(timezone.utc)
+t = now.isoformat()
+ship = {"source":"Loadout","timestamp":t,"shipId":8,"CargoCapacity":395,"UnladenMass":500,
+        "FuelCapacity":{"Main":32,"Reserve":1},"jumpModel":jump}
+cargo = {"source":"journal","timestamp":t,"count":30}
+dashboard = {"status":"observed","timestamp":t,"Flags":1<<24,"Flags2":0,"cargo":30,
+             "fuel":{"FuelMain":12,"FuelReservoir":1}}
+sample = {"status":"observed","unread":False,"observation":{"commander":"Pilot","timestamp":t},
+          "inventory":{"ship":ship,"cargo":cargo},"dashboard":dashboard}
+fuel = estimate(sample,now)
+assert fuel["status"] == "estimated_historical" and not fuel["commanderVerified"]
+assert fuel["estimate"]["currentMass"] == 543
+assert fuel["estimate"]["jumpFuelUsed"] == 5.5
+assert fuel["estimate"]["currentJumpRange"] > 0
+assert project_estimate(fuel) == fuel
+assert estimate({**sample,"unread":True},now)["status"] == "recovering"
+assert estimate({**sample,"dashboard":{**dashboard,"Flags":1<<26}},now)["status"] == "dashboard_not_main_ship"
+assert estimate({**sample,"dashboard":{**dashboard,"Flags2":1}},now)["status"] == "dashboard_not_main_ship"
+assert estimate({**sample,"dashboard":{**dashboard,"cargo":31}},now)["status"] == "cargo_unverified"
+assert estimate({**sample,"dashboard":{**dashboard,"timestamp":(now-timedelta(seconds=10)).isoformat()}},now)["status"] == "observation_times_not_aligned"
+assert estimate({**sample,"dashboard":{**dashboard,"fuel":{"FuelMain":0,"FuelReservoir":1}}},now)["status"] == "fuel_unverified"
+assert estimate({**sample,"dashboard":{**dashboard,"fuel":{"FuelMain":33,"FuelReservoir":1}}},now)["status"] == "fuel_unverified"
+assert estimate({**sample,"observation":{**sample["observation"],"shutdown_observed":True}},now)["status"] == "session_unverified"
+assert estimate({**sample,"inventory":{**sample["inventory"],"cargo":None}},now)["status"] == "cargo_unverified"
+assert project_estimate({**fuel,"commanderVerified":True})["estimate"] is None
+print("Standalone conditional fuel estimate and invalidation fixtures passed")
