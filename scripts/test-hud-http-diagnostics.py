@@ -432,6 +432,47 @@ class HudDiagnosticsTests(unittest.TestCase):
         arrival("Diaba",now)
         self.assertEqual(journey["status"],"completed")
 
+    def test_shared_mining_reference_survives_restart_without_navigation(self):
+        import time
+        row={"id":321,"systemName":hud.TEN16_SYSTEM,"systemAddress":hud.TEN16_ID64,
+             "body":"7 b","commodity":"Gold","signal":10,"latitude":-22.77,
+             "longitude":-98.81,"rigs":5,"notes":"not retained"}
+        self.app._remember_mining_reference(hud.TEN16_ID64,hud.TEN16_SYSTEM,[
+            row,{**row,"id":322,"latitude":91},{**row,"id":323,"systemAddress":"123"},
+            {**row,"id":324,"body":"Wrong system 1 a"}])
+        restored=hud.LocalStore(self.app.store.path)
+        entries=restored.data["sharedMiningReference"]
+        self.assertEqual(len(entries[hud.TEN16_ID64]["rows"]),1)
+        self.assertNotIn("notes",entries[hud.TEN16_ID64]["rows"][0])
+        self.app.store=restored
+        self.app.mining_sites=[]
+        self.app.mining_status={"ok":False,"depositsOk":False}
+        data=self.app.browse_mining_system(hud.TEN16_ID64)
+        self.assertEqual(data["historicalDeposits"][0]["id"],321)
+        self.assertFalse(data["deposits"])
+        self.assertTrue(data["historicalRetrievedAt"])
+        with self.assertRaisesRegex(ValueError,"mining_location_not_found"):
+            self.app.navigate_mining_browser_result(hud.TEN16_ID64,"deposit","321")
+        self.assertIsNone(self.app.store.data.get("miningBrowserPendingNavigation"))
+        entries[hud.TEN16_ID64]["retrievedAt"]=time.time()-hud.MINING_REFERENCE_AGE-1
+        self.assertFalse(self.app.browse_mining_system(hud.TEN16_ID64)["historicalDeposits"])
+        self.app._remember_mining_reference(hud.TEN16_ID64,hud.TEN16_SYSTEM,[row])
+        self.app._remember_mining_reference(hud.TEN16_ID64,hud.TEN16_SYSTEM,[])
+        self.assertFalse(self.app.browse_mining_system(hud.TEN16_ID64)["historicalDeposits"])
+
+    def test_off_system_mining_reference_remains_in_catalog(self):
+        row={"id":2000000001,"systemName":"Diaba","systemAddress":"123",
+             "body":"Diaba 1 a","commodity":"Gold","signal":3,"latitude":1.0,"longitude":2.0}
+        self.app._remember_mining_reference("123","Diaba",[row])
+        self.assertIn({"systemAddress":"123","systemName":"Diaba"},self.app.mining_browser_catalog()["systems"])
+        with patch.object(self.app,"_load_mining_bridge_payload",side_effect=OSError("offline")):
+            report=self.app.browse_mining_system("123")
+            self.assertEqual(report["historicalDeposits"][0]["id"],row["id"])
+            self.assertFalse(report["deposits"])
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[]):
+            report=self.app.browse_mining_system("123")
+            self.assertFalse(report["historicalDeposits"])
+
     def test_render_error_snapshot_only_contains_panel_and_type(self):
         self.app.panel_windows = {"mission": {"renderError": "private mscout_token", "renderErrorType": "ValueError"}}
         errors = self.app.controller_state()["renderErrors"]
