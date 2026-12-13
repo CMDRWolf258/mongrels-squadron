@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.62 — Local bridge recovery
+
+Scout state and event responses must identify the same session. HUD validates sequence continuity, records missing retained-history events without guessing, and atomically saves each consumed cursor alongside local bounty ledger changes. Reconnection does not infer route arrival from stale state. Disconnected polling backs off locally up to two seconds; normal cadence returns after a valid state. Controller displays retained-data/disconnected status. Existing persisted pairing credentials and authorization are unchanged. Best-effort voice/carrier processing occurs after the checkpoint, so an interruption may omit a cue; it will not deliberately replay an already checkpointed event.
+
 ## Mongrel HUD 0.18.61 — Independent mining read recovery
 
 Periodic shared deposits and centers maintain independent read retry delays (60 seconds healthy, 120/240/480/600 seconds on repeated failure, at least 300 seconds for auth/rate-limit/1102). A skipped read retains its own previous result and timestamp. Existing explicit post-report refresh and local data remain unchanged; no write retries or extra polling.
