@@ -1376,3 +1376,12 @@ scan={"legalAmounts":{"GlobalFine":0,"GlobalBounty":20000,"LocalUnconfirmedFacti
 assert hud.target_legal_lines(scan)==["GLOBAL BOUNTY  20,000 CR","UNCONF. FACTION FINE  250 CR","UNCONF. POWER BOUNTY  750 CR"]
 assert hud.target_legal_lines({"bounty":75})==[]
 assert hud.target_legal_lines({"legalAmounts":{"GlobalFine":"bad","GlobalBounty":False}})==[]
+
+# Mining Session is independently configurable, disabled by default, and preserves surface deposits.
+assert hud.default_layout()["panels"]["miningsession"]["visible"] is False
+assert "miningintel" in hud.default_layout()["panels"]
+assert "UPDATE REQUIRED" in hud.MongrelHudApp.mining_session_lines({},True)[0]
+assert "DISCONNECTED" in hud.MongrelHudApp.mining_session_lines({},False)[0]
+mining_lines=hud.MongrelHudApp.mining_session_lines({"miningSession":{"status":"active","elapsedSeconds":120,"refinedTons":2,"refinedPerHour":60,"refined":[{"name":"Platinum","count":2}],"hold":{"used":5,"capacity":10,"limpets":3}}},True)
+assert any("Platinum" in line for line in mining_lines)
+assert any("Unknown" in line for line in mining_lines)

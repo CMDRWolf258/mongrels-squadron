@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.49"
+APP_VERSION = "0.18.50"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -217,7 +217,7 @@ CORE_MODULES = (
 MODULE_VOCABULARY = tuple(dict.fromkeys((*CORE_MODULES, *TACTICAL_MODULES.keys())))
 MODULE_LOOKUP = {" ".join(name.upper().replace("-", " ").split()): name for name in MODULE_VOCABULARY}
 
-PANEL_IDS = ("own", "target", "subsystems", "bounties", "cargo", "colonization", "surface", "miningintel", "surveyor", "surveyor_dss", "surveyor_body", "surveyor_alert", "surveyor_log", "surveyor_bio", "mission", "trade", "scoutboard", "scoutnearby", "alerts", "orderalerts", "notes", "navcourse", "navsteps", "navsignal", "navfuel", "navscout", "navcarrier")
+PANEL_IDS = ("own", "target", "subsystems", "bounties", "cargo", "colonization", "surface", "miningintel", "miningsession", "surveyor", "surveyor_dss", "surveyor_body", "surveyor_alert", "surveyor_log", "surveyor_bio", "mission", "trade", "scoutboard", "scoutnearby", "alerts", "orderalerts", "notes", "navcourse", "navsteps", "navsignal", "navfuel", "navscout", "navcarrier")
 VALID_PROFILES = ("combat", "surface", "navigation", "exploration")
 PANEL_TITLES = {
     "own": "OWN SHIP",
@@ -228,6 +228,7 @@ PANEL_TITLES = {
     "colonization": "COLONIZATION LOGISTICS",
     "surface": "SURFACE NAVIGATION",
     "miningintel": "MINING INTEL",
+    "miningsession": "MINING SESSION",
     "surveyor": "EXPEDITION TELEMETRY",
     "surveyor_dss": "DSS TARGET DIRECTOR",
     "surveyor_body": "BODY INTELLIGENCE",
@@ -807,6 +808,7 @@ def default_layout() -> dict[str, Any]:
             "subsystems": {"x": 760, "y": 70, "visible": True, "scale": 1.0, "profiles": ["combat"]},
             "surface": {"x": 40, "y": 70, "visible": True, "scale": 1.0, "profiles": ["surface"]},
             "miningintel": {"x": 40, "y": 350, "visible": True, "scale": 0.9, "profiles": ["surface"]},
+            "miningsession": {"x": 450, "y": 70, "visible": False, "scale": 0.9, "profiles": ["combat", "surface"]},
             "surveyor": {"x": 40, "y": 70, "visible": True, "scale": 0.95, "profiles": ["exploration"]},
             "surveyor_dss": {"x": 610, "y": 70, "visible": True, "scale": 0.95, "profiles": ["exploration"]},
             "surveyor_body": {"x": 610, "y": 410, "visible": True, "scale": 0.95, "profiles": ["exploration"]},
@@ -8075,6 +8077,50 @@ class MongrelHudApp:
         y += 17 * scale
         return width, round(y + 6 * scale)
 
+
+    @staticmethod
+    def mining_session_lines(state, connected):
+        if not connected:
+            return ["SCOUT DISCONNECTED", "Live mining session unavailable"]
+        s = state.get("miningSession")
+        if not isinstance(s, dict):
+            return ["SCOUT UPDATE REQUIRED", "Mining session needs Scout 1.14.19+"]
+        if s.get("status") not in {"active", "ended"}:
+            return ["WAITING FOR MINING", "First refined commodity or SRV pickup"]
+        def number(value, suffix=""):
+            return f"{value:,g}{suffix}" if type(value) in (int,float) and math.isfinite(value) else "Unknown"
+        elapsed = s.get("elapsedSeconds")
+        duration = f"{elapsed//3600:02}:{elapsed//60%60:02}:{elapsed%60:02}" if type(elapsed) is int and elapsed >= 0 else "Unknown"
+        lines = [("ACTIVE" if s["status"]=="active" else "LAST SESSION") + " · " + duration,
+                 f"Refined: {number(s.get('refinedTons'),' t')} · {number(s.get('refinedPerHour'),' t/h')}"]
+        for item in (s.get("refined") or [])[:4]:
+            if isinstance(item,dict):
+                lines.append(f"{str(item.get('name') or 'Commodity')[:38]} · {number(item.get('count'),' t')}")
+        surface = s.get("surfacePickups") or []
+        if surface:
+            lines.append("SRV pickups recorded separately · origin unknown")
+        hold = s.get("hold")
+        if isinstance(hold,dict):
+            lines.append(f"Hold {number(hold.get('used'))}/{number(hold.get('capacity'),' t')} · Limpets {number(hold.get('limpets'))}")
+        else:
+            lines.append("Current hold: Unknown")
+        lines.append(f"Gross hold value: {number(s.get('holdValue'),' Cr')}")
+        source = s.get("priceSource")
+        if isinstance(source,dict):
+            lines.append(str(source.get("station") or "")[:40]+" · "+str(source.get("timestamp") or ""))
+        return lines
+
+    def _render_mining_session_canvas(self, canvas, scale):
+        with self.lock:
+            connected = self.snapshot.connected
+        lines = self.mining_session_lines(self.scout_state(), connected)
+        width = round(400 * scale)
+        y = self._draw_title(canvas, "MINING SESSION", scale, width)
+        for i, line in enumerate(lines):
+            self._draw_text(canvas,8*scale,y,line,scale,10,HUD_CYAN if i==0 else HUD_WHITE,i==0,"nw",width-16*scale)
+            y += 20*scale
+        return width, round(y+7*scale)
+
     def _render_miningintel_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
         status = state.get("status") or {}
@@ -9728,6 +9774,8 @@ class MongrelHudApp:
             width, height = self._render_surface_canvas(canvas, scale)
         elif panel_id == "miningintel":
             width, height = self._render_miningintel_canvas(canvas, scale)
+        elif panel_id == "miningsession":
+            width, height = self._render_mining_session_canvas(canvas, scale)
         elif panel_id in {"surveyor", "surveyor_dss", "surveyor_body"}:
             width, height = self._render_surveyor_canvas(canvas, scale, panel_id)
         elif panel_id == "surveyor_alert":

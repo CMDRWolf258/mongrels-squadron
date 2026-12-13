@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v},getState(){return state},load,render,api,renderIntelligence,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);', expose), context);
   context.testController.disableRender();
@@ -1380,16 +1380,30 @@ console.log("✓ Local Intelligence controls, missing vs zero, old Scout and sta
   assert.equal(h.node("dataContextApply").disabled,false);
   assert.equal(JSON.stringify(c.getDataLayout()),before);
   assert.equal(h.node("dataContextApply").onclick(),true);
-  assert.equal(c.getDataLayout().modules.System,"context");
+  assert.equal(c.getDataLayout().modules.System,"mining");
   assert.equal(c.getDataLayout().modules.Ops,"cargo");
   assert.equal(h.requests.length,0,"Preset uses existing local layout path, not a new request");
   assert.equal(c.saveDataProfile("My Mining"),true);
   const restored=harness(storage);
-  assert.equal(restored.controller.getDataLayout().modules.System,"context");
+  assert.equal(restored.controller.getDataLayout().modules.System,"mining");
   restored.controller.setState({...baseline,connected:false});
   restored.controller.openDataLayout();
   assert.equal(restored.node("dataContextApply").disabled,true);
   assert.equal(restored.node("dataContextApply").onclick(),false);
-  assert.equal(restored.controller.getDataLayout().modules.System,"context");
+  assert.equal(restored.controller.getDataLayout().modules.System,"mining");
 }
 console.log("✓ Context Intelligence: explicit local signals, no automatic layout mutation, safe disconnects, saved presets and AUTO cargo precedence");
+
+{
+ const h=harness(),c=h.controller;
+ const s={status:"active",system:"<Ring>",startedAt:"2026-12-13T01:00:00Z",elapsedSeconds:120,refinedTons:2,refinedPerHour:60,refined:[{name:"Platinum",count:2}],surfacePickups:[{name:"Gold",count:1}],hold:{used:5,capacity:10,free:5,limpets:3},holdValue:null};
+ const sc={miningSession:s};
+ const out=c.dataMiningSession(sc,true);
+ assert.match(out,/Platinum/);assert.match(out,/SRV CARGO PICKUPS · ORIGIN UNVERIFIED/);assert.match(out,/Unknown/);assert.match(out,/&lt;Ring&gt;/);
+ assert.doesNotMatch(c.dataMiningSession(sc,false),/Platinum/);
+ assert.match(c.dataMiningSession({},true),/Scout update required/);
+ assert.equal(c.dataContext({connected:true,scout:sc}).suggestion,"Mining");
+ assert.match(html,/data-panel-visible="miningsession"/);
+ assert.match(html,/data-panel-visible="miningintel"/);
+}
+console.log("✓ Mining Intelligence shared snapshot, safe disconnected display, independent overlay and preset");

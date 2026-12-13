@@ -505,3 +505,36 @@ assert security_payload["security"] == "$synthetic_unknown;"
 assert security_payload["securityLocalized"] == "Synthetic label"
 security_entry.pop("SystemSecurity_Localised")
 assert scope["_build_payload"](security_entry, "")["securityLocalized"] == ""
+
+# Local MiningSession is deliberately separate from activity provenance.
+node=next(n for n in tree.body if isinstance(n,ast.ClassDef) and n.name=="MiningSession")
+exec(compile(ast.Module(body=[node],type_ignores=[]),str(path),"exec"),scope)
+m=scope["MiningSession"]()
+def mine(kind, stamp, **extra):
+    m.observe("Wolf258",{"event":kind,"timestamp":stamp,**extra},"Diaba","123","ship",extra.get("srv",False),"Port")
+start="2026-12-13T01:00:00Z"
+mine("Market",start,MarketID=1,Items=[{"Name":"Platinum","SellPrice":250000,"Demand":10}])
+mine("MiningRefined",start,Type="Platinum")
+mine("MiningRefined",start,Type="Platinum") # Same-second events can be distinct.
+mine("CollectCargo","2026-12-13T01:01:00Z",Type="Gold",Count=2,srv=True)
+mine("CollectCargo","2026-12-13T01:01:00Z",Type="Gold",Count=9)
+mine("CargoTransfer","2026-12-13T01:01:01Z",Type="Gold",Count=2)
+now=m.stamp("2026-12-13T01:02:00Z")
+cargo={"vessel":"Ship","used":5,"capacity":10,"free":5,"limpets":3,"items":[{"key":"platinum","count":2}],"updatedAt":"2026-12-13T01:01:01Z"}
+v=m.snapshot(cargo,now)
+assert v["refinedTons"]==2 and v["refinedPerHour"]==60
+assert v["surfacePickups"][0]["count"]==2 and v["fillSeconds"] is None
+assert v["hold"]["limpets"]==3 and v["holdValue"]==500000 and v["outputValue"]==500000
+assert v["priceSource"]["station"]=="Port"
+assert m.snapshot(cargo,now+21601)["holdValue"] is None
+assert m.snapshot({**cargo,"updatedAt":start},now)["hold"] is None
+assert m.snapshot({**cargo,"items":[{"key":"platinum","count":12}]},now)["holdValue"] is None
+mine("Docked","2026-12-13T01:03:00Z")
+assert m.snapshot(cargo,now+1000)["elapsedSeconds"]==180
+assert m.snapshot(cargo,now+1000)["hold"] is None
+mine("MiningRefined","2026-12-13T01:04:00Z",Type="Platinum",Count=3)
+v=m.snapshot({**cargo,"updatedAt":"2026-12-13T01:04:00Z"},m.stamp("2026-12-13T01:05:00Z"))
+assert v["refinedTons"]==3 and v["fillSeconds"]==100 and not v["surfacePickups"]
+m.observe("Other",{"event":"Location","timestamp":start})
+assert m.snapshot({},now)["status"]=="waiting"
+print("Local mining session telemetry and conservative market estimates passed")

@@ -9,3 +9,11 @@
 
 ## Scope
 HUD 0.18.49, Scout unchanged at 1.14.18. Existing controller snapshot and rendering cadence only; no new Worker, KV/D1, polling, provider queries, scheduled jobs or paid services. No auth, input, rewards or strategy changes. Loading a preset uses the existing user-triggered layout path; existing Data Display requests continue unchanged. Actual laser mining session/profit metrics, mission tracking and exploration expansion are later work and must use supported local evidence. This stage does not infer mining from cargo or surface profile, or a hostile target from a locked ship.
+
+## Stage 2 — Mining Intelligence
+
+- [x] Shared in-memory Scout session based on observed journal events. Refined output and SRV pickups are separate; no transfer/purchase attribution. Ends on docking, travel, ship change, death or logout; no persistent history or replay. Scope changes reset or end observations.
+- [x] iPad Mining Intelligence module and Mining preset; optional independently configured PC Mining Session overlay, off by default. Existing deposit overlay preserved.
+- [x] Current hold and limpets only from coherent ship inventory; conditional time-to-full assumes net fill equals refined output and excludes unverified surface pickups. Gross hold/output estimates use only existing observed Market items with positive demand covering quantities, at most six hours old. No extra requests, price claims, net profit or reward changes.
+- [x] Synthetic Scout and controller tests, HUD overlay fixtures and release version updates (Scout 1.14.19, HUD 0.18.50).
+- [ ] Verify physical game journal events, both mining styles and paired iPad/PC overlay on Serenity. A surface cargo pickup does not establish mining origin; surface-specific verified collection and live pricing coverage remain evidence-dependent. Session history does not survive Scout restart.
