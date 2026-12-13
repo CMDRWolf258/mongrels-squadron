@@ -107,7 +107,7 @@ const goalSystem={
   activeSnapshotTime:'2026-12-12T20:00:00Z',
   settings:{targetMin:15,targetMax:30,desiredStates:['Boom','Civil Liberty'],avoidStates:['Bust','Civil Unrest']},
 };
-const goalStatus=system=>goalEvaluate(system).items.map(item=>item.status);
+const goalStatus=system=>Array.from(goalEvaluate(system).items,item=>item.status);
 assert.deepEqual(goalStatus(goalSystem),['in-band','not-observed','not-observed']);
 assert.match(goalEvaluate(goalSystem).items[1].detail,/Observed: Boom/);
 assert.match(goalEvaluate(goalSystem).items[1].detail,/Not currently observed: Civil Liberty/);
