@@ -71,7 +71,7 @@ def mapping(value):
 
 
 def label(value):
-    return value.strip()[:256] if isinstance(value, str) else ""
+    return value.strip() if isinstance(value, str) and len(value) <= 256 else ""
 
 
 def count(value):
@@ -117,26 +117,62 @@ def compare(development, production, now=None):
     # Matching timestamps are not evidence of live play. Historical comparisons only.
     dev_ship, prod_ship = mapping(dev.get("ship")), mapping(prod.get("ship"))
     prod_cargo = mapping(prod.get("cargo"))
-    cargo_stamp = timestamp(prod_cargo.get("updatedAt"))
-    # Cargo evidence has its own timestamp; old cargo is not comparable.
-    cargo_aligned = cargo_stamp is not None and abs((dev_time-cargo_stamp).total_seconds()) <= MAX_OBSERVATION_SKEW
+    dev_cargo_stamp = timestamp(dev.get("cargoObservedAt"))
+    prod_cargo_stamp = timestamp(prod_cargo.get("updatedAt"))
+    dev_ship_id, prod_ship_id = count(dev_ship.get("shipId")), count(prod_ship.get("shipId"))
+    ship_mismatch = dev_ship_id is not None and prod_ship_id is not None and dev_ship_id != prod_ship_id
+    # Production system/ship fields have no reliable field-specific timestamps.
+    # Their values can agree at snapshot level only, not prove event parity.
     pairs = {
-        "system": (label(dev.get("system")), label(mapping(prod.get("system")).get("name"))),
-        "shipName": (label(dev_ship.get("name")), label(prod_ship.get("name"))),
-        "shipType": (label(dev_ship.get("type")), label(prod_ship.get("type"))),
-        "cargoCapacity": (count(dev_ship.get("cargoCapacity")), count(prod_ship.get("cargoCapacity"))),
-        # The initial production zero is not evidence of an observed cargo hold.
-        "cargoCount": (count(dev.get("cargoCount")),
-                       count(prod_cargo.get("used")) if cargo_aligned else None),
+        "system": (label(dev.get("system")), label(mapping(prod.get("system")).get("name")),
+                   dev.get("systemObservedAt"), dev.get("systemSource"), None),
+        "shipName": (label(dev_ship.get("name")), label(prod_ship.get("name")),
+                     dev_ship.get("observedAt"), dev_ship.get("source"), None),
+        "shipType": (label(dev_ship.get("type")), label(prod_ship.get("type")),
+                     dev_ship.get("observedAt"), dev_ship.get("source"), None),
+        "cargoCapacity": (count(dev_ship.get("cargoCapacity")), count(prod_ship.get("cargoCapacity")),
+                          dev_ship.get("observedAt"), dev_ship.get("source"), None),
+        "cargoCount": (count(dev.get("cargoCount")), count(prod_cargo.get("used")),
+                       dev.get("cargoObservedAt"), dev.get("cargoSource"), prod_cargo.get("updatedAt")),
     }
-    for key, (a, b) in pairs.items():
-        if a is None or b is None or a == "" or b == "":
+    for key, (a, b, observed, source, production_observed) in pairs.items():
+        dev_stamp = timestamp(observed)
+        allowed = (("Location", "FSDJump", "CarrierJump") if key == "system" else
+                   ("journal", "matchedCargoSidecar") if key == "cargoCount" else ("LoadGame", "Loadout"))
+        source = source if source in allowed else None
+        reason = "snapshot_values_only"
+        if key != "system" and ship_mismatch:
+            reason = "ship_identity_mismatch"
+        elif a is None or b is None or a == "" or b == "":
+            reason = "value_unavailable"
+        elif dev_stamp is None or source is None:
+            reason = "standalone_provenance_missing"
+        elif dev_stamp > dev_time:
+            reason = "standalone_field_after_snapshot"
+        elif key == "cargoCount":
+            if prod_cargo.get("vessel") != "Ship":
+                reason = "production_ship_hold_unverified"
+            elif dev_cargo_stamp is None or prod_cargo_stamp is None:
+                reason = "cargo_time_missing"
+            elif abs((dev_cargo_stamp - prod_cargo_stamp).total_seconds()) > MAX_OBSERVATION_SKEW:
+                reason = "cargo_times_not_aligned"
+            elif prod_cargo_stamp > now:
+                reason = "production_cargo_after_sample"
+            else:
+                reason = "cargo_timestamps_aligned"
+        comparable = reason in {"snapshot_values_only", "cargo_timestamps_aligned"}
+        if not comparable:
             state = "unknown"
         elif (a.casefold() == b.casefold()) if isinstance(a, str) and isinstance(b, str) else a == b:
             state = "match"
         else:
             state = "difference"
-        result["fields"][key] = {"standalone": a, "production": b, "status": state}
+        result["fields"][key] = {
+            "standalone": a, "production": b, "status": state, "reason": reason,
+            "standaloneObservedAt": dev_stamp.isoformat() if dev_stamp else None,
+            "standaloneSource": source,
+            "productionObservedAt": prod_cargo_stamp.isoformat() if key == "cargoCount" and prod_cargo_stamp else None,
+        }
     result["status"] = "compared_historical"
     return result
 
