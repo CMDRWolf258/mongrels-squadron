@@ -1,0 +1,29 @@
+# Windows x64 / Python 3.12 HUD build dependencies.
+# Baseline: successful production HUD 0.18.62 build, GitHub Actions
+# run 49081818968, job 150978444848, 2026-12-13.
+# Update deliberately through a PR and packaged TLS/build qualification.
+# Exact resolved package versions; not a hash-locked or byte-reproducible build.
+altgraph==0.17.5
+certifi==2026.11.20
+colorama==0.4.6
+flatbuffers==26.12.11
+ifaddr==0.2.0
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python==5.1.0.95
+packaging==26.4
+pefile==2024.8.26
+pillow==13.0.0
+protobuf==7.37.0
+pyclipper==1.4.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pywin32-ctypes==0.2.3
+PyYAML==6.0.4
+rapidocr-onnxruntime==1.4.4
+setuptools==84.2.1
+Shapely==2.2.0
+six==1.17.0
+tqdm==4.70.1
+truststore==0.10.5
+zeroconf==0.154.1

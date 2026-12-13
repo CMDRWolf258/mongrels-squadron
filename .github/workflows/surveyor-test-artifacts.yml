@@ -71,7 +71,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build dependencies
-        run: python -m pip install --disable-pip-version-check pyinstaller pillow "rapidocr-onnxruntime==1.4.4" zeroconf certifi truststore
+        run: |
+          python -m pip install --disable-pip-version-check -r downloads/mongrel-hud/build-requirements-windows.txt
+          python -m pip check
+          python -m pip freeze
       - name: Build independent Exobiology test HUD
         shell: pwsh
         run: |

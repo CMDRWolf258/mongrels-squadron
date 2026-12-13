@@ -1223,6 +1223,24 @@ assert.doesNotMatch(hudReadme,/sherpa-onnx|SHA-256|combat\.target|CarrierStats/,
 const hudTechnicalNotes=readFileSync('downloads/mongrel-hud/TECHNICAL_NOTES.md','utf8');
 for(const pattern of [/sherpa-onnx/,/SHA-256/,/Carrier Dialogue Manager/,/Local Neural · Kokoro/,/CarrierStats/])assert.match(hudTechnicalNotes,pattern);
 const hudBuildWorkflow=readFileSync('.github/workflows/build-mongrel-hud-windows.yml','utf8');
+const hudBuildRequirementsPath='downloads/mongrel-hud/build-requirements-windows.txt';
+const hudBuildRequirements=readFileSync(hudBuildRequirementsPath,'utf8').split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!line.startsWith('#'));
+const hudBuildDependencyNames=new Set();
+for(const requirement of hudBuildRequirements){
+  const pinned=requirement.match(/^([a-z0-9][a-z0-9._-]*)==([0-9][a-z0-9.!+_-]*)$/i);
+  assert.ok(pinned,'Windows build dependency must have an exact version: '+requirement);
+  const name=pinned[1].toLowerCase().replace(/[-_.]+/g,'-');
+  assert.ok(!hudBuildDependencyNames.has(name),'Duplicate Windows dependency: '+name);
+  hudBuildDependencyNames.add(name);
+}
+for(const name of ['pyinstaller','pyinstaller-hooks-contrib','pillow','rapidocr-onnxruntime','onnxruntime','numpy','opencv-python','zeroconf','certifi','truststore']){
+  assert.ok(hudBuildDependencyNames.has(name),'Missing required Windows build dependency: '+name);
+}
+for(const workflow of [hudBuildWorkflow,readFileSync('.github/workflows/surveyor-test-artifacts.yml','utf8')]){
+  assert.ok(workflow.includes('pip install --disable-pip-version-check -r '+hudBuildRequirementsPath),'Windows builds must share pinned dependencies');
+  assert.match(workflow,/python -m pip check/);
+}
+
 assert.match(hudBuildWorkflow,/Copy-Item downloads\/mongrel-hud\/README\.md package\/README\.md/);
 assert.doesNotMatch(hudBuildWorkflow,/TECHNICAL_NOTES/,'Technical notes stay in Git and out of the member HUD ZIP');
 
