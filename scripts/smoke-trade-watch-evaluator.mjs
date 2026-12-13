@@ -229,6 +229,11 @@ const rareLocalHour=Number(new Intl.DateTimeFormat('en-US',{
   timeZone:RARE_SOURCE_WATCH_TIME_ZONE,hour:'2-digit',hourCycle:'h23',
 }).format(new Date(baseNow)));
 const rareNow=baseNow-(rareLocalHour===23?2*60*60*1000:0);
+const rareLocalDate=value=>new Intl.DateTimeFormat('en-CA',{
+  timeZone:RARE_SOURCE_WATCH_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit',
+}).format(new Date(value));
+assert.equal(rareLocalDate(rareNow+60*60*1000),rareLocalDate(rareNow),
+  'Synthetic rare allocation observations must stay on the same Central calendar day');
 const rareEnv={TRADES:new FakeKV()};
 const rareWatch=normalizeTradeWatch({
   id:'87654321-abcd-4321-abcd-210987654321',
