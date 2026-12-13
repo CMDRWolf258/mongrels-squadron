@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.63 — Verified update recovery
+
+Update downloads must match the advertised SHA-256 and size (when supplied) and contain one unambiguous root executable. Previous temporary downloads are discarded. The installer verifies a fresh attempt-specific backup before replacement, verifies restored bytes on rollback, and does not relaunch an unverified replacement or launch a second HUD while the old process remains running. Failed rollback backups remain beside the executable for manual recovery; see the local update log. Settings and pairing storage are unchanged. This is not a guarantee of recovery after power loss or of detecting every delayed startup failure.
+
 ## Mongrel HUD 0.18.62 — Local bridge recovery
 
 Scout state and event responses must identify the same session. HUD validates sequence continuity, records missing retained-history events without guessing, and atomically saves each consumed cursor alongside local bounty ledger changes. Reconnection does not infer route arrival from stale state. Disconnected polling backs off locally up to two seconds; normal cadence returns after a valid state. Controller displays retained-data/disconnected status. Existing persisted pairing credentials and authorization are unchanged. Best-effort voice/carrier processing occurs after the checkpoint, so an interruption may omit a cue; it will not deliberately replay an already checkpointed event.
