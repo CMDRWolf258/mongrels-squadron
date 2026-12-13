@@ -68,3 +68,10 @@ Stage 2 begins with the narrow local directory fallback. This audit is not autho
 - On cold restart, the existing refresh worker loads the separate display-only cache once per commander before the normal Raven request. Live data wins, and restored data never enters authoritative cache or delivery previews; reporting ledger and remote writes unchanged. Local visibility and project selection remain available. No new polling.
 - HUD 0.18.56 labels saved requirements, original timestamp and unverified progress on all colonization views; suppresses collection/delivery estimates and ready indicators, blocks sourcing from restored requirements. No stale completion declaration. Current cargo can still be shown, but not as verified coverage.
 - [ ] Verify automated checks and Windows artifact. [ ] Serenity tests: successful refresh, restart during Raven outage, commander switch, pending delivery, empty/live recovery, PC overlay and paired iPad. Existing in-session cache behavior otherwise unchanged.
+
+### Stage 3B — Navigation resilience
+
+- Scout 1.14.25 saves one bounded last-confirmed active flight manifest (128 KiB, 512 waypoints) in EDMC local config, including route identity, activation, commander, ship and hull ID where present, waypoint index, and neutron/fuel-stop flags. No credentials or cloud storage; unchanged saves are skipped.
+- On a failed/unavailable site feed, the last scoped manifest is display-only. Existing checkpoint is preserved, clipboard (including pending callbacks) and remote completion/advancement are suspended; no inferred activation. Verified inactive feed clears the manifest. On recovery, existing checkpoint logic resumes; multiple waypoints passed during outage are not inferred.
+- HUD 0.18.57 renders saved manifests in route controls and PC panels with unverified activation/frozen progress. Existing local carrier itineraries remain; older/replayed carrier arrival/request events cannot advance a looping journey.
+- [ ] Automated checks and release verification. [ ] Physical Serenity restart, outage, recovery, fuel stop and carrier jump testing. No new provider or cloud polling.
