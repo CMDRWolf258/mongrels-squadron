@@ -302,7 +302,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--journal-dir", type=Path, help="Override saved folder for this run only.")
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
+    parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
     args = parser.parse_args()
+    if args.self_test is not None:
+        from qualification import qualify
+        return qualify(args.self_test)
     preferences_root = settings_root()
     lock = InstanceLock(preferences_root)
     app = None
