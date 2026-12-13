@@ -125,8 +125,9 @@ class JournalReader:
     This is an observation, not proof of a running game or live-galaxy eligibility.
     Continuity is retained only for a verified adjacent part of the same session.
     """
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, shadow_surveyor=None):
         self.directory = Path(directory)
+        self.shadow_surveyor = shadow_surveyor
         self.path: Path | None = None
         self.identity: tuple[int, int] | None = None
         self.offset = 0
@@ -136,7 +137,9 @@ class JournalReader:
         self.shadow = ShadowIntelligence()
         self.partial_line = False
 
-    def _reset(self, path=None, identity=None):
+    def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
+        if self.shadow_surveyor is not None and not preserve_surveyor:
+            self.shadow_surveyor.reset()
         self.path = path
         self.identity = identity
         self.offset = 0
@@ -224,7 +227,7 @@ class JournalReader:
                 identity = (stat.st_dev, stat.st_ino)
                 if newest != self.path:
                     retained = (self.observation, self.inventory, self.shadow) if self._continuous(newest, stream) else None
-                    self._reset(newest, identity)
+                    self._reset(newest, identity, preserve_surveyor=retained is not None)
                     if retained is not None:
                         self.observation, self.inventory, self.shadow = retained
                 elif identity != self.identity or stat.st_size < self.offset:
@@ -259,9 +262,13 @@ class JournalReader:
                         if previous_commander != self.observation.commander:
                             self.inventory = ShipInventory()
                             self.shadow.reset(self.observation.commander)
+                            if self.shadow_surveyor is not None:
+                                self.shadow_surveyor.reset(self.observation.commander)
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
                             self.shadow.observe(self.observation.commander, event)
+                            if self.shadow_surveyor is not None:
+                                self.shadow_surveyor.observe(self.observation.commander, event)
                 # Resolve only after all available journal entries have been read.
                 # A still-unread mutation might otherwise invalidate the reference.
                 size = os.fstat(stream.fileno()).st_size
@@ -279,21 +286,33 @@ class JournalReader:
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
                 "inventory": self.inventory.snapshot() if status == "observed" else None,
-                "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None}
+                "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
+                "shadowSurveyor": self.shadow_surveyor.snapshot()
+                if status == "observed" and self.shadow_surveyor is not None else None}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--journal-dir", type=Path, default=default_directory())
+    parser.add_argument("--shadow-surveyor", action="store_true",
+                        help="Opt in to disposable historical exploration calculations.")
     args = parser.parse_args()
-    reader = JournalReader(args.journal_dir)
-    result = reader.poll()
-    for _ in range(MAX_CLI_POLLS - 1):
-        if not result["unread"] or (reader.partial_line and not result["replayingPriorPart"]):
-            break
+    surveyor = None
+    if args.shadow_surveyor:
+        from shadow_surveyor import ShadowSurveyor
+        surveyor = ShadowSurveyor()
+    try:
+        reader = JournalReader(args.journal_dir, shadow_surveyor=surveyor)
         result = reader.poll()
-    print(json.dumps(result, ensure_ascii=True, indent=2))
-    return 0 if result["status"] == "observed" else 1
+        for _ in range(MAX_CLI_POLLS - 1):
+            if not result["unread"] or (reader.partial_line and not result["replayingPriorPart"]):
+                break
+            result = reader.poll()
+        print(json.dumps(result, ensure_ascii=True, indent=2))
+        return 0 if result["status"] == "observed" else 1
+    finally:
+        if surveyor is not None:
+            surveyor.close()
 
 
 if __name__ == "__main__":
