@@ -13,6 +13,9 @@ from tray import Tray
 from lifecycle import load_background_preferences, save_background_preferences
 from startup import Startup
 import time
+import json
+from datetime import datetime, timezone
+from app_support import APP_VERSION, diagnostics, launch_restart
 
 BG = "#091017"
 PANEL = "#111e29"
@@ -59,7 +62,7 @@ def display_snapshot(snapshot):
 
 
 class Desktop:
-    def __init__(self, root, directory, preferences_root, preference_status):
+    def __init__(self, root, directory, preferences_root, preference_status, *, show_window=False):
         self.root = root
         self.directory = Path(directory)
         self.preferences_root = preferences_root
@@ -67,12 +70,15 @@ class Desktop:
         self.generation = 0
         self.future = None
         self.closed = False
+        self.restart_requested = False
+        self.last_snapshot = None
+        self.last_poll_at = None
         self.hidden = False
         self.tray = Tray()
         self.startup = Startup()
         self.launch_deadline = time.monotonic() + 5
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutJournal")
-        root.title("Mongrel Scout — Development")
+        root.title("Mongrel Scout — " + APP_VERSION)
         root.geometry("760x680")
         root.minsize(620, 550)
         root.configure(bg=BG)
@@ -105,7 +111,7 @@ class Desktop:
         close_pref, launch_pref = load_background_preferences(preferences_root)
         self.close_to_tray = tk.BooleanVar(value=close_pref)
         self.launch_minimized = tk.BooleanVar(value=launch_pref)
-        self.pending_launch_hide = launch_pref
+        self.pending_launch_hide = launch_pref and not show_window
         self.tray_checkbox = tk.Checkbutton(tray_controls, text="Close window to tray",
                                            command=self.save_background,
                                            variable=self.close_to_tray, bg=BG, fg=TEXT,
@@ -115,6 +121,8 @@ class Desktop:
         self.hide_button = ttk.Button(tray_controls, text="Hide to tray", style="Scout.TButton",
                                       command=self.hide_to_tray, state="disabled")
         self.hide_button.pack(side="left", padx=8)
+        ttk.Button(tray_controls, text="Restart", style="Scout.TButton",
+                   command=self.restart).pack(side="right", padx=4)
         ttk.Button(tray_controls, text="Exit", style="Scout.TButton",
                    command=self.close).pack(side="right")
         startup_controls = tk.Frame(frame, bg=BG)
@@ -129,6 +137,8 @@ class Desktop:
                          bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG,
                          activeforeground=TEXT, state="normal" if startup_status in {"enabled", "disabled"} else "disabled")
         self.startup_checkbox.pack(side="left", padx=8)
+        ttk.Button(startup_controls, text="Diagnostics", style="Scout.TButton",
+                   command=self.show_diagnostics).pack(side="right")
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
         tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
         self.tray_text = tk.StringVar(value="Initializing optional tray…")
@@ -156,6 +166,8 @@ class Desktop:
         self.root.after(200, self.tray_tick)
 
     def render(self, snapshot):
+        self.last_snapshot = snapshot
+        self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key, value in display_snapshot(snapshot).items():
             self.labels[key].set(value)
 
@@ -213,6 +225,30 @@ class Desktop:
         self.startup_checkbox.configure(state="normal" if status in {"enabled", "disabled"} else "disabled")
         self.startup_text.set("Windows startup: " + status)
 
+    def show_diagnostics(self):
+        window = tk.Toplevel(self.root)
+        window.title("Scout diagnostics — " + APP_VERSION)
+        window.geometry("580x560")
+        window.configure(bg=BG)
+        tk.Label(window, text="Local diagnostics · no live reporting", bg=BG, fg=ACCENT,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=12)
+        output = tk.Text(window, bg=PANEL, fg=TEXT, wrap="word", font=("Consolas", 11))
+        output.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        def refresh():
+            report = diagnostics(self.last_snapshot, self.last_poll_at,
+                                 tray_ready=self.tray.available(),
+                                 worker_pending=self.future is not None and not self.future.done())
+            output.configure(state="normal")
+            output.delete("1.0", "end")
+            output.insert("1.0", json.dumps(report, indent=2))
+            output.configure(state="disabled")
+        ttk.Button(window, text="Refresh", style="Scout.TButton", command=refresh).pack(pady=(0, 12))
+        refresh()
+
+    def restart(self):
+        self.restart_requested = True
+        self.close()
+
     def hide_to_tray(self):
         if not self.tray.available():
             return
@@ -265,6 +301,7 @@ class Desktop:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--journal-dir", type=Path, help="Override saved folder for this run only.")
+    parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     args = parser.parse_args()
     preferences_root = settings_root()
     lock = InstanceLock(preferences_root)
@@ -282,9 +319,9 @@ def main():
             return 1
         saved, status = load_preferences(preferences_root)
         root = tk.Tk()
-        app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status)
+        app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
+                      show_window=args.show_window)
         root.mainloop()
-        return 0
     finally:
         # Keep the instance lock until the background journal worker has stopped.
         if app is not None:
@@ -293,6 +330,16 @@ def main():
             app.tray.join()
             app.executor.shutdown(wait=True, cancel_futures=True)
         lock.close()
+    if app is not None and app.restart_requested:
+        try:
+            launch_restart(app.directory)
+        except OSError:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror("Mongrel Scout", "Restart could not launch Scout. Please open it manually.", parent=root)
+            root.destroy()
+            return 1
+    return 0
 
 
 if __name__ == "__main__":
