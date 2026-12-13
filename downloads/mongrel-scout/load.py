@@ -25,7 +25,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.23"
+PLUGIN_VERSION = "1.14.24"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -153,6 +153,8 @@ _raven_lock = threading.RLock()
 _raven_module = None
 _raven_owner = ""
 _raven_cache = None
+_raven_offline = None
+_raven_offline_loaded = False
 _raven_preview = None
 _raven_preview_epoch = 0
 _raven_refresh_pending = False
@@ -370,6 +372,7 @@ def _raven_reconcile_report_warning(identity, data, module):
 def _raven_refresh(commander, force=False):
     """Single-flight Raven reads, independent of the site feed and HUD poll."""
     global _raven_owner, _raven_cache, _raven_error, _raven_refreshing, _raven_last_attempt
+    global _raven_offline, _raven_offline_loaded
     global _raven_preview, _raven_preview_epoch, _raven_refresh_pending
     if not commander or not config.get_bool(KEY_RAVEN_ENABLED):
         return
@@ -378,6 +381,8 @@ def _raven_refresh(commander, force=False):
         if identity != _raven_owner:
             _raven_owner = identity
             _raven_cache = None
+            _raven_offline = None
+            _raven_offline_loaded = False
             _raven_preview = None
             _raven_preview_epoch += 1
             _raven_preview_seen.clear()
@@ -397,8 +402,18 @@ def _raven_refresh(commander, force=False):
         completion_checks = [t for t in _raven_report_targets if t and t[0] == "completion"] if _raven_report_owner == identity else []
     def worker():
         global _raven_cache, _raven_error, _raven_refreshing, _raven_preview, _raven_refresh_pending, _raven_report_error
+        global _raven_offline, _raven_offline_loaded
         try:
             module = _get_raven_module()
+            with _raven_lock:
+                restore = _raven_owner == identity and not _raven_offline_loaded
+            if restore:
+                saved = module.load_offline_requirements(commander)
+                with _raven_lock:
+                    if _raven_owner == identity:
+                        _raven_offline_loaded = True
+                        if _raven_cache is None:
+                            _raven_offline = saved
             client = module.RavenClient(config.get_str(KEY_RAVEN_KEY) or "")
             data = client.snapshot(commander)
             verified = []
@@ -413,7 +428,14 @@ def _raven_refresh(commander, force=False):
                 if (_raven_owner == identity and config.get_bool(KEY_RAVEN_ENABLED)
                         and epoch == _raven_preview_epoch and not _raven_report_running):
                     _raven_cache = data
+                    _raven_offline = None
+                    _raven_offline_loaded = True
                     _raven_error = ""
+                    # Persist only accepted upstream reads, never journal estimates.
+                    try:
+                        module.save_offline_requirements(commander, data)
+                    except Exception:
+                        pass  # Local disk issues cannot change live authority.
                     _raven_reconcile_report_warning(identity, data, module)
                     pending = _raven_preview and _raven_preview.get("_deliveryPending")
                     if pending and not module.delivery_preview_reconciled(data, _raven_preview):
@@ -637,10 +659,17 @@ def _raven_snapshot(state):
         if _raven_owner != commander.casefold():
             return result
         data = _raven_preview if _raven_preview is not None else _raven_cache
+        restored = (data is None and _raven_offline is not None
+                    and _get_raven_module().offline_fresh(_raven_offline))
+        if restored:
+            data = _raven_offline
+        result["offlineSnapshot"] = bool(restored)
         result["error"] = _raven_error
+        if restored:
+            result["error"] = (result["error"] + " · " if result["error"] else "") + "Saved requirements only; progress since report unverified."
         result["reportError"] = _raven_report_error if _raven_report_owner == commander.casefold() else ""
         result["reportingEnabled"] = bool(config.get_bool(KEY_RAVEN_REPORTING) and config.get_str(KEY_RAVEN_KEY))
-        result["stale"] = bool(_raven_error and data is not None)
+        result["stale"] = bool(restored or (_raven_error and data is not None))
         pending = data.get("_deliveryPending", {}) if data else {}
         result["deliveryPending"] = bool(pending)
         result["pendingCommodityKeys"] = sorted({key for values in pending.values() for key in values})
@@ -648,6 +677,15 @@ def _raven_snapshot(state):
         construction = bool(_raven_construction and _raven_context_owner == commander.casefold())
         dock = _raven_dock if _raven_context_owner == commander.casefold() else ""
     if data is None:
+        return result
+    if restored:
+        try:
+            result.update(_get_raven_module().offline_cart_view(
+                data, state.get("cargo"), source=settings["source"], selected=settings["selected"]))
+            result["autoVisible"] = False
+            result["connected"] = False
+        except Exception:
+            result["error"] = "Saved Raven requirements unavailable."
         return result
     # A selected build's exact dock ID is also proof of construction context.
     construction = construction or bool(dock and any(p["marketId"] == dock for p in data["projects"]))
@@ -686,7 +724,8 @@ def _raven_control(body):
                 settings["source"] = body["source"]
             if "selected" in body:
                 selected = body["selected"]
-                known = {p["id"] for p in (_raven_cache or {}).get("projects", [])} if _raven_owner == commander.casefold() else set()
+                saved = _raven_offline if _raven_offline and _get_raven_module().offline_fresh(_raven_offline) else None
+                known = {p["id"] for p in (_raven_cache or saved or {}).get("projects", [])} if _raven_owner == commander.casefold() else set()
                 if not isinstance(selected, list) or len(selected) > 100 or any(
                         not isinstance(p, str) or p not in known for p in selected):
                     raise ValueError("invalid_raven_projects")
