@@ -1,3 +1,7 @@
+## Scout 1.14.27 — Read-only site feed recovery
+
+Normal 30-second manifest cadence and 10-minute full safety refresh retained. Failed reads back off progressively to ten minutes; authentication, rate limits and Cloudflare 1102 wait at least five minutes. Explicit unsupported manifest responses retain legacy full-feed compatibility without repeated manifest requests. No change to reporting, reward or mission write retry behavior. A fresh successful read restores the normal cadence.
+
 ## Scout 1.14.26 — Saved squadron reference
 
 Keeps a bounded 64 KiB display-only projection of the last successful squadron feed in EDMC configuration, scoped to the same commander, endpoint and credential fingerprint, with a 48-hour display limit. Includes order text, BGS watch entries and alert text; excludes action IDs, balances, progress counters and navigation activation. No new network polling or cloud storage. This is a local historical copy, not verification of current access or orders.
