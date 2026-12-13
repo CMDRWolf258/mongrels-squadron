@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.59"
+APP_VERSION = "0.18.60"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1917,6 +1917,71 @@ def activity_snapshot(app, body):
     return {"ok":True,"activity":data}
 
 
+def connection_health(app, scout, connected, now):
+    """Passive health projection; timestamps are observations, not service SLAs."""
+    def epoch(value):
+        dt = display_service_time(value)
+        return dt.timestamp() if dt else None
+    def row(name,state,last=None,attempt=None,detail=None):
+        return {"name":name,"state":state,"last":last,"attempt":attempt,"detail":detail}
+    def status(value):
+        return value if isinstance(value,dict) else {}
+    def observed(name, report, stamp, retained=False, success_limit=300):
+        attempt = epoch(report.get("updatedAt"))
+        if not connected:
+            return row(name,"unknown",stamp,attempt,"Scout bridge unavailable; upstream not verified")
+        if report.get("ok") is True:
+            return row(name,"connected" if attempt is not None and 0<=now-attempt<=success_limit else "last known",stamp,attempt)
+        if not attempt:
+            return row(name,"unknown",stamp,None,"No completed check")
+        code = safe_error_code(report.get("errorCode")) or safe_error_code(report.get("error"))
+        http = report.get("upstreamStatus")
+        label = "authentication failed" if http in (401,403) else "rate limited" if http==429 else "timeout" if http in (408,504) else "unavailable"
+        if not 0<=now-attempt<=success_limit:
+            label = "last known failure"
+        detail = ("HTTP "+str(http) if type(http) is int and 100<=http<=599 else "")
+        if code and code not in ("not_started",):
+            detail += (" · " if detail else "")+code
+        if retained:
+            detail += (" · " if detail else "")+"Historical data retained"
+        return row(name,label,stamp,attempt,detail or None)
+
+    feed, report = status(scout.get("siteFeed")),status(scout.get("siteFeedStatus"))
+    saved = status(scout.get("savedSquadron"))
+    feed_time = epoch(feed.get("generatedAt")) or epoch(saved.get("generatedAt"))
+    result = [observed("Squadron website feed",report,feed_time,bool(feed or saved),900)]
+    cf = safe_error_code(report.get("errorCode")) or safe_error_code(report.get("error"))
+    checked = epoch(report.get("updatedAt"))
+    if connected and cf in ("1101","1102","cloudflare_1101","cloudflare_1102") and checked:
+        result.append(row("Cloudflare upstream", "unavailable" if 0<=now-checked<=900 else "last known failure",
+                          None,checked,"Website request reported "+cf+"; not a global outage check"))
+    else:
+        result.append(row("Cloudflare upstream","unknown",None,None,"No separate probe; website errors only"))
+    with app.mining_lock:
+        mining = dict(app.mining_status)
+    for key,label in (("deposits","Shared mining deposits"),("centers","Shared mining centers")):
+        data = dict(status(mining.get(key+"Diagnostics")))
+        data.update(ok=mining.get(key+"Ok"),updatedAt=mining.get("updatedAt"))
+        # The report time is the attempt, not the last successful record time.
+        stamp = epoch(mining.get("updatedAt")) if data["ok"] is True else None
+        retained = key=="centers" and mining.get("centersSource")=="cache"
+        result.append(observed(label,data,stamp,retained,300))
+    with app.sourcing_lock:
+        job = dict(app.sourcing_job)
+    stamp = epoch(job.get("completedAt"))
+    if job.get("status")=="running":
+        result.append(row("Spansh market sourcing","checking",None,None,"Existing search in progress"))
+    elif stamp:
+        failed = bool(job.get("failedQueries")) or job.get("status")=="failed"
+        label = ("last known failure" if failed else "last known") if not 0<=now-stamp<=300 else ("partial or failed" if failed else "last known")
+        result.append(row("Spansh market sourcing",label,None,stamp,
+                          "Last search included failed queries" if failed else "Last search completed; may use cached results"))
+    else:
+        result.append(row("Spansh market sourcing","unknown",None,None,"No completed search recorded"))
+    result.append(row("Spansh route planning","unknown",None,None,"No independent route-provider observation; see Route Director"))
+    return result
+
+
 def intelligence_snapshot(app, action):
     if action not in ("status", "incremental", "full", "cancel", "export"):
         raise ValueError("invalid_intelligence_action")
@@ -1983,9 +2048,10 @@ def intelligence_snapshot(app, action):
     with _provider_lock:
         for provider in PROVIDERS:
             row = dict(_provider_health.get(provider) or health(provider, "unknown"))
-            if row["state"] == "connected" and now - row["last"] > 300:
-                row["state"] = "stale"
+            if row.get("attempt") and now - row["attempt"] > 300:
+                row["state"] = "last known" if row["state"]=="connected" else "last known failure"
             rows.append(row)
+    rows.extend(connection_health(app, scout, connected, now))
     # Commodity sourcing in this release uses Spansh. Never probe a dormant service.
     rows.append(health("Ardent Insight", "not configured", detail="This HUD uses Spansh for sourcing."))
     return {"ok": True, "health": rows, "store": stats, "problem": transport, "action": action}

@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.60 — Passive connection health
+
+The Intelligence page distinguishes current observed responses, prior observations, failures and untested services. Includes the squadron website feed, reported Cloudflare upstream errors, shared deposits and centers, and Spansh market sourcing. Route-planner status remains unknown unless independently observed; a successful cached market result does not establish provider availability. No new probes or polling.
+
 ## Mongrel HUD 0.18.59 — Shared mining deposit reference
 
 Retains validated shared deposit coordinates from successful existing reads for up to eight systems, 500 deposits per system, 512 KiB total and 30 days. Historical records are displayed separately in the iPad Mining Database browser when live deposit data is unavailable; no automatic compass selection, navigation, duplicate review or sharing from the saved reference. New successful reads supersede old records. Existing mining centers and local reports are unchanged.
