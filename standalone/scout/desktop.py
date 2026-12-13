@@ -62,8 +62,11 @@ def display_snapshot(snapshot):
 
 
 class Desktop:
-    def __init__(self, root, directory, preferences_root, preference_status, *, show_window=False):
+    def __init__(self, root, directory, preferences_root, preference_status, *, show_window=False,
+                 dev_bridge=None, bridge_url=None):
         self.root = root
+        self.dev_bridge = dev_bridge
+        self.bridge_url = bridge_url
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
@@ -139,6 +142,9 @@ class Desktop:
         self.startup_checkbox.pack(side="left", padx=8)
         ttk.Button(startup_controls, text="Diagnostics", style="Scout.TButton",
                    command=self.show_diagnostics).pack(side="right")
+        if self.dev_bridge is not None:
+            ttk.Button(frame, text="Development bridge connection", style="Scout.TButton",
+                       command=self.show_bridge).pack(anchor="w", pady=(0, 6))
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
         tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
         self.tray_text = tk.StringVar(value="Initializing optional tray…")
@@ -167,6 +173,8 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
+        if self.dev_bridge is not None:
+            self.dev_bridge.publish(snapshot)
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key, value in display_snapshot(snapshot).items():
             self.labels[key].set(value)
@@ -224,6 +232,23 @@ class Desktop:
         self.start_with_windows.set(status == "enabled")
         self.startup_checkbox.configure(state="normal" if status in {"enabled", "disabled"} else "disabled")
         self.startup_text.set("Windows startup: " + status)
+
+    def show_bridge(self):
+        if self.dev_bridge is None:
+            return
+        window = tk.Toplevel(self.root)
+        window.title("Local development bridge")
+        window.configure(bg=BG)
+        tk.Label(window, text="Read-only loopback connection · session token",
+                 bg=BG, fg=ACCENT).pack(anchor="w", padx=12, pady=12)
+        for label, value in (("Endpoint", self.bridge_url), ("Bearer token", self.dev_bridge.token)):
+            tk.Label(window, text=label, bg=BG, fg=MUTED).pack(anchor="w", padx=12)
+            field = ttk.Entry(window, width=70)
+            field.insert(0, value)
+            field.configure(state="readonly")
+            field.pack(fill="x", padx=12, pady=(0, 8))
+        tk.Label(window, text="Do not share this token. It is not a production credential.",
+                 bg=BG, fg=MUTED).pack(anchor="w", padx=12, pady=(0, 12))
 
     def show_diagnostics(self):
         window = tk.Toplevel(self.root)
@@ -303,6 +328,7 @@ def main():
     parser.add_argument("--journal-dir", type=Path, help="Override saved folder for this run only.")
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
+    parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
     args = parser.parse_args()
     if args.self_test is not None:
         from qualification import qualify
@@ -310,6 +336,8 @@ def main():
     preferences_root = settings_root()
     lock = InstanceLock(preferences_root)
     app = None
+    dev_bridge = None
+    bridge_url = None
     try:
         try:
             acquired = lock.acquire()
@@ -323,8 +351,16 @@ def main():
             return 1
         saved, status = load_preferences(preferences_root)
         root = tk.Tk()
+        if args.dev_bridge:
+            from dev_bridge import Bridge
+            try:
+                dev_bridge = Bridge()
+                bridge_url = dev_bridge.start()
+            except OSError:
+                dev_bridge = None
+                messagebox.showwarning("Mongrel Scout", "Development bridge unavailable; continuing without it.", parent=root)
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
-                      show_window=args.show_window)
+                      show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
         root.mainloop()
     finally:
         # Keep the instance lock until the background journal worker has stopped.
@@ -333,6 +369,8 @@ def main():
             app.tray.close()
             app.tray.join()
             app.executor.shutdown(wait=True, cancel_futures=True)
+        if dev_bridge is not None:
+            dev_bridge.close()
         lock.close()
     if app is not None and app.restart_requested:
         try:

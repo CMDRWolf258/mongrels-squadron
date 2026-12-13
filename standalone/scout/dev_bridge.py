@@ -1,0 +1,141 @@
+"""Isolated read-only development bridge. Never starts on import.
+
+Loopback/ephemeral port and per-instance token; no production protocol,
+writes, discovery, CORS, credentials or website operations.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import hmac
+import json
+import secrets
+import threading
+
+SCHEMA = 1
+MAX_BODY = 16 * 1024
+
+
+def _text(value):
+    return value[:256] if isinstance(value, str) else ""
+
+
+def _count(value):
+    return value if type(value) is int and 0 <= value <= 2**31 - 1 else None
+
+
+def project(snapshot):
+    data = snapshot if isinstance(snapshot, dict) else {}
+    status = data.get("status")
+    if status not in ("observed", "no_journal", "unavailable", "failed"):
+        status = "not_read"
+    observed = status == "observed"
+    obs = (data.get("observation") or {}) if observed else {}
+    inv = (data.get("inventory") or {}) if observed else {}
+    ship = inv.get("ship") or {}
+    cargo = inv.get("cargo") or {}
+    return {
+        "schemaVersion": SCHEMA,
+        "source": "standalone-scout-development",
+        "historicalOnly": True,
+        "liveGalaxyVerified": False,
+        "reportingEnabled": False,
+        "readerStatus": status,
+        "recovering": bool(data.get("unread")) if observed else False,
+        "shutdownObserved": bool(obs.get("shutdown_observed")),
+        "commander": _text(obs.get("commander")),
+        "system": _text(obs.get("system")),
+        "ship": {"name": _text(ship.get("ShipName")),
+                 "type": _text(ship.get("type") or obs.get("ship")),
+                 "cargoCapacity": _count(ship.get("CargoCapacity"))},
+        "cargoCount": _count(cargo.get("count")),
+        "observedAt": _text(obs.get("timestamp")),
+    }
+
+
+class LocalServer(HTTPServer):
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(2)
+        return sock, address
+
+
+class Bridge:
+    def __init__(self):
+        self.token = secrets.token_urlsafe(32)
+        self._lock = threading.Lock()
+        self._state = project(None)
+        self._updated_at = None
+        self._server = None
+        self._thread = None
+
+    def publish(self, snapshot):
+        projected = project(snapshot)
+        with self._lock:
+            self._state = projected
+            self._updated_at = datetime.now(timezone.utc).isoformat()
+
+    def start(self):
+        if self._server is not None:
+            raise RuntimeError("Bridge already started")
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass  # Do not log authentication or journal data.
+
+            def send_json(self, code, body):
+                raw = json.dumps(body, ensure_ascii=True, allow_nan=False).encode("ascii")
+                if len(raw) > MAX_BODY:
+                    code, raw = 500, b'{"error":"response_too_large"}'
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(raw)
+                self.close_connection = True
+
+            def do_GET(self):
+                expected_host = "127.0.0.1:" + str(self.server.server_port)
+                if self.headers.get_all("Host") != [expected_host] or self.headers.get("Origin") is not None:
+                    self.send_json(403, {"error": "local_client_required"})
+                    return
+                auth = self.headers.get_all("Authorization") or []
+                if len(auth) != 1 or not hmac.compare_digest(
+                        auth[0].encode("utf-8"), ("Bearer " + owner.token).encode("ascii")):
+                    self.send_json(401, {"error": "unauthorized"})
+                    return
+                with owner._lock:
+                    if self.path == "/dev/v1/health":
+                        body = {"schemaVersion": SCHEMA, "source": "standalone-scout-development",
+                                "historicalOnly": True, "reportingEnabled": False,
+                                "lastPublishedAt": owner._updated_at}
+                    elif self.path == "/dev/v1/state":
+                        body = {**owner._state, "lastPublishedAt": owner._updated_at}
+                    else:
+                        body = None
+                self.send_json(200, body) if body is not None else self.send_json(404, {"error": "not_found"})
+
+            def do_POST(self):
+                self.send_json(405, {"error": "read_only"})
+
+            do_PUT = do_POST
+            do_PATCH = do_POST
+            do_DELETE = do_POST
+            do_OPTIONS = do_POST
+
+        self._server = LocalServer(("127.0.0.1", 0), Handler)
+        self._thread = threading.Thread(target=self._server.serve_forever,
+                                        kwargs={"poll_interval": 0.2},
+                                        name="ScoutDevelopmentBridge", daemon=True)
+        self._thread.start()
+        return "http://127.0.0.1:" + str(self._server.server_port)
+
+    def close(self):
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._thread.join(3)
+            self._server = self._thread = None
