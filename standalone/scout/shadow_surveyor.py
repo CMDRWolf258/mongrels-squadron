@@ -74,13 +74,7 @@ class ShadowSurveyor:
                                        self.address, historic=True)
             if result is not None:
                 self.accepted += 1
-                bio = result.get("exobiology") or {}
-                self.latest = {
-                    "estimatedUnsold": result.get("unsoldEstimate"),
-                    "estimateCoverage": result.get("unsoldValueCoverage"),
-                    "observedCartographicSales": result.get("confirmedSalesLifetime"),
-                    "observedBiologicalSales": bio.get("confirmedSalesLifetime"),
-                }
+                self.latest = None
         except Exception:
             # A malformed event or storage failure must not break the reader.
             # Suppress the partial result instead of reporting it as complete.
@@ -88,6 +82,19 @@ class ShadowSurveyor:
             self.latest = None
 
     def snapshot(self):
+        if not self.failed and self.accepted and self.latest is None:
+            try:
+                result = self.ledger.snapshot(self.commander)
+                bio = result.get("exobiology") or {}
+                self.latest = {
+                    "estimatedUnsold": result.get("unsoldEstimate"),
+                    "estimateCoverage": result.get("unsoldValueCoverage"),
+                    "observedCartographicSales": result.get("confirmedSalesLifetime"),
+                    "observedBiologicalSales": bio.get("confirmedSalesLifetime"),
+                }
+            except Exception:
+                self.failed = True
+                self.latest = None
         return {"historicalOnly": True, "liveGalaxyVerified": False,
                 "status": "failed" if self.failed else "limited" if self.limited else
                 "observed" if self.latest is not None else "no_observations",
