@@ -146,6 +146,24 @@ class ComparisonDialog:
                 self.table.insert("", "end", values=(label, "Not comparable",
                                   str(value) if value is not None and value != "" else "Unknown",
                                   "Unknown", "Historical only"))
+        if isinstance(result, dict) and result.get("status") == "compared_historical":
+            survey = result.get("explorationDiagnostics") or {}
+            counts, totals = survey.get("eventCounts") or {}, survey.get("totals") or {}
+            for label, value in (
+                    ("Surveyor replay", survey.get("status")),
+                    ("Accepted survey events", survey.get("accepted")),
+                    ("Arrival events", counts.get("arrivals")),
+                    ("Discovery scan events", counts.get("discoveryScans")),
+                    ("Body scan events", counts.get("bodyScans")),
+                    ("Mapping events", counts.get("mappingEvents")),
+                    ("Organic scan events", counts.get("organicEvents")),
+                    ("Estimated unsold (Cr)", totals.get("estimatedUnsold")),
+                    ("Bodies valued", totals.get("estimateCoverage")),
+                    ("Replay carto sales (Cr)", totals.get("observedCartographicSales")),
+                    ("Replay bio sales (Cr)", totals.get("observedBiologicalSales"))):
+                self.table.insert("", "end", values=(label, "Not comparable",
+                    f"{value:,}" if type(value) is int else str(value) if value is not None else "Unknown",
+                    "Unknown", "Bounded historical replay"))
         self.status.set(summary)
 
     def refresh(self):

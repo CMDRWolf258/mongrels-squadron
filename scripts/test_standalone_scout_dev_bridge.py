@@ -32,6 +32,7 @@ try:
     assert request("/dev/v1/state", method="POST")[0] == 405
     assert request("/v1/state")[0] == 404
     assert request("/dev/v1/state")[1]["readerStatus"] == "not_read"
+    assert request("/dev/v1/state")[1]["explorationDiagnostics"]["status"] == "disabled"
     assert request("/dev/v1/state")[1]["routeRecovery"]["route"] is None
     snapshot = {"status":"observed", "unread":True,
                 "observation":{"commander":"Synthetic", "system":"Diaba",
@@ -79,6 +80,7 @@ lock.close.side_effect = lambda: events.append("release")
 app = Mock()
 app.restart_requested = False
 app.executor.shutdown.side_effect = lambda **kwargs: events.append("worker")
+app.close_surveyor.side_effect = lambda: events.append("surveyor")
 app.tray.join.side_effect = lambda: events.append("tray")
 root = Mock()
 dev = Mock()
@@ -93,11 +95,11 @@ with patch.object(desktop, "InstanceLock", return_value=lock), \
         assert desktop.main() == 0
     bridge_factory.assert_not_called()
     assert factory.call_args.kwargs["dev_bridge"] is None
-    assert events == ["tray", "worker", "release"]
+    assert events == ["tray", "worker", "surveyor", "release"]
     events.clear()
     with patch.object(sys, "argv", ["desktop.py", "--dev-bridge"]):
         assert desktop.main() == 0
     bridge_factory.assert_called_once()
     assert factory.call_args.kwargs["dev_bridge"] is dev
-    assert events == ["tray", "worker", "bridge", "release"]
+    assert events == ["tray", "worker", "surveyor", "bridge", "release"]
 print("Standalone desktop development bridge opt-in and shutdown fixtures passed")

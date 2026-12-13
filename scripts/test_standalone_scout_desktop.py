@@ -64,3 +64,26 @@ app.future.set_exception(RuntimeError("synthetic"))
 app.tick()
 assert seen == [{"status":"failed"}] and app.reader is None
 print("Standalone Scout desktop historical display and worker fixtures passed")
+
+
+from shadow_surveyor import ShadowSurveyor
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    journal = root / "Journal.2026-12-13T090000.01.log"
+    journal.write_text(event("Commander",Name="Pilot")+
+                       event("Location",StarSystem="Diaba",SystemAddress=123)+
+                       event("Scan",SystemAddress=123,BodyID=2,BodyName="Diaba 2",
+                             PlanetClass="Water world",MassEM=0.9,WasDiscovered=False,
+                             WasMapped=False,ScanType="Detailed"),encoding="utf-8")
+    shadow = ShadowSurveyor()
+    try:
+        reader, snap = Desktop.read(None,root,shadow)
+        assert snap["shadowSurveyor"]["status"] == "observed"
+        assert snap["shadowSurveyor"]["eventCounts"]["bodyScans"] == 1
+        old_path = shadow.ledger.path
+        _, snap = Desktop.read(None,root/"absent",shadow)
+        assert snap["status"] == "unavailable" and not old_path.exists()
+        assert shadow.snapshot()["totals"] is None
+    finally:
+        shadow.close()
+print("Desktop opt-in disposable Surveyor lifecycle fixtures passed")
