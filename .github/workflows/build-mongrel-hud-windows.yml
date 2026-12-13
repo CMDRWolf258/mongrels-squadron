@@ -72,6 +72,9 @@ jobs:
           python -m pip check
           python -m pip freeze
 
+      - name: Exercise Windows updater rollback with inert fixtures
+        run: python scripts/test_hud_updater.py
+
       - name: Build standalone executable
         shell: pwsh
         run: |
