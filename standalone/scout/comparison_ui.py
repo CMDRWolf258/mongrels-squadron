@@ -63,13 +63,14 @@ def evidence(result, key):
 
 
 class ComparisonDialog:
-    def __init__(self, root, endpoint, token):
+    def __init__(self, root, endpoint, token, *, fetcher=fetch_comparison):
         self.window = tk.Toplevel(root)
         self.window.title("Mongrel Scout — HUD-source comparison")
         self.window.geometry("970x390")
         self.window.configure(bg="#091017")
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.endpoint, self.token = endpoint, token
+        self.fetcher = fetcher
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutCompare")
         self.future = None
         self.closed = False
@@ -110,7 +111,7 @@ class ComparisonDialog:
         self.render(None)
         self.status.set("Reading both local sources…")
         self.button.configure(state="disabled")
-        self.future = self.worker.submit(fetch_comparison, self.endpoint, self.token)
+        self.future = self.worker.submit(self.fetcher, self.endpoint, self.token)
         self.after_id = self.window.after(100, self.check)
 
     def check(self):
@@ -139,4 +140,5 @@ class ComparisonDialog:
             self.window.after_cancel(self.after_id)
         self.worker.shutdown(wait=False, cancel_futures=True)
         self.token = None
+        self.endpoint = None
         self.window.destroy()

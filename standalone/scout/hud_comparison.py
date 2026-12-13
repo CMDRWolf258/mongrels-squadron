@@ -177,17 +177,29 @@ def compare(development, production, now=None):
     return result
 
 
+def validate_connection(endpoint, token):
+    port = endpoint_port(endpoint)
+    if not isinstance(token, str) or not TOKEN.fullmatch(token):
+        raise ValueError("invalid_session_token")
+    return port
+
+
+def fetch_development(endpoint, token):
+    return read_json(validate_connection(endpoint, token), "/dev/v1/state", MAX_BODY, token)
+
+
+def unavailable_comparison(status="connection_or_contract_error"):
+    return {"source": "standalone-scout-comparison", "historicalOnly": True,
+            "reportingEnabled": False, "status": status, "fields": {}}
+
+
 def fetch_comparison(endpoint, token):
     try:
-        port = endpoint_port(endpoint)
-        if not isinstance(token, str) or not TOKEN.fullmatch(token):
-            raise ValueError("invalid_session_token")
-        development = read_json(port, "/dev/v1/state", MAX_BODY, token)
+        development = fetch_development(endpoint, token)
         production = read_json(PRODUCTION_PORT, "/v1/state", MAX_PRODUCTION_BODY)
         return compare(development, production)
     except (OSError, ValueError, http.client.HTTPException, RecursionError):
-        return {"source": "standalone-scout-comparison", "historicalOnly": True,
-                "reportingEnabled": False, "status": "connection_or_contract_error", "fields": {}}
+        return unavailable_comparison()
 
 
 def main():
