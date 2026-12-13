@@ -10668,6 +10668,15 @@ $ErrorActionPreference='Stop'
 function Write-UpdateLog([string]$Message) {
   try { Add-Content -LiteralPath $LogPath -Value ((Get-Date).ToString('o') + ' ' + $Message) -Encoding UTF8 } catch {}
 }
+function Get-UpdateHash([string]$Path) {
+  $stream=[System.IO.File]::OpenRead($Path)
+  try {
+    $sha=[System.Security.Cryptography.SHA256]::Create()
+    try {
+      return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-','').ToLowerInvariant()
+    } finally { $sha.Dispose() }
+  } finally { $stream.Dispose() }
+}
 function Copy-WithRetry([string]$Source,[string]$Destination,[int]$Attempts=300) {
   $last=''
   for ($i=0; $i -lt $Attempts; $i++) {
@@ -10697,19 +10706,19 @@ try {
   $parentExited=$true
   Write-UpdateLog 'hud child process exited; waiting for executable lock to clear'
 
-  $actualStaged=(Get-FileHash -LiteralPath $Staged -Algorithm SHA256).Hash.ToLowerInvariant()
+  $actualStaged=(Get-UpdateHash $Staged)
   if ($actualStaged -ne $ExpectedHash.ToLowerInvariant()) { throw 'staged_hash_mismatch' }
 
-  $originalHash=(Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant()
+  $originalHash=(Get-UpdateHash $Target)
   $backup=$Target + '.old.' + [guid]::NewGuid().ToString('N')
   Copy-WithRetry $Target $backup 300
-  if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ne $originalHash) { throw 'backup_hash_mismatch' }
+  if ((Get-UpdateHash $backup) -ne $originalHash) { throw 'backup_hash_mismatch' }
   $backupVerified=$true
   Write-UpdateLog 'backup created and verified'
 
   $targetTouched=$true
   Copy-WithRetry $Staged $Target 300
-  $actualTarget=(Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant()
+  $actualTarget=(Get-UpdateHash $Target)
   if ($actualTarget -ne $actualStaged) { throw 'target_hash_mismatch' }
   Write-UpdateLog 'replacement verified'
 
@@ -10726,9 +10735,9 @@ try {
   $safeToLaunch=$parentExited -and (-not $targetTouched)
   if ($targetTouched -and $backupVerified) {
     try {
-      if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant() -ne $originalHash) { throw 'rollback_backup_hash_mismatch' }
+      if ((Get-UpdateHash $backup) -ne $originalHash) { throw 'rollback_backup_hash_mismatch' }
       Copy-WithRetry $backup $Target 100
-      if ((Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $originalHash) { throw 'rollback_target_hash_mismatch' }
+      if ((Get-UpdateHash $Target) -ne $originalHash) { throw 'rollback_target_hash_mismatch' }
       $safeToLaunch=$true
       Write-UpdateLog 'rollback restored previous executable'
     } catch {
