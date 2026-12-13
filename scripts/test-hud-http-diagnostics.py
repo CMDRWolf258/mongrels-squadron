@@ -518,6 +518,42 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.assertTrue(self.app.mining_status["ok"])
             self.assertEqual(self.app.mining_status["depositsCheckedAt"],stamp)
 
+    def test_event_session_mismatch_and_replay_protection(self):
+        self.app.store.data["eventCursor"]={"sessionId":"old","seq":2}
+        self.app.store.data["bounty"]={"unclaimed":10}
+        event={"sessionId":"new","seq":1,"type":"bounty.awarded","totalReward":100}
+        payload={"sessionId":"new","after":0,"latestSeq":1,"events":[event]}
+        with patch.object(hud.urllib.request,"urlopen",return_value=Response(payload)):
+            with self.assertRaisesRegex(ValueError,"scout_event_session_changed"):
+                self.app.poll_scout_events({"sessionId":"old"})
+        self.assertEqual(self.app.store.data["eventCursor"],{"sessionId":"old","seq":2})
+        with patch.object(self.app,"handle_voice_event") as voice:
+            with patch.object(hud.urllib.request,"urlopen",return_value=Response(payload)):
+                self.app.poll_scout_events({"sessionId":"new"})
+            self.app.process_scout_event(event,cursor={"sessionId":"new","seq":1})
+            self.assertEqual(voice.call_count,1)
+        self.assertEqual(self.app.store.data["bounty"]["unclaimed"],110)
+        restored=hud.LocalStore(self.app.store.path)
+        self.assertEqual(restored.data["eventCursor"],{"sessionId":"new","seq":1})
+        self.assertEqual(restored.data["bounty"]["unclaimed"],110)
+
+    def test_event_gap_and_failed_checkpoint(self):
+        self.app.store.data["eventCursor"]={"sessionId":"one","seq":1}
+        self.app.store.data["bounty"]={"unclaimed":10}
+        event={"sessionId":"one","seq":4,"type":"bounty.awarded","totalReward":100}
+        payload={"sessionId":"one","after":1,"latestSeq":4,"events":[event]}
+        with patch.object(self.app,"handle_voice_event"):
+            with patch.object(hud.urllib.request,"urlopen",return_value=Response(payload)):
+                self.app.poll_scout_events({"sessionId":"one"})
+        self.assertEqual(self.app.store.data["eventRecoveryGap"]["missing"],2)
+        self.assertIn("incomplete",self.app.scout_event_status)
+        self.assertEqual(self.app.store.data["bounty"]["unclaimed"],110)
+        with patch.object(self.app.store,"save",side_effect=OSError("disk unavailable")):
+            with self.assertRaises(OSError):
+                self.app.process_scout_event({**event,"seq":5},cursor={"sessionId":"one","seq":5})
+        self.assertEqual(self.app.store.data["eventCursor"]["seq"],4)
+        self.assertEqual(self.app.store.data["bounty"]["unclaimed"],110)
+
     def test_render_error_snapshot_only_contains_panel_and_type(self):
         self.app.panel_windows = {"mission": {"renderError": "private mscout_token", "renderErrorType": "ValueError"}}
         errors = self.app.controller_state()["renderErrors"]
