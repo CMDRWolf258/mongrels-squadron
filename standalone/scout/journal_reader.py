@@ -14,6 +14,9 @@ from inventory import ShipInventory
 MAX_LINE = 256 * 1024
 MAX_READ = 1024 * 1024
 MAX_STATUS = 64 * 1024
+MAX_REPLAY_PARTS = 16
+MAX_PRIOR_BYTES = 64 * 1024 * 1024
+MAX_CLI_POLLS = 64
 JOURNAL_NAME = re.compile(r"Journal\.\d{4}-\d{2}-\d{2}T\d{6}\.\d+\.log\Z", re.I)
 
 
@@ -105,13 +108,18 @@ def status_snapshot(directory: Path) -> dict:
         return {"status": "invalid"}
 
 
+def journal_key(path: Path) -> tuple[str, int]:
+    session, part, _ = path.name.rsplit(".", 2)
+    return session, int(part)
+
+
 def default_directory() -> Path:
     # Windows default only. Redirected Saved Games and custom paths use --journal-dir.
     return Path.home() / "Saved Games" / "Frontier Developments" / "Elite Dangerous"
 
 
 class JournalReader:
-    """Bounded incremental read of the newest modern journal, with volatile cursor.
+    """Bounded incremental read of the newest modern journal session, with volatile cursor.
 
     This is an observation, not proof of a running game or live-galaxy eligibility.
     Continuity is retained only for a verified adjacent part of the same session.
@@ -124,6 +132,7 @@ class JournalReader:
         self.discarding = False
         self.observation = Observation()
         self.inventory = ShipInventory()
+        self.partial_line = False
 
     def _reset(self, path=None, identity=None):
         self.path = path
@@ -132,6 +141,7 @@ class JournalReader:
         self.discarding = False
         self.observation = Observation()
         self.inventory = ShipInventory()
+        self.partial_line = False
 
     def _continuous(self, newest: Path, stream) -> bool:
         if self.path is None or self.discarding or self.observation.shutdown_observed:
@@ -157,16 +167,55 @@ class JournalReader:
         finally:
             stream.seek(0)
 
+    def _replay_parts(self, newest: Path) -> list[Path]:
+        """Select a bounded contiguous suffix of the newest filename session."""
+        session, last = journal_key(newest)
+        parts: dict[int, Path | None] = {}
+        for path in self.directory.iterdir():
+            if not JOURNAL_NAME.fullmatch(path.name) or not path.is_file():
+                continue
+            key, number = journal_key(path)
+            if key != session or not last - MAX_REPLAY_PARTS < number <= last:
+                continue
+            parts[number] = path if number not in parts else None
+        if parts.get(last) != newest:
+            return [newest]
+        result = [newest]
+        prior_bytes = 0
+        for number in range(last - 1, max(0, last - MAX_REPLAY_PARTS), -1):
+            path = parts.get(number)
+            if path is None:
+                break
+            prior_bytes += path.stat().st_size
+            if prior_bytes > MAX_PRIOR_BYTES:
+                break
+            result.append(path)
+        return list(reversed(result))
+
+    def _select_part(self, newest: Path) -> Path:
+        parts = self._replay_parts(newest)
+        if self.path is None or journal_key(self.path)[0] != journal_key(newest)[0]:
+            return parts[0]
+        if self.path == newest or self.path not in parts:
+            return newest
+        stat = self.path.stat()
+        if (stat.st_dev, stat.st_ino) != self.identity or stat.st_size < self.offset:
+            return newest
+        if stat.st_size > self.offset and not self.partial_line:
+            return self.path
+        return parts[parts.index(self.path) + 1]
+
     def poll(self) -> dict:
         try:
             candidates = (p for p in self.directory.iterdir()
                           if JOURNAL_NAME.fullmatch(p.name) and p.is_file())
             # Numeric part ordering avoids part 100 sorting before part 99.
-            newest = max(candidates, key=lambda p: (p.name.rsplit(".", 2)[0],
-                         int(p.name.rsplit(".", 2)[1])), default=None)
+            newest = max(candidates, key=journal_key, default=None)
             if newest is None:
                 self._reset()
                 return self.snapshot("no_journal")
+            latest = newest
+            newest = self._select_part(latest)
             with newest.open("rb") as stream:
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
@@ -178,6 +227,7 @@ class JournalReader:
                 elif identity != self.identity or stat.st_size < self.offset:
                     self._reset(newest, identity)
                 stream.seek(self.offset)
+                self.partial_line = False
                 remaining = MAX_READ
                 while remaining >= MAX_LINE + 1:
                     start = stream.tell()
@@ -193,6 +243,7 @@ class JournalReader:
                     if not complete:
                         # A game write may be in progress. Retry from its beginning.
                         self.offset = start
+                        self.partial_line = True
                         break
                     self.offset = stream.tell()
                     try:
@@ -208,16 +259,18 @@ class JournalReader:
                             self.inventory.observe(event, self.observation.commander)
                 # Resolve only after all available journal entries have been read.
                 # A still-unread mutation might otherwise invalidate the reference.
-                if stream.tell() == self.offset and os.fstat(stream.fileno()).st_size == self.offset:
+                size = os.fstat(stream.fileno()).st_size
+                replaying = newest != latest
+                if not replaying and stream.tell() == self.offset and size == self.offset:
                     self.inventory.resolve(self.directory)
-                return self.snapshot("observed", unread=stat.st_size > self.offset)
+                return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
         except OSError:
             # Do not serve previously observed identity as a fresh successful read.
             return self.snapshot("unavailable")
 
-    def snapshot(self, status: str, unread: bool = False) -> dict:
+    def snapshot(self, status: str, unread: bool = False, replaying: bool = False) -> dict:
         return {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
-                "unread": unread, "observation": asdict(self.observation)
+                "unread": unread, "replayingPriorPart": replaying, "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
                 "inventory": self.inventory.snapshot() if status == "observed" else None}
@@ -227,7 +280,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--journal-dir", type=Path, default=default_directory())
     args = parser.parse_args()
-    result = JournalReader(args.journal_dir).poll()
+    reader = JournalReader(args.journal_dir)
+    result = reader.poll()
+    for _ in range(MAX_CLI_POLLS - 1):
+        if not result["unread"] or (reader.partial_line and not result["replayingPriorPart"]):
+            break
+        result = reader.poll()
     print(json.dumps(result, ensure_ascii=True, indent=2))
     return 0 if result["status"] == "observed" else 1
 
