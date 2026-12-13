@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 tk = types.ModuleType("tkinter")
 tk.filedialog = types.SimpleNamespace()
 tk.ttk = types.SimpleNamespace()
+tk.messagebox = types.SimpleNamespace()
 sys.modules.setdefault("tkinter", tk)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "standalone" / "scout"))
 from desktop import Desktop, display_snapshot
