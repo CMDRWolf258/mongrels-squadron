@@ -13,6 +13,7 @@ import secrets
 import threading
 from inventory_comparison import amount, boolean, standalone_totals
 from navigation_observation import project_navigation
+from route_recovery import route_summary
 
 SCHEMA = 1
 MAX_BODY = 16 * 1024
@@ -51,6 +52,7 @@ def project(snapshot):
         "systemObservedAt": _text(obs.get("system_timestamp")),
         "systemSource": obs.get("system_source") if obs.get("system_source") in ("Location", "FSDJump", "CarrierJump") else "",
         "navigationObservation": project_navigation(data.get("navigationObservation") if observed else None),
+        "routeRecovery": route_summary(data.get("routeRecovery") if observed and not data.get("unread") and not obs.get("shutdown_observed") else None),
         "ship": {"name": _text(ship.get("ShipName")),
                  "type": _text(ship.get("type")),
                  "shipId": _count(ship.get("shipId")),

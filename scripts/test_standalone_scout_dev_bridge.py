@@ -32,6 +32,7 @@ try:
     assert request("/dev/v1/state", method="POST")[0] == 405
     assert request("/v1/state")[0] == 404
     assert request("/dev/v1/state")[1]["readerStatus"] == "not_read"
+    assert request("/dev/v1/state")[1]["routeRecovery"]["route"] is None
     snapshot = {"status":"observed", "unread":True,
                 "observation":{"commander":"Synthetic", "system":"Diaba",
                                "timestamp":"2026-12-13T00:00:00Z", "private":"DO NOT SEND"},

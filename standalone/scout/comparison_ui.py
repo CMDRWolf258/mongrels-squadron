@@ -131,7 +131,11 @@ class ComparisonDialog:
                     ("FSD target address", target.get("address")),
                     ("Target star class", target.get("starClass")),
                     ("Reported jumps", target.get("remainingJumps")),
-                    ("Route event", signal.get("event"))):
+                    ("Route event", signal.get("event")),
+                    ("Route recovery", (result.get("routeRecovery") or {}).get("status")),
+                    ("Plotted destination", ((result.get("routeRecovery") or {}).get("route") or {}).get("destination")),
+                    ("Plotted jumps", ((result.get("routeRecovery") or {}).get("route") or {}).get("jumpCount")),
+                    ("Plotted distance (ly)", ((result.get("routeRecovery") or {}).get("route") or {}).get("distanceLy"))):
                 self.table.insert("", "end", values=(label, "Not comparable",
                                   str(value) if value is not None and value != "" else "Unknown",
                                   "Unknown", "Historical only"))

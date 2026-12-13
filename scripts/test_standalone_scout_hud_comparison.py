@@ -142,3 +142,25 @@ assert compare({**nav_dev,"navigationObservation":{**nav_dev["navigationObservat
     "system":{**nav_dev["navigationObservation"]["system"],"name":"Other"}}},nav_prod,now)["fields"]["systemAddress"]["status"] == "unknown"
 assert project({"status":"unavailable","navigationObservation":nav})["navigationObservation"]["target"] is None
 print("System identity and standalone navigation-only comparison fixtures passed")
+
+
+# Full waypoint lists remain local; bridge comparison accepts only a
+# timestamp- and origin-associated, historical route summary.
+from route_recovery import route_summary
+route = {"historicalOnly":True,"status":"matched_historical","route":{
+    "source":"matchedNavRouteSidecar","observedAt":stamp,"waypoints":[
+        {"name":"Diaba","address":"18446744073709551614","coordinates":[1,-2,3],"starClass":"K"},
+        {"name":"Sol","address":"10477373803","coordinates":[4,2,3],"starClass":"G"}]}}
+summary = route_summary(route)
+assert summary["route"]["distanceLy"] == 5 and summary["route"]["jumpCount"] == 1
+assert "waypoints" not in summary["route"]
+with_route = {**nav_dev,"routeRecovery":summary}
+result = compare(with_route,nav_prod,now)
+assert result["routeRecovery"]["status"] == "matched_historical"
+assert result["routeRecovery"]["route"]["destination"] == "Sol"
+assert compare({**with_route,"navigationObservation":{**nav_dev["navigationObservation"],
+               "routeSignal":{"event":"NavRouteClear","observedAt":stamp}}},nav_prod,now)["routeRecovery"]["route"] is None
+assert compare({**with_route,"routeRecovery":{**summary,"route":{**summary["route"],"originAddress":"123"}}},
+               nav_prod,now)["routeRecovery"]["status"] == "invalid"
+assert project({"status":"observed","unread":True,"routeRecovery":route})["routeRecovery"]["route"] is None
+print("Historical route summary isolation and association fixtures passed")
