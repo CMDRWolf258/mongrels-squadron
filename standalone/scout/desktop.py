@@ -72,7 +72,10 @@ class Desktop:
         self.preferences_root = preferences_root
         self.reader = None
         self.shadow_surveyor = None
+        self.expedition = None
         if dev_bridge is not None:
+            from expedition_session import ExpeditionSession
+            self.expedition = ExpeditionSession(preferences_root)
             from shadow_surveyor import ShadowSurveyor
             self.shadow_surveyor = ShadowSurveyor()
         self.generation = 0
@@ -152,6 +155,8 @@ class Desktop:
                        command=self.show_bridge).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Compare with EDMC Scout", style="Scout.TButton",
                        command=self.show_comparison).pack(anchor="w", pady=(0, 6))
+            ttk.Button(frame, text="Development expedition", style="Scout.TButton",
+                       command=self.show_expedition).pack(anchor="w", pady=(0, 6))
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
         tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
         self.tray_text = tk.StringVar(value="Initializing optional tray…")
@@ -181,7 +186,10 @@ class Desktop:
     def render(self, snapshot):
         self.last_snapshot = snapshot
         if self.dev_bridge is not None:
-            self.dev_bridge.publish(snapshot)
+            published = dict(snapshot) if isinstance(snapshot,dict) else {}
+            if self.expedition is not None:
+                published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
+            self.dev_bridge.publish(published)
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key, value in display_snapshot(snapshot).items():
             self.labels[key].set(value)
@@ -252,6 +260,33 @@ class Desktop:
         self.start_with_windows.set(status == "enabled")
         self.startup_checkbox.configure(state="normal" if status in {"enabled", "disabled"} else "disabled")
         self.startup_text.set("Windows startup: " + status)
+
+    def show_expedition(self):
+        if self.expedition is None:
+            return
+        window = tk.Toplevel(self.root)
+        window.title("Development expedition boundaries")
+        window.geometry("530x300")
+        window.configure(bg=BG)
+        tk.Label(window,text="LOCAL DEVELOPMENT ONLY",bg=BG,fg=ACCENT).pack(anchor="w",padx=12,pady=10)
+        tk.Label(window,text="Start/end markers persist. No credits, exclusions, or live expedition accounting. EDMC is unchanged.",
+                 bg=BG,fg=TEXT,wraplength=480,justify="left").pack(anchor="w",padx=12)
+        status = tk.StringVar()
+        tk.Label(window,textvariable=status,bg=BG,fg=TEXT,wraplength=480,justify="left").pack(anchor="w",padx=12,pady=12)
+        def refresh():
+            view = self.expedition.view(self.last_snapshot,self.directory)
+            status.set("\n".join([view["status"],"Started: "+str(view["startedAt"] or "—"),
+                                  "Ended: "+str(view["endedAt"] or "—")]))
+        def change(action):
+            try:
+                action(self.last_snapshot,self.directory)
+            except (ValueError,OSError) as exc:
+                messagebox.showwarning("Development expedition",str(exc),parent=window)
+            refresh()
+        ttk.Button(window,text="Start development expedition",command=lambda:change(self.expedition.start)).pack(anchor="w",padx=12)
+        ttk.Button(window,text="End development expedition",command=lambda:change(self.expedition.end)).pack(anchor="w",padx=12)
+        ttk.Button(window,text="Refresh",command=refresh).pack(anchor="w",padx=12)
+        refresh()
 
     def show_comparison(self):
         if self.dev_bridge is None:

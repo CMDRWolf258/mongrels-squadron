@@ -14,6 +14,7 @@ from navigation_observation import address, project_navigation
 from route_recovery import validate_summary
 from fuel_estimate import project_estimate, main_ship, close_times
 from exploration_diagnostics import project_exploration
+from expedition_session import project_session
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -296,6 +297,7 @@ def compare(development, production, now=None):
             or timestamp(detail["lastObservedAt"]) > dev_time):
         survey["systemDetail"] = None
     result["explorationDiagnostics"] = survey
+    result["expeditionDevelopment"] = project_session(dev.get("expeditionDevelopment"))
     result["status"] = "compared_historical"
     return result
 
