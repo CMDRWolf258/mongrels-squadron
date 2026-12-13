@@ -1752,7 +1752,11 @@ function intelRecovery(state){
     "not configured":"Check the integration settings on the PC.",
     "disabled":"Enable this feature in Mongrel Scout settings if needed.",
     "incompatible":"Update Scout and restart EDMC. Other HUD controls remain available.",
-    "stale":"Last observation is over five minutes old. Use the normal display or check the game connection.",
+    "stale":"The last observation is old. Check the normal display for current information.",
+    "last known":"An earlier observation is available. Current service availability is not independently verified.",
+    "last known failure":"The last recorded request failed; current availability is unknown.",
+    "partial or failed":"Some or all queries failed. Check the sourcing panel for details.",
+    "checking":"An existing request is in progress."
     "timeout":"The request timed out. Retry from its usual panel later.",
     "TLS validation failed":"Check the PC clock and trusted certificates. Keep verification enabled.",
     "authentication failed":"Check the local Windows profile or provider sign-in. No credentials are shown here.",
@@ -1784,9 +1788,9 @@ function renderIntelChecks(rows){
     var item=el("intelCheck"+i),summary=item.querySelector&&item.querySelector("summary");
     if(!summary)return;
     var label=row.state||"unknown";
-    summary.className=["connected","complete","scanning"].includes(label)?"good":["unknown","disabled","not configured","idle","cancelled"].includes(label)?"":"bad";
+    summary.className=["connected","complete","scanning"].includes(label)?"good":["unknown","disabled","not configured","idle","cancelled","last known","last known failure","checking"].includes(label)?"":"bad";
     summary.innerHTML=escapeHtml(row.name)+'<span>'+escapeHtml(label.charAt(0).toUpperCase()+label.slice(1))+'</span>';
-    item.querySelector("div").textContent=(row.detail?row.detail+" · ":"")+"Last success or observation · "+intelAge(row.last)+
+    item.querySelector("div").textContent=(row.detail?row.detail+" · ":"")+"Last success or recorded observation · "+intelAge(row.last)+
       (row.attempt?" · Last request · "+intelAge(row.attempt):"")+". "+intelRecovery(label);
   });
 }
@@ -1816,7 +1820,7 @@ function renderIntelligence(result){
     ["Community directories",known?s.reports+" · last saved "+intelAge(s.fetchedAt):"—"],["Retention",known?s.days+" days from collection":"—"]];
   el("intelSources").innerHTML='<div class="intel-sub">Unique journal locations by ID · age from observation</div>'+sourceRows.map(pair=>'<div class="intel-line">'+escapeHtml(pair[0])+'<strong>'+escapeHtml(pair[1])+'</strong></div>').join("");
   setText(el("intelNotice"),result.problem?intelRecovery(result.problem):s.error||intelFeedback||(s.enabled?"Observations stay on this PC.":"Enable collection in EDMC’s Mongrel Scout settings."));
-  setText(el("intelHealthTime"),result.health?"Local check":"Offline");
+  setText(el("intelHealthTime"),result.health?"Passive observations":"Offline");
   renderIntelChecks(result.health||[]);
 }
 
