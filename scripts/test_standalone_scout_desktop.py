@@ -195,7 +195,17 @@ with TemporaryDirectory() as directory:
     assert result["estimate"]==0 and result["bioCompleted"]==2
     assert result["bioBaseEstimate"]==1000 and result["bioPossibleBonus"]==4000 and result["bioUnknownValues"]==1
     assert credits.prior_options(sample,folder)[0]["bodyId"]=="1"
-    assert credits.include_previous(sample,folder,["1"])["estimate"]==100
+    selected={x["bodyId"]:x for x in credits.prior_options(sample,folder)}
+    changed={**sample,"navigationObservation":{"system":{"address":"456"}},
+             "shadowSurveyor":{**sample["shadowSurveyor"],"systemContext":{"address":"456"},
+                  "priorScanEvidence":[{**old,"address":"456","name":"Other body"}]}}
+    for snapshot,marker_id in ((changed,marker["id"]),(sample,"different")):
+        try:
+            credits.include_previous(snapshot,folder,["1"],expected_marker=marker_id,expected_rows=selected)
+            raise AssertionError("Stale selection accepted")
+        except ValueError:
+            pass
+    assert credits.include_previous(sample,folder,["1"],expected_marker=marker["id"],expected_rows=selected)["estimate"]==100
     assert credits.prior_options(sample,folder)==[]
     assert credits.ingest(sample,folder,now)["priorScanCount"]==1
     assert credits.exclude(sample,folder,now=now)["bioCompleted"]==0

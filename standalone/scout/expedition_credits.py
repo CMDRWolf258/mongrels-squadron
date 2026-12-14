@@ -249,13 +249,16 @@ class ExpeditionCredits:
             result[row["bodyId"]] = {**row,"kind":"PriorScan","name":label(item.get("name"))}
         return sorted(result.values(),key=lambda row:(-row["amount"],row["bodyId"]))[:80]
 
-    def include_previous(self,snapshot,directory,body_ids):
-        if not isinstance(body_ids,list) or not 1<=len(body_ids)<=30 or len(set(body_ids))!=len(body_ids):
+    def include_previous(self,snapshot,directory,body_ids,*,expected_marker,expected_rows):
+        if (not isinstance(body_ids,list) or not 1<=len(body_ids)<=30
+                or any(not isinstance(x,str) for x in body_ids) or len(set(body_ids))!=len(body_ids)):
             raise ValueError("Select 1–30 prior scan candidates")
-        options = {x["bodyId"]:x for x in self.prior_options(snapshot,directory)}
-        if any(not isinstance(x,str) or x not in options for x in body_ids):
-            raise ValueError("Selection no longer available; refresh")
         record,status = self._record(snapshot,directory)
+        if record is None or record["id"]!=expected_marker or record["endedAt"] is not None:
+            raise ValueError("Expedition changed; reopen the selection")
+        options = {x["bodyId"]:x for x in self.prior_options(snapshot,directory)}
+        if (not isinstance(expected_rows,dict) or any(x not in options or options[x]!=expected_rows.get(x) for x in body_ids)):
+            raise ValueError("System or scan selection changed; reopen the selection")
         data,status = self._load(record)
         if data is None or len(data["credits"])+len(body_ids)>MAX_CREDITS:
             raise ValueError("Candidate store unavailable or full")

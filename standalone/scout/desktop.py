@@ -299,8 +299,9 @@ class Desktop:
         ttk.Button(window,text="Exclude existing system estimates",command=lambda:change(self.expedition_credits.exclude)).pack(anchor="w",padx=12)
         ttk.Button(window,text="Undo system exclusion",command=lambda:change(lambda snap,folder:self.expedition_credits.exclude(snap,folder,undo=True))).pack(anchor="w",padx=12)
         def previous():
+            marker, marker_status=self.expedition.load()
             options=self.expedition_credits.prior_options(self.last_snapshot,self.directory)
-            if not options:
+            if marker_status!="loaded" or not options:
                 messagebox.showinfo("Previous scans","No eligible observed prior scan candidates.",parent=window)
                 return
             picker=tk.Toplevel(window)
@@ -313,7 +314,8 @@ class Desktop:
             def apply():
                 try:
                     self.expedition_credits.include_previous(self.last_snapshot,self.directory,
-                        [options[i]["bodyId"] for i in listing.curselection()])
+                        [options[i]["bodyId"] for i in listing.curselection()],
+                        expected_marker=marker["id"],expected_rows={x["bodyId"]:x for x in options})
                 except (ValueError,OSError) as exc:
                     messagebox.showwarning("Previous scans",str(exc),parent=picker)
                     return
