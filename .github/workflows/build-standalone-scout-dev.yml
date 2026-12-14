@@ -42,6 +42,11 @@ jobs:
           if ($p.ExitCode -ne 0 -or $result.ok -ne $true -or $result.packaged -ne $true -or $result.version -ne '0.1.0-dev.1') { throw 'Packaged Scout qualification failed' }
           python -c "import hashlib,sys; print('SHA256:', hashlib.file_digest(open(sys.argv[1], 'rb'), 'sha256').hexdigest())" $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify actual packaged installation and rollback
+        shell: pwsh
+        run: |
+          python scripts/qualify_standalone_scout_install.py dist/MongrelScout.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Prepare private development archive
         if: ${{ github.event.repository.private == true }}
         shell: pwsh

@@ -28,7 +28,10 @@ def qualify(output: Path) -> int:
                 event("LoadGame", Commander="Synthetic", Ship="Type8", ShipID=8),
                 event("Loadout", Ship="Type8", ShipID=8, CargoCapacity=395),
                 event("Location", StarSystem="Synthetic System", SystemAddress=123),
+                event("Docked", StationName="Synthetic Port", StationType="Coriolis", MarketID=42,
+                      StationFaction={"Name":"Synthetic Faction"}),
                 event("Cargo", Vessel="Ship", Count=2, Inventory=[{"Name":"steel","Count":2}]),
+                event("RedeemVoucher", Type="bounty", Amount=100, Faction="Synthetic Faction"),
                 event("Scan", SystemAddress=123, BodyID=2, BodyName="Synthetic System 2",
                       PlanetClass="Water world", MassEM=0.9, WasDiscovered=False,
                       WasMapped=False, ScanType="Detailed"),
@@ -48,6 +51,24 @@ def qualify(output: Path) -> int:
                 survey = snapshot["shadowSurveyor"]
                 checks["surveyor"] = (survey["status"] == "observed" and
                                       (survey["totals"]["estimatedUnsold"] or 0) > 0)
+                checks["activityPreview"] = (snapshot["activityPreview"]["reportingEnabled"] is False and
+                    any(row.get("offlineContractRow",{}).get("event")=="RedeemVoucher"
+                        for row in snapshot["activityPreview"]["rows"]))
+                stage = "loopback_bridge"
+                from dev_bridge import Bridge
+                from urllib.request import Request, build_opener, ProxyHandler
+                bridge = Bridge()
+                try:
+                    url = bridge.start()
+                    bridge.publish(snapshot)
+                    opener = build_opener(ProxyHandler({}))
+                    req = Request(url+"/dev/v1/state",headers={"Authorization":"Bearer "+bridge.token})
+                    with opener.open(req,timeout=4) as response:
+                        state=json.load(response)
+                    checks["loopbackBridge"] = (state.get("commander")=="Synthetic" and
+                        state.get("historicalOnly") is True and state.get("reportingEnabled") is False)
+                finally:
+                    bridge.close()
                 report = diagnostics(snapshot)
                 checks["readOnly"] = (not report["liveGalaxyVerified"] and
                                       report["hudConnection"] == report["websiteReporting"] == "disabled")
@@ -70,6 +91,14 @@ def qualify(output: Path) -> int:
                 checks["trayBackend"] = icon.icon.size == (64, 64)
                 import tkinter as tk
                 from tkinter import ttk
+                stage = "credential_protection"
+                from website_credentials import CredentialStore
+                store=CredentialStore(prefs)
+                synthetic_token="mscout_"+"x"*43
+                store.save(synthetic_token)
+                checks["credentialProtection"]=(store.load()==(synthetic_token,"loaded") and
+                    synthetic_token.encode() not in store.path.read_bytes())
+                store.remove()
                 stage = "tk"
                 window = tk.Tk()
                 try:
@@ -83,7 +112,7 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "checks": checks}, indent=2), encoding="utf-8")
