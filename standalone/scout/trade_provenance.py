@@ -1,7 +1,8 @@
 """Volatile journal-only purchase provenance. No EDMC state or network access.
 
 FIFO is provisional, not proof of physical commodity identity. Unknown
-carrier stock is never promoted to purchased stock. No cross-session recovery.
+carrier stock is never promoted to purchased stock. Earlier journal context
+requires a matching current carrier observation before use.
 """
 from copy import deepcopy
 from inventory_comparison import commodity_key
@@ -54,11 +55,13 @@ class TradeProvenance:
         self.carrier_id=None
         self.stored={}
         self.carrier_known=False
+        self.pending_storage=None
 
     def invalidate_ship(self):
         self.ship=None
 
-    def owner(self,carrier_id,empty):
+    def owner(self,carrier_id,empty,observed_count=None):
+        pending,self.pending_storage=self.pending_storage,None
         if carrier_id is None or carrier_id!=self.carrier_id:
             self.stored={}
             self.carrier_known=False
@@ -66,10 +69,25 @@ class TradeProvenance:
         if carrier_id is not None and empty:
             self.stored={}
             self.carrier_known=True
+        elif (pending is not None and carrier_id==pending["carrier"]
+                and observed_count is not None and observed_count==sum(total(v) for v in pending["stored"].values())):
+            self.stored=deepcopy(pending["stored"])
+            self.carrier_known=True
+        elif self.carrier_known and observed_count!=sum(total(v) for v in self.stored.values()):
+            self.invalidate_storage()
+
+    def context(self):
+        if self.carrier_id is None or not self.carrier_known:
+            return None
+        return {"carrier":self.carrier_id,"stored":deepcopy(self.stored)}
+
+    def restore_context(self,value):
+        self.pending_storage=deepcopy(value)
 
     def invalidate_storage(self):
         self.stored={}
         self.carrier_known=False
+        self.pending_storage=None
 
     def inventory(self,event):
         vessel=event.get("Vessel","Ship")
@@ -192,5 +210,6 @@ class TradeProvenance:
         return {"shipInventoryKnown":self.ship is not None,
                 "personalCarrierObserved":self.carrier_id is not None,
                 "carrierStorageBaselineKnown":self.carrier_known,
+                "carrierRecoveryPending":self.pending_storage is not None,
                 "trackedStationPurchasedShip":sum(q for lots in (self.ship or {}).values() for src,q in lots if src=="station_market"),
                 "trackedStationPurchasedCarrier":sum(q for lots in self.stored.values() for src,q in lots if src=="station_market")}

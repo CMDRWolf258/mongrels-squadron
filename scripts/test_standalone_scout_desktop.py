@@ -509,3 +509,65 @@ assert effects[1]["influence"][0]["role"]=="secondary" and effects[1]["influence
 preview.observe("Different",{"event":"Location","timestamp":"2026-12-13T10:00:00Z","StarSystem":"Other","SystemAddress":456})
 assert preview.rows==[] and not preview.trade.summary()["personalCarrierObserved"]
 print("Volatile purchase lot, carrier storage and mission attribution fixtures passed")
+
+
+# Recovery from a clean preceding journal session, not from old activity rows.
+from activity_history import recover as recover_history
+from datetime import datetime,timezone
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    old=root/"Journal.2026-12-12T100000.01.log"
+    new=root/"Journal.2026-12-13T100000.01.log"
+    def journal_line(kind,day=12,**fields):
+        return json.dumps({"event":kind,"timestamp":f"2026-12-{day}T10:00:00Z",**fields})+"\n"
+    old.write_text("".join([
+        journal_line("Fileheader",part=1,gameversion="4.0"),
+        journal_line("LoadGame",Commander="Pilot"),
+        journal_line("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,
+            StationName="Port",StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42),
+        journal_line("MissionAccepted",MissionID=8,Faction="Mongrels"),
+        journal_line("Cargo",Count=0),
+        journal_line("MarketBuy",Type="gold",Count=100),
+        journal_line("CarrierStats",CarrierID=88,SpaceUsage={"Cargo":0}),
+        journal_line("Docked",StationName="Pneuma",StationType="FleetCarrier",StationFaction={"Name":"FleetCarrier"},MarketID=88),
+        journal_line("CargoTransfer",Transfers=[{"Type":"gold","Count":100,"Direction":"tocarrier"}]),
+        journal_line("Shutdown")]),encoding="utf-8")
+    seed,state=recover_history(root,new,"Pilot","4.0",datetime(2026,12,13,10,tzinfo=timezone.utc))
+    assert state=="recovered_pending_confirmation" and 8 in seed["missions"]
+    assert seed["carrier"]["stored"]["gold"]==[("station_market",100)]
+    assert recover_history(root,new,"Other","4.0",datetime(2026,12,13,10,tzinfo=timezone.utc))[0] is None
+    new.write_text("".join([
+        journal_line("Fileheader",13,part=1,gameversion="4.0"),
+        journal_line("LoadGame",13,Commander="Pilot"),
+        journal_line("Missions",13,Active=[{"MissionID":8}]),
+        journal_line("Location",13,StarSystem="Diaba",SystemAddress=123,Docked=True,
+            StationName="Pneuma",StationType="FleetCarrier",StationFaction={"Name":"FleetCarrier"},MarketID=88),
+        journal_line("CarrierStats",13,CarrierID=88,SpaceUsage={"Cargo":100}),
+        journal_line("Cargo",13,Count=0),
+        journal_line("CargoTransfer",13,Transfers=[{"Type":"gold","Count":100,"Direction":"toship"}]),
+        journal_line("Docked",13,StationName="Port",StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42),
+        journal_line("MarketSell",13,Type="gold",Count=100,TotalSale=10000,AvgPricePaid=50,SellPrice=100),
+        journal_line("MissionCompleted",13,MissionID=8,FactionEffects=[{"Faction":"Mongrels",
+            "Influence":[{"SystemAddress":123,"Influence":"+++"}]}])]),encoding="utf-8")
+    shadow=ShadowSurveyor()
+    try:
+        reader,snap=Desktop.read(None,root,shadow)
+        result=snap["activityPreview"]
+        assert result["historyStatus"]=="recovered_pending_confirmation"
+        assert [x["event"] for x in result["rows"]]==["MarketSell","MissionCompleted"]
+        assert all(x["status"]=="candidate" for x in result["rows"])
+        # Reconstruct on restart, never append previous-session candidates.
+        _,again=Desktop.read(None,root,shadow)
+        assert again["activityPreview"]==result
+    finally:
+        shadow.close()
+    preview=ActivityPreview()
+    observe("LoadGame",Commander="Pilot")
+    preview.restore_context(seed)
+    observe("CarrierStats",CarrierID=88,SpaceUsage={"Cargo":99})
+    assert not preview.trade.summary()["carrierStorageBaselineKnown"]
+    observe("Missions",Active=[])
+    assert not preview.missions and not preview.pending_missions
+    old.write_text(old.read_text(encoding="utf-8").replace(journal_line("Shutdown"),""),encoding="utf-8")
+    assert recover_history(root,new,"Pilot","4.0",datetime(2026,12,13,10,tzinfo=timezone.utc))[0] is None
+print("Bounded cross-session journal provenance recovery fixtures passed")

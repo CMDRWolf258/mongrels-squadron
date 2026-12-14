@@ -1,0 +1,131 @@
+"""Bounded earlier-session journal recovery for historical activity context.
+
+Never imports old candidate rows, trusts a saved balance, or writes journals.
+Only complete, same-commander sessions with a terminal Shutdown are considered.
+File availability is not proof that all gameplay was captured.
+"""
+from datetime import timedelta
+import json
+import os
+import re
+
+from activity_preview import ActivityPreview
+from inventory import stamp
+
+NAME=re.compile(r"(Journal\.\d{4}-\d{2}-\d{2}T\d{6})\.(\d+)\.log\Z",re.I)
+MAX_FILES=8
+MAX_BYTES=16*1024*1024
+MAX_LINE=256*1024
+MAX_ENTRIES=4096
+MAX_SESSIONS=3
+MAX_AGE=timedelta(days=7)
+
+
+def read_session(parts,commander,version,seed,current_time):
+    """Return only an in-memory context from a stable complete session."""
+    preview=ActivityPreview()
+    last=None
+    loaded=False
+    ended=False
+    handoff=None
+    for expected,path in enumerate(parts,1):
+        with path.open("rb") as stream:
+            before=os.fstat(stream.fileno())
+            first=True
+            while True:
+                line=stream.readline(MAX_LINE+1)
+                if not line:
+                    break
+                if ended or len(line)>MAX_LINE or not line.endswith(b"\n"):
+                    return None
+                event=json.loads(line)
+                if not isinstance(event,dict):
+                    return None
+                kind=event.get("event")
+                when=stamp(event.get("timestamp"))
+                if (not isinstance(kind,str) or when is None or when>=current_time
+                        or current_time-when>MAX_AGE or last is not None and when<last):
+                    return None
+                last=when
+                if first:
+                    first=False
+                    if (kind!="Fileheader" or type(event.get("part")) is not int
+                            or event["part"]!=expected or event.get("gameversion")!=version):
+                        return None
+                    continue
+                if kind in ("Commander","LoadGame"):
+                    name=event.get("Name" if kind=="Commander" else "Commander")
+                    if name!=commander:
+                        return None
+                if kind=="LoadGame":
+                    if loaded:
+                        return None
+                    loaded=True
+                    preview.observe(commander,event)
+                    if seed is not None:
+                        preview.restore_context(seed)
+                    continue
+                if not loaded:
+                    # Pre-load inventory/location cannot establish provenance.
+                    continue
+                if kind=="Shutdown":
+                    handoff=preview.context() if not preview.gap else None
+                    ended=True
+                else:
+                    preview.observe(commander,event)
+            after=os.fstat(stream.fileno())
+            if first or (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(
+                    after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+                return None
+            final=path.stat()
+            if (final.st_dev,final.st_ino,final.st_size,final.st_mtime_ns)!=(
+                    after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+                return None
+    return handoff if loaded and ended else None
+
+
+def recover(directory,current,commander,version,current_time):
+    """Recover up to three recent complete filename sessions, at most 16 MiB."""
+    current_match=NAME.fullmatch(current.name)
+    if (current_match is None or int(current_match[2])!=1 or not commander
+            or not version or current_time is None):
+        return None,"not_eligible"
+    groups={}
+    try:
+        for i,path in enumerate(directory.iterdir()):
+            if i>=MAX_ENTRIES:
+                return None,"directory_limit"
+            match=NAME.fullmatch(path.name)
+            if match is None or match[1]>=current_match[1] or not path.is_file():
+                continue
+            parts=groups.setdefault(match[1],{})
+            part=int(match[2])
+            parts[part]=path if part not in parts else None
+        selected=[]
+        files=0
+        size=0
+        for name in sorted(groups,reverse=True)[:MAX_SESSIONS]:
+            group=groups[name]
+            if not group or max(group)>MAX_FILES or set(group)!=set(range(1,max(group)+1)) or any(p is None for p in group.values()):
+                if not selected:
+                    return None,"history_incomplete"
+                break
+            paths=[group[i] for i in range(1,max(group)+1)]
+            n=sum(p.stat().st_size for p in paths)
+            if files+len(paths)>MAX_FILES or size+n>MAX_BYTES:
+                if not selected:
+                    return None,"history_limit"
+                break
+            files+=len(paths)
+            size+=n
+            selected.append(paths)
+        if not selected:
+            return None,"no_prior_session"
+        seed=None
+        # A rejected older session is a boundary. Newer complete observations
+        # may establish their own baseline without inheriting older context.
+        for parts in reversed(selected):
+            seed=read_session(parts,commander,version,seed,current_time)
+        return (seed,"recovered_pending_confirmation") if seed is not None else (None,"history_unverified")
+    except (OSError,ValueError,TypeError,UnicodeError,RecursionError,OverflowError):
+        return None,"history_unavailable"

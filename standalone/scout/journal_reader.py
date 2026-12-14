@@ -14,6 +14,8 @@ from navigation_observation import NavigationObservation
 from route_recovery import RouteRecovery
 from fuel_estimate import estimate
 from activity_preview import ActivityPreview
+from activity_history import recover as recover_activity_history
+from inventory import stamp
 
 
 MAX_LINE = 256 * 1024
@@ -139,6 +141,7 @@ class JournalReader:
         self.directory = Path(directory)
         self.shadow_surveyor = shadow_surveyor
         self.activity = ActivityPreview() if shadow_surveyor is not None else None
+        self.activity_recovery_attempted=False
         self.path: Path | None = None
         self.identity: tuple[int, int] | None = None
         self.offset = 0
@@ -155,6 +158,7 @@ class JournalReader:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
             self.activity.reset()
+            self.activity_recovery_attempted=False
         self.path = path
         self.identity = identity
         self.offset = 0
@@ -296,6 +300,14 @@ class JournalReader:
                             self.shadow.observe(self.observation.commander, event)
                             if self.activity is not None:
                                 self.activity.observe(self.observation.commander,event)
+                                if event.get("event")=="LoadGame" and not self.activity_recovery_attempted:
+                                    self.activity_recovery_attempted=True
+                                    if not self.activity.gap:
+                                        seed,state=recover_activity_history(self.directory,newest,self.observation.commander,
+                                            self.observation.game_version,stamp(event.get("timestamp")))
+                                        self.activity.history_status=state
+                                        if seed is not None:
+                                            self.activity.restore_context(seed)
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.observe(self.observation.commander, event)
                 # Resolve only after all available journal entries have been read.

@@ -4,7 +4,7 @@ from copy import deepcopy
 from inventory import stamp
 from inventory_comparison import commodity_key
 from navigation_observation import address, label
-from trade_provenance import TradeProvenance
+from trade_provenance import TradeProvenance,quantity
 
 EVENTS={"MissionCompleted","RedeemVoucher","MarketSell","SellExplorationData",
         "MultiSellExplorationData","ColonisationContribution","ColonisationConstructionDepot"}
@@ -33,6 +33,8 @@ class ActivityPreview:
         self.system=None
         self.station=None
         self.missions={}
+        self.pending_missions={}
+        self.history_status="not_attempted"
         self.trade=TradeProvenance()
         self.known_systems={}
         self.commander=None
@@ -48,7 +50,17 @@ class ActivityPreview:
         self.trade.reset()
         self.known_systems.clear()
         self.missions.clear()
+        self.pending_missions.clear()
+        self.history_status="journal_gap"
         self.gap=True
+
+    def context(self):
+        return {"missions":deepcopy(self.missions),"carrier":self.trade.context()}
+
+    def restore_context(self,seed):
+        # In-memory evidence from validated previous journal files only.
+        self.pending_missions=deepcopy(seed["missions"])
+        self.trade.restore_context(seed["carrier"])
 
     def record(self,kind,event,status,**fields):
         self.counts[status]+=1
@@ -79,6 +91,7 @@ class ActivityPreview:
             self.trade.reset()
             self.known_systems.clear()
             self.missions.clear()
+            self.pending_missions.clear()
             return
         if kind in ("Location","FSDJump","CarrierJump"):
             name,sid=label(event.get("StarSystem")),address(event.get("SystemAddress"))
@@ -97,21 +110,32 @@ class ActivityPreview:
                 self.station={"name":name,"type":typ,"faction":fac,"market":market}
             else:
                 self.station=None
+        if kind=="Missions":
+            active=event.get("Active")
+            if isinstance(active,list) and len(active)<=MAX_MISSIONS:
+                ids={positive(row.get("MissionID"),2**64-1) for row in active if isinstance(row,dict)}
+                if None not in ids and len(ids)==len(active):
+                    self.missions.update({mid:row for mid,row in self.pending_missions.items() if mid in ids})
+                    self.missions={mid:row for mid,row in self.missions.items() if mid in ids}
+            self.pending_missions.clear()
         if kind=="MissionAccepted":
             mid=positive(event.get("MissionID"),2**64-1)
+            self.pending_missions.pop(mid,None)
             if mid and self.system and self.station and self.same_system(event):
                 self.missions[mid]={"system":self.system["name"],"address":self.system["address"],
                     "station":self.station["name"],"faction":label(event.get("Faction"))}
                 if len(self.missions)>MAX_MISSIONS:
                     self.missions.pop(next(iter(self.missions)))
         if kind in ("MissionAbandoned","MissionFailed"):
-            self.missions.pop(positive(event.get("MissionID"),2**64-1),None)
+            mid=positive(event.get("MissionID"),2**64-1)
+            self.missions.pop(mid,None)
+            self.pending_missions.pop(mid,None)
         if kind=="CarrierStats":
             cid=address(event.get("CarrierID"))
             usage=event.get("SpaceUsage")
             # Only an explicit empty cargo baseline; no assumption from ownership.
-            empty=isinstance(usage,dict) and type(usage.get("Cargo")) is int and usage["Cargo"]==0
-            self.trade.owner(cid,empty)
+            cargo=quantity(usage.get("Cargo")) if isinstance(usage,dict) else None
+            self.trade.owner(cid,cargo==0,cargo)
         if kind in ("CarrierBankTransfer","CarrierTradeOrder","CarrierBuy","CarrierDecommission"):
             self.trade.invalidate_storage()
         if kind=="Cargo":
@@ -144,6 +168,7 @@ class ActivityPreview:
         if kind=="MissionCompleted":
             mid=positive(event.get("MissionID"),2**64-1)
             origin=self.missions.pop(mid,None)
+            self.pending_missions.pop(mid,None)
             effects=event.get("FactionEffects")
             if not mid or not isinstance(effects,list) or not 1<=len(effects)<=16:
                 self.record(kind,event,"invalid_activity")
@@ -266,6 +291,8 @@ class ActivityPreview:
     def snapshot(self,unread=False):
         return {"status":"recovering" if unread else "historical_preview",
                 "historicalOnly":True,"reportingEnabled":False,"coverage":"bounded_current_journal_not_upload_eligible",
-                "gapObserved":self.gap,"counts":dict(self.counts) if not unread else {},
+                "gapObserved":self.gap,"historyStatus":self.history_status,
+                "pendingMissionOrigins":len(self.pending_missions) if not unread else None,
+                "counts":dict(self.counts) if not unread else {},
                 "omitted":self.omitted,"tradeProvenance":self.trade.summary() if not unread else None,
                 "rows":deepcopy(self.rows) if not unread else []}
