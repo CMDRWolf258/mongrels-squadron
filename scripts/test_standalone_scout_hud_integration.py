@@ -143,3 +143,56 @@ try:
 finally:
     server.server_close()
 print("HUD development snapshot isolation, loopback comparison and explicit desktop menu fixtures passed")
+
+
+# Independent exploration read works with EDMC disconnected; scope and
+# publication guards remove old details rather than leaving stale rows.
+from surveyor_view import fetch_surveyor, surveyor_view, presentation
+from exploration_diagnostics import COUNTS
+from datetime import timedelta
+from unittest.mock import patch
+bridge=Bridge()
+endpoint=bridge.start()
+try:
+    current=datetime.now(timezone.utc)
+    stamp=current.isoformat()
+    context={"name":"Diaba","address":"123"}
+    survey={"status":"observed","accepted":1,"eventCounts":{**dict.fromkeys(COUNTS,0),"arrivals":1},
+            "systemContext":context,"systemDetail":{**context,"lastObservedAt":stamp,
+              "bodies":[{"bodyId":"2","systemAddress":"123","name":"Diaba 2","currentValue":100}],
+              "bodyCountTruncated":0,"knownBodies":1}}
+    sample={"status":"observed","observation":{"commander":"Pilot","system":"Diaba","timestamp":stamp,
+              "system_timestamp":stamp,"system_source":"Location"},
+            "navigationObservation":{"system":{**context,"source":"Location","observedAt":stamp}},
+            "shadowSurveyor":survey}
+    bridge.publish(sample)
+    with patch("hud_comparison.read_json",wraps=__import__("hud_comparison").read_json) as read:
+        result=fetch_surveyor(endpoint,bridge.token)
+        assert result["status"]=="historical_ready"
+        assert read.call_count==1 and read.call_args.args[1]=="/dev/v1/state"
+    assert result["survey"]["systemDetail"]["name"]=="Diaba"
+    assert any(row[0]=="Diaba 2" for row in presentation(result)["System"])
+    assert fetch_surveyor(endpoint,"x"*43)["status"]=="connection_unavailable"
+    raw={**bridge._state,"lastPublishedAt":stamp}
+    assert surveyor_view(raw,current+timedelta(seconds=6))["status"]=="stale_publication"
+    assert surveyor_view({**raw,"recovering":True},current)["survey"] is None
+    assert surveyor_view({**raw,"shutdownObserved":True},current)["survey"] is None
+    assert surveyor_view({**raw,"system":"Other"},current)["survey"]["systemDetail"] is None
+    assert surveyor_view({**raw,"reportingEnabled":True},current)["status"]=="invalid_contract"
+    assert all(not rows for rows in presentation({"status":"stale_publication"}).values())
+finally:
+    bridge.close()
+
+factory=Mock()
+factory.return_value.closed=False
+panel=HudDevelopmentComparison(app,surveyor_factory=factory)
+with patch("tkinter.simpledialog.askstring",side_effect=["http://127.0.0.1:12345","x"*43]) as ask:
+    panel.open_surveyor()
+    panel.open_surveyor()
+    assert ask.call_count==2 and factory.call_count==1
+    assert ask.call_args.kwargs["show"]=="*"
+    factory.return_value.window.lift.assert_called_once()
+panel.close()
+factory.return_value.close.assert_called_once()
+assert panel.surveyor is None
+print("Standalone-only Surveyor read and development HUD menu fixtures passed")
