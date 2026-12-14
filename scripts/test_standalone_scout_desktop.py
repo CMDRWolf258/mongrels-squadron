@@ -306,3 +306,59 @@ with TemporaryDirectory() as directory:
     broker.disable()
     assert broker.enqueue(auth,{"operation":"prepare","action":"start"})[0]==401
 print("Local command owner, permits, scope, expiry and mutation fixtures passed")
+
+
+# Manual website check: fixed HTTPS endpoint, no redirect, bounded response,
+# no identity secrets or production reporting, current journal association.
+from website_identity import check_identity,associate,journal_identity,HOST,PATH
+from website_credentials import CredentialStore,dpapi
+import os
+token="mscout_"+"x"*43
+connection=Mock()
+response=connection.getresponse.return_value
+response.status=200
+response.getheader.return_value="application/json; charset=utf-8"
+response.read.return_value=json.dumps({"ok":True,"ownerId":"private","commander":"Pilot","access":"site_admin"}).encode()
+factory=Mock(return_value=connection)
+verification=check_identity(token,connection_factory=factory)
+assert verification=={"status":"website_identity_verified","commander":"Pilot","reportingEnabled":False}
+assert factory.call_args.args==(HOST,443)
+assert connection.request.call_args.args==("GET",PATH)
+assert connection.request.call_args.kwargs["headers"]["Authorization"]=="Bearer "+token
+assert associate(verification,"pilot")["status"]=="commander_matched"
+assert associate(verification,"Other")["status"]=="commander_mismatch"
+assert associate(verification,None)["status"]=="journal_identity_unverified"
+for status,expected in ((401,"invalid_or_revoked"),(403,"owner_not_bound"),(302,"website_unavailable"),(429,"rate_limited")):
+    response.status=status
+    assert check_identity(token,connection_factory=factory)["status"]==expected
+response.status=200
+response.read.return_value=b"x"*8193
+assert check_identity(token,connection_factory=factory)["status"]=="invalid_response"
+factory.reset_mock()
+assert check_identity("bad",connection_factory=factory)["status"]=="invalid_token_format"
+factory.assert_not_called()
+with TemporaryDirectory() as directory:
+    # Synthetic codec verifies file lifecycle without pretending to be encryption.
+    codec=lambda raw,protect: bytes(x^0xA5 for x in raw)
+    store=CredentialStore(Path(directory),codec=codec)
+    assert store.load()==(None,"missing")
+    store.save(token)
+    assert token.encode() not in store.path.read_bytes()
+    assert store.load()==(token,"loaded")
+    store.path.write_bytes(b"invalid")
+    try:
+        store.save(token)
+        raise AssertionError("Invalid credential silently overwritten")
+    except OSError:
+        pass
+    assert store.path.read_bytes()==b"invalid"
+    store.remove()
+    assert store.load()==(None,"missing")
+    if os.name=="nt":
+        # Actual DPAPI current-user protection on Windows CI.
+        real=CredentialStore(Path(directory))
+        real.save(token)
+        assert real.load()==(token,"loaded")
+        assert token.encode() not in real.path.read_bytes()
+        real.remove()
+print("Website identity, fixed HTTPS transport and protected credential fixtures passed")

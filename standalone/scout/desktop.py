@@ -69,6 +69,7 @@ class Desktop:
         self.bridge_url = bridge_url
         self.comparison_dialog = None
         self.surveyor_dialog = None
+        self.website_dialog = None
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
@@ -154,6 +155,8 @@ class Desktop:
         self.startup_checkbox.pack(side="left", padx=8)
         ttk.Button(startup_controls, text="Diagnostics", style="Scout.TButton",
                    command=self.show_diagnostics).pack(side="right")
+        ttk.Button(startup_controls, text="Website identity", style="Scout.TButton",
+                   command=self.show_website).pack(side="right", padx=4)
         if self.dev_bridge is not None:
             ttk.Button(frame, text="Development bridge connection", style="Scout.TButton",
                        command=self.show_bridge).pack(anchor="w", pady=(0, 6))
@@ -348,6 +351,13 @@ class Desktop:
         ttk.Button(window,text="Refresh",command=refresh).pack(anchor="w",padx=12)
         refresh()
 
+    def show_website(self):
+        if self.website_dialog is not None and not self.website_dialog.closed:
+            self.website_dialog.window.lift()
+            return
+        from website_ui import WebsiteDialog
+        self.website_dialog=WebsiteDialog(self)
+
     def show_surveyor(self):
         if self.dev_bridge is None:
             return
@@ -473,6 +483,8 @@ class Desktop:
             self.comparison_dialog.close()
         if getattr(self,"surveyor_dialog",None) is not None:
             self.surveyor_dialog.close()
+        if getattr(self,"website_dialog",None) is not None:
+            self.website_dialog.close()
         self.tray.close()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
