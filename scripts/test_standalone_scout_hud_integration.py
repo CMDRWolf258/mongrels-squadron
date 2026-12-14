@@ -254,3 +254,82 @@ finally:
     server.server_close()
     thread.join(3)
 print("Development Surveyor paired read-only controller and revocation fixtures passed")
+
+
+# Source selection is explicit, no fallback after a failure, bounded
+# local polling and a race-safe EDMC command guard.
+from surveyor_overlay import OverlaySource,SourceConflict,compact_rows,PANELS
+from concurrent.futures import Future
+clock=[100.0]
+worker=Mock()
+future=Future()
+worker.submit.return_value=future
+overlay=OverlaySource(clock=lambda:clock[0],worker=worker)
+command=Mock(return_value={"ok":True})
+assert overlay.production_command(command,"start")=={"ok":True}
+overlay.tick()
+worker.submit.assert_not_called()
+overlay.select("http://127.0.0.1:12345","x"*43)
+try:
+    overlay.production_command(command,"end")
+    raise AssertionError("EDMC command allowed in standalone mode")
+except SourceConflict:
+    pass
+assert command.call_count==1
+overlay.tick()
+overlay.tick()
+worker.submit.assert_called_once()
+future.set_result(unavailable("reader_not_ready"))
+overlay.tick()
+assert overlay.view()["status"]=="reader_not_ready"
+assert overlay.active
+clock[0]+=6
+assert overlay.view()["status"]=="stale_publication"
+assert "unavailable" in compact_rows("surveyor",overlay.view())[0][0].lower()
+assert compact_rows("surveyor_alert",overlay.view())[0][0]=="Live discovery alerts unavailable"
+overlay.disable()
+assert overlay.production_command(command,"end")=={"ok":True}
+def in_flight():
+    try:
+        overlay.select("http://127.0.0.1:12345","x"*43)
+        raise AssertionError("Source switched while EDMC command in flight")
+    except SourceConflict:
+        return "blocked"
+assert overlay.production_command(in_flight)=="blocked"
+overlay.close()
+assert not overlay.active
+worker.shutdown.assert_called_once_with(wait=False,cancel_futures=True)
+
+# Actual source-only HUD subclass routing; no production data or mutation
+# is invoked when overlay source is selected.
+class OverlayBase:
+    def __init__(self):
+        self.original_render=Mock()
+        self.original_command=Mock(return_value={"ok":True})
+    def _render_panel_canvas(self,*args):
+        return self.original_render(*args)
+    def surveyor_control(self,*args):
+        return self.original_command(*args)
+dev=development_app_class(SimpleNamespace(MongrelHudApp=OverlayBase,HudRequestError=hud.HudRequestError))()
+try:
+    canvas=Mock()
+    dev._render_panel_canvas("surveyor",canvas,1,False)
+    dev.original_render.assert_called_once()
+    dev.development_overlay.select("http://127.0.0.1:12345","x"*43)
+    with patch("hud_dev_launcher.render_overlay") as render:
+        for panel_id in PANELS:
+            dev._render_panel_canvas(panel_id,canvas,1,False)
+        assert render.call_count==len(PANELS)
+    assert dev.original_render.call_count==1
+    try:
+        dev.surveyor_control("start")
+        raise AssertionError("Legacy control forwarded")
+    except hud.HudRequestError as exc:
+        assert exc.status==409 and exc.error_code=="development_source_read_only"
+    dev.original_command.assert_not_called()
+    dev.development_overlay.disable()
+    assert dev.surveyor_control("start")=={"ok":True}
+    dev.original_command.assert_called_once()
+finally:
+    dev.development_overlay.close()
+print("Development overlay source isolation and command ownership safeguards passed")

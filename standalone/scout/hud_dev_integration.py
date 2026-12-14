@@ -130,6 +130,35 @@ class HudDevelopmentComparison:
         finally:
             self.opening = False
 
+    def connect_overlay(self):
+        from tkinter import simpledialog,messagebox
+        service=getattr(self.app,"development_overlay",None)
+        if self.closed or self.opening or service is None:
+            return
+        self.opening=True
+        try:
+            root=self.app.root
+            if not messagebox.askyesno("Standalone exploration overlays",
+                "Switch exploration overlays to historical standalone data? EDMC Surveyor commands will be blocked until you explicitly restore EDMC. No live discovery alerts or remote expedition writes.",parent=root):
+                return
+            endpoint=simpledialog.askstring("Standalone overlays","Local Scout URL:",parent=root)
+            if endpoint is None:
+                return
+            token=simpledialog.askstring("Standalone overlays","Session token:",show="*",parent=root)
+            if token is None or self.closed:
+                return
+            try:
+                service.select(endpoint,token)
+            except ValueError as exc:
+                messagebox.showerror("Standalone overlays",str(exc),parent=root)
+        finally:
+            self.opening=False
+
+    def disconnect_overlay(self):
+        service=getattr(self.app,"development_overlay",None)
+        if service is not None:
+            service.disable()
+
     def connect_controller(self):
         from tkinter import simpledialog, messagebox
         service=getattr(self.app,"development_controller",None)
