@@ -8,7 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from inventory import stamp
 from copy import deepcopy
-from exploration_diagnostics import COUNTS, EVENT_GROUP, from_ledger_snapshot
+from exploration_diagnostics import COUNTS, EVENT_GROUP, from_ledger_snapshot, body_id
+from expedition_credits import candidate
 
 CORE_PATH = Path(__file__).resolve().parents[2] / "downloads" / "mongrel-scout" / "surveyor.py"
 MAX_EVENTS = 2000
@@ -55,6 +56,7 @@ class ShadowSurveyor:
         self.system = ""
         self.accepted = 0
         self.event_counts = dict.fromkeys(COUNTS, 0)
+        self.credit_candidates = []
         self.attempts = 0
         self.limited = False
         self.failed = False
@@ -95,10 +97,27 @@ class ShadowSurveyor:
             if self.ledger is None:
                 self.directory = TemporaryDirectory(prefix="mongrel-shadow-surveyor-")
                 self.ledger = self.ledger_type(Path(self.directory.name) / "shadow.sqlite3")
+            ident = body_id(event.get('BodyID')) if kind in ('Scan','SAAScanComplete') else None
+            before = None
+            if ident is not None:
+                with self.ledger.lock, self.ledger._connect() as conn:
+                    before = self.core._body_view(self.ledger._load(conn,'bodies',commander,str(self.address),ident))
             result = self.ledger.apply(commander, event, self.system,
                                        self.address, historic=True)
             if result is not None:
                 self.accepted += 1
+                if before is not None:
+                    with self.ledger.lock, self.ledger._connect() as conn:
+                        after = self.core._body_view(self.ledger._load(conn,'bodies',commander,str(self.address),ident))
+                    amount = None
+                    if kind=='Scan' and not before.get('personallyScanned') and not before.get('personallyMapped') and after.get('personallyScanned'):
+                        amount = after.get('currentValue')
+                    elif kind=='SAAScanComplete' and before.get('personallyScanned') and not before.get('personallyMapped') and after.get('personallyMapped'):
+                        if type(before.get('currentValue')) is int and type(after.get('currentValue')) is int:
+                            amount = after['currentValue']-before['currentValue']
+                    row = candidate({'address':str(self.address),'bodyId':ident,'kind':kind,'amount':amount,'observedAt':event['timestamp']})
+                    if row is not None:
+                        self.credit_candidates.append(row)
                 group = EVENT_GROUP.get(kind)
                 if group is not None:
                     self.event_counts[group] += 1
@@ -130,6 +149,7 @@ class ShadowSurveyor:
                 "status": "failed" if self.failed else "limited" if self.limited else
                 "observed" if self.latest is not None else "no_observations",
                 "accepted": self.accepted, "eventCounts": dict(self.event_counts),
+                "creditCandidates": deepcopy(self.credit_candidates) if not self.failed and not self.limited else [],
                 "totals": dict(self.latest) if self.latest is not None else None,
                 "systemDetail": deepcopy(self.latest_system) if not self.failed and not self.limited else None,
                 "systemContext": {"name": self.system, "address": str(self.address)}

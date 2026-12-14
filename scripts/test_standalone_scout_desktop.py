@@ -128,3 +128,44 @@ with TemporaryDirectory() as directory:
     assert (prefs/FILE_NAME).read_text(encoding="utf-8") == "invalid"
     assert manager.view(sample,journal_dir)["status"] == "invalid"
 print("Standalone persistent development expedition boundaries passed")
+
+
+from expedition_credits import ExpeditionCredits, project_credits
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    now=datetime.now(timezone.utc)
+    start=now-timedelta(seconds=60)
+    folder=root/"journals"
+    base_sample={"status":"observed","observation":{"commander":"Pilot","timestamp":start.isoformat()}}
+    manager=ExpeditionSession(root/"dev")
+    marker=manager.start(base_sample,folder,start)
+    def row(body,kind,amount,seconds):
+        return {"address":"123","bodyId":str(body),"kind":kind,"amount":amount,
+                "observedAt":(start+timedelta(seconds=seconds)).isoformat()}
+    rows=[row(1,"Scan",100,-1),row(2,"Scan",200,10),row(2,"SAAScanComplete",300,20),
+          row(2,"Scan",999,25)]
+    sample={**base_sample,"observation":{"commander":"Pilot","timestamp":now.isoformat()},
+            "navigationObservation":{"system":{"address":"123"}},
+            "shadowSurveyor":{"status":"observed","creditCandidates":rows}}
+    credits=ExpeditionCredits(manager)
+    result=credits.ingest(sample,folder,now)
+    assert result["estimate"]==500 and result["scanCount"]==result["mapCount"]==1
+    assert ExpeditionCredits(ExpeditionSession(root/"dev")).ingest(sample,folder,now)==result
+    assert credits.ingest(sample,root/"other",now)["estimate"] is None
+    cutoff=now+timedelta(seconds=1)
+    excluded=credits.exclude(sample,folder,now=cutoff)
+    assert excluded["estimate"]==0 and excluded["excludedEstimate"]==500
+    later=now+timedelta(seconds=2)
+    next_sample={**sample,"observation":{"commander":"Pilot","timestamp":later.isoformat()},
+                 "shadowSurveyor":{"status":"observed","creditCandidates":rows+[row(3,"Scan",400,62)]}}
+    assert credits.ingest(next_sample,folder,later)["estimate"]==400
+    assert credits.exclude(next_sample,folder,now=later)["estimate"]==400
+    assert credits.exclude(next_sample,folder,undo=True,now=later)["estimate"]==900
+    manager.end(next_sample,folder,later)
+    assert credits.ingest(next_sample,folder,later)["estimate"]==900
+    assert project_credits(credits.ingest(next_sample,folder,later))["estimate"]==900
+    path=credits.root/(marker["id"]+".json")
+    path.write_text("bad",encoding="utf-8")
+    assert credits.ingest(next_sample,folder,later)["status"]=="invalid"
+    assert path.read_text(encoding="utf-8")=="bad"
+print("Persistent candidate credits, restart deduplication and reversible exclusions passed")

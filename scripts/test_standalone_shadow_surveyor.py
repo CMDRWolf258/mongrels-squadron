@@ -37,6 +37,9 @@ with TemporaryDirectory() as directory:
             assert detail["bodies"][0]["name"] == "Diaba 2"
             assert detail["bodies"][0]["personallyScanned"] is True
             assert detail["bodies"][0]["currentValue"] > 0
+            candidates = result["creditCandidates"]
+            assert len(candidates)==1 and candidates[0]["kind"]=="Scan"
+            assert candidates[0]["amount"]==detail["bodies"][0]["currentValue"]
             advisor = detail["mappingAdvisor"]
             assert advisor["eligibleCount"] == 1 and advisor["targets"][0]["dssGainMin"] > 0
             assert advisor["targets"][0]["firstMappingCandidate"] is True
@@ -48,6 +51,7 @@ with TemporaryDirectory() as directory:
             assert shadow.ledger.path.is_file()
             shadow.observe("Pilot", scan)
             assert shadow.snapshot()["accepted"] == 2
+            assert len(shadow.snapshot()["creditCandidates"])==1
             shadow.observe("Pilot", {**scan, "SystemAddress": 456})
             assert shadow.snapshot()["accepted"] == 2
             shadow.observe("Pilot", event("FSDJump", StarSystem="Unknown"))

@@ -15,6 +15,7 @@ from route_recovery import validate_summary
 from fuel_estimate import project_estimate, main_ship, close_times
 from exploration_diagnostics import project_exploration
 from expedition_session import project_session
+from expedition_credits import project_credits
 
 MAX_BODY = 16 * 1024
 MAX_PRODUCTION_BODY = 4 * 1024 * 1024
@@ -298,6 +299,7 @@ def compare(development, production, now=None):
         survey["systemDetail"] = None
     result["explorationDiagnostics"] = survey
     result["expeditionDevelopment"] = project_session(dev.get("expeditionDevelopment"))
+    result["expeditionCredits"] = project_credits(dev.get("expeditionCredits")) if result["expeditionDevelopment"]["status"] in ("active","ended") else project_credits(None)
     result["status"] = "compared_historical"
     return result
 
