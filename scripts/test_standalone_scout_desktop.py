@@ -400,3 +400,50 @@ factory=Mock(return_value=auth_conn)
 assert fetch_feed(token,"Other",connection_factory=factory)["status"]=="commander_mismatch"
 assert factory.call_count==1
 print("Independent squadron feed, identity, bounded projection and request isolation fixtures passed")
+
+
+# Dry run recognizes only journal-evidenced candidates, never uploads.
+from activity_preview import ActivityPreview
+preview=ActivityPreview()
+def observe(kind,**fields):
+    preview.observe("Pilot",{"event":kind,"timestamp":"2026-12-13T10:00:00Z",**fields})
+def dock(typ="Coriolis"):
+    observe("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,
+        StationName="Port",StationType=typ,StationFaction={"Name":"Mongrels"},MarketID=42)
+dock()
+observe("Cargo",Vessel="Ship",Count=0)
+observe("MarketBuy",Type="gold",Count=4,MarketID=42)
+observe("MarketSell",Type="gold",Count=2,TotalSale=200,AvgPricePaid=50,SellPrice=100,MarketID=42)
+observe("MarketSell",Type="gold",Count=2,TotalSale=200,AvgPricePaid=50,SellPrice=100,MarketID=42)
+assert [x["profit"] for x in preview.rows]==[100,100]
+assert all(x["status"]=="candidate" for x in preview.rows)
+assert preview.rows[0]["ordinal"]!=preview.rows[1]["ordinal"]
+observe("MiningRefined",Type="gold")
+observe("MarketSell",Type="gold",Count=1,TotalSale=100,AvgPricePaid=50,SellPrice=100)
+assert preview.rows[-1]["status"]=="cargo_origin_unverified"
+observe("Cargo",Count=0)
+observe("MarketBuy",Type="gold",Count=1)
+observe("CargoTransfer",Transfers=[{"Type":"gold","Count":1,"Direction":"tocarrier"}])
+observe("MarketSell",Type="gold",Count=1,TotalSale=100,AvgPricePaid=50,SellPrice=100)
+assert preview.rows[-1]["status"]=="cargo_origin_unverified"
+observe("MissionAccepted",MissionID=5,Faction="Mongrels")
+observe("MissionCompleted",MissionID=5,FactionEffects=[{"Faction":"Mongrels","Influence":[{"SystemAddress":123,"Influence":"+++"}]}])
+assert preview.rows[-1]["status"]=="candidate" and preview.rows[-1]["effects"][0]["influence"][0]["ticks"]==3
+observe("RedeemVoucher",Type="bounty",Amount=1000,Factions=[{"Faction":"Mongrels","Amount":1000}])
+assert preview.rows[-1]["status"]=="candidate"
+observe("SellExplorationData",TotalEarnings=1000,Systems=["secret scan origin"])
+assert preview.rows[-1]["status"]=="candidate"
+assert "secret scan origin" not in json.dumps(preview.snapshot())
+dock("FleetCarrier")
+observe("MultiSellExplorationData",TotalEarnings=1000)
+assert preview.rows[-1]["status"]=="carrier_excluded"
+observe("ColonisationContribution",MarketID=42,Contributions=[{"Name":"steel","Amount":50}])
+assert preview.rows[-1]["status"]=="candidate"
+observe("ColonisationConstructionDepot",MarketID=42)
+assert preview.rows[-1]["status"]=="depot_observation"
+assert preview.snapshot(True)["rows"]==[]
+preview.invalidate()
+observe("RedeemVoucher",Type="bounty",Amount=1000,Faction="Mongrels")
+assert preview.rows[-1]["status"]=="system_unverified"
+assert not preview.snapshot()["reportingEnabled"]
+print("Historical activity recognition and conservative trade provenance fixtures passed")
