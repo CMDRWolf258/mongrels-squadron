@@ -30,6 +30,11 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -r standalone/scout/requirements-windows.txt -r standalone/scout/build-requirements-windows.txt
           python -m pip check
+      - name: Stamp build revision
+        shell: pwsh
+        run: |
+          python -c "import os,pathlib; pathlib.Path('standalone/scout/build_revision.py').write_text('BUILD_SEQUENCE = '+str(int(os.environ['GITHUB_RUN_NUMBER']))+'\nBUILD_COMMIT = '+repr(os.environ['GITHUB_SHA'])+'\n',encoding='ascii')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build standalone executable
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 standalone/scout/desktop.py
@@ -103,4 +108,4 @@ jobs:
           gh release create "$tag" MongrelScout-Development-Windows.zip MongrelScout-Development-Windows.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Mongrel Scout standalone development ${GITHUB_SHA:0:12}" \
-            --notes "Unsigned Windows development qualification build. Extract ZIP, run MongrelScoutSetup.exe. No Python installation required. Reporting disabled; keep EDMC running. This is not a production Scout or HUD release."
+            --notes "$(printf 'Scout build sequence: %s\nScout commit: %s\n\nUnsigned Windows development qualification build. Extract ZIP, run MongrelScoutSetup.exe. No Python installation required. Reporting disabled; keep EDMC running. This is not a production Scout or HUD release.' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA")"

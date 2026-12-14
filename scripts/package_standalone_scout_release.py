@@ -35,6 +35,7 @@ def main():
     for name,path in files.items():
         shutil.copyfile(path,dest/name)
     manifest={"schema":1,"channel":"standalone-scout-development","version":APP_VERSION,
+              "buildSequence":int(os.environ["GITHUB_RUN_NUMBER"]),
               "commit":commit,"reportingEnabled":False,"filename":"MongrelScout.exe",
               "sha256":sha(dest/"MongrelScout.exe")}
     (dest/"Scout-build.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
