@@ -1,11 +1,13 @@
 """Explicit desktop-only authentication check; no startup requests."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timezone
+from time import monotonic
 import tkinter as tk
 from tkinter import ttk,messagebox
 
 from website_credentials import CredentialStore
 from website_identity import check_identity,journal_identity,associate,valid_token
+from website_feed import fetch_feed,lines,SECTIONS
 
 BG="#091017"
 TEXT="#d9edf5"
@@ -32,11 +34,16 @@ class WebsiteDialog:
         self.after_id=None
         self.closed=False
         self.pending_token=None
+        self.pending_kind=None
+        self.checked_at=None
+        self.feed=None
+        self.feed_at=None
+        self.feed_after=None
         self.checked_token=None
         self.checked_scope=None
         self.window=tk.Toplevel(app.root)
         self.window.title("Mongrel Scout — website identity")
-        self.window.geometry("630x410")
+        self.window.geometry("760x690")
         self.window.configure(bg=BG)
         self.window.protocol("WM_DELETE_WINDOW",self.close)
         tk.Label(self.window,text="MONGRELS WEBSITE CONNECTION",bg=BG,fg=ACCENT,
@@ -51,10 +58,19 @@ class WebsiteDialog:
                  justify="left").pack(anchor="w",padx=15,pady=8)
         self.buttons=[]
         for name,action in (("Check website identity",self.check),("Load saved credential",self.load),
-                            ("Save verified credential",self.save),("Remove saved credential",self.remove)):
+                            ("Save verified credential",self.save),("Remove saved credential",self.remove),
+                            ("Refresh squadron data (manual)",self.refresh_feed)):
             button=ttk.Button(self.window,text=name,command=action)
             button.pack(anchor="w",padx=15,pady=3)
             self.buttons.append(button)
+        self.section=tk.StringVar(value=SECTIONS[0])
+        selector=ttk.Combobox(self.window,textvariable=self.section,values=SECTIONS,state="readonly")
+        selector.pack(anchor="w",padx=15,pady=(8,3))
+        selector.bind("<<ComboboxSelected>>",lambda _:self.render_feed())
+        self.output=tk.Text(self.window,height=12,wrap="word",bg="#111e29",fg=TEXT,state="disabled")
+        self.output.pack(fill="both",expand=True,padx=15,pady=(0,12))
+        self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
+        self.feed_after=self.window.after(1000,self.guard_feed)
 
     def scope(self):
         commander=journal_identity(self.app.last_snapshot)
@@ -64,7 +80,9 @@ class WebsiteDialog:
         return (self.app.generation,commander)
 
     def clear_verified(self):
-        self.checked_token=self.checked_scope=None
+        self.checked_token=self.checked_scope=self.checked_at=None
+        self.feed=self.feed_at=None
+        self.render_feed()
 
     def load(self):
         self.clear_verified()
@@ -85,6 +103,7 @@ class WebsiteDialog:
             return
         self.pending_token=token
         self.pending_scope=scope
+        self.pending_kind="identity"
         for button in self.buttons:
             button.configure(state="disabled")
         self.entry.configure(state="disabled")
@@ -105,20 +124,75 @@ class WebsiteDialog:
             verification={"status":"connection_unavailable"}
         self.future=None
         scope=self.scope()
-        matched=associate(verification,scope[1] if scope is not None and scope==self.pending_scope else None)
-        state=matched["status"]
-        if state=="commander_matched":
-            self.checked_token=self.pending_token
-            self.checked_scope=scope
-        self.pending_token=self.pending_scope=None
-        self.status.set(MESSAGES.get(state,"Identity unavailable.")+" · Reporting disabled.")
+        if self.pending_kind=="feed":
+            if (scope is not None and scope==self.pending_scope and verification.get("status")=="feed_ready"):
+                self.feed=verification
+                self.feed_at=monotonic()
+                self.checked_at=self.feed_at
+                self.status.set("Squadron snapshot retrieved. Reporting disabled; expires after two minutes.")
+            else:
+                self.clear_verified()
+                self.status.set(MESSAGES.get(verification.get("status"),"Squadron feed unavailable or scope changed.")+" · Reporting disabled.")
+            self.render_feed()
+        else:
+            matched=associate(verification,scope[1] if scope is not None and scope==self.pending_scope else None)
+            state=matched["status"]
+            if state=="commander_matched":
+                self.checked_token=self.pending_token
+                self.checked_scope=scope
+                self.checked_at=monotonic()
+            self.status.set(MESSAGES.get(state,"Identity unavailable.")+" · Reporting disabled.")
+        self.pending_token=self.pending_scope=self.pending_kind=None
         for button in self.buttons:
             button.configure(state="normal")
         self.entry.configure(state="normal")
 
+    def verified(self):
+        return (self.checked_token is not None and self.checked_token==self.entry.get()
+                and self.checked_scope is not None and self.scope()==self.checked_scope
+                and self.checked_at is not None and monotonic()-self.checked_at<=300)
+
+    def refresh_feed(self):
+        if self.closed or self.future is not None:
+            return
+        if not self.verified():
+            self.clear_verified()
+            self.status.set("Check website identity before retrieving squadron data.")
+            return
+        self.feed=self.feed_at=None
+        self.render_feed()
+        self.pending_token=self.checked_token
+        self.pending_scope=self.checked_scope
+        self.pending_kind="feed"
+        for button in self.buttons:
+            button.configure(state="disabled")
+        self.entry.configure(state="disabled")
+        self.status.set("Checking identity and retrieving squadron snapshot…")
+        self.future=self.worker.submit(fetch_feed,self.pending_token,self.pending_scope[1])
+        self.after_id=self.window.after(100,self.poll)
+
+    def render_feed(self):
+        self.output.configure(state="normal")
+        self.output.delete("1.0","end")
+        if self.feed is not None:
+            self.output.insert("1.0","\n".join(lines(self.feed,self.section.get())))
+        self.output.configure(state="disabled")
+
+    def guard_feed(self):
+        if self.closed:
+            return
+        if self.future is None and self.checked_token is not None and not self.verified():
+            self.clear_verified()
+            self.status.set("Identity expired or journal scope changed. Recheck manually.")
+        elif self.feed_at is not None and monotonic()-self.feed_at>120:
+            self.feed=self.feed_at=None
+            self.render_feed()
+            self.status.set("Squadron snapshot expired. Refresh manually.")
+        self.feed_after=self.window.after(1000,self.guard_feed)
+
     def save(self):
         token=self.entry.get()
-        if self.checked_token!=token or self.checked_scope is None or self.scope()!=self.checked_scope:
+        if not self.verified():
             self.status.set("Verify this credential against the current journal first.")
             return
         try:
@@ -148,5 +222,7 @@ class WebsiteDialog:
         self.pending_token=None
         if self.after_id is not None:
             self.window.after_cancel(self.after_id)
+        if self.feed_after is not None:
+            self.window.after_cancel(self.feed_after)
         self.worker.shutdown(wait=False,cancel_futures=True)
         self.window.destroy()
