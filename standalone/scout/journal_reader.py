@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 from dataclasses import dataclass, asdict
 import json
 import os
@@ -305,8 +306,9 @@ class JournalReader:
                             self.route.observe(event, self.observation.commander, self.navigation.system)
                             self.shadow.observe(self.observation.commander, event)
                             if self.activity is not None:
-                                self.activity.observe(self.observation.commander,event)
-                                self.snapshot_preview.observe(self.observation.commander,event)
+                                source_identity={"file":newest.name,"offset":start,"sha256":sha256(line).hexdigest()}
+                                self.activity.observe(self.observation.commander,event,source_identity)
+                                self.snapshot_preview.observe(self.observation.commander,event,source_identity)
                                 if event.get("event")=="LoadGame" and not self.activity_recovery_attempted:
                                     self.activity_recovery_attempted=True
                                     if not self.activity.gap:

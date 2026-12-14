@@ -89,28 +89,36 @@ class SnapshotPreview:
         self.dock=None
         self.market_ref=None
         self.latest={}
+        self.sources={}
+        self.source_identity=None
         self.counts={}
         self.last=None
 
     def invalidate(self):
         self.system=self.dock=self.market_ref=None
         self.latest.clear()
+        self.sources.clear()
 
     def retain(self,kind,payload):
         if payload is not None and len(json.dumps(payload,ensure_ascii=True).encode("ascii"))<=MAX_BYTES:
             self.latest[kind]=payload
+            if self.source_identity is None:
+                self.sources.pop(kind,None)
+            else:
+                self.sources[kind]=deepcopy(self.source_identity)
             self.counts[kind]=self.counts.get(kind,0)+1
 
     def matches(self,entry):
         return bool(self.system and ("SystemAddress" not in entry or address(entry["SystemAddress"])==self.system["address"])
             and ("StarSystem" not in entry or text(entry["StarSystem"]).casefold()==self.system["name"].casefold()))
 
-    def observe(self,commander,entry):
+    def observe(self,commander,entry,source_identity=None):
         if not label(commander):
             return
         if self.commander!=commander:
             self.reset()
             self.commander=commander
+        self.source_identity=source_identity
         kind=entry.get("event")
         when=stamp(entry.get("timestamp"))
         if when is None or self.last is not None and when<self.last:
@@ -157,7 +165,7 @@ class SnapshotPreview:
             self.market_ref=None
             if (self.dock and address(entry.get("MarketID"))==self.dock["market"]
                     and text(entry.get("StationName")).casefold()==self.dock["name"].casefold()):
-                self.market_ref={"timestamp":entry["timestamp"],"system":deepcopy(self.system),"dock":deepcopy(self.dock)}
+                self.market_ref={"timestamp":entry["timestamp"],"system":deepcopy(self.system),"dock":deepcopy(self.dock),"source":deepcopy(self.source_identity)}
                 if "Items" in entry:
                     self.resolve_market(entry)
 
@@ -184,6 +192,7 @@ class SnapshotPreview:
                 return
             rows.append({"name":text(item.get("Name") or item.get("Name_Localised")),"nameLocalised":text(item.get("Name_Localised")),
                          "category":text(item.get("Category")),"categoryLocalised":text(item.get("Category_Localised")),**values})
+        self.source_identity=ref["source"]
         self.retain("market",{"version":1,"kind":"market","event":"Market","timestamp":ref["timestamp"],
             "system":system["name"],"systemName":system["name"],"systemAddress":int(system["address"]),
             "starPos":system["pos"],"station":dock["name"],"stationName":dock["name"],"stationType":dock["type"],
@@ -208,4 +217,4 @@ class SnapshotPreview:
 
     def snapshot(self,unread):
         return {"historicalOnly":True,"reportingEnabled":False,"status":"recovering" if unread else "historical_preview",
-                "latest":{} if unread else deepcopy(self.latest),"counts":dict(self.counts)}
+                "latest":{} if unread else deepcopy(self.latest),"sources":{} if unread else deepcopy(self.sources),"counts":dict(self.counts)}
