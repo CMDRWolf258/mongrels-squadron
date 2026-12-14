@@ -571,3 +571,22 @@ with TemporaryDirectory() as directory:
     old.write_text(old.read_text(encoding="utf-8").replace(journal_line("Shutdown"),""),encoding="utf-8")
     assert recover_history(root,new,"Pilot","4.0",datetime(2026,12,13,10,tzinfo=timezone.utc))[0] is None
 print("Bounded cross-session journal provenance recovery fixtures passed")
+
+
+# Offline shape, never a queued or uploaded batch.
+from activity_contract import SaleOrdinals, safe_address
+assert safe_address(2**53) is None
+preview=ActivityPreview()
+dock()
+observe("Cargo",Count=0)
+observe("MarketBuy",Type="gold",Count=4)
+for _ in range(2):
+    observe("MarketSell",Type="gold",Count=2,TotalSale=200,AvgPricePaid=50,SellPrice=100)
+payloads=[row["offlineContractRow"] for row in preview.rows]
+assert [row["saleOrdinal"] for row in payloads]==[1,2]
+assert payloads[0]["commodity"]=="Gold" and payloads[0]["tradeSourceVerified"]
+assert preview.snapshot()["reportingEnabled"] is False
+observe("MiningRefined",Type="gold")
+observe("MarketSell",Type="gold",Count=1,TotalSale=100,AvgPricePaid=50,SellPrice=100)
+assert "offlineContractRow" not in preview.rows[-1]
+print("Offline activity row shape and sale ordinal fixtures passed")
