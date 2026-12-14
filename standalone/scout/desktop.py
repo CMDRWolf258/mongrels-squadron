@@ -164,6 +164,8 @@ class Desktop:
                        command=self.show_comparison).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development Surveyor", style="Scout.TButton",
                        command=self.show_surveyor).pack(anchor="w", pady=(0, 6))
+            ttk.Button(frame, text="Activity reporting preview", style="Scout.TButton",
+                       command=self.show_activity).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development expedition", style="Scout.TButton",
                        command=self.show_expedition).pack(anchor="w", pady=(0, 6))
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
@@ -349,6 +351,24 @@ class Desktop:
         ttk.Button(window,text="Include previous scans",command=previous).pack(anchor="w",padx=12)
         ttk.Button(window,text="Completed expedition history",command=history).pack(anchor="w",padx=12)
         ttk.Button(window,text="Refresh",command=refresh).pack(anchor="w",padx=12)
+        refresh()
+
+    def show_activity(self):
+        window=tk.Toplevel(self.root)
+        window.title("Local activity reporting preview — no submissions")
+        window.geometry("800x570")
+        window.configure(bg=BG)
+        tk.Label(window,text="HISTORICAL DRY RUN · NOT UPLOAD ELIGIBLE",bg=BG,fg=ACCENT).pack(padx=12,pady=8)
+        output=tk.Text(window,bg=PANEL,fg=TEXT,wrap="word",state="disabled")
+        output.pack(fill="both",expand=True,padx=12,pady=8)
+        def refresh():
+            snap=self.last_snapshot or {}
+            preview=snap.get("activityPreview") if snap.get("status")=="observed" and not snap.get("unread") else None
+            output.configure(state="normal")
+            output.delete("1.0","end")
+            output.insert("end",json.dumps(preview,indent=2,ensure_ascii=True) if preview else "No complete historical preview available.")
+            output.configure(state="disabled")
+        ttk.Button(window,text="Refresh local preview",command=refresh).pack(pady=8)
         refresh()
 
     def show_website(self):

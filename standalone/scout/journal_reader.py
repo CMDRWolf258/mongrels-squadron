@@ -13,6 +13,7 @@ from shadow_intelligence import ShadowIntelligence
 from navigation_observation import NavigationObservation
 from route_recovery import RouteRecovery
 from fuel_estimate import estimate
+from activity_preview import ActivityPreview
 
 
 MAX_LINE = 256 * 1024
@@ -137,6 +138,7 @@ class JournalReader:
     def __init__(self, directory: Path, *, shadow_surveyor=None):
         self.directory = Path(directory)
         self.shadow_surveyor = shadow_surveyor
+        self.activity = ActivityPreview() if shadow_surveyor is not None else None
         self.path: Path | None = None
         self.identity: tuple[int, int] | None = None
         self.offset = 0
@@ -151,6 +153,8 @@ class JournalReader:
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         if self.shadow_surveyor is not None and not preserve_surveyor:
             self.shadow_surveyor.reset()
+        if self.activity is not None and not preserve_surveyor:
+            self.activity.reset()
         self.path = path
         self.identity = identity
         self.offset = 0
@@ -258,6 +262,8 @@ class JournalReader:
                     if self.discarding or len(line) > MAX_LINE:
                         self.discarding = not complete
                         self.offset = stream.tell()
+                        if self.activity is not None:
+                            self.activity.invalidate()
                         continue
                     if not complete:
                         # A game write may be in progress. Retry from its beginning.
@@ -268,6 +274,8 @@ class JournalReader:
                     try:
                         event = json.loads(line)
                     except (ValueError, UnicodeError, RecursionError):
+                        if self.activity is not None:
+                            self.activity.invalidate()
                         continue
                     if isinstance(event, dict):
                         previous_commander = self.observation.commander
@@ -277,6 +285,8 @@ class JournalReader:
                             self.navigation.reset()
                             self.route.reset()
                             self.shadow.reset(self.observation.commander)
+                            if self.activity is not None:
+                                self.activity.reset()
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.reset(self.observation.commander)
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
@@ -284,6 +294,8 @@ class JournalReader:
                             self.navigation.observe(event, self.observation.commander)
                             self.route.observe(event, self.observation.commander, self.navigation.system)
                             self.shadow.observe(self.observation.commander, event)
+                            if self.activity is not None:
+                                self.activity.observe(self.observation.commander,event)
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.observe(self.observation.commander, event)
                 # Resolve only after all available journal entries have been read.
@@ -309,6 +321,7 @@ class JournalReader:
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
+        result["activityPreview"] = self.activity.snapshot(unread) if self.activity is not None and status=="observed" else None
         result["fuelEstimate"] = estimate(result)
         return result
 
