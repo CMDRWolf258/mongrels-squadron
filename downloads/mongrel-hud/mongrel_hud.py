@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.63"
+APP_VERSION = "0.18.64"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -10258,6 +10258,7 @@ class MongrelHudApp:
             return
         try:
             self._apply_update_status_ui()
+            self._refresh_pairing_label()
             with self.lock:
                 connected = self.snapshot.connected
                 error = self.snapshot.error
@@ -10504,9 +10505,14 @@ class MongrelHudApp:
             hashes = auth.get("tokenHashes") if isinstance(auth.get("tokenHashes"), list) else []
             hashes = [value for value in hashes if isinstance(value, str) and value != digest]
             hashes.append(digest)
+            prior = auth.get("tokenHashes")
             auth["tokenHashes"] = hashes[-MAX_TRUSTED_CONTROLLER_TOKENS:]
-            self.store.save()
-        self._refresh_pairing_label()
+            try:
+                self.store.save()
+            except Exception:
+                auth["tokenHashes"] = prior
+                raise
+        # HTTP workers must not call Tk. refresh_ui updates the label.
         return token
 
     def forget_paired_devices(self) -> None:
@@ -11061,10 +11067,15 @@ def make_handler(app: MongrelHudApp):
             path = urlparse(self.path).path
             body = self.json_body()
             if path == "/api/pair":
-                if not secrets.compare_digest(str(body.get("pin") or ""), app.pin):
+                pin = body.get("pin")
+                if not isinstance(pin, str) or not re.fullmatch(r"[0-9]{6}", pin) or not secrets.compare_digest(pin, app.pin):
                     self.send_json({"ok": False, "error": "bad_pin"}, 403)
                     return
-                token = app.register_controller_device()
+                try:
+                    token = app.register_controller_device()
+                except Exception:
+                    self.send_json({"ok": False, "error": "pairing_save_failed"}, 503)
+                    return
                 cookie = f"mongrel_hud={token}; Path=/; Max-Age={PAIRING_COOKIE_MAX_AGE}; HttpOnly; SameSite=Strict"
                 self.send_json({"ok": True}, cookie=cookie)
                 return

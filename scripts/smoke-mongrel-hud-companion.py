@@ -534,7 +534,17 @@ with tempfile.TemporaryDirectory() as td:
     store=hud.LocalStore(Path(td)/"state.json")
     app=hud.MongrelHudApp(store,"<html></html>")
     # Pairing tokens are high-entropy client secrets; only their hashes persist.
-    trusted=app.register_controller_device()
+    from unittest.mock import patch
+    with patch.object(app, '_refresh_pairing_label', side_effect=AssertionError('HTTP worker touched Tk')):
+        trusted=app.register_controller_device()
+    with patch.object(store, 'save', side_effect=OSError('fixture disk failure')):
+        before=list(store.data['controllerAuth']['tokenHashes'])
+        try:
+            app.register_controller_device()
+            raise AssertionError('Failed persistence was accepted')
+        except OSError:
+            pass
+        assert store.data['controllerAuth']['tokenHashes']==before
     assert app.authorized_controller_token(trusted) is True
     with store.lock:
         saved_hashes=list(store.data["controllerAuth"]["tokenHashes"])

@@ -1,0 +1,99 @@
+"""Real Chromium/ChromeDriver pairing test with actual local HUD HTTP handler."""
+from pathlib import Path
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import types
+from urllib.request import Request,build_opener,ProxyHandler
+from urllib.error import URLError,HTTPError
+from http.server import ThreadingHTTPServer
+import socket
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.modules.setdefault("tkinter",types.ModuleType("tkinter"))
+sys.path.insert(0,str(ROOT/"downloads/mongrel-hud"))
+import mongrel_hud as hud
+opener=build_opener(ProxyHandler({}))
+driver=shutil.which("chromedriver")
+if not driver:
+    candidate=Path(os.environ.get("CHROMEWEBDRIVER",""))/"chromedriver"
+    if candidate.is_file():driver=str(candidate)
+assert driver,"ChromeDriver is required on the existing Ubuntu runner"
+with socket.socket() as s:
+    s.bind(("127.0.0.1",0))
+    port=s.getsockname()[1]
+url=f"http://127.0.0.1:{port}"
+def call(path,body=None,method=None):
+    req=Request(url+path,data=None if body is None else json.dumps(body).encode(),
+                headers={"Content-Type":"application/json"},method=method)
+    with opener.open(req,timeout=30) as response:
+        return json.load(response)["value"]
+
+with tempfile.TemporaryDirectory() as tmp:
+    store=hud.LocalStore(Path(tmp)/"state.json")
+    # Use real authentication/persistence, no game or upstream network.
+    app=types.SimpleNamespace(store=store,pin="012345",controller_html=(ROOT/"downloads/mongrel-hud/controller.html").read_text(encoding="utf-8"))
+    app._token_hash=hud.MongrelHudApp._token_hash
+    app.register_controller_device=types.MethodType(hud.MongrelHudApp.register_controller_device,app)
+    app.authorized_controller_token=types.MethodType(hud.MongrelHudApp.authorized_controller_token,app)
+    app.controller_state=lambda:{"connected":False,"scout":{},"layout":hud.default_layout(),"profile":"combat"}
+    app.saved_carrier_plan=lambda:{"ok":True}
+    server=ThreadingHTTPServer(("127.0.0.1",0),hud.make_handler(app))
+    thread=threading.Thread(target=server.serve_forever,daemon=True)
+    thread.start()
+    proc=subprocess.Popen([driver,f"--port={port}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    session=None
+    try:
+        for _ in range(60):
+            try:call("/status");break
+            except (OSError,URLError):time.sleep(.1)
+        caps={"browserName":"chrome","goog:chromeOptions":{"args":["--headless=new","--no-sandbox","--disable-dev-shm-usage","--window-size=1280,900"]}}
+        session=call("/session",{"capabilities":{"alwaysMatch":caps}})["sessionId"]
+        prefix="/session/"+session
+        def execute(script):
+            return call(prefix+"/execute/sync",{"script":script,"args":[]})
+        def wait(script):
+            for _ in range(80):
+                if execute(script):return
+                time.sleep(.1)
+            raise AssertionError("Browser condition failed: "+script+"; notice: "+str(execute("return document.getElementById('pairNotice')?.textContent")))
+        def element(selector):
+            return next(iter(call(prefix+"/element",{"using":"css selector","value":selector}).values()))
+        def click(selector):
+            call(prefix+"/element/"+element(selector)+"/click",{})
+        def type_pin(value):
+            key=element("#pin")
+            call(prefix+"/element/"+key+"/clear",{})
+            call(prefix+"/element/"+key+"/value",{"text":value})
+        call(prefix+"/url",{"url":f"http://127.0.0.1:{server.server_port}/"})
+        wait("return document.getElementById('pairNotice').textContent.includes('Enter the six-digit PIN')")
+        type_pin("123456")
+        click("#pairButton")
+        wait("return document.getElementById('pairNotice').textContent.includes('Incorrect PIN')")
+        assert not store.data["controllerAuth"]["tokenHashes"]
+        type_pin("012345")
+        with patch.object(store,"save",side_effect=OSError("fixture")):
+            click("#pairButton")
+            wait("return document.getElementById('pairNotice').textContent.includes('could not save')")
+        assert not store.data["controllerAuth"]["tokenHashes"]
+        click("#pairButton")
+        wait("return document.getElementById('pair').classList.contains('hidden')")
+        assert len(store.data["controllerAuth"]["tokenHashes"])==1
+        call(prefix+"/refresh",{})
+        wait("return document.getElementById('pair').classList.contains('hidden')")
+        assert len(store.data["controllerAuth"]["tokenHashes"])==1
+        print("Real Chromium pairing: click, wrong PIN, failed save, successful session and reload passed")
+    finally:
+        if session:
+            try:call("/session/"+session,method="DELETE")
+            except Exception:pass
+        proc.terminate()
+        proc.wait(timeout=10)
+        server.shutdown()
+        server.server_close()
