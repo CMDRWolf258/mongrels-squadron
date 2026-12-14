@@ -1,7 +1,7 @@
-"""Isolated read-only development bridge. Never starts on import.
+"""Isolated read-only development bridge with separately armed local commands. Never starts on import.
 
 Loopback/ephemeral port and per-instance token; no production protocol,
-writes, discovery, CORS, credentials or website operations.
+production writes, discovery, CORS or website operations.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from fuel_estimate import project_estimate
 from exploration_diagnostics import project_exploration
 from expedition_session import project_session
 from expedition_credits import project_credits
+from expedition_commands import CommandBroker, PATH
 
 SCHEMA = 1
 MAX_BODY = 16 * 1024
@@ -91,6 +92,7 @@ class LocalServer(HTTPServer):
 class Bridge:
     def __init__(self):
         self.token = secrets.token_urlsafe(32)
+        self.commands = CommandBroker()
         self._lock = threading.Lock()
         self._state = project(None)
         self._updated_at = None
@@ -153,12 +155,37 @@ class Bridge:
                 self.send_json(200, body) if body is not None else self.send_json(404, {"error": "not_found"})
 
             def do_POST(self):
-                self.send_json(405, {"error": "read_only"})
+                if self.path != PATH:
+                    return self.send_json(405, {"error":"read_only"})
+                expected_host = "127.0.0.1:" + str(self.server.server_port)
+                if self.headers.get_all("Host") != [expected_host] or self.headers.get("Origin") is not None:
+                    return self.send_json(403, {"error":"local_client_required"})
+                auth=self.headers.get_all("Authorization") or []
+                if len(auth)!=1 or not owner.commands.authorized(auth[0]):
+                    return self.send_json(401, {"error":"command_authorization_required"})
+                lengths=self.headers.get_all("Content-Length") or []
+                if (len(lengths)!=1 or not lengths[0].isascii() or not lengths[0].isdigit()
+                        or len(lengths[0])>4 or not 1<=int(lengths[0])<=1024
+                        or self.headers.get("Transfer-Encoding") is not None
+                        or self.headers.get_all("Content-Type")!=["application/json"]):
+                    return self.send_json(400, {"error":"invalid_command_body"})
+                try:
+                    raw=self.rfile.read(int(lengths[0]))
+                    if len(raw)!=int(lengths[0]):
+                        raise ValueError("truncated")
+                    body=json.loads(raw)
+                except (ValueError,UnicodeError,OSError,RecursionError):
+                    return self.send_json(400, {"error":"invalid_command_body"})
+                status,result=owner.commands.submit(auth[0],body)
+                self.send_json(status,result)
 
-            do_PUT = do_POST
-            do_PATCH = do_POST
-            do_DELETE = do_POST
-            do_OPTIONS = do_POST
+            def reject_write(self):
+                self.send_json(405, {"error":"read_only"})
+
+            do_PUT = reject_write
+            do_PATCH = reject_write
+            do_DELETE = reject_write
+            do_OPTIONS = reject_write
 
         self._server = LocalServer(("127.0.0.1", 0), Handler)
         self._thread = threading.Thread(target=self._server.serve_forever,
@@ -168,6 +195,7 @@ class Bridge:
         return "http://127.0.0.1:" + str(self._server.server_port)
 
     def close(self):
+        self.commands.disable()
         if self._server is not None:
             self._server.shutdown()
             self._server.server_close()

@@ -103,3 +103,25 @@ with patch.object(desktop, "InstanceLock", return_value=lock), \
     assert factory.call_args.kwargs["dev_bridge"] is dev
     assert events == ["tray", "worker", "surveyor", "bridge", "release"]
 print("Standalone desktop development bridge opt-in and shutdown fixtures passed")
+
+
+# The ordinary token can never authorize the separate local command path.
+from expedition_commands import PATH
+from expedition_command_client import post
+bridge=Bridge()
+url=bridge.start()
+try:
+    assert post(url,bridge.token,{"operation":"prepare","action":"start"})[0]==401
+    token=bridge.commands.enable()
+    assert token!=bridge.token
+    assert post(url,token,{"operation":"prepare","action":"unexpected"})[0]==400
+    assert post(url,bridge.token,{"operation":"prepare","action":"start"})[0]==401
+    # No desktop owner processes the queue: timeout must cancel the request.
+    status,data=post(url,token,{"operation":"prepare","action":"start"})
+    assert status==503 and data["error"]=="not_executed"
+    assert bridge.commands.pending[2].cancelled()
+    bridge.commands.disable()
+    assert post(url,token,{"operation":"prepare","action":"start"})[0]==401
+finally:
+    bridge.close()
+print("Separate local command authorization and cancelled-timeout fixtures passed")

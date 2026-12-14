@@ -247,3 +247,62 @@ panel.close()
 assert panel.token is None and panel.endpoint is None
 panel.worker.shutdown.assert_called_once_with(wait=False,cancel_futures=True)
 print("Standalone Surveyor presentation, refresh and cleanup fixtures passed")
+
+
+# Owner-thread commands: exact scope, one-use permits, expiry, local mutation
+# invalidation and separate authorization. No real game or production calls.
+from expedition_commands import CommandBroker
+from types import SimpleNamespace
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    now=datetime.now(timezone.utc)
+    when=now.isoformat()
+    folder=root/"journal"
+    marker=ExpeditionSession(root/"dev")
+    credits=ExpeditionCredits(marker)
+    sample={"status":"observed","observation":{"commander":"Pilot","system":"Diaba",
+        "timestamp":when,"system_timestamp":when,"system_source":"Location"},
+        "navigationObservation":{"system":{"name":"Diaba","address":"123","source":"Location","observedAt":when}}}
+    app=SimpleNamespace(last_snapshot=sample,last_poll_at=now,directory=folder,closed=False,
+        generation=1,expedition=marker,expedition_credits=credits)
+    clock=[100.]
+    broker=CommandBroker(clock=lambda:clock[0])
+    token=broker.enable()
+    auth="Bearer "+token
+    def invoke(body):
+        future=broker.enqueue(auth,body)
+        app.last_poll_at=datetime.now(timezone.utc)
+        broker.process(app)
+        return future.result()
+    def prepare(action):
+        status,result=invoke({"operation":"prepare","action":action})
+        assert status==200,result
+        return result["permit"]
+    def execute(permit):
+        return invoke({"operation":"execute","permit":permit})
+    permit=prepare("start")
+    assert marker.load()[1]=="missing"
+    assert execute(permit)[0]==200
+    assert execute(permit)[0]==409
+    assert marker.view(sample,folder)["status"]=="active"
+    permit=prepare("exclude")
+    app.generation+=1
+    assert execute(permit)[0]==409
+    permit=prepare("exclude")
+    assert execute(permit)[0]==200
+    assert credits._load(marker.load()[0])[0]["exclusions"].get("123")
+    permit=prepare("undo")
+    clock[0]+=21
+    assert execute(permit)[0]==409
+    permit=prepare("undo")
+    assert execute(permit)[0]==200
+    assert not credits._load(marker.load()[0])[0]["exclusions"]
+    permit=prepare("end")
+    broker.invalidate()
+    assert execute(permit)[0]==409
+    permit=prepare("end")
+    assert execute(permit)[0]==200
+    assert marker.view(sample,folder)["status"]=="ended"
+    broker.disable()
+    assert broker.enqueue(auth,{"operation":"prepare","action":"start"})[0]==401
+print("Local command owner, permits, scope, expiry and mutation fixtures passed")
