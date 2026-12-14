@@ -17,6 +17,7 @@ import os
 
 from hud_dev_integration import HudDevelopmentComparison
 from surveyor_controller import ControllerSurveyor, add_controller_link, development_handler
+from surveyor_overlay import OverlaySource, SourceConflict, PANELS, ALERT_PANELS, render_overlay
 
 
 class ExclusiveControllerServer(ThreadingHTTPServer):
@@ -33,20 +34,50 @@ def development_app_class(hud):
     class DevelopmentHudApp(hud.MongrelHudApp):
         development_panel = None
 
+        def __init__(self,*args,**kwargs):
+            self.development_overlay=OverlaySource()
+            try:
+                super().__init__(*args,**kwargs)
+            except BaseException:
+                self.development_overlay.close()
+                raise
+
         def refresh_ui(self):
             if self.root is not None and self.development_panel is None:
                 self.development_panel = HudDevelopmentComparison(self)
                 menu = tk.Menu(self.root)
                 menu.add_command(label="Development Scout comparison", command=self.development_panel.open)
                 menu.add_command(label="Development Surveyor", command=self.development_panel.open_surveyor)
+                menu.add_command(label="Use standalone exploration overlays", command=self.development_panel.connect_overlay)
+                menu.add_command(label="Restore EDMC exploration overlays", command=self.development_panel.disconnect_overlay)
                 if getattr(self,"development_controller",None) is not None:
                     menu.add_command(label="Enable Development iPad Surveyor", command=self.development_panel.connect_controller)
                     menu.add_command(label="Disable Development iPad Surveyor", command=self.development_panel.disconnect_controller)
                 self.root.configure(menu=menu)
                 self.root.protocol("WM_DELETE_WINDOW", self.close_development)
+            self.development_overlay.tick()
             super().refresh_ui()
+            # Existing visibility logic is live-event based. Never expose
+            # those alerts/logs in historical standalone mode.
+            if self.development_overlay.active:
+                for key in ALERT_PANELS:
+                    info=getattr(self,"panel_windows",{}).get(key)
+                    if info is not None:
+                        info["window"].withdraw()
+
+        def _render_panel_canvas(self,panel_id,canvas,scale,flash_on):
+            if self.development_overlay.active and panel_id in PANELS:
+                return render_overlay(self,canvas,panel_id,scale,self.development_overlay.view())
+            return super()._render_panel_canvas(panel_id,canvas,scale,flash_on)
+
+        def surveyor_control(self,action,value=None,system=""):
+            try:
+                return self.development_overlay.production_command(super().surveyor_control,action,value,system)
+            except SourceConflict as exc:
+                raise hud.HudRequestError({"errorCode":"development_source_read_only","detail":str(exc)},409) from exc
 
         def close_development(self):
+            self.development_overlay.close()
             if self.development_panel is not None:
                 self.development_panel.close()
             if self.root is not None:
@@ -92,8 +123,10 @@ def main():
         mdns_handle = hud._start_mdns_service()
         app.start_gui()
     finally:
-        if app is not None and getattr(app,"development_controller",None) is not None:
-            app.development_controller.close()
+        if app is not None:
+            app.development_overlay.close()
+            if getattr(app,"development_controller",None) is not None:
+                app.development_controller.close()
         try:
             if mdns_handle is not None:
                 hud._stop_mdns_service(mdns_handle)
