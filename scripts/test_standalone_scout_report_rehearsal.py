@@ -61,3 +61,61 @@ with TemporaryDirectory() as tmp:
         pass
     assert queue.recover(scope)==0
 print("Durable historical rehearsal, replay deduplication, conflict and interrupted-attempt fixtures passed")
+
+
+# Offline production response validation, durable defer and attempt fencing.
+from report_delivery import classify,simulate_next,Decision,prepare
+def raw(**kw):
+    return json.dumps(kw).encode()
+good=raw(ok=True,accepted=True,received=1,normalized=1,excluded=0,rejected=0,changed=False)
+limited=raw(ok=False,error="scout_rate_limit_reached",retryAfterSeconds=30)
+assert classify("activity",{},200,good).outcome=="simulated"
+assert classify("activity",{},200,raw(ok=True,accepted=True,received=1,normalized=0,rejected=1)).reason=="activity_rejected"
+assert classify("activity",{},200,raw(ok=True,accepted=True,received=1,normalized=0,excluded=1,rejected=0)).reason=="activity_excluded"
+assert classify("activity",{},200,raw(ok=True,accepted=True,received=2,normalized=1,rejected=1)).outcome=="review"
+assert classify("activity",{},200,b'{"ok":true,"ok":true}').outcome=="review"
+assert classify("activity",{},503,raw(ok=False)).outcome=="review"
+assert classify("activity",{},429,limited).retry_after==30
+assert classify("activity",{},429,limited,5).outcome=="review"
+market={"kind":"market","system":"Diaba","stationName":"Port","marketId":42,"timestamp":"2026-12-13T10:00:00Z","commodities":[{}]}
+ack=dict(ok=True,accepted=True,kind="market",stored=True,system="Diaba",station="Port",marketId=42,
+         updatedAt="2026-12-13T10:00:00.000Z",commodityCount=1)
+assert classify("market",market,200,raw(**ack)).outcome=="simulated"
+assert classify("market",market,200,raw(**{**ack,"marketId":43})).outcome=="review"
+assert classify("market",market,200,raw(**{**ack,"commodityCount":0})).outcome=="review"
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    queue=RehearsalQueue(root)
+    scope=scope_key("Pilot",root)
+    example={"status":"observed","unread":False,"historicalOnly":True,
+             "observation":{"commander":"Pilot","timestamp":"2026-12-13T10:00:00Z"},
+             "activityPreview":{"historicalOnly":True,"reportingEnabled":False,"status":"historical_preview",
+             "rows":[{"contractStatus":"shape_ready_historical_only","sourceIdentity":{
+               "file":"Journal.2026-12-13T100000.01.log","offset":100,"sha256":"a"*64},
+               "offlineContractRow":{"event":"MarketSell","timestamp":"2026-12-13T10:00:00Z","saleOrdinal":1}}]}}
+    assert queue.stage(example,root)["inserted"]==1
+    calls=[]
+    def throttle(route,body):
+        calls.append((route,json.loads(body)))
+        return 429,limited
+    assert simulate_next(queue,scope,throttle,100)["status"]=="deferred"
+    queue=RehearsalQueue(root)
+    assert simulate_next(queue,scope,throttle,129)["status"]=="idle"
+    assert len(calls)==1 and calls[0][1]["events"][0]["saleOrdinal"]==1
+    claim=queue.claim_delivery(scope,130)
+    assert claim["attempt"]==2
+    assert queue.recover(scope)==1
+    assert not queue.complete_delivery(scope,claim,Decision("simulated","late"),130)
+    assert queue.summary(scope)["states"]["review"]==1
+    example["activityPreview"]["rows"][0]["sourceIdentity"]["offset"]=200
+    assert queue.stage(example,root)["inserted"]==1
+    def broken(route,body):
+        raise TimeoutError()
+    assert simulate_next(queue,scope,broken,131)["status"]=="review"
+    assert queue.summary(scope)["states"]["review"]==2
+    example["activityPreview"]["rows"][0]["sourceIdentity"]["offset"]=300
+    assert queue.stage(example,root)["inserted"]==1
+    assert simulate_next(queue,scope,lambda route,body:(200,good),132)["status"]=="simulated"
+    assert queue.summary(scope)["states"]["simulated"]==1
+    assert not queue.summary(scope)["uploadEligible"]
+print("Single-report acknowledgement, durable deferral and ambiguous outcome fixtures passed")
