@@ -1,0 +1,53 @@
+"""Prepare a qualified, commit-bound development archive (no credentials)."""
+from hashlib import file_digest
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import zipfile
+root=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root/"standalone"/"scout"))
+from app_support import APP_VERSION
+
+def sha(path):
+    with path.open("rb") as stream:
+        return file_digest(stream,"sha256").hexdigest()
+
+def main():
+    commit=os.environ.get("GITHUB_SHA","")
+    if not re.fullmatch(r"[a-f0-9]{40}",commit):
+        raise ValueError("Full source revision required")
+    report=Path(sys.argv[1])
+    data=json.loads(report.read_text(encoding="utf-8"))
+    if data.get("version")!=APP_VERSION or data.get("ok") is not True or data.get("packaged") is not True:
+        raise ValueError("Packaged qualification required")
+    dest=root/"scout-release-package"
+    dest.mkdir(exist_ok=False)
+    files={"MongrelScout.exe":root/"dist/MongrelScout.exe",
+           "MongrelScoutSetup.exe":root/"dist/MongrelScoutSetup.exe",
+           "README.md":root/"standalone/scout/DEVELOPMENT-README.md",
+           "LAPTOP-TEST.md":root/"docs/standalone-scout-laptop-qualification.md",
+           "THIRD_PARTY_NOTICES.md":root/"downloads/mongrel-scout/THIRD_PARTY_NOTICES.md",
+           "Apache-2.0.txt":root/"downloads/mongrel-scout/licenses/Apache-2.0.txt",
+           "qualification.json":report}
+    for name,path in files.items():
+        shutil.copyfile(path,dest/name)
+    manifest={"schema":1,"channel":"standalone-scout-development","version":APP_VERSION,
+              "commit":commit,"reportingEnabled":False,"filename":"MongrelScout.exe",
+              "sha256":sha(dest/"MongrelScout.exe")}
+    (dest/"Scout-build.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    (dest/"SHA256.txt").write_text("".join(f"{sha(dest/name)}  {name}\n" for name in
+        ("MongrelScout.exe","MongrelScoutSetup.exe","Scout-build.json")),encoding="ascii")
+    # The workflow qualifies Setup from this exact folder before publication.
+    archive=root/"MongrelScout-Development-Windows.zip"
+    with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+        for path in sorted(dest.iterdir()):
+            z.write(path,path.name)
+    (root/"MongrelScout-Development-Windows.zip.sha256").write_text(
+        f"{sha(archive)}  {archive.name}\n",encoding="ascii")
+    print(json.dumps(manifest,indent=2))
+
+if __name__=="__main__":
+    main()
