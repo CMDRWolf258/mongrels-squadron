@@ -68,6 +68,7 @@ class Desktop:
         self.dev_bridge = dev_bridge
         self.bridge_url = bridge_url
         self.comparison_dialog = None
+        self.surveyor_dialog = None
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
@@ -158,6 +159,8 @@ class Desktop:
                        command=self.show_bridge).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Compare with EDMC Scout", style="Scout.TButton",
                        command=self.show_comparison).pack(anchor="w", pady=(0, 6))
+            ttk.Button(frame, text="Development Surveyor", style="Scout.TButton",
+                       command=self.show_surveyor).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development expedition", style="Scout.TButton",
                        command=self.show_expedition).pack(anchor="w", pady=(0, 6))
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
@@ -339,6 +342,15 @@ class Desktop:
         ttk.Button(window,text="Refresh",command=refresh).pack(anchor="w",padx=12)
         refresh()
 
+    def show_surveyor(self):
+        if self.dev_bridge is None:
+            return
+        if self.surveyor_dialog is not None and not self.surveyor_dialog.closed:
+            self.surveyor_dialog.window.lift()
+            return
+        from surveyor_ui import SurveyorDialog
+        self.surveyor_dialog = SurveyorDialog(self.root,self.bridge_url,self.dev_bridge.token)
+
     def show_comparison(self):
         if self.dev_bridge is None:
             return
@@ -435,6 +447,8 @@ class Desktop:
         self.closed = True
         if self.comparison_dialog is not None:
             self.comparison_dialog.close()
+        if getattr(self,"surveyor_dialog",None) is not None:
+            self.surveyor_dialog.close()
         self.tray.close()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()

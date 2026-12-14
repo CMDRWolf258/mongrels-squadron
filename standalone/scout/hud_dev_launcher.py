@@ -37,6 +37,7 @@ def development_app_class(hud):
                 self.development_panel = HudDevelopmentComparison(self)
                 menu = tk.Menu(self.root)
                 menu.add_command(label="Development Scout comparison", command=self.development_panel.open)
+                menu.add_command(label="Development Surveyor", command=self.development_panel.open_surveyor)
                 self.root.configure(menu=menu)
                 self.root.protocol("WM_DELETE_WINDOW", self.close_development)
             super().refresh_ui()

@@ -11,6 +11,7 @@ import time
 from functools import partial
 
 from comparison_ui import ComparisonDialog
+from surveyor_ui import SurveyorDialog
 from inventory_comparison import amount, boolean, production_totals
 from navigation_observation import address
 from hud_comparison import (compare, count, fetch_development, label, mapping,
@@ -65,10 +66,12 @@ def fetch_hud_comparison(app, endpoint, token):
 
 class HudDevelopmentComparison:
     """One optional desktop-only dialog; credentials supplied per opening."""
-    def __init__(self, app, *, dialog_factory=ComparisonDialog):
+    def __init__(self, app, *, dialog_factory=ComparisonDialog, surveyor_factory=SurveyorDialog):
         self.app = app
         self.dialog_factory = dialog_factory
+        self.surveyor_factory = surveyor_factory
         self.dialog = None
+        self.surveyor = None
         self.opening = False
         self.closed = False
 
@@ -101,8 +104,37 @@ class HudDevelopmentComparison:
         finally:
             self.opening = False
 
+    def open_surveyor(self):
+        from tkinter import simpledialog, messagebox
+        if self.closed or self.opening:
+            return
+        if self.surveyor is not None and not self.surveyor.closed:
+            self.surveyor.window.lift()
+            return
+        self.opening = True
+        try:
+            root = self.app.root
+            endpoint = simpledialog.askstring("Development Surveyor", "Loopback URL from standalone Scout:", parent=root)
+            if endpoint is None:
+                return
+            token = simpledialog.askstring("Development Surveyor", "Session token:", show="*", parent=root)
+            if token is None:
+                return
+            try:
+                validate_connection(endpoint, token)
+            except ValueError:
+                messagebox.showerror("Development Surveyor", "Invalid local endpoint or session token.", parent=root)
+                return
+            if not self.closed:
+                self.surveyor = self.surveyor_factory(root, endpoint, token)
+        finally:
+            self.opening = False
+
     def close(self):
         self.closed = True
+        if self.surveyor is not None:
+            self.surveyor.close()
+            self.surveyor = None
         if self.dialog is not None:
             self.dialog.close()
             self.dialog = None

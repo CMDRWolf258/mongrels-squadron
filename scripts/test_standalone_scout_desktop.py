@@ -218,3 +218,32 @@ with TemporaryDirectory() as directory:
     assert history[0]["credits"]["bioCompleted"]==2
     assert credits.history(sample,root/"other")==[]
 print("Expanded expedition estimates and archived boundaries passed")
+
+
+# Standalone-only window clears old rows on failed refresh; no production calls.
+from surveyor_ui import SurveyorDialog
+from unittest.mock import Mock
+panel=SurveyorDialog.__new__(SurveyorDialog)
+panel.tables={name:Mock() for name in ("System","Mapping","Exobiology","Expedition")}
+for table in panel.tables.values():
+    table.get_children.return_value=["old"]
+panel.status=Mock()
+panel.render({"status":"stale_publication"})
+for table in panel.tables.values():
+    table.delete.assert_called_once_with("old")
+    table.insert.assert_not_called()
+panel.closed=False
+panel.future=None
+panel.worker=Mock()
+panel.fetcher=Mock()
+panel.endpoint="http://127.0.0.1:12345"
+panel.token="x"*43
+panel.button=Mock()
+panel.window=Mock()
+panel.refresh()
+panel.refresh()
+panel.worker.submit.assert_called_once_with(panel.fetcher,panel.endpoint,panel.token)
+panel.close()
+assert panel.token is None and panel.endpoint is None
+panel.worker.shutdown.assert_called_once_with(wait=False,cancel_futures=True)
+print("Standalone Surveyor presentation, refresh and cleanup fixtures passed")
