@@ -5,6 +5,7 @@ from inventory import stamp
 from inventory_comparison import commodity_key
 from navigation_observation import address, label
 from trade_provenance import TradeProvenance,quantity
+from activity_contract import build as build_contract,SaleOrdinals
 
 EVENTS={"MissionCompleted","RedeemVoucher","MarketSell","SellExplorationData",
         "MultiSellExplorationData","ColonisationContribution","ColonisationConstructionDepot"}
@@ -44,6 +45,7 @@ class ActivityPreview:
         self.last=None
         self.gap=False
         self.ordinal=0
+        self.sale_ordinals=SaleOrdinals()
 
     def invalidate(self):
         self.system=self.station=None
@@ -69,6 +71,12 @@ class ActivityPreview:
              "status":status,"system":self.system["name"] if self.system else "",
              "systemAddress":self.system["address"] if self.system else None,
              "station":self.station["name"] if self.station else "",**fields}
+        payload=build_contract(row,event,self.station)
+        if payload is not None:
+            payload=self.sale_ordinals.assign(payload)
+        row["contractStatus"]="shape_ready_historical_only" if payload is not None else "not_shaped"
+        if payload is not None:
+            row["offlineContractRow"]=payload
         if len(self.rows)>=MAX_ROWS:
             self.rows.pop(0)
             self.omitted+=1
@@ -123,7 +131,9 @@ class ActivityPreview:
             self.pending_missions.pop(mid,None)
             if mid and self.system and self.station and self.same_system(event):
                 self.missions[mid]={"system":self.system["name"],"address":self.system["address"],
-                    "station":self.station["name"],"faction":label(event.get("Faction"))}
+                    "station":self.station["name"],"faction":label(event.get("Faction")),
+                    "acceptedAt":event["timestamp"],"destinationSystem":label(event.get("DestinationSystem")),
+                    "destinationStation":label(event.get("DestinationStation"))}
                 if len(self.missions)>MAX_MISSIONS:
                     self.missions.pop(next(iter(self.missions)))
         if kind in ("MissionAbandoned","MissionFailed"):
