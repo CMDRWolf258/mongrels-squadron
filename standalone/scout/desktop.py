@@ -207,6 +207,8 @@ class Desktop:
             self.change_directory(Path(chosen))
 
     def change_directory(self, directory, *, use_default=False):
+        if self.dev_bridge is not None:
+            self.dev_bridge.commands.disable()
         self.directory = Path(directory).absolute()
         try:
             save_preferences(self.preferences_root, None if use_default else self.directory)
@@ -245,6 +247,8 @@ class Desktop:
                     self.reader = None
                     result = {"status": "failed"}
                 self.render(result)
+                if getattr(self,"dev_bridge",None) is not None:
+                    self.dev_bridge.commands.process(self)
         if self.future is None:
             self.future_generation = self.generation
             shadow = getattr(self, "shadow_surveyor", None)
@@ -292,6 +296,7 @@ class Desktop:
                                   "Completed species: "+str(credits["bioCompleted"]),
                                   "Accounting status: "+credits["status"]]))
         def change(action):
+            self.dev_bridge.commands.invalidate()
             try:
                 action(self.last_snapshot,self.directory)
             except (ValueError,OSError) as exc:
@@ -315,6 +320,7 @@ class Desktop:
             for row in options:
                 listing.insert("end",f'{row["name"] or row["bodyId"]} · {row["amount"]:,} Cr')
             def apply():
+                self.dev_bridge.commands.invalidate()
                 try:
                     self.expedition_credits.include_previous(self.last_snapshot,self.directory,
                         [options[i]["bodyId"] for i in listing.curselection()],
@@ -376,6 +382,22 @@ class Desktop:
             field.pack(fill="x", padx=12, pady=(0, 8))
         tk.Label(window, text="Do not share this token. It is not a production credential.",
                  bg=BG, fg=MUTED).pack(anchor="w", padx=12, pady=(0, 12))
+        ttk.Button(window,text="Enable separate local expedition commands",command=self.enable_commands).pack(anchor="w",padx=12,pady=4)
+        ttk.Button(window,text="Disable local expedition commands",command=self.dev_bridge.commands.disable).pack(anchor="w",padx=12,pady=4)
+
+    def enable_commands(self):
+        if self.dev_bridge is None or not messagebox.askyesno("Local development commands",
+                "Enable separate PC-only expedition command authorization for this Scout process? Use only with the development client; no LAN forwarding or production reporting.",parent=self.root):
+            return
+        token=self.dev_bridge.commands.enable()
+        window=tk.Toplevel(self.root)
+        window.title("Separate local command token")
+        tk.Label(window,text="PC-only command token. Do not enter it in the iPad controller.").pack(padx=12,pady=8)
+        field=ttk.Entry(window,width=65)
+        field.insert(0,token)
+        field.configure(state="readonly")
+        field.pack(padx=12,pady=8)
+        ttk.Button(window,text="Disable commands",command=lambda:(self.dev_bridge.commands.disable(),window.destroy())).pack(pady=8)
 
     def show_diagnostics(self):
         window = tk.Toplevel(self.root)
@@ -445,6 +467,8 @@ class Desktop:
 
     def close(self):
         self.closed = True
+        if getattr(self,"dev_bridge",None) is not None:
+            self.dev_bridge.commands.disable()
         if self.comparison_dialog is not None:
             self.comparison_dialog.close()
         if getattr(self,"surveyor_dialog",None) is not None:
