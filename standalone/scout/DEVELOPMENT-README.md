@@ -43,3 +43,5 @@ Activity preview now includes offline production-compatible row shapes where evi
 Activity preview includes latest offline BGS, station visit, settlement and qualified Market.json snapshot shapes. These are historical diagnostics only. Journal-only station visits lack EDMC dashboard context, and mission sync/Raven and other existing reporting dependencies must be qualified before retiring EDMC.
 
 Development activity preview offers Stage local rehearsal (never submit). Stores a bounded historical sample in separate report-rehearsal-v1.sqlite3, with local journal occurrence identities and duplicate/conflict diagnostics. This database cannot deliver reports and must never be migrated into a live outbox. Simulation recovery is covered by offline tests; no actual website retry or production ownership is enabled.
+
+Offline delivery fixtures now validate individual report acknowledgements and persist simulated rate-limit deferrals. Ambiguous responses are quarantined for review. Rehearsal data cannot be delivered; no automatic retries or real website transport exist.

@@ -16,7 +16,7 @@ MAX_ROWS=10000
 MAX_BYTES=64*1024*1024
 MAX_PAYLOAD=512*1024
 KINDS={"activity","bgs","facility_visit","facility","market"}
-SCHEMA=1
+SCHEMA=2
 
 
 def canonical(value):
@@ -86,7 +86,13 @@ class RehearsalQueue:
                         attempts INTEGER NOT NULL DEFAULT 0, conflict INTEGER NOT NULL DEFAULT 0,
                         created_at TEXT NOT NULL)""")
                     conn.execute("CREATE INDEX rehearsal_scope_state ON rehearsal(scope,state)")
-                    conn.execute("PRAGMA user_version=1")
+                    conn.execute("ALTER TABLE rehearsal ADD COLUMN next_attempt INTEGER NOT NULL DEFAULT 0")
+                    conn.execute("ALTER TABLE rehearsal ADD COLUMN outcome TEXT NOT NULL DEFAULT ''")
+                    conn.execute("PRAGMA user_version=2")
+                elif version==1:
+                    conn.execute("ALTER TABLE rehearsal ADD COLUMN next_attempt INTEGER NOT NULL DEFAULT 0")
+                    conn.execute("ALTER TABLE rehearsal ADD COLUMN outcome TEXT NOT NULL DEFAULT ''")
+                    conn.execute("PRAGMA user_version=2")
                 elif version!=SCHEMA:
                     raise ValueError("Unsupported rehearsal database schema")
                 yield conn
@@ -162,3 +168,38 @@ class RehearsalQueue:
         with self.transaction() as conn:
             return conn.execute("UPDATE rehearsal SET state=? WHERE scope=? AND id=? AND state='simulating' AND conflict=0",
                                 (state,scope,key)).rowcount==1
+
+
+    def claim_delivery(self,scope,now):
+        """Atomic claim of a single fixture report; attempt is a fencing value."""
+        if type(now) is not int or now<0:
+            raise ValueError("Invalid simulation clock")
+        with self.transaction() as conn:
+            row=conn.execute("SELECT id,kind,payload,payload_hash,attempts FROM rehearsal WHERE scope=? AND state='pending' AND conflict=0 AND next_attempt<=? ORDER BY created_at,id LIMIT 1",(scope,now)).fetchone()
+            if row is None:
+                return None
+            key,kind,raw,ph,attempts=row
+            try:
+                payload=json.loads(raw)
+                if digest(payload)!=ph or attempts>=5:
+                    raise ValueError("Invalid stored payload or attempt cap")
+            except (ValueError,TypeError,RecursionError):
+                conn.execute("UPDATE rehearsal SET state='review',outcome='stored_report_unverified' WHERE id=?",(key,))
+                return None
+            conn.execute("UPDATE rehearsal SET state='simulating',attempts=attempts+1,outcome='' WHERE id=?",(key,))
+            return {"id":key,"kind":kind,"payload":payload,"hash":ph,"attempt":attempts+1}
+
+    def complete_delivery(self,scope,claim,decision,now):
+        if type(now) is not int or now<0:
+            raise ValueError("Invalid simulation clock")
+        if decision.outcome not in ("review","simulated","deferred"):
+            raise ValueError("Invalid delivery decision")
+        deferred=decision.outcome=="deferred"
+        if deferred and (type(decision.retry_after) is not int or not 5<=decision.retry_after<=3600 or claim["attempt"]>=5):
+            raise ValueError("Invalid retry")
+        state="pending" if deferred else decision.outcome
+        next_attempt=now+decision.retry_after if deferred else 0
+        with self.transaction() as conn:
+            return conn.execute("""UPDATE rehearsal SET state=?,next_attempt=?,outcome=?
+                WHERE scope=? AND id=? AND state='simulating' AND conflict=0 AND attempts=? AND payload_hash=?""",
+                (state,next_attempt,decision.reason,scope,claim["id"],claim["attempt"],claim["hash"])).rowcount==1
