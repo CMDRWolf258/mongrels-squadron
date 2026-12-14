@@ -223,7 +223,10 @@ class ComparisonDialog:
             credits = result.get("expeditionCredits") or {}
             for name,key in (("Candidate estimate (Cr)","estimate"),("Excluded estimate (Cr)","excludedEstimate"),
                              ("Candidate scans","scanCount"),("Candidate maps","mapCount"),
-                             ("Current system estimate","currentSystemEstimate"),("System excluded","currentSystemExcluded")):
+                             ("Current system estimate","currentSystemEstimate"),("System excluded","currentSystemExcluded"),
+                             ("Included prior scans","priorScanCount"),("Completed bio species","bioCompleted"),
+                             ("Bio base estimate (Cr)","bioBaseEstimate"),("Possible bio bonus (Cr)","bioPossibleBonus"),
+                             ("Unvalued bio species","bioUnknownValues")):
                 value = credits.get(key)
                 self.table.insert("","end",values=(name,"Not comparable",
                     f"{value:,}" if type(value) is int else str(value) if value is not None else "Unknown",

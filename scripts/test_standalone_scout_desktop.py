@@ -169,3 +169,52 @@ with TemporaryDirectory() as directory:
     assert credits.ingest(next_sample,folder,later)["status"]=="invalid"
     assert path.read_text(encoding="utf-8")=="bad"
 print("Persistent candidate credits, restart deduplication and reversible exclusions passed")
+
+
+# Expanded accounting: explicit previous scans, species identity, unknown
+# values, system exclusion undo and completed-marker archive across restart.
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    now=datetime.now(timezone.utc)
+    start=now-timedelta(seconds=60)
+    folder=root/"journals"
+    manager=ExpeditionSession(root/"dev")
+    initial={"status":"observed","observation":{"commander":"Pilot","timestamp":start.isoformat()}}
+    marker=manager.start(initial,folder,start)
+    old=row(1,"Scan",100,-1)
+    completed={"address":"123","bodyId":"2","kind":"BioComplete","speciesId":"species-a",
+               "amount":1000,"possibleBonus":4000,"observedAt":(start+timedelta(seconds=15)).isoformat()}
+    unknown={**completed,"speciesId":"species-b","amount":None,"possibleBonus":None}
+    sample={**initial,"observation":{"commander":"Pilot","timestamp":now.isoformat()},
+            "navigationObservation":{"system":{"address":"123"}},
+            "shadowSurveyor":{"status":"observed","systemContext":{"address":"123"},
+                "creditCandidates":[old,completed,completed,unknown],
+                "priorScanEvidence":[{**old,"name":"Prior body"}]}}
+    credits=ExpeditionCredits(manager)
+    result=credits.ingest(sample,folder,now)
+    assert result["estimate"]==0 and result["bioCompleted"]==2
+    assert result["bioBaseEstimate"]==1000 and result["bioPossibleBonus"]==4000 and result["bioUnknownValues"]==1
+    assert credits.prior_options(sample,folder)[0]["bodyId"]=="1"
+    selected={x["bodyId"]:x for x in credits.prior_options(sample,folder)}
+    changed={**sample,"navigationObservation":{"system":{"address":"456"}},
+             "shadowSurveyor":{**sample["shadowSurveyor"],"systemContext":{"address":"456"},
+                  "priorScanEvidence":[{**old,"address":"456","name":"Other body"}]}}
+    for snapshot,marker_id in ((changed,marker["id"]),(sample,"different")):
+        try:
+            credits.include_previous(snapshot,folder,["1"],expected_marker=marker_id,expected_rows=selected)
+            raise AssertionError("Stale selection accepted")
+        except ValueError:
+            pass
+    assert credits.include_previous(sample,folder,["1"],expected_marker=marker["id"],expected_rows=selected)["estimate"]==100
+    assert credits.prior_options(sample,folder)==[]
+    assert credits.ingest(sample,folder,now)["priorScanCount"]==1
+    assert credits.exclude(sample,folder,now=now)["bioCompleted"]==0
+    assert credits.exclude(sample,folder,undo=True,now=now)["bioCompleted"]==2
+    manager.end(sample,folder,now)
+    assert len(credits.history(sample,folder))==1
+    manager.start(sample,folder,now+timedelta(seconds=1))
+    history=ExpeditionCredits(ExpeditionSession(root/"dev")).history(sample,folder)
+    assert len(history)==1 and history[0]["credits"]["estimate"]==100
+    assert history[0]["credits"]["bioCompleted"]==2
+    assert credits.history(sample,root/"other")==[]
+print("Expanded expedition estimates and archived boundaries passed")

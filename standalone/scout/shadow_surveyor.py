@@ -62,6 +62,7 @@ class ShadowSurveyor:
         self.failed = False
         self.latest = None
         self.latest_system = None
+        self.prior_scan_evidence = []
 
     def observe(self, commander, event):
         if commander != self.commander:
@@ -97,7 +98,7 @@ class ShadowSurveyor:
             if self.ledger is None:
                 self.directory = TemporaryDirectory(prefix="mongrel-shadow-surveyor-")
                 self.ledger = self.ledger_type(Path(self.directory.name) / "shadow.sqlite3")
-            ident = body_id(event.get('BodyID')) if kind in ('Scan','SAAScanComplete') else None
+            ident = body_id(event.get("Body") if kind=="ScanOrganic" else event.get("BodyID")) if kind in ("Scan","SAAScanComplete","ScanOrganic") else None
             before = None
             if ident is not None:
                 with self.ledger.lock, self.ledger._connect() as conn:
@@ -118,6 +119,17 @@ class ShadowSurveyor:
                     row = candidate({'address':str(self.address),'bodyId':ident,'kind':kind,'amount':amount,'observedAt':event['timestamp']})
                     if row is not None:
                         self.credit_candidates.append(row)
+                    if kind=="ScanOrganic" and str(event.get("ScanType","")).casefold()=="analyse":
+                        prior = before.get("bioSamples") or {}
+                        for sid,specimen in (after.get("bioSamples") or {}).items():
+                            if not specimen.get("completed") or (prior.get(sid) or {}).get("completed"):
+                                continue
+                            base = self.core.BIO_REFERENCE_VALUES.get(specimen.get("species"))
+                            organic = candidate({"address":str(self.address),"bodyId":ident,"kind":"BioComplete",
+                                "amount":base,"speciesId":sid,"possibleBonus":4*base if base is not None and after.get("ourFirstFootfall") is True else None,
+                                "observedAt":event["timestamp"]})
+                            if organic is not None:
+                                self.credit_candidates.append(organic)
                 group = EVENT_GROUP.get(kind)
                 if group is not None:
                     self.event_counts[group] += 1
@@ -134,6 +146,15 @@ class ShadowSurveyor:
                 # Explicit historical address; never set the live meta pointer.
                 with self.ledger.lock, self.ledger._connect() as conn:
                     result = self.ledger._snapshot(conn, self.commander, str(self.address) if self.address is not None else "")
+                    self.prior_scan_evidence = []
+                    if self.address is not None:
+                        system = self.ledger._load(conn,"systems",self.commander,str(self.address))
+                        sale = stamp(system.get("lastKnownSaleAt"))
+                        for row in self.credit_candidates:
+                            if row["kind"]!="Scan" or row["address"]!=str(self.address) or (sale is not None and stamp(row["observedAt"])<=sale):
+                                continue
+                            body = self.ledger._load(conn,"bodies",self.commander,str(self.address),row["bodyId"])
+                            self.prior_scan_evidence.append({**row,"name":body.get("name")})
                 self.latest_system = from_ledger_snapshot(result, {"name":self.system,"address":str(self.address)})
                 bio = result.get("exobiology") or {}
                 self.latest = {
@@ -150,6 +171,7 @@ class ShadowSurveyor:
                 "observed" if self.latest is not None else "no_observations",
                 "accepted": self.accepted, "eventCounts": dict(self.event_counts),
                 "creditCandidates": deepcopy(self.credit_candidates) if not self.failed and not self.limited else [],
+                "priorScanEvidence": deepcopy(self.prior_scan_evidence) if not self.failed and not self.limited else [],
                 "totals": dict(self.latest) if self.latest is not None else None,
                 "systemDetail": deepcopy(self.latest_system) if not self.failed and not self.limited else None,
                 "systemContext": {"name": self.system, "address": str(self.address)}

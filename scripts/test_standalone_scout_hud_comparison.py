@@ -261,7 +261,8 @@ from expedition_credits import project_credits
 from expedition_session import project_session
 credits={"status":"candidate_estimates","historicalOnly":True,"coverage":"bounded_replay_not_complete",
          "estimate":500,"excludedEstimate":100,"scanCount":1,"mapCount":1,
-         "currentSystemEstimate":500,"currentSystemExcluded":True}
+         "currentSystemEstimate":500,"currentSystemExcluded":True,"priorScanCount":0,
+         "bioCompleted":1,"bioBaseEstimate":1000,"bioPossibleBonus":4000,"bioUnknownValues":0}
 assert project_credits(credits)==credits
 assert project_credits({**credits,"historicalOnly":False})["estimate"] is None
 assert compare({**dev,"expeditionCredits":credits},prod,now)["expeditionCredits"]["estimate"] is None
