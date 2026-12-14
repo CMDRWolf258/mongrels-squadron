@@ -255,3 +255,17 @@ assert d2["mappingAdvisor"]["eligibleCount"] == 1 and d2["exobiology"]["biologic
 assert system_detail(d2,context) == d2
 assert project_exploration({**rich_survey,"status":"limited","systemDetail":d2})["systemDetail"] is None
 print("Historical DSS and biological opportunity projection fixtures passed")
+
+
+from expedition_credits import project_credits
+from expedition_session import project_session
+credits={"status":"candidate_estimates","historicalOnly":True,"coverage":"bounded_replay_not_complete",
+         "estimate":500,"excludedEstimate":100,"scanCount":1,"mapCount":1,
+         "currentSystemEstimate":500,"currentSystemExcluded":True}
+assert project_credits(credits)==credits
+assert project_credits({**credits,"historicalOnly":False})["estimate"] is None
+assert compare({**dev,"expeditionCredits":credits},prod,now)["expeditionCredits"]["estimate"] is None
+marker={"status":"active","historicalOnly":True,"accountingEnabled":False,"startedAt":stamp,"endedAt":None}
+assert compare({**dev,"expeditionDevelopment":marker,"expeditionCredits":credits},prod,now)["expeditionCredits"]==credits
+assert project({"status":"observed","shadowSurveyor":{"creditCandidates":[{"private":"not copied"}]}})["explorationDiagnostics"].get("creditCandidates") is None
+print("Candidate estimate bridge projection fixtures passed")

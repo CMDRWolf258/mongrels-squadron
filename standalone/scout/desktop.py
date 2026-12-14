@@ -73,9 +73,12 @@ class Desktop:
         self.reader = None
         self.shadow_surveyor = None
         self.expedition = None
+        self.expedition_credits = None
         if dev_bridge is not None:
             from expedition_session import ExpeditionSession
             self.expedition = ExpeditionSession(preferences_root)
+            from expedition_credits import ExpeditionCredits
+            self.expedition_credits = ExpeditionCredits(self.expedition)
             from shadow_surveyor import ShadowSurveyor
             self.shadow_surveyor = ShadowSurveyor()
         self.generation = 0
@@ -189,6 +192,7 @@ class Desktop:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
             if self.expedition is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
+                published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
             self.dev_bridge.publish(published)
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key, value in display_snapshot(snapshot).items():
@@ -265,18 +269,22 @@ class Desktop:
         if self.expedition is None:
             return
         window = tk.Toplevel(self.root)
-        window.title("Development expedition boundaries")
-        window.geometry("530x300")
+        window.title("Development expedition estimates")
+        window.geometry("580x490")
         window.configure(bg=BG)
         tk.Label(window,text="LOCAL DEVELOPMENT ONLY",bg=BG,fg=ACCENT).pack(anchor="w",padx=12,pady=10)
-        tk.Label(window,text="Start/end markers persist. No credits, exclusions, or live expedition accounting. EDMC is unchanged.",
+        tk.Label(window,text="Bounded journal replay estimates only. Not confirmed earnings or full expedition history. EDMC is unchanged.",
                  bg=BG,fg=TEXT,wraplength=480,justify="left").pack(anchor="w",padx=12)
         status = tk.StringVar()
         tk.Label(window,textvariable=status,bg=BG,fg=TEXT,wraplength=480,justify="left").pack(anchor="w",padx=12,pady=12)
         def refresh():
             view = self.expedition.view(self.last_snapshot,self.directory)
+            credits = self.expedition_credits.ingest(self.last_snapshot,self.directory)
             status.set("\n".join([view["status"],"Started: "+str(view["startedAt"] or "—"),
-                                  "Ended: "+str(view["endedAt"] or "—")]))
+                                  "Ended: "+str(view["endedAt"] or "—"),
+                                  "Candidate estimates: "+str(credits["estimate"] if credits["estimate"] is not None else "Unknown"),
+                                  "Excluded: "+str(credits["excludedEstimate"] if credits["excludedEstimate"] is not None else "Unknown"),
+                                  "Accounting status: "+credits["status"]]))
         def change(action):
             try:
                 action(self.last_snapshot,self.directory)
@@ -285,6 +293,8 @@ class Desktop:
             refresh()
         ttk.Button(window,text="Start development expedition",command=lambda:change(self.expedition.start)).pack(anchor="w",padx=12)
         ttk.Button(window,text="End development expedition",command=lambda:change(self.expedition.end)).pack(anchor="w",padx=12)
+        ttk.Button(window,text="Exclude existing system estimates",command=lambda:change(self.expedition_credits.exclude)).pack(anchor="w",padx=12)
+        ttk.Button(window,text="Undo system exclusion",command=lambda:change(lambda snap,folder:self.expedition_credits.exclude(snap,folder,undo=True))).pack(anchor="w",padx=12)
         ttk.Button(window,text="Refresh",command=refresh).pack(anchor="w",padx=12)
         refresh()
 

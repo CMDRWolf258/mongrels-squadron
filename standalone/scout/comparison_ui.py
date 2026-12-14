@@ -220,6 +220,14 @@ class ComparisonDialog:
                                ("Started",expedition.get("startedAt")),("Ended",expedition.get("endedAt"))):
                 self.table.insert("","end",values=(name,"Not comparable",value or "Unknown",
                     "Local marker","Accounting disabled"))
+            credits = result.get("expeditionCredits") or {}
+            for name,key in (("Candidate estimate (Cr)","estimate"),("Excluded estimate (Cr)","excludedEstimate"),
+                             ("Candidate scans","scanCount"),("Candidate maps","mapCount"),
+                             ("Current system estimate","currentSystemEstimate"),("System excluded","currentSystemExcluded")):
+                value = credits.get(key)
+                self.table.insert("","end",values=(name,"Not comparable",
+                    f"{value:,}" if type(value) is int else str(value) if value is not None else "Unknown",
+                    "Development","Incomplete replay"))
         self.status.set(summary)
 
     def refresh(self):
