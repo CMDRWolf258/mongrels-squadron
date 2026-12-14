@@ -4,6 +4,7 @@ from copy import deepcopy
 from inventory import stamp
 from inventory_comparison import commodity_key
 from navigation_observation import address, label
+from trade_provenance import TradeProvenance
 
 EVENTS={"MissionCompleted","RedeemVoucher","MarketSell","SellExplorationData",
         "MultiSellExplorationData","ColonisationContribution","ColonisationConstructionDepot"}
@@ -32,7 +33,9 @@ class ActivityPreview:
         self.system=None
         self.station=None
         self.missions={}
-        self.cargo=None
+        self.trade=TradeProvenance()
+        self.known_systems={}
+        self.commander=None
         self.rows=[]
         self.counts=Counter()
         self.omitted=0
@@ -41,7 +44,9 @@ class ActivityPreview:
         self.ordinal=0
 
     def invalidate(self):
-        self.system=self.station=self.cargo=None
+        self.system=self.station=None
+        self.trade.reset()
+        self.known_systems.clear()
         self.missions.clear()
         self.gap=True
 
@@ -61,19 +66,28 @@ class ActivityPreview:
         kind=event.get("event")
         if not isinstance(kind,str) or not label(commander):
             return
+        if self.commander!=commander:
+            self.reset()
+            self.commander=commander
         when=stamp(event.get("timestamp"))
         if when is None or self.last is not None and when<self.last:
             self.invalidate()
             return
         self.last=when
         if kind in ("LoadGame","Shutdown","Died"):
-            self.system=self.station=self.cargo=None
+            self.system=self.station=None
+            self.trade.reset()
+            self.known_systems.clear()
             self.missions.clear()
             return
         if kind in ("Location","FSDJump","CarrierJump"):
             name,sid=label(event.get("StarSystem")),address(event.get("SystemAddress"))
             self.system={"name":name,"address":sid} if name and sid is not None else None
             self.station=None
+            if self.system:
+                self.known_systems[sid]=name
+                if len(self.known_systems)>128:
+                    self.known_systems.pop(next(iter(self.known_systems)))
         if kind=="Undocked":
             self.station=None
         if kind=="Docked" or kind=="Location" and event.get("Docked") is True:
@@ -92,24 +106,37 @@ class ActivityPreview:
                     self.missions.pop(next(iter(self.missions)))
         if kind in ("MissionAbandoned","MissionFailed"):
             self.missions.pop(positive(event.get("MissionID"),2**64-1),None)
+        if kind=="CarrierStats":
+            cid=address(event.get("CarrierID"))
+            usage=event.get("SpaceUsage")
+            # Only an explicit empty cargo baseline; no assumption from ownership.
+            empty=isinstance(usage,dict) and type(usage.get("Cargo")) is int and usage["Cargo"]==0
+            self.trade.owner(cid,empty)
+        if kind in ("CarrierBankTransfer","CarrierTradeOrder","CarrierBuy","CarrierDecommission"):
+            self.trade.invalidate_storage()
         if kind=="Cargo":
-            self.observe_cargo(event)
+            self.trade.inventory(event)
         if kind in ("MarketBuy","MarketSell","MiningRefined","CollectCargo","EjectCargo","CargoTransfer",
                     "CargoDepot","MissionCompleted","MissionAccepted","MissionAbandoned","MissionFailed",
                     "EngineerCraft","Synthesis","Died","ShipyardSwap","ShipyardBuy","ShipyardNew",
                     "SearchAndRescue","PowerplayCollect","PowerplayDeliver","ColonisationContribution"):
             if kind=="MarketBuy":
-                self.buy(event)
+                self.trade.buy(event,self.station_matches(event),self.is_carrier())
+                if self.is_carrier():
+                    self.trade.invalidate_storage()
+            elif kind=="MiningRefined":
+                self.trade.mutate(event,"mined")
+            elif kind=="CargoTransfer":
+                market=self.station["market"] if self.station_matches(event) else None
+                self.trade.transfer(event,market,self.is_carrier())
             elif kind!="MarketSell":
-                # Conservative until carrier/mission/SRV provenance parity:
-                # any other mutation invalidates the all-purchased hold.
-                self.cargo=None
+                self.trade.invalidate_ship()
         if kind not in EVENTS:
             return
         if not self.system or not self.same_system(event):
             self.record(kind,event,"system_unverified")
             if kind=="MarketSell":
-                self.cargo=None
+                self.trade.invalidate_ship()
             return
         if kind=="MarketSell":
             self.sell(event)
@@ -140,10 +167,16 @@ class ActivityPreview:
                     if sid is None or not isinstance(ticks,str) or not 1<=len(ticks)<=16 or set(ticks)!={"+"}:
                         self.record(kind,event,"influence_unverified")
                         return
-                    entries.append({"systemAddress":sid,"ticks":len(ticks)})
+                    resolved=self.known_systems.get(sid)
+                    if origin and sid==origin["address"]:
+                        resolved=origin["system"]
+                    role="source" if origin and sid==origin["address"] and label(row["Faction"]).casefold()==origin["faction"].casefold() else "secondary"
+                    entries.append({"systemAddress":sid,"system":resolved,"ticks":len(ticks),"role":role})
                 normalized.append({"faction":label(row["Faction"]),"influence":entries})
-            self.record(kind,event,"candidate" if origin else "mission_origin_unverified",
-                        origin=origin,effects=normalized)
+            unresolved=any(item["system"] is None for effect in normalized for item in effect["influence"])
+            has_ticks=any(effect["influence"] for effect in normalized)
+            status="mission_origin_unverified" if not origin or not origin["faction"] else "influence_unverified" if unresolved or not has_ticks else "candidate"
+            self.record(kind,event,status,missionId=mid,origin=origin,effects=normalized)
             return
         if kind=="RedeemVoucher":
             typ=event.get("Type")
@@ -212,73 +245,27 @@ class ActivityPreview:
         return bool(self.station and (self.station["type"].casefold()=="fleetcarrier"
                                      or self.station["faction"].casefold()=="fleetcarrier"))
 
-    def observe_cargo(self,event):
-        if event.get("Vessel","Ship").casefold()!="ship":
-            self.cargo=None
-            return
-        total=integer(event.get("Count"),25000)
-        if total==0:
-            self.cargo={}
-            return
-        rows=event.get("Inventory")
-        if not isinstance(rows,list):
-            # Count-only cannot establish identity, but can detect a mismatch.
-            if self.cargo is not None and total!=sum(self.cargo.values()):
-                self.cargo=None
-            return
-        actual={}
-        if len(rows)>128:
-            self.cargo=None
-            return
-        for row in rows:
-            if not isinstance(row,dict):
-                self.cargo=None
-                return
-            key=commodity_key(row.get("Name"))
-            n=integer(row.get("Count"),25000)
-            if key is None or n is None or row.get("Stolen",0)!=0:
-                self.cargo=None
-                return
-            if n:
-                actual[key]=actual.get(key,0)+n
-        if total!=sum(actual.values()) or self.cargo!=actual:
-            self.cargo=None
-
-    def buy(self,event):
-        if self.cargo is None:
-            return
-        key=commodity_key(event.get("Type"))
-        n=positive(event.get("Count"),25000)
-        if (key is None or n is None or not self.station_matches(event) or self.is_carrier()
-                or event.get("BlackMarket") or event.get("StolenGoods")
-                or sum(self.cargo.values())+n>25000 or len(self.cargo)>=128):
-            self.cargo=None
-            return
-        self.cargo[key]=self.cargo.get(key,0)+n
-
     def sell(self,event):
         key=commodity_key(event.get("Type"))
         n=positive(event.get("Count"),25000)
         total=positive(event.get("TotalSale"))
         paid=positive(event.get("AvgPricePaid"))
         price=positive(event.get("SellPrice"))
-        verified=self.cargo is not None and key is not None and n is not None and self.cargo.get(key,0)>=n
-        if verified:
-            self.cargo[key]-=n
-            if not self.cargo[key]:
-                del self.cargo[key]
-        else:
-            self.cargo=None
+        source=self.trade.sale(key,n if n is not None and n<=25000 else None)
+        verified=source=="station_market"
+        if self.is_carrier():
+            self.trade.invalidate_storage()
         profit=total-paid*n if total is not None and paid is not None and n is not None else None
         status=("cargo_origin_unverified" if not verified else "station_unverified" if not self.station_matches(event)
                 else "carrier_excluded" if self.is_carrier() else "illicit_sale_excluded" if event.get("BlackMarket") or event.get("StolenGoods")
                 else "invalid_activity" if price is None or profit is None or profit<=0 or total!=price*n
                 else "candidate")
-        self.record("MarketSell",event,status,commodity=key,count=n,profit=profit,
+        self.record("MarketSell",event,status,commodity=key,count=n,profit=profit,tradeSource=source,
                     stationFaction=self.station["faction"] if self.station else "")
 
     def snapshot(self,unread=False):
         return {"status":"recovering" if unread else "historical_preview",
                 "historicalOnly":True,"reportingEnabled":False,"coverage":"bounded_current_journal_not_upload_eligible",
                 "gapObserved":self.gap,"counts":dict(self.counts) if not unread else {},
-                "omitted":self.omitted,"rows":deepcopy(self.rows) if not unread else []}
+                "omitted":self.omitted,"tradeProvenance":self.trade.summary() if not unread else None,
+                "rows":deepcopy(self.rows) if not unread else []}

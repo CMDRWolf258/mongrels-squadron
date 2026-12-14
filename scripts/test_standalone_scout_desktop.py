@@ -447,3 +447,65 @@ observe("RedeemVoucher",Type="bounty",Amount=1000,Faction="Mongrels")
 assert preview.rows[-1]["status"]=="system_unverified"
 assert not preview.snapshot()["reportingEnabled"]
 print("Historical activity recognition and conservative trade provenance fixtures passed")
+
+
+# Bulk station purchases through explicitly observed personal carrier storage.
+# No assumption of empty storage from CarrierID alone.
+preview=ActivityPreview()
+dock()
+observe("Cargo",Count=0)
+observe("MarketBuy",Type="gold",Count=1234)
+observe("CarrierStats",CarrierID=88,SpaceUsage={"Cargo":0})
+observe("Docked",StationName="Pneuma",StationType="FleetCarrier",StationFaction={"Name":"FleetCarrier"},MarketID=88)
+observe("CargoTransfer",MarketID=88,Transfers=[{"Type":"gold","Count":1234,"Direction":"tocarrier"}])
+assert preview.trade.summary()["trackedStationPurchasedCarrier"]==1234
+observe("Cargo",Count=0)
+observe("CargoTransfer",MarketID=88,Transfers=[{"Type":"gold","Count":1234,"Direction":"toship"}])
+assert preview.trade.summary()["trackedStationPurchasedShip"]==1234
+dock()
+for n in (300,300,300,334):
+    observe("MarketSell",Type="gold",Count=n,TotalSale=n*100,AvgPricePaid=50,SellPrice=100)
+assert all(x["status"]=="candidate" for x in preview.rows)
+assert sum(x["count"] for x in preview.rows)==1234
+assert sum(x["profit"] for x in preview.rows)==61700
+assert len({x["ordinal"] for x in preview.rows})==4
+# Unknown pre-existing carrier cargo must not become eligible.
+preview=ActivityPreview()
+dock()
+observe("Cargo",Count=0)
+observe("MarketBuy",Type="gold",Count=10)
+observe("CarrierStats",CarrierID=88,SpaceUsage={"Cargo":100})
+observe("Docked",StationName="Pneuma",StationType="FleetCarrier",StationFaction={"Name":"FleetCarrier"},MarketID=88)
+observe("CargoTransfer",Transfers=[{"Type":"gold","Count":10,"Direction":"tocarrier"}])
+observe("CargoTransfer",Transfers=[{"Type":"gold","Count":10,"Direction":"toship"}])
+dock()
+observe("MarketSell",Type="gold",Count=10,TotalSale=1000,AvgPricePaid=50,SellPrice=100)
+assert preview.rows[-1]["status"]=="cargo_origin_unverified"
+# Known ship inventory: unrelated unknown cargo does not erase a purchased lot.
+preview=ActivityPreview()
+dock()
+observe("Cargo",Count=3,Inventory=[{"Name":"silver","Count":3}])
+observe("MarketBuy",Type="gold",Count=5)
+observe("Cargo",Count=8,Inventory=[{"Name":"gold","Count":5},{"Name":"silver","Count":3}])
+observe("MarketSell",Type="gold",Count=5,TotalSale=500,AvgPricePaid=50,SellPrice=100)
+assert preview.rows[-1]["status"]=="candidate"
+observe("MarketSell",Type="silver",Count=3,TotalSale=300,AvgPricePaid=50,SellPrice=100)
+assert preview.rows[-1]["status"]=="cargo_origin_unverified"
+# Mixed/mined provenance cannot qualify a whole mixed sale.
+observe("Cargo",Count=0)
+observe("MarketBuy",Type="gold",Count=2)
+observe("MiningRefined",Type="gold")
+observe("MarketSell",Type="gold",Count=3,TotalSale=300,AvgPricePaid=50,SellPrice=100)
+assert preview.rows[-1]["tradeSource"]=="mixed" and preview.rows[-1]["status"]=="cargo_origin_unverified"
+# Resolve mission effects to observed origin/destination, never guess a system.
+observe("MissionAccepted",MissionID=8,Faction="Mongrels")
+observe("FSDJump",StarSystem="Other",SystemAddress=456)
+observe("MissionCompleted",MissionID=8,FactionEffects=[{"Faction":"Mongrels","Influence":[{"SystemAddress":123,"Influence":"+++"}]},{"Faction":"Other Faction","Influence":[{"SystemAddress":456,"Influence":"++"}]}])
+assert preview.rows[-1]["status"]=="candidate"
+effects=preview.rows[-1]["effects"]
+assert effects[0]["influence"][0]["role"]=="source" and effects[0]["influence"][0]["system"]=="Diaba"
+assert effects[1]["influence"][0]["role"]=="secondary" and effects[1]["influence"][0]["system"]=="Other"
+# Commander switch and read gaps clear volatile provenance.
+preview.observe("Different",{"event":"Location","timestamp":"2026-12-13T10:00:00Z","StarSystem":"Other","SystemAddress":456})
+assert preview.rows==[] and not preview.trade.summary()["personalCarrierObserved"]
+print("Volatile purchase lot, carrier storage and mission attribution fixtures passed")
