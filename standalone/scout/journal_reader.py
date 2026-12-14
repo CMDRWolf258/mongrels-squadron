@@ -155,6 +155,7 @@ class JournalReader:
         self.navigation = NavigationObservation()
         self.route = RouteRecovery()
         self.partial_line = False
+        self.report_capture=None
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         if self.shadow_surveyor is not None and not preserve_surveyor:
@@ -243,6 +244,8 @@ class JournalReader:
             # Numeric part ordering avoids part 100 sorting before part 99.
             newest = max(candidates, key=journal_key, default=None)
             if newest is None:
+                if self.report_capture is not None:
+                    self.report_capture.halt("journal_unavailable")
                 self._reset()
                 return self.snapshot("no_journal")
             latest = newest
@@ -252,10 +255,14 @@ class JournalReader:
                 identity = (stat.st_dev, stat.st_ino)
                 if newest != self.path:
                     retained = (self.observation, self.inventory, self.shadow, self.navigation, self.route) if self._continuous(newest, stream) else None
+                    if self.report_capture is not None:
+                        self.report_capture.rotate(self.path.name if self.path else None,self.offset,newest.name,identity,retained is not None)
                     self._reset(newest, identity, preserve_surveyor=retained is not None)
                     if retained is not None:
                         self.observation, self.inventory, self.shadow, self.navigation, self.route = retained
                 elif identity != self.identity or stat.st_size < self.offset:
+                    if self.report_capture is not None:
+                        self.report_capture.halt("journal_replaced_or_truncated")
                     self._reset(newest, identity)
                 stream.seek(self.offset)
                 self.partial_line = False
@@ -273,6 +280,8 @@ class JournalReader:
                         if self.activity is not None:
                             self.activity.invalidate()
                             self.snapshot_preview.invalidate()
+                        if self.report_capture is not None:
+                            self.report_capture.halt("journal_gap")
                         continue
                     if not complete:
                         # A game write may be in progress. Retry from its beginning.
@@ -286,7 +295,11 @@ class JournalReader:
                         if self.activity is not None:
                             self.activity.invalidate()
                             self.snapshot_preview.invalidate()
+                        if self.report_capture is not None:
+                            self.report_capture.halt("journal_gap")
                         continue
+                    if not isinstance(event,dict) and self.report_capture is not None:
+                        self.report_capture.halt("journal_gap")
                     if isinstance(event, dict):
                         previous_commander = self.observation.commander
                         self.observation.accept(event)
@@ -309,6 +322,19 @@ class JournalReader:
                                 source_identity={"file":newest.name,"offset":start,"sha256":sha256(line).hexdigest()}
                                 self.activity.observe(self.observation.commander,event,source_identity)
                                 self.snapshot_preview.observe(self.observation.commander,event,source_identity)
+                                if self.report_capture is not None and self.report_capture.active:
+                                    shapes=[]
+                                    if self.activity.rows:
+                                        row=self.activity.rows[-1]
+                                        if row.get("sourceIdentity")==source_identity and row.get("offlineContractRow") is not None:
+                                            shapes.append(("activity",source_identity,row["offlineContractRow"]))
+                                    for kind,payload in self.snapshot_preview.latest.items():
+                                        if self.snapshot_preview.sources.get(kind)==source_identity:
+                                            shapes.append((kind,source_identity,payload))
+                                    if self.activity.gap:
+                                        self.report_capture.halt("journal_gap")
+                                    else:
+                                        self.report_capture.accept(self.observation.commander,identity,source_identity,self.offset,event,shapes)
                                 if event.get("event")=="LoadGame" and not self.activity_recovery_attempted:
                                     self.activity_recovery_attempted=True
                                     if not self.activity.gap:
@@ -328,8 +354,12 @@ class JournalReader:
                     self.route.resolve(self.directory)
                     if self.snapshot_preview is not None:
                         self.snapshot_preview.resolve(self.directory)
+                        if self.report_capture is not None and self.report_capture.active and "market" in self.snapshot_preview.latest:
+                            self.report_capture.delayed_market(self.snapshot_preview.sources.get("market"),self.snapshot_preview.latest["market"])
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
         except OSError:
+            if self.report_capture is not None:
+                self.report_capture.halt("journal_unavailable")
             # Do not serve previously observed identity as a fresh successful read.
             return self.snapshot("unavailable")
 
