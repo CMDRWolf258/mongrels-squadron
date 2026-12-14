@@ -130,8 +130,40 @@ class HudDevelopmentComparison:
         finally:
             self.opening = False
 
+    def connect_controller(self):
+        from tkinter import simpledialog, messagebox
+        service=getattr(self.app,"development_controller",None)
+        if self.closed or self.opening or service is None:
+            return
+        self.opening=True
+        try:
+            root=self.app.root
+            if not messagebox.askyesno("Development iPad Surveyor",
+                "Enable historical exploration reads for every currently paired HUD device on this trusted LAN? The existing controller uses HTTP. No remote writes.",parent=root):
+                return
+            endpoint=simpledialog.askstring("Development iPad Surveyor","Local Scout URL:",parent=root)
+            if endpoint is None:
+                return
+            token=simpledialog.askstring("Development iPad Surveyor","Session token:",show="*",parent=root)
+            if token is None or self.closed:
+                return
+            try:
+                service.connect(endpoint,token)
+            except ValueError:
+                messagebox.showerror("Development iPad Surveyor","Invalid local connection.",parent=root)
+                return
+            messagebox.showinfo("Development iPad Surveyor","Enabled for this HUD process. Open Development Surveyor at the bottom of the paired controller.",parent=root)
+        finally:
+            self.opening=False
+
+    def disconnect_controller(self):
+        service=getattr(self.app,"development_controller",None)
+        if service is not None:
+            service.disconnect()
+
     def close(self):
         self.closed = True
+        self.disconnect_controller()
         if self.surveyor is not None:
             self.surveyor.close()
             self.surveyor = None

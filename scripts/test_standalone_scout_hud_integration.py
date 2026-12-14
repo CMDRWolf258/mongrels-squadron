@@ -196,3 +196,61 @@ panel.close()
 factory.return_value.close.assert_called_once()
 assert panel.surveyor is None
 print("Standalone-only Surveyor read and development HUD menu fixtures passed")
+
+
+# Existing paired-device guard is reused by the source-only controller adapter.
+from surveyor_controller import ControllerSurveyor, add_controller_link, development_handler, PAGE, API
+from surveyor_view import unavailable
+from http.server import ThreadingHTTPServer
+import http.client
+import json
+clock=[100.0]
+fetch=Mock(return_value=unavailable("reader_not_ready"))
+service=ControllerSurveyor(fetcher=fetch,clock=lambda:clock[0])
+app.authorized_controller_token=lambda token:token=="paired"
+app.controller_html=add_controller_link("<html><body>Existing controller</body></html>")
+assert PAGE in app.controller_html
+server=ThreadingHTTPServer(("127.0.0.1",0),development_handler(hud.make_handler(app),service))
+thread=threading.Thread(target=server.serve_forever,daemon=True)
+thread.start()
+def request(path,method="GET",paired=False,headers=None):
+    c=http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=5)
+    try:
+        h=dict(headers or {})
+        if paired:
+            h["Cookie"]="mongrel_hud=paired"
+        c.request(method,path,headers=h)
+        res=c.getresponse()
+        return res.status,res.read(),dict(res.getheaders())
+    finally:
+        c.close()
+try:
+    assert request(API)[0]==401
+    assert request(API,paired=True,headers={"Origin":"http://other.invalid"})[0]==403
+    assert request(API+"?x=1",paired=True)[0]==403
+    assert request(API,"POST",paired=True)[0]==405
+    assert request(API,"DELETE",paired=True)[0]==405
+    assert json.loads(request(API,paired=True)[1])["status"]=="disabled"
+    fetch.assert_not_called()
+    service.connect("http://127.0.0.1:12345","x"*43)
+    status,raw,headers=request(API,paired=True)
+    assert status==200 and json.loads(raw)["status"]=="reader_not_ready"
+    assert b"x"*43 not in raw and b"12345" not in raw
+    assert headers["Cache-Control"]=="no-store"
+    assert json.loads(request(API,paired=True)[1])["status"]=="rate_limited"
+    fetch.assert_called_once_with("http://127.0.0.1:12345","x"*43)
+    status,raw,headers=request(PAGE)
+    assert status==200 and b"Development Surveyor" not in raw[:10] and b"/dev/api/surveyor" in raw
+    assert b"x"*43 not in raw and "Content-Security-Policy" in headers
+    assert b"Existing controller" in request("/")[1]
+    service.disconnect()
+    assert json.loads(request(API,paired=True)[1])["status"]=="disabled"
+    service.connect("http://127.0.0.1:12345","x"*43)
+    fetch.side_effect=lambda *args:(service.disconnect() or unavailable("reader_not_ready"))
+    assert service.read()["status"]=="disabled"
+finally:
+    service.close()
+    server.shutdown()
+    server.server_close()
+    thread.join(3)
+print("Development Surveyor paired read-only controller and revocation fixtures passed")
