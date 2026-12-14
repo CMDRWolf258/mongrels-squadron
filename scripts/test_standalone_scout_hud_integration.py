@@ -333,3 +333,51 @@ try:
 finally:
     dev.development_overlay.close()
 print("Development overlay source isolation and command ownership safeguards passed")
+
+
+# PC command window pins the selected source, rejects legacy dispatch and
+# requires a fresh permit with explicit confirmation.
+from expedition_command_ui import CommandSession
+from expedition_command_client import prepare as prepare_command,execute as execute_command
+source=OverlaySource(worker=Mock())
+source.select("http://127.0.0.1:12345","x"*43)
+lease,endpoint=source.begin_command()
+assert endpoint=="http://127.0.0.1:12345"
+for operation in (source.disable,lambda:source.select(endpoint,"y"*43),source.begin_command):
+    try:
+        operation()
+        raise AssertionError("Source switched during command lease")
+    except SourceConflict:
+        pass
+source.end_command(object())
+assert source.command_lease is lease
+source.end_command(lease)
+source.disable()
+source.close()
+clock=[100.]
+worker=Mock()
+future=Future()
+worker.submit.return_value=future
+session=CommandSession(endpoint,"z"*43,clock=lambda:clock[0],worker=worker)
+assert not session.confirm()
+assert session.request("start") and not session.request("end")
+assert not session.close()
+future.set_result({"status":"prepared","action":"start","permit":"p"*43,"expiresInSeconds":20,
+                   "commander":"Pilot","system":"Diaba"})
+preview=session.poll()
+assert preview["status"]=="prepared" and "permit" not in preview
+assert session.confirm() and not session.confirm()
+assert not session.close()
+done=Future()
+session.future=done
+done.set_result({"status":"unknown"})
+assert session.poll()["status"]=="unknown" and not session.request("start") and not session.close()
+assert session.acknowledge()
+assert session.close() and session.token is None
+# Command result contract never treats a malformed success as confirmed.
+with patch("expedition_command_client.post",return_value=(200,{"ok":True,"action":"start"})):
+    assert execute_command(endpoint,"z"*43,{"permit":"p"*43,"action":"start"})["status"]=="unknown"
+with patch("expedition_command_client.post",return_value=(200,{"ok":True,"status":"executed_local_development",
+        "action":"start","historicalOnly":True,"reportingEnabled":False})):
+    assert execute_command(endpoint,"z"*43,{"permit":"p"*43,"action":"start"})["status"]=="executed"
+print("PC command dialog source lease and explicit confirmation fixtures passed")

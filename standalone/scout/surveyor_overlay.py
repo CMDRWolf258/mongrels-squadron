@@ -29,6 +29,7 @@ class OverlaySource:
         self.connection=None
         self.closed=False
         self.inflight_commands=0
+        self.command_lease=None
         self.generation=0
         self.future=None
         self.future_generation=None
@@ -44,21 +45,37 @@ class OverlaySource:
     def select(self,endpoint,token):
         validate_connection(endpoint,token)
         with self.lock:
-            if self.closed or self.inflight_commands:
-                raise SourceConflict("Close or finish the current EDMC Surveyor command before switching")
+            if self.closed or self.inflight_commands or self.command_lease is not None:
+                raise SourceConflict("Finish or close the current Surveyor command before switching")
             self.connection=(endpoint,token)
             self.generation+=1
         self.sample=self.sample_at=self.last_attempt=None
 
     def disable(self):
         with self.lock:
+            if self.command_lease is not None:
+                raise SourceConflict("Finish or close the standalone command window before restoring EDMC")
             self.connection=None
             self.generation+=1
         self.sample=self.sample_at=self.last_attempt=None
 
+    def begin_command(self):
+        """Pin the exact selected loopback source until the dialog closes."""
+        with self.lock:
+            if self.closed or self.connection is None or self.inflight_commands or self.command_lease is not None:
+                raise SourceConflict("Select standalone exploration overlays before opening commands")
+            lease=object()
+            self.command_lease=lease
+            return lease,self.connection[0]
+
+    def end_command(self,lease):
+        with self.lock:
+            if self.command_lease is lease:
+                self.command_lease=None
+
     def production_command(self,call,*args,**kwargs):
         with self.lock:
-            if self.closed or self.connection is not None:
+            if self.closed or self.connection is not None or self.command_lease is not None:
                 raise SourceConflict("Standalone overlay selected; EDMC Surveyor controls blocked. Use Scout desktop or explicitly restore EDMC.")
             self.inflight_commands+=1
         try:
@@ -106,6 +123,7 @@ class OverlaySource:
                 return
             self.closed=True
             self.connection=None
+            self.command_lease=None
             self.generation+=1
         self.sample=self.sample_at=None
         self.worker.shutdown(wait=False,cancel_futures=True)
