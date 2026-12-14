@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mongrel Surveyor — development</title><style>
+:root{color-scheme:dark;--bg:#091017;--panel:#111e29;--text:#d9edf5;--accent:#56d7ef;--muted:#8ca5b0}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font:16px system-ui;margin:0;padding:20px;max-width:1150px;margin-inline:auto}
+h1{color:var(--accent);margin:12px 0;font-size:1.6rem}p{color:var(--muted);line-height:1.45}a{color:var(--accent)}button{background:var(--panel);color:var(--text);border:1px solid #365364;border-radius:8px;padding:12px;min-height:48px;font:inherit;cursor:pointer}button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}button:disabled{opacity:.6}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 12px;background:var(--panel);padding:12px;margin:5px 0;border-radius:6px;overflow-wrap:anywhere}.value{text-align:right;font-weight:600;color:var(--accent)}.note{grid-column:1/-1;color:var(--muted);font-size:.85rem}#status{min-height:2.5em}@media(max-width:500px){nav{grid-template-columns:repeat(2,1fr)}body{padding:12px}}
+</style></head><body>
+<a href="/">Return to Mongrel HUD</a><h1>MONGREL SURVEYOR</h1>
+<p>Standalone development source · historical only · no reporting or remote expedition controls. EDMC remains authoritative.</p>
+<button id="refresh">Refresh exploration</button><p id="status" role="status">Refresh to read the PC's enabled development connection.</p>
+<nav aria-label="Exploration views" id="tabs"></nav><main id="rows"></main>
+<script>
+"use strict";
+const names=["System","Mapping","Exobiology","Expedition"];
+const status=document.getElementById("status"), rows=document.getElementById("rows"), refresh=document.getElementById("refresh");
+let tab="System",data=null,request=null,generation=0,expiry=null;
+const messages={disabled:"Enable Development iPad Surveyor on the PC.",busy:"Another refresh is running.",rate_limited:"Refreshes are limited to one every two seconds.",stale_publication:"Standalone publication is stale.",reader_not_ready:"Journal recovering or unavailable.",invalid_contract:"Incompatible development source.",no_publication:"Waiting for standalone publication.",connection_unavailable:"Standalone connection unavailable."};
+const controls=names.map(name=>{const button=document.createElement("button");button.textContent=name;button.addEventListener("click",()=>{tab=name;render()});document.getElementById("tabs").append(button);return button});
+function render(){rows.replaceChildren();controls.forEach((b,i)=>b.setAttribute("aria-pressed",String(names[i]===tab)));if(!data)return;
+  for(const row of data.tabs[tab]){if(!Array.isArray(row)||row.length!==3||row.some(v=>typeof v!=="string"))continue;const box=document.createElement("div");box.className="row";
+    for(let i=0;i<3;i++){const cell=document.createElement("div");cell.textContent=row[i];if(i===1)cell.className="value";if(i===2)cell.className="note";box.append(cell)}rows.append(box)}
+}
+function clear(message){generation++;if(request)request.abort();request=null;clearTimeout(expiry);data=null;refresh.disabled=false;status.textContent=message;render()}
+refresh.addEventListener("click",async()=>{clear("Reading standalone Scout…");const id=generation;const controller=new AbortController();request=controller;refresh.disabled=true;const timeout=setTimeout(()=>controller.abort(),5000);
+  try{const res=await fetch("/dev/api/surveyor",{credentials:"same-origin",cache:"no-store",signal:controller.signal});if(id!==generation)return;
+    if(res.status===401){clear("Pair this iPad on the main HUD page first.");return}
+    if(!res.ok)throw Error("Unavailable");const payload=await res.json();if(id!==generation)return;
+    if(payload.source!=="standalone-scout-development"||payload.historicalOnly!==true||payload.reportingEnabled!==false)throw Error("Invalid source");
+    if(payload.status!=="historical_ready"){clear(messages[payload.status]||"No qualified observation");return}
+    if(!payload.tabs||names.some(n=>!Array.isArray(payload.tabs[n])||payload.tabs[n].length>150))throw Error("Invalid data");
+    data=payload;status.textContent="Historical journal: "+String(payload.observedAt||"Unknown")+" · sampled "+new Date().toLocaleTimeString()+" · expires after 15 seconds";render();
+    expiry=setTimeout(()=>clear("Sample expired. Refresh for new data."),15000)
+  }catch(e){if(id===generation)clear("Connection unavailable. Refresh to retry.")}
+  finally{clearTimeout(timeout);if(id===generation){request=null;refresh.disabled=false}}
+});
+document.addEventListener("visibilitychange",()=>{if(document.hidden)clear("Refresh after returning to this page.")});
+window.addEventListener("pagehide",()=>clear("Refresh for new data."));
+window.addEventListener("pageshow",e=>{if(e.persisted)clear("Refresh for new data.")});
+render();
+</script></body></html>

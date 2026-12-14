@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 
 from hud_dev_integration import HudDevelopmentComparison
+from surveyor_controller import ControllerSurveyor, add_controller_link, development_handler
 
 
 class ExclusiveControllerServer(ThreadingHTTPServer):
@@ -38,6 +39,9 @@ def development_app_class(hud):
                 menu = tk.Menu(self.root)
                 menu.add_command(label="Development Scout comparison", command=self.development_panel.open)
                 menu.add_command(label="Development Surveyor", command=self.development_panel.open_surveyor)
+                if getattr(self,"development_controller",None) is not None:
+                    menu.add_command(label="Enable Development iPad Surveyor", command=self.development_panel.connect_controller)
+                    menu.add_command(label="Disable Development iPad Surveyor", command=self.development_panel.disconnect_controller)
                 self.root.configure(menu=menu)
                 self.root.protocol("WM_DELETE_WINDOW", self.close_development)
             super().refresh_ui()
@@ -75,17 +79,21 @@ def main():
         raise SystemExit("HUD controller port unavailable; exit the normal HUD first")
     mdns_handle = None
     serving = False
+    app = None
     try:
-        controller = hud.resource_path("controller.html").read_text(encoding="utf-8")
+        controller = add_controller_link(hud.resource_path("controller.html").read_text(encoding="utf-8"))
         data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MongrelHUD"
         app = development_app_class(hud)(hud.LocalStore(data_dir / "state.json"), controller)
-        server.RequestHandlerClass = hud.make_handler(app)
+        app.development_controller = ControllerSurveyor()
+        server.RequestHandlerClass = development_handler(hud.make_handler(app),app.development_controller)
         threading.Thread(target=app.poll_scout, name="MongrelHudScoutPoll", daemon=True).start()
         threading.Thread(target=server.serve_forever, name="MongrelHudController", daemon=True).start()
         serving = True
         mdns_handle = hud._start_mdns_service()
         app.start_gui()
     finally:
+        if app is not None and getattr(app,"development_controller",None) is not None:
+            app.development_controller.close()
         try:
             if mdns_handle is not None:
                 hud._stop_mdns_service(mdns_handle)
