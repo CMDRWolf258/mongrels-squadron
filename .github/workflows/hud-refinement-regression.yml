@@ -39,6 +39,7 @@ jobs:
           python scripts/test_surveyor_multistar_discovery.py
           node scripts/test-hud-refinement-controller.mjs
           node scripts/smoke-mongrel-hud-controller.mjs
+          python scripts/test-hud-pairing-browser.py
           python scripts/smoke-mongrel-hud.py
           python scripts/test_surveyor_bio_hud.py
           node scripts/test-surveyor-bio-controller.mjs

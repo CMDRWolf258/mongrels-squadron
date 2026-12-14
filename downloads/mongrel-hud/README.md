@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.64 — Controller pairing recovery
+
+Pairing now responds immediately, validates a six-digit PIN, prevents overlapping pairing requests, verifies the authenticated session despite touch refresh suppression, and reports PIN, storage, initialization and timeout failures. Pairing persistence no longer calls Tk from an HTTP worker. Existing trusted devices remain unchanged. Added a real browser regression against the local pairing endpoint.
+
 ## Mongrel HUD 0.18.63 — Verified update recovery
 
 The updater checks downloads before installation and verifies a fresh backup before replacing the HUD. If an update fails, it attempts to restore the previous working version. If recovery cannot be verified, the backup remains beside the application for manual recovery. Your settings and paired devices are unchanged. A sudden power loss or a later startup failure may still require manual recovery.

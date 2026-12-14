@@ -86,6 +86,35 @@ function harness(storage = new Map()) {
 
 {
   const h=harness();
+  h.node("pin").value="12";
+  await h.node("pairButton").onclick();
+  assert.match(h.node("pairNotice").textContent,/six-digit/);
+  assert.equal(h.requests.length,0);
+  h.node("pin").value="012345";
+  const pending=h.node("pairButton").onclick();
+  assert.match(h.node("pairNotice").textContent,/Pairing with/);
+  assert.equal(h.node("pairButton").disabled,true);
+  await h.node("pairButton").onclick();
+  assert.equal(h.requests.length,1);
+  assert.equal(h.requests[0].path,"/api/pair");
+  assert.equal(h.requests[0].body.pin,"012345");
+  h.respond(h.requests[0],"bad_pin");
+  await pending;
+  assert.match(h.node("pairNotice").textContent,/Incorrect PIN/);
+  assert.equal(h.node("pairButton").disabled,false);
+  const accepted=h.node("pairButton").onclick();
+  h.respond(h.requests[1],null,{ok:true});
+  await tick();
+  assert.equal(h.requests[2].path,"/api/state");
+  h.respond(h.requests[2]);
+  await accepted;
+  assert.equal(h.node("pair").classList.contains("hidden"),true);
+  assert.equal(h.node("pin").value,"");
+  if(h.requests[3])h.respond(h.requests[3],null,{ok:true});
+}
+
+{
+  const h=harness();
   h.node("recoveryPanel").value="colonization";
   const single=h.node("recoverPanelPosition").onclick();
   await tick();
