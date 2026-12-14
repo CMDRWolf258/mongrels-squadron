@@ -87,3 +87,44 @@ with TemporaryDirectory() as directory:
     finally:
         shadow.close()
 print("Desktop opt-in disposable Surveyor lifecycle fixtures passed")
+
+
+# Persistent development markers: no journal credits, no production storage,
+# restart recovery, scope mismatch and preservation of invalid state.
+from datetime import datetime,timezone,timedelta
+from expedition_session import ExpeditionSession, FILE_NAME, project_session
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    prefs = root/"dev"
+    journal_dir = root/"journal"
+    now = datetime.now(timezone.utc)
+    sample = {"status":"observed","observation":{"commander":"Pilot","timestamp":now.isoformat()}}
+    manager = ExpeditionSession(prefs)
+    assert manager.view(sample,journal_dir)["status"] == "missing"
+    started = manager.start(sample,journal_dir,now)
+    assert ExpeditionSession(prefs).view(sample,journal_dir)["status"] == "active"
+    assert manager.view(sample,root/"other")["status"] == "scope_unverified"
+    assert manager.view({**sample,"unread":True},journal_dir)["status"] == "scope_unverified"
+    for operation in (lambda:manager.start(sample,journal_dir,now),
+                      lambda:manager.end(sample,root/"other",now),
+                      lambda:manager.end(sample,journal_dir,now-timedelta(seconds=1))):
+        try:
+            operation()
+            raise AssertionError("Invalid operation accepted")
+        except ValueError:
+            pass
+    ended = ExpeditionSession(prefs).end(sample,journal_dir,now+timedelta(seconds=5))
+    assert ended["id"] == started["id"]
+    view = manager.view(sample,journal_dir)
+    assert view["status"] == "ended" and not view["accountingEnabled"]
+    assert project_session(view) == view
+    assert "commander" not in project_session({**view,"commander":"Pilot","folder":"private"})
+    (prefs/FILE_NAME).write_text("invalid",encoding="utf-8")
+    try:
+        manager.start(sample,journal_dir,now)
+        raise AssertionError("Invalid record overwritten")
+    except ValueError:
+        pass
+    assert (prefs/FILE_NAME).read_text(encoding="utf-8") == "invalid"
+    assert manager.view(sample,journal_dir)["status"] == "invalid"
+print("Standalone persistent development expedition boundaries passed")

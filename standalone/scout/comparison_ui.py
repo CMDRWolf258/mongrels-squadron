@@ -214,6 +214,12 @@ class ComparisonDialog:
                     if body["genusesTruncated"] or body["speciesTruncated"]:
                         self.table.insert("","end",values=("Bio details omitted",body["genusesTruncated"],
                             body["speciesTruncated"],"Unknown","Genus / species rows"))
+        if isinstance(result,dict) and result.get("status") == "compared_historical":
+            expedition = result.get("expeditionDevelopment") or {}
+            for name,value in (("Development expedition",expedition.get("status")),
+                               ("Started",expedition.get("startedAt")),("Ended",expedition.get("endedAt"))):
+                self.table.insert("","end",values=(name,"Not comparable",value or "Unknown",
+                    "Local marker","Accounting disabled"))
         self.status.set(summary)
 
     def refresh(self):
