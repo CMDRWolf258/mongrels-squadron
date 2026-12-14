@@ -21,6 +21,7 @@ jobs:
       - run: python scripts/test_standalone_scout_desktop.py
       - run: python scripts/test_standalone_scout_report_rehearsal.py
       - run: python scripts/test_standalone_scout_report_cutover.py
+      - run: python scripts/test_standalone_scout_local_install.py
       - run: python scripts/test_standalone_scout_tray.py
       - run: python scripts/test_standalone_scout_startup.py
       - run: python scripts/test_standalone_scout_diagnostics.py
