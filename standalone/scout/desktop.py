@@ -366,7 +366,7 @@ class Desktop:
             preview=snap.get("activityPreview") if snap.get("status")=="observed" and not snap.get("unread") else None
             output.configure(state="normal")
             output.delete("1.0","end")
-            output.insert("end",json.dumps(preview,indent=2,ensure_ascii=True) if preview else "No complete historical preview available.")
+            output.insert("end",json.dumps({"activity":preview,"websiteSnapshots":snap.get("websiteSnapshotPreview")},indent=2,ensure_ascii=True) if preview else "No complete historical preview available.")
             output.configure(state="disabled")
         ttk.Button(window,text="Refresh local preview",command=refresh).pack(pady=8)
         refresh()

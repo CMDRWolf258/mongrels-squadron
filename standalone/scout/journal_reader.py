@@ -15,6 +15,7 @@ from route_recovery import RouteRecovery
 from fuel_estimate import estimate
 from activity_preview import ActivityPreview
 from activity_history import recover as recover_activity_history
+from snapshot_contract import SnapshotPreview
 from inventory import stamp
 
 
@@ -142,6 +143,7 @@ class JournalReader:
         self.shadow_surveyor = shadow_surveyor
         self.activity = ActivityPreview() if shadow_surveyor is not None else None
         self.activity_recovery_attempted=False
+        self.snapshot_preview=SnapshotPreview() if self.activity is not None else None
         self.path: Path | None = None
         self.identity: tuple[int, int] | None = None
         self.offset = 0
@@ -158,6 +160,7 @@ class JournalReader:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
             self.activity.reset()
+            self.snapshot_preview.reset()
             self.activity_recovery_attempted=False
         self.path = path
         self.identity = identity
@@ -268,6 +271,7 @@ class JournalReader:
                         self.offset = stream.tell()
                         if self.activity is not None:
                             self.activity.invalidate()
+                            self.snapshot_preview.invalidate()
                         continue
                     if not complete:
                         # A game write may be in progress. Retry from its beginning.
@@ -280,6 +284,7 @@ class JournalReader:
                     except (ValueError, UnicodeError, RecursionError):
                         if self.activity is not None:
                             self.activity.invalidate()
+                            self.snapshot_preview.invalidate()
                         continue
                     if isinstance(event, dict):
                         previous_commander = self.observation.commander
@@ -291,6 +296,7 @@ class JournalReader:
                             self.shadow.reset(self.observation.commander)
                             if self.activity is not None:
                                 self.activity.reset()
+                                self.snapshot_preview.reset()
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.reset(self.observation.commander)
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
@@ -300,6 +306,7 @@ class JournalReader:
                             self.shadow.observe(self.observation.commander, event)
                             if self.activity is not None:
                                 self.activity.observe(self.observation.commander,event)
+                                self.snapshot_preview.observe(self.observation.commander,event)
                                 if event.get("event")=="LoadGame" and not self.activity_recovery_attempted:
                                     self.activity_recovery_attempted=True
                                     if not self.activity.gap:
@@ -317,6 +324,8 @@ class JournalReader:
                 if not replaying and stream.tell() == self.offset and size == self.offset:
                     self.inventory.resolve(self.directory)
                     self.route.resolve(self.directory)
+                    if self.snapshot_preview is not None:
+                        self.snapshot_preview.resolve(self.directory)
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
         except OSError:
             # Do not serve previously observed identity as a fresh successful read.
@@ -334,6 +343,7 @@ class JournalReader:
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
         result["activityPreview"] = self.activity.snapshot(unread) if self.activity is not None and status=="observed" else None
+        result["websiteSnapshotPreview"] = self.snapshot_preview.snapshot(unread) if self.snapshot_preview is not None and status=="observed" else None
         result["fuelEstimate"] = estimate(result)
         return result
 
