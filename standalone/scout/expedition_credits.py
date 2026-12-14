@@ -1,5 +1,5 @@
 """Persistent local cartographic *candidate* estimates, never production credits."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
 import os
 from pathlib import Path
@@ -8,12 +8,12 @@ import tempfile
 from expedition_session import scope
 from exploration_diagnostics import body_id, bounded_integer
 from inventory import stamp
-from navigation_observation import address
+from navigation_observation import address, label
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_CREDITS = 4000
 MAX_EXCLUSIONS = 1000
-KINDS = ("Scan","SAAScanComplete")
+KINDS = ("Scan","SAAScanComplete","PriorScan","BioComplete")
 
 
 def candidate(row):
@@ -22,19 +22,31 @@ def candidate(row):
     sid,bid = address(row.get("address")),body_id(row.get("bodyId"))
     value,when = bounded_integer(row.get("amount")),stamp(row.get("observedAt"))
     kind = row.get("kind")
-    if sid is None or bid is None or value is None or not 0<value<=10**12 or when is None or kind not in KINDS:
+    if sid is None or bid is None or when is None or kind not in KINDS:
         return None
-    return {"address":sid,"bodyId":bid,"kind":kind,"amount":value,"observedAt":row["observedAt"]}
+    result = {"address":sid,"bodyId":bid,"kind":kind,"amount":value,"observedAt":row["observedAt"]}
+    if kind=="BioComplete":
+        species = label(row.get("speciesId"))
+        bonus = bounded_integer(row.get("possibleBonus"))
+        if not species or (row.get("amount") is not None and (value is None or not 0<value<=10**12)):
+            return None
+        if row.get("possibleBonus") is not None and (value is None or bonus!=4*value):
+            return None
+        result.update(speciesId=species,possibleBonus=bonus)
+    elif value is None or not 0<value<=10**12:
+        return None
+    return result
 
 
 def key(row):
-    return (row["address"],row["bodyId"],row["kind"])
+    return (row["address"],row["bodyId"],"Scan" if row["kind"]=="PriorScan" else row["kind"],row.get("speciesId",""))
 
 
 def blank(status):
     return {"status":status,"historicalOnly":True,"coverage":"bounded_replay_not_complete",
             "estimate":None,"excludedEstimate":None,"scanCount":None,"mapCount":None,
-            "currentSystemEstimate":None,"currentSystemExcluded":False}
+            "currentSystemEstimate":None,"currentSystemExcluded":False,
+            "priorScanCount":None,"bioCompleted":None,"bioBaseEstimate":None,"bioPossibleBonus":None,"bioUnknownValues":None}
 
 
 def project_credits(value):
@@ -52,7 +64,13 @@ def project_credits(value):
                 or value.get("historicalOnly") is not True
                 or value.get("coverage")!="bounded_replay_not_complete"):
             return blank("invalid")
-        result.update(**values,currentSystemExcluded=value["currentSystemExcluded"])
+        extras = {k:bounded_integer(value.get(k,0)) for k in ("priorScanCount","bioCompleted","bioBaseEstimate","bioPossibleBonus","bioUnknownValues")}
+        if (any(v is None for v in extras.values()) or extras["priorScanCount"]>values["scanCount"]
+                or extras["bioUnknownValues"]>extras["bioCompleted"]
+                or extras["bioCompleted"]+values["scanCount"]+values["mapCount"]>MAX_CREDITS
+                or extras["bioPossibleBonus"]>4*extras["bioBaseEstimate"]):
+            return blank("invalid")
+        result.update(**values,**extras,currentSystemExcluded=value["currentSystemExcluded"])
     return result
 
 
@@ -87,7 +105,8 @@ class ExpeditionCredits:
             rows = [candidate(x) for x in data["credits"]]
             start,end = stamp(record["startedAt"]),stamp(record["endedAt"])
             if (any(x is None for x in rows) or len({key(x) for x in rows})!=len(rows)
-                    or any(stamp(x["observedAt"])<=start or end is not None and stamp(x["observedAt"])>end for x in rows)
+                    or any((not start-timedelta(days=1)<=stamp(x["observedAt"])<=start if x["kind"]=="PriorScan" else stamp(x["observedAt"])<=start)
+                           or end is not None and stamp(x["observedAt"])>end for x in rows)
                     or any(address(k)!=k or stamp(v) is None or stamp(v)<start for k,v in data["exclusions"].items())):
                 return None,"invalid"
             data["credits"]=rows
@@ -141,7 +160,7 @@ class ExpeditionCredits:
             if row is None:
                 return blank("invalid")
             when = stamp(row["observedAt"])
-            if when<=start or when>last or when>now or (end is not None and when>end):
+            if row["kind"]=="PriorScan" or when<=start or when>last or when>now or (end is not None and when>end):
                 continue
             if key(row) in known:
                 continue
@@ -163,13 +182,19 @@ class ExpeditionCredits:
         for row in data["credits"]:
             cutoff = data["exclusions"].get(row["address"])
             (excluded if cutoff and stamp(row["observedAt"])<=stamp(cutoff) else included).append(row)
+        carto = [x for x in included if x["kind"]!="BioComplete"]
+        bio = [x for x in included if x["kind"]=="BioComplete"]
         return {**blank("candidate_estimates"),
-                "estimate":sum(x["amount"] for x in included),
-                "excludedEstimate":sum(x["amount"] for x in excluded),
-                "scanCount":sum(x["kind"]=="Scan" for x in included),
-                "mapCount":sum(x["kind"]=="SAAScanComplete" for x in included),
-                "currentSystemEstimate":sum(x["amount"] for x in included if x["address"]==sid),
-                "currentSystemExcluded":sid in data["exclusions"]}
+                "estimate":sum(x["amount"] for x in carto),
+                "excludedEstimate":sum(x["amount"] for x in excluded if x["kind"]!="BioComplete"),
+                "scanCount":sum(x["kind"] in ("Scan","PriorScan") for x in carto),
+                "mapCount":sum(x["kind"]=="SAAScanComplete" for x in carto),
+                "currentSystemEstimate":sum(x["amount"] for x in carto if x["address"]==sid),
+                "currentSystemExcluded":sid in data["exclusions"],
+                "priorScanCount":sum(x["kind"]=="PriorScan" for x in carto),
+                "bioCompleted":len(bio),"bioBaseEstimate":sum(x["amount"] or 0 for x in bio),
+                "bioPossibleBonus":sum(x["possibleBonus"] or 0 for x in bio),
+                "bioUnknownValues":sum(x["amount"] is None for x in bio)}
 
     def exclude(self,snapshot,directory,undo=False,now=None):
         record,status = self._record(snapshot,directory)
@@ -192,3 +217,56 @@ class ExpeditionCredits:
             data["exclusions"][sid]=now.isoformat()
         self._save(data)
         return self._view(data,snapshot)
+
+
+    def prior_options(self,snapshot,directory):
+        record,status = self._record(snapshot,directory)
+        if record is None or record["endedAt"] is not None:
+            return []
+        data,status = self._load(record)
+        if data is None:
+            return []
+        survey = snapshot.get("shadowSurveyor") or {}
+        sid = address(((snapshot.get("navigationObservation") or {}).get("system") or {}).get("address"))
+        context = survey.get("systemContext") or {}
+        if survey.get("status")!="observed" or sid is None or sid!=address(context.get("address")) or sid in data["exclusions"]:
+            return []
+        evidence = survey.get("priorScanEvidence")
+        if not isinstance(evidence,list) or len(evidence)>2000:
+            return []
+        start = stamp(record["startedAt"])
+        known = {key(row) for row in data["credits"]}
+        result = {}
+        for item in evidence:
+            row = candidate(item)
+            if row is None or row["kind"]!="Scan" or row["address"]!=sid or key(row) in known:
+                continue
+            observed = stamp(row["observedAt"])
+            if not start-timedelta(days=1)<=observed<=start:
+                continue
+            # Only a journal-observed scan value, with no observed sale after it.
+            # Never automatically include mapping gain acquired before start.
+            result[row["bodyId"]] = {**row,"kind":"PriorScan","name":label(item.get("name"))}
+        return sorted(result.values(),key=lambda row:(-row["amount"],row["bodyId"]))[:80]
+
+    def include_previous(self,snapshot,directory,body_ids):
+        if not isinstance(body_ids,list) or not 1<=len(body_ids)<=30 or len(set(body_ids))!=len(body_ids):
+            raise ValueError("Select 1–30 prior scan candidates")
+        options = {x["bodyId"]:x for x in self.prior_options(snapshot,directory)}
+        if any(not isinstance(x,str) or x not in options for x in body_ids):
+            raise ValueError("Selection no longer available; refresh")
+        record,status = self._record(snapshot,directory)
+        data,status = self._load(record)
+        if data is None or len(data["credits"])+len(body_ids)>MAX_CREDITS:
+            raise ValueError("Candidate store unavailable or full")
+        data["credits"].extend(candidate(options[x]) for x in body_ids)
+        self._save(data)
+        return self._view(data,snapshot)
+
+    def history(self,snapshot,directory):
+        rows = []
+        for marker in self.session.history(snapshot,directory):
+            data,status = self._load(marker)
+            view = self._view(data,{}) if data is not None else blank(status)
+            rows.append({"startedAt":marker["startedAt"],"endedAt":marker["endedAt"],"credits":view})
+        return rows

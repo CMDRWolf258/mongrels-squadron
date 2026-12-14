@@ -67,21 +67,22 @@ class ExpeditionSession:
         except (ValueError,UnicodeError,RecursionError):
             return None,"invalid"
 
-    def _save(self,value):
+    def _save(self,value,target=None):
         if not validate(value):
             raise ValueError("Invalid expedition boundary")
         raw = json.dumps(value,ensure_ascii=True).encode("ascii")
         if len(raw)>MAX_BYTES:
             raise ValueError("Expedition record too large")
-        self.root.mkdir(parents=True,exist_ok=True)
+        target = target or self.root/FILE_NAME
+        target.parent.mkdir(parents=True,exist_ok=True)
         path = None
         try:
-            with tempfile.NamedTemporaryFile(dir=self.root,prefix="expedition-",suffix=".tmp",delete=False) as stream:
+            with tempfile.NamedTemporaryFile(dir=target.parent,prefix="expedition-",suffix=".tmp",delete=False) as stream:
                 path = Path(stream.name)
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(path,self.root/FILE_NAME)
+            os.replace(path,target)
         finally:
             if path is not None:
                 path.unlink(missing_ok=True)
@@ -102,6 +103,8 @@ class ExpeditionSession:
             raise ValueError("Local clock precedes previous expedition end")
         value = {"schema":1,"id":str(uuid.uuid4()),**identity,
                  "startedAt":now.isoformat(),"endedAt":None}
+        if existing:
+            self._archive(existing)
         self._save(value)
         return value
 
@@ -118,6 +121,47 @@ class ExpeditionSession:
         value = {**existing,"endedAt":now.isoformat()}
         self._save(value)
         return value
+
+    def _archive(self,value):
+        if not validate(value) or value["endedAt"] is None:
+            raise ValueError("Only ended expeditions can be archived")
+        target = self.root/"expedition-history"/(value["id"]+".json")
+        if target.exists():
+            with target.open("rb") as stream:
+                raw=stream.read(MAX_BYTES+1)
+            if len(raw)>MAX_BYTES or json.loads(raw)!=value:
+                raise ValueError("Existing expedition archive conflicts; retained")
+            return
+        self._save(value,target)
+
+    def history(self,snapshot,directory):
+        identity=scope(snapshot,directory)
+        if identity is None:
+            return []
+        rows={}
+        current,status=self.load()
+        if status=="loaded" and current["endedAt"] is not None and all(current[k]==identity[k] for k in identity):
+            rows[current["id"]]=current
+        try:
+            for i,path in enumerate((self.root/"expedition-history").iterdir()):
+                if i>=1000:
+                    break
+                if path.suffix!=".json":
+                    continue
+                try:
+                    with path.open("rb") as stream:
+                        raw=stream.read(MAX_BYTES+1)
+                    if len(raw)>MAX_BYTES:
+                        continue
+                    value=json.loads(raw)
+                    if (validate(value) and value["endedAt"] is not None and path.stem==value["id"]
+                            and all(value[k]==identity[k] for k in identity)):
+                        rows[value["id"]]=value
+                except (OSError,ValueError,UnicodeError,RecursionError):
+                    continue
+        except OSError:
+            pass
+        return sorted(rows.values(),key=lambda x:stamp(x["endedAt"]),reverse=True)[:50]
 
     def view(self,snapshot,directory):
         value,status = self.load()

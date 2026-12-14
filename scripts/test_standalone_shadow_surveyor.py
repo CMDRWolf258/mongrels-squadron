@@ -87,3 +87,23 @@ with TemporaryDirectory() as directory:
             shadow.close()
     assert production.read_bytes() == b"production sentinel"
 print("Standalone Surveyor historical replay and storage isolation fixtures passed")
+
+
+# Organic completion candidates use journal identity and shared price model.
+shadow=ss.ShadowSurveyor()
+try:
+    shadow.observe("Pilot",event("Location",StarSystem="Diaba",SystemAddress=123))
+    shadow.observe("Pilot",event("Scan",SystemAddress=123,BodyID=2,BodyName="Diaba 2",
+        PlanetClass="High metal content body",MassEM=0.2,WasDiscovered=False,ScanType="Detailed"))
+    organic=event("ScanOrganic",SystemAddress=123,Body=2,ScanType="Analyse",
+        Genus="$Codex_Ent_Stratum_Genus_Name;",Genus_Localised="Stratum",
+        Species="$Codex_Ent_Stratum_07_Name;",Species_Localised="Stratum Tectonicas")
+    shadow.observe("Pilot",organic)
+    shadow.observe("Pilot",organic)
+    rows=[x for x in shadow.snapshot()["creditCandidates"] if x["kind"]=="BioComplete"]
+    assert len(rows)==1 and rows[0]["amount"]==19010800
+    assert rows[0]["possibleBonus"] is None
+    assert len(shadow.snapshot()["priorScanEvidence"])==1
+finally:
+    shadow.close()
+print("Standalone organic completion candidate fixtures passed")

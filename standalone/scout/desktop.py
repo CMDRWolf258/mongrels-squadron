@@ -270,7 +270,7 @@ class Desktop:
             return
         window = tk.Toplevel(self.root)
         window.title("Development expedition estimates")
-        window.geometry("580x490")
+        window.geometry("620x620")
         window.configure(bg=BG)
         tk.Label(window,text="LOCAL DEVELOPMENT ONLY",bg=BG,fg=ACCENT).pack(anchor="w",padx=12,pady=10)
         tk.Label(window,text="Bounded journal replay estimates only. Not confirmed earnings or full expedition history. EDMC is unchanged.",
@@ -284,6 +284,9 @@ class Desktop:
                                   "Ended: "+str(view["endedAt"] or "—"),
                                   "Candidate estimates: "+str(credits["estimate"] if credits["estimate"] is not None else "Unknown"),
                                   "Excluded: "+str(credits["excludedEstimate"] if credits["excludedEstimate"] is not None else "Unknown"),
+                                  "Biological base estimate: "+str(credits["bioBaseEstimate"]),
+                                  "Possible biological bonus: "+str(credits["bioPossibleBonus"]),
+                                  "Completed species: "+str(credits["bioCompleted"]),
                                   "Accounting status: "+credits["status"]]))
         def change(action):
             try:
@@ -295,6 +298,42 @@ class Desktop:
         ttk.Button(window,text="End development expedition",command=lambda:change(self.expedition.end)).pack(anchor="w",padx=12)
         ttk.Button(window,text="Exclude existing system estimates",command=lambda:change(self.expedition_credits.exclude)).pack(anchor="w",padx=12)
         ttk.Button(window,text="Undo system exclusion",command=lambda:change(lambda snap,folder:self.expedition_credits.exclude(snap,folder,undo=True))).pack(anchor="w",padx=12)
+        def previous():
+            options=self.expedition_credits.prior_options(self.last_snapshot,self.directory)
+            if not options:
+                messagebox.showinfo("Previous scans","No eligible observed prior scan candidates.",parent=window)
+                return
+            picker=tk.Toplevel(window)
+            picker.title("Include previous scan estimates")
+            tk.Label(picker,text="Select up to 30 recent scan estimates; unsold status is not guaranteed.").pack(padx=8,pady=8)
+            listing=tk.Listbox(picker,selectmode="extended",width=75,height=12)
+            listing.pack(padx=8,pady=8)
+            for row in options:
+                listing.insert("end",f'{row["name"] or row["bodyId"]} · {row["amount"]:,} Cr')
+            def apply():
+                try:
+                    self.expedition_credits.include_previous(self.last_snapshot,self.directory,
+                        [options[i]["bodyId"] for i in listing.curselection()])
+                except (ValueError,OSError) as exc:
+                    messagebox.showwarning("Previous scans",str(exc),parent=picker)
+                    return
+                picker.destroy()
+                refresh()
+            ttk.Button(picker,text="Include selected scans",command=apply).pack(pady=8)
+        def history():
+            rows=self.expedition_credits.history(self.last_snapshot,self.directory)
+            dialog=tk.Toplevel(window)
+            dialog.title("Completed development expeditions")
+            output=tk.Text(dialog,width=82,height=20)
+            output.pack(padx=8,pady=8)
+            for row in rows:
+                view=row["credits"]
+                output.insert("end",f'{row["startedAt"]} → {row["endedAt"]}\nCartographic candidates: {view["estimate"]} Cr; biological base: {view["bioBaseEstimate"]} Cr\n\n')
+            if not rows:
+                output.insert("end","No completed matching expedition records.")
+            output.configure(state="disabled")
+        ttk.Button(window,text="Include previous scans",command=previous).pack(anchor="w",padx=12)
+        ttk.Button(window,text="Completed expedition history",command=history).pack(anchor="w",padx=12)
         ttk.Button(window,text="Refresh",command=refresh).pack(anchor="w",padx=12)
         refresh()
 
