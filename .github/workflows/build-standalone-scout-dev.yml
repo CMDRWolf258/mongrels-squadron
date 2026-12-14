@@ -6,6 +6,14 @@ on:
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
       - '.github/workflows/build-standalone-scout-dev.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'standalone/scout/**'
+      - 'downloads/mongrel-scout/intelligence.py'
+      - 'downloads/mongrel-scout/surveyor.py'
+      - 'scripts/package_standalone_scout_release.py'
+      - '.github/workflows/build-standalone-scout-dev.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +33,10 @@ jobs:
       - name: Build standalone executable
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 standalone/scout/desktop.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build standalone graphical installer
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScoutSetup standalone/scout/setup_desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Qualify executable outside checkout
         shell: pwsh
@@ -47,22 +59,48 @@ jobs:
         run: |
           python scripts/qualify_standalone_scout_install.py dist/MongrelScout.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Prepare private development archive
-        if: ${{ github.event.repository.private == true }}
+      - name: Prepare qualified development package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path private-scout | Out-Null
-          Copy-Item dist/MongrelScout.exe private-scout/
-          Copy-Item standalone/scout/DEVELOPMENT-README.md private-scout/README.md
-          Copy-Item downloads/mongrel-scout/THIRD_PARTY_NOTICES.md private-scout/
-          Copy-Item downloads/mongrel-scout/licenses/Apache-2.0.txt private-scout/
-          Copy-Item (Join-Path $env:RUNNER_TEMP 'scout-exe-qualification/qualification.json') private-scout/
-          python -c "import hashlib,pathlib; p=pathlib.Path('private-scout'); (p/'SHA256.txt').write_text(hashlib.file_digest((p/'MongrelScout.exe').open('rb'), 'sha256').hexdigest()+'  MongrelScout.exe\n', encoding='ascii')"
+          python scripts/package_standalone_scout_release.py (Join-Path $env:RUNNER_TEMP 'scout-exe-qualification/qualification.json')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setup = Join-Path $PWD 'scout-release-package/MongrelScoutSetup.exe'
+          $proc = Start-Process -FilePath $setup -ArgumentList '--qualify-package' -PassThru
+          if (-not $proc.WaitForExit(180000)) { $proc.Kill(); throw 'Packaged setup timed out' }
+          if ($proc.ExitCode -ne 0) { throw 'Packaged setup qualification failed' }
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event.repository.private == true }}
+        if: ${{ github.event.repository.private == true || (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') }}
         with:
-          name: MongrelScout-0.1.0-dev.1-windows
-          path: private-scout/
+          name: MongrelScout-development-package
+          path: |
+            MongrelScout-Development-Windows.zip
+            MongrelScout-Development-Windows.zip.sha256
           if-no-files-found: error
           retention-days: 7
+
+  publish-development:
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.event.repository.private == false }}
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MongrelScout-development-package
+      - name: Publish separate commit-specific prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c MongrelScout-Development-Windows.zip.sha256
+          tag="mongrel-scout-dev-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; never overwrite a published build."
+            exit 0
+          fi
+          gh release create "$tag" MongrelScout-Development-Windows.zip MongrelScout-Development-Windows.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Mongrel Scout standalone development ${GITHUB_SHA:0:12}" \
+            --notes "Unsigned Windows development qualification build. Extract ZIP, run MongrelScoutSetup.exe. No Python installation required. Reporting disabled; keep EDMC running. This is not a production Scout or HUD release."

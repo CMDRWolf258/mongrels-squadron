@@ -6,23 +6,7 @@ Gameplay comparisons require Elite Dangerous on the laptop and normal EDMC Scout
 
 ## 1. Install
 
-Use a trusted merged checkout of CMDRWolf258/mongrels-squadron. Python 3.12
-and the Windows Python launcher must be installed. No administrator privileges
-are required. Exit any existing standalone Scout (including its tray icon).
-
-From PowerShell at the repository root:
-
-```powershell
-py -3.12 --version
-& .\standalone\scout\Build-And-Install.ps1
-& "$env:LOCALAPPDATA\MongrelScoutStandaloneDevApp\MongrelScout.exe" --dev-bridge --show-window
-```
-
-If the local script execution policy blocks the script, stop and use the
-normal trusted local script policy. Do not disable security software.
-The development build is unsigned, self-tested before installation, and
-not publicly distributed. The source build may need an internet connection
-for pinned Python packages. Do not replace EDMC or HUD files.
+Download the standalone Scout development prerelease ZIP from the repository's Releases page. Verify its published SHA-256, extract the entire archive, and double-click MongrelScoutSetup.exe. Follow the installation prompt, then choose Launch. Python is bundled; no separate Python, checkout or PowerShell is required. Exit any previous standalone Scout first (including its tray icon). This unsigned development build is read-only; do not bypass Windows security protections. Existing EDMC and HUD remain unchanged.
 
 ## 2. First pass (no changes to squadron reporting)
 
@@ -60,14 +44,7 @@ source-only and is not needed for this first pass.
 ## 5. Stop conditions and rollback
 
 If the app fails or consumes excessive resources, exit it and continue
-normal EDMC/HUD gameplay. Existing settings are independent. To revert
-an installed standalone upgrade, exit Scout and run:
-
-```powershell
-py -3.12 standalone/scout/local_install.py --rollback
-```
-
-Rollback needs a previous local executable. Do not remove or revoke
+normal EDMC/HUD gameplay. Existing settings are independent. For a standalone upgrade failure, exit standalone Scout and reinstall the previously downloaded trusted development ZIP using its Setup. Rollback needs a previous local executable. Do not remove or revoke
 production credentials. No standalone production reporting or ownership
 transfer is authorized by this checklist.
 
