@@ -369,6 +369,20 @@ class Desktop:
             output.insert("end",json.dumps({"activity":preview,"websiteSnapshots":snap.get("websiteSnapshotPreview")},indent=2,ensure_ascii=True) if preview else "No complete historical preview available.")
             output.configure(state="disabled")
         ttk.Button(window,text="Refresh local preview",command=refresh).pack(pady=8)
+        def stage():
+            from report_rehearsal import RehearsalQueue,scope_key
+            import sqlite3
+            snap=self.last_snapshot or {}
+            if not messagebox.askyesno("Local rehearsal only","Copy the current historical preview to a separate local rehearsal database? Nothing can be submitted to the website.",parent=window):
+                return
+            try:
+                queue=RehearsalQueue(self.preferences_root)
+                result=queue.stage(snap,self.directory)
+                summary=queue.summary(scope_key(snap["observation"]["commander"],self.directory))
+                messagebox.showinfo("Local rehearsal",json.dumps({"capture":result,"queue":summary},indent=2),parent=window)
+            except (ValueError,OSError,sqlite3.Error,KeyError,TypeError):
+                messagebox.showwarning("Local rehearsal","Could not stage a complete historical preview. No reports submitted.",parent=window)
+        ttk.Button(window,text="Stage local rehearsal (never submit)",command=stage).pack(pady=4)
         refresh()
 
     def show_website(self):

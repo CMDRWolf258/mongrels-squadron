@@ -46,6 +46,7 @@ class ActivityPreview:
         self.gap=False
         self.ordinal=0
         self.sale_ordinals=SaleOrdinals()
+        self.source_identity=None
 
     def invalidate(self):
         self.system=self.station=None
@@ -77,18 +78,21 @@ class ActivityPreview:
         row["contractStatus"]="shape_ready_historical_only" if payload is not None else "not_shaped"
         if payload is not None:
             row["offlineContractRow"]=payload
+            if self.source_identity is not None:
+                row["sourceIdentity"]=deepcopy(self.source_identity)
         if len(self.rows)>=MAX_ROWS:
             self.rows.pop(0)
             self.omitted+=1
         self.rows.append(row)
 
-    def observe(self,commander,event):
+    def observe(self,commander,event,source_identity=None):
         kind=event.get("event")
         if not isinstance(kind,str) or not label(commander):
             return
         if self.commander!=commander:
             self.reset()
             self.commander=commander
+        self.source_identity=source_identity
         when=stamp(event.get("timestamp"))
         if when is None or self.last is not None and when<self.last:
             self.invalidate()

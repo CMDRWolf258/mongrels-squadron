@@ -19,6 +19,7 @@ jobs:
           python-version: '3.12'
       - run: python scripts/test_standalone_scout_lifecycle.py
       - run: python scripts/test_standalone_scout_desktop.py
+      - run: python scripts/test_standalone_scout_report_rehearsal.py
       - run: python scripts/test_standalone_scout_tray.py
       - run: python scripts/test_standalone_scout_startup.py
       - run: python scripts/test_standalone_scout_diagnostics.py
