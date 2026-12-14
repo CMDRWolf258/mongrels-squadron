@@ -22,46 +22,64 @@ def result(status,**fields):
     return {"status":status,"reportingEnabled":False,**fields}
 
 
-def check_identity(token,*,connection_factory=http.client.HTTPSConnection):
+def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
+    if path not in (PATH,"/api/hud/feed"):
+        return result("invalid_request"),None
     if not valid_token(token):
-        return result("invalid_token_format")
+        return result("invalid_token_format"),None
     connection=None
     try:
         connection=connection_factory(HOST,443,timeout=5,context=ssl.create_default_context())
-        connection.request("GET",PATH,headers={"Authorization":"Bearer "+token,
+        connection.request("GET",path,headers={"Authorization":"Bearer "+token,
             "Accept":"application/json","Cache-Control":"no-store","Connection":"close"})
         response=connection.getresponse()
         if response.status==401:
-            return result("invalid_or_revoked")
+            return result("invalid_or_revoked"),None
         if response.status==403:
-            return result("owner_not_bound")
+            return result("owner_not_bound"),None
         if response.status==429:
-            return result("rate_limited")
+            return result("rate_limited"),None
         if response.status!=200:
-            return result("website_unavailable")
+            return result("website_unavailable"),None
         if response.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json":
-            return result("invalid_response")
-        raw=response.read(MAX_RESPONSE+1)
-        if len(raw)>MAX_RESPONSE:
-            return result("invalid_response")
+            return result("invalid_response"),None
+        raw=response.read(limit+1)
+        if len(raw)>limit:
+            return result("invalid_response"),None
         data=json.loads(raw)
         if not isinstance(data,dict) or data.get("ok") is not True:
-            return result("invalid_response")
-        # Never expose owner ID, access role or arbitrary response fields.
-        commander=label(data.get("commander"))
-        owner=data.get("ownerId")
-        if not commander or not isinstance(owner,str) or not owner.strip() or len(owner)>128:
-            return result("invalid_response")
-        return result("website_identity_verified",commander=commander)
+            return result("invalid_response"),None
+        return result("ok"),data
     except ssl.SSLError:
-        return result("tls_failed")
+        return result("tls_failed"),None
     except (OSError,http.client.HTTPException):
-        return result("connection_unavailable")
+        return result("connection_unavailable"),None
     except (ValueError,UnicodeError,RecursionError):
-        return result("invalid_response")
+        return result("invalid_response"),None
     finally:
         if connection is not None:
             connection.close()
+
+
+def identity_record(data):
+    if not isinstance(data,dict):
+        return None
+    commander=data.get("commander")
+    owner=data.get("ownerId")
+    if (not isinstance(commander,str) or not 0<len(commander.strip())<=128
+            or not isinstance(owner,str) or not 0<len(owner.strip())<=128):
+        return None
+    return owner,commander.strip()
+
+
+def check_identity(token,*,connection_factory=http.client.HTTPSConnection):
+    status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+    if data is None:
+        return status
+    record=identity_record(data)
+    if record is None:
+        return result("invalid_response")
+    return result("website_identity_verified",commander=record[1])
 
 
 def journal_identity(snapshot,now=None):

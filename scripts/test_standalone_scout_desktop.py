@@ -362,3 +362,41 @@ with TemporaryDirectory() as directory:
         assert token.encode() not in real.path.read_bytes()
         real.remove()
 print("Website identity, fixed HTTPS transport and protected credential fixtures passed")
+
+
+# Manual authenticated feed: owner mismatch rejected, no route/credential
+# disclosure, fixed query-free GETs, no feed read on auth rejection.
+from website_feed import fetch_feed, project as project_feed, FEED, lines
+from datetime import datetime,timezone
+now=datetime.now(timezone.utc)
+payload={"ok":True,"generatedAt":now.isoformat(),
+         "viewer":{"userId":"owner","commander":"Pilot","access":"site_admin"},
+         "mission":{"orderCount":1,"orders":[{"system":"Diaba","task":"Trade","progress":{"current":5,"target":10,"unit":"M Cr"}}]},
+         "trade":{"activeCount":1,"routes":[{"title":"Trade A","profitPerTon":4000}]},
+         "scout":{"summary":{"available":51},"jobs":[{"system":str(i),"rewardMillions":2} for i in range(51)]},
+         "carriers":[{"name":"Carrier","callsign":"ABC-123","ownerId":"private"}],
+         "alerts":[{"title":"Alert","acknowledged":False}],"unacknowledgedCount":1,
+         "navigationRoute":{"secret":"DO NOT COPY"},"carrierDialogue":{"private":"DO NOT COPY"}}
+summary=project_feed(payload,"owner","Pilot",now)
+assert summary["status"]=="feed_ready" and not summary["reportingEnabled"]
+assert summary["tabs"]["Mission Control"][0]["current"]==5
+assert summary["omitted"]["Scout jobs"]==11 and summary["counts"]["Scout jobs"]==51
+assert "DO NOT COPY" not in json.dumps(summary) and "ownerId" not in json.dumps(summary)
+assert lines(summary,"Mission Control")
+assert project_feed(payload,"different","Pilot",now)["status"]=="feed_identity_mismatch"
+assert project_feed({**payload,"generatedAt":"2000-01-01T00:00:00Z"},"owner","Pilot",now)["status"]=="feed_timestamp_unverified"
+auth_conn,feed_conn=Mock(),Mock()
+for conn,body in ((auth_conn,{"ok":True,"ownerId":"owner","commander":"Pilot"}),(feed_conn,payload)):
+    reply=conn.getresponse.return_value
+    reply.status=200
+    reply.getheader.return_value="application/json"
+    reply.read.return_value=json.dumps(body).encode()
+factory=Mock(side_effect=[auth_conn,feed_conn])
+assert fetch_feed(token,"Pilot",connection_factory=factory)["status"]=="feed_ready"
+assert auth_conn.request.call_args.args==("GET",PATH)
+assert feed_conn.request.call_args.args==("GET",FEED)
+assert factory.call_count==2
+factory=Mock(return_value=auth_conn)
+assert fetch_feed(token,"Other",connection_factory=factory)["status"]=="commander_mismatch"
+assert factory.call_count==1
+print("Independent squadron feed, identity, bounded projection and request isolation fixtures passed")
