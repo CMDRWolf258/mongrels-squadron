@@ -50,6 +50,7 @@ def development_app_class(hud):
                 menu.add_command(label="Development Surveyor", command=self.development_panel.open_surveyor)
                 menu.add_command(label="Use standalone exploration overlays", command=self.development_panel.connect_overlay)
                 menu.add_command(label="Restore EDMC exploration overlays", command=self.development_panel.disconnect_overlay)
+                menu.add_command(label="Standalone expedition commands", command=self.development_panel.open_commands)
                 if getattr(self,"development_controller",None) is not None:
                     menu.add_command(label="Enable Development iPad Surveyor", command=self.development_panel.connect_controller)
                     menu.add_command(label="Disable Development iPad Surveyor", command=self.development_panel.disconnect_controller)
@@ -77,9 +78,9 @@ def development_app_class(hud):
                 raise hud.HudRequestError({"errorCode":"development_source_read_only","detail":str(exc)},409) from exc
 
         def close_development(self):
+            if self.development_panel is not None and self.development_panel.close() is False:
+                return
             self.development_overlay.close()
-            if self.development_panel is not None:
-                self.development_panel.close()
             if self.root is not None:
                 self.root.destroy()
                 self.root = None

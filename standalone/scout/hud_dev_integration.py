@@ -12,6 +12,7 @@ from functools import partial
 
 from comparison_ui import ComparisonDialog
 from surveyor_ui import SurveyorDialog
+from expedition_command_ui import ExpeditionCommandDialog
 from inventory_comparison import amount, boolean, production_totals
 from navigation_observation import address
 from hud_comparison import (compare, count, fetch_development, label, mapping,
@@ -66,10 +67,12 @@ def fetch_hud_comparison(app, endpoint, token):
 
 class HudDevelopmentComparison:
     """One optional desktop-only dialog; credentials supplied per opening."""
-    def __init__(self, app, *, dialog_factory=ComparisonDialog, surveyor_factory=SurveyorDialog):
+    def __init__(self, app, *, dialog_factory=ComparisonDialog, surveyor_factory=SurveyorDialog, command_factory=ExpeditionCommandDialog):
         self.app = app
         self.dialog_factory = dialog_factory
         self.surveyor_factory = surveyor_factory
+        self.command_factory = command_factory
+        self.command_dialog = None
         self.dialog = None
         self.surveyor = None
         self.opening = False
@@ -155,9 +158,49 @@ class HudDevelopmentComparison:
             self.opening=False
 
     def disconnect_overlay(self):
+        from tkinter import messagebox
         service=getattr(self.app,"development_overlay",None)
         if service is not None:
-            service.disable()
+            try:
+                service.disable()
+            except ValueError as exc:
+                messagebox.showwarning("Standalone overlays",str(exc),parent=self.app.root)
+
+    def open_commands(self):
+        from tkinter import simpledialog,messagebox
+        service=getattr(self.app,"development_overlay",None)
+        if self.closed or self.opening or service is None:
+            return
+        if self.command_dialog is not None and not self.command_dialog.closed:
+            self.command_dialog.window.lift()
+            return
+        self.opening=True
+        lease=None
+        try:
+            try:
+                lease,endpoint=service.begin_command()
+            except ValueError as exc:
+                messagebox.showwarning("Standalone commands",str(exc),parent=self.app.root)
+                return
+            token=simpledialog.askstring("Standalone commands","Separate PC-only command token from Scout:",show="*",parent=self.app.root)
+            if token is None or self.closed:
+                return
+            try:
+                validate_connection(endpoint,token)
+            except ValueError:
+                messagebox.showwarning("Standalone commands","Invalid command token.",parent=self.app.root)
+                return
+            self.command_dialog=self.command_factory(self.app.root,endpoint,token,service,lease)
+            lease=None
+        finally:
+            if lease is not None:
+                service.end_command(lease)
+            self.opening=False
+
+    def can_close(self):
+        if self.opening:
+            return False
+        return self.command_dialog is None or self.command_dialog.close()
 
     def connect_controller(self):
         from tkinter import simpledialog, messagebox
@@ -191,6 +234,8 @@ class HudDevelopmentComparison:
             service.disconnect()
 
     def close(self):
+        if not self.can_close():
+            return False
         self.closed = True
         self.disconnect_controller()
         if self.surveyor is not None:
