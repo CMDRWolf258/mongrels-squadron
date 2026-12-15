@@ -231,7 +231,7 @@ class Desktop:
 
     def request_deck_focus(self):
         deck=getattr(self,"command_deck_preview",None)
-        if deck is None or deck.process.poll() is not None or deck.channel_closed.is_set():
+        if deck is None or deck.process.poll() is not None or deck.stop.is_set() or deck.channel_closed.is_set():
             return False
         # Native dialogs can stay open independently. Never hide their owner
         # implicitly while a native confirmation or credential dialog is open.
@@ -244,28 +244,23 @@ class Desktop:
 
     def advance_deck_focus(self):
         deck=getattr(self,"command_deck_preview",None)
-        unavailable=(deck is None or deck.process.poll() is not None or deck.stop.is_set()
-                     or deck.channel_closed.is_set())
-        if unavailable:
-            self.deck_focus_deadline=None
-            if self.deck_hidden:
-                self.show_window()
-                self.settings_text.set("Command Deck closed or unavailable · native recovery window")
+        from command_deck_lifecycle import transition
+        available=(deck is not None and deck.process.poll() is None and not deck.stop.is_set()
+                   and not deck.channel_closed.is_set())
+        decision=transition(available=available,ready=available and deck.ready.is_set(),
+            hidden=self.deck_hidden,deadline=self.deck_focus_deadline,now=time.monotonic(),
+            dialog_open=any(isinstance(child,tk.Toplevel) and child.winfo_exists() for child in self.root.winfo_children()))
+        if decision=="keep":
             return
-        deadline=self.deck_focus_deadline
-        if deadline is None:
-            return
-        if time.monotonic()>deadline:
-            self.deck_focus_deadline=None
+        self.deck_focus_deadline=None
+        if decision in ("recover","timeout"):
             self.show_window()
-            self.settings_text.set("Command Deck not ready · native window retained")
-        elif deck.ready.is_set():
-            self.deck_focus_deadline=None
-            if not any(isinstance(child,tk.Toplevel) and child.winfo_exists() for child in self.root.winfo_children()):
-                self.pending_launch_hide=False
-                self.root.withdraw()
-                self.hidden=False
-                self.deck_hidden=True
+            self.settings_text.set("Command Deck unavailable · native recovery window")
+        elif decision=="hide":
+            self.pending_launch_hide=False
+            self.root.withdraw()
+            self.hidden=False
+            self.deck_hidden=True
 
     def deck_connections_view(self):
         # File presence only: do not decrypt credentials for dashboard rendering.
@@ -347,7 +342,7 @@ class Desktop:
         shell.refresh(self.last_snapshot,state,age)
         deck=getattr(self,"command_deck_preview",None)
         self.advance_deck_focus()
-        if deck is not None and deck.process.poll() is not None:
+        if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
             deck.close()
             self.command_deck_preview=None
             self.settings_text.set("Command Deck preview closed or unavailable")
@@ -995,6 +990,8 @@ class Desktop:
                 self.hide_to_tray()
             elif time.monotonic() >= self.launch_deadline:
                 self.pending_launch_hide = False
+                if self.deck_primary and not self.deck_legacy_override:
+                    self.open_command_deck(primary=True)
         if self.hidden and not ready:
             self.show_window()
         self.hide_button.configure(state="normal" if ready else "disabled")
@@ -1010,6 +1007,8 @@ class Desktop:
                     dispatch(self,action)
                 except (ValueError,RuntimeError,OSError,tk.TclError):
                     self.settings_text.set("Command Deck action unavailable")
+                if self.closed:
+                    return
         if time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1:
             self._dashboard_refresh_at=time.monotonic()
             self.refresh_command_shell()
