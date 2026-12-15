@@ -61,7 +61,10 @@ def order(row):
 
 def attention(row):
     out=fields(row,"system objective dataCondition","influence")
-    out["alerts"]=[v for v in row.get("alerts",[])[:4] if isinstance(v,str) and len(v)<=1000]
+    alerts=row.get("alerts",[])
+    if not isinstance(alerts,list):
+        raise ValueError("invalid alerts")
+    out["alerts"]=[v for v in alerts[:4] if isinstance(v,str) and len(v)<=1000]
     return out
 
 def route(row):
@@ -103,10 +106,12 @@ def dialogue(row):
     return out
 
 def project_hud_feed(data,owner,commander,now=None):
-    checked=validate_feed(data,owner,commander,now=now)
-    if checked.get("status")!="feed_ready":
-        return checked["status"],None
     try:
+        if not isinstance(data,dict):
+            return "invalid_response",None
+        checked=validate_feed(data,owner,commander,now=now)
+        if checked.get("status")!="feed_ready":
+            return checked["status"],None
         mission,trade,scout=(data[k] for k in ("mission","trade","scout"))
         carriers=rows(data["carriers"],300,lambda row:fields(row,
             "id marketId callsign name commanderName ownershipType custodianName role relationship personality","","official"))
@@ -180,6 +185,7 @@ class HudFeedWorker:
             self.error="not_started"
             self.next_at=now
             if self.future is not None:
+                self.pending_scope=None
                 self.future.cancel()
         if self.future is not None and self.future.done():
             try:
