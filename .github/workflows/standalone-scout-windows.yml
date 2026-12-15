@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'standalone/scout/**'
+      - 'downloads/mongrel-scout/raven_colonization.py'
       - 'scripts/test_standalone_scout_*.py'
       - '.github/workflows/standalone-scout-windows.yml'
   workflow_dispatch:
