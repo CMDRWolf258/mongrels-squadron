@@ -17,6 +17,8 @@ ACTIONS={
     "statistics":None,
     "updates":None,
     "diagnostics":None,
+    "journal_dialog":None,
+    "hud_control":None,
 }
 PREFERENCES={
     "tray_on":("closeToTray",True),"tray_off":("closeToTray",False),
@@ -62,10 +64,21 @@ def dispatch(app,action):
     if action in PREFERENCES:
         key,value=PREFERENCES[action]
         return app.apply_deck_preference(key,value)
-    if action in ("statistics","report_review","website_dialog","raven_dialog","updates","diagnostics"):
+    if action in ("statistics","report_review","website_dialog","raven_dialog","updates","diagnostics","journal_dialog","hud_control"):
         # Existing dialogs need their actual parent on screen.
         app.show_window()
-        if action=="statistics":
+        if action=="journal_dialog":
+            app.command_shell.show("Settings")
+            app.choose()
+        elif action=="hud_control":
+            app.command_shell.show("Connections")
+            # Keep the existing connect confirmation; require one also for
+            # a disconnect/cancel requested from the preview renderer.
+            from tkinter import messagebox
+            if app.hud_bridge is None and not app.restore_pending or messagebox.askyesno(
+                    "HUD connection","Disconnect HUD or cancel its pending restore?",parent=app.root):
+                app.toggle_hud_bridge()
+        elif action=="statistics":
             app.command_shell.show("Activity")
             app.command_shell.show_statistics()
         elif action=="report_review":
