@@ -3,6 +3,7 @@ import http.client
 import json
 import re
 import ssl
+from urllib.parse import urlsplit,parse_qs
 from datetime import datetime, timezone
 
 from inventory import stamp
@@ -23,7 +24,17 @@ def result(status,**fields):
 
 
 def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
-    if path not in (PATH,"/api/hud/feed"):
+    mission_read=False
+    if isinstance(path,str) and len(path)<=1024:
+        parsed=urlsplit(path)
+        if parsed.path=="/api/operations/scout-mission-sync" and not parsed.scheme and not parsed.netloc and not parsed.fragment:
+            try:
+                query=parse_qs(parsed.query,strict_parsing=True,max_num_fields=1)
+                names=query.get("commander",[])
+                mission_read=set(query)=={"commander"} and len(names)==1 and 0<len(names[0])<=128
+            except ValueError:
+                pass
+    if path not in (PATH,"/api/hud/feed") and not mission_read:
         return result("invalid_request"),None
     if not valid_token(token):
         return result("invalid_token_format"),None
