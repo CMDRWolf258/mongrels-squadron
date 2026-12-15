@@ -76,6 +76,26 @@ def save_background_preferences(root: Path, close_to_tray: bool, launch_minimize
     _save(root, value)
 
 
+def load_deck_preferences(root):
+    value,_=_read_preferences(root)
+    prefs=value.get("commandDeck")
+    if not isinstance(prefs,dict):
+        prefs={}
+    return {"theme":prefs.get("theme") if prefs.get("theme") in ("imperial","arctic") else "imperial",
+            "animations":prefs.get("animations") if type(prefs.get("animations")) is bool else True,
+            "compact":prefs.get("compact") if type(prefs.get("compact")) is bool else False}
+
+
+def save_deck_preferences(root,theme,animations,compact):
+    if theme not in ("imperial","arctic") or type(animations) is not bool or type(compact) is not bool:
+        raise ValueError("Invalid Command Deck preferences")
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1,commandDeck={"theme":theme,"animations":animations,"compact":compact})
+    _save(root,value)
+
+
 def valid_integration_restore(value):
     if not isinstance(value,dict) or set(value)!={"hud","surveyor"} or type(value["hud"]) is not bool:
         return False

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import os
+import time
 from threading import Event,Thread,Lock
 from command_deck_actions import encode_action,ActionGate
 from command_deck_model import decode,MAX_FRAME
@@ -49,6 +50,7 @@ def main(argv=None):
     # The synthetic test uses the same API but records the action locally.
     verified=Event()
     action_verified=Event()
+    preference_verified=Event()
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
     lock=Lock()
@@ -64,6 +66,8 @@ def main(argv=None):
                         output.flush()
                     if test and action=="website_dialog":
                         action_verified.set()
+                    if test and action=="theme_arctic":
+                        preference_verified.set()
                     return True
             except (ValueError,OSError,TypeError):
                 return False
@@ -86,11 +90,16 @@ def main(argv=None):
                     from command_deck_model import frame
                     data=frame(None,None,age=None)
                     data["commander"]="Synthetic <test>"
+                data["settings"]={"theme":"imperial","animations":True,"compact":False}
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('commander').textContent)")
                 window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelectorAll('#page-actions button')[1].click()")
+                first=verified.wait(10) and action_verified.wait(10)
+                if first:
+                    time.sleep(1.1)
+                    window.run_js("document.querySelectorAll(\'#nav button\')[7].click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":verified.wait(10) and action_verified.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
+                test.write_text(json.dumps({"ok":first and preference_verified.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:

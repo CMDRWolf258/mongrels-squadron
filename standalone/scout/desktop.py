@@ -104,6 +104,9 @@ class Desktop:
         self.update_window = None
         self.last_snapshot = None
         self.command_deck_preview = None
+        from lifecycle import load_deck_preferences
+        self.deck_preferences=load_deck_preferences(preferences_root)
+        self.deck_preference_result={"sequence":0,"key":"","ok":False,"message":""}
         self.statistics_dialog = None
         self.last_poll_at = None
         self.hidden = False
@@ -218,6 +221,50 @@ class Desktop:
             self.command_deck_preview=None
             messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=self.root)
 
+    def deck_preferences_view(self):
+        startup=self.startup.status()
+        return {**self.deck_preferences,"closeToTray":bool(self.close_to_tray.get()),
+                "launchMinimized":bool(self.launch_minimized.get()),
+                "startWithWindows":startup=="enabled","startupAvailable":startup in ("enabled","disabled"),
+                "trayAvailable":bool(self.tray.available()),"result":dict(self.deck_preference_result)}
+
+    def apply_deck_preference(self,key,value):
+        """Validate desired state, persist before acknowledging, never start reporting."""
+        from release_policy import REPORTING_CAPABLE
+        from lifecycle import save_deck_preferences
+        if REPORTING_CAPABLE or self.closed:
+            return False
+        ok=False
+        message="Preference unavailable"
+        try:
+            if key in ("closeToTray","launchMinimized") and type(value) is bool:
+                if key=="closeToTray" and value and not self.tray.available():
+                    raise ValueError("System tray unavailable")
+                close=bool(self.close_to_tray.get()) if key!="closeToTray" else value
+                minimized=bool(self.launch_minimized.get()) if key!="launchMinimized" else value
+                save_background_preferences(self.preferences_root,close,minimized)
+                self.close_to_tray.set(close)
+                self.launch_minimized.set(minimized)
+                ok=True
+            elif key=="startWithWindows" and type(value) is bool:
+                status=self.startup.set_enabled(value)
+                self.start_with_windows.set(status=="enabled")
+                self.startup_checkbox.configure(state="normal" if status in ("enabled","disabled") else "disabled")
+                self.startup_text.set("Windows startup: "+status)
+                ok=status==("enabled" if value else "disabled")
+            elif key in ("theme","animations","compact"):
+                candidate={**self.deck_preferences,key:value}
+                save_deck_preferences(self.preferences_root,candidate["theme"],candidate["animations"],candidate["compact"])
+                self.deck_preferences=candidate
+                ok=True
+            message="Preference saved" if ok else "Preference not changed"
+        except (OSError,ValueError,tk.TclError):
+            message="Preference could not be saved"
+        self.deck_preference_result={"sequence":self.deck_preference_result["sequence"]+1,
+                                     "key":key,"ok":ok,"message":message}
+        self.settings_text.set(message)
+        return ok
+
     def refresh_command_shell(self):
         shell=getattr(self,"command_shell",None)
         if shell is None:
@@ -256,7 +303,7 @@ class Desktop:
             try:
                 deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
-                    restore_pending=getattr(self,"restore_pending",False)))
+                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view()))
             except (ValueError,OSError):
                 pass
 

@@ -15,7 +15,7 @@ def numeric(value):
 def mapping(value):
     return value if isinstance(value,dict) else {}
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False):
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
@@ -30,6 +30,13 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     pips=display.get("pips")
     fields["pips"]=[numeric(x) for x in pips] if isinstance(pips,list) and len(pips)==3 and all(numeric(x) is not None and x<=4 for x in pips) else None
     fields["shieldsUp"]=display.get("shieldsUp") if type(display.get("shieldsUp")) is bool else None
+    prefs=mapping(preferences)
+    settings={k:prefs[k] for k in ("closeToTray","launchMinimized","startWithWindows","startupAvailable","trayAvailable","animations","compact") if type(prefs.get(k)) is bool}
+    if prefs.get("theme") in ("imperial","arctic"):
+        settings["theme"]=prefs["theme"]
+    result=mapping(prefs.get("result"))
+    if type(result.get("sequence")) is int and result["sequence"]>=0 and type(result.get("ok")) is bool:
+        settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
     return {"schema":SCHEMA,"mode":"read-only-preview",
@@ -38,7 +45,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),
             "services":[{k:label(s[k]) for k in ("label","state","tone","detail")} for s in view["services"]],
             "queue":{key:label(view[key]) for key in ("pending","review","acknowledged")},
-            "telemetry":fields,
+            "telemetry":fields,"settings":settings,
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],
             "exploration":[label(x) for x in view["exploration"]]}
