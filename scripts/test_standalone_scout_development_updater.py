@@ -110,3 +110,60 @@ with TemporaryDirectory() as tmp:
             launch(exe)
             assert popen.call_args.args[0]==[str(exe),"--show-window"]
 print("Separate reporting candidate and development channel isolation passed")
+
+# Candidate builds accept only a newer candidate sequence and qualified package.
+import development_updater as updater
+from update_ui import update_blocker
+from types import SimpleNamespace
+candidate_archive="MongrelScout-Candidate-Windows.zip"
+candidate_tag="mongrel-scout-rc-"+commit[:12]
+candidate_url="https://github.com/"+REPO+"/releases/download/"+candidate_tag+"/"+candidate_archive
+candidate_release={**release,"tag_name":candidate_tag,"assets":[{**release["assets"][0],
+    "name":candidate_archive,"browser_download_url":candidate_url}]}
+assert choose([candidate_release],41) is None
+with patch.multiple(updater,REPORTING_CAPABLE=True,CHANNEL="standalone-scout-candidate",
+                    VERSION="0.1.0-rc.1",ARCHIVE=candidate_archive,TAG_PREFIX="mongrel-scout-rc-"):
+    assert choose([release,candidate_release],41)["url"]==candidate_url
+    assert choose([release],41) is None
+    assert choose([candidate_release],42) is None
+    assert choose([candidate_release,candidate_release],41) is None
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        archive=root/candidate_archive
+        exe=root/"test.exe"
+        exe.write_bytes(b"fixture")
+        manifest={"schema":1,"channel":"standalone-scout-candidate","commit":commit,
+                  "version":"0.1.0-rc.2","buildSequence":42,"reportingEnabled":True,
+                  "filename":"MongrelScout.exe","sha256":hash_file(exe)}
+        proof={"ok":True,"packaged":True,"reportingCapable":True,"version":"0.1.0-rc.2"}
+        def candidate_package(changes=None,report=proof):
+            with zipfile.ZipFile(archive,"w") as z:
+                z.writestr("MongrelScout.exe",b"fixture")
+                z.writestr("MongrelScoutSetup.exe",b"setup")
+                z.writestr("Scout-build.json",json.dumps({**manifest,**(changes or {})}))
+                z.writestr("SHA256.txt","fixture")
+                if report is not None:
+                    z.writestr("qualification.json",json.dumps(report))
+            return {"commit":commit,"sequence":42,"size":archive.stat().st_size,"sha256":hash_file(archive)}
+        def attempt(offer):
+            with TemporaryDirectory(dir=root) as dest:
+                return unpack(archive,Path(dest),offer).read_bytes()
+        assert attempt(candidate_package())==b"setup"
+        for changes,report in (({"reportingEnabled":False},proof),
+                ({"channel":"standalone-scout-development"},proof),({"version":"0.0.9-rc.9"},proof),
+                ({"version":"0.1.0-dev.1"},proof),({},None),({},dict(proof,reportingCapable=False)),
+                ({},dict(proof,version="0.1.0-rc.1"))):
+            try:
+                attempt(candidate_package(changes,report))
+                raise AssertionError("Incompatible candidate accepted")
+            except ValueError:
+                pass
+    assert update_blocker(SimpleNamespace()) is None
+    assert "website reporting" in update_blocker(SimpleNamespace(reporting_owned=True))
+    assert "website reporting" in update_blocker(SimpleNamespace(reporting_action=("stop",None)))
+    assert "website reporting" in update_blocker(SimpleNamespace(reporting=SimpleNamespace(capture=object())))
+    assert "Raven reporting" in update_blocker(SimpleNamespace(hud_bridge=SimpleNamespace(raven=SimpleNamespace(writer=object()))))
+    assert "review windows" in update_blocker(SimpleNamespace(website_dialog=SimpleNamespace(closed=False)))
+    assert "Surveyor" in update_blocker(SimpleNamespace(surveyor_action=object()))
+assert update_blocker(SimpleNamespace(reporting_owned=True)) is None
+print("Candidate-only selection, downgrade rejection, packaged evidence and writer guards passed")

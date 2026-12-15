@@ -1,4 +1,4 @@
-"""Manual, verified development update staging. No unattended installs."""
+"""Manual, verified same-channel update staging. No unattended installs."""
 from hashlib import file_digest
 import json
 from pathlib import Path
@@ -18,7 +18,16 @@ except ImportError:
 
 REPO="CMDRWolf258/mongrels-squadron"
 API="https://api.github.com/repos/"+REPO+"/releases?per_page=50"
-ARCHIVE="MongrelScout-Development-Windows.zip"
+from release_policy import CHANNEL,REPORTING_CAPABLE,VERSION
+
+ARCHIVE="MongrelScout-Candidate-Windows.zip" if REPORTING_CAPABLE else "MongrelScout-Development-Windows.zip"
+TAG_PREFIX="mongrel-scout-rc-" if REPORTING_CAPABLE else "mongrel-scout-dev-"
+
+def candidate_version(value):
+    if not isinstance(value,str):
+        return None
+    match=re.fullmatch(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})-rc\.([1-9][0-9]{0,5})",value)
+    return tuple(map(int,match.groups())) if match else None
 MAX_ZIP=256*1024*1024
 MAX_JSON=2*1024*1024
 FILES={"MongrelScout.exe","MongrelScoutSetup.exe","Scout-build.json","SHA256.txt",
@@ -35,7 +44,7 @@ class SafeRedirect(HTTPRedirectHandler):
 
 def open_url(url):
     opener=build_opener(ProxyHandler({}),SafeRedirect())
-    return opener.open(Request(url,headers={"User-Agent":"MongrelScoutDevelopment","Accept":"application/json" if url==API else "application/octet-stream"}),timeout=15)
+    return opener.open(Request(url,headers={"User-Agent":"MongrelScoutUpdater","Accept":"application/json" if url==API else "application/octet-stream"}),timeout=15)
 
 def choose(releases,current_sequence=BUILD_SEQUENCE):
     if type(current_sequence) is not int or current_sequence<=0 or not isinstance(releases,list):
@@ -46,7 +55,7 @@ def choose(releases,current_sequence=BUILD_SEQUENCE):
             continue
         tag=release.get("tag_name","")
         body=release.get("body","")
-        if not isinstance(tag,str) or not re.fullmatch(r"mongrel-scout-dev-[a-f0-9]{12}",tag) or not isinstance(body,str):
+        if not isinstance(tag,str) or not re.fullmatch(re.escape(TAG_PREFIX)+r"[a-f0-9]{12}",tag) or not isinstance(body,str):
             continue
         seq=re.findall(r"(?m)^Scout build sequence: ([1-9][0-9]{0,9})[ \t\r]*$",body)
         commit=re.findall(r"(?m)^Scout commit: ([a-f0-9]{40})[ \t\r]*$",body)
@@ -102,15 +111,27 @@ def unpack(archive,directory,offer):
     if manifest_path.stat().st_size>8192:
         raise ValueError("Manifest too large")
     data=json.loads(manifest_path.read_text(encoding="utf-8"))
-    if (data.get("schema")!=1 or data.get("channel")!="standalone-scout-development"
+    if (not isinstance(data,dict) or data.get("schema")!=1 or data.get("channel")!=CHANNEL
             or data.get("commit")!=offer["commit"] or data.get("buildSequence")!=offer["sequence"]
-            or data.get("reportingEnabled") is not False or data.get("filename")!="MongrelScout.exe"
+            or data.get("reportingEnabled") is not REPORTING_CAPABLE or data.get("filename")!="MongrelScout.exe"
             or data.get("sha256")!=hash_file(directory/"MongrelScout.exe")):
         raise ValueError("Manifest mismatch")
+    if REPORTING_CAPABLE:
+        offered=candidate_version(data.get("version"))
+        current=candidate_version(VERSION)
+        if offered is None or current is None or offered<current:
+            raise ValueError("Incompatible candidate version")
+        report=directory/"qualification.json"
+        if not report.is_file() or report.stat().st_size>32768:
+            raise ValueError("Missing packaged qualification")
+        proof=json.loads(report.read_text(encoding="utf-8"))
+        if (not isinstance(proof,dict) or proof.get("ok") is not True or proof.get("packaged") is not True
+                or proof.get("reportingCapable") is not True or proof.get("version")!=data["version"]):
+            raise ValueError("Candidate qualification mismatch")
     return directory/"MongrelScoutSetup.exe"
 
 def download(offer,root):
-    tag="mongrel-scout-dev-"+offer["commit"][:12]
+    tag=TAG_PREFIX+offer["commit"][:12]
     expected="https://github.com/"+REPO+"/releases/download/"+tag+"/"+ARCHIVE
     if offer["url"]!=expected or offer["sequence"]<=BUILD_SEQUENCE:
         raise ValueError("Invalid update offer")

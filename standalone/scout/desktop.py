@@ -768,10 +768,6 @@ class Desktop:
         ttk.Button(window,text="Disable commands",command=lambda:(self.dev_bridge.commands.disable(),window.destroy())).pack(pady=8)
 
     def show_updates(self):
-        from release_policy import REPORTING_CAPABLE
-        if REPORTING_CAPABLE:
-            messagebox.showinfo("Scout candidate updates","This reporting-capable candidate uses separate manual releases. Development updates are not offered. Install a newer trusted candidate only after stopping and draining reporting.",parent=self.root)
-            return
         from update_ui import show
         show(self)
 
