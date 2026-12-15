@@ -151,3 +151,62 @@ assert frame(local,None,age=8)["location"]["coordinates"] is None
 local["navigationObservation"]["target"]["source"]="unverified"
 assert frame(local,None,age=1)["location"]["target"]=="—"
 print("Qualified local navigation context and stale clearing passed")
+
+from command_deck_lifecycle import transition
+from lifecycle import load_deck_primary,save_deck_primary
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    assert load_deck_primary(root) is False
+    save_deck_preferences(root,"arctic",False,True)
+    save_deck_primary(root,True)
+    assert load_deck_primary(root) is True
+    assert load_deck_preferences(root)["theme"]=="arctic"
+    save_deck_preferences(root,"imperial",True,False)
+    assert load_deck_primary(root) is True
+    save_deck_primary(root,False)
+    assert load_deck_primary(root) is False
+    try:
+        save_deck_primary(root,"yes")
+        raise AssertionError("Non-boolean preference accepted")
+    except ValueError:
+        pass
+    (root/"settings.json").write_text('{"schema":99}')
+    assert load_deck_primary(root) is False
+    try:
+        save_deck_primary(root,True)
+        raise AssertionError("Unsupported settings overwritten")
+    except OSError:
+        pass
+base={"available":True,"ready":False,"hidden":False,"deadline":35,"now":10,"dialog_open":False}
+def check(**changes):
+    return transition(**{**base,**changes})
+assert check()=="keep"
+assert check(ready=True)=="hide"
+assert check(ready=True,dialog_open=True)=="cancel"
+assert check(now=36)=="timeout"
+assert check(available=False,hidden=True)=="recover"
+assert check(available=False)=="cancel"
+assert check(deadline=None,ready=True)=="keep"
+assert check(deadline=None,hidden=True,ready=True)=="keep"
+assert check(deadline=None,hidden=True,available=False)=="recover"
+app=Mock()
+app.closed=False
+app.request_deck_focus.return_value=True
+with patch("release_policy.REPORTING_CAPABLE",False):
+    assert dispatch(app,"return_to_deck")
+    app.request_deck_focus.assert_called_once_with()
+    assert dispatch(app,"legacy_window")
+    app.show_window.assert_called_once_with()
+with patch("release_policy.REPORTING_CAPABLE",True):
+    assert not dispatch(app,"return_to_deck")
+    assert not dispatch(app,"exit_scout")
+assert app.request_deck_focus.call_count==1
+app.close.assert_not_called()
+assert frame(None,None,age=None,preferences={"primaryDeck":True})["settings"]["primaryDeck"] is True
+assert "primaryDeck" not in frame(None,None,age=None,preferences={"primaryDeck":1})["settings"]
+try:
+    decode_action(b"renderer_ready\n")
+    raise AssertionError("Readiness accepted as an engine command")
+except ValueError:
+    pass
+print("Primary presentation persistence, readiness, recovery and channel boundaries passed")
