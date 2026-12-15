@@ -43,3 +43,9 @@ Do not treat the register as a comprehensive audit. Initial source review covere
 ## Next work
 
 Trace the first complete telemetry fixture across all four display paths, then website reporting and Raven/mission synchronization. Build a cross-component field dictionary and regression suite from verified source rather than duplicating adapters or assuming an API contract. Follow with the layout audit, independent Codex/Work review prompt (requested for later), and launcher/process consolidation feasibility. Prioritize real defects over cosmetic preferences. No live testing or independent review has been performed in this baseline.
+
+## Telemetry pass 1 — controller display parity
+
+**QA-005 (confirmed source-contract defect):** HUD's `own_ship_display` qualifies the standalone `shipDisplay` observation, but `controller_state` returned only the raw Scout state and the browser's `render` used its raw `ship` and `status` fields. This bypasses the display-only mass/range/fuel/cargo projection on iPad. A separate detached `ownShipDisplay` field now carries exactly the HUD presentation fields; the iPad instruments consume it without altering raw state or route/reporting authority. The old response shape remains supported. The controller also labels main-only fuel instead of presenting an incomplete total. Other displays' formatting standardization remains open (QA-001/002).
+
+Proposed HUD release 0.18.68. Added one shared synthetic observation through the actual compatibility bridge, Command Deck with/without bridge, and HUD controller projection, plus actual JavaScript instrument rendering tests for zero/false, missing, and invalid values. These checks are submitted for CI, not yet passed. Live iPad and Windows comparison remains pending. No writer handoff, website change, or new resources.
