@@ -88,7 +88,7 @@ def main(argv=None):
                     data["commander"]="Synthetic <test>"
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('commander').textContent)")
-                window.run_js("window.pywebview.api.request('website_dialog')")
+                window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelectorAll('#page-actions button')[1].click()")
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":verified.wait(10) and action_verified.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
                 return
