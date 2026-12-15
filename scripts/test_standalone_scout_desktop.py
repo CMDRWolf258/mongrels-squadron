@@ -654,3 +654,49 @@ with patch("website_ui.messagebox.askyesno",return_value=True,create=True):
     panel.start_reporting()
 panel.app.request_reporting_start.assert_called_once_with(token,confirmed=True,resume_pending=True)
 print("Desktop reporting release gate, explicit handoff, reader ownership and stop controls passed")
+
+
+# Separate Raven key storage: never share the website path or DPAPI entropy.
+from website_credentials import RavenCredentialStore
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    codec=lambda raw,protect: bytes(x^0xA5 for x in raw)
+    web=CredentialStore(root,codec=codec)
+    raven=RavenCredentialStore(root,codec=codec)
+    key="fixture-raven-key"
+    web.save(token)
+    raven.save(key)
+    assert web.path!=raven.path and web.load()==(token,"loaded")
+    assert raven.load()==(key,"loaded") and key.encode() not in raven.path.read_bytes()
+    for invalid in ("","has space","newline\n","x"*513):
+        try:
+            raven.save(invalid)
+            raise AssertionError("Invalid key accepted")
+        except ValueError:
+            pass
+    assert raven.load()==(key,"loaded")
+    raven.remove()
+    assert web.load()==(token,"loaded") and raven.load()==(None,"missing")
+    if os.name=="nt":
+        web.remove()
+        real_web=CredentialStore(root)
+        real_raven=RavenCredentialStore(root)
+        real_web.save(token)
+        real_raven.save(key)
+        assert real_raven.load()==(key,"loaded")
+        assert real_web.load()==(token,"loaded")
+        # Valid ASCII plaintext alone cannot bypass the separate DPAPI scope.
+        real_raven.path.write_bytes(real_web.path.read_bytes())
+        assert real_raven.load()[0] is None
+        real_raven.remove()
+        real_web.remove()
+
+from raven_runtime import RavenWriter
+writer=RavenWriter(Mock(),("session","Pilot"),"fixture-key")
+writer.executor.shutdown(wait=True)
+writer.executor=Mock()
+writer.queue.append({"fixture":True})
+writer.close()
+assert writer.stop.is_set() and not writer.queue and not writer.key
+writer.executor.shutdown.assert_called_once_with(wait=True,cancel_futures=True)
+print("Separate protected Raven key storage and writer drain safeguards passed")

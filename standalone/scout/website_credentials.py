@@ -24,7 +24,7 @@ def _blob(raw):
     return Blob(len(raw),ctypes.cast(buffer,ctypes.POINTER(ctypes.c_ubyte))),buffer
 
 
-def dpapi(raw,protect):
+def dpapi(raw,protect,*,entropy_bytes=ENTROPY):
     if os.name!="nt":
         raise OSError("Windows credential protection unavailable")
     crypt=ctypes.WinDLL("crypt32",use_last_error=True)
@@ -36,7 +36,7 @@ def dpapi(raw,protect):
     kernel.LocalFree.argtypes=[ctypes.c_void_p]
     kernel.LocalFree.restype=ctypes.c_void_p
     source,source_buffer=_blob(raw)
-    entropy,entropy_buffer=_blob(ENTROPY)
+    entropy,entropy_buffer=_blob(entropy_bytes)
     out=Blob()
     try:
         function=crypt.CryptProtectData if protect else crypt.CryptUnprotectData
@@ -59,6 +59,10 @@ class CredentialStore:
         self.path=Path(root)/FILE_NAME
         self.codec=codec
 
+    @staticmethod
+    def valid(token):
+        return valid_token(token)
+
     def load(self):
         try:
             with self.path.open("rb") as stream:
@@ -66,14 +70,14 @@ class CredentialStore:
             if not 0<len(raw)<=MAX_BYTES:
                 return None,"invalid"
             token=self.codec(raw,False).decode("ascii")
-            return (token,"loaded") if valid_token(token) else (None,"invalid")
+            return (token,"loaded") if self.valid(token) else (None,"invalid")
         except FileNotFoundError:
             return None,"missing"
         except (OSError,ValueError,UnicodeError):
             return None,"unavailable"
 
     def save(self,token):
-        if not valid_token(token):
+        if not self.valid(token):
             raise ValueError("Invalid token format")
         _,status=self.load()
         if status not in ("missing","loaded"):
@@ -96,3 +100,19 @@ class CredentialStore:
 
     def remove(self):
         self.path.unlink(missing_ok=True)
+
+
+RAVEN_ENTROPY=b"MongrelScoutStandaloneDev/raven-key/v1"
+
+def raven_dpapi(raw,protect):
+    return dpapi(raw,protect,entropy_bytes=RAVEN_ENTROPY)
+
+class RavenCredentialStore(CredentialStore):
+    """Distinct current-user encrypted Raven key; never import EDMC settings."""
+    def __init__(self,root,codec=raven_dpapi):
+        self.path=Path(root)/"raven-key.dpapi"
+        self.codec=codec
+
+    @staticmethod
+    def valid(token):
+        return isinstance(token,str) and 1<=len(token)<=512 and all(33<=ord(c)<=126 for c in token)
