@@ -54,6 +54,8 @@ def main(argv=None):
     identity_requested=Event()
     feed_requested=Event()
     surveyor_requested=Event()
+    layout_verified=Event()
+    stale_verified=Event()
     renderer_ready=Event()
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
@@ -98,6 +100,10 @@ def main(argv=None):
         def ack(self,value):
             if value=="Synthetic <test>":
                 verified.set()
+            elif value=="layout_verified":
+                layout_verified.set()
+            elif value=="stale_verified":
+                stale_verified.set()
     window=webview.create_window("Mongrel Scout | Command Deck",html=html,width=1250,height=800,
                                  min_size=(880,560),background_color="#070c14",text_select=True,
                                  js_api=TestAck() if test else RequestAPI())
@@ -140,8 +146,14 @@ def main(argv=None):
                     data["controls"]={"surveyorActive":False,"surveyorBusy":False,"surveyorAvailable":True}
                     window.run_js(script_for(data))
                     window.run_js("document.querySelectorAll('#nav button')[3].click(); document.getElementById('surveyor-toggle').click()")
+                fifth=fourth and surveyor_requested.wait(10)
+                if fifth:
+                    window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
+                    if layout_verified.wait(5):
+                        time.sleep(7.2)
+                        window.run_js("""document.querySelectorAll(\'#nav button\')[3].click();if(document.getElementById(\'commander\').textContent===\'—\' && document.getElementById(\'surveyor-toggle\').disabled)window.pywebview.api.ack(\'stale_verified\')""")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":fourth and surveyor_requested.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
+                test.write_text(json.dumps({"ok":fifth and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set()}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:
