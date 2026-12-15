@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
-from app_support import APP_VERSION, diagnostics
+from app_support import APP_VERSION, diagnostics, build_identity, build_label
 from release_policy import REPORTING_CAPABLE
 from journal_reader import JournalReader
 from lifecycle import InstanceLock, load_preferences, save_preferences
@@ -74,6 +74,10 @@ def qualify(output: Path) -> int:
                 finally:
                     bridge.close()
                 report = diagnostics(snapshot)
+                identity=build_identity()
+                checks["releaseIdentity"]=(all(report.get(k)==v for k,v in identity.items())
+                    and (not getattr(sys,"frozen",False) or (type(identity["buildSequence"]) is int
+                         and identity["buildSequence"]>0 and len(identity["buildCommit"] or "")==40)))
                 checks["readOnly"] = (not report["liveGalaxyVerified"] and
                                       report["hudConnection"] == report["websiteReporting"] == "disabled")
             finally:
@@ -141,6 +145,7 @@ def qualify(output: Path) -> int:
                     shell=CommandShell(fake,APP_VERSION,REPORTING_CAPABLE)
                     shell.bind_page_wheel()
                     shell.refresh(None,None,None)
+                    checks["commandBuildLabel"]=shell.build_label.cget("text")==build_label()
                     checks["commandShellUnknown"]=shell.values["pending"][0].get()=="—"
                     shell.refresh({"status":"observed","unread":False,"hudCompatibilityReady":True,
                         "observation":{"commander":"Synthetic","system":"Diaba"},
@@ -214,7 +219,7 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
