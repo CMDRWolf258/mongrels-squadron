@@ -1,0 +1,2 @@
+# Separate experimental renderer only; existing production packages unchanged.
+pywebview==6.2.1

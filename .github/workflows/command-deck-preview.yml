@@ -1,0 +1,30 @@
+name: Command Deck WebView2 preview
+on:
+  pull_request:
+    paths:
+      - 'standalone/scout/command_deck*'
+      - 'standalone/scout/requirements-command-deck-preview.txt'
+      - 'scripts/test_standalone_scout_command_deck.py'
+      - '.github/workflows/command-deck-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/test_standalone_scout_command_deck.py
+      - run: python -m pip install -r standalone/scout/requirements-command-deck-preview.txt
+      - name: Verify actual WebView2 renderer with synthetic local frame
+        shell: pwsh
+        run: |
+          python standalone/scout/command_deck_host.py --self-test deck-report.json
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path deck-report.json)) { throw "Command Deck renderer did not qualify" }
+          $result = Get-Content deck-report.json -Raw | ConvertFrom-Json
+          Get-Content deck-report.json
+          if (-not $result.ok) { throw "Command Deck renderer did not render synthetic frame" }

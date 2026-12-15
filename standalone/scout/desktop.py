@@ -212,6 +212,23 @@ class Desktop:
             if age is None or age>5 or scope_for(self)!=dialog.scope:
                 dialog.close()
         shell.refresh(self.last_snapshot,state,age)
+        deck=getattr(self,"command_deck_preview",None)
+        if deck is not None:
+            from command_deck_model import frame
+            from live_reporting import LIVE_RELEASE_ENABLED
+            # Detached display-only fields; never expose the entire bridge.
+            preview_state=dict(state or {})
+            if bridge is not None:
+                with bridge.lock:
+                    if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
+                        preview_state.update({k:bridge.state.get(k) for k in ("shipDisplay","ship")})
+            action=getattr(self,"reporting_action",None)
+            try:
+                deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
+                    reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
+                    restore_pending=getattr(self,"restore_pending",False)))
+            except (ValueError,OSError):
+                pass
 
     def copy_route_system(self,system):
         self.root.clipboard_clear()
@@ -880,6 +897,7 @@ def main():
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
     parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
+    parser.add_argument("--command-deck-preview",action="store_true",help="Source-only read-only WebView2 companion preview.")
     args = parser.parse_args()
     if args.self_test is not None:
         from qualification import qualify
@@ -913,11 +931,20 @@ def main():
                 messagebox.showwarning("Mongrel Scout", "Development bridge unavailable; continuing without it.", parent=root)
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
                       show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
+        if args.command_deck_preview and not getattr(__import__("sys"),"frozen",False):
+            try:
+                from command_deck_pipe import DeckPublisher
+                app.command_deck_preview=DeckPublisher()
+            except (OSError,RuntimeError):
+                messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=root)
         root.mainloop()
     finally:
         # Keep the instance lock until the background journal worker has stopped.
         if app is not None:
             app.closed = True
+            deck=getattr(app,"command_deck_preview",None)
+            if deck is not None:
+                deck.close()
             app.tray.close()
             app.tray.join()
             app.stop_reporting()
