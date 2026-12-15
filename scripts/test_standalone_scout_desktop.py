@@ -833,3 +833,63 @@ s=service_map(project({**clean,"reportingRuntime":{"outboxStates":{"review":1}}}
 assert "Do not resend" in s["Website reporting"]["recovery"]
 assert project({**clean,"persistentSurveyor":{"status":"ledger_unavailable"}},None,age=1)["health"][0]=="ATTENTION REQUIRED"
 print("Command recovery guidance, evidence timestamps, safe transitions and stale data passed")
+
+# Commander Activity is a local bounded journal view, never an upload ledger.
+from activity_history import session_view,history_view,recover
+from inventory import stamp
+from journal_reader import JournalReader
+from shadow_surveyor import ShadowSurveyor
+when="2026-12-14T12:00:00Z"
+preview={"rows":[
+    {"event":"MarketSell","timestamp":when,"status":"candidate","profit":2000,"system":"Diaba",
+     "offlineContractRow":{"secret":"not projected"}},
+    {"event":"MarketSell","timestamp":when,"status":"cargo_origin_unverified","profit":9000},
+    {"event":"RedeemVoucher","timestamp":when,"status":"candidate","amount":500},
+    {"event":"ColonisationContribution","timestamp":when,"status":"candidate",
+     "contributions":[{"commodity":"steel","amount":5},{"commodity":"titanium","amount":8}]},
+    {"event":"ColonisationConstructionDepot","timestamp":when,"status":"depot_observation"},
+    {"event":"MissionCompleted","timestamp":when,"status":"mission_origin_unverified"}],
+    "omitted":2}
+view=session_view(preview,"current")
+assert view["totals"]["Trade"]=={"count":2,"qualifiedValue":2000}
+assert view["totals"]["Combat"]["qualifiedValue"]==500
+assert view["totals"]["Colonization"]["qualifiedValue"]==13
+assert view["totals"]["Missions"]["count"]==1 and view["omitted"]==2
+assert view["rows"][1]["value"] is None and "offlineContractRow" not in view["rows"][0]
+assert history_view({"status":"observed","unread":True},"current",[]) is None
+assert history_view({"status":"observed","unread":False,"activityPreview":{"gapObserved":True}},"current",[]) is None
+
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    def write_session(filename,commander,t,closed):
+        records=[
+            {"event":"Fileheader","part":1,"gameversion":"4.0"},
+            {"event":"LoadGame","Commander":commander,"GameMode":"Solo","Ship":"Type8"},
+            {"event":"Location","StarSystem":"Diaba","SystemAddress":123},
+            {"event":"Docked","StationName":"Port","StationType":"Coriolis","MarketID":42,"StationFaction":{"Name":"Faction"}},
+            {"event":"RedeemVoucher","Type":"bounty","Amount":500,"Faction":"Faction"}]
+        if closed:
+            records.append({"event":"Shutdown"})
+        path=root/filename
+        path.write_text("".join(json.dumps({**e,"timestamp":t})+"\\n" for e in records).replace("\\n","\n"),encoding="utf-8")
+        return path
+    write_session("Journal.2026-12-13T120000.01.log","Other","2026-12-13T12:00:00Z",True)
+    write_session("Journal.2026-12-14T120000.01.log","Pilot",when,True)
+    latest=write_session("Journal.2026-12-15T120000.01.log","Pilot","2026-12-15T12:00:00Z",False)
+    archive=[]
+    seed,state=recover(root,latest,"Pilot","4.0",stamp("2026-12-15T12:00:00Z"),archive=archive)
+    assert len(archive)==1 and archive[0]["closed"] and archive[0]["totals"]["Combat"]["qualifiedValue"]==500
+    shadow=ShadowSurveyor()
+    try:
+        reader=JournalReader(root,shadow_surveyor=shadow)
+        snap=reader.poll()
+        history=snap["commanderActivity"]
+        assert history["commander"]=="Pilot" and len(history["sessions"])==2
+        assert not history["sessions"][0]["closed"] and history["sessions"][1]["closed"]
+        write_session("Journal.2026-12-15T130000.01.log","Other","2026-12-15T13:00:00Z",False)
+        snap=reader.poll()
+        assert snap["commanderActivity"]["commander"]=="Other"
+        assert all(s["session"]!="Journal.2026-12-14T120000" for s in snap["commanderActivity"]["sessions"])
+    finally:
+        shadow.close()
+print("Personal activity projection, bounded prior-session recovery and commander isolation passed")
