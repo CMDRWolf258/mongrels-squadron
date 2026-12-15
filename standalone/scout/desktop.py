@@ -348,19 +348,21 @@ class Desktop:
         return "Reporting active · "+str(runtime.get("status","capturing"))
 
     @staticmethod
-    def _start_reporting(reporting,reader,pending,token,resume_pending):
+    def _start_reporting(reporting,reader,pending,token,resume_pending,share_telemetry=False):
         if pending is not None and pending.result()[0] is not reader:
             raise ValueError("Reader changed")
-        return reporting.start(reader,token,handoff_confirmed=True,resume_pending=resume_pending)
+        return reporting.start(reader,token,handoff_confirmed=True,resume_pending=resume_pending,share_telemetry=share_telemetry)
 
-    def request_reporting_start(self,token,*,confirmed=False,resume_pending=False):
+    def request_reporting_start(self,token,*,confirmed=False,resume_pending=False,share_telemetry=False):
         from live_reporting import LIVE_RELEASE_ENABLED
         from website_identity import valid_token
         if (not LIVE_RELEASE_ENABLED or confirmed is not True or not valid_token(token)
                 or self.closed or self.reader is None or self.reporting_owned or self.reporting_action is not None):
             return False
-        self.reporting_action=("start",self.executor.submit(self._start_reporting,self.reporting,
-            self.reader,self.future,token,resume_pending is True))
+        args=(self.reporting,self.reader,self.future,token,resume_pending is True)
+        if share_telemetry is True:
+            args+=(True,)
+        self.reporting_action=("start",self.executor.submit(self._start_reporting,*args))
         self.reporting_message="Verifying reporting handoff…"
         return True
 
