@@ -32,11 +32,14 @@ def capture_hud_snapshot(app, now=None):
             return {}
         data = mapping(snapshot.data)
         system, ship, cargo, status = (mapping(data.get(key)) for key in ("system", "ship", "cargo", "status"))
+        arrival = mapping(data.get("journalSystem"))
         return {
             "sessionId": label(data.get("sessionId")),
             "commander": label(data.get("commander")),
             "updatedAt": label(data.get("updatedAt")),
             "system": {"name": label(system.get("name")), "address": address(system.get("address"))},
+            "journalSystem": {"system":label(arrival.get("system")), "address":address(arrival.get("address")),
+                              "timestamp":label(arrival.get("timestamp"))},
             "ship": {"name": label(ship.get("name")), "type": label(ship.get("type")),
                      "shipId": count(ship.get("shipId")), "cargoCapacity": count(ship.get("cargoCapacity")),
                      "ident": label(ship.get("ident")),

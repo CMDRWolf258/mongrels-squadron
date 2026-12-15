@@ -16,9 +16,14 @@ Download the standalone Scout development prerelease ZIP from the repository's R
   --dev-bridge after restart; normal startup does not retain this flag.
 - Open Development Surveyor and Activity reporting preview. Confirm
   historical-only labels and no reporting. Check familiar journal data.
-- With normal EDMC running, use Compare with EDMC Scout. Enter the
-  loopback endpoint and masked read token from Development bridge connection.
-  Compare commander, system, ship and cargo. Do not send tokens in chat.
+- With normal EDMC running, use Compare with EDMC Scout, then Compare now.
+  The desktop dialog already knows the local endpoint and read token.
+  Compare system, ship and cargo. If snapshot timestamps differ (EDMC can
+  update from Status.json while standalone uses journal time), inspect both
+  values and the per-field evidence rather than treating Unknown as a mismatch.
+  Scoped matching arrival journal times and independently aligned cargo
+  timestamps can establish historical agreement without global time alignment.
+  Do not send tokens in chat.
 - Website identity is optional on the first pass: use a separately issued
   owner-bound development token only. Do not copy the EDMC token or revoke
   it. Check identity and manually refresh squadron data if configured.

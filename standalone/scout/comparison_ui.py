@@ -26,7 +26,7 @@ STATUS = {
     "stale_development": "Standalone publication is stale",
     "development_not_ready": "Standalone reader is recovering or unavailable",
     "commander_not_matched": "Commander identity does not match",
-    "observation_times_not_aligned": "Observation times are not aligned",
+    "observation_times_not_aligned": "Snapshot times differ · available values shown; only independently aligned fields are compared",
     "production_unavailable": "EDMC Scout observation unavailable",
     "invalid_development_contract": "Incompatible standalone bridge",
     "connection_or_contract_error": "Connection or response unavailable",
@@ -35,7 +35,7 @@ STATUS = {
 
 def presentation(result):
     status = result.get("status") if isinstance(result, dict) else None
-    fields = result.get("fields", {}) if status == "compared_historical" else {}
+    fields = result.get("fields", {}) if status in ("compared_historical", "observation_times_not_aligned") else {}
     rows = []
     for key, label in LABELS:
         field = fields.get(key, {})
@@ -48,10 +48,21 @@ def presentation(result):
             state = "unknown"
         rows.append((label, display(field.get("production")),
                      display(field.get("standalone")), state.capitalize()))
-    return STATUS.get(status, "Comparison not available"), rows
+    summary = STATUS.get(status, "Comparison not available")
+    timing = result.get("observationTiming", {}) if isinstance(result, dict) else {}
+    if status == "observation_times_not_aligned" and timing:
+        a = timing.get("standaloneJournalAt") or "Unknown"
+        b = timing.get("productionUpdatedAt") or "Unknown"
+        skew = timing.get("skewSeconds")
+        summary += f"\nStandalone journal: {a} · EDMC update: {b}"
+        if type(skew) in (int,float):
+            summary += f" · {skew:g}s apart"
+    return summary, rows
 
 EVIDENCE = {
     "snapshot_values_only": "Snapshot only",
+    "snapshot_times_not_aligned": "Different sample times",
+    "system_journal_times_aligned": "Same arrival journal time",
     "cargo_timestamps_aligned": "Cargo times aligned",
     "ship_identity_mismatch": "Different ship IDs",
     "value_unavailable": "Value unavailable",
@@ -72,7 +83,7 @@ EVIDENCE = {
 
 
 def evidence(result, key):
-    if not isinstance(result, dict) or result.get("status") != "compared_historical":
+    if not isinstance(result, dict) or result.get("status") not in ("compared_historical","observation_times_not_aligned"):
         return ""
     field = result.get("fields", {}).get(key, {})
     return EVIDENCE.get(field.get("reason"), "Evidence unavailable")
@@ -94,7 +105,7 @@ class ComparisonDialog:
         self.status = tk.StringVar(value="Press Compare to read both local sources.")
         tk.Label(self.window, text="SCOUT SOURCE COMPARISON", bg="#091017", fg="#56d7ef",
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=15, pady=(14, 5))
-        tk.Label(self.window, text="Historical observations only · No production changes",
+        tk.Label(self.window, text="Historical observations only · Unknown = not verified · No production changes",
                  bg="#091017", fg="#8ca5b0").pack(anchor="w", padx=15)
         table_frame = tk.Frame(self.window, bg="#091017")
         table_frame.pack(fill="both", expand=True, padx=15, pady=10)
@@ -124,12 +135,12 @@ class ComparisonDialog:
             self.table.delete(row)
         for (key, _), row in zip(LABELS, rows):
             self.table.insert("", "end", values=(*row, evidence(result, key)), tags=(row[-1],))
-        if isinstance(result, dict) and result.get("status") == "compared_historical":
+        if isinstance(result, dict) and result.get("status") in ("compared_historical","observation_times_not_aligned"):
             for item in result.get("cargoCommodities", []):
                 state = item["status"].capitalize()
                 self.table.insert("", "end", values=("Cargo: " + item["key"], item["production"],
                                   item["standalone"], state, "Cargo times aligned"), tags=(state,))
-        if isinstance(result, dict) and result.get("status") == "compared_historical":
+        if isinstance(result, dict) and result.get("status") in ("compared_historical","observation_times_not_aligned"):
             nav = result.get("navigationObservation") or {}
             location, target, signal = (nav.get(k) or {} for k in ("system", "target", "routeSignal"))
             for label, value in (
@@ -146,7 +157,7 @@ class ComparisonDialog:
                 self.table.insert("", "end", values=(label, "Not comparable",
                                   str(value) if value is not None and value != "" else "Unknown",
                                   "Unknown", "Historical only"))
-        if isinstance(result, dict) and result.get("status") == "compared_historical":
+        if isinstance(result, dict) and result.get("status") in ("compared_historical","observation_times_not_aligned"):
             survey = result.get("explorationDiagnostics") or {}
             counts, totals = survey.get("eventCounts") or {}, survey.get("totals") or {}
             for label, value in (
@@ -164,7 +175,7 @@ class ComparisonDialog:
                 self.table.insert("", "end", values=(label, "Not comparable",
                     f"{value:,}" if type(value) is int else str(value) if value is not None else "Unknown",
                     "Unknown", "Bounded historical replay"))
-        if isinstance(result,dict) and result.get("status") == "compared_historical":
+        if isinstance(result,dict) and result.get("status") in ("compared_historical","observation_times_not_aligned"):
             detail = (result.get("explorationDiagnostics") or {}).get("systemDetail")
             if detail:
                 for label, value in (("Surveyed system",detail["name"]),
@@ -214,7 +225,7 @@ class ComparisonDialog:
                     if body["genusesTruncated"] or body["speciesTruncated"]:
                         self.table.insert("","end",values=("Bio details omitted",body["genusesTruncated"],
                             body["speciesTruncated"],"Unknown","Genus / species rows"))
-        if isinstance(result,dict) and result.get("status") == "compared_historical":
+        if isinstance(result,dict) and result.get("status") in ("compared_historical","observation_times_not_aligned"):
             expedition = result.get("expeditionDevelopment") or {}
             for name,value in (("Development expedition",expedition.get("status")),
                                ("Started",expedition.get("startedAt")),("Ended",expedition.get("endedAt"))):
