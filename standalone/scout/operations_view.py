@@ -26,7 +26,86 @@ def metric(v,suffix=""):
 def service(label,state,tone,detail):
     return {"label":label,"state":state,"tone":tone,"detail":detail}
 
-def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None,reporting_action=None):
+def timestamp(v):
+    """Render only an explicit, timezone-qualified source timestamp."""
+    if not isinstance(v,str) or len(v)>64:
+        return None
+    try:
+        dt=datetime.fromisoformat(v.replace("Z","+00:00"))
+        if dt.tzinfo is None or dt.utcoffset() is None:
+            return None
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (ValueError,OverflowError):
+        return None
+
+FEED_RECOVERY={
+    "not_started":"Wait for the initial squadron refresh.",
+    "feed_expired":"Wait for the next refresh; if it remains expired, check website identity.",
+    "invalid_or_revoked":"Open Website identity & credentials and verify your standalone token.",
+    "commander_mismatch":"Check that your website identity matches the current journal commander.",
+    "owner_not_bound":"Use an owner-bound standalone Scout token.",
+    "rate_limited":"Allow the existing paced refresh to retry; avoid repeated manual requests.",
+    "tls_failed":"Check Windows date/time and network trust; do not bypass TLS.",
+    "connection_unavailable":"Check network access; the next paced refresh can recover.",
+    "website_unavailable":"Website unavailable; check connectivity and allow the paced refresh.",
+}
+
+def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observed,restore_pending):
+    """Read-only recommendations; never re-arm, resend or change ownership."""
+    rows={s["label"]:s for s in services}
+    hints={}
+    journal=rows["Journal"]["state"]
+    hints["Journal"]=(
+        "No action if Elite is closed; open the game in Live and allow Scout to read the journal." if journal in ("Waiting","Historical") else
+        "Allow journal catch-up to finish; do not start reporting while recovering." if journal=="Catching up" else
+        "Check the journal folder in Settings and whether Elite is running in Live." if journal=="Unavailable" else
+        "Current session qualified; no action needed.")
+    hud=rows["HUD bridge"]["state"]
+    hints["HUD bridge"]=(
+        "Saved connection is waiting for a qualified game session." if restore_pending and not bridge_open else
+        "If HUD is wanted, close EDMC before choosing Connect HUD on this page." if hud=="Disconnected" else
+        "Wait for qualified journal data; check Journal above if this persists." if hud=="Waiting" else
+        "If the HUD or iPad has no data, check its local connection separately.")
+    website=rows["Website reporting"]["state"]
+    hints["Website reporting"]=(
+        "Stop and drain reporting before reviewing uncertain reports; verify receipts on the website. Do not resend them." if review is not None and review>0 else
+        "This build cannot report; use a trusted reporting candidate only after the explicit handoff." if website=="Read-only build" else
+        "Allow the ownership transition to finish." if website in ("Starting","Stopping") else
+        "Check the Reporting page and the current journal; review any unresolved reports before a manual handoff." if website=="Paused" else
+        "Optional: verify the standalone website identity and complete the explicit reporting handoff." if website=="Not started" else
+        "Local writer is active; use website receipts to confirm delivery.")
+    hints["Squadron feed"]=(
+        "No action needed for this verified read-only snapshot." if feed.get("ok") is True else
+        "Connect HUD and wait for a qualified journal session first." if not current or not bridge_open else
+        FEED_RECOVERY.get(feed.get("error") if isinstance(feed.get("error"),str) else None,
+                          "Check the saved standalone website identity and allow the next paced refresh."))
+    rs=rows["Raven Colonial"]["state"]
+    hints["Raven Colonial"]=(
+        "If a local delivery is pending, allow Raven to verify it; review uncertain deliveries before changing writers." if rs=="Review" else
+        "Check network access and request a Raven refresh in HUD if needed; cached progress is unverified." if rs=="Cached" else
+        "Allow the current Raven refresh to finish." if rs=="Refreshing" else
+        "No action needed for local requirements; a writer being armed is not a server receipt." if rs in ("Armed","Read-only") else
+        "Connect HUD, qualify the current journal and wait for project data.")
+    sv=rows["Surveyor"]["state"]
+    hints["Surveyor"]=(
+        "Check the journal commander and folder; inspect the existing ledger before manually enabling Surveyor." if rows["Surveyor"]["tone"]=="warn" else
+        "Persistent local ledger is active; no action needed." if sv=="Active" and current else
+        "Optional: enable the persistent ledger from Exploration after qualifying the session.")
+    hints["Scout Link"]=(
+        "Owner ship snapshot was stored; freshness and route authority are checked separately." if rows["Scout Link"]["tone"]=="good" else
+        "Optional owner feature: check the reporting handoff, ship-sharing opt-in and current loadout, fuel and cargo.")
+    hints["Navigation"]="Use Route Director in HUD for explicit route actions; never assume an idle route is a connection failure."
+    for s in services:
+        s["recovery"]=hints[s["label"]]
+        s["evidence"]="—"
+    if feed.get("ok") is True:
+        rows["Squadron feed"]["evidence"]=timestamp(feed.get("updatedAt")) or "—"
+    if raven.get("connected") is True and not raven.get("offlineSnapshot") and not raven.get("stale"):
+        rows["Raven Colonial"]["evidence"]=timestamp(raven.get("updatedAt")) or "—"
+    if fresh and observed:
+        rows["Journal"]["evidence"]=timestamp(observed.get("timestamp")) or "—"
+
+def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None,reporting_action=None,restore_pending=False):
     snap=mapping(snapshot)
     state=mapping(bridge)
     observed=snap.get("status")=="observed" and snap.get("unread") is False
@@ -62,7 +141,7 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         hud=service("HUD bridge","Serving" if state else "Waiting","good" if state else "warn",
                     "Local state available; client receipt unverified" if state else "Waiting for qualified state")
     else:
-        hud=service("HUD bridge","Disconnected","muted","Connect from Operations")
+        hud=service("HUD bridge","Disconnected","muted","Connect from Connections")
     if not reporting_capable:
         website=service("Website reporting","Read-only build","muted","Development channel cannot submit")
     elif reporting_action in ("start","stop"):
@@ -90,15 +169,16 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     fs=service("Squadron feed","Available","good","Verified read-only snapshot") if feed.get("ok") is True else service("Squadron feed","Unavailable","muted",human(feed.get("error"),"No current feed"))
     survey=mapping(snap.get("persistentSurveyor")) if fresh else {}
     sv=survey.get("status")
-    ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor",human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")
+    ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor","Waiting" if sv=="active" else human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")
     telemetry=mapping(runtime.get("shipTelemetry"))
     ts=service("Scout Link",human(telemetry.get("status"),"Disabled"),"good" if telemetry.get("status")=="stored" and current else "muted","Owner ship telemetry; status is last observed")
     nav=mapping(state.get("navigation"))
     ns=service("Navigation","Active" if nav.get("active") else "Complete" if nav.get("completed") else "Idle","good" if nav.get("active") else "muted",name(nav.get("nextSystem"),"No verified next waypoint"))
     services=[journal,hud,website,rs,fs,ss,ts,ns]
+    recovery_rows(services,fresh=fresh,current=current,bridge_open=bridge_open,feed=feed,raven=raven,review=review,observed=obs,restore_pending=restore_pending)
     if not fresh:
         health=("WAITING FOR JOURNAL","muted")
-    elif (review is not None and review>0) or any(s["tone"]=="warn" for s in (website,rs)):
+    elif (review is not None and review>0) or any(s["tone"]=="warn" for s in (website,rs,ss)):
         health=("ATTENTION REQUIRED","warn")
     elif current:
         health=("SESSION OBSERVED","good")
