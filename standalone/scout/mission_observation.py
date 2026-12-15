@@ -186,6 +186,23 @@ def normalize_requirement(row):
     return result
 
 
+def merge_requirement(previous,incoming):
+    """Mirror the website's monotonic, bounded mission requirement merge."""
+    old=normalize_requirement(previous)
+    row=normalize_requirement(incoming)
+    if row is None:
+        return old
+    if old is None:
+        return row
+    if row["missionId"]!=old["missionId"] or stamp(row["updatedAt"])<stamp(old["updatedAt"]):
+        return old
+    if row["commodity"]!=old["commodity"] or old["delivered"]>row["count"]:
+        return old
+    if stamp(row["updatedAt"])==stamp(old["updatedAt"]) and old["delivered"]>=row["delivered"]:
+        return old
+    return {**row,"delivered":max(old["delivered"],row["delivered"])}
+
+
 class CargoMissions:
     """Current journal membership and requirement state, independent of rewards."""
     def __init__(self):
@@ -251,13 +268,17 @@ class CargoMissions:
                  "destinationStation":event.get("DestinationStation"),
                  "acceptedAt":event["timestamp"],"updatedAt":event["timestamp"]})
             if row and (key in self.rows or len(self.rows)<128):
-                self.rows[key]=row
+                self.rows[key]=merge_requirement(self.rows.get(key),row)
         elif kind=="CargoDepot" and (key in self.rows or self.active is not None and key in self.active):
             total,done=event.get("TotalItemsToDeliver"),event.get("ItemsDelivered")
             if type(total) is int and type(done) is int and 0<=done<=total<=1000000 and total:
-                self.progress[key]={"count":total,"delivered":done,"updatedAt":at.isoformat()}
-                if key in self.rows:
-                    self.rows[key].update(self.progress[key])
+                prior=self.progress.get(key,{})
+                old=self.rows.get(key,{})
+                maximum=max(prior.get("delivered",0),old.get("delivered",0),done)
+                if maximum<=total:
+                    self.progress[key]={"count":total,"delivered":maximum,"updatedAt":at.isoformat()}
+                    if key in self.rows:
+                        self.rows[key]=merge_requirement(old,{**old,**self.progress[key]})
         self.last_at=at
 
     def restore(self,remote):
@@ -307,12 +328,11 @@ def merged_requirements(local,remote):
             if allowed is not None and mid not in allowed:
                 continue
             old=rows.get(mid)
-            if old is None or (stamp(row["updatedAt"]),row["delivered"])>(stamp(old["updatedAt"]),old["delivered"]):
-                rows[mid]=row
+            rows[mid]=merge_requirement(old,row)
     for mid,row in rows.items():
         progress=local.get("progress",{}).get(mid)
         if isinstance(progress,dict) and stamp(progress.get("updatedAt")) is not None and stamp(progress["updatedAt"])>=stamp(row["updatedAt"]):
-            row.update(progress)
+            rows[mid]=merge_requirement(row,{**row,**progress})
     return sorted(rows.values(),key=lambda row:(stamp(row["acceptedAt"]),row["missionId"]))
 
 def cargo_needs(requirements,inventory):
