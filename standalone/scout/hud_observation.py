@@ -1,0 +1,209 @@
+"""Bounded HUD event and dashboard projections; no EDMC, cloud or control dependencies."""
+from collections import deque
+from datetime import datetime,timezone
+import secrets
+
+from inventory import stamp,count,amount
+from navigation_observation import address,label
+from fuel_estimate import main_ship
+from ship_model import _update_current_jump_range_locked
+
+EVENT_TYPES={
+    "DockingRequested":"docking.requested","DockingGranted":"docking.granted",
+    "DockingDenied":"docking.denied","DockingCancelled":"docking.cancelled",
+    "DockingTimeout":"docking.timeout","Docked":"docking.docked","Undocked":"docking.undocked",
+    "Location":"location.current","CarrierJump":"carrier.jump",
+    "CarrierJumpRequest":"carrier.jump_request","CarrierJumpCancelled":"carrier.jump_cancelled",
+    "CarrierStats":"carrier.stats","FSDJump":"travel.fsd_jump",
+    "SupercruiseEntry":"travel.supercruise_entry","SupercruiseExit":"travel.supercruise_exit",
+    "SupercruiseDestinationDrop":"travel.destination_drop","Disembark":"player.disembark",
+    "Embark":"player.embark","ApproachSettlement":"facility.approach","Loadout":"ship.loadout",
+    "Bounty":"bounty.awarded","RedeemVoucher":"bounty.redeemed","Died":"ship.died",
+}
+MAX_EVENTS=256
+EVENT_AGE=120
+DASHBOARD_AGE=30
+
+def mapping(value):
+    return value if isinstance(value,dict) else {}
+
+class HudObservation:
+    """Reader-owned state and occurrence cursor; historical events seed state only."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.epoch=secrets.token_hex(16)
+        self.events=deque(maxlen=MAX_EVENTS)
+        self.seq=0
+        self.owner=None
+        self.station=None
+        self.docking=None
+        self.supercruise=None
+        self.load_at=None
+        self.last_dashboard_invalidation=None
+
+    def observe(self,event,obs,nav,*,live_append=False,now=None):
+        kind=event.get("event")
+        when=stamp(event.get("timestamp"))
+        now=now or datetime.now(timezone.utc)
+        if when is None or when>now:
+            return
+        if kind=="LoadGame":
+            self.load_at=when
+            self.last_dashboard_invalidation=when
+            self.station=self.docking=self.supercruise=None
+        if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Loadout","Died","Embark",
+                    "Disembark","LaunchSRV","DockSRV","FSDJump","CarrierJump","Shutdown"):
+            self.last_dashboard_invalidation=when
+        if kind=="Shutdown":
+            self.reset()
+            return
+        if not obs.commander:
+            return
+        typ=EVENT_TYPES.get(kind)
+        if typ is None:
+            return
+        if kind=="RedeemVoucher" and label(event.get("Type")).casefold()!="bounty":
+            return
+        system=mapping(nav.system)
+        station_name=label(event.get("StationName"))
+        station_type=label(event.get("StationType"))
+        market=address(event.get("MarketID"))
+        if kind=="CarrierStats":
+            carrier=address(event.get("CarrierID"))
+            if carrier:
+                self.owner={"carrierId":carrier,"callsign":label(event.get("Callsign")),
+                            "name":label(event.get("Name")),"dockingAccess":label(event.get("DockingAccess")),
+                            "updatedAt":event["timestamp"]}
+        if kind=="CarrierJumpRequest":
+            carrier=address(event.get("CarrierID"))
+            if carrier and (self.owner is None or self.owner["carrierId"]!=carrier):
+                self.owner={"carrierId":carrier,"callsign":"","name":"","updatedAt":event["timestamp"]}
+        owner_id=mapping(self.owner).get("carrierId")
+        if kind=="CarrierStats" and self.owner:
+            market=owner_id
+            station_name=self.owner.get("name") or self.owner.get("callsign") or ""
+            station_type="Fleet Carrier"
+        if kind in ("Docked","Location","CarrierJump","Undocked") and station_name and market:
+            observed_station={"name":station_name,"type":station_type,"marketId":market,
+                "relationship":"owner" if market==owner_id else "visitor",
+                "timestamp":event["timestamp"]}
+        else:
+            observed_station=None
+        if kind in ("FSDJump","Undocked","Died") or kind in ("Location","CarrierJump") and event.get("Docked") is not True:
+            self.station=None
+        if kind=="Docked" or kind in ("Location","CarrierJump") and event.get("Docked") is True:
+            self.station=observed_station
+        if kind.startswith("Docking") or kind in ("Docked","Undocked"):
+            self.docking={"status":typ.split(".",1)[1],
+                          "station":observed_station or ({"name":station_name,"type":station_type,"marketId":market,
+                          "relationship":"owner" if market and market==owner_id else "visitor"} if station_name else None),
+                          "landingPad":count(event.get("LandingPad")),"reason":label(event.get("Reason")),
+                          "timestamp":event["timestamp"]}
+        elif kind in ("FSDJump","Location","CarrierJump","Died"):
+            self.docking=None
+        if kind=="SupercruiseEntry":
+            self.supercruise={"active":True,"timestamp":event["timestamp"]}
+        elif kind in ("SupercruiseExit","SupercruiseDestinationDrop","Docked","Died") or (kind=="Location" and event.get("Docked") is True):
+            self.supercruise={"active":False,"timestamp":event["timestamp"]}
+        if not live_append or not 0<=(now-when).total_seconds()<=EVENT_AGE:
+            return
+        fallback=mapping(self.station)
+        payload={"type":typ,"journalEvent":kind,"timestamp":event["timestamp"],
+            "commander":obs.commander,"system":label(event.get("StarSystem")) or system.get("name",""),
+            "systemAddress":address(event.get("SystemAddress")) or system.get("address"),
+            "stationName":station_name or fallback.get("name",""),
+            "stationType":station_type or fallback.get("type",""),
+            "marketId":market or fallback.get("marketId")}
+        if payload["marketId"] and payload["marketId"]==owner_id:
+            payload["relationship"]="owner"
+        if kind in ("CarrierJumpRequest","CarrierJumpCancelled"):
+            carrier=address(event.get("CarrierID"))
+            if not carrier or carrier!=owner_id:
+                return
+            payload.update(carrierId=carrier,relationship="owner")
+            if kind=="CarrierJumpRequest":
+                departure=stamp(event.get("DepartureTime"))
+                if departure is None or not 0<=(departure-when).total_seconds()<=21600:
+                    return
+                payload.update(destinationSystem=label(event.get("SystemName")),departureTime=event["DepartureTime"])
+        if kind=="DockingGranted":
+            payload["landingPad"]=count(event.get("LandingPad"))
+        if kind=="DockingDenied":
+            payload["reason"]=label(event.get("Reason"))
+        if kind=="Bounty":
+            payload["totalReward"]=count(event.get("TotalReward"))
+            if not payload["totalReward"]:
+                return
+        if kind=="RedeemVoucher":
+            payload["amount"]=count(event.get("Amount"))
+            if not payload["amount"]:
+                return
+        self.seq+=1
+        self.events.append({**payload,"readerSeq":self.seq})
+
+    def view(self):
+        return {"epoch":self.epoch,"latest":self.seq,"events":list(self.events),
+                "ownerCarrier":self.owner,"station":self.station,"docking":self.docking,
+                "supercruise":self.supercruise,
+                "loadAt":self.load_at.isoformat() if self.load_at else None,
+                "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None}
+
+def dashboard_projection(snapshot,ship,cargo,now=None):
+    """Current-session association, not native commander identity proof.
+
+    Require a recent Status from after the observed LoadGame and any ship/context
+    transition. Fuel/range require a confirmed ship hold and matching fuel bounds.
+    """
+    now=now or datetime.now(timezone.utc)
+    source=mapping(snapshot.get("dashboard"))
+    hud=mapping(snapshot.get("hudObservation"))
+    when=stamp(source.get("timestamp"))
+    loaded=stamp(hud.get("loadAt"))
+    invalidated=stamp(hud.get("dashboardInvalidatedAt"))
+    flags=source.get("Flags")
+    flags2=source.get("Flags2")
+    if (source.get("status")!="observed" or when is None or loaded is None or invalidated is None
+            or when<max(loaded,invalidated) or not 0<=(now-when).total_seconds()<=DASHBOARD_AGE
+            or type(flags) is not int or not 0<=flags<2**64):
+        return None
+    if type(flags2) is not int or not 0<=flags2<2**64:
+        flags2=None
+    result={"timestamp":source["timestamp"],"flags":flags,"flags2":flags2,
+            "commanderVerified":False,"association":"current_journal_session",
+            "cargo":count(source.get("cargo"))}
+    for key,bit in {"docked":0,"landed":1,"shieldsUp":3,"supercruise":4,
+                    "hardpointsDeployed":6,"silentRunning":10,"massLocked":16,"lowFuel":19,
+                    "overheating":20,"hasLatLong":21,"inDanger":22,"inSrv":26}.items():
+        result[key]=bool(flags&(1<<bit))
+    for key,bit in {"onFoot":0,"onFootInStation":3,"onFootOnPlanet":4,
+                    "onFootInHangar":13,"onFootSocialSpace":14,"onFootExterior":15}.items():
+        result[key]=bool(flags2&(1<<bit)) if flags2 is not None else None
+    for key in ("bodyName","latitude","longitude","altitude","heading","planetRadius","legalState","pips","fireGroup","guiFocus","destination"):
+        if key in source:
+            result[key]=source[key]
+    if main_ship(flags,flags2 if flags2 is not None else 0) and ship.get("shipId") is not None:
+        fuel=mapping(source.get("fuel"))
+        a,b=amount(fuel.get("FuelMain")),amount(fuel.get("FuelReservoir"))
+        cap,res=amount(ship.get("fuelCapacity")),amount(ship.get("fuelReserveCapacity"))
+        if None not in (a,b,cap,res) and a<=cap+.001 and b<=res+.001:
+            result.update(fuelMain=a,fuelReserve=b)
+            if isinstance(cargo,dict) and cargo.get("used")==result["cargo"]:
+                inv=mapping(mapping(snapshot.get("inventory")).get("ship"))
+                ship_time=stamp(inv.get("timestamp"))
+                cargo_time=stamp(cargo.get("updatedAt"))
+                model=mapping(inv.get("jumpModel"))
+                if (inv.get("source")=="Loadout" and ship_time is not None and cargo_time is not None
+                        and loaded<=ship_time<=cargo_time<=when and model
+                        and amount(ship.get("unladenMass")) and amount(model.get("maxFuelPerJump"))
+                        and a>=min(a+b,model["maxFuelPerJump"])):
+                    candidate={"jumpModel":model,"unladenMass":ship["unladenMass"]}
+                    try:
+                        _update_current_jump_range_locked(candidate,result)
+                        for key in ("currentMass","jumpFuelUsed","currentJumpRange"):
+                            if amount(candidate.get(key)) is not None:
+                                ship[key]=candidate[key]
+                    except (ValueError,TypeError,ArithmeticError):
+                        pass
+    return result

@@ -12,6 +12,9 @@ import socket
 import sys
 import threading
 import time
+from urllib.parse import urlsplit,parse_qs
+from collections import deque
+from hud_observation import dashboard_projection,MAX_EVENTS
 
 from dev_bridge import LocalServer,project
 from inventory import stamp
@@ -88,15 +91,26 @@ def project_state(snapshot,session):
         station={k:station[k] for k in ("name","type","faction","market") if k in station}
         if not label(station.get("name")):
             station=None
+    hud=snapshot.get("hudObservation") or {}
+    if isinstance(hud.get("station"),dict):
+        station=dict(hud["station"])
+    elif station:
+        station["marketId"]=station.pop("market",None)
+    status=dashboard_projection(snapshot,ship,cargo)
+    if status is not None:
+        ship["shieldsUp"]=status.get("shieldsUp")
+        status["systemAddress"]=system["address"]
     return {"source":"standalone-scout-hud-compatibility","sessionId":session,
             "bridgeVersion":1,"pluginVersion":"","commander":dev["commander"],
             "updatedAt":dev["observedAt"],"system":{"name":system["name"],"address":system["address"],
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
-            "status":None,"siteFeed":None,"navigation":None,"exploration":None,
+            "status":status,"siteFeed":None,"navigation":None,"exploration":None,
+            "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
+            "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station"],
-            "unsupportedCapabilities":["events","dashboard","siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard"],
+            "unsupportedCapabilities":["combatTarget","siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(LocalServer):
     allow_reuse_address=False
@@ -117,6 +131,11 @@ class HudBridge:
         self.published=None
         self.server=None
         self.thread=None
+        self.reader_epoch=None
+        self.reader_cursor=0
+        self.event_base=0
+        self.events=deque(maxlen=MAX_EVENTS)
+        self.latest_seq=0
 
     def publish(self,snapshot):
         try:
@@ -124,6 +143,34 @@ class HudBridge:
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
             state=None
         with self.lock:
+            hud=(snapshot or {}).get("hudObservation") or {}
+            epoch=hud.get("epoch")
+            latest=hud.get("latest")
+            if isinstance(epoch,str) and type(latest) is int and latest>=0:
+                if self.reader_epoch!=epoch or latest<self.reader_cursor:
+                    # Never replay observations made before enabling this bridge
+                    # or from a different reader/commander session.
+                    if self.reader_epoch is not None:
+                        self.session=secrets.token_hex(16)
+                    self.reader_epoch=epoch
+                    self.reader_cursor=self.event_base=latest
+                    self.events.clear()
+                    self.latest_seq=0
+                elif state is not None:
+                    for event in hud.get("events",[]):
+                        seq=event.get("readerSeq")
+                        if type(seq) is int and self.reader_cursor<seq<=latest:
+                            self.events.append({k:v for k,v in event.items() if k!="readerSeq"} |
+                                {"seq":seq-self.event_base,"sessionId":self.session})
+                            self.reader_cursor=seq
+                    self.latest_seq=latest-self.event_base
+                    self.reader_cursor=latest
+            if state is not None:
+                state["sessionId"]=self.session
+                state["seq"]=self.latest_seq
+                if self.events:
+                    last=self.events[-1]
+                    state["lastEvent"]={k:last[k] for k in ("type","journalEvent","timestamp","seq")}
             self.state=state
             self.published=self.clock()
 
@@ -153,11 +200,25 @@ class HudBridge:
                         or self.headers.get("Origin") is not None
                         or self.headers.get("Sec-Fetch-Site") not in (None,"none")):
                     return self.reply(403,{"ok":False,"error":"local_client_required"})
-                if self.path!="/v1/state":
+                path=urlsplit(self.path)
+                if path.path not in ("/v1/state","/v1/events"):
                     return self.reply(501,{"ok":False,"error":"standalone_capability_unavailable"})
                 with owner.lock:
                     state=owner.state
                     age=owner.clock()-owner.published if owner.published is not None else None
+                    if path.path=="/v1/events" and state is not None:
+                        try:
+                            query=parse_qs(path.query,strict_parsing=True,max_num_fields=2)
+                            raw=query.get("after",["0"])
+                            if len(raw)!=1 or not re.fullmatch(r"[0-9]{1,15}",raw[0]):
+                                raise ValueError("cursor")
+                            after=int(raw[0])
+                            if after>owner.latest_seq:
+                                raise ValueError("cursor")
+                            state={"sessionId":owner.session,"after":after,"latestSeq":owner.latest_seq,
+                                   "events":[e for e in owner.events if e["seq"]>after]}
+                        except ValueError:
+                            return self.reply(400,{"ok":False,"error":"invalid_event_cursor"})
                 if state is None or age is None or not 0<=age<=MAX_AGE:
                     return self.reply(503,{"ok":False,"error":"standalone_state_unavailable"})
                 self.reply(200,state)

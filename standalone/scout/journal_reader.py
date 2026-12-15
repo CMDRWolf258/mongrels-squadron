@@ -18,6 +18,7 @@ from activity_preview import ActivityPreview
 from activity_history import recover as recover_activity_history
 from snapshot_contract import SnapshotPreview
 from inventory import stamp
+from hud_observation import HudObservation
 
 
 MAX_LINE = 256 * 1024
@@ -122,9 +123,31 @@ def status_snapshot(directory: Path) -> dict:
         levels = ({key: value for key in ("FuelMain", "FuelReservoir")
                    if (value := amount(fuel.get(key))) is not None}
                   if isinstance(fuel, dict) else {})
-        return {"status": "observed", "timestamp": timestamp,
-                "commanderVerified": False, "historicalOnly": True, **flags,
-                "fuel": levels, "cargo": count(data.get("Cargo"))}
+        result={"status":"observed","timestamp":timestamp,"commanderVerified":False,
+                "historicalOnly":True,**flags,"fuel":levels,"cargo":count(data.get("Cargo"))}
+        import math
+        for key in ("BodyName","LegalState"):
+            value=data.get(key)
+            if isinstance(value,str) and len(value)<=256:
+                result[key[0].lower()+key[1:]]=value
+        for key,low,high in (("Latitude",-90,90),("Longitude",-180,180),
+                ("Altitude",-1e9,1e9),("Heading",0,360),("PlanetRadius",0,1e9)):
+            value=data.get(key)
+            if type(value) in (int,float) and low<=value<=high and math.isfinite(value):
+                result[key[0].lower()+key[1:]]=value
+        for key in ("FireGroup","GuiFocus"):
+            value=count(data.get(key))
+            if value is not None:
+                result[key[0].lower()+key[1:]]=value
+        pips=data.get("Pips")
+        if isinstance(pips,list) and len(pips)==3 and all(type(v) is int and 0<=v<=8 for v in pips):
+            result["pips"]=[v/2 for v in pips]
+        from navigation_observation import address,label
+        destination=data.get("Destination")
+        if isinstance(destination,dict):
+            result["destination"]={"name":label(destination.get("Name_Localised") or destination.get("Name")),
+                "bodyId":count(destination.get("Body")),"systemAddress":address(destination.get("System"))}
+        return result
     except FileNotFoundError:
         return {"status": "missing"}
     except OSError:
@@ -168,11 +191,13 @@ class JournalReader:
         self.report_capture=None
         self._caught_up=False
         self._fresh_append=None
+        self.hud=HudObservation()
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self._caught_up=False
         if not preserve_surveyor:
             self._fresh_append=None
+            self.hud.reset()
         if self.shadow_surveyor is not None and not preserve_surveyor:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
@@ -343,6 +368,7 @@ class JournalReader:
                     complete = line.endswith(b"\n")
                     if self.discarding or len(line) > MAX_LINE:
                         self._fresh_append=None
+                        self.hud.reset()
                         appending=False
                         self.discarding = not complete
                         self.offset = stream.tell()
@@ -362,6 +388,7 @@ class JournalReader:
                         event = json.loads(line)
                     except (ValueError, UnicodeError, RecursionError):
                         self._fresh_append=None
+                        self.hud.reset()
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -371,6 +398,7 @@ class JournalReader:
                         continue
                     if not isinstance(event,dict):
                         self._fresh_append=None
+                        self.hud.reset()
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -382,6 +410,7 @@ class JournalReader:
                         self.observation.accept(event)
                         if previous_commander != self.observation.commander:
                             self._fresh_append=None
+                            self.hud.reset()
                             self.inventory = ShipInventory()
                             self.navigation.reset()
                             self.route.reset()
@@ -404,6 +433,9 @@ class JournalReader:
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
                             self.navigation.observe(event, self.observation.commander)
+                            self.hud.observe(event,self.observation,self.navigation,
+                                live_append=bool(appending and newest==latest and self._fresh_append
+                                and not self.observation.shutdown_observed))
                             self.route.observe(event, self.observation.commander, self.navigation.system)
                             self.shadow.observe(self.observation.commander, event)
                             if self.activity is not None:
@@ -449,6 +481,7 @@ class JournalReader:
         except OSError:
             self._caught_up=False
             self._fresh_append=None
+            self.hud.reset()
             if self.report_capture is not None:
                 self.report_capture.halt("journal_unavailable")
             # Do not serve previously observed identity as a fresh successful read.
@@ -480,6 +513,7 @@ class JournalReader:
                 "unread": unread, "replayingPriorPart": replaying, "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
+                "hudObservation":self.hud.view() if status=="observed" else None,
                 "navigationObservation": self.navigation.snapshot() if status == "observed" else None,
                 "routeRecovery": self.route.snapshot(recovering=unread) if status == "observed" else None,
                 "inventory": self.inventory.snapshot() if status == "observed" else None,
