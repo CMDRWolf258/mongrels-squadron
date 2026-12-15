@@ -307,6 +307,7 @@ class CommandShell:
     def build_activity(self):
         p=self.pages["Activity"]
         self.section(p,"Commander activity","Local journal observations only. Not squadron rewards or a complete lifetime ledger.")
+        self.action(p,"Historical statistics (7 / 30 / 90 days)",self.show_statistics).pack(anchor="w",pady=(0,6))
         controls=tk.Frame(p,bg=BG)
         controls.pack(fill="x",pady=(4,8))
         style_dialog(self.app.root)
@@ -340,6 +341,10 @@ class CommandShell:
         self.dynamic(p,"activityDetail",size=10,color=SILVER,wrap=590).pack(anchor="w",pady=6)
         self.activity_history=None
         self.activity_rows=[]
+
+    def show_statistics(self):
+        from statistics_ui import show
+        show(self.app)
 
     def set_activity(self,history):
         if history==self.activity_history:
