@@ -5,6 +5,7 @@ on:
       - 'standalone/scout/**'
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
+      - 'downloads/mongrel-scout/raven_colonization.py'
       - '.github/workflows/build-standalone-scout-dev.yml'
   push:
     branches: [main]
@@ -12,6 +13,7 @@ on:
       - 'standalone/scout/**'
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
+      - 'downloads/mongrel-scout/raven_colonization.py'
       - 'scripts/package_standalone_scout_release.py'
       - '.github/workflows/build-standalone-scout-dev.yml'
   workflow_dispatch:
