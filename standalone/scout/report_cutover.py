@@ -66,6 +66,7 @@ class CutoverCapture:
                 raise ValueError("Unsupported capture schema")
             # An old process may have died; never silently resume its authority.
             db.execute("UPDATE runs SET status='interrupted_review' WHERE status='capturing'")
+            self._before_new_run(db)
             self.run=str(uuid.uuid4())
             self.scope=scope_key(obs["commander"],reader.directory)
             self.commander=obs["commander"]
@@ -82,6 +83,10 @@ class CutoverCapture:
         except BaseException:
             self.close()
             raise
+
+    def _before_new_run(self,db):
+        """Subclass may initialize/validate its separate storage while locked."""
+        pass
 
     def halt(self,reason):
         if self.active:
