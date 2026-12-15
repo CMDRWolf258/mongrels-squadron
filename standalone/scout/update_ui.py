@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 import sys
 import development_updater as updater
+from app_support import build_label
 
 def update_blocker(app):
     if not updater.REPORTING_CAPABLE:
@@ -36,6 +37,7 @@ def show(app):
     from command_ui import style_dialog
     style_dialog(window)
     window.title("Mongrel Scout "+channel+" updates")
+    ttk.Label(window,text="Installed: "+build_label(),style="Scout.Dialog.TLabel").pack(anchor="w",padx=20,pady=(12,0))
     text=tk.StringVar(value="Checking official "+channel+" releases…")
     ttk.Label(window,textvariable=text,style="Scout.Dialog.TLabel",wraplength=440,justify="left").pack(padx=20,pady=20)
     executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutUpdate")
@@ -101,7 +103,7 @@ def show(app):
             else:
                 note=("Stop website and Raven reporting first. After restart, reporting requires a new explicit handoff."
                       if updater.REPORTING_CAPABLE else "EDMC and HUD remain unchanged.")
-                text.set(channel.capitalize()+" build "+str(offer["sequence"])+" is available.\nUnsigned, checksum-verified update. "+note)
+                text.set(channel.capitalize()+" build "+str(offer["sequence"])+" · "+offer["commit"][:12]+" is available.\nUnsigned, checksum-verified update. "+note)
                 button.configure(text="Update and restart",command=download,state="normal")
         else:
             staged=result
