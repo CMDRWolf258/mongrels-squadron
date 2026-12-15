@@ -115,7 +115,7 @@ class Desktop:
         frame = tk.Frame(root, bg=BG, padx=22, pady=18)
         frame.pack(fill="both", expand=True)
         tk.Label(frame, text="MONGREL SCOUT", font=("Segoe UI", 22, "bold"), bg=BG, fg=ACCENT).pack(anchor="w")
-        tk.Label(frame, text="DEVELOPMENT  /  READ-ONLY  /  NO REPORTING", bg=BG, fg=MUTED,
+        tk.Label(frame, text="REPORTING CONTROLLED BY WEBSITE CONNECTION" if LIVE_RELEASE_ENABLED else "DEVELOPMENT  /  READ-ONLY  /  NO REPORTING", bg=BG, fg=MUTED,
                  font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 12))
         self.labels = {}
         self.path_text = tk.StringVar(value=str(self.directory))
@@ -279,9 +279,12 @@ class Desktop:
                 self.render(result)
                 if getattr(self,"reporting",None) is not None:
                     runtime=result.get("reportingRuntime")
+                    was_owned=self.reporting_owned
                     self.reporting_owned=runtime is not None
                     if runtime is not None:
                         self.reporting_message=self.format_reporting(runtime)
+                    elif was_owned:
+                        self.reporting_message="Reporting stopped unexpectedly. Review outstanding reports."
                 if getattr(self,"dev_bridge",None) is not None:
                     self.dev_bridge.commands.process(self)
         action=getattr(self,"reporting_action",None)
