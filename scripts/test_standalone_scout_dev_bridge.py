@@ -295,3 +295,99 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Actual journal-to-HUD event delivery, carrier ownership, dashboard and fuel fixtures passed")
+
+
+# Website feed compatibility: owner verification, exact existing HUD schema,
+# no route activation or unknown fields, and bounded background refresh.
+from hud_website_feed import project_hud_feed,fetch_hud_feed,HudFeedWorker
+from website_identity import PATH
+from website_feed import FEED
+from copy import deepcopy
+
+now=datetime.now(timezone.utc)
+data={"ok":True,"generatedAt":now.isoformat(),
+      "viewer":{"userId":"owner","commander":"Synthetic","spokenName":"Pilot","access":"member","private":"DO NOT SEND"},
+      "mission":{"orderCount":1,"attentionCount":0,"orders":[{"id":"order","system":"Diaba","task":"Trade",
+          "progress":{"current":10,"target":20,"percent":50,"unit":"M Cr"}}],"attention":[]},
+      "trade":{"activeCount":1,"routes":[{"id":"route","title":"Cargo","legs":[{"index":1,"commodity":"Steel","profitPerTon":100}]}]},
+      "scout":{"summary":{"available":1},"jobs":[{"system":"Diaba","coords":[1,2,3],"rewardMillions":1}]},
+      "carriers":[{"id":"fc","name":"Test Carrier","callsign":"ABC-123","marketId":"123456","relationship":"owner"}],
+      "carrierDialogue":{"fc":{"carrierId":"fc","settings":{"ambientEnabled":True},
+          "voicePreferences":{"roles":{"atc":{"voiceProvider":"system","voiceId":"test"}}},
+          "lines":[{"id":"line","text":"Welcome aboard","category":"docking.docked","audience":"all","weight":6,"enabled":True}]}},
+      "alerts":[{"id":"alert","type":"orders","title":"New orders","acknowledged":False}],
+      "navigationRoute":{"waypoints":[{"system":"Do not activate"}]},"secret":"DO NOT SEND"}
+status,feed=project_hud_feed(data,"owner","Synthetic",now=now)
+assert status=="ok"
+assert feed["mission"]["orders"][0]["progress"]["percent"]==50
+assert feed["trade"]["routes"][0]["legs"][0]["profitPerTon"]==100
+assert feed["scout"]["jobs"][0]["coords"]==[1,2,3]
+assert feed["carriers"][0]["marketId"]=="123456"
+assert feed["carrierDialogue"]["fc"]["lines"][0]["text"]=="Welcome aboard"
+assert feed["alerts"][0]["acknowledged"] is False
+assert "navigationRoute" not in feed and "userId" not in feed["viewer"]
+assert "DO NOT SEND" not in json.dumps(feed)
+assert project_hud_feed(data,"other","Synthetic",now=now)[1] is None
+assert project_hud_feed(data,"owner","Other",now=now)[1] is None
+assert project_hud_feed(data,"owner","Synthetic",now=now+timedelta(minutes=6))[1] is None
+malformed=deepcopy(data)
+malformed["trade"]["routes"][0]["legs"]="invalid"
+assert project_hud_feed(malformed,"owner","Synthetic",now=now)[1] is None
+store=Mock()
+store.return_value.load.return_value=("mscout_"+"x"*43,"loaded")
+with patch("hud_website_feed._get",side_effect=[({"status":"ok"},{"ownerId":"owner","commander":"Synthetic"}),({"status":"ok"},data)]) as get:
+    assert fetch_hud_feed(Path("."),"Synthetic",store_factory=store)[0]=="ok"
+    assert [call.args[1] for call in get.call_args_list]==[PATH,FEED]
+with patch("hud_website_feed._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Other"})) as get:
+    assert fetch_hud_feed(Path("."),"Synthetic",store_factory=store)==("commander_mismatch",None)
+    assert get.call_count==1
+store.return_value.load.return_value=(None,"missing")
+with patch("hud_website_feed._get") as get:
+    assert fetch_hud_feed(Path("."),"Synthetic",store_factory=store)==("credential_missing",None)
+    get.assert_not_called()
+
+clock=[100.]
+fetch=Mock(return_value=("ok",feed))
+worker=HudFeedWorker(Path("."),fetcher=fetch,clock=lambda:clock[0])
+try:
+    worker.tick(None)
+    fetch.assert_not_called()
+    worker.tick(("session","Synthetic"))
+    worker.future.result(timeout=4)
+    worker.tick(("session","Synthetic"))
+    assert worker.view(now=now)[0]==feed and worker.view(now=now)[1]["ok"]
+    worker.tick(("session","Synthetic"))
+    assert fetch.call_count==1
+    assert worker.view(now=now+timedelta(minutes=6))[0] is None
+    worker.tick(None)
+    assert worker.view()[0] is None
+    assert fetch.call_count==1
+    # A completed old-owner request must not be applied after scope changes.
+    worker.tick(("session","Synthetic"))
+    worker.future.result(timeout=4)
+    worker.tick(("new","Other"))
+    assert worker.view()[0] is None
+finally:
+    worker.close()
+
+# Wire the feed into the actual local state response, with no network fixture.
+hud=HudBridge(port=0,preferences_root=Path("."))
+hud.feed_worker.fetcher=Mock(return_value=("ok",feed))
+url=hud.start()
+try:
+    sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
+        "observation":{"commander":"Synthetic","system":"Diaba","timestamp":now.isoformat()},
+        "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],
+            "source":"Location","observedAt":now.isoformat()}}}
+    hud.publish(sample)
+    hud.feed_worker.future.result(timeout=4)
+    hud.publish(sample)
+    state=hud_request()[1]
+    assert state["siteFeedStatus"]["ok"] and state["siteFeed"]["mission"]["orders"][0]["id"]=="order"
+    assert "siteFeed" in state["supportedCapabilities"] and state["navigation"] is None
+    assert hud_request("/v1/site-feed/ack",method="POST")[0]==501
+    hud.publish({**sample,"hudCompatibilityReady":False})
+    assert hud_request()[0]==503
+finally:
+    hud.close()
+print("Standalone website feed owner isolation, compatible projections, pacing and local integration passed")
