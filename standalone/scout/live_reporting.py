@@ -37,7 +37,7 @@ class WebsiteTransport:
             raise PermissionError("Explicit qualified handoff required")
         status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
         record=identity_record(data)
-        if status!=200 or not record or not commander or record[1].casefold()!=commander.casefold():
+        if status.get("status")!="ok" or not record or not commander or record[1].casefold()!=commander.casefold():
             raise PermissionError("Website identity does not match")
         self._token=token
         self._factory=connection_factory
