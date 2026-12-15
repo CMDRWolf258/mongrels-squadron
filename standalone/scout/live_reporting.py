@@ -46,6 +46,7 @@ class WebsiteTransport:
         self._factory=connection_factory
         self.commander=record[1]
         self.owner_key=digest([record[0]])
+        self.admin=data.get("access")=="site_admin"
         self.closed=False
 
     def __call__(self,route,body):
@@ -69,6 +70,38 @@ class WebsiteTransport:
             if response.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json":
                 return response.status,b""
             return response.status,response.read(MAX_REPLY+1)
+        finally:
+            connection.close()
+
+    def ship_snapshot(self,body,*,stop):
+        if self.closed or not LIVE_RELEASE_ENABLED or not self.admin or stop.is_set():
+            return "disabled"
+        if not isinstance(body,bytes) or not 0<len(body)<=4096:
+            return "invalid_snapshot"
+        connection=self._factory(HOST,443,timeout=8,context=ssl.create_default_context())
+        try:
+            connection.connect()
+            if stop.is_set() or self.closed or not LIVE_RELEASE_ENABLED:
+                return "stopped"
+            connection.request("POST","/api/scout-link/ingest",body=body,headers={
+                "Authorization":"Bearer "+self._token,"Accept":"application/json",
+                "Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"})
+            response=connection.getresponse()
+            if response.status!=200 or response.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json":
+                return "telemetry_unavailable"
+            raw=response.read(4097)
+            if len(raw)>4096:
+                return "invalid_receipt"
+            value=json.loads(raw)
+            if not isinstance(value,dict) or value.get("ok") is not True or value.get("accepted") is not True:
+                return "invalid_receipt"
+            if value.get("stored") is True:
+                return "stored"
+            if value.get("stored") is False and value.get("reason")=="older_observation":
+                return "older_observation"
+            return "invalid_receipt"
+        except (OSError,http.client.HTTPException,ValueError,TypeError,RecursionError):
+            return "telemetry_unavailable"
         finally:
             connection.close()
 
@@ -474,8 +507,9 @@ class ReportingWorker:
         self.capture=None
         self.reader=None
         self.stopping=Event()
+        self.telemetry=None
 
-    def start(self,reader,token,*,handoff_confirmed=False,resume_pending=False,
+    def start(self,reader,token,*,handoff_confirmed=False,resume_pending=False,share_telemetry=False,
               connection_factory=http.client.HTTPSConnection):
         if not LIVE_RELEASE_ENABLED or self.stopping.is_set():
             raise PermissionError("Reporting release gate is closed")
@@ -504,7 +538,10 @@ class ReportingWorker:
             capture.close()
             raise
         self.capture,self.reader=capture,reader
-        return capture.summary()
+        if share_telemetry is True and transport.admin:
+            from ship_link import TelemetryPublisher
+            self.telemetry=TelemetryPublisher(transport)
+        return self.summary()
 
     def before_poll(self,reader):
         if self.capture is not None and (self.stopping.is_set() or reader is not self.reader):
@@ -532,11 +569,18 @@ class ReportingWorker:
             self.capture.halt("journal_verification_lost")
             return
         self.capture.tick_delivery()
+        if self.telemetry is not None and self.capture.active and not self.capture.send_blocked:
+            self.telemetry.tick(snapshot)
 
     def request_stop(self):
         self.stopping.set()
+        if self.telemetry is not None:
+            self.telemetry.stop.set()
 
     def close(self):
+        if self.telemetry is not None:
+            self.telemetry.close()
+            self.telemetry=None
         if self.capture is not None:
             capture,self.capture=self.capture,None
             reader,self.reader=self.reader,None
@@ -547,4 +591,7 @@ class ReportingWorker:
                     reader.report_capture=None
 
     def summary(self):
-        return self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
+        result=self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
+        result["shipTelemetry"]={"enabled":self.telemetry is not None,
+            "status":self.telemetry.status if self.telemetry is not None else "disabled"}
+        return result
