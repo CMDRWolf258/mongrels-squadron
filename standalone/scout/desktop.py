@@ -487,15 +487,16 @@ class Desktop:
             return
         if not messagebox.askyesno("Standalone HUD integration preview",
             "Close EDMC first. This preview supplies core flight, cargo, docking, bounty and carrier event data. "
-            "Dashboard and fuel estimates depend on fresh matching observations. Website feed, missions, Raven and other controls are not ready. "
+            "Dashboard and fuel estimates depend on fresh matching observations. If a protected website credential is saved, read-only squadron information refreshes automatically while connected. Mission commands, Raven and other controls are not ready. "
             "Website reporting stays unchanged. To restore EDMC, disconnect this preview and reopen EDMC.",
             parent=self.root):
             return
         from hud_bridge import HudBridge
-        bridge=HudBridge()
+        bridge=HudBridge(preferences_root=self.preferences_root)
         try:
             bridge.start()
         except OSError:
+            bridge.close()
             messagebox.showwarning("HUD integration preview","The Scout bridge port is occupied. No connection was changed.",parent=self.root)
             return
         self.hud_bridge=bridge
