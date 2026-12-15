@@ -362,12 +362,14 @@ class Desktop:
             return
         bridge=getattr(self,"hud_bridge",None)
         state=None
+        preview_state={}
         if bridge is not None:
             # Only detached display fields; never hand a widget a credential,
             # route authority or the raw event journal.
             with bridge.lock:
                 if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
                     state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
+                    preview_state={**state,**{k:bridge.state.get(k) for k in ("shipDisplay","ship")}}
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
         dialog=getattr(self,"statistics_dialog",None)
         if dialog is not None and not dialog.closed:
@@ -386,12 +388,7 @@ class Desktop:
         if deck is not None:
             from command_deck_model import frame
             from live_reporting import LIVE_RELEASE_ENABLED
-            # Detached display-only fields; never expose the entire bridge.
-            preview_state=dict(state or {})
-            if bridge is not None:
-                with bridge.lock:
-                    if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
-                        preview_state.update({k:bridge.state.get(k) for k in ("shipDisplay","ship")})
+            # Same detached bridge publication as the native summary; avoid mixing revisions.
             action=getattr(self,"reporting_action",None)
             try:
                 deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
