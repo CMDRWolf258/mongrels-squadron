@@ -278,7 +278,9 @@ class HudBridge:
                     state["supportedCapabilities"].append("navigationRead")
                 if state["exploration"] is not None:
                     state["supportedCapabilities"].append("explorationRead")
-                    state["explorationStatus"]={"ok":True,"historicalOnly":True,"coverage":"bounded_replay"}
+                    persistent=state["exploration"].get("persistentLedger") is True
+                    state["explorationStatus"]={"ok":True,"historicalOnly":not persistent,
+                        "coverage":"migrated_and_observed_journal" if persistent else "bounded_replay"}
                 else:
                     state["explorationStatus"]={"ok":False,"error":"local_surveyor_unavailable"}
             else:
