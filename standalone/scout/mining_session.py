@@ -165,3 +165,30 @@ class MiningSession:
                 result["priceSource"] = {k:q[k] for k in ("timestamp","system","station")}
         return result
 
+
+
+def hold_from_inventory(inv):
+    ship=inv.get("ship") or {}
+    raw=inv.get("cargo")
+    if not isinstance(raw,dict) or inv.get("cargoAwaitingSidecar"):
+        return None
+    used,capacity=raw.get("count"),ship.get("CargoCapacity")
+    if type(used) is not int or type(capacity) is not int or not 0<=used<=capacity:
+        return None
+    items,stolen,limpets=[],[],0
+    for row in raw.get("items",[]):
+        key=_commodity_key(row.get("name"))
+        count,theft=row.get("count"),row.get("stolen",0)
+        if not key or type(count) is not int or type(theft) is not int or not 0<=theft<=count:
+            return None
+        if theft:
+            stolen.append({"key":key,"count":theft})
+        clean=count-theft
+        if key=="drones":
+            limpets+=clean
+        elif clean:
+            items.append({"key":key,"count":clean})
+    if sum(r["count"] for r in items+stolen)+limpets!=used:
+        return None
+    return {"vessel":"Ship","used":used,"capacity":capacity,"free":capacity-used,"limpets":limpets,
+        "items":items,"stolenItems":stolen,"updatedAt":raw.get("timestamp")}
