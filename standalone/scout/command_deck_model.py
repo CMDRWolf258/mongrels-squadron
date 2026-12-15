@@ -93,7 +93,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
     setup=mapping(connections)
     connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
-    from command_deck_credentials import MESSAGES
+    from command_deck_credentials import MESSAGES,FEED_MESSAGES,bounded_feed
     status=setup.get("websiteStatus")
     if isinstance(status,str) and status in MESSAGES:
         connection_state.update(websiteStatus=status,websiteMessage=MESSAGES[status],
@@ -102,6 +102,21 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         seq=setup.get("sequence")
         if type(seq) is int and 0<=seq<=10**9:
             connection_state["sequence"]=seq
+    feed_status=setup.get("feedStatus")
+    if isinstance(feed_status,str) and feed_status in FEED_MESSAGES:
+        connection_state.update(feedStatus=feed_status,feedMessage=FEED_MESSAGES[feed_status])
+        source=mapping(setup.get("feed"))
+        sections=source.get("sections")
+        if feed_status=="feed_ready" and connection_state.get("websiteVerified") is True and isinstance(sections,list) and len(sections)==5:
+            rows={s["name"]:s for s in sections if isinstance(s,dict) and isinstance(s.get("name"),str)}
+            # Apply the same explicit bounded field projection at the renderer boundary.
+            feed=bounded_feed({"status":"feed_ready","scope":"website_snapshot_not_live_game",
+                "generatedAt":source.get("generatedAt"),"tabs":{k:v.get("rows") for k,v in rows.items()},
+                "counts":{k:v.get("count") for k,v in rows.items()},"omitted":{k:v.get("omitted") for k,v in rows.items()}})
+            if feed is not None:
+                connection_state["feed"]=feed
+            else:
+                connection_state.update(feedStatus="expired",feedMessage=FEED_MESSAGES["expired"])
     fresh=type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed" and mapping(snapshot).get("unread") is False
     from navigation_observation import project_navigation
     observed=project_navigation(mapping(snapshot).get("navigationObservation")) if current else {}

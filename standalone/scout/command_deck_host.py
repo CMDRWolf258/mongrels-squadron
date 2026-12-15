@@ -52,6 +52,7 @@ def main(argv=None):
     action_verified=Event()
     preference_verified=Event()
     identity_requested=Event()
+    feed_requested=Event()
     renderer_ready=Event()
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
@@ -85,6 +86,8 @@ def main(argv=None):
                         preference_verified.set()
                     if test and action=="verify_saved_website":
                         identity_requested.set()
+                    if test and action=="refresh_squadron":
+                        feed_requested.set()
                     return True
             except (ValueError,OSError,TypeError):
                 return False
@@ -122,8 +125,14 @@ def main(argv=None):
                 if second:
                     time.sleep(1.1)
                     window.run_js("document.querySelectorAll('#nav button')[1].click(); document.getElementById('verify-website').click()")
+                third=second and identity_requested.wait(10)
+                if third:
+                    time.sleep(1.1)
+                    data["connections"].update(websiteVerified=True,feedStatus="feed_ready",feedMessage="Synthetic snapshot",feed={"generatedAt":"Synthetic","sections":[{"name":"Mission Control","count":1,"omitted":0,"rows":[{"system":"Synthetic System","task":"Trade","current":5,"target":10}]}]})
+                    window.run_js(script_for(data))
+                    window.run_js("if(document.getElementById('feed-records').textContent.includes('Synthetic System')) document.getElementById('refresh-squadron').click()")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":second and identity_requested.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
+                test.write_text(json.dumps({"ok":third and feed_requested.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:
