@@ -163,7 +163,7 @@ try:
     assert state["cargo"]["items"][0]["count"]==18 and state["cargo"]["stolenItems"][0]["count"]==2
     assert state["cargo"]["limpets"]==10 and state["station"]["name"]=="Port"
     assert state["status"] is None and state["siteFeed"] is None and "DO NOT SEND" not in json.dumps(state)
-    assert hud_request("/v1/events?after=0&wait=0")[0]==501
+    assert hud_request("/v1/events?after=0&wait=0")[1]["events"]==[]
     assert hud_request("/v1/route",method="POST")[0]==501
     assert hud_request(headers={"Host":"example.com"})[0]==403
     assert hud_request(headers={"Origin":"https://example.com"})[0]==403
@@ -190,3 +190,108 @@ finally:
 assert ship_type("anaconda_mk_ii")=="Anaconda Mk II"
 assert hud.thread is None
 print("Standalone HUD core contract, stale-state rejection, exclusive port and read-only HTTP fixtures passed")
+
+
+# Exercise the actual reader -> bridge -> old HUD event and dashboard protocol.
+from tempfile import TemporaryDirectory
+from datetime import timedelta
+from journal_reader import JournalReader
+from hud_observation import dashboard_projection
+from types import SimpleNamespace
+
+class Shadow:
+    def reset(self,*args): pass
+    def observe(self,*args): pass
+    def snapshot(self): return {}
+
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    journal=directory/"Journal.2026-12-13T100000.01.log"
+    initial=datetime.now(timezone.utc)-timedelta(seconds=5)
+    def add(kind,when=None,**fields):
+        row={"event":kind,"timestamp":(when or datetime.now(timezone.utc)).isoformat(),**fields}
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps(row)+"\n")
+    add("Fileheader",initial,gameversion="4.0",part=1)
+    add("LoadGame",initial,Commander="Synthetic",GameMode="Solo",Ship="mediumsmuggler01",ShipID=42)
+    add("Loadout",initial,Ship="mediumsmuggler01",ShipID=42,CargoCapacity=100,
+        UnladenMass=200,FuelCapacity={"Main":32,"Reserve":.5})
+    add("Location",initial,StarSystem="Diaba",SystemAddress=123,Docked=True,
+        StationName="Port",StationType="Coriolis",MarketID=42,StationFaction={"Name":"Mongrels"})
+    add("CarrierStats",initial,CarrierID=123456,Callsign="ABC-123",Name="Test Carrier")
+    add("Cargo",initial,Vessel="Ship",Count=0,Inventory=[])
+    add("Bounty",initial,TotalReward=5000)
+    reader=JournalReader(directory,shadow_surveyor=Shadow())
+    snap=reader.poll()
+    assert snap["hudObservation"]["latest"]==0
+    assert not reader.reporting_evidence(snap)
+    add("Cargo",Vessel="Ship",Count=0,Inventory=[])
+    def current():
+        _,snap=desktop.Desktop.read(reader,directory)
+        return snap
+    sample=current()
+    assert sample["hudCompatibilityReady"]
+    hud=HudBridge(port=0)
+    url=hud.start()
+    try:
+        hud.publish(sample)
+        assert hud_request("/v1/events?after=0&wait=0")[1]["events"]==[]
+        add("DockingGranted",StationName="Test Carrier",StationType="Fleet Carrier",MarketID=123456,LandingPad=12)
+        add("Bounty",TotalReward=1234)
+        add("RedeemVoucher",Type="bounty",Amount=300)
+        add("RedeemVoucher",Type="exploration",Amount=1000)
+        add("CarrierJumpRequest",CarrierID=123456,SystemName="Diaba",
+            DepartureTime=(datetime.now(timezone.utc)+timedelta(minutes=15)).isoformat())
+        sample=current()
+        hud.publish(sample)
+        code,state=hud_request()
+        assert code==200 and state["ownerCarrier"]["carrierId"]=="123456"
+        assert state["docking"]["landingPad"]==12
+        code,batch=hud_request("/v1/events?after=0&wait=0")
+        assert code==200 and batch["latestSeq"]==4
+        assert [e["seq"] for e in batch["events"]]==[1,2,3,4]
+        assert [e["type"] for e in batch["events"]]==["docking.granted","bounty.awarded","bounty.redeemed","carrier.jump_request"]
+        assert batch["events"][0]["relationship"]=="owner"
+        assert batch["events"][1]["totalReward"]==1234 and batch["events"][2]["amount"]==300
+        assert batch["events"][3]["carrierId"]=="123456"
+        hud.publish(current())
+        assert hud_request("/v1/events?after=4&wait=0")[1]["events"]==[]
+        assert hud_request("/v1/events?after=5&wait=0")[0]==400
+        assert hud_request("/v1/events?after=bad&wait=0")[0]==400
+        # Status.json is fresh and scoped after LoadGame/Loadout.
+        dash_time=datetime.now(timezone.utc)
+        status={"event":"Status","timestamp":dash_time.isoformat(),"Flags":(1<<24)|(1<<3),
+                "Flags2":0,"Fuel":{"FuelMain":20,"FuelReservoir":.4},"Cargo":0,
+                "Pips":[4,2,6],"Destination":{"Name":"Port","System":123,"Body":4},
+                "private":"DO NOT SEND"}
+        (directory/"Status.json").write_text(json.dumps(status),encoding="utf-8")
+        sample=current()
+        hud.publish(sample)
+        state=hud_request()[1]
+        assert state["status"]["fuelMain"]==20 and state["status"]["fuelReserve"]==.4
+        assert state["status"]["pips"]==[2.,1.,3.] and state["ship"]["shieldsUp"]
+        assert state["status"]["destination"]["systemAddress"]=="123"
+        assert state["status"]["commanderVerified"] is False and "DO NOT SEND" not in json.dumps(state)
+        assert dashboard_projection(sample,state["ship"],state["cargo"],now=dash_time+timedelta(seconds=31)) is None
+        # Independent jump estimate requires matched cargo and known model.
+        sample["inventory"]["ship"]["jumpModel"]={"optimalMass":500,"maxFuelPerJump":5,
+            "ratingConstant":12,"powerConstant":2.15,"guardianBoost":0}
+        hud.publish(sample)
+        state=hud_request()[1]
+        assert state["ship"]["currentMass"]==220.4 and state["ship"]["currentJumpRange"]>0
+        sample["dashboard"]["cargo"]=1
+        hud.publish(sample)
+        assert "currentJumpRange" not in hud_request()[1]["ship"]
+        # A new hull cannot inherit the earlier dashboard.
+        add("ShipyardSwap")
+        hud.publish(current())
+        assert hud_request()[1]["status"] is None
+        # A journal gap invalidates the stream.
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write("invalid json\n")
+        hud.publish(current())
+        assert hud_request()[0]==503
+        assert hud_request("/v1/events?after=4&wait=0")[0]==503
+    finally:
+        hud.close()
+print("Actual journal-to-HUD event delivery, carrier ownership, dashboard and fuel fixtures passed")
