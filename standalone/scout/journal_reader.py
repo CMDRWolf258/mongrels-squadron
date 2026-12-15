@@ -15,7 +15,7 @@ from navigation_observation import NavigationObservation
 from route_recovery import RouteRecovery
 from fuel_estimate import estimate
 from activity_preview import ActivityPreview
-from activity_history import recover as recover_activity_history
+from activity_history import recover as recover_activity_history,history_view,NAME as ACTIVITY_SESSION_NAME
 from snapshot_contract import SnapshotPreview
 from inventory import stamp
 from hud_observation import HudObservation
@@ -180,6 +180,7 @@ class JournalReader:
         self.persistent_surveyor=None
         self.activity = ActivityPreview() if shadow_surveyor is not None else None
         self.activity_recovery_attempted=False
+        self.activity_archive=[]
         self.snapshot_preview=SnapshotPreview() if self.activity is not None else None
         self.path: Path | None = None
         self.identity: tuple[int, int] | None = None
@@ -215,6 +216,7 @@ class JournalReader:
             self.activity.reset()
             self.snapshot_preview.reset()
             self.activity_recovery_attempted=False
+            self.activity_archive=[]
         self.path = path
         self.identity = identity
         self.offset = 0
@@ -457,6 +459,8 @@ class JournalReader:
                             if self.activity is not None:
                                 self.activity.reset()
                                 self.snapshot_preview.reset()
+                                self.activity_archive=[]
+                                self.activity_recovery_attempted=False
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.reset(self.observation.commander)
                         if self.observation.shutdown_observed:
@@ -522,7 +526,7 @@ class JournalReader:
                                     self.activity_recovery_attempted=True
                                     if not self.activity.gap:
                                         seed,state=recover_activity_history(self.directory,newest,self.observation.commander,
-                                            self.observation.game_version,stamp(event.get("timestamp")))
+                                            self.observation.game_version,stamp(event.get("timestamp")),archive=self.activity_archive)
                                         self.activity.history_status=state
                                         if seed is not None:
                                             self.activity.restore_context(seed)
@@ -594,6 +598,9 @@ class JournalReader:
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
         result["activityPreview"] = self.activity.snapshot(unread) if self.activity is not None and status=="observed" else None
+        if self.activity is not None:
+            match=ACTIVITY_SESSION_NAME.fullmatch(self.path.name) if self.path is not None else None
+            result["commanderActivity"]=history_view(result,match[1] if match else None,self.activity_archive)
         result["websiteSnapshotPreview"] = self.snapshot_preview.snapshot(unread) if self.snapshot_preview is not None and status=="observed" else None
         result["fuelEstimate"] = estimate(result)
         if status=="observed" and not unread:
