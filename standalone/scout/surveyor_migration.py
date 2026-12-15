@@ -76,7 +76,7 @@ def migrate(root,*,confirmed=False,source=None):
                 validate(dst)
         # Hard-link the completed snapshot into place atomically, failing if
         # a destination already exists. Both paths are on the same volume.
-        with copy.open("rb") as stream:
+        with copy.open("r+b") as stream:
             os.fsync(stream.fileno())
         os.link(copy,target)
     return target
