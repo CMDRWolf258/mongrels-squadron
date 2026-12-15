@@ -9,6 +9,8 @@ import http.client
 import json
 import math
 import time
+from urllib.parse import urlencode
+from mission_observation import normalize_requirement
 
 from website_credentials import CredentialStore
 from website_identity import _get,identity_record,PATH,MAX_RESPONSE
@@ -19,6 +21,8 @@ REFRESH_SECONDS=60
 FAILURE_SECONDS=120
 EXPIRY_SECONDS=300
 MAX_FEED_BYTES=2*1024*1024
+MISSION_SYNC_PATH='/api/operations/scout-mission-sync'
+MISSION_REFRESH_SECONDS=240
 
 # The existing server is authoritative for these public-to-the-owner HUD
 # sections. Retain their original field names and types, not raw credentials
@@ -158,12 +162,43 @@ def fetch_hud_feed(root,commander,*,store_factory=CredentialStore,connection_fac
         return status["status"],None
     return project_hud_feed(data,owner,commander)
 
+def fetch_mission_requirements(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection):
+    """Read the existing private mission cache; never send cargo or mission changes."""
+    token,state=store_factory(root).load()
+    if state!="loaded" or not token:
+        return "credential_"+state,None
+    status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+    if data is None:
+        return status["status"],None
+    record=identity_record(data)
+    if not record or record[1].casefold()!=commander.casefold():
+        return "commander_mismatch",None
+    path=MISSION_SYNC_PATH+"?"+urlencode({"commander":record[1]})
+    status,data=_get(token,path,512*1024,connection_factory=connection_factory)
+    if data is None:
+        return status["status"],None
+    missions=data.get("missions")
+    if data.get("version")!=1 or not isinstance(missions,list) or len(missions)>128:
+        return "invalid_response",None
+    result=[]
+    for raw in missions:
+        row=normalize_requirement(raw)
+        if row is None:
+            return "invalid_response",None
+        result.append(row)
+    from report_rehearsal import digest
+    return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"missions":result,
+                 "ownerKey":digest([record[0]])}
+
+
 class HudFeedWorker:
     """GUI-owned scheduling, single worker, no automatic requests on import."""
-    def __init__(self,root,*,fetcher=fetch_hud_feed,clock=time.monotonic):
+    def __init__(self,root,*,fetcher=fetch_hud_feed,clock=time.monotonic,refresh_seconds=REFRESH_SECONDS,expiry_seconds=EXPIRY_SECONDS):
         self.root=root
         self.fetcher=fetcher
         self.clock=clock
+        self.refresh_seconds=refresh_seconds
+        self.expiry_seconds=expiry_seconds
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutHudFeed")
         self.future=None
         self.pending_scope=None
@@ -196,7 +231,7 @@ class HudFeedWorker:
                 self.feed=feed if status=="ok" else None
                 self.updated=datetime.now(timezone.utc).isoformat()
                 self.error="" if self.feed is not None else status
-                self.next_at=now+(REFRESH_SECONDS if self.feed is not None else FAILURE_SECONDS)
+                self.next_at=now+(self.refresh_seconds if self.feed is not None else FAILURE_SECONDS)
             self.future=None
             self.pending_scope=None
         if scope is not None and self.future is None and now>=self.next_at:
@@ -208,7 +243,7 @@ class HudFeedWorker:
         feed=self.feed
         if feed is not None:
             generated=stamp(feed.get("generatedAt"))
-            if generated is None or not -5<=(now-generated).total_seconds()<=EXPIRY_SECONDS:
+            if generated is None or not -5<=(now-generated).total_seconds()<=self.expiry_seconds:
                 feed=None
         return feed,{"ok":feed is not None,"updatedAt":self.updated,
                      "error":"" if feed is not None else self.error or "feed_expired"}

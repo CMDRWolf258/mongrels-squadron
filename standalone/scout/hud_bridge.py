@@ -15,6 +15,7 @@ import time
 from urllib.parse import urlsplit,parse_qs
 from collections import deque
 from hud_observation import dashboard_projection,MAX_EVENTS
+from mission_observation import merged_requirements,cargo_needs
 
 from dev_bridge import LocalServer,project
 from inventory import stamp
@@ -105,6 +106,7 @@ def project_state(snapshot,session):
             "updatedAt":dev["observedAt"],"system":{"name":system["name"],"address":system["address"],
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
             "status":status,"siteFeed":None,"navigation":None,"exploration":None,
+            "missionIntelligence":snapshot.get("missionIntelligence"),
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
@@ -137,9 +139,12 @@ class HudBridge:
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
         self.feed_worker=None
+        self.mission_worker=None
         if preferences_root is not None:
-            from hud_website_feed import HudFeedWorker
+            from hud_website_feed import HudFeedWorker,fetch_mission_requirements,MISSION_REFRESH_SECONDS
             self.feed_worker=HudFeedWorker(preferences_root)
+            self.mission_worker=HudFeedWorker(preferences_root,fetcher=fetch_mission_requirements,
+                refresh_seconds=MISSION_REFRESH_SECONDS,expiry_seconds=600)
 
     def publish(self,snapshot):
         try:
@@ -183,8 +188,41 @@ class HudBridge:
                     if state["siteFeed"] is not None:
                         state["supportedCapabilities"].append("siteFeed")
                         state["unsupportedCapabilities"].remove("siteFeed")
+            local=(snapshot or {}).get("cargoMissions") or {}
+            remote=[]
+            mission_status={"ok":False,"error":"local_only"}
+            if self.mission_worker is not None:
+                # Remote requirements need a current, complete Frontier board.
+                active=local.get("activeIds")
+                scope=(self.session,state["commander"]) if state is not None and isinstance(active,list) and active else None
+                self.mission_worker.tick(scope)
+                if scope is not None:
+                    cached,mission_status=self.mission_worker.view()
+                    if cached is not None:
+                        remote=cached["missions"]
+            if state is not None:
+                state["missionSyncStatus"]={**mission_status,"writeEnabled":False}
+                if isinstance(local,dict):
+                    state["supportedCapabilities"].append("missionIntelligence")
+                    requirements=merged_requirements(local,remote)
+                    if state["cargo"] is not None:
+                        inventory=(snapshot.get("inventory") or {}).get("cargo") or {}
+                        state["cargo"]["missionNeeds"]=cargo_needs(requirements,inventory.get("items",[]))
+                if mission_status.get("ok"):
+                    state["supportedCapabilities"].append("missionSyncRead")
             self.state=state
             self.published=self.clock()
+
+    def mission_restore(self):
+        # Called on the GUI thread; the journal worker receives a detached
+        # owner/reader-scoped snapshot, never a live shared mission object.
+        if self.mission_worker is None or self.state is None:
+            return None
+        cached,status=self.mission_worker.view()
+        if cached is None or not status.get("ok"):
+            return None
+        return {"epoch":self.reader_epoch,"commander":self.state["commander"],
+                "ownerKey":cached.get("ownerKey"),"missions":[dict(row) for row in cached["missions"]]}
 
     def start(self):
         if self.server is not None:
@@ -246,6 +284,9 @@ class HudBridge:
         return "http://127.0.0.1:"+str(self.server.server_port)
 
     def close(self):
+        if self.mission_worker is not None:
+            self.mission_worker.close()
+            self.mission_worker=None
         if self.feed_worker is not None:
             self.feed_worker.close()
             self.feed_worker=None

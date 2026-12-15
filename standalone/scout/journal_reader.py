@@ -19,6 +19,7 @@ from activity_history import recover as recover_activity_history
 from snapshot_contract import SnapshotPreview
 from inventory import stamp
 from hud_observation import HudObservation
+from mission_observation import MissionIntelligence,CargoMissions
 
 
 MAX_LINE = 256 * 1024
@@ -192,12 +193,16 @@ class JournalReader:
         self._caught_up=False
         self._fresh_append=None
         self.hud=HudObservation()
+        self.mission_intelligence=MissionIntelligence()
+        self.cargo_missions=CargoMissions()
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self._caught_up=False
         if not preserve_surveyor:
             self._fresh_append=None
             self.hud.reset()
+            self.mission_intelligence=MissionIntelligence()
+            self.cargo_missions=CargoMissions()
         if self.shadow_surveyor is not None and not preserve_surveyor:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
@@ -369,6 +374,8 @@ class JournalReader:
                     if self.discarding or len(line) > MAX_LINE:
                         self._fresh_append=None
                         self.hud.reset()
+                        self.mission_intelligence=MissionIntelligence()
+                        self.cargo_missions=CargoMissions()
                         appending=False
                         self.discarding = not complete
                         self.offset = stream.tell()
@@ -389,6 +396,8 @@ class JournalReader:
                     except (ValueError, UnicodeError, RecursionError):
                         self._fresh_append=None
                         self.hud.reset()
+                        self.mission_intelligence=MissionIntelligence()
+                        self.cargo_missions=CargoMissions()
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -399,6 +408,8 @@ class JournalReader:
                     if not isinstance(event,dict):
                         self._fresh_append=None
                         self.hud.reset()
+                        self.mission_intelligence=MissionIntelligence()
+                        self.cargo_missions=CargoMissions()
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -411,6 +422,8 @@ class JournalReader:
                         if previous_commander != self.observation.commander:
                             self._fresh_append=None
                             self.hud.reset()
+                            self.mission_intelligence=MissionIntelligence()
+                            self.cargo_missions=CargoMissions()
                             self.inventory = ShipInventory()
                             self.navigation.reset()
                             self.route.reset()
@@ -437,6 +450,10 @@ class JournalReader:
                                 live_append=bool(appending and newest==latest and self._fresh_append
                                 and not self.observation.shutdown_observed))
                             self.route.observe(event, self.observation.commander, self.navigation.system)
+                            station=(self.hud.station or {}).get("name","")
+                            self.mission_intelligence.observe(self.observation.commander,event,
+                                self.observation.system,station)
+                            self.cargo_missions.observe(event)
                             self.shadow.observe(self.observation.commander, event)
                             if self.activity is not None:
                                 source_identity={"file":newest.name,"offset":start,"sha256":sha256(line).hexdigest()}
@@ -444,6 +461,10 @@ class JournalReader:
                                 self.snapshot_preview.observe(self.observation.commander,event,source_identity)
                                 if self.report_capture is not None and self.report_capture.active:
                                     shapes=[]
+                                    if getattr(self.report_capture,"supports_mission_sync",False):
+                                        operation=self.cargo_missions.operation(event,self.observation.commander)
+                                        if operation is not None:
+                                            shapes.append(("mission_sync",source_identity,operation))
                                     if self.activity.rows:
                                         row=self.activity.rows[-1]
                                         if row.get("sourceIdentity")==source_identity and row.get("offlineContractRow") is not None:
@@ -482,6 +503,8 @@ class JournalReader:
             self._caught_up=False
             self._fresh_append=None
             self.hud.reset()
+            self.mission_intelligence=MissionIntelligence()
+            self.cargo_missions=CargoMissions()
             if self.report_capture is not None:
                 self.report_capture.halt("journal_unavailable")
             # Do not serve previously observed identity as a fresh successful read.
@@ -514,6 +537,8 @@ class JournalReader:
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
                 "hudObservation":self.hud.view() if status=="observed" else None,
+                "missionIntelligence":self.mission_intelligence.snapshot(datetime.now(timezone.utc).timestamp()) if status=="observed" else None,
+                "cargoMissions":self.cargo_missions.view() if status=="observed" else None,
                 "navigationObservation": self.navigation.snapshot() if status == "observed" else None,
                 "routeRecovery": self.route.snapshot(recovering=unread) if status == "observed" else None,
                 "inventory": self.inventory.snapshot() if status == "observed" else None,

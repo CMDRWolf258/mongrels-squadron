@@ -9,9 +9,10 @@ import json
 import re
 
 from inventory import stamp
+from mission_observation import normalize_requirement,sync_id,commander_key
 from report_rehearsal import canonical,digest,KINDS
 
-LIMITS={"activity":96000,"snapshot":128000}
+LIMITS={"activity":96000,"snapshot":128000,"mission_sync":36000}
 MAX_REPLY=32768
 MAX_ATTEMPTS=5
 
@@ -24,6 +25,28 @@ class Decision:
 
 
 def prepare(kind,payload):
+    if kind=="mission_sync":
+        if not isinstance(payload,dict) or set(payload)!={"timestamp","commander","operation"}:
+            raise ValueError("Invalid mission envelope")
+        commander=payload["commander"]
+        op=payload["operation"]
+        if (not isinstance(commander,str) or not 0<len(commander)<=80 or commander_key(commander)!=commander
+                or not isinstance(op,dict) or sync_id(op.get("missionId")) is None
+                or not same_stamp(op.get("occurredAt"),payload["timestamp"])):
+            raise ValueError("Invalid mission operation")
+        fields={"missionId","occurredAt","kind"}
+        if op.get("kind")=="upsert":
+            row=normalize_requirement(op.get("mission"))
+            if (row is None or row["missionId"]!=op["missionId"]
+                    or not same_stamp(row["updatedAt"],op["occurredAt"])
+                    or set(op)!=fields|{"mission"} or row!=op["mission"]):
+                raise ValueError("Invalid mission requirement")
+        elif op.get("kind")!="closed" or set(op)!=fields:
+            raise ValueError("Invalid mission closure")
+        raw=canonical({"version":1,"commander":commander,"operations":[op]}).encode("ascii")
+        if len(raw)>LIMITS["mission_sync"]:
+            raise ValueError("Mission report exceeds size limit")
+        return "mission_sync",raw
     if kind not in KINDS or not isinstance(payload,dict):
         raise ValueError("Unsupported report")
     if stamp(payload.get("timestamp")) is None:
@@ -87,6 +110,12 @@ def classify(kind,payload,status,raw,attempt=1):
         return Decision("review","authorization_rejected")
     if status in (400,413,422) and data and data.get("ok") is False:
         return Decision("review","report_rejected")
+    if kind=="mission_sync":
+        if (200<=status<300 and data and data.get("ok") is True
+                and type(data.get("accepted")) is int and data["accepted"]==1
+                and type(data.get("changed")) is bool):
+            return Decision("simulated","mission_operation_accepted")
+        return Decision("review","mission_receipt_unconfirmed")
     if not 200<=status<300 or not data or data.get("ok") is not True or data.get("accepted") is not True:
         return Decision("review","unconfirmed_response")
     if kind=="activity":

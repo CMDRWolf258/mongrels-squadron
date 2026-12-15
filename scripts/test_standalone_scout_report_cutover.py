@@ -368,3 +368,44 @@ for new_commander,skip in (("Pilot",False),("Other",False),("Pilot",True)):
             factory.assert_not_called()
             cap.close()
 print("Clean game restart continuity, startup identity and skipped session guards passed")
+
+
+# Mission sync is captured at the same live reporting boundary, not from replay.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),
+        event("LoadGame",Commander="Pilot",GameMode="Solo"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42),
+        event("MissionAccepted",2,MissionID=1,Commodity="Gold",Count=100,Faction="Mongrels"),
+        event("Missions",3,Active=[{"MissionID":1}]))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    snap=reader.poll()
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    factory=Mock()
+    conn=factory.return_value
+    response=conn.getresponse.return_value
+    response.status=200
+    response.getheader.return_value="application/json"
+    response.read.return_value=b'{"ok":true,"accepted":1,"changed":true}'
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=transport)
+        cap.arm(reader,snap)
+        assert cap.summary()["newReports"]==0
+        clock[0]=datetime(2026,12,13,10,0,20,tzinfo=timezone.utc)
+        append(path,event("CargoDepot",10,MissionID=1,TotalItemsToDeliver=100,ItemsDelivered=30))
+        reader.poll()
+        assert cap.summary()["outboxStates"]=={"pending":1}
+        assert cap.tick_delivery()=="acknowledged"
+        assert conn.request.call_args.args==("POST","/api/operations/scout-mission-sync")
+        body=json.loads(conn.request.call_args.kwargs["body"])
+        assert body["commander"]=="pilot" and body["operations"][0]["mission"]["delivered"]==30
+        append(path,event("MissionAbandoned",15,MissionID=1))
+        reader.poll()
+        clock[0]=datetime(2026,12,13,10,0,56,tzinfo=timezone.utc)
+        assert cap.tick_delivery()=="acknowledged"
+        assert json.loads(conn.request.call_args.kwargs["body"])["operations"][0]["kind"]=="closed"
+        cap.close()
+print("Mission sync actual gated capture, fixed endpoint, acknowledgment and historical exclusion passed")
