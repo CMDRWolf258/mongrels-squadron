@@ -16,6 +16,14 @@
 :root[data-animations=false] *{transition:none!important;animation:none!important}
 .preferences{display:grid;gap:14px;margin-top:16px}.pref-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 0;border-bottom:1px solid var(--line)}.pref-row:last-child{border:0}.pref-row .muted{margin-top:5px;line-height:1.5}
 .switch{flex:none;width:52px;height:29px;border:1px solid #506981;border-radius:30px;background:#273a4d;position:relative;transition:background .2s,border-color .2s;cursor:pointer}.switch:before{content:"";position:absolute;left:4px;top:4px;width:19px;height:19px;border-radius:50%;background:#c5d4e2;transition:transform .2s}.switch[aria-checked=true]{background:#1b678c;border-color:var(--accent)}.switch[aria-checked=true]:before{transform:translateX(23px);background:#fff}.switch:hover{border-color:var(--accent);box-shadow:0 0 10px #62c8ff22}.switch:disabled,.select:disabled{opacity:.45;cursor:default}.select{font:inherit;color:var(--text);background:#1a2c3f;border:1px solid var(--line);border-radius:8px;min-height:42px;padding:8px 14px;min-width:158px}.select:hover,.select:focus-visible{border-color:var(--accent);outline:1px solid var(--accent)}
+
+@property --progress{syntax:'<number>';inherits:false;initial-value:0}
+.dial{--progress:0;--dial-color:var(--accent);height:105px;width:105px;border-radius:50%;display:grid;place-items:center;position:relative;background:conic-gradient(from 225deg,var(--dial-color) calc(var(--progress)*270deg),#253b50 0deg 270deg,transparent 270deg);transition:--progress .4s ease;margin:8px auto 0}
+.dial:before{content:"";position:absolute;inset:8px;background:var(--panel);border-radius:50%;border:1px solid var(--line)}
+.dial strong{z-index:1;font:600 23px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.dial-unknown{opacity:.5}
+.telemetry-dial .metric{text-align:center;font-size:20px}
+.telemetry-dial .muted{text-align:center}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span> MONGREL<small>SCOUT // X</small></div><div class="eyebrow">Command deck</div><nav id="nav"></nav><div class="foot">INTERACTIVE PREVIEW<br>Local engine · No writer authority</div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -34,7 +42,7 @@ function drawActions(){const host=$("page-actions");host.replaceChildren();text(
 window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences()});
 const text=(el,v)=>{el.textContent=v??"—"};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
-function cards(container,rows){container.replaceChildren();for(const [name,value,detail,ratio,tone] of rows){const card=node("article","card service");card.append(node("div","eyebrow",name));const v=node("div",tone?"status":"metric",value);if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted",detail));if(Number.isFinite(ratio)){const gauge=node("div","gauge"),bar=node("span");bar.style.width=Math.max(0,Math.min(100,ratio*100))+"%";gauge.append(bar);card.append(gauge)}container.append(card)}}
+function cards(container,rows){const signature=JSON.stringify(rows);if(container.dataset.signature===signature)return;container.dataset.signature=signature;container.replaceChildren();for(const [name,value,detail,ratio,tone] of rows){const card=node("article","card service");card.append(node("div","eyebrow",name));const v=node("div",tone?"status":"metric",value);if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted",detail));if(container.id==="telemetry"&&(name==="Fuel"||name==="Cargo")){card.classList.add("telemetry-dial");const known=Number.isFinite(ratio),fraction=known?Math.max(0,Math.min(1,ratio)):0;const dial=node("div","dial"+(known?"":" dial-unknown"));dial.style.setProperty("--progress",String(fraction));dial.append(node("strong","",known?Math.round(fraction*100)+"%":"—"));card.insertBefore(dial,v)}else if(Number.isFinite(ratio)){const gauge=node("div","gauge"),bar=node("span");bar.style.width=Math.max(0,Math.min(100,ratio*100))+"%";gauge.append(bar);card.append(gauge)}container.append(card)}}
 const preferenceControls={};
 const prefSpecs=[
  ["theme","Color theme","Choose Imperial Blue or Arctic Silver.","theme",null],
