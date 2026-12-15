@@ -15,6 +15,9 @@ def numeric(value):
 def mapping(value):
     return value if isinstance(value,dict) else {}
 
+def ledger_number(value):
+    return value if type(value) is int and abs(value)<=10**15 else None
+
 def activity_view(snapshot,fresh):
     history=mapping(mapping(snapshot).get("commanderActivity")) if fresh else {}
     sessions=history.get("sessions")
@@ -31,15 +34,15 @@ def activity_view(snapshot,fresh):
         totals=mapping(session.get("totals"))
         categories=("Missions","Trade","Combat","Exploration","Colonization","Mining","Exobiology")
         items=[]
-        for row in reversed(rows[-25:]):
+        for row in reversed(rows[-15:]):
             if not isinstance(row,dict) or row.get("category") not in categories:
                 continue
             value=row.get("value")
-            items.append({**{k:label(row.get(k))[:64] for k in ("time","category","event","system","station","status","unit")},
+            items.append({**{k:label(row.get(k))[:48] for k in ("time","category","event","system","station","status","unit")},
                           "value":value if type(value) is int and abs(value)<=10**15 else None})
         result.append({"session":label(session.get("session")),"closed":session.get("closed") is True,
                        "retained":len(rows),"omitted":numeric(session.get("omitted")) or 0,
-                       "totals":{k:{name:numeric(mapping(totals.get(k)).get(name)) for name in ("count","qualifiedValue")} for k in categories},
+                       "totals":{k:{name:ledger_number(mapping(totals.get(k)).get(name)) for name in ("count","qualifiedValue")} for k in categories},
                        "rows":items})
     return result
 
