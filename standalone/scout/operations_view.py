@@ -40,7 +40,7 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         state={}
     runtime=mapping(snap.get("reportingRuntime")) if fresh else {}
     outbox=mapping(snap.get("dashboardOutbox")) if fresh else {}
-    states=runtime.get("outboxStates") if runtime else outbox.get("states")
+    states=runtime.get("outboxStates") if runtime else outbox.get("states") if outbox.get("status") in ("clear","review_required","not_created") else None
     counts=states if isinstance(states,dict) and all(count(v) is not None for v in states.values()) else None
     if not fresh or not isinstance(counts,dict):
         pending=review=ack=None
@@ -98,7 +98,7 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     services=[journal,hud,website,rs,fs,ss,ts,ns]
     if not fresh:
         health=("WAITING FOR JOURNAL","muted")
-    elif review is not None and review>0 or any(s["tone"]=="warn" for s in (website,rs)):
+    elif (review is not None and review>0) or any(s["tone"]=="warn" for s in (website,rs)):
         health=("ATTENTION REQUIRED","warn")
     elif current:
         health=("SESSION OBSERVED","good")
