@@ -216,7 +216,7 @@ class JournalReader:
 
     def _next_clean_session(self,newest,stream,candidates):
         """Only an observed clean shutdown and an unskipped new part 1 qualify."""
-        if (self.path is None or not self._caught_up or self.discarding
+        if (self.path is None or self.partial_line or self.discarding
                 or not self.observation.shutdown_observed):
             return None
         old_session,_=journal_key(self.path)
@@ -271,7 +271,18 @@ class JournalReader:
 
     def _select_part(self, newest: Path) -> Path:
         parts = self._replay_parts(newest)
-        if self.path is None or journal_key(self.path)[0] != journal_key(newest)[0]:
+        if self.path is None:
+            return parts[0]
+        if journal_key(self.path)[0] != journal_key(newest)[0]:
+            # A new session may appear before we poll the old Shutdown line.
+            # Finish reading that exact file before verifying the rollover.
+            if self.report_capture is not None and self.report_capture.active and not self.partial_line:
+                try:
+                    stat=self.path.stat()
+                    if (stat.st_dev,stat.st_ino)==self.identity and stat.st_size>self.offset:
+                        return self.path
+                except OSError:
+                    pass
             return parts[0]
         if self.path == newest or self.path not in parts:
             return newest
@@ -361,6 +372,9 @@ class JournalReader:
                     if not isinstance(event,dict):
                         self._fresh_append=None
                         appending=False
+                        if self.activity is not None:
+                            self.activity.invalidate()
+                            self.snapshot_preview.invalidate()
                         if self.report_capture is not None:
                             self.report_capture.halt("journal_gap")
                     if isinstance(event, dict):
