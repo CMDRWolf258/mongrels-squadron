@@ -178,7 +178,7 @@ class Desktop:
                    command=self.show_website).pack(side="right", padx=4)
         integration_controls=tk.Frame(frame,bg=BG)
         integration_controls.pack(fill="x",pady=(0,6))
-        self.hud_button = ttk.Button(integration_controls,text="Connect HUD",style="Scout.TButton",command=self.toggle_hud_bridge)
+        self.hud_button = ttk.Button(integration_controls,text="Cancel HUD restore" if self.restore_pending else "Connect HUD",style="Scout.TButton",command=self.toggle_hud_bridge)
         self.hud_button.pack(side="left",padx=(0,4))
         self.persistent_surveyor_button=ttk.Button(integration_controls,text="Enable persistent Surveyor",style="Scout.TButton",
             command=self.toggle_persistent_surveyor)
@@ -267,6 +267,8 @@ class Desktop:
         self.directory = Path(directory).absolute()
         self.restore_pending=False
         self.restore_surveyor_pending=None
+        if getattr(self,"hud_button",None) is not None and self.hud_bridge is None:
+            self.hud_button.configure(text="Connect HUD")
         if getattr(self,"integration_restore",{}).get("surveyor") is not None:
             self.remember_integrations(bool(self.integration_restore["hud"]))
         try:
@@ -666,6 +668,8 @@ class Desktop:
             self.restore_pending=False
             if not self.connect_hud_bridge():
                 self.restore_surveyor_pending=None
+                self.remember_integrations(False)
+                self.hud_button.configure(text="Connect HUD")
                 self.settings_text.set("HUD restore blocked: port occupied or bridge unavailable. Disconnect EDMC before reconnecting.")
                 return
         scope=self.restore_surveyor_pending
@@ -679,6 +683,12 @@ class Desktop:
         self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,scope)
 
     def toggle_hud_bridge(self):
+        if getattr(self,"restore_pending",False) and self.hud_bridge is None:
+            self.restore_pending=False
+            self.restore_surveyor_pending=None
+            self.remember_integrations(False)
+            self.hud_button.configure(text="Connect HUD")
+            return
         self.restore_pending=False
         self.restore_surveyor_pending=None
         if self.hud_bridge is not None:
@@ -700,11 +710,13 @@ class Desktop:
         if self.hud_bridge is not None:
             return True
         from hud_bridge import HudBridge
-        bridge=HudBridge(preferences_root=self.preferences_root,raven_enabled=True)
+        bridge=None
         try:
+            bridge=HudBridge(preferences_root=self.preferences_root,raven_enabled=True)
             bridge.start()
-        except OSError:
-            bridge.close()
+        except (OSError,RuntimeError,ImportError):
+            if bridge is not None:
+                bridge.close()
             return False
         self.hud_bridge=bridge
         reporting=getattr(self,"reporting",None)
