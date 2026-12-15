@@ -72,7 +72,7 @@ const actions={Connections:[["HUD connection","hud_control"],["Website credentia
 function drawActions(){const host=$("page-actions");host.replaceChildren();text($("action-status"),"");for(const [label,action] of actions[current]||[]){const b=node("button","action",label);b.type="button";b.disabled=!window.pywebview?.api?.request||actionBusy;b.addEventListener("click",async()=>{if(actionBusy||!window.pywebview?.api?.request)return;actionBusy=true;for(const x of host.children)x.disabled=true;try{const ok=await window.pywebview.api.request(action);text($("action-status"),ok?(action==="return_to_deck"?"Request sent · close any native dialogs first.":action==="exit_scout"?"Confirm exit in the native window.":"Request sent · continue in the existing Scout window."):"Request not accepted. Try again.");}catch{text($("action-status"),"Local controls unavailable.");}finally{actionBusy=false;for(const x of host.children)x.disabled=false;}});host.append(b)}}
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();announceReady()});
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();announceReady()});
 const text=(el,v)=>{el.textContent=v??"—"};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){const signature=JSON.stringify(rows);if(container.dataset.signature===signature)return;container.dataset.signature=signature;container.replaceChildren();for(const [name,value,detail,ratio,tone] of rows){const card=node("article","card service");card.append(node("div","eyebrow",name));const v=node("div",tone?"status":"metric",value);if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted",detail));if(container.id==="telemetry"&&(name==="Fuel"||name==="Cargo")){card.classList.add("telemetry-dial");const known=Number.isFinite(ratio),fraction=known?Math.max(0,Math.min(1,ratio)):0;const dial=node("div","dial"+(known?"":" dial-unknown"));dial.style.setProperty("--progress",String(fraction));dial.append(node("strong","",known?Math.round(fraction*100)+"%":"—"));card.insertBefore(dial,v)}else if(container.id==="telemetry"&&name==="Power distribution"){const bars=node("div","power-bars"),values=model?.telemetry?.pips;for(const [i,caption] of ["SYS","ENG","WEP"].entries()){const line=node("div","power-line"),segments=node("div","power-segments");for(let k=0;k<8;k++)segments.append(node("i",Array.isArray(values)&&k<Math.round(values[i]*2)?"on":""));line.append(node("span","muted",caption),segments);bars.append(line)}card.append(bars)}else if(container.id==="telemetry"&&name==="Shields"){v.classList.add("shield-indicator");v.dataset.state=value==="UP"?"up":value==="DOWN"?"down":"unknown"}else if(Number.isFinite(ratio)){const gauge=node("div","gauge"),bar=node("span");bar.style.width=Math.max(0,Math.min(100,ratio*100))+"%";gauge.append(bar);card.append(gauge)}container.append(card)}}
@@ -112,10 +112,24 @@ function drawSetup(){
  const saved=v=>v===true?"Protected file present":v===false?"Not saved":"Unknown";
  const items=[["01 / JOURNAL",journal?.state||"Waiting",journal?.detail||"Choose the Elite journal directory."],
  ["02 / HUD",setup.hudRestoring?"Restore pending":setup.hudConnected===true?"Connected locally":setup.hudConnected===false?"Disconnected":"Unknown","Use the existing confirmation before changing bridge ownership."],
- ["03 / WEBSITE",saved(setup.websiteSaved),"Separate Scout token. File presence is not identity verification."],
+ ["03 / WEBSITE",setup.busy?"Checking identity…":setup.websiteVerified===true?"Commander verified":saved(setup.websiteSaved),setup.websiteMessage||"Separate Scout token. File presence is not identity verification."],
  ["04 / RAVEN",saved(setup.ravenSaved),"Separate API key. File presence is not account verification."]];
- const sig=JSON.stringify(items);if(grid.dataset.signature===sig)return;grid.dataset.signature=sig;grid.replaceChildren();
- for(const [step,state,detail] of items){const item=node("article","card setup-card");item.append(node("div","step",step),node("strong","",state),node("div","muted",detail));grid.append(item)}
+ const sig=JSON.stringify([items,!!window.pywebview?.api?.request,setup.busy,setup.sequence]);if(grid.dataset.signature===sig)return;grid.dataset.signature=sig;grid.replaceChildren();
+ for(const [step,state,detail] of items){
+  const item=node("article","card setup-card");
+  item.append(node("div","step",step),node("strong","",state),node("div","muted",detail));
+  if(step==="03 / WEBSITE"){
+   const button=node("button","action","Verify saved identity");button.id="verify-website";button.type="button";
+   button.disabled=setup.websiteSaved!==true||setup.busy===true||!window.pywebview?.api?.request;
+   button.addEventListener("click",async()=>{
+    button.disabled=true;
+    try{const ok=await window.pywebview.api.request("verify_saved_website");text($("action-status"),ok?"Identity check requested · see website connection card for result.":"Request not accepted. Try again.");}
+    catch{text($("action-status"),"Local controls unavailable.")}
+    finally{if(button.isConnected)button.disabled=setup.busy===true;}
+   });item.append(button);
+  }
+  grid.append(item)
+ }
 }
 const preferenceControls={};
 const prefSpecs=[
