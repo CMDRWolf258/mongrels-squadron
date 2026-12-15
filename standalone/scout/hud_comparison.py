@@ -119,7 +119,35 @@ def compare(development, production, now=None):
     dev_time = timestamp(dev.get("observedAt"))
     prod_time = timestamp(prod.get("updatedAt"))
     if dev_time is None or prod_time is None or abs((dev_time-prod_time).total_seconds()) > MAX_OBSERVATION_SKEW:
+        # EDMC updatedAt can be a dashboard event; standalone observedAt is
+        # a journal event. Do not discard safe diagnostic values or treat
+        # asynchronous snapshots as qualified matches.
         result["status"] = "observation_times_not_aligned"
+        result["observationTimes"] = {
+            "standalone": dev_time.isoformat() if dev_time else None,
+            "production": prod_time.isoformat() if prod_time else None,
+            "skewSeconds": round(abs((dev_time-prod_time).total_seconds()), 2)
+                if dev_time and prod_time else None,
+        }
+        a_ship, b_ship = mapping(dev.get("ship")), mapping(prod.get("ship"))
+        b_cargo = mapping(prod.get("cargo"))
+        a_nav = mapping(mapping(dev.get("navigationObservation")).get("system"))
+        pairs = {
+            "system": (label(dev.get("system")), label(mapping(prod.get("system")).get("name"))),
+            "systemAddress": (address(a_nav.get("address")), address(mapping(prod.get("system")).get("address"))),
+            "shipName": (label(a_ship.get("name")), label(b_ship.get("name"))),
+            "shipType": (label(a_ship.get("type")), label(b_ship.get("type"))),
+            "shipId": (count(a_ship.get("shipId")), count(b_ship.get("shipId"))),
+            "shipIdent": (label(a_ship.get("ident")), label(b_ship.get("ident"))),
+            **{key: (amount(a_ship.get(key)), amount(b_ship.get(key)))
+               for key in ("maxJumpRange", "unladenMass", "fuelCapacity", "fuelReserveCapacity")},
+            "fuelScoopInstalled": (boolean(a_ship.get("fuelScoopInstalled")), boolean(b_ship.get("fuelScoopInstalled"))),
+            "cargoCapacity": (count(a_ship.get("cargoCapacity")), count(b_ship.get("cargoCapacity"))),
+            "cargoCount": (count(dev.get("cargoCount")), count(b_cargo.get("used"))),
+        }
+        result["fields"] = {key: {"standalone": a, "production": b,
+                                  "status": "unknown", "reason": "snapshot_times_not_aligned"}
+                            for key, (a, b) in pairs.items()}
         return result
     # Matching timestamps are not evidence of live play. Historical comparisons only.
     dev_ship, prod_ship = mapping(dev.get("ship")), mapping(prod.get("ship"))

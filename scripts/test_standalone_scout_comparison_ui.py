@@ -23,6 +23,11 @@ assert rows[1][-1] == "Unknown"
 assert evidence(sample, "system") == "Evidence unavailable"
 assert evidence({"status":"compared_historical","fields":{"cargoCount":{"reason":"cargo_times_not_aligned"}}}, "cargoCount") == "Cargo times differ"
 assert evidence({"status":"stale_development"}, "system") == ""
+unaligned = {"status":"observation_times_not_aligned","observationTimes":{"standalone":"2026-12-15T06:00:00+00:00","production":"2026-12-15T06:00:10+00:00","skewSeconds":10},"fields":{"system":{"production":"Diaba","standalone":"Diaba","status":"unknown","reason":"snapshot_times_not_aligned"}}}
+summary, rows = presentation(unaligned)
+assert "10.00 s apart" in summary and "EDMC:" in summary and "Standalone:" in summary
+assert rows[0][1:] == ("Diaba","Diaba","Unknown")
+assert evidence(unaligned,"system") == "Unqualified snapshot"
 for status in ("stale_development","connection_or_contract_error","commander_not_matched"):
     _, rows = presentation({**sample,"status":status})
     assert all(row[1:] == ("Unknown","Unknown","Unknown") for row in rows)

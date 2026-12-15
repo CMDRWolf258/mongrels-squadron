@@ -35,7 +35,7 @@ STATUS = {
 
 def presentation(result):
     status = result.get("status") if isinstance(result, dict) else None
-    fields = result.get("fields", {}) if status == "compared_historical" else {}
+    fields = result.get("fields", {}) if status in {"compared_historical", "observation_times_not_aligned"} else {}
     rows = []
     for key, label in LABELS:
         field = fields.get(key, {})
@@ -48,10 +48,19 @@ def presentation(result):
             state = "unknown"
         rows.append((label, display(field.get("production")),
                      display(field.get("standalone")), state.capitalize()))
-    return STATUS.get(status, "Comparison not available"), rows
+    summary = STATUS.get(status, "Comparison not available")
+    if status == "observation_times_not_aligned":
+        times = result.get("observationTimes") or {}
+        skew = times.get("skewSeconds")
+        delta = f"{skew:.2f} s apart" if type(skew) in (int, float) else "Missing timestamp"
+        summary += (f" · {delta} · unqualified values only\n"
+                    f"EDMC: {times.get('production') or 'Unknown'}\n"
+                    f"Standalone: {times.get('standalone') or 'Unknown'}")
+    return summary, rows
 
 EVIDENCE = {
     "snapshot_values_only": "Snapshot only",
+    "snapshot_times_not_aligned": "Unqualified snapshot",
     "cargo_timestamps_aligned": "Cargo times aligned",
     "ship_identity_mismatch": "Different ship IDs",
     "value_unavailable": "Value unavailable",
@@ -72,7 +81,7 @@ EVIDENCE = {
 
 
 def evidence(result, key):
-    if not isinstance(result, dict) or result.get("status") != "compared_historical":
+    if not isinstance(result, dict) or result.get("status") not in {"compared_historical", "observation_times_not_aligned"}:
         return ""
     field = result.get("fields", {}).get(key, {})
     return EVIDENCE.get(field.get("reason"), "Evidence unavailable")
