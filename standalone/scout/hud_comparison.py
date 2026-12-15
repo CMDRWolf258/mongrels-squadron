@@ -118,9 +118,32 @@ def compare(development, production, now=None):
         return result
     dev_time = timestamp(dev.get("observedAt"))
     prod_time = timestamp(prod.get("updatedAt"))
-    if dev_time is None or prod_time is None or abs((dev_time-prod_time).total_seconds()) > MAX_OBSERVATION_SKEW:
+    skew = abs((dev_time-prod_time).total_seconds()) if dev_time is not None and prod_time is not None else None
+    snapshot_aligned = (skew is not None and skew <= MAX_OBSERVATION_SKEW
+                        and dev_time <= now and prod_time <= now)
+    result["observationTiming"] = {
+        "standaloneJournalAt": dev_time.isoformat() if dev_time else None,
+        "productionUpdatedAt": prod_time.isoformat() if prod_time else None,
+        "skewSeconds": round(skew, 2) if skew is not None else None,
+        "snapshotAligned": snapshot_aligned,
+    }
+    if dev_time is None or dev_time > now:
         result["status"] = "observation_times_not_aligned"
         return result
+    # EDMC updatedAt can come from Status.json, not the last journal event.
+    # A scoped arrival in journalSystem is independent exact journal evidence.
+    prod_system = mapping(prod.get("system"))
+    prod_arrival = mapping(prod.get("journalSystem"))
+    arrival_at = timestamp(prod_arrival.get("timestamp"))
+    dev_arrival_at = timestamp(dev.get("systemObservedAt"))
+    prod_address = address(prod_system.get("address"))
+    arrival_aligned = (
+        arrival_at is not None and arrival_at == dev_arrival_at and arrival_at <= dev_time
+        and arrival_at <= now and dev.get("systemSource") in ("Location","FSDJump","CarrierJump")
+        and prod_address is not None and address(prod_arrival.get("address")) == prod_address
+        and bool(label(prod_system.get("name")))
+        and label(prod_arrival.get("system")).casefold() == label(prod_system.get("name")).casefold()
+    )
     # Matching timestamps are not evidence of live play. Historical comparisons only.
     dev_ship, prod_ship = mapping(dev.get("ship")), mapping(prod.get("ship"))
     prod_cargo = mapping(prod.get("cargo"))
@@ -175,7 +198,11 @@ def compare(development, production, now=None):
                 reason = "production_cargo_after_sample"
             else:
                 reason = "cargo_timestamps_aligned"
-        comparable = reason in {"snapshot_values_only", "cargo_timestamps_aligned"}
+        elif key == "system" and arrival_aligned:
+            reason = "system_journal_times_aligned"
+        elif not snapshot_aligned:
+            reason = "snapshot_times_not_aligned"
+        comparable = reason in {"snapshot_values_only", "cargo_timestamps_aligned", "system_journal_times_aligned"}
         if not comparable:
             state = "unknown"
         elif (abs(a-b) <= 0.01 if key in ("maxJumpRange", "unladenMass", "fuelCapacity", "fuelReserveCapacity")
@@ -187,7 +214,8 @@ def compare(development, production, now=None):
             "standalone": a, "production": b, "status": state, "reason": reason,
             "standaloneObservedAt": dev_stamp.isoformat() if dev_stamp else None,
             "standaloneSource": source,
-            "productionObservedAt": prod_cargo_stamp.isoformat() if key == "cargoCount" and prod_cargo_stamp else None,
+            "productionObservedAt": (prod_cargo_stamp.isoformat() if key == "cargoCount" and prod_cargo_stamp
+                                     else arrival_at.isoformat() if key == "system" and arrival_aligned else None),
         }
     # Production system address is comparable at snapshot level; production
     # combat target and squadron route are not the game FSD target/route.
@@ -204,10 +232,13 @@ def compare(development, production, now=None):
                       label(location.get("name")).casefold() == label(dev.get("system")).casefold())
     a_address = address(location.get("address")) if valid_location else None
     b_address = address(mapping(prod.get("system")).get("address"))
-    state = "unknown" if a_address is None or b_address is None else "match" if a_address == b_address else "difference"
+    address_reason = result["fields"]["system"]["reason"]
+    if a_address is None or b_address is None:
+        address_reason = "value_unavailable"
+    state = ("match" if a_address == b_address else "difference") if address_reason in (
+        "snapshot_values_only","system_journal_times_aligned") else "unknown"
     result["fields"]["systemAddress"] = {**result["fields"]["system"],
-        "standalone":a_address,"production":b_address,"status":state,
-        "reason":"snapshot_values_only" if state != "unknown" else "value_unavailable"}
+        "standalone":a_address,"production":b_address,"status":state,"reason":address_reason}
     for key in ("target","routeSignal"):
         sample = nav[key]
         if sample is not None and timestamp(sample["observedAt"]) > dev_time:
@@ -300,7 +331,7 @@ def compare(development, production, now=None):
     result["explorationDiagnostics"] = survey
     result["expeditionDevelopment"] = project_session(dev.get("expeditionDevelopment"))
     result["expeditionCredits"] = project_credits(dev.get("expeditionCredits")) if result["expeditionDevelopment"]["status"] in ("active","ended") else project_credits(None)
-    result["status"] = "compared_historical"
+    result["status"] = "compared_historical" if snapshot_aligned else "observation_times_not_aligned"
     return result
 
 

@@ -31,7 +31,35 @@ assert compare({**dev,"recovering":True},prod,now)["status"] == "development_not
 assert compare({**dev,"shutdownObserved":True},prod,now)["status"] == "development_not_ready"
 assert compare({**dev,"commander":"Other"},prod,now)["status"] == "commander_not_matched"
 assert compare({**dev,"reportingEnabled":True},prod,now)["status"] == "invalid_development_contract"
-assert compare(dev,{**prod,"updatedAt":(now-timedelta(seconds=10)).isoformat()},now)["status"] == "observation_times_not_aligned"
+# A fresh dashboard can differ from a perfectly valid last journal event.
+unaligned = compare(dev,{**prod,"updatedAt":(now-timedelta(seconds=10)).isoformat()},now)
+assert unaligned["status"] == "observation_times_not_aligned"
+assert unaligned["observationTiming"]["skewSeconds"] == 10
+assert unaligned["fields"]["system"]["standalone"] == "Diaba"
+assert unaligned["fields"]["system"]["production"] == "Diaba"
+assert unaligned["fields"]["system"]["status"] == "unknown"
+assert unaligned["fields"]["system"]["reason"] == "snapshot_times_not_aligned"
+assert unaligned["fields"]["shipName"]["standalone"] == "Albatross"
+assert unaligned["fields"]["shipName"]["status"] == "unknown"
+assert unaligned["fields"]["cargoCount"]["status"] == "difference"
+assert unaligned["fields"]["cargoCount"]["reason"] == "cargo_timestamps_aligned"
+later = now + timedelta(seconds=30)
+journal_prod = {**prod,"updatedAt":later.isoformat(),
+    "system":{"name":"Diaba","address":"123"},
+    "journalSystem":{"system":"Diaba","address":"123","timestamp":stamp}}
+journal_dev = {**dev,"lastPublishedAt":later.isoformat(),
+    "navigationObservation":{"system":{"name":"Diaba","address":"123","source":"Location","observedAt":stamp}}}
+journal_result = compare(journal_dev,journal_prod,later)
+assert journal_result["status"] == "observation_times_not_aligned"
+assert journal_result["fields"]["system"]["status"] == "match"
+assert journal_result["fields"]["systemAddress"]["status"] == "match"
+assert journal_result["fields"]["system"]["reason"] == "system_journal_times_aligned"
+assert journal_result["fields"]["shipId"]["status"] == "unknown"
+stale_scope = {**journal_prod,"journalSystem":{**journal_prod["journalSystem"],"address":"999"}}
+assert compare(journal_dev,stale_scope,later)["fields"]["systemAddress"]["status"] == "unknown"
+assert compare(journal_dev,{**journal_prod,"journalSystem":{}},later)["fields"]["system"]["status"] == "unknown"
+assert not compare({**dev,"observedAt":""},prod,now)["fields"]
+assert not compare({**dev,"commander":"Other"},journal_prod,now)["fields"]
 assert compare(dev,{**prod,"cargo":{"used":0}},now)["fields"]["cargoCount"]["status"] == "unknown"
 assert result["fields"]["system"]["reason"] == "snapshot_values_only"
 assert result["fields"]["shipName"]["productionObservedAt"] is None
