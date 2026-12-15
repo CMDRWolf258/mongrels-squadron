@@ -116,3 +116,28 @@ assert settings["settings"]["result"]["ok"] is True
 assert "startWithWindows" not in settings["settings"]
 assert b"PRIVATE" not in encode(settings)
 print("Command Deck saved settings, desired state requests and result framing passed")
+
+from datetime import datetime,timezone
+from copy import deepcopy
+now=datetime.now(timezone.utc).isoformat()
+local=deepcopy(snapshot)
+local["inventory"]["ship"].update(source="Loadout",timestamp=now,shipId=8,UnladenMass=100,
+    FuelCapacity={"Main":32,"Reserve":1},MaxJumpRange=25.62)
+local["hudObservation"]={"loadAt":now,"dashboardInvalidatedAt":now}
+local["dashboard"]={"status":"observed","timestamp":now,"Flags":(1<<24)|(1<<3),"Flags2":0,
+    "cargo":0,"fuel":{"FuelMain":32,"FuelReservoir":.6},"pips":[1,4,1]}
+standalone=frame(local,None,age=1,bridge_open=False)
+assert standalone["telemetry"]["cargo"]==0
+assert abs(standalone["telemetry"]["currentMass"]-132.6)<.001
+assert frame(local,None,age=8)["telemetry"]["cargo"] is None
+row={"time":now,"category":"Trade","event":"MarketSell","system":"Diaba","station":"Port",
+     "status":"qualified","value":1234567890,"unit":"Cr","secret":"PRIVATE"}
+local["commanderActivity"]={"sessions":[{"session":"Test","rows":[row]*20,"closed":False,
+    "totals":{"Trade":{"count":20,"qualifiedValue":1234567890}},"omitted":0}]}
+m=frame(local,None,age=1,connections={"websiteSaved":True,"ravenSaved":False,"token":"PRIVATE"})
+assert len(m["activity"][0]["rows"])==15
+assert m["activity"][0]["totals"]["Trade"]["qualifiedValue"]==1234567890
+assert m["connections"]=={"websiteSaved":True,"ravenSaved":False}
+assert b"PRIVATE" not in encode(m)
+assert frame(local,None,age=8)["activity"]==[]
+print("Command Deck local ship telemetry, bounded activity timeline and protected setup indicators passed")
