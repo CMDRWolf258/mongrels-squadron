@@ -245,6 +245,9 @@ class LiveDeliveryCapture(DeliveryCapture):
         self.root=Path(root)/"report-delivery-live"
         self.lock=InstanceLock(self.root)
         self.resume_pending=resume_pending is True
+        self.session_pending=False
+        self.session_waiting_location=False
+        self.session_version=None
 
     def arm(self,reader,snapshot):
         if not LIVE_RELEASE_ENABLED:
@@ -255,6 +258,70 @@ class LiveDeliveryCapture(DeliveryCapture):
                 or self.transport.commander.casefold()!=obs["commander"].casefold()):
             raise PermissionError("Qualified website identity required")
         CutoverCapture.arm(self,reader,snapshot)
+        self.session_version=obs["game_version"]
+
+    def halt(self,reason):
+        if not self.active and self.reason=="session_ended" and reason!="session_ended":
+            self.reason=reason
+            if self.connection is not None:
+                self.connection.execute("UPDATE runs SET status=? WHERE id=?",(reason,self.run))
+            return
+        super().halt(reason)
+
+    def rotate_clean_session(self,previous,offset,new,identity,header):
+        """Continue only while the same process owns the verified boundary."""
+        if self.reason!="session_ended" or self.connection is None:
+            return False
+        from journal_reader import live_version
+        if (not LIVE_RELEASE_ENABLED or not isinstance(header,dict)
+                or not live_version(header.get("gameversion"))
+                or previous!=self.file or offset!=self.offset):
+            self.halt("session_continuity_unverified")
+            return False
+        when=stamp(header.get("timestamp"))
+        if when is None or when<=self.boundary or when>self.clock():
+            self.halt("session_clock_unverified")
+            return False
+        self.connection.execute("UPDATE runs SET cursor_file=?,cursor_offset=0,status='capturing' WHERE id=?",
+                                (new,self.run))
+        self.file,self.identity,self.offset=new,identity,0
+        self.segments={new:0}
+        self.session_pending=True
+        self.session_waiting_location=True
+        self.session_version=header["gameversion"]
+        self.active=True
+        self.reason="capturing"
+        return True
+
+    def accept(self,commander,identity,source,end,event,shapes):
+        if not self.active:
+            return
+        kind=event.get("event")
+        if kind=="Fileheader" and event.get("gameversion")!=self.session_version:
+            self.halt("session_version_changed")
+            return
+        if self.session_pending:
+            if (commander and commander!=self.commander) or shapes or kind=="Shutdown":
+                self.halt("session_identity_unverified")
+                return
+            if kind=="LoadGame":
+                if commander!=self.commander or event.get("GameMode") not in ("Open","Solo","Group"):
+                    self.halt("session_identity_unverified")
+                    return
+                self.session_pending=False
+            # Startup records without a commander advance the cursor only.
+            super().accept(self.commander,identity,source,end,event,[])
+            return
+        if kind=="LoadGame" and (commander!=self.commander or event.get("GameMode") not in ("Open","Solo","Group")):
+            self.halt("session_identity_unverified")
+            return
+        if self.session_waiting_location:
+            if kind in ("Location","FSDJump","CarrierJump") and event.get("StarSystem"):
+                self.session_waiting_location=False
+            elif shapes or kind=="Shutdown":
+                self.halt("session_location_unverified")
+                return
+        super().accept(commander,identity,source,end,event,shapes)
 
     def _before_new_run(self,db):
         super()._before_new_run(db)
@@ -289,6 +356,7 @@ class LiveDeliveryCapture(DeliveryCapture):
     def _delivery_allowed(self):
         return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)
                 and not self.transport.closed
+                and not self.session_pending and not self.session_waiting_location
                 and (self.active or self.reason=="session_ended"))
 
     def summary(self):
@@ -453,6 +521,8 @@ class ReportingWorker:
             # A clean shutdown ends capture, but already qualified reports can
             # drain while the owning process is still running.
             self.capture.tick_delivery()
+            return
+        if self.capture.active and (self.capture.session_pending or self.capture.session_waiting_location):
             return
         if not reader.reporting_evidence(snapshot,require_recent=False):
             self.capture.halt("journal_verification_lost")
