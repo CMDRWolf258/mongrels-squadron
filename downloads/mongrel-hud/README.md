@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.68 — iPad ship telemetry parity
+
+- Own-ship instruments in the iPad controller use the same display-only observations as desktop HUD, including valid retained fuel, mass, cargo and jump range. Raw navigation and reporting evidence is unchanged. Incomplete reserve fuel is labeled main only rather than assumed zero.
+
 ## Mongrel HUD 0.18.67 — Own-ship telemetry parity
 
 Remove the added Last Observed overlay line. Standalone Scout normalizes whole-tonne JSON cargo values and supplies display-only cargo, current mass and jump range where observed ship and fuel data permit. Freshness and scope limits remain internal; retained telemetry does not authorize routing or reporting. Update Scout and HUD together. EDMC telemetry behavior remains unchanged.
