@@ -87,7 +87,36 @@ const merged=await mergeEventsWithResult(env,owner,capi);
 const contributionRows=merged.events.filter(e=>e.type==='colonization_contribution');
 const tons=contributionRows.reduce((sum,e)=>sum+e.totalTons,0);
 console.log('QA-006 colonization cross-source identity diagnostic: '+JSON.stringify({expectedRows:1,actualRows:contributionRows.length,expectedTons:50,actualTons:tons,duplicate:contributionRows.length!==1||tons!==50}));
-if(process.env.QA_STRICT_COLONIZATION==='1'){
- assert.equal(contributionRows.length,1);
- assert.equal(tons,50);
+assert.equal(contributionRows.length,1);
+assert.equal(tons,50);
+assert.equal(contributionRows[0].provisional,undefined,'Frontier confirmation wins');
+assert.equal((await submit(contribution)).status,200);
+assert.equal((await getEvents(env,owner)).filter(e=>e.type==='colonization_contribution').length,1);
+const second={...contribution,contributionOrdinal:2};
+assert.equal(JSON.parse((await submit(second)).raw).normalized,1);
+const repeatedJournal=rawJournal+'\n'+rawJournal.split('\n').at(-1);
+const frontierRepeated=parseJournal(repeatedJournal,[contribution.system]).events.filter(e=>e.type==='colonization_contribution');
+assert.deepEqual(frontierRepeated.map(e=>e.contributionOrdinal),[1,2]);
+const verified=await mergeEventsWithResult(env,owner,frontierRepeated);
+const deliveries=verified.events.filter(e=>e.type==='colonization_contribution');
+assert.equal(deliveries.length,2);
+assert.equal(deliveries.reduce((sum,e)=>sum+e.totalTons,0),100);
+assert.ok(deliveries.every(e=>e.provisional!==true));
+assert.equal((await mergeEventsWithResult(env,owner,frontierRepeated)).changed,false);
+assert.equal((await submit(second)).status,200);
+assert.equal((await getEvents(env,owner)).filter(e=>e.type==='colonization_contribution').length,2);
+for(const invalid of [0,129,'bad']){
+ assert.equal(normalizeScoutActivityBatch({kind:'activity_batch',events:[{...contribution,contributionOrdinal:invalid}]},{scope:'trusted'}).rejected,1);
 }
+// Legacy duplicate pair with different historical hashes is reconciled on
+// a normal merge, not by a bulk database job.
+const legacyScout=normalizeScoutActivityBatch({kind:'activity_batch',events:[contribution]},{scope:'trusted'}).events[0];
+delete legacyScout.contributionOrdinal;
+const legacyCapi={...capi[0]};delete legacyCapi.contributionOrdinal;
+store.set('frontier-bgs-events:legacy-qa',JSON.stringify({events:[{...legacyScout,id:'old-scout'},{...legacyCapi,id:'old-frontier'}]}));
+const repair=await mergeEventsWithResult(env,'legacy-qa',[]);
+assert.equal(repair.events.length,1);
+assert.equal(repair.events[0].totalTons,50);
+assert.equal(repair.events[0].provisional,undefined);
+assert.equal((await mergeEventsWithResult(env,'legacy-qa',[])).changed,false);
+console.log('Construction occurrence identity: 50 not 100, two distinct deliveries preserved, legacy reconciliation and replay passed');
