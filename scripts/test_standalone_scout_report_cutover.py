@@ -121,3 +121,73 @@ with TemporaryDirectory() as tmp:
     assert cap.tick_delivery()=="idle" and len(calls)==3
     cap.close()
 print("Disabled release gate and fresh capture-to-delivery fixture passed")
+
+
+# The production store is separately gated and never imports fixture rows.
+# Exercise its lifecycle with mocked HTTPS, not the real website.
+from live_reporting import LiveDeliveryCapture,inspect_live_outbox
+from unittest.mock import patch
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    prefs=root/"prefs"
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),event("LoadGame",Commander="Pilot"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    snap=reader.poll()
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    live=LiveDeliveryCapture(prefs,lambda:clock[0])
+    try:
+        live.arm(reader,snap)
+        raise AssertionError("Live release gate opened")
+    except PermissionError:
+        pass
+    assert inspect_live_outbox(prefs)["status"]=="not_created"
+    live.close()
+    factory=Mock()
+    connection=factory.return_value
+    connection.connect.side_effect=[TimeoutError(),None]
+    response=connection.getresponse.return_value
+    response.status=200
+    response.getheader.return_value="application/json"
+    response.read.return_value=b'{"ok":true,"accepted":true,"received":1,"normalized":1,"excluded":0,"rejected":0}'
+    # Test-only release gate override. No real connections possible.
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        def transport():
+            return WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        live=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport())
+        live.arm(reader,snap)
+        assert live.summary()["newReports"]==0
+        assert live.summary()["websiteOwnershipVerified"] is False
+        clock[0]=datetime(2026,12,13,10,0,10,tzinfo=timezone.utc)
+        append(path,event("RedeemVoucher",6,Type="bounty",Amount=200,Faction="Mongrels"),
+            event("RedeemVoucher",7,Type="bounty",Amount=300,Faction="Mongrels"))
+        reader.poll()
+        reader.poll()
+        assert live.summary()["outboxStates"]=={"pending":2}
+        assert live.tick_delivery()=="deferred"
+        connection.request.assert_not_called()
+        assert live.summary()["outboxStates"]=={"deferred":1,"pending":1}
+        assert live.tick_delivery()=="paced"
+        clock[0]=datetime(2026,12,13,10,0,45,tzinfo=timezone.utc)
+        assert live.tick_delivery()=="acknowledged"
+        assert connection.request.call_count==1
+        live.close()
+        assert inspect_live_outbox(prefs)["states"]=={"acknowledged":1,"pending":1}
+        reader=JournalReader(root,shadow_surveyor=Shadow())
+        live=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport())
+        try:
+            live.arm(reader,reader.poll())
+            raise AssertionError("Unresolved production outbox silently bypassed")
+        except PermissionError:
+            pass
+        assert connection.request.call_count==1
+        assert inspect_live_outbox(prefs)["status"]=="review_required"
+        live.close()
+        # No production store exists for fixture-only captures.
+        fixture=DeliveryCapture(root/"fixture-only",lambda:clock[0],transport=lambda *args: (200,b"{}"))
+        fixture.arm(reader,reader.poll())
+        fixture.close()
+        assert inspect_live_outbox(root/"fixture-only")["status"]=="not_created"
+print("Separate live outbox, pre-request retry and restart reconciliation guard passed")

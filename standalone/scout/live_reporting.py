@@ -4,6 +4,7 @@ No historical rehearsal or qualification report import. Actual activation
 requires release qualification and a separate explicit operator handoff.
 """
 from datetime import timezone
+from contextlib import closing
 from pathlib import Path
 import http.client
 import json
@@ -23,6 +24,10 @@ ENDPOINTS={"activity":"/api/operations/scout-activity",
 MIN_SEND_INTERVAL=35
 
 
+class ConnectionNotSent(OSError):
+    """Connection establishment failed before any HTTP request was attempted."""
+
+
 class WebsiteTransport:
     """Fixed-origin transport. No redirects, proxies, fallback or token logging."""
     def __init__(self,token,commander,*,handoff_confirmed=False,connection_factory=http.client.HTTPSConnection):
@@ -32,7 +37,7 @@ class WebsiteTransport:
             raise PermissionError("Explicit qualified handoff required")
         status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
         record=identity_record(data)
-        if not record or not commander or record[1].casefold()!=commander.casefold():
+        if status.get("status")!="ok" or not record or not commander or record[1].casefold()!=commander.casefold():
             raise PermissionError("Website identity does not match")
         self._token=token
         self._factory=connection_factory
@@ -46,6 +51,13 @@ class WebsiteTransport:
             raise ValueError("Invalid delivery request")
         connection=self._factory(HOST,443,timeout=8,context=ssl.create_default_context())
         try:
+            try:
+                connection.connect()
+            except ssl.SSLError:
+                # Do not retry certificate or TLS configuration failures.
+                raise
+            except OSError as exc:
+                raise ConnectionNotSent("Connection unavailable before request") from exc
             connection.request("POST",ENDPOINTS[route],body=body,headers={
                 "Authorization":"Bearer "+self._token,"Accept":"application/json",
                 "Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"})
@@ -81,16 +93,16 @@ class DeliveryCapture(CutoverCapture):
         if isinstance(self.transport,WebsiteTransport):
             raise PermissionError("Live delivery store is not released")
         super().arm(reader,snapshot)
-        try:
-            db=self.connection
-            db.execute("""CREATE TABLE IF NOT EXISTS receipts (
-                report_id TEXT PRIMARY KEY,run TEXT NOT NULL,attempt INTEGER NOT NULL,
-                state TEXT NOT NULL CHECK(state IN ('sending','deferred','acknowledged','review')),
-                next_attempt INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL)""")
-            db.execute("UPDATE receipts SET state='review',reason='interrupted_attempt' WHERE state='sending'")
-        except BaseException:
-            self.close()
-            raise
+
+    def _before_new_run(self,db):
+        db.execute("""CREATE TABLE IF NOT EXISTS receipts (
+            report_id TEXT PRIMARY KEY,run TEXT NOT NULL,attempt INTEGER NOT NULL,
+            state TEXT NOT NULL CHECK(state IN ('sending','deferred','acknowledged','review')),
+            next_attempt INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL)""")
+        db.execute("UPDATE receipts SET state='review',reason='interrupted_attempt' WHERE state='sending'")
+
+    def _delivery_allowed(self):
+        return self.active
 
     def _claim(self,now):
         db=self.connection
@@ -124,7 +136,7 @@ class DeliveryCapture(CutoverCapture):
             raise
 
     def tick_delivery(self):
-        if not self.active or self.send_blocked or self.connection is None:
+        if not self._delivery_allowed() or self.send_blocked or self.connection is None:
             return "disabled"
         now=int(self.clock().astimezone(timezone.utc).timestamp())
         if self.last_send is not None and now-self.last_send<MIN_SEND_INTERVAL:
@@ -142,6 +154,9 @@ class DeliveryCapture(CutoverCapture):
             route,body=prepare(kind,payload)
             status,raw=self.transport(route,body)
             decision=classify(kind,payload,status,raw,attempt)
+        except ConnectionNotSent:
+            decision=(Decision("deferred","connection_not_sent",min(300,MIN_SEND_INTERVAL*2**(attempt-1)))
+                      if attempt<MAX_ATTEMPTS else Decision("review","connection_retry_limit"))
         except Exception:
             decision=Decision("review","transport_outcome_unknown")
         state={"simulated":"acknowledged","deferred":"deferred","review":"review"}[decision.outcome]
@@ -172,3 +187,80 @@ class DeliveryCapture(CutoverCapture):
             super().close()
         finally:
             self.transport=None
+
+
+def outbox_counts(db):
+    """Aggregate pending/receipt states without exposing report content."""
+    rows=db.execute("""SELECT CASE WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,
+        COUNT(*) FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+        GROUP BY 1""")
+    return dict(rows)
+
+
+def inspect_live_outbox(root):
+    """Read-only diagnostics, including unresolved reports from earlier runs."""
+    path=Path(root)/"report-delivery-live"/"capture-v1.sqlite3"
+    result={"status":"not_created","states":{},"reportingEnabled":False}
+    if not path.exists():
+        return result
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+            if db.execute("PRAGMA user_version").fetchone()[0]!=1:
+                raise ValueError("Unsupported outbox schema")
+            states=outbox_counts(db)
+            result.update(status="review_required" if any(n for k,n in states.items()
+                if k!="acknowledged") else "clear",states=states)
+    except (sqlite3.Error,OSError,ValueError):
+        result["status"]="unavailable"
+    return result
+
+
+class LiveDeliveryCapture(DeliveryCapture):
+    """Separate production outbox lifecycle. Release gate remains closed.
+
+    Never reuse fixture data or silently take ownership on restart.
+    Unresolved reports block a fresh run until explicitly reconciled by a
+    future operator workflow. A local lock is not a server ownership lease.
+    """
+    def __init__(self,root,clock=None,*,transport=None):
+        super().__init__(root,clock,transport=transport)
+        self.root=Path(root)/"report-delivery-live"
+        self.lock=InstanceLock(self.root)
+
+    def arm(self,reader,snapshot):
+        if not LIVE_RELEASE_ENABLED:
+            raise PermissionError("Production reporting release gate is closed")
+        obs=snapshot.get("observation") or {}
+        if (not isinstance(self.transport,WebsiteTransport) or self.transport.closed
+                or not obs.get("commander")
+                or self.transport.commander.casefold()!=obs["commander"].casefold()):
+            raise PermissionError("Qualified website identity required")
+        CutoverCapture.arm(self,reader,snapshot)
+
+    def _before_new_run(self,db):
+        super()._before_new_run(db)
+        if any(n for k,n in outbox_counts(db).items() if k!="acknowledged"):
+            raise PermissionError("Previous outbox requires reconciliation")
+
+    def _delivery_allowed(self):
+        return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)
+                and not self.transport.closed
+                and (self.active or self.reason=="session_ended"))
+
+    def summary(self):
+        result=super().summary()
+        result.update(deliveryMode="live_release_gated",
+            reportingEnabled=self._delivery_allowed() and not self.send_blocked,
+            uploadEligible=self._delivery_allowed() and not self.send_blocked,
+            websiteOwnershipVerified=False)
+        if self.connection is not None:
+            result["outboxStates"]=outbox_counts(self.connection)
+        return result
+
+    def close(self):
+        transport=self.transport
+        try:
+            super().close()
+        finally:
+            if isinstance(transport,WebsiteTransport):
+                transport.close()
