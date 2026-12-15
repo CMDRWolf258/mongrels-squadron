@@ -262,7 +262,35 @@ class Desktop:
             self.hidden=False
             self.deck_hidden=True
 
+    def deck_identity_scope(self):
+        from website_identity import journal_identity
+        at=self.last_poll_at
+        if at is None or not 0<=(datetime.now(timezone.utc)-at).total_seconds()<=5:
+            return None
+        commander=journal_identity(self.last_snapshot)
+        return (self.generation,commander) if commander else None
+
+    def check_deck_website(self):
+        from release_policy import REPORTING_CAPABLE
+        if REPORTING_CAPABLE or self.closed or getattr(self,"command_deck_preview",None) is None:
+            return False
+        service=getattr(self,"deck_credential_check",None)
+        if service is None:
+            from command_deck_credentials import SavedCredentialCheck
+            service=self.deck_credential_check=SavedCredentialCheck(self.preferences_root)
+        return service.start(self.deck_identity_scope())
+
+    def close_deck_identity(self):
+        service=getattr(self,"deck_credential_check",None)
+        if service is not None:
+            service.close()
+            self.deck_credential_check=None
+
     def deck_connections_view(self):
+        service=getattr(self,"deck_credential_check",None)
+        if service is not None:
+            service.poll(self.deck_identity_scope())
+            return {**service.view(),"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending)}
         # File presence only: do not decrypt credentials for dashboard rendering.
         from website_credentials import CredentialStore,RavenCredentialStore
         return {"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),
@@ -345,6 +373,7 @@ class Desktop:
         if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
             deck.close()
             self.command_deck_preview=None
+            self.close_deck_identity()
             self.settings_text.set("Command Deck preview closed or unavailable")
             deck=None
         if deck is not None:
@@ -1016,6 +1045,7 @@ class Desktop:
 
     def close(self):
         self.closed = True
+        self.close_deck_identity()
         dialog=getattr(self,"statistics_dialog",None)
         if dialog is not None and not dialog.closed:
             dialog.close()
@@ -1102,6 +1132,7 @@ def main():
         # Keep the instance lock until the background journal worker has stopped.
         if app is not None:
             app.closed = True
+            app.close_deck_identity()
             deck=getattr(app,"command_deck_preview",None)
             if deck is not None:
                 deck.close()
