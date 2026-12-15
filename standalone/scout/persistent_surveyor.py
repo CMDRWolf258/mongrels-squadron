@@ -68,12 +68,13 @@ class PersistentSurveyor:
     def observe(self,reader,event,*,live_append):
         if self.status!="active":
             return
-        if self.context(reader)!=self.scope:
-            self.pause("journal_scope_changed")
-            return
         kind=event.get("event")
         if kind=="Shutdown":
-            # Already queued events can commit on this clean shutdown.
+            # The HUD epoch resets at Shutdown. Finish may commit only the
+            # pending rows from the same commander and journal folder.
+            return
+        if self.context(reader)!=self.scope:
+            self.pause("journal_scope_changed")
             return
         if kind not in self.ledger.SURVEY_EVENTS:
             return
@@ -91,13 +92,15 @@ class PersistentSurveyor:
     def finish(self,reader,snapshot):
         if self.status!="active":
             return self.view()
-        if self.context(reader)!=self.scope or snapshot.get("status")!="observed":
+        shutdown=reader.observation.shutdown_observed
+        scope=self.context(reader)
+        same=scope==self.scope or (shutdown and scope[0]==self.scope[0] and scope[2:]==self.scope[2:])
+        if not same or snapshot.get("status")!="observed":
             self.pause("journal_scope_changed")
             return self.view()
         if snapshot.get("unread"):
             # Wait for the next poll, but do not commit a partial journal batch.
             return {"status":"catching_up","data":None}
-        shutdown=reader.observation.shutdown_observed
         if (reader.activity is None or reader.activity.gap or reader.partial_line
                 or reader.discarding or (not shutdown and not reader.reporting_evidence(snapshot,require_recent=False))):
             self.pause("journal_coverage_unverified")
