@@ -58,7 +58,7 @@ def response_projection(data,depth=0):
     if not isinstance(data,dict) or depth>2:
         raise ValueError("route response")
     out={}
-    for key in ("id","routeId","status","routeType","ship","source","destination","createdAt","finishedAt","activatedAt","completedAt","system","id64"):
+    for key in ("id","routeId","status","routeType","ship","source","destination","createdAt","finishedAt","activatedAt","completedAt","system","id64","sourceId64","destinationId64"):
         val=data.get(key)
         if isinstance(val,str) and 0<len(val)<=150 and not any(ord(c)<32 for c in val) and "mscout_" not in val:
             out[key]=val
@@ -130,6 +130,8 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
             return fail("route_outcome_unknown" if writes else "route_unavailable")
         if not guard():
             return fail("route_outcome_unknown" if writes else "route_context_changed")
+        if reply.status>=500 and writes:
+            return fail("route_outcome_unknown")
         if reply.status!=200 or value.get("ok") is not True:
             error=value.get("error")
             return fail(error if isinstance(error,str) and re.fullmatch(r"[a-z0-9_]{1,80}",error) else "route_unavailable")
