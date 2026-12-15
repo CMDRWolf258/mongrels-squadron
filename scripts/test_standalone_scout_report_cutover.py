@@ -276,3 +276,47 @@ with TemporaryDirectory() as tmp:
     factory.assert_not_called()
     assert worker.summary()["status"]=="not_created"
 print("Owner-scoped pending recovery, ambiguity reconciliation and desktop worker gates passed")
+
+
+# Match Live/Legacy version handling without treating replay as current play.
+from journal_reader import live_version
+from datetime import timedelta
+assert all(live_version(v) for v in ("4.0","4.0.0.102","4.2.1","5.0.0"))
+assert not any(live_version(v) for v in ("3.8.0","4.0 beta","4.0.0-alpha","garbage","",None))
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    def recent(kind,**fields):
+        return {"event":kind,"timestamp":datetime.now(timezone.utc).isoformat(),**fields}
+    append(path,recent("Fileheader",part=1,gameversion="4.0.0.102"),
+        recent("LoadGame",Commander="Pilot",GameMode="Solo"),
+        recent("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,
+               StationName="Port",StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    snap=reader.poll()
+    assert not reader.reporting_evidence(snap)
+    assert not reader.reporting_evidence(reader.poll())
+    append(path,recent("Cargo",Vessel="Ship",Count=0))
+    snap=reader.poll()
+    assert reader.reporting_evidence(snap)
+    assert snap["historicalOnly"] and not snap["liveGalaxyVerified"]
+    later=datetime.now(timezone.utc)+timedelta(minutes=5)
+    assert not reader.reporting_evidence(snap,now=later)
+    assert reader.reporting_evidence(snap,now=later,require_recent=False)
+    # Continue across an adjacent journal part, but never through shutdown.
+    part2=root/"Journal.2026-12-13T100000.02.log"
+    append(part2,recent("Fileheader",part=2,gameversion="4.0.0.102"))
+    assert reader.reporting_evidence(reader.poll())
+    append(part2,recent("Shutdown"))
+    assert not reader.reporting_evidence(reader.poll())
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,recent("Fileheader",part=1,gameversion="3.8.0"),
+        recent("LoadGame",Commander="Pilot",GameMode="Solo"),
+        recent("Location",StarSystem="Diaba",SystemAddress=123))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    reader.poll()
+    append(path,recent("Cargo",Vessel="Ship",Count=0))
+    assert not reader.reporting_evidence(reader.poll())
+print("Live release-version and post-catch-up journal evidence fixtures passed")
