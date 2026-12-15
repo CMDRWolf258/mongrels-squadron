@@ -1,7 +1,6 @@
 """Standalone read-only Raven logistics using the existing shared adapter."""
 from datetime import datetime,timezone
 from pathlib import Path
-from urllib.parse import quote
 import importlib.util
 import json
 import os
@@ -74,7 +73,7 @@ def read_settings(root,commander):
         selected=data.get("selected")
         if (mode not in ("continuous","automatic","off") or source not in ("raven","manual")
                 or not isinstance(selected,list) or len(selected)>100
-                or any(not isinstance(x,str) or not 0<len(x)<=160 for x in selected)):
+                or any(not isinstance(x,str) or not 0<len(x)<=180 for x in selected)):
             raise ValueError("invalid settings")
         return {"mode":mode,"source":source,"selected":selected}
     except (OSError,ValueError,TypeError,RecursionError):
