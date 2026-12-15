@@ -126,3 +126,18 @@ assert ledger.snapshot(now)["fullBoard"] and not ledger.snapshot(now)["recentOut
 obs("Shutdown",9,cmdr="Other")
 assert ledger.snapshot(now)["status"]=="waiting"
 print("Mission Intelligence: membership, full-width IDs, explicit progress, redirects, stale events, closure and commander isolation passed")
+
+
+# QA-010: the standalone display restore prioritizes the most recent
+# timestamp; compare this with the website's monotonic delivered quantity.
+import sys
+sys.path.insert(0,str(ROOT/"standalone"/"scout"))
+from mission_observation import merged_requirements
+old={**m1,"delivered":45,"updatedAt":"2026-12-13T01:04:00Z",
+     "acceptedAt":"2026-12-13T01:00:00Z"}
+remote={**old,"delivered":20,"updatedAt":"2026-12-13T01:05:00Z"}
+merged=merged_requirements({"activeIds":[str(old["missionId"])],"rows":[old],"progress":{}},[remote])
+assert len(merged)==1
+print("QA-010 standalone mission restore diagnostic: "+json.dumps(
+    {"previousDelivered":45,"observedDelivered":merged[0]["delivered"],
+     "regressed":merged[0]["delivered"]<45}))

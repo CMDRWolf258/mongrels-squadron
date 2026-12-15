@@ -75,3 +75,19 @@ assert.equal((await call('POST','mscout_Serenity','Wolf258',[upsert(gold,liveSta
 assert.equal((await call('GET','mscout_Laptop','Wolf258')).body.missions.length,0);
 assert.equal((await call('POST','mscout_Laptop','Wolf258',[upsert({...gold,commodity:'invalid/payload'},liveStamp)])).status,400);
 console.log('✓ Private per-Commander Scout mission sync: bootstrap, progress, tombstone and auth isolation');
+
+
+// QA-009: both individual operations are valid, but merging a newer smaller
+// requirement with prior progress can construct an invalid combined record.
+const priorTime=new Date(Date.now()-60000).toISOString();
+const nextTime=new Date().toISOString();
+const oldMission={...mission(878,100,priorTime),acceptedAt:priorTime};
+const newMission={...oldMission,count:80,delivered:40,updatedAt:nextTime};
+assert.equal((await call('POST','mscout_Laptop','Wolf258',[upsert(oldMission)])).status,200);
+const conflict=await call('POST','mscout_Serenity','Wolf258',[upsert(newMission)]);
+const afterConflict=await call('GET','mscout_Laptop','Wolf258');
+const observed=afterConflict.body.missions.find(m=>m.missionId===878);
+assert.ok(observed,'Conflicting operation must not erase the known mission');
+const invalid=observed.delivered>observed.count;
+console.log('QA-009 mission sync count/progress diagnostic: '+JSON.stringify({status:conflict.status,count:observed.count,delivered:observed.delivered,invalid}));
+if(process.env.QA_STRICT_MISSION_SYNC==='1')assert.equal(invalid,false);
