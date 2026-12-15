@@ -49,11 +49,48 @@ def launch(exe):
     subprocess.Popen([str(exe),"--dev-bridge","--show-window"],env=env,close_fds=True)
 
 
+def wait_for_previous(pid):
+    """Wait for the approved caller to exit before replacing its executable."""
+    import ctypes
+    from ctypes import wintypes
+    if type(pid) is not int or pid <= 0 or pid == os.getpid():
+        raise ValueError("Invalid update caller")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.OpenProcess(0x00100000, False, pid)
+    if not handle:
+        if ctypes.get_last_error() == 87:  # Process already exited.
+            return
+        raise OSError("Could not verify previous Scout process exit")
+    try:
+        if kernel.WaitForSingleObject(handle, 30000) != 0:
+            raise RuntimeError("Previous Scout process did not exit")
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def apply_approved_update(folder, pid, *, wait=wait_for_previous,
+                          installer=install_package, launcher=launch):
+    wait(pid)
+    result = installer(folder)
+    launcher(Path(result["executable"]))
+    return result
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qualify-package",action="store_true",
                         help="Test the adjacent archive in disposable directories, then exit.")
+    parser.add_argument("--apply-update",action="store_true")
+    parser.add_argument("--previous-pid",type=int)
     args=parser.parse_args()
+    if args.apply_update != (args.previous_pid is not None) or args.apply_update and args.qualify_package:
+        parser.error("Approved update requires a previous process ID")
     folder=Path(sys.executable if getattr(sys,"frozen",False) else __file__).resolve().parent
     if args.qualify_package:
         try:
@@ -68,6 +105,13 @@ def main():
     root=tk.Tk()
     root.withdraw()
     try:
+        if args.apply_update:
+            try:
+                apply_approved_update(folder,args.previous_pid)
+                return 0
+            except (OSError,ValueError,TypeError,RuntimeError,subprocess.SubprocessError):
+                messagebox.showerror("Scout update","Update could not finish. Open Scout from its installation folder. EDMC and HUD are unchanged.",parent=root)
+                return 1
         try:
             _,manifest=package(folder)
         except (OSError,ValueError,TypeError,RecursionError):

@@ -136,4 +136,4 @@ def download(offer,root):
 def launch_setup(path):
     env=os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
-    subprocess.Popen([str(path)],cwd=path.parent,env=env,close_fds=True)
+    subprocess.Popen([str(path),"--apply-update","--previous-pid",str(os.getpid())],cwd=path.parent,env=env,close_fds=True)

@@ -44,3 +44,43 @@ with TemporaryDirectory() as tmp:
             raise AssertionError("Unsafe package accepted")
         except ValueError: pass
 print("Development updater channel, sequence, digest and archive validation fixtures passed")
+
+# Approved in-app update must hand off directly, wait, install, and relaunch.
+from unittest.mock import patch
+from development_updater import launch_setup
+from setup_desktop import apply_approved_update
+import os
+with patch("development_updater.subprocess.Popen") as popen:
+    setup=Path("staged")/"MongrelScoutSetup.exe"
+    launch_setup(setup)
+    args,kwargs=popen.call_args
+    assert args[0]==[str(setup),"--apply-update","--previous-pid",str(os.getpid())]
+    assert kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"]=="1"
+calls=[]
+def wait(pid):
+    calls.append(("wait",pid))
+def install(folder):
+    calls.append(("install",folder))
+    return {"executable":"installed/MongrelScout.exe"}
+def launch(exe):
+    calls.append(("launch",exe))
+folder=Path("staged")
+apply_approved_update(folder,123,wait=wait,installer=install,launcher=launch)
+assert calls==[("wait",123),("install",folder),("launch",Path("installed/MongrelScout.exe"))]
+def fail(folder):
+    raise ValueError("qualification failed")
+calls.clear()
+try:
+    apply_approved_update(folder,123,wait=wait,installer=fail,launcher=launch)
+    raise AssertionError("Invalid package accepted")
+except ValueError:
+    assert calls==[("wait",123)]
+print("One-click approved updater handoff and fail-closed relaunch fixtures passed")
+
+if os.name == "nt":
+    import subprocess
+    from setup_desktop import wait_for_previous
+    with subprocess.Popen([sys.executable,"-c","import time; time.sleep(0.3)"]) as child:
+        wait_for_previous(child.pid)
+        assert child.poll() == 0
+print("Windows process exit handoff fixture passed (on Windows)")

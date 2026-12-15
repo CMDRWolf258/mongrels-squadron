@@ -1,4 +1,4 @@
-"""Explicit async update check, download and installer handoff."""
+"""One-click approved development update with verified installer handoff."""
 from concurrent.futures import ThreadPoolExecutor
 import shutil
 import tkinter as tk
@@ -38,18 +38,14 @@ def show(app):
 
     def download():
         nonlocal phase,future
-        if not messagebox.askyesno("Scout update","Download the unsigned, checksum-verified development build?",parent=window):
-            return
         button.configure(state="disabled")
-        text.set("Downloading and verifying the package…")
+        text.set("Downloading and verifying the update… Scout will restart automatically.")
         phase="download"
         future=executor.submit(updater.download,offer,app.preferences_root/"updates")
         window.after(150,poll)
 
     def apply():
         nonlocal staged
-        if not messagebox.askyesno("Scout update","Exit standalone Scout and open the verified installer? EDMC and HUD stay running.",parent=window):
-            return
         app.pending_update_setup=staged
         staged=None
         close()
@@ -70,14 +66,14 @@ def show(app):
             if offer is None:
                 text.set("No newer verified development build found.")
             else:
-                text.set("Development build "+str(offer["sequence"])+" is available.")
-                button.configure(text="Download update",command=download,state="normal")
+                text.set("Development build "+str(offer["sequence"])+" is available.\nUnsigned, checksum-verified development update. Scout will restart; EDMC and HUD remain unchanged.")
+                button.configure(text="Update and restart",command=download,state="normal")
         else:
             staged=result
-            text.set("Package verified. Scout must exit before Setup replaces the executable.")
-            button.configure(text="Install update",command=apply,state="normal")
+            text.set("Package verified. Installing update…")
+            apply()
 
-    button=ttk.Button(window,text="Download update",state="disabled")
+    button=ttk.Button(window,text="Update and restart",state="disabled")
     button.pack(pady=6)
     ttk.Button(window,text="Close",command=close).pack(pady=6)
     window.protocol("WM_DELETE_WINDOW",close)
