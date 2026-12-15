@@ -125,3 +125,68 @@ try:
 finally:
     bridge.close()
 print("Separate local command authorization and cancelled-timeout fixtures passed")
+
+
+# Production-shaped core bridge: actual HTTP, ephemeral test port only.
+# Never publish historical replay, unsupported route writes, stale state or secrets.
+from hud_bridge import HudBridge,ship_type
+clock=[100.]
+hud=HudBridge(port=0,clock=lambda:clock[0])
+url=hud.start()
+try:
+    def hud_request(path="/v1/state",headers=None,method="GET"):
+        try:
+            with opener.open(Request(url+path,headers=headers or {},method=method),timeout=4) as response:
+                assert response.headers.get("Cache-Control")=="no-store"
+                assert response.headers.get("Access-Control-Allow-Origin") is None
+                return response.status,json.load(response)
+        except HTTPError as exc:
+            with exc:
+                return exc.code,json.load(exc)
+    assert hud_request()[0]==503
+    from datetime import datetime,timezone
+    now=datetime.now(timezone.utc).isoformat()
+    sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
+        "observation":{"commander":"Synthetic","system":"Diaba","timestamp":now},
+        "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],"source":"Location","observedAt":now}},
+        "inventory":{"ship":{"ShipName":"Test ship","type":"mediumsmuggler01","shipId":42,"CargoCapacity":100,"timestamp":now},
+                     "cargo":{"count":30,"timestamp":now,"source":"journal","items":[{"name":"steel","count":20,"stolen":2},{"name":"drones","count":10}]}},
+        "hudObservedStation":{"name":"Port","type":"Coriolis","market":"42","private":"DO NOT SEND"},
+        "secret":"DO NOT SEND"}
+    hud.publish(sample)
+    code,state=hud_request()
+    assert code==200 and state["sessionId"]==hud.session and state["compatibilityPartial"]
+    assert state["source"]=="standalone-scout-hud-compatibility" and not state["reportingEnabled"]
+    assert state["ship"]["type"]=="Copperhead" and state["ship"]["shipId"]==42
+    assert state["system"]=={"name":"Diaba","address":"123","starPos":[1,2,3]}
+    assert state["cargo"]["used"]==30 and state["cargo"]["free"]==70
+    assert state["cargo"]["items"][0]["count"]==18 and state["cargo"]["stolenItems"][0]["count"]==2
+    assert state["cargo"]["limpets"]==10 and state["station"]["name"]=="Port"
+    assert state["status"] is None and state["siteFeed"] is None and "DO NOT SEND" not in json.dumps(state)
+    assert hud_request("/v1/events?after=0&wait=0")[0]==501
+    assert hud_request("/v1/route",method="POST")[0]==501
+    assert hud_request(headers={"Host":"example.com"})[0]==403
+    assert hud_request(headers={"Origin":"https://example.com"})[0]==403
+    assert hud_request(headers={"Sec-Fetch-Site":"cross-site"})[0]==403
+    conflict=HudBridge(port=hud.server.server_port)
+    try:
+        try:
+            conflict.start()
+            raise AssertionError("Existing bridge port was not exclusive")
+        except OSError:
+            pass
+    finally:
+        conflict.close()
+    clock[0]+=6
+    assert hud_request()[0]==503
+    hud.publish({**sample,"hudCompatibilityReady":False})
+    assert hud_request()[0]==503
+    hud.publish({**sample,"unread":True})
+    assert hud_request()[0]==503
+    hud.publish({**sample,"status":"unavailable"})
+    assert hud_request()[0]==503
+finally:
+    hud.close()
+assert ship_type("anaconda_mk_ii")=="Anaconda Mk II"
+assert hud.thread is None
+print("Standalone HUD core contract, stale-state rejection, exclusive port and read-only HTTP fixtures passed")
