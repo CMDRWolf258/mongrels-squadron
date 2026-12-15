@@ -3,7 +3,7 @@
 No historical rehearsal or qualification report import. Actual activation
 requires release qualification and a separate explicit operator handoff.
 """
-from datetime import timezone
+from datetime import datetime,timezone
 from contextlib import closing
 from pathlib import Path
 import http.client
@@ -13,7 +13,7 @@ import sqlite3
 
 from lifecycle import InstanceLock
 from report_cutover import CutoverCapture
-from report_rehearsal import digest,scope_key
+from report_rehearsal import digest,scope_key,DIGEST
 from report_delivery import prepare,classify,Decision,MAX_REPLY,MAX_ATTEMPTS,LIMITS
 from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
 
@@ -198,9 +198,16 @@ class DeliveryCapture(CutoverCapture):
 
 def outbox_counts(db):
     """Aggregate pending/receipt states without exposing report content."""
-    rows=db.execute("""SELECT CASE WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,
-        COUNT(*) FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
-        GROUP BY 1""")
+    has_resolutions=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resolutions'").fetchone()
+    if has_resolutions:
+        rows=db.execute("""SELECT CASE WHEN z.disposition IS NOT NULL THEN z.disposition
+            WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,COUNT(*)
+            FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash GROUP BY 1""")
+    else:
+        rows=db.execute("""SELECT CASE WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,
+            COUNT(*) FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            GROUP BY 1""")
     return dict(rows)
 
 
@@ -216,7 +223,7 @@ def inspect_live_outbox(root):
                 raise ValueError("Unsupported outbox schema")
             states=outbox_counts(db)
             result.update(status="review_required" if any(n for k,n in states.items()
-                if k!="acknowledged") else "clear",states=states)
+                if k not in ("acknowledged","operator_confirmed_received","operator_abandoned")) else "clear",states=states)
     except (sqlite3.Error,OSError,ValueError):
         result["status"]="unavailable"
     return result
@@ -250,10 +257,15 @@ class LiveDeliveryCapture(DeliveryCapture):
         super()._before_new_run(db)
         db.execute("""CREATE TABLE IF NOT EXISTS report_owners (
             run TEXT PRIMARY KEY,owner_key TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS resolutions (
+            report_id TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,
+            disposition TEXT NOT NULL CHECK(disposition IN ('operator_confirmed_received','operator_abandoned')),
+            resolved_at TEXT NOT NULL)""")
         unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key
             FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
             LEFT JOIN runs u ON p.run=u.id LEFT JOIN report_owners o ON p.run=o.run
-            WHERE r.state IS NULL OR r.state!='acknowledged'""")
+            LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
+            WHERE z.report_id IS NULL AND (r.state IS NULL OR r.state!='acknowledged')""")
         for _,state,reason,scope,owner_key in unresolved:
             known_unsent=(state is None or (state=="deferred" and reason in
                          ("rate_limited","connection_not_sent")))
@@ -268,7 +280,8 @@ class LiveDeliveryCapture(DeliveryCapture):
         if not self.resume_pending:
             return super()._claim_scope()
         return """p.run IN (SELECT u.id FROM runs u JOIN report_owners o ON u.id=o.run
-                    WHERE u.scope=? AND o.owner_key=?)""", (self.scope,self.transport.owner_key)
+                    WHERE u.scope=? AND o.owner_key=?)
+                    AND NOT EXISTS (SELECT 1 FROM resolutions z WHERE z.report_id=p.id AND z.payload_hash=p.payload_hash)""", (self.scope,self.transport.owner_key)
 
     def _delivery_allowed(self):
         return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)
@@ -292,3 +305,84 @@ class LiveDeliveryCapture(DeliveryCapture):
         finally:
             if isinstance(transport,WebsiteTransport):
                 transport.close()
+
+
+def _review_scope(transport,directory):
+    if (not LIVE_RELEASE_ENABLED or not isinstance(transport,WebsiteTransport)
+            or transport.closed):
+        raise PermissionError("Qualified website identity required")
+    return scope_key(transport.commander,directory),transport.owner_key
+
+
+def review_live_reports(root,transport,directory):
+    """Local, bounded review details for the authenticated owner; no network send."""
+    scope,owner=_review_scope(transport,directory)
+    path=Path(root)/"report-delivery-live"/"capture-v1.sqlite3"
+    if not path.exists():
+        return []
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+        if db.execute("PRAGMA user_version").fetchone()[0]!=1:
+            raise ValueError("Unsupported outbox schema")
+        rows=db.execute("""SELECT p.id,p.kind,p.payload_hash,p.payload,r.state,r.reason
+            FROM reports p JOIN runs u ON p.run=u.id JOIN report_owners o ON u.id=o.run
+            LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
+            WHERE u.scope=? AND o.owner_key=? AND z.report_id IS NULL
+                AND (r.state IS NULL OR r.state!='acknowledged')
+            ORDER BY p.rowid LIMIT 300""",(scope,owner))
+        result=[]
+        for key,kind,ph,raw,state,reason in rows:
+            payload=json.loads(raw)
+            if digest(payload)!=ph:
+                raise ValueError("Stored report integrity mismatch")
+            result.append({"id":key,"kind":kind,"payloadHash":ph,"state":state or "pending",
+                "reason":reason or "", "timestamp":payload.get("timestamp"),
+                "event":payload.get("event"),"system":payload.get("system"),
+                "station":payload.get("station") or payload.get("stationName"),
+                "amount":payload.get("amount"),"commodity":payload.get("commodity"),
+                "count":payload.get("count"),"total":payload.get("total")})
+        return result
+
+
+def reconcile_live_report(root,transport,directory,report_id,payload_hash,disposition,*,confirmed=False):
+    """Record an explicit operator decision; never resend an ambiguous attempt.
+
+    Confirmed received is an operator assertion, not a verified server receipt.
+    Abandoned means it will not be delivered by Scout; it does not award credit.
+    """
+    scope,owner=_review_scope(transport,directory)
+    if (confirmed is not True or disposition not in ("operator_confirmed_received","operator_abandoned")
+            or not isinstance(report_id,str) or not DIGEST.fullmatch(report_id)
+            or not isinstance(payload_hash,str) or not DIGEST.fullmatch(payload_hash)):
+        raise ValueError("Explicit report-specific reconciliation required")
+    folder=Path(root)/"report-delivery-live"
+    path=folder/"capture-v1.sqlite3"
+    if not path.is_file():
+        raise ValueError("Outbox unavailable")
+    lock=InstanceLock(folder)
+    if not lock.acquire():
+        raise PermissionError("Stop active reporting before reconciliation")
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=rw",uri=True,timeout=2,isolation_level=None)) as db:
+            db.execute("PRAGMA synchronous=FULL")
+            if db.execute("PRAGMA user_version").fetchone()[0]!=1:
+                raise ValueError("Unsupported outbox schema")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row=db.execute("""SELECT p.payload_hash,p.payload,r.state
+                    FROM reports p JOIN runs u ON p.run=u.id JOIN report_owners o ON u.id=o.run
+                    LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+                    WHERE p.id=? AND u.scope=? AND o.owner_key=?""",(report_id,scope,owner)).fetchone()
+                if (not row or row[0]!=payload_hash or digest(json.loads(row[1]))!=payload_hash
+                        or row[2]=="acknowledged"):
+                    raise ValueError("Report unavailable or changed")
+                if db.execute("SELECT 1 FROM resolutions WHERE report_id=?",(report_id,)).fetchone():
+                    raise ValueError("Report already resolved")
+                db.execute("INSERT INTO resolutions VALUES(?,?,?,?)",
+                    (report_id,payload_hash,disposition,datetime.now(timezone.utc).isoformat()))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+    finally:
+        lock.close()
