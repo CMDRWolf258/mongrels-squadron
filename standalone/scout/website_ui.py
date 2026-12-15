@@ -41,6 +41,7 @@ class WebsiteDialog:
         self.feed_after=None
         self.checked_token=None
         self.checked_scope=None
+        self.review_dialog=None
         self.window=tk.Toplevel(app.root)
         self.window.title("Mongrel Scout — website identity")
         self.window.geometry("760x690")
@@ -72,7 +73,7 @@ class WebsiteDialog:
             ttk.Button(controls,text="Stop reporting",command=self.stop_reporting).pack(side="left",padx=6)
         for name,action in (("Check website identity",self.check),("Load saved credential",self.load),
                             ("Save verified credential",self.save),("Remove saved credential",self.remove),
-                            ("Refresh squadron data (manual)",self.refresh_feed)):
+                            ("Refresh squadron data (manual)",self.refresh_feed),("Review outstanding reports",self.show_report_review)):
             button=ttk.Button(self.window,text=name,command=action)
             button.pack(anchor="w",padx=15,pady=3)
             self.buttons.append(button)
@@ -84,6 +85,13 @@ class WebsiteDialog:
         self.output.pack(fill="both",expand=True,padx=15,pady=(0,12))
         self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
         self.feed_after=self.window.after(1000,self.guard_feed)
+
+    def show_report_review(self):
+        from report_review_ui import ReportReviewDialog
+        if self.review_dialog is not None and not self.review_dialog.closed:
+            self.review_dialog.window.lift()
+            return
+        self.review_dialog=ReportReviewDialog(self.app)
 
     def start_reporting(self):
         if not self.reporting_available or self.closed or self.future is not None:
@@ -260,6 +268,8 @@ class WebsiteDialog:
         if self.closed:
             return
         self.closed=True
+        if getattr(self,"review_dialog",None) is not None:
+            self.review_dialog.close()
         self.clear_verified()
         self.pending_token=None
         if self.after_id is not None:
