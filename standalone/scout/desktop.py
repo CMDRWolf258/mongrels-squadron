@@ -11,6 +11,7 @@ from journal_reader import JournalReader, default_directory
 from lifecycle import InstanceLock, load_preferences, save_preferences, settings_root
 from tray import Tray
 from lifecycle import load_background_preferences, save_background_preferences
+from lifecycle import load_integration_restore,save_integration_restore
 from startup import Startup
 import time
 import json
@@ -67,6 +68,11 @@ class Desktop:
         self.root = root
         self.dev_bridge = dev_bridge
         self.hud_bridge = None
+        self.integration_restore,_=load_integration_restore(preferences_root)
+        # Diagnostic comparison launches must not take over the EDMC port.
+        self.restore_pending=bool(self.integration_restore["hud"] and dev_bridge is None)
+        self.restore_surveyor_pending=self.integration_restore["surveyor"] if self.restore_pending else None
+        self.surveyor_remember=False
         self.bridge_url = bridge_url
         self.comparison_dialog = None
         self.surveyor_dialog = None
@@ -259,6 +265,10 @@ class Desktop:
         if self.dev_bridge is not None:
             self.dev_bridge.commands.disable()
         self.directory = Path(directory).absolute()
+        self.restore_pending=False
+        self.restore_surveyor_pending=None
+        if getattr(self,"integration_restore",{}).get("surveyor") is not None:
+            self.remember_integrations(bool(self.integration_restore["hud"]))
         try:
             save_preferences(self.preferences_root, None if use_default else self.directory)
             self.settings_text.set("Local preference saved")
@@ -356,7 +366,12 @@ class Desktop:
                     self.render(result)
                     view=result.get("persistentSurveyor") or {}
                     self.settings_text.set("Persistent Surveyor: "+str(view.get("status","unavailable")))
+                    if getattr(self,"surveyor_remember",False):
+                        self.surveyor_remember=False
+                        if self.surveyor_active and self.hud_bridge is not None:
+                            self.remember_integrations(True,self.integration_scope())
             except Exception:
+                self.surveyor_remember=False
                 self.settings_text.set("Surveyor handoff unavailable. Verify current journal and original ledger.")
             if getattr(self,"persistent_surveyor_button",None) is not None:
                 self.persistent_surveyor_button.configure(state="normal")
@@ -380,6 +395,11 @@ class Desktop:
             else:
                 self.root.after(POLL_MS,self.tick)
                 return
+        if getattr(self,"restore_pending",False) or getattr(self,"restore_surveyor_pending",None) is not None:
+            self.restore_integrations()
+        if getattr(self,"surveyor_action",None) is not None:
+            self.root.after(POLL_MS,self.tick)
+            return
         if self.future is None:
             self.future_generation = self.generation
             shadow = getattr(self, "shadow_surveyor", None)
@@ -464,12 +484,17 @@ class Desktop:
         self.startup_text.set("Windows startup: " + status)
 
     @staticmethod
-    def _change_surveyor(reader,pending,root,enable):
+    def _change_surveyor(reader,pending,root,enable,restore_scope=None):
         from persistent_surveyor import PersistentSurveyor
         if pending is not None and pending.result()[0] is not reader:
             raise ValueError("Reader changed")
         snapshot=reader.poll()
         if enable:
+            if restore_scope is not None:
+                from surveyor_migration import destination
+                if (not destination(root).is_file() or str(reader.directory.resolve())!=restore_scope["directory"]
+                        or reader.observation.commander!=restore_scope["commander"]):
+                    raise PermissionError("Remembered Surveyor context changed")
             runtime=PersistentSurveyor(root)
             view=runtime.arm(reader,snapshot,confirmed=True)
             reader.persistent_surveyor=runtime
@@ -489,12 +514,16 @@ class Desktop:
                 or self.reporting_action is not None):
             return
         enable=not self.surveyor_active
+        self.restore_surveyor_pending=None
         if enable and not messagebox.askyesno("Persistent Surveyor handoff",
                 "Close EDMC Scout first. Your existing Surveyor ledger will be copied only if no standalone copy exists. "
                 "New observations will be saved locally; the original ledger will not be modified. "
-                "Missing periods are not imported automatically. Confirm this handoff?",
+                "Missing periods are not imported automatically. When HUD is connected, remember this local ledger for the same commander and journal folder on future normal Scout launches. Confirm this handoff?",
                 parent=self.root):
             return
+        self.surveyor_remember=enable
+        if not enable and getattr(self,"integration_restore",{}).get("surveyor") is not None:
+            self.remember_integrations(bool(self.integration_restore["hud"]))
         self.persistent_surveyor_button.configure(state="disabled")
         self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,self.future,self.preferences_root,enable)
 
@@ -614,29 +643,75 @@ class Desktop:
             return
         self.raven_dialog=RavenDialog(self)
 
+    def integration_scope(self):
+        commander=((self.last_snapshot or {}).get("observation") or {}).get("commander")
+        if not isinstance(commander,str) or not commander:
+            return None
+        return {"commander":commander,"directory":str(self.directory.resolve())}
+
+    def remember_integrations(self,hud,surveyor=None):
+        self.integration_restore={"hud":hud,"surveyor":surveyor}
+        try:
+            save_integration_restore(self.preferences_root,hud,surveyor)
+        except (OSError,ValueError):
+            self.settings_text.set("Integration preference not saved; applies to this run only.")
+
+    def restore_integrations(self):
+        # Start only after fresh named current-session evidence, never during
+        # historical catch-up. Failed port ownership is a one-shot blocker.
+        snap=self.last_snapshot or {}
+        if not snap.get("hudCompatibilityReady") or self.future is not None:
+            return
+        if self.restore_pending:
+            self.restore_pending=False
+            if not self.connect_hud_bridge():
+                self.restore_surveyor_pending=None
+                self.settings_text.set("HUD restore blocked: port occupied or bridge unavailable. Disconnect EDMC before reconnecting.")
+                return
+        scope=self.restore_surveyor_pending
+        if scope is None:
+            return
+        self.restore_surveyor_pending=None
+        if self.hud_bridge is None or scope!=self.integration_scope():
+            self.settings_text.set("Surveyor restore skipped: commander or journal folder changed. Enable manually.")
+            return
+        self.persistent_surveyor_button.configure(state="disabled")
+        self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,scope)
+
     def toggle_hud_bridge(self):
+        self.restore_pending=False
+        self.restore_surveyor_pending=None
         if self.hud_bridge is not None:
+            self.remember_integrations(False)
             self.close_hud_bridge()
             return
         if not messagebox.askyesno("Standalone HUD integration preview",
             "Close EDMC first. This preview supplies core flight, cargo, docking, bounty and carrier event data. "
             "Dashboard and fuel estimates depend on fresh matching observations. If a protected website credential is saved, read-only squadron information refreshes automatically while connected. Raven can read projects for your observed commander; no deliveries will be reported. Route planning and clipboard controls require the verified reporting handoff and owner ship sharing. "
-            "Website reporting stays unchanged. To restore EDMC, disconnect this preview and reopen EDMC.",
+            "Remember this HUD connection for future normal Scout launches. Website and Raven reporting still require separate activation. Before returning to EDMC, disconnect HUD and stop persistent Surveyor and reporting.",
             parent=self.root):
             return
+        if self.connect_hud_bridge():
+            self.remember_integrations(True,self.integration_scope() if self.surveyor_active else None)
+        else:
+            messagebox.showwarning("HUD connection","The Scout bridge port is occupied or unavailable. No connection was changed.",parent=self.root)
+
+    def connect_hud_bridge(self):
+        if self.hud_bridge is not None:
+            return True
         from hud_bridge import HudBridge
         bridge=HudBridge(preferences_root=self.preferences_root,raven_enabled=True)
         try:
             bridge.start()
         except OSError:
             bridge.close()
-            messagebox.showwarning("HUD integration preview","The Scout bridge port is occupied. No connection was changed.",parent=self.root)
-            return
+            return False
         self.hud_bridge=bridge
         reporting=getattr(self,"reporting",None)
         bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
             mining_authority=reporting.mining_authority() if reporting is not None else None)
         self.hud_button.configure(text="Disconnect HUD")
+        return True
 
     def close_hud_bridge(self):
         bridge=getattr(self,"hud_bridge",None)
