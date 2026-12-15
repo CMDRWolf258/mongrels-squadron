@@ -141,3 +141,28 @@ assert len(merged)==1
 print("QA-010 standalone mission restore diagnostic: "+json.dumps(
     {"previousDelivered":45,"observedDelivered":merged[0]["delivered"],
      "regressed":merged[0]["delivered"]<45}))
+
+assert merged[0]["delivered"]==45
+from mission_observation import merge_requirement,CargoMissions,cargo_needs
+assert merge_requirement(old,{**remote,"count":40,"delivered":30})["count"]==120
+assert merge_requirement(old,{**remote,"commodity":"silver"})["commodity"]=="gold"
+assert merge_requirement(old,{**remote,"delivered":60})["delivered"]==60
+assert merge_requirement(old,{**remote,"updatedAt":"2026-12-13T01:03:00Z","delivered":60})["delivered"]==45
+view={"activeIds":[str(old["missionId"])],"rows":[old],
+      "progress":{str(old["missionId"]):{"count":120,"delivered":20,"updatedAt":"2026-12-13T01:06:00Z"}}}
+assert merged_requirements(view,[remote])[0]["delivered"]==45
+assert merged_requirements({**view,"activeIds":[]},[remote])==[]
+assert cargo_needs(merged_requirements(view,[remote]),[])[0]["stillNeeded"]==75
+# Exercise the actual EDMC merge helper with the same fixtures.
+nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="_merge_synced_cargo_requirement"]
+assert len(nodes)==1
+exec(compile(ast.Module(body=nodes,type_ignores=[]),str(source),"exec"),scope)
+merge=scope["_merge_synced_cargo_requirement"]
+assert merge(old,remote)["delivered"]==45
+assert merge(old,{**remote,"count":40,"delivered":30})==old
+assert merge(old,{**remote,"commodity":"silver"})==old
+assert merge(old,{**remote,"delivered":60})["delivered"]==60
+assert merge(old,{**remote,"updatedAt":"2026-12-13T01:03:00Z","delivered":60})==old
+assert merge(old,{**remote,"updatedAt":"2026-12-13T01:04:00.000+00:00"})==old
+assert merge(None,{**remote,"delivered":121}) is None
+print("QA-010 mandatory regression: standalone and EDMC restore agree, incompatible progress rejected and local cargo needs preserved")
