@@ -485,3 +485,90 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Standalone mission ledger, active-ID restore, cargo allocation, gated write contract and HUD integration passed")
+
+
+# Existing Raven cart and local control protocol through the standalone bridge.
+from raven_runtime import core_module,fetch as fetch_raven,read_settings
+module=core_module()
+now=datetime.now(timezone.utc)
+data={"projects":[{"id":"build-1","name":"Port One","buildType":"Coriolis","system":"Diaba",
+    "marketId":"42","complete":False,"need":{"steel":100},"carriers":["123456"]},
+    {"id":"build-2","name":"Port Two","buildType":"Outpost","system":"Diaba",
+    "marketId":"43","complete":False,"need":{"steel":50},"carriers":["123456"]}],
+    "primary":"","hidden":[],"stocks":{"123456":{"steel":40}},"updatedAt":now.isoformat()}
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    # Shared adapter performs only public reads in this preview.
+    calls=[]
+    def request(self,path,method="GET",body=None,missing=None):
+        calls.append((path,method,body))
+        if path.endswith("/active"):
+            return [{"buildId":"build-1","buildName":"Port One","buildType":"Coriolis","systemName":"Diaba",
+                "marketId":42,"complete":False,"commodities":{"steel":100},"linkedFC":[{"marketId":123456}]}]
+        if path.endswith("/primary"):
+            return "build-1"
+        if path.endswith("/hiddenIDs"):
+            return []
+        if path=="/api/fc/123456":
+            return {"marketId":123456,"cargo":{"steel":40}}
+        raise AssertionError("unexpected Raven read")
+    with patch.object(module.RavenClient,"request",request):
+        status,result=fetch_raven(directory,"Synthetic",module=module)
+        assert status=="ok" and not result["offline"]
+        assert all(method=="GET" and body is None for _,method,body in calls)
+    with patch.object(module.RavenClient,"request",side_effect=module.RavenSyncError("offline")):
+        status,result=fetch_raven(directory,"Synthetic",module=module)
+        assert status=="ok" and result["offline"]
+        assert fetch_raven(directory,"Other",module=module)==("raven_unavailable",None)
+
+    hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
+    hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
+    hud.raven.worker.fetcher=Mock(return_value=("ok",{"generatedAt":now.isoformat(),"snapshot":data,"offline":False}))
+    url=hud.start()
+    try:
+        sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
+            "observation":{"commander":"Synthetic","system":"Diaba","timestamp":now.isoformat()},
+            "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],
+                "source":"Location","observedAt":now.isoformat()}},
+            "inventory":{"ship":{"ShipName":"Test","type":"sidewinder","shipId":42,"CargoCapacity":100,"timestamp":now.isoformat()},
+                "cargo":{"count":30,"timestamp":now.isoformat(),"source":"journal","items":[
+                    {"name":"steel","count":20},{"name":"steel","count":10,"missionId":1}]}},
+            "hudObservation":{"epoch":"epoch","latest":0,"events":[],"station":{"name":"Port One",
+                "marketId":"42","timestamp":now.isoformat()}}}
+        hud.publish(sample)
+        hud.raven.worker.future.result(timeout=4)
+        hud.publish(sample)
+        state=hud_request()[1]
+        raven=state["colonization"]
+        assert raven["connected"] and not raven["reportingEnabled"]
+        assert raven["remaining"]==150 and raven["toCollect"]==90
+        assert raven["rows"][0]["ship"]==20 and raven["rows"][0]["carrier"]==40
+        assert raven["construction"] and raven["autoVisible"]
+        def control(body,headers=None):
+            req=Request(url+"/v1/colonization/control",data=json.dumps(body).encode(),
+                headers={"Content-Type":"application/json",**(headers or {})},method="POST")
+            try:
+                with opener.open(req,timeout=4) as response:
+                    return response.status,json.load(response)
+            except HTTPError as exc:
+                with exc:
+                    return exc.code,json.load(exc)
+        header={"X-Mongrel-HUD-Raven-Action":"1"}
+        assert control({"action":"settings","mode":"off"})[0]==403
+        assert control({"action":"settings","mode":"off"},{**header,"Origin":"https://example.com"})[0]==403
+        assert control({"action":"settings","selected":["unknown"]},header)[0]==400
+        assert control({"action":"report"},header)[0]==400
+        code,reply=control({"action":"settings","source":"manual","selected":["build-2"],"mode":"automatic"},header)
+        assert code==200 and reply["colonization"]["remaining"]==50
+        assert read_settings(directory,"Synthetic")["selected"]==["build-2"]
+        assert read_settings(directory,"Other")["selected"]==[]
+        assert control({"action":"refresh"},header)[0]==200
+        if hud.raven.worker.future is not None:
+            hud.raven.worker.future.result(timeout=4)
+        hud.publish(sample)
+        assert hud_request()[1]["colonization"]["remaining"]==50
+        hud.publish({**sample,"hudCompatibilityReady":False})
+        assert control({"action":"refresh"},header)[0]==503
+    finally:
+        hud.close()
+print("Standalone Raven shared adapter, offline requirements, tagged cargo exclusion, scoped local controls and write rejection passed")
