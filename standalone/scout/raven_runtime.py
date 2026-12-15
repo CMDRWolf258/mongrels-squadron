@@ -141,6 +141,7 @@ class RavenRuntime:
         self.preview_error=""
         self.preview_base=None
         self.seen=set()
+        self.refresh_needed=False
 
     def _reset_preview(self):
         self.cursor=self.epoch=None
@@ -150,6 +151,7 @@ class RavenRuntime:
         self.preview_base=None
         self.preview_error=""
         self.seen.clear()
+        self.refresh_needed=False
 
     def _observe_deliveries(self,snapshot,old_cache):
         hud=(snapshot or {}).get("hudObservation") or {}
@@ -205,8 +207,15 @@ class RavenRuntime:
                 changed=self.module.preview_live_event(base,self.scope[1],market,system,entry)
                 target=self.module.report_verification_target(base,changed,self.scope[1],market,system,entry)
                 if target:
-                    self.targets=[t for t in self.targets if t[:2]!=target[:2] or t[0]=="completion"]
-                    self.targets.append(target)
+                    # Preserve earlier commodity expectations for the same
+                    # project/carrier when a later delivery affects another item.
+                    merged=dict(target[2])
+                    if target[0]!="completion":
+                        for prior in self.targets:
+                            if prior[:2]==target[:2]:
+                                merged={**prior[2],**merged}
+                    self.targets=[t for t in self.targets if t[:2]!=target[:2]]
+                    self.targets.append((target[0],target[1],merged))
                     if self.preview_started is None:
                         self.preview_started=self.clock()
                     self.preview_base=old_cache
@@ -247,8 +256,11 @@ class RavenRuntime:
         observed=self._observe_deliveries(snapshot,old_cache) if scope else False
         # Do not race the existing in-flight refresh. Request a follow-up
         # after it finishes; only a read can confirm a preview.
-        if observed and self.worker.future is None:
+        if observed:
+            self.refresh_needed=True
+        if self.refresh_needed and self.worker.future is None:
             self.worker.next_at=min(self.worker.next_at,self.clock())
+            self.refresh_needed=False
         self.worker.tick(scope)
         if scope:
             self._reconcile_preview(self.worker.view()[0])
