@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.64"
+APP_VERSION = "0.18.65"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -3443,7 +3443,7 @@ class MongrelHudApp:
                     same_session = self.snapshot.connected and self.snapshot.data.get("sessionId")==data["sessionId"]
                     previous = self.snapshot.data.get("navigation") if same_session else None
                     if not same_session:
-                        self.navigation_arrival = None
+                        self.navigation_arrival = {}
                     self._observe_navigation_arrival(previous, data)
                     self.snapshot = ScoutSnapshot(data, True, "")
                     self.last_scout_success = time.time()
@@ -7683,7 +7683,7 @@ class MongrelHudApp:
 
     def _arrival_for_controller(self) -> dict[str, Any] | None:
         with self.lock:
-            cue = dict(self.navigation_arrival)
+            cue = dict(self.navigation_arrival or {})
         if not cue or time.monotonic() - float(cue.get("atMonotonic") or 0) > 9:
             return None
         return {k: v for k, v in cue.items() if k != "atMonotonic"}
@@ -10036,7 +10036,7 @@ class MongrelHudApp:
 
         elif panel == "navsignal":
             with self.lock:
-                cue = dict(self.navigation_arrival)
+                cue = dict(self.navigation_arrival or {})
             fresh = (active or nav.get("completed")) and cue.get("routeId") == nav.get("routeId") and time.monotonic() - float(cue.get("atMonotonic") or 0) < 9
             if fresh:
                 kind = str(cue.get("kind") or "waypoint")
@@ -11023,7 +11023,16 @@ def make_handler(app: MongrelHudApp):
                     self.send_json({"ok": False, "error": "pair_required"}, 401)
                     return
                 if path == "/api/state":
-                    self.send_json(app.controller_state())
+                    try:
+                        # Build and serialize before sending headers, so an
+                        # exception produces a usable HTTP error, not EOF.
+                        payload = app.controller_state()
+                        json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+                    except Exception as exc:
+                        self.send_json({"ok": False, "error": "controller_state_failed",
+                                        "errorType": type(exc).__name__}, 500)
+                        return
+                    self.send_json(payload)
                     return
                 if path == "/api/carrier-saved-route":
                     self.send_json(app.saved_carrier_plan())
