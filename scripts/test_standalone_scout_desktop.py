@@ -893,3 +893,34 @@ with TemporaryDirectory() as directory:
     finally:
         shadow.close()
 print("Personal activity projection, bounded prior-session recovery and commander isolation passed")
+
+# Personal refinery and biology events cannot enter the activity report queue.
+from activity_preview import ActivityPreview
+a=ActivityPreview()
+def personal(kind,**fields):
+    a.observe("Pilot",{"event":kind,"timestamp":"2026-12-14T12:00:00Z",**fields})
+personal("MiningRefined",Type="platinum")
+assert not a.personal_rows
+personal("LoadGame",Commander="Pilot")
+personal("Location",StarSystem="Diaba",SystemAddress=123)
+personal("MiningRefined",Type="platinum",Type_Localised="Platinum")
+personal("MiningRefined",Type="platinum",Count=2)
+personal("CollectCargo",Type="platinum",Count=90)
+personal("MiningRefined",Type="platinum",Count=True)
+personal("Docked",StationName="Port",StationType="Coriolis",MarketID=42,StationFaction={"Name":"Faction"})
+personal("SellOrganicData",BioData=[{"Value":100,"Bonus":400},{"Value":200,"Bonus":0}])
+personal("SellOrganicData",BioData=[{"Value":100,"Bonus":400},{"Value":200}])
+assert not a.rows and not a.counts and a.ordinal==0
+s=session_view(a.snapshot(),"current")
+assert s["totals"]["Mining"]=={"count":3,"qualifiedValue":3}
+assert s["totals"]["Exobiology"]=={"count":2,"qualifiedValue":700}
+bio=next(row for row in s["rows"] if row["category"]=="Exobiology" and row["value"] is not None)
+assert (bio["base"],bio["bonus"])==(300,400)
+assert a.snapshot(True)["personalRows"]==[]
+assert all("offlineContractRow" not in row for row in a.personal_rows)
+personal("Shutdown")
+personal("MiningRefined",Type="platinum")
+assert len(a.personal_rows)==5
+a.reset()
+assert not a.personal_rows and not a.personal_omitted
+print("Separate personal refinery, biological sale evidence and reporting isolation passed")
