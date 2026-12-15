@@ -76,8 +76,9 @@ def qualify(output: Path) -> int:
                 report = diagnostics(snapshot)
                 identity=build_identity()
                 checks["releaseIdentity"]=(all(report.get(k)==v for k,v in identity.items())
-                    and (not getattr(sys,"frozen",False) or (type(identity["buildSequence"]) is int
-                         and identity["buildSequence"]>0 and len(identity["buildCommit"] or "")==40)))
+                    and ((identity["buildSequence"] is None and identity["buildCommit"] is None)
+                         or (type(identity["buildSequence"]) is int and identity["buildSequence"]>0
+                             and len(identity["buildCommit"] or "")==40)))
                 checks["readOnly"] = (not report["liveGalaxyVerified"] and
                                       report["hudConnection"] == report["websiteReporting"] == "disabled")
             finally:
@@ -221,6 +222,6 @@ def qualify(output: Path) -> int:
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
                 "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
-    output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
+    output.write_text(json.dumps({"version": APP_VERSION, **build_identity(), "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
     return 0 if ok else 1
