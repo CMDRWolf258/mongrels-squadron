@@ -35,6 +35,8 @@ class HudObservation:
     def reset(self):
         self.epoch=secrets.token_hex(16)
         self.events=deque(maxlen=MAX_EVENTS)
+        self.raven_events=deque(maxlen=64)
+        self.raven_seq=0
         self.seq=0
         self.owner=None
         self.station=None
@@ -61,6 +63,18 @@ class HudObservation:
             return
         if not obs.commander:
             return
+        # Capture the dock at the actual event, not the station at the end
+        # of a later poll. Private reader projection; never expose raw entries
+        # in the unauthenticated HUD HTTP state.
+        if (live_append and 0<=(now-when).total_seconds()<=EVENT_AGE
+                and kind in ("ColonisationConstructionDepot","ColonisationContribution","CargoTransfer","MarketBuy","MarketSell")
+                and self.station and obs.system):
+            market=self.station.get("marketId")
+            supplied=event.get("MarketID")
+            if market and (supplied is None or address(supplied)==market):
+                self.raven_seq+=1
+                self.raven_events.append({"seq":self.raven_seq,"commander":obs.commander,
+                    "system":obs.system,"market":market,"entry":event})
         typ=EVENT_TYPES.get(kind)
         if typ is None:
             return
@@ -145,6 +159,7 @@ class HudObservation:
 
     def view(self):
         return {"epoch":self.epoch,"latest":self.seq,"events":list(self.events),
+                "ravenLatest":self.raven_seq,"ravenEvents":list(self.raven_events),
                 "ownerCarrier":self.owner,"station":self.station,"docking":self.docking,
                 "supercruise":self.supercruise,
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
