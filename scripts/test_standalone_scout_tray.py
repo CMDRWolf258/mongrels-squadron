@@ -70,6 +70,12 @@ assert tray.finished.is_set() and not tray.available() and late.stopped.is_set()
 
 app = Desktop.__new__(Desktop)
 app.closed = False
+app.deck_primary = False
+app.deck_legacy_override = False
+app.deck_hidden = False
+app.deck_focus_deadline = None
+app.command_deck_preview = None
+app.refresh_command_shell = Mock()
 app.hidden = False
 app.pending_launch_hide = False
 app.launch_deadline = 0
@@ -117,3 +123,23 @@ app.launch_deadline = 0
 app.tray_tick()
 assert not app.hidden and not app.pending_launch_hide
 print("Standalone Scout safe launch-minimized fixtures passed")
+
+# An opt-in primary deck must reopen from the tray, unless recovery mode
+# was explicitly requested. It must not replace an already running renderer.
+app.open_command_deck = Mock()
+app.deck_primary = True
+app.tray.actions.return_value = "open"
+app.tray_tick()
+app.open_command_deck.assert_called_once_with(primary=True)
+app.deck_legacy_override = True
+app.tray_tick()
+assert app.open_command_deck.call_count == 1
+app.deck_legacy_override = False
+app.tray.actions.return_value = None
+app.pending_launch_hide = True
+app.launch_deadline = 0
+app.tray.available.return_value = False
+app.tray_tick()
+assert app.open_command_deck.call_count == 2
+assert not app.hidden and not app.pending_launch_hide
+print("Primary deck tray reopen, timeout and legacy recovery fixtures passed")
