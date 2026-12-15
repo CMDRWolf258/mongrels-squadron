@@ -73,6 +73,9 @@ class Desktop:
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
+        from live_reporting import ReportingWorker
+        self.reporting = ReportingWorker(preferences_root)
+        self.reporting_stop_future = None
         self.shadow_surveyor = None
         self.expedition = None
         self.expedition_credits = None
@@ -229,12 +232,22 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None):
-        if reader is None:
-            if shadow_surveyor is not None:
-                shadow_surveyor.reset()
-            reader = JournalReader(directory, shadow_surveyor=shadow_surveyor)
-        return reader, reader.poll()
+    def read(reader, directory, shadow_surveyor=None, reporting=None):
+        if reporting is not None:
+            reporting.before_poll(reader)
+        try:
+            if reader is None:
+                if shadow_surveyor is not None:
+                    shadow_surveyor.reset()
+                reader = JournalReader(directory, shadow_surveyor=shadow_surveyor)
+            snapshot = reader.poll()
+            if reporting is not None:
+                reporting.after_poll(reader,snapshot)
+            return reader,snapshot
+        except BaseException:
+            if reporting is not None:
+                reporting.close()
+            raise
 
     def close_surveyor(self):
         # Called only after the journal executor has joined.
@@ -260,7 +273,10 @@ class Desktop:
         if self.future is None:
             self.future_generation = self.generation
             shadow = getattr(self, "shadow_surveyor", None)
-            if shadow is not None:
+            reporting = getattr(self,"reporting",None)
+            if reporting is not None:
+                self.future = self.executor.submit(self.read, self.reader, self.directory, shadow, reporting)
+            elif shadow is not None:
                 self.future = self.executor.submit(self.read, self.reader, self.directory, shadow)
             else:
                 self.future = self.executor.submit(self.read, self.reader, self.directory)
@@ -463,6 +479,8 @@ class Desktop:
             report = diagnostics(self.last_snapshot, self.last_poll_at,
                                  tray_ready=self.tray.available(),
                                  worker_pending=self.future is not None and not self.future.done())
+            from live_reporting import inspect_live_outbox
+            report["productionOutbox"] = inspect_live_outbox(self.preferences_root)
             output.configure(state="normal")
             output.delete("1.0", "end")
             output.insert("1.0", json.dumps(report, indent=2))
@@ -527,8 +545,15 @@ class Desktop:
         if getattr(self,"website_dialog",None) is not None:
             self.website_dialog.close()
         self.tray.close()
-        self.executor.shutdown(wait=False, cancel_futures=True)
+        self.stop_reporting()
         self.root.destroy()
+
+    def stop_reporting(self):
+        # Schedule closure on the journal thread, including its SQLite handle.
+        # The main entry point joins the executor before releasing the app lock.
+        if getattr(self,"reporting",None) is not None and self.reporting_stop_future is None:
+            self.reporting.request_stop()
+            self.reporting_stop_future = self.executor.submit(self.reporting.close)
 
 
 def main():
@@ -576,7 +601,8 @@ def main():
             app.closed = True
             app.tray.close()
             app.tray.join()
-            app.executor.shutdown(wait=True, cancel_futures=True)
+            app.stop_reporting()
+            app.executor.shutdown(wait=True, cancel_futures=False)
             app.close_surveyor()
         if dev_bridge is not None:
             dev_bridge.close()
