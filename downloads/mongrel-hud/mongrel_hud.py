@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.66"
+APP_VERSION = "0.18.67"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -7907,14 +7907,13 @@ class MongrelHudApp:
         for key in ("fuelMain", "fuelReserve", "cargo", "pips"):
             if key in display:
                 status[key] = display[key]
-        for key in ("shieldsUp", "currentMass"):
+        for key in ("shieldsUp", "currentMass", "currentJumpRange"):
             if key in display:
                 own[key] = display[key]
         if age > 30 or display.get("lastObserved") is True:
-            own.pop("currentJumpRange", None)
             for key in ("massLocked", "silentRunning", "lowFuel", "overheating"):
                 status.pop(key, None)
-            return own, status, f"LAST OBSERVED · {int(age)}s AGO"
+            return own, status, ""
         return own, status, ""
 
     def combat_panel_texts(self) -> dict[str, str]:

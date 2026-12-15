@@ -404,9 +404,38 @@ assert ship_display(snapshot,ship,None,now) is None
 state={"source":"standalone-scout-hud-compatibility","ship":ship,"status":None,"shipDisplay":display}
 app.snapshot=hud.ScoutSnapshot(state,True)
 own,status,note=app.own_ship_display(state)
-assert own["currentMass"]==122.5 and status["cargo"]==12 and "LAST OBSERVED" in note
+assert own["currentMass"]==122.5 and status["cargo"]==12 and note==""
 assert state["status"] is None and "currentMass" not in state["ship"]
 app.snapshot.connected=False
 own,status,note=app.own_ship_display(state)
 assert "currentMass" not in own and "cargo" not in status and note=="TELEMETRY UNAVAILABLE"
 print("Idle standalone HUD telemetry display, scope invalidation and authority isolation passed")
+
+
+# Frontier can emit Cargo as 0.000000 or another integral JSON float.
+from journal_reader import status_snapshot
+from tempfile import TemporaryDirectory
+import json
+with TemporaryDirectory() as temp:
+    folder=Path(temp)
+    for value,expected in ((0.0,0),(12.0,12),(12.5,None),(True,None),(-1,None)):
+        (folder/"Status.json").write_text(json.dumps({"event":"Status","timestamp":old,
+            "Flags":(1<<24)|(1<<3),"Cargo":value}))
+        assert status_snapshot(folder)["cargo"]==expected
+snapshot["hudObservation"]["dashboardInvalidatedAt"]=load
+snapshot["inventory"]["ship"]["jumpModel"]={"optimalMass":1000,"maxFuelPerJump":5,
+    "ratingConstant":12,"powerConstant":2,"guardianBoost":0}
+display=ship_display(snapshot,ship,None,now)
+assert display["currentMass"]==122.5 and display["currentJumpRange"]>0
+assert dashboard_projection(snapshot,dict(ship),None,now) is None
+snapshot["dashboard"]["cargo"]=None
+assert ship_display(snapshot,ship,None,now).get("currentMass") is None
+manifest={"used":12,"updatedAt":load}
+display=ship_display(snapshot,ship,manifest,now)
+assert display["cargo"]==12 and display["currentJumpRange"]>0
+state["shipDisplay"]=display
+app.snapshot=hud.ScoutSnapshot(state,True)
+own,status,note=app.own_ship_display(state)
+assert own["currentJumpRange"]==display["currentJumpRange"] and note==""
+assert "currentJumpRange" not in state["ship"]
+print("Integral JSON float cargo, display-only jump calculation and quiet idle overlay passed")
