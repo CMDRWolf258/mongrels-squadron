@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.30"
+PLUGIN_VERSION = "1.14.31"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -4897,7 +4897,7 @@ def _build_local_cargo_state(cmdr: Any, state: Mapping[str, Any], timestamp: Any
         item["count"] += int(row["count"])
         item["stolen"] += int(row["stolen"])
         if row.get("missionId") is not None:
-            item["missionCount"] += int(row["count"])
+            item["missionCount"] += max(0, int(row["count"]) - int(row["stolen"]))
         if row.get("name") and (not item.get("name") or item["name"] == "Unknown Cargo"):
             item["name"] = row["name"]
 
