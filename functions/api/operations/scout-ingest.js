@@ -623,10 +623,12 @@ function stringList(value, maxItems, maxLength) {
   return value.slice(0,maxItems).map(item => cleanText(item, '', maxLength)).filter(Boolean);
 }
 function percentOrNull(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return null;
-  const percent = n <= 1 ? n * 100 : n;
-  return Math.max(0,Math.min(100,percent));
+  // Journal influence is a fraction; retain legacy inputs above 1 as percentages.
+  // Missing and invalid observations are never fabricated as zero or clamped.
+  if(typeof value!=='number' && (typeof value!=='string' || !value.trim()))return null;
+  const n=Number(value);
+  if(!Number.isFinite(n)||n<0||n>100)return null;
+  return n<=1?n*100:n;
 }
 function normalizeCoordinates(value) {
   const source=Array.isArray(value)

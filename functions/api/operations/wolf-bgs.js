@@ -467,7 +467,7 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
   const manualUpdated = normalizeSourceTime(manual?.updatedAt);
   const sourceFallbackFaction = {
     name: MONGREL,
-    influence: finiteOrNull(row.influence),
+    influence: observedInfluence(row.influence),
     state: prettyStateText(cleanText(row.state, 'None', 120)),
     pending: prettyStateList(row.pendingStates).join(', '),
     recovering: prettyStateList(row.recoveringStates).join(', '),
@@ -507,9 +507,10 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
   }
 
   factions = sortFactions(factions);
-  const mongrel = factions.find(faction => norm(faction.name) === norm(MONGREL)) || sourceFallbackFaction;
-  const influence = finiteOrNull(mongrel.influence) ?? finiteOrNull(row.influence);
-  const state = prettyStateText(mongrel.state || row.state || 'None');
+  // Do not fill a selected board with older faction evidence from another source.
+  const mongrel = factions.find(faction => norm(faction.name) === norm(MONGREL)) || {};
+  const influence = observedInfluence(mongrel.influence);
+  const state = prettyStateText(mongrel.state || '');
   const activeStates = factionStateArray(mongrel, 'activeStates', 'state');
   const pendingStates = factionStateArray(mongrel, 'pendingStates', 'pending');
   const recoveringStates = factionStateArray(mongrel, 'recoveringStates', 'recovering');
@@ -534,9 +535,9 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
     },
     systemSettings:control.systemSettings || {},
   }, { now });
-  const boardComplete = activeSource==='manual'
-    ? Boolean(manual?.factions?.length)
-    : (activeSource==='scout' ? Boolean(scoutFactions.length) : Boolean(externalFactions.length));
+  const boardComplete = activeSource!=='fallback' && factions.length>0
+    && new Set(factions.map(faction=>norm(faction.name))).size===factions.length
+    && factions.every(faction=>observedInfluence(faction.influence)!==null);
   const externalConflictScore = normalizeConflictScore(externalBoard?.conflict, externalBoard?.conflictStale);
   const externalSystemConflictScores = normalizeSystemConflictScores(externalBoard?.systemConflicts, externalBoard?.systemConflictsStale);
   const scoutConflictScoreList = scoutConflictScores(scout);
@@ -620,7 +621,7 @@ function buildSystem(row, externalBoard, control, scout = null, now = new Date()
     retreatPending: pendingStates.some(item => norm(item) === 'retreat'),
     retreatRisk: influence !== null && Number(influence) < 5,
     freshnessCycle,
-    dataCondition: dataCondition({
+    dataCondition: influence===null ? 'stale' : dataCondition({
       sourceUpdated: activeSource==='manual'
         ? manualUpdated
         : (activeSource==='scout' ? scoutUpdated : (externalBoardCompleteThrough || boardOldestUpdatedAt || externalUpdated)),
@@ -1007,7 +1008,7 @@ function normalizeScoutFactions(value, updatedAt = null, sourceLabel = 'Mongrel 
     return {
       name:cleanText(row?.name, '', 120),
       government:cleanText(row?.government, '', 80),
-      influence:percentOrNull(row?.influence),
+      influence: observedInfluence(row?.influence),
       state:activeStates.length ? activeStates.join(', ') : prettyStateText(cleanText(row?.state, 'None', 120)),
       pending:pendingStates.join(', '),
       recovering:recoveringStates.join(', '),
@@ -1036,7 +1037,7 @@ function scoutPresenceRow(snapshot) {
   const controller = cleanText(snapshot?.systemFaction?.name, '', 120);
   return {
     name:snapshot.system,
-    influence:percentOrNull(mongrel.influence),
+    influence: observedInfluence(mongrel.influence),
     controlled:norm(controller) === norm(MONGREL),
     control:controller,
     state:activeStates.length ? activeStates.join(', ') : prettyStateText(cleanText(mongrel.state, 'None', 120)),
@@ -1128,7 +1129,7 @@ function normalizeExternalFactions(value) {
     return {
       name: cleanText(row?.name, '', 120),
       government:cleanText(row?.government, '', 80),
-      influence: percentOrNull(row?.influence),
+      influence: observedInfluence(row?.influence),
       state: activeStates.length ? activeStates.join(', ') : prettyStateText(cleanText(row?.state, 'None', 120)),
       pending: pendingStates.join(', '),
       recovering: recoveringStates.join(', '),
@@ -1248,7 +1249,7 @@ function normalizeSystemSettings(value = {}, baseDefaults = SYSTEM_DEFAULTS) {
 function normalizeManualSnapshot(value = {}, now, actor) {
   const factions = Array.isArray(value.factions) ? value.factions.slice(0, 12).map((row, index) => ({
     name: cleanText(row?.name, index === 0 ? MONGREL : '', 120),
-    influence: percentOrNull(row?.influence),
+    influence: observedInfluence(row?.influence),
     state: cleanText(row?.state, 'None', 120),
     pending: cleanText(row?.pending, '', 240),
     recovering: cleanText(row?.recovering, '', 240),
@@ -1292,7 +1293,7 @@ function normalizeSnapshotMap(value) {
       notes: cleanText(snapshot.notes, '', 1200),
       factions: Array.isArray(snapshot.factions) ? snapshot.factions.slice(0, 12).map(row => ({
         name: cleanText(row?.name, '', 120),
-        influence: percentOrNull(row?.influence),
+        influence: observedInfluence(row?.influence),
         state: cleanText(row?.state, 'None', 120),
         pending: cleanText(row?.pending, '', 240),
         recovering: cleanText(row?.recovering, '', 240),
@@ -1364,6 +1365,11 @@ function ageHours(value) {
 function liveFallbackTimestamp(row) { return row?.lastSeen || row?.firstSeen || null; }
 function norm(value) { return String(value || '').trim().toLowerCase(); }
 function finiteOrNull(value) { if (value === null || value === undefined || value === '') return null; const n = Number(value); return Number.isFinite(n) ? n : null; }
+function observedInfluence(value) {
+  if(typeof value!=='number' && (typeof value!=='string' || !value.trim()))return null;
+  const n=Number(value);
+  return Number.isFinite(n)&&n>=0&&n<=100?Math.round(n*100)/100:null;
+}
 function percentOrNull(value) { const n = finiteOrNull(value); return n === null ? null : Math.max(0, Math.min(100, Math.round(n * 100) / 100)); }
 function clampNumber(value, min, max, fallback) { const n = finiteOrNull(value); return n === null ? fallback : Math.max(min, Math.min(max, n)); }
 function validTime(value) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || '')); }

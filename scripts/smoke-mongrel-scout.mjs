@@ -251,6 +251,12 @@ for(const key of ['security','securityLocalized','government','governmentLocaliz
   assert.equal(ingested[key],boardInput[key]);
 }
 assert.equal(ingested.factions[0].government,'Anarchy');
+assert.equal(ingested.factions[0].influence,null);
+for(const [input,expected] of [[null,null],[undefined,null],['',null],[' ',null],[false,null],[-0.1,null],[101,null],[0,0],[0.005,0.5],[0.42,42],[1,100],[42,42]]){
+  const result=ingestHelpers.normalizeSnapshot({...boardInput,factions:[{name:'Regiment of Imperial Mongrels',influence:input,state:'Boom',activeStates:['Boom','Civil Liberty']}]});
+  assert.equal(result.factions[0].influence,expected,`Scout ingest influence ${String(input)}`);
+  assert.deepEqual(result.factions[0].activeStates,['Boom','Civil Liberty']);
+}
 assert.equal(ingestHelpers.normalizeSnapshot({...boardInput,government:undefined}).government,'');
 assert.equal(ingestHelpers.systemAuthorized({scope:'trusted',allowedSystems:[]},'Anywhere'),true);
 assert.equal(ingestHelpers.systemAuthorized({scope:'restricted',allowedSystems:['Baldur','Miwae']},'  baldur  '),true);
@@ -996,6 +1002,27 @@ const journalReport=reportFor(directBoard);
 assert.equal(journalReport.securityDisplay.label,'High Criminal');
 assert.equal(journalReport.securitySource,'Frontier CAPI');
 assert.equal(journalReport.securitySourceUpdated,directBoard.updatedAt);
+for(const [input,expected] of [[null,null],[undefined,null],['',null],[' ',null],[false,null],[-0.1,null],[101,null],[0,0],[0.005,0.5],[0.42,42],[1,100],[42,42]]){
+  const [board]=parseJournal(JSON.stringify({...event4,Factions:[{Name:'Regiment of Imperial Mongrels',Influence:input,FactionState:'Boom',ActiveStates:[{State:'Boom'},{State:'Civil Liberty'}]}]}),[event4.StarSystem]).boardSnapshots;
+  assert.equal(board.factions[0].influence,expected,`Frontier influence ${String(input)}`);
+  const report=reportFor(board,{influence:47,sourceUpdated:'2026-12-10T00:00:00Z'});
+  assert.equal(report.influence,expected,`Selected detailed board influence ${String(input)}`);
+  assert.deepEqual(report.activeStates,['Boom','Civil Liberty']);
+  if(expected===null){
+    assert.equal(report.dataCondition,'stale');
+    assert.equal(report.boardComplete,false);
+    assert.equal(report.retreatRisk,false);
+  }
+}
+const partialBoard={...directBoard,factions:[{name:'Different Faction',influence:100,state:'Boom',activeStates:['Boom']}]};
+const missingMongrels=reportFor(partialBoard,{influence:47,state:'War',sourceUpdated:'2026-12-10T00:00:00Z'});
+assert.equal(missingMongrels.activeSnapshotSource,'scout');
+assert.equal(missingMongrels.influence,null);
+assert.equal(missingMongrels.state,'');
+assert.equal(missingMongrels.dataCondition,'stale');
+const duplicateBoard={...directBoard,factions:[...directBoard.factions,...directBoard.factions]};
+assert.equal(reportFor(duplicateBoard).boardComplete,false);
+console.log('BGS journal and detailed board parity: invalid/missing vs zero, low percentage and source isolation passed');
 assert.equal(journalReport.factions[0].government,'Anarchy');
 assert.equal(journalReport.government,'$government_Anarchy;');
 const fromCommunity=reportFor({...directBoard,security:'',securityLocalized:''},
