@@ -225,7 +225,7 @@ export function summarizeMission(mission,currentOrders,progressState={}){
     .slice(0,8)
     .map(system=>({
       system:clean(system?.name),
-      influence:Number.isFinite(Number(system?.influence))?Number(system.influence):null,
+      influence:typeof system?.influence==="number" && Number.isFinite(system.influence) && system.influence>=0 && system.influence<=100 ? system.influence : null,
       alerts:Array.isArray(system?.alerts)?system.alerts.map(clean).filter(Boolean).slice(0,4):[],
       objective:clean(system?.objective),
       dataCondition:clean(system?.dataCondition),

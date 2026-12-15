@@ -8,7 +8,8 @@ import * as cycles from '../lib/daily-order-cycle.js';
 // Pins the complete 245-system/10-order/1-route response, including the
 // carrier dialogue envelope and authenticated viewer spoken-name field. Time and data are fixed,
 // rather than CPU milliseconds.
-const EXPECTED_FEED_SHA256='425264140b846d612272bb78c362ccf1a659d81384064ba788896024d2679fda';
+const LEGACY_FEED_SHA256='425264140b846d612272bb78c362ccf1a659d81384064ba788896024d2679fda';
+const EXPECTED_FEED_SHA256='4a26cc6a45fb260d9614c280c310c094a2e98b87c4b4a84f99410c969b6ee289';
 const stamp='2026-10-04T18:00:00.000Z';
 const RealDate=Date;
 globalThis.Date=class extends RealDate{
@@ -53,7 +54,15 @@ assert.equal(feed.scout.jobs.length,245);
 assert.deepEqual(feed.carriers,[]);
 assert.deepEqual(feed.carrierDialogue,{});
 assert.equal(feed.carrierDialogueUpdatedAt,null);
-assert.equal(createHash('sha256').update(JSON.stringify(feed)).digest('hex'),EXPECTED_FEED_SHA256,'Optimization must preserve the complete expected feed shape');
+assert.equal(createHash('sha256').update(JSON.stringify(feed)).digest('hex'),EXPECTED_FEED_SHA256,'Feed must preserve the qualified response contract');
+// The intentional contract change is null rather than a fabricated zero for
+// strategy-only rows with no influence observation. Verify the entire old
+// response is recovered by reverting precisely that projection.
+const unknownRows=feed.mission.attention.filter(row=>row.influence===null);
+assert.ok(unknownRows.length>0,'Fixture must exercise unknown influence');
+const legacyFeed=structuredClone(feed);
+for(const row of legacyFeed.mission.attention)if(row.influence===null)row.influence=0;
+assert.equal(createHash('sha256').update(JSON.stringify(legacyFeed)).digest('hex'),LEGACY_FEED_SHA256,'Only unknown influence should differ from the old fixture');
 assert.ok(formatterConstructions<=2,`245-system feed recreated ${formatterConstructions} expensive timezone formatters`);
 assert.ok(partsConversions<=40,`245-system feed repeated ${partsConversions} identical calendar conversions`);
 console.log(`Full 245-system feed retains all legacy data with ${formatterConstructions} formatter construction and ${partsConversions} calendar conversions`);

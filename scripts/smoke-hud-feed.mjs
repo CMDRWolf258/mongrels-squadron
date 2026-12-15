@@ -138,3 +138,58 @@ for(const token of ['invalid_scout_token','hud_owner_not_bound','hud-alert-acks-
   assert.ok(source.includes(token),token);
 }
 console.log('✓ HUD site feed aggregates mission/trade/scout leadership data with persistent acknowledgements');
+
+
+// QA: real member Mission Control -> HUD attention feed, with synthetic
+// provider retrieval/observation clocks and no network access.
+{
+  const {buildMissionControlData}=await import('../lib/bgs-operations.js');
+  const {resolveSystemWorkCycle}=await import('../lib/daily-order-cycle.js');
+  const name='QA BGS System', faction='Regiment of Imperial Mongrels';
+  const cycle=resolveSystemWorkCycle(name,{});
+  const current=new Date(Date.parse(cycle.cycleStartedAt)+1000).toISOString();
+  const old=new Date(Date.parse(cycle.cycleStartedAt)-1000).toISOString();
+  const newest=new Date(Date.parse(cycle.cycleStartedAt)+2000).toISOString();
+  const base={name,influence:42,present:true,source:'EliteHub Vault / EDDN',sourceUpdated:old,lastSeen:current,fetchedAt:current,controlled:true,control:faction,state:'Boom'};
+  const originalFetch=globalThis.fetch;
+  const session={access:'member'};
+  async function scenario(observed,snapshot){
+    globalThis.fetch=async()=>new Response(JSON.stringify({systems:[observed]}),{status:200});
+    const result=await buildMissionControlData(new Request('https://offline.invalid/member/'),{},session,
+      {scoutState:{systems:snapshot?{[name]:snapshot}:{}},timingControl:{}});
+    const system=result.systems.find(row=>row.name===name);
+    assert.ok(system);
+    return system;
+  }
+  try{
+    const retrieved=await scenario({...base,sourceUpdated:null},null);
+    assert.equal(retrieved.dataCondition,'stale','Fetch alone cannot establish current BGS data');
+    const unrelated=await scenario(base,{system:name,updatedAt:newest,factions:[{name:'Different Faction',influence:58}]});
+    assert.equal(unrelated.influence,42);
+    assert.equal(unrelated.freshestUpdatedAt,old);
+    assert.equal(unrelated.dataCondition,'stale');
+    assert.notEqual(unrelated.freshestSource,'Mongrel Scout / EDMC');
+    const scout={system:name,updatedAt:newest,receivedAt:newest,systemFaction:{name:faction},
+      factions:[{name:faction,influence:24.75,state:'Boom',activeStates:['Boom','Civil Liberty']}]};
+    const valid=await scenario(base,scout);
+    assert.equal(valid.influence,24.75);
+    assert.equal(valid.freshestUpdatedAt,newest);
+    assert.equal(valid.dataCondition,'current');
+    assert.deepEqual(valid.activeStates,['Boom','Civil Liberty']);
+    const unknown=await scenario({...base,influence:null,sourceUpdated:current},null);
+    assert.equal(unknown.influence,null);
+    assert.equal(unknown.dataCondition,'stale');
+    const zero=await scenario({...base,influence:0,sourceUpdated:current},null);
+    assert.equal(zero.influence,0);
+    assert.equal(zero.dataCondition,'current');
+    const stale=await scenario({...base,sourceUpdated:current,stale:true},null);
+    assert.equal(stale.dataCondition,'stale');
+    const invalid=await scenario(base,{...scout,factions:[{name:faction,influence:101}]});
+    assert.equal(invalid.influence,42);
+    assert.equal(invalid.dataCondition,'stale');
+    const attention=summarizeMission({systems:[{...unknown,attention:true},{...zero,name:'QA zero',attention:true}]},{orders:[]}).attention;
+    assert.equal(attention.find(row=>row.system===name).influence,null);
+    assert.equal(attention.find(row=>row.system==='QA zero').influence,0);
+    console.log('BGS member/HUD feed: observation freshness, unrelated faction, valid Scout replacement, unknown vs zero and invalid influence passed');
+  }finally{globalThis.fetch=originalFetch;}
+}
