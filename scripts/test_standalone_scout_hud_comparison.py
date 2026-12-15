@@ -32,6 +32,15 @@ assert compare({**dev,"shutdownObserved":True},prod,now)["status"] == "developme
 assert compare({**dev,"commander":"Other"},prod,now)["status"] == "commander_not_matched"
 assert compare({**dev,"reportingEnabled":True},prod,now)["status"] == "invalid_development_contract"
 assert compare(dev,{**prod,"updatedAt":(now-timedelta(seconds=10)).isoformat()},now)["status"] == "observation_times_not_aligned"
+misaligned = compare(dev,{**prod,"updatedAt":(now-timedelta(seconds=10)).isoformat()},now)
+assert misaligned["observationTimes"]["skewSeconds"] == 10
+assert misaligned["fields"]["system"]["standalone"] == "Diaba"
+assert misaligned["fields"]["cargoCount"]["production"] == 31
+assert all(field["status"] == "unknown" for field in misaligned["fields"].values())
+assert not misaligned["reportingEnabled"]
+missing = compare(dev,{**prod,"updatedAt":None},now)
+assert missing["observationTimes"]["skewSeconds"] is None
+assert missing["fields"]["shipName"]["status"] == "unknown"
 assert compare(dev,{**prod,"cargo":{"used":0}},now)["fields"]["cargoCount"]["status"] == "unknown"
 assert result["fields"]["system"]["reason"] == "snapshot_values_only"
 assert result["fields"]["shipName"]["productionObservedAt"] is None
