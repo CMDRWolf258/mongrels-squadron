@@ -38,5 +38,12 @@ event("ColonisationConstructionDepot",MarketID=42,ConstructionProgress=0.5,Const
 dock("FleetCarrier")
 event("RedeemVoucher",Type="bounty",Amount=1000,Faction="Mongrels")
 event("MultiSellExplorationData",TotalEarnings=1000)
+from activity_contract import SaleOrdinals
+allocator=SaleOrdinals()
+contribution=next(row["offlineContractRow"] for row in p.snapshot()["rows"] if row.get("offlineContractRow",{}).get("event")=="ColonisationContribution")
+assert contribution["contributionOrdinal"]==1
+assert allocator.assign(contribution)["contributionOrdinal"]==1
+assert allocator.assign(contribution)["contributionOrdinal"]==2
+assert allocator.assign({**contribution,"marketId":"43"})["contributionOrdinal"]==1
 if __name__=="__main__":
     print(json.dumps(p.snapshot(),ensure_ascii=True))

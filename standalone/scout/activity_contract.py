@@ -140,7 +140,7 @@ class SaleOrdinals:
 
     def assign(self,payload):
         event=payload["event"]
-        if event not in ("MarketSell","SellExplorationData","MultiSellExplorationData"):
+        if event not in ("MarketSell","SellExplorationData","MultiSellExplorationData","ColonisationContribution"):
             return payload
         timestamp=payload["timestamp"]
         if timestamp!=self.time:
@@ -149,10 +149,13 @@ class SaleOrdinals:
         key=(event,payload["systemAddress"],payload["station"].casefold(),
              payload.get("commodity","").casefold(),payload.get("count"),payload.get("total"),
              payload.get("sellPrice"),payload.get("amount"))
+        if event=="ColonisationContribution":
+            key=(event,payload["systemAddress"],payload["station"].casefold(),payload["marketId"],
+                 tuple(sorted((item["Name"].casefold(),item["Amount"]) for item in payload["contributions"])))
         if key not in self.counts and len(self.counts)>=256:
             return None
         ordinal=self.counts.get(key,0)+1
         self.counts[key]=ordinal
         if ordinal>128:
             return None
-        return {**payload,"saleOrdinal":ordinal}
+        return {**payload,("contributionOrdinal" if event=="ColonisationContribution" else "saleOrdinal"):ordinal}

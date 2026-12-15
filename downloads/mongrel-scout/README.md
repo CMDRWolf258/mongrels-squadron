@@ -1,3 +1,7 @@
+## Scout 1.14.29 — Construction contribution identity
+
+Distinct construction deliveries recorded in the same second retain separate occurrence numbers. Retries reuse the original queued contribution. The website reconciles the same delivery from Scout and Frontier rather than counting it twice.
+
 ## Scout 1.14.28 — Raven read recovery
 
 Automatic construction refresh failures back off from the existing 45-second cadence to 90, 180, 360 and at most 600 seconds. Successful accepted reads reset the delay. Explicit refreshes and existing delivery verification retain their existing behavior; no write retries are added.

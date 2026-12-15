@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.28"
+PLUGIN_VERSION = "1.14.29"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -230,6 +230,7 @@ _activity_pending: list[dict[str, Any]] = []
 _activity_pending_fingerprints: set[str] = set()
 _activity_trade_sale_ordinals: dict[str, int] = {}
 _activity_exploration_sale_ordinals: dict[str, int] = {}
+_activity_contribution_ordinals: dict[str, int] = {}
 _activity_flush_scheduled = False
 _activity_mission_origins: dict[str, dict[str, Any]] = {}
 _activity_trade_lots: dict[str, dict[str, list[dict[str, Any]]]] = {}
@@ -1691,6 +1692,12 @@ def journal_entry(
         activity_payload["saleOrdinal"] = _next_trade_sale_ordinal(cmdr, activity_payload)
     if event in {"SellExplorationData", "MultiSellExplorationData"} and activity_payload is not None:
         activity_payload["saleOrdinal"] = _next_exploration_sale_ordinal(cmdr, activity_payload)
+    if event == "ColonisationContribution" and activity_payload is not None:
+        ordinal = _next_contribution_ordinal(cmdr, activity_payload)
+        if ordinal <= 128:
+            activity_payload["contributionOrdinal"] = ordinal
+        else:
+            activity_payload = None
     if activity_payload is not None and token:
         _queue_realtime_activity(activity_payload)
 
@@ -6637,6 +6644,23 @@ def _next_exploration_sale_ordinal(cmdr: str, sale: Mapping[str, Any]) -> int:
         _activity_exploration_sale_ordinals[fingerprint] = ordinal
         if len(_activity_exploration_sale_ordinals) > 256:
             _activity_exploration_sale_ordinals.pop(next(iter(_activity_exploration_sale_ordinals)))
+    return ordinal
+
+
+def _next_contribution_ordinal(cmdr: str, delivery: Mapping[str, Any]) -> int:
+    """Separate identical deliveries while retries reuse the queued occurrence."""
+    items = sorted((str(row.get("Name") or "").casefold(), str(row.get("Amount") or 0))
+                   for row in delivery.get("contributions", []) if isinstance(row, Mapping))
+    fingerprint = json.dumps([
+        _cmdr_cache_key(cmdr), str(delivery.get("timestamp") or ""),
+        str(delivery.get("systemAddress") or ""), str(delivery.get("station") or "").casefold(),
+        str(delivery.get("marketId") or ""), items,
+    ], separators=(",", ":"), ensure_ascii=False)
+    with _activity_lock:
+        ordinal = _activity_contribution_ordinals.get(fingerprint, 0) + 1
+        _activity_contribution_ordinals[fingerprint] = ordinal
+        if len(_activity_contribution_ordinals) > 256:
+            _activity_contribution_ordinals.pop(next(iter(_activity_contribution_ordinals)))
     return ordinal
 
 

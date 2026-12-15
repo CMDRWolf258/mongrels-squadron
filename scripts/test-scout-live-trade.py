@@ -24,7 +24,7 @@ want = {
     "_cmdr_cache_key", "_commodity_key", "_commodity_display",
     "_optional_int", "_decimal_text",
     "_recover_trade_lots_from_recent_journals", "_restore_trade_origin_for_sale",
-    "_next_trade_sale_ordinal",
+    "_next_trade_sale_ordinal", "_next_contribution_ordinal",
     "_hud_srv_active",
     "_next_exploration_sale_ordinal", "_build_payload", "_state_names", "_conflict_side",
 }
@@ -60,7 +60,7 @@ scope = {
     "_hud_condition": threading.Condition(),
     "_hud_srv_vehicle": {},
     "_hud_state": {"status": {"inSrv": False}},
-    "_activity_exploration_sale_ordinals": {},
+    "_activity_exploration_sale_ordinals": {}, "_activity_contribution_ordinals": {},
     "_last_system_name": "Diaba", "_last_system_address": 12345,
     "KEY_ACTIVITY_TRADE_PROVENANCE": "test-trade-provenance",
     "KEY_ACTIVITY_CARRIER_TRADE_PROVENANCE": "test-carrier-stored-provenance",
@@ -538,3 +538,13 @@ assert v["refinedTons"]==3 and v["fillSeconds"]==100 and not v["surfacePickups"]
 m.observe("Other",{"event":"Location","timestamp":start})
 assert m.snapshot({},now)["status"]=="waiting"
 print("Local mining session telemetry and conservative market estimates passed")
+
+# Same-second construction deliveries are distinct for the same commander.
+delivery={"timestamp":"2026-12-13T10:00:00Z","systemAddress":"123","station":"Test Port",
+          "marketId":"42","contributions":[{"Name":"$Steel_Name;","Amount":50}]}
+ordinal=scope["_next_contribution_ordinal"]
+assert ordinal("Synthetic Pilot",delivery)==1
+assert ordinal("Synthetic Pilot",delivery)==2
+assert ordinal("Other Pilot",delivery)==1
+assert ordinal("Synthetic Pilot",{**delivery,"marketId":"43"})==1
+print("EDMC construction occurrence identities passed")
