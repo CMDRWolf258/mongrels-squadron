@@ -98,6 +98,28 @@ assert.equal(duplicate.summary.duplicateSuppressed,1,'Fully ledgered Colonizatio
 assert.equal(duplicate.members[0].obligations[0].deltaCredits,0);
 console.log('✓ Existing Colonization ledger credit suppresses duplicate debt');
 
+// Re-keyed evidence cannot create a new entitlement for an already credited
+// owner/job. An over-issued ledger is flagged, never automatically clawed back.
+const repairedEvents=[{...events[1],id:'canonical-contribution-id'}];
+const priorCredit={kind:'colonization_job',ownerId:'wolf',sourceJobId:'job-a',amountCredits:10_000_000,sourceEventIds:['old-frontier-id']};
+const repairedCredit=await buildColonizationRewardDryRun({
+  accounts:[account('wolf','Wolf258',repairedEvents)],
+  colonizationStore:{version:1,jobs:[boundJob]},historyRecords:history,ledgerEntries:[priorCredit],
+});
+assert.equal(repairedCredit.members[0].obligations[0].deltaCredits,0);
+assert.equal(repairedCredit.summary.duplicateSuppressed,1);
+const excess=await buildColonizationRewardDryRun({
+  accounts:[account('wolf','Wolf258',repairedEvents)],
+  colonizationStore:{version:1,jobs:[boundJob]},historyRecords:history,
+  ledgerEntries:[{...priorCredit,amountCredits:20_000_000}],
+});
+assert.equal(excess.members[0].obligations[0].deltaCredits,0);
+assert.equal(excess.members[0].obligations[0].overIssuedCredits,10_000_000);
+assert.ok(excess.members[0].obligations[0].blockers.includes('existing_ledger_exceeds_entitlement'));
+assert.equal(excess.members[0].obligations[0].readyForLive,false);
+assert.equal(priorCredit.amountCredits,10_000_000);
+console.log('✓ Canonicalized evidence preserves prior credits and flags excess without clawback');
+
 const jobB={
   ...boundJob,
   id:'job-b',
