@@ -37,9 +37,11 @@ jobs:
         run: |
           python -c "import os,pathlib; pathlib.Path('standalone/scout/build_revision.py').write_text('BUILD_SEQUENCE = '+str(int(os.environ['GITHUB_RUN_NUMBER']))+'\nBUILD_COMMIT = '+repr(os.environ['GITHUB_SHA'])+'\n',encoding='ascii')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Collect Command Deck dependency notices
+        run: python scripts/collect_command_deck_notices.py
       - name: Build standalone executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." standalone/scout/desktop.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." --add-data "dist-deck-notices;deck-notices" standalone/scout/desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build standalone graphical installer
         run: |
