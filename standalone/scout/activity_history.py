@@ -21,7 +21,72 @@ MAX_SESSIONS=3
 MAX_AGE=timedelta(days=7)
 
 
-def read_session(parts,commander,version,seed,current_time):
+
+CATEGORIES={"MissionCompleted":"Missions","MarketSell":"Trade","RedeemVoucher":"Combat",
+            "SellExplorationData":"Exploration","MultiSellExplorationData":"Exploration",
+            "ColonisationContribution":"Colonization","ColonisationConstructionDepot":"Colonization"}
+
+def safe_text(value):
+    return "".join(c for c in value[:180] if c.isprintable()) if isinstance(value,str) else ""
+
+def amount(value,limit=10**13):
+    return value if type(value) is int and 0<=value<=limit else None
+
+def session_view(preview,session,*,closed=False):
+    """Local-only projection of bounded retained activity observations, not a ledger."""
+    rows=[]
+    for raw in preview.get("rows",[])[-300:]:
+        if not isinstance(raw,dict):
+            continue
+        category=CATEGORIES.get(raw.get("event"))
+        when=stamp(raw.get("timestamp"))
+        if not category or when is None:
+            continue
+        status=safe_text(raw.get("status"))
+        value=None
+        unit=""
+        if status=="candidate":
+            if category=="Trade":
+                value=amount(raw.get("profit"))
+                unit="profit Cr"
+            elif category in ("Combat","Exploration"):
+                value=amount(raw.get("amount"))
+                unit="Cr"
+            elif raw.get("event")=="ColonisationContribution":
+                contributions=raw.get("contributions")
+                if isinstance(contributions,list) and 0<len(contributions)<=64:
+                    amounts=[amount(x.get("amount"),25000) if isinstance(x,dict) else None for x in contributions]
+                    if all(n is not None for n in amounts):
+                        value=sum(amounts)
+                        unit="t delivered"
+        rows.append({"time":when.isoformat(),"category":category,"event":safe_text(raw.get("event")),
+                     "system":safe_text(raw.get("system")),"station":safe_text(raw.get("station")),
+                     "status":status,"value":value,"unit":unit})
+    totals={k:{"count":0,"qualifiedValue":None} for k in dict.fromkeys(CATEGORIES.values())}
+    for row in rows:
+        total=totals[row["category"]]
+        total["count"]+=1
+        if row["value"] is not None:
+            total["qualifiedValue"]=(total["qualifiedValue"] or 0)+row["value"]
+    return {"session":session,"closed":closed,"rows":rows,"totals":totals,
+            "omitted":amount(preview.get("omitted")),"gap":preview.get("gapObserved") is True}
+
+def history_view(snapshot,session,archive):
+    """Never show old commander data or unqualified partial reads."""
+    if snapshot.get("status")!="observed" or snapshot.get("unread") is not False:
+        return None
+    preview=snapshot.get("activityPreview")
+    if not isinstance(preview,dict) or preview.get("gapObserved") is True:
+        return None
+    obs=snapshot.get("observation") or {}
+    commander=obs.get("commander")
+    if not isinstance(commander,str) or not commander or not session:
+        return None
+    current=session_view(preview,session,closed=obs.get("shutdown_observed") is True)
+    return {"commander":safe_text(commander),"sessions":[current]+list(reversed(archive[-MAX_SESSIONS:])),
+            "coverage":"Current retained rows and up to three verified prior journal sessions; not lifetime history."}
+
+def read_session(parts,commander,version,seed,current_time,*,archive=None):
     """Return only an in-memory context from a stable complete session."""
     preview=ActivityPreview()
     last=None
@@ -81,10 +146,14 @@ def read_session(parts,commander,version,seed,current_time):
             if (final.st_dev,final.st_ino,final.st_size,final.st_mtime_ns)!=(
                     after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
                 return None
+    if loaded and ended and handoff is not None and archive is not None:
+        match=NAME.fullmatch(parts[0].name)
+        if match:
+            archive.append(session_view(preview.snapshot(),match[1],closed=True))
     return handoff if loaded and ended else None
 
 
-def recover(directory,current,commander,version,current_time):
+def recover(directory,current,commander,version,current_time,*,archive=None):
     """Recover up to three recent complete filename sessions, at most 16 MiB."""
     current_match=NAME.fullmatch(current.name)
     if (current_match is None or int(current_match[2])!=1 or not commander
@@ -125,7 +194,7 @@ def recover(directory,current,commander,version,current_time):
         # A rejected older session is a boundary. Newer complete observations
         # may establish their own baseline without inheriting older context.
         for parts in reversed(selected):
-            seed=read_session(parts,commander,version,seed,current_time)
+            seed=read_session(parts,commander,version,seed,current_time,archive=archive)
         return (seed,"recovered_pending_confirmation") if seed is not None else (None,"history_unverified")
     except (OSError,ValueError,TypeError,UnicodeError,RecursionError,OverflowError):
         return None,"history_unavailable"
