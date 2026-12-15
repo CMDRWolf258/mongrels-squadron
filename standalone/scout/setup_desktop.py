@@ -46,9 +46,7 @@ def install_package(directory,**kwargs):
 def launch(exe):
     env=os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
-    args=[str(exe),"--show-window"]
-    if not REPORTING_CAPABLE:
-        args.append("--dev-bridge")
+    args=[str(exe),"--show-window"] if REPORTING_CAPABLE else [str(exe),"--dev-bridge","--show-window"]
     subprocess.Popen(args,env=env,close_fds=True)
 
 
