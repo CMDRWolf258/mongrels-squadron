@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 from datetime import datetime,timezone
 from operations_view import project
+from app_support import build_label
 
 BG="#080f19"
 RAIL="#0c1623"
@@ -96,6 +97,8 @@ class CommandShell:
         bottom=tk.Frame(rail,bg=RAIL,padx=16,pady=9)
         bottom.pack(side="bottom",fill="x")
         self.label(bottom,version,size=10,color=SILVER,bg=RAIL).pack(anchor="w")
+        self.build_label=self.label(bottom,build_label(),size=9,color=ACCENT,bg=RAIL,wrap=160)
+        self.build_label.pack(anchor="w",pady=(2,0))
         self.label(bottom,"REPORTING CANDIDATE" if capable else "DEVELOPMENT CHANNEL",
                    size=8,color=MUTED,bg=RAIL).pack(anchor="w",pady=(3,0))
         self.label(bottom,"REGIMENT OF IMPERIAL\nMONGRELS",size=9,color=MUTED,bg=RAIL).pack(anchor="w",pady=(5,0))
