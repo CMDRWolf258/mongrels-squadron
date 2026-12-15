@@ -63,6 +63,9 @@ class WebsiteDialog:
         tk.Label(self.window,textvariable=self.reporting_status,bg=BG,fg=ACCENT,
                  wraplength=580,justify="left").pack(anchor="w",padx=15,pady=5)
         if self.reporting_available:
+            self.share_telemetry=tk.BooleanVar(value=False)
+            ttk.Checkbutton(self.window,text="Share current ship data for Route Director (owner only)",
+                variable=self.share_telemetry).pack(anchor="w",padx=15)
             controls=ttk.Frame(self.window)
             controls.pack(anchor="w",padx=15,pady=5)
             ttk.Button(controls,text="Start independent reporting",command=self.start_reporting).pack(side="left")
@@ -95,8 +98,11 @@ class WebsiteDialog:
             "Uncertain submissions require review. Confirm that these handoff steps are complete.",
             parent=self.window):
             return
-        if not self.verified() or not self.app.request_reporting_start(self.checked_token,
-                confirmed=True,resume_pending=True):
+        options={"confirmed":True,"resume_pending":True}
+        telemetry=getattr(self,"share_telemetry",None)
+        if telemetry is not None and telemetry.get():
+            options["share_telemetry"]=True
+        if not self.verified() or not self.app.request_reporting_start(self.checked_token,**options):
             self.status.set("Reporting cannot start. Check the current journal and connection state.")
         self.reporting_status.set(self.app.reporting_message)
 
