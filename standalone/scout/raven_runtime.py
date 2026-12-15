@@ -166,7 +166,7 @@ class RavenRuntime:
         return tuple(t for t in targets if t[0]=="completion") if scope and scope[1]==commander else ()
 
     def activate_reporting(self,key,*,confirmed=False):
-        if not RAVEN_WRITE_RELEASE_ENABLED or confirmed is not True or self.scope is None:
+        if not RAVEN_WRITE_RELEASE_ENABLED or confirmed is not True or self.scope is None or self.cursor is None:
             raise PermissionError("Raven reporting release gate is closed or handoff not confirmed")
         if not isinstance(key,str) or not 1<=len(key)<=512 or any(not 33<=ord(c)<=126 for c in key):
             raise ValueError("Invalid Raven credential")
