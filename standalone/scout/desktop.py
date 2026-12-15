@@ -90,9 +90,10 @@ class Desktop:
             self.expedition = ExpeditionSession(preferences_root)
             from expedition_credits import ExpeditionCredits
             self.expedition_credits = ExpeditionCredits(self.expedition)
-        if dev_bridge is not None or LIVE_RELEASE_ENABLED:
-            from shadow_surveyor import ShadowSurveyor
-            self.shadow_surveyor = ShadowSurveyor()
+        # Normal launches need the same journal qualification and local
+        # Surveyor model as explicit development launches.
+        from shadow_surveyor import ShadowSurveyor
+        self.shadow_surveyor = ShadowSurveyor()
         self.generation = 0
         self.future = None
         self.closed = False
@@ -169,18 +170,21 @@ class Desktop:
                    command=self.show_diagnostics).pack(side="right")
         ttk.Button(startup_controls, text="Website identity", style="Scout.TButton",
                    command=self.show_website).pack(side="right", padx=4)
+        integration_controls=tk.Frame(frame,bg=BG)
+        integration_controls.pack(fill="x",pady=(0,6))
+        self.hud_button = ttk.Button(integration_controls,text="Connect HUD",style="Scout.TButton",command=self.toggle_hud_bridge)
+        self.hud_button.pack(side="left",padx=(0,4))
+        self.persistent_surveyor_button=ttk.Button(integration_controls,text="Enable persistent Surveyor",style="Scout.TButton",
+            command=self.toggle_persistent_surveyor)
+        self.persistent_surveyor_button.pack(side="left",padx=(0,4))
+        ttk.Button(integration_controls,text="Raven connection",style="Scout.TButton",command=self.show_raven_connection).pack(side="left")
         if self.dev_bridge is not None:
-            self.hud_button = ttk.Button(frame,text="Connect HUD (integration preview)",style="Scout.TButton",command=self.toggle_hud_bridge)
-            self.hud_button.pack(anchor="w",pady=(0,6))
             ttk.Button(frame, text="Development bridge connection", style="Scout.TButton",
                        command=self.show_bridge).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Compare with EDMC Scout", style="Scout.TButton",
                        command=self.show_comparison).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development Surveyor", style="Scout.TButton",
                        command=self.show_surveyor).pack(anchor="w", pady=(0, 6))
-            self.persistent_surveyor_button=ttk.Button(frame,text="Enable persistent Surveyor",style="Scout.TButton",
-                command=self.toggle_persistent_surveyor)
-            self.persistent_surveyor_button.pack(anchor="w",pady=(0,6))
             ttk.Button(frame, text="Activity reporting preview", style="Scout.TButton",
                        command=self.show_activity).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development expedition", style="Scout.TButton",
@@ -602,6 +606,14 @@ class Desktop:
         ttk.Button(window,text="Stage local rehearsal (never submit)",command=stage).pack(pady=4)
         refresh()
 
+    def show_raven_connection(self):
+        from raven_ui import RavenDialog
+        existing=getattr(self,"raven_dialog",None)
+        if existing is not None and not existing.closed:
+            existing.window.lift()
+            return
+        self.raven_dialog=RavenDialog(self)
+
     def toggle_hud_bridge(self):
         if self.hud_bridge is not None:
             self.close_hud_bridge()
@@ -624,14 +636,14 @@ class Desktop:
         reporting=getattr(self,"reporting",None)
         bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
             mining_authority=reporting.mining_authority() if reporting is not None else None)
-        self.hud_button.configure(text="Disconnect HUD integration preview")
+        self.hud_button.configure(text="Disconnect HUD")
 
     def close_hud_bridge(self):
         bridge=getattr(self,"hud_bridge",None)
         if bridge is not None:
             self.hud_bridge=None
             bridge.close()
-            self.hud_button.configure(text="Connect HUD (integration preview)")
+            self.hud_button.configure(text="Connect HUD")
 
     def show_website(self):
         if self.website_dialog is not None and not self.website_dialog.closed:
@@ -776,6 +788,8 @@ class Desktop:
             self.surveyor_dialog.close()
         if getattr(self,"website_dialog",None) is not None:
             self.website_dialog.close()
+        if getattr(self,"raven_dialog",None) is not None:
+            self.raven_dialog.close()
         self.tray.close()
         self.close_hud_bridge()
         self.stop_reporting()
