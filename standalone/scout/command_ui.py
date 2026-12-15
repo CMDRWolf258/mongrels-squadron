@@ -1,0 +1,265 @@
+"""Mongrel Command: native Windows/Tk desktop shell.
+
+The dashboard is presentation only; all actions use Desktop's existing
+qualification, confirmation, credential and shutdown paths.
+"""
+import tkinter as tk
+from tkinter import ttk
+from datetime import datetime,timezone
+from operations_view import project
+
+BG="#080f19"
+RAIL="#0c1623"
+PANEL="#101d2b"
+SURFACE="#142537"
+BORDER="#25394d"
+ACCENT="#65baff"
+TEXT="#e5edf6"
+MUTED="#8fa4b8"
+SILVER="#bccbda"
+COLORS={"good":"#68d5ac","warn":"#f2ca78","muted":MUTED,"accent":ACCENT}
+FONT="Segoe UI"
+
+class CommandShell:
+    def __init__(self,app,version,capable):
+        self.app=app
+        self.capable=capable
+        self.values={}
+        self.tones={}
+        self.pages={}
+        self.nav={}
+        root=app.root
+        root.geometry("1140x790")
+        root.minsize(880,640)
+        root.configure(bg=BG)
+        style=ttk.Style(root)
+        style.theme_use("clam")
+        style.configure("Scout.TButton",background=SURFACE,foreground=TEXT,
+                        bordercolor=BORDER,lightcolor=SURFACE,darkcolor=SURFACE,
+                        padding=(12,8),font=(FONT,10))
+        style.map("Scout.TButton",background=[("active","#234462"),("pressed","#1b3650")],
+                  foreground=[("disabled","#617387")])
+        style.configure("Scout.Vertical.TScrollbar",background=SURFACE,troughcolor=BG,
+                        bordercolor=BG,arrowcolor=SILVER)
+        body=tk.Frame(root,bg=BG)
+        body.pack(fill="both",expand=True)
+        rail=tk.Frame(body,bg=RAIL,width=194)
+        rail.pack(side="left",fill="y")
+        rail.pack_propagate(False)
+        brand=tk.Frame(rail,bg=RAIL,padx=16,pady=21)
+        brand.pack(fill="x")
+        mark=tk.Canvas(brand,width=46,height=43,bg=RAIL,highlightthickness=0)
+        mark.pack(anchor="w")
+        mark.create_polygon(3,3,23,10,43,3,37,28,23,40,9,28,outline=ACCENT,fill="#162b40",width=2)
+        mark.create_line(11,14,23,23,35,14,fill=SILVER,width=2)
+        mark.create_line(15,27,23,34,31,27,fill=ACCENT,width=2)
+        self.label(brand,"MONGREL",size=15,bold=True,bg=RAIL).pack(anchor="w",pady=(6,0))
+        self.label(brand,"S C O U T",size=10,color=ACCENT,bg=RAIL).pack(anchor="w")
+        self.label(rail,"COMMAND CENTER",size=9,color=MUTED,bg=RAIL).pack(anchor="w",padx=17,pady=(4,8))
+        for idx,page in enumerate(("Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Settings"),1):
+            button=tk.Button(rail,text=f"{idx:02d}    {page}",anchor="w",relief="flat",bd=0,
+                padx=16,pady=11,bg=RAIL,fg=SILVER,activebackground=SURFACE,
+                activeforeground=TEXT,font=(FONT,11),command=lambda p=page:self.show(p))
+            button.pack(fill="x",padx=6,pady=1)
+            self.nav[page]=button
+        bottom=tk.Frame(rail,bg=RAIL,padx=16,pady=18)
+        bottom.pack(side="bottom",fill="x")
+        self.label(bottom,version,size=10,color=SILVER,bg=RAIL).pack(anchor="w")
+        self.label(bottom,"REPORTING CANDIDATE" if capable else "DEVELOPMENT CHANNEL",
+                   size=8,color=MUTED,bg=RAIL).pack(anchor="w",pady=(3,0))
+        self.label(bottom,"REGIMENT OF IMPERIAL\nMONGRELS",size=9,color=MUTED,bg=RAIL).pack(anchor="w",pady=(12,0))
+        work=tk.Frame(body,bg=BG)
+        work.pack(side="left",fill="both",expand=True)
+        header=tk.Frame(work,bg=BG,padx=23,pady=12)
+        header.pack(fill="x")
+        heading=tk.Frame(header,bg=BG)
+        heading.pack(side="left",fill="x",expand=True)
+        self.page_title=self.label(heading,"Dashboard",size=22,bold=True)
+        self.page_title.pack(anchor="w")
+        self.label(heading,"MONGREL COMMAND  /  OPERATIONS",size=9,color=MUTED).pack(anchor="w")
+        self.health=self.dynamic(header,"health",size=10,bold=True,color=MUTED)
+        self.health.pack(side="right",padx=(10,0))
+        tk.Frame(work,bg=BORDER,height=1).pack(fill="x")
+        footer=tk.Frame(work,bg=RAIL,padx=16,pady=9)
+        footer.pack(side="bottom",fill="x")
+        self.label(footer,"LOCAL SCOUT  •  ",size=9,color=ACCENT,bg=RAIL).pack(side="left")
+        app.settings_text=tk.StringVar(value="")
+        tk.Label(footer,textvariable=app.settings_text,fg=SILVER,bg=RAIL,
+                 font=(FONT,9),anchor="w",justify="left",wraplength=600).pack(side="left",fill="x",expand=True)
+        host=tk.Frame(work,bg=BG)
+        host.pack(fill="both",expand=True)
+        self.canvas=tk.Canvas(host,bg=BG,highlightthickness=0,bd=0)
+        scroll=ttk.Scrollbar(host,orient="vertical",command=self.canvas.yview,style="Scout.Vertical.TScrollbar")
+        scroll.pack(side="right",fill="y")
+        self.canvas.pack(side="left",fill="both",expand=True)
+        self.canvas.configure(yscrollcommand=scroll.set)
+        self.content=tk.Frame(self.canvas,bg=BG,padx=23,pady=18)
+        self.window=self.canvas.create_window((0,0),window=self.content,anchor="nw")
+        self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(self.window,width=e.width))
+        self.content.bind("<Configure>",lambda _:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<MouseWheel>",self.wheel)
+        for name in self.nav:
+            self.pages[name]=tk.Frame(self.content,bg=BG)
+        self.build_dashboard()
+        self.build_connections()
+        self.build_reporting()
+        self.build_exploration()
+        self.build_mining()
+        self.build_navigation()
+        self.show("Dashboard")
+
+    def wheel(self,event):
+        self.canvas.yview_scroll(-int(event.delta/120),"units")
+
+    def label(self,parent,text="",*,size=11,color=TEXT,bold=False,bg=BG,wrap=0):
+        return tk.Label(parent,text=text,bg=bg,fg=color,font=(FONT,size,"bold" if bold else "normal"),
+                        anchor="w",justify="left",wraplength=wrap)
+
+    def dynamic(self,parent,key,*,size=12,bold=False,color=TEXT,bg=BG,wrap=0):
+        var=tk.StringVar(value="—")
+        widget=tk.Label(parent,textvariable=var,bg=bg,fg=color,
+                        font=(FONT,size,"bold" if bold else "normal"),anchor="w",justify="left",wraplength=wrap)
+        self.values.setdefault(key,[]).append(var)
+        self.tones.setdefault(key,[]).append(widget)
+        return widget
+
+    def put(self,key,value,tone=None):
+        for var in self.values.get(key,[]):
+            if var.get()!=str(value):
+                var.set(str(value))
+        if tone:
+            for widget in self.tones.get(key,[]):
+                widget.configure(fg=COLORS.get(tone,TEXT))
+
+    def show(self,page):
+        for name,panel in self.pages.items():
+            panel.pack_forget()
+            self.nav[name].configure(bg=SURFACE if name==page else RAIL,fg=ACCENT if name==page else SILVER)
+        self.pages[page].pack(fill="both",expand=True)
+        self.page_title.configure(text=page)
+        self.canvas.yview_moveto(0)
+
+    def section(self,parent,title,description=None):
+        self.label(parent,title,size=13,bold=True).pack(anchor="w",pady=(14,4))
+        if description:
+            self.label(parent,description,size=10,color=MUTED,wrap=610).pack(anchor="w",pady=(0,7))
+
+    def panel(self,parent):
+        return tk.Frame(parent,bg=PANEL,highlightbackground=BORDER,highlightthickness=1,bd=0,padx=14,pady=12)
+
+    def action(self,parent,label,fn):
+        return ttk.Button(parent,text=label,style="Scout.TButton",command=fn)
+
+    def cards(self,parent,items,columns=3):
+        grid=tk.Frame(parent,bg=BG)
+        grid.pack(fill="x",pady=4)
+        for col in range(columns):
+            grid.columnconfigure(col,weight=1,uniform="metrics")
+        for i,(label,key,detail) in enumerate(items):
+            card=self.panel(grid)
+            card.grid(row=i//columns,column=i%columns,sticky="nsew",padx=4,pady=4)
+            self.label(card,label.upper(),size=9,color=MUTED,bg=PANEL,bold=True).pack(anchor="w")
+            self.dynamic(card,key,size=20,bold=True,bg=PANEL,wrap=220).pack(anchor="w",pady=(5,3))
+            if detail:
+                self.label(card,detail,size=9,color=MUTED,bg=PANEL,wrap=200).pack(anchor="w")
+        return grid
+
+    def service_grid(self,parent,labels):
+        grid=tk.Frame(parent,bg=BG)
+        grid.pack(fill="x",pady=3)
+        for col in range(2):
+            grid.columnconfigure(col,weight=1,uniform="services")
+        for i,label in enumerate(labels):
+            card=self.panel(grid)
+            card.grid(row=i//2,column=i%2,sticky="nsew",padx=4,pady=4)
+            top=tk.Frame(card,bg=PANEL)
+            top.pack(fill="x")
+            self.label(top,label,size=10,color=SILVER,bg=PANEL,bold=True).pack(side="left")
+            self.dynamic(card,"svc:"+label,size=15,bold=True,bg=PANEL).pack(anchor="w",pady=(3,2))
+            self.dynamic(card,"detail:"+label,size=9,color=MUTED,bg=PANEL,wrap=280).pack(anchor="w")
+        return grid
+
+    def build_dashboard(self):
+        p=self.pages["Dashboard"]
+        hero=self.panel(p)
+        hero.pack(fill="x")
+        tk.Frame(hero,bg=ACCENT,height=2).pack(fill="x",pady=(0,10))
+        self.label(hero,"COMMANDER  /  CURRENT SESSION",size=9,color=ACCENT,bold=True,bg=PANEL).pack(anchor="w")
+        self.dynamic(hero,"commander",size=25,bold=True,bg=PANEL,wrap=600).pack(anchor="w",pady=(2,5))
+        line=tk.Frame(hero,bg=PANEL)
+        line.pack(fill="x")
+        for title,key in (("VESSEL","ship"),("STAR SYSTEM","system")):
+            box=tk.Frame(line,bg=PANEL)
+            box.pack(side="left",expand=True,fill="x",padx=(0,12))
+            self.label(box,title,size=9,color=MUTED,bg=PANEL).pack(anchor="w")
+            self.dynamic(box,key,size=13,bold=True,bg=PANEL,wrap=310).pack(anchor="w",pady=2)
+        self.section(p,"Operations status")
+        self.service_grid(p,("Journal","HUD bridge","Website reporting","Raven Colonial"))
+        self.section(p,"Report queue")
+        self.cards(p,[("Pending","pending","Not yet acknowledged"),("Needs review","review","Unresolved or uncertain"),("Acknowledged","acknowledged","Local recorded receipts")])
+        bar=tk.Frame(p,bg=BG)
+        bar.pack(fill="x",pady=3)
+        self.dynamic(bar,"reportDetail",size=9,color=MUTED,wrap=440).pack(side="left",fill="x",expand=True)
+        self.action(bar,"Open reporting",lambda:self.show("Reporting")).pack(side="right")
+        self.section(p,"Most recent journal observation")
+        strip=self.panel(p)
+        strip.pack(fill="x")
+        self.dynamic(strip,"event",size=13,bold=True,bg=PANEL).pack(anchor="w")
+        self.dynamic(strip,"eventTime",size=9,color=MUTED,bg=PANEL).pack(anchor="w")
+
+    def build_connections(self):
+        p=self.pages["Connections"]
+        self.section(p,"Service connections","Local service status is not confirmation of receipt by HUD, iPad or remote servers.")
+        self.service_grid(p,("Journal","HUD bridge","Squadron feed","Raven Colonial","Surveyor","Scout Link"))
+        controls=self.panel(p)
+        controls.pack(fill="x",pady=12)
+        app=self.app
+        app.hud_button=self.action(controls,"Cancel HUD restore" if app.restore_pending else "Connect HUD",app.toggle_hud_bridge)
+        app.hud_button.pack(anchor="w",pady=3)
+        self.action(controls,"Website identity & credentials",app.show_website).pack(anchor="w",pady=3)
+        self.action(controls,"Raven connection & credentials",app.show_raven_connection).pack(anchor="w",pady=3)
+
+    def build_reporting(self):
+        p=self.pages["Reporting"]
+        self.section(p,"Website activity reporting","Only explicitly authorized reporting can submit. The counters describe local outbox records, not squadron payouts.")
+        self.service_grid(p,("Website reporting","Raven Colonial"))
+        self.cards(p,[("Pending","pending",None),("Needs review","review",None),("Acknowledged","acknowledged",None)])
+        self.dynamic(p,"reportDetail",size=10,color=MUTED).pack(anchor="w",pady=4)
+        self.action(p,"Manage website reporting",self.app.show_website).pack(anchor="w",pady=4)
+        self.action(p,"Review outstanding reports",self.app.show_report_review).pack(anchor="w",pady=4)
+        self.action(p,"Manage Raven reporting",self.app.show_raven_connection).pack(anchor="w",pady=4)
+
+    def build_exploration(self):
+        p=self.pages["Exploration"]
+        self.section(p,"Surveyor","Persistent ledger totals are shown only for a qualified current system. Existing expedition actions remain in HUD and the iPad controller.")
+        self.service_grid(p,("Surveyor",))
+        self.cards(p,[("Known bodies","exploration1",None),("Mapped bodies","exploration2",None),("Confirmed sales","exploration3","Lifetime ledger sales")])
+        self.app.persistent_surveyor_button=self.action(p,"Enable persistent Surveyor",self.app.toggle_persistent_surveyor)
+        self.app.persistent_surveyor_button.pack(anchor="w",pady=10)
+
+    def build_mining(self):
+        p=self.pages["Mining"]
+        self.section(p,"Local mining session","Fresh journal activity only. Estimated credits depend on observed market evidence.")
+        self.cards(p,[("Session","mining0",None),("Refined","mining1",None),("Refining rate","mining2",None),("Output value","mining3","Estimate, not sales"),("Cargo aboard","cargo",None),("Cargo capacity","capacity",None)])
+        self.label(p,"Shared deposit and center tools remain in the HUD controller.",size=10,color=MUTED,wrap=600).pack(anchor="w",pady=10)
+
+    def build_navigation(self):
+        p=self.pages["Navigation"]
+        self.section(p,"Route Director","Current verified route progress. Plot, activate and cancel routes from the existing HUD controller.")
+        self.service_grid(p,("Navigation","Scout Link"))
+        self.cards(p,[("Destination","navigation0",None),("Next waypoint","navigation1",None)],columns=2)
+        self.cards(p,[("Remaining targets","navigation2",None),("Completion","navigation3",None)],columns=2)
+
+    def refresh(self,snapshot,bridge,age):
+        action=getattr(self.app,"reporting_action",None)
+        v=project(snapshot,bridge,bridge_open=self.app.hud_bridge is not None,
+                  reporting_capable=self.capable,age=age,reporting_action=action[0] if action else None)
+        self.put("health",*v["health"])
+        for key in ("commander","ship","system","pending","review","acknowledged","age","cargo","capacity","event","eventTime","reportDetail"):
+            self.put(key,v[key])
+        for row in v["services"]:
+            self.put("svc:"+row["label"],row["state"],row["tone"])
+            self.put("detail:"+row["label"],row["detail"])
+        for key in ("mining","exploration","navigation"):
+            for idx,value in enumerate(v[key]):
+                self.put(key+str(idx),value)
