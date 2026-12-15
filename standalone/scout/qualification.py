@@ -7,6 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from app_support import APP_VERSION, diagnostics
+from release_policy import REPORTING_CAPABLE
 from journal_reader import JournalReader
 from lifecycle import InstanceLock, load_preferences, save_preferences
 from shadow_surveyor import ShadowSurveyor
@@ -75,6 +76,16 @@ def qualify(output: Path) -> int:
             finally:
                 stage = 'surveyor_cleanup'
                 surveyor.close()
+            stage = "release_policy"
+            from live_reporting import LIVE_RELEASE_ENABLED,ReportingWorker
+            from raven_runtime import RAVEN_WRITE_RELEASE_ENABLED
+            worker=ReportingWorker(root/"never-activate")
+            try:
+                worker.start(None,"mscout_"+"x"*43,handoff_confirmed=False)
+                checks["explicitHandoff"]=False
+            except PermissionError:
+                checks["explicitHandoff"]=not (root/"never-activate").exists()
+            checks["releasePolicy"]=(LIVE_RELEASE_ENABLED is REPORTING_CAPABLE and RAVEN_WRITE_RELEASE_ENABLED is REPORTING_CAPABLE)
             stage = "preferences"
             prefs = root / "preferences"
             save_preferences(prefs, journals)
@@ -112,8 +123,8 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
-                                  "ok": ok, "checks": checks}, indent=2), encoding="utf-8")
+                                  "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
     return 0 if ok else 1

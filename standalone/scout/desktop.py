@@ -215,7 +215,7 @@ class Desktop:
                      font=("Segoe UI", 11)).grid(row=i, column=1, sticky="ew", pady=5)
             self.labels[key] = value
         card.columnconfigure(1, weight=1)
-        tk.Label(frame, text="Historical observations only. EDMC remains the active reporting application.",
+        tk.Label(frame, text=("Candidate: reporting remains off until explicitly activated. Stop and drain before returning to EDMC." if LIVE_RELEASE_ENABLED else "Historical observations only. EDMC remains the active reporting application."),
                  bg=BG, fg=MUTED, wraplength=620, justify="left").pack(anchor="w", pady=(12, 0))
         self.render(None)
         self.tray.start()
@@ -791,6 +791,10 @@ class Desktop:
         ttk.Button(window,text="Disable commands",command=lambda:(self.dev_bridge.commands.disable(),window.destroy())).pack(pady=8)
 
     def show_updates(self):
+        from release_policy import REPORTING_CAPABLE
+        if REPORTING_CAPABLE:
+            messagebox.showinfo("Scout candidate updates","This reporting-capable candidate uses separate manual releases. Development updates are not offered. Install a newer trusted candidate only after stopping and draining reporting.",parent=self.root)
+            return
         from update_ui import show
         show(self)
 
@@ -799,7 +803,7 @@ class Desktop:
         window.title("Scout diagnostics — " + APP_VERSION)
         window.geometry("580x560")
         window.configure(bg=BG)
-        tk.Label(window, text="Local diagnostics · no live reporting", bg=BG, fg=ACCENT,
+        tk.Label(window, text="Local diagnostics", bg=BG, fg=ACCENT,
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=12, pady=12)
         output = tk.Text(window, bg=PANEL, fg=TEXT, wrap="word", font=("Consolas", 11))
         output.pack(fill="both", expand=True, padx=12, pady=(0, 12))

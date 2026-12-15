@@ -7,7 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-APP_VERSION = "0.1.0-dev.1"
+from release_policy import VERSION,REPORTING_CAPABLE
+APP_VERSION = VERSION
 
 
 def diagnostics(snapshot, completed_at=None, *, tray_ready=False, worker_pending=False):
@@ -30,7 +31,7 @@ def diagnostics(snapshot, completed_at=None, *, tray_ready=False, worker_pending
     return {
         "version": APP_VERSION,
         "build": "packaged" if getattr(sys, "frozen", False) else "source",
-        "mode": "development/read-only",
+        "mode": "reporting-capable candidate" if REPORTING_CAPABLE else "development/read-only",
         "journal": status,
         "lastPollAgeSeconds": age,
         "workerPending": bool(worker_pending),
