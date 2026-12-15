@@ -147,7 +147,7 @@ with TemporaryDirectory() as tmp:
     live.close()
     factory=Mock()
     connection=factory.return_value
-    connection.connect.side_effect=[TimeoutError(),None]
+    connection.connect.side_effect=[TimeoutError(),None,None,None]
     response=connection.getresponse.return_value
     response.status=200
     response.getheader.return_value="application/json"
@@ -185,9 +185,94 @@ with TemporaryDirectory() as tmp:
         assert connection.request.call_count==1
         assert inspect_live_outbox(prefs)["status"]=="review_required"
         live.close()
+        # A different website owner cannot drain the original owner's queue.
+        with patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"other-owner","commander":"Pilot"})):
+            wrong=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport(),resume_pending=True)
+            try:
+                wrong.arm(reader,reader.poll())
+                raise AssertionError("Cross-owner recovery permitted")
+            except PermissionError:
+                pass
+            finally:
+                wrong.close()
+        # Explicit same-owner resume may drain known-unsent reports only.
+        live=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport(),resume_pending=True)
+        live.arm(reader,reader.poll())
+        assert live.summary()["outboxStates"]=={"acknowledged":1,"pending":1}
+        assert live.tick_delivery()=="acknowledged"
+        assert connection.request.call_count==2
+        assert json.loads(connection.request.call_args.kwargs["body"])["events"][0]["amount"]==300
+        live.close()
+        assert inspect_live_outbox(prefs)["status"]=="clear"
+        # Simulate a genuinely ambiguous send, then prove no automatic retry.
+        from live_reporting import review_live_reports,reconcile_live_report
+        live=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport())
+        live.arm(reader,reader.poll())
+        clock[0]=datetime(2026,12,13,10,1,10,tzinfo=timezone.utc)
+        append(path,event("RedeemVoucher",50,Type="bounty",Amount=400,Faction="Mongrels"))
+        reader.poll()
+        connection.request.side_effect=TimeoutError()
+        assert live.tick_delivery()=="review"
+        connection.request.side_effect=None
+        live.close()
+        reviewer=transport()
+        rows=review_live_reports(prefs,reviewer,root)
+        assert len(rows)==1 and rows[0]["state"]=="review" and rows[0]["amount"]==400
+        live=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport(),resume_pending=True)
+        try:
+            live.arm(reader,reader.poll())
+            raise AssertionError("Ambiguous report automatically resumed")
+        except PermissionError:
+            pass
+        finally:
+            live.close()
+        report=rows[0]
+        try:
+            reconcile_live_report(prefs,reviewer,root,report["id"],report["payloadHash"],"operator_abandoned")
+            raise AssertionError("Unconfirmed reconciliation accepted")
+        except ValueError:
+            pass
+        reconcile_live_report(prefs,reviewer,root,report["id"],report["payloadHash"],"operator_abandoned",confirmed=True)
+        reviewer.close()
+        assert inspect_live_outbox(prefs)["states"]=={"acknowledged":2,"operator_abandoned":1}
+        assert inspect_live_outbox(prefs)["status"]=="clear"
+        live=LiveDeliveryCapture(prefs,lambda:clock[0],transport=transport(),resume_pending=True)
+        live.arm(reader,reader.poll())
+        assert live.tick_delivery()=="idle" and connection.request.call_count==3
+        live.close()
         # No production store exists for fixture-only captures.
         fixture=DeliveryCapture(root/"fixture-only",lambda:clock[0],transport=lambda *args: (200,b"{}"))
         fixture.arm(reader,reader.poll())
         fixture.close()
         assert inspect_live_outbox(root/"fixture-only")["status"]=="not_created"
 print("Separate live outbox, pre-request retry and restart reconciliation guard passed")
+
+
+# Desktop worker cannot activate from the development reader even with a
+# test-only release gate. A disabled runtime creates no database or network.
+from live_reporting import ReportingWorker
+from concurrent.futures import ThreadPoolExecutor
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),event("LoadGame",Commander="Pilot"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    worker=ReportingWorker(root/"prefs")
+    factory=Mock()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        snap=executor.submit(reader.poll).result()
+        executor.submit(worker.after_poll,reader,snap).result()
+        with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+            try:
+                executor.submit(worker.start,reader,"mscout_"+"x"*43,
+                    handoff_confirmed=True,connection_factory=factory).result()
+                raise AssertionError("Unverified live galaxy allowed")
+            except PermissionError:
+                pass
+        worker.request_stop()
+        executor.submit(worker.close).result()
+    factory.assert_not_called()
+    assert worker.summary()["status"]=="not_created"
+print("Owner-scoped pending recovery, ambiguity reconciliation and desktop worker gates passed")
