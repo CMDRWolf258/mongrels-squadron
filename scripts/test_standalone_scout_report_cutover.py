@@ -227,6 +227,31 @@ with TemporaryDirectory() as tmp:
         finally:
             live.close()
         report=rows[0]
+        # A read-only identity can inspect old reports even in a release
+        # gated build. It does not carry a send method or credential.
+        from live_reporting import ReviewIdentity
+        from report_review_ui import review_operation
+        store=Mock()
+        store.return_value.load.return_value=("mscout_"+"x"*43,"loaded")
+        before=connection.request.call_count
+        with patch("live_reporting.LIVE_RELEASE_ENABLED",False):
+            identity=ReviewIdentity("mscout_"+"x"*43,"Pilot")
+            assert not hasattr(identity,"_token") and not callable(identity)
+            assert review_live_reports(prefs,identity,root)==rows
+            identity_check=Mock(return_value=identity)
+            scope=(1,"Pilot",str(root))
+            assert review_operation(prefs,scope,lambda:True,store_factory=store,identity_factory=identity_check)==rows
+            try:
+                review_operation(prefs,scope,lambda:False,(report,"operator_abandoned"),
+                    store_factory=store,identity_factory=identity_check)
+                raise AssertionError("Changed scope resolved a report")
+            except PermissionError:
+                pass
+            assert review_live_reports(prefs,identity,root)==rows
+            with patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"other-owner","commander":"Pilot"})):
+                other=ReviewIdentity("mscout_"+"x"*43,"Pilot")
+                assert review_live_reports(prefs,other,root)==[]
+            assert connection.request.call_count==before
         try:
             reconcile_live_report(prefs,reviewer,root,report["id"],report["payloadHash"],"operator_abandoned")
             raise AssertionError("Unconfirmed reconciliation accepted")
