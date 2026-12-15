@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from inventory import ShipInventory
 from shadow_intelligence import ShadowIntelligence
 from navigation_observation import NavigationObservation
@@ -74,6 +74,16 @@ class Observation:
             self.shutdown_observed = True
         self.last_event = kind[:100]
         self.timestamp = text(stamp)
+
+
+def live_version(value):
+    """Match EDMC's Live >= 4.0 rule conservatively; reject prerelease builds."""
+    if not isinstance(value,str) or len(value)>80:
+        return False
+    # EDMC separately rejects alpha/beta and coerces gameversion. Accept the
+    # numeric dotted release versions only; unknown formats fail closed.
+    match=re.fullmatch(r"(\d{1,3})(?:\.\d{1,9}){1,4}",value.strip())
+    return bool(match and int(match.group(1))>=4)
 
 
 def text(value) -> str:
@@ -156,8 +166,13 @@ class JournalReader:
         self.route = RouteRecovery()
         self.partial_line = False
         self.report_capture=None
+        self._caught_up=False
+        self._fresh_append=None
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
+        self._caught_up=False
+        if not preserve_surveyor:
+            self._fresh_append=None
         if self.shadow_surveyor is not None and not preserve_surveyor:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
@@ -251,10 +266,13 @@ class JournalReader:
             latest = newest
             newest = self._select_part(latest)
             with newest.open("rb") as stream:
+                prior_complete=self._caught_up
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
+                appending=prior_complete and newest==self.path and identity==self.identity and stat.st_size>=self.offset
                 if newest != self.path:
                     retained = (self.observation, self.inventory, self.shadow, self.navigation, self.route) if self._continuous(newest, stream) else None
+                    appending=prior_complete and retained is not None and newest==latest
                     if self.report_capture is not None:
                         self.report_capture.rotate(self.path.name if self.path else None,self.offset,newest.name,identity,retained is not None)
                     self._reset(newest, identity, preserve_surveyor=retained is not None)
@@ -265,6 +283,7 @@ class JournalReader:
                         self.report_capture.halt("journal_replaced_or_truncated")
                     self._reset(newest, identity)
                 stream.seek(self.offset)
+                self._caught_up=False
                 self.partial_line = False
                 remaining = MAX_READ
                 while remaining >= MAX_LINE + 1:
@@ -275,6 +294,8 @@ class JournalReader:
                         break
                     complete = line.endswith(b"\n")
                     if self.discarding or len(line) > MAX_LINE:
+                        self._fresh_append=None
+                        appending=False
                         self.discarding = not complete
                         self.offset = stream.tell()
                         if self.activity is not None:
@@ -292,18 +313,24 @@ class JournalReader:
                     try:
                         event = json.loads(line)
                     except (ValueError, UnicodeError, RecursionError):
+                        self._fresh_append=None
+                        appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
                             self.snapshot_preview.invalidate()
                         if self.report_capture is not None:
                             self.report_capture.halt("journal_gap")
                         continue
-                    if not isinstance(event,dict) and self.report_capture is not None:
-                        self.report_capture.halt("journal_gap")
+                    if not isinstance(event,dict):
+                        self._fresh_append=None
+                        appending=False
+                        if self.report_capture is not None:
+                            self.report_capture.halt("journal_gap")
                     if isinstance(event, dict):
                         previous_commander = self.observation.commander
                         self.observation.accept(event)
                         if previous_commander != self.observation.commander:
+                            self._fresh_append=None
                             self.inventory = ShipInventory()
                             self.navigation.reset()
                             self.route.reset()
@@ -313,6 +340,16 @@ class JournalReader:
                                 self.snapshot_preview.reset()
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.reset(self.observation.commander)
+                        if self.observation.shutdown_observed:
+                            self._fresh_append=None
+                        elif appending and newest==latest:
+                            when=stamp(event.get("timestamp"))
+                            now=datetime.now(timezone.utc)
+                            obs=self.observation
+                            if (when is not None and 0<=(now-when).total_seconds()<=120
+                                    and obs.commander and obs.game_mode in ("Open","Solo","Group")
+                                    and live_version(obs.game_version)):
+                                self._fresh_append=(journal_key(newest)[0],obs.commander,obs.game_version,when)
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
                             self.navigation.observe(event, self.observation.commander)
@@ -356,12 +393,36 @@ class JournalReader:
                         self.snapshot_preview.resolve(self.directory)
                         if self.report_capture is not None and self.report_capture.active and "market" in self.snapshot_preview.latest:
                             self.report_capture.delayed_market(self.snapshot_preview.sources.get("market"),self.snapshot_preview.latest["market"])
+                self._caught_up=not replaying and size==self.offset and not self.partial_line and not self.discarding
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
         except OSError:
+            self._caught_up=False
+            self._fresh_append=None
             if self.report_capture is not None:
                 self.report_capture.halt("journal_unavailable")
             # Do not serve previously observed identity as a fresh successful read.
             return self.snapshot("unavailable")
+
+    def reporting_evidence(self, snapshot, *, require_recent=True, now=None):
+        """Separate production eligibility evidence; never promote preview rows.
+
+        Version/mode are observed from the journal, not inferred from the
+        executable name. A current append after catch-up is required before
+        activation. This is not proof of a running OS process.
+        """
+        obs=self.observation
+        proof=self._fresh_append
+        now=now or datetime.now(timezone.utc)
+        observed=stamp(obs.timestamp)
+        if (snapshot.get("status")!="observed" or snapshot.get("unread") is not False
+                or not self._caught_up or self.path is None or not obs.commander or not obs.system
+                or obs.shutdown_observed or not live_version(obs.game_version)
+                or obs.game_mode not in ("Open","Solo","Group") or self.activity is None
+                or self.activity.gap or observed is None or observed>now
+                or proof is None or proof[:3]!=(journal_key(self.path)[0],obs.commander,obs.game_version)
+                or proof[3]>now):
+            return False
+        return not require_recent or (now-proof[3]).total_seconds()<=120
 
     def snapshot(self, status: str, unread: bool = False, replaying: bool = False) -> dict:
         result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
