@@ -597,7 +597,8 @@ class ReportingWorker:
                 or not capture._delivery_allowed() or not capture.transport.admin or self.telemetry is None):
             return None
         from hashlib import sha256
-        return sha256(capture.transport._token.encode("ascii")).hexdigest()
+        return {"credential":sha256(capture.transport._token.encode("ascii")).hexdigest(),
+                "telemetry":self.telemetry.confirmed}
 
     def summary(self):
         result=self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
