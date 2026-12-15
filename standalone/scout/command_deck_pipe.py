@@ -1,4 +1,4 @@
-"""Opt-in source-only WebView2 preview; one-way inherited stdin, no listener."""
+"""Opt-in WebView2 companion; one-way inherited stdin, no listener."""
 from pathlib import Path
 from queue import Queue, Empty, Full
 from threading import Thread, Event
@@ -9,9 +9,11 @@ from command_deck_model import encode
 class DeckPublisher:
     def __init__(self):
         if getattr(sys,"frozen",False):
-            raise RuntimeError("Preview host is not packaged yet")
-        self.process=subprocess.Popen([sys.executable,"-u",str(Path(__file__).with_name("command_deck_host.py"))],
-                                      stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            command=[sys.executable,"--command-deck-renderer"]
+        else:
+            command=[sys.executable,"-u",str(Path(__file__).with_name("command_deck_host.py"))]
+        self.process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL,close_fds=True)
         self.queue=Queue(maxsize=1)
         self.stop=Event()
         self.worker=Thread(target=self._write,name="CommandDeckPreview",daemon=True)
@@ -55,13 +57,16 @@ class DeckPublisher:
 
     def close(self):
         self.stop.set()
-        if self.process.poll() is None:
-            try:
-                self.process.terminate()
-            except OSError:
-                pass
+        # EOF normally closes the renderer and lets its native WebView2
+        # runtime dispose cleanly. Terminate only if it cannot exit.
         self.worker.join(timeout=1)
         try:
-            self.process.wait(timeout=1)
+            self.process.wait(timeout=3)
         except subprocess.TimeoutExpired:
-            self.process.kill()
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=2)
+            self.worker.join(timeout=1)
