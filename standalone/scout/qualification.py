@@ -78,6 +78,18 @@ def qualify(output: Path) -> int:
                                       report["hudConnection"] == report["websiteReporting"] == "disabled")
             finally:
                 surveyor.close()
+            stage = "historical_statistics"
+            from activity_statistics import scan,summarize
+            from datetime import datetime,timezone
+            history_root=root/"historical"
+            history_root.mkdir()
+            history_records=[{**row,"timestamp":"2026-12-12T00:00:00Z"} for row in records]
+            history_records.append({"event":"Shutdown","timestamp":"2026-12-12T00:00:00Z"})
+            (history_root/"Journal.2026-12-12T000000.01.log").write_text("".join(json.dumps(row)+"\n" for row in history_records),encoding="utf-8")
+            statistics=scan(history_root,"Journal.2026-12-13T000000","Synthetic","4.0",now=datetime(2026,12,13,tzinfo=timezone.utc))
+            totals=summarize(statistics,7)
+            checks["historicalStatistics"]=(statistics["sessions"]==1 and totals["Mining"]["qualifiedValue"]==1
+                and totals["Exobiology"]["qualifiedValue"]==5000 and totals["Combat"]["qualifiedValue"]==100)
             stage = "release_policy"
             from live_reporting import LIVE_RELEASE_ENABLED,ReportingWorker
             from raven_runtime import RAVEN_WRITE_RELEASE_ENABLED
@@ -146,6 +158,23 @@ def qualify(output: Path) -> int:
                         and shell.activity_list.size()==3
                         and shell.values["activityMining"][0].get()=="1 t"
                         and shell.values["activityExobiology"][0].get()=="5,000 Cr")
+                    shell.layout_for_width(640)
+                    three=next(cards for grid,cards,preferred in shell.metric_grids if preferred==3 and len(cards)>=3)
+                    narrow=three[2].grid_info()
+                    shell.layout_for_width(1000)
+                    wide=three[2].grid_info()
+                    checks["commandResponsive"]=(int(narrow["row"])==1 and int(narrow["column"])==0
+                        and int(wide["row"])==0 and int(wide["column"])==2
+                        and not shell.activity_list.bind("<MouseWheel>"))
+                    shell.activity_list.selection_set(0)
+                    shell.activity_selection()
+                    selected=shell.activity_rows[0]
+                    from copy import deepcopy
+                    updated=deepcopy(snapshot)
+                    updated["commanderActivity"]["sessions"][0]["omitted"]+=1
+                    shell.refresh(updated,None,1)
+                    checks["commandActivitySelection"]=(shell.activity_list.curselection()==(0,)
+                        and shell.activity_rows[0]==selected)
                     shell.activity_category.set("Trade")
                     shell.render_activity()
                     checks["commandActivityFilter"]=shell.activity_list.size()==0
@@ -185,7 +214,7 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")

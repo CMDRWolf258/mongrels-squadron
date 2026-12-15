@@ -107,6 +107,7 @@ class Desktop:
         self.pending_update_setup = None
         self.update_window = None
         self.last_snapshot = None
+        self.statistics_dialog = None
         self.last_poll_at = None
         self.hidden = False
         self.tray = Tray()
@@ -210,6 +211,11 @@ class Desktop:
                 if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
                     state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
+        dialog=getattr(self,"statistics_dialog",None)
+        if dialog is not None and not dialog.closed:
+            from statistics_ui import scope_for
+            if age is None or age>5 or scope_for(self)!=dialog.scope:
+                dialog.close()
         shell.refresh(self.last_snapshot,state,age)
 
     def copy_route_system(self,system):
@@ -847,6 +853,9 @@ class Desktop:
 
     def close(self):
         self.closed = True
+        dialog=getattr(self,"statistics_dialog",None)
+        if dialog is not None and not dialog.closed:
+            dialog.close()
         if getattr(self,"dev_bridge",None) is not None:
             self.dev_bridge.commands.disable()
         if self.comparison_dialog is not None:

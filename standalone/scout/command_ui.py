@@ -53,6 +53,10 @@ class CommandShell:
         self.tones={}
         self.pages={}
         self.nav={}
+        self.metric_grids=[]
+        self.page_scroll={}
+        self.current_page=None
+        self.layout_width=None
         root=app.root
         root.geometry("1140x790")
         root.minsize(880,640)
@@ -71,7 +75,7 @@ class CommandShell:
         rail=tk.Frame(body,bg=RAIL,width=194)
         rail.pack(side="left",fill="y")
         rail.pack_propagate(False)
-        brand=tk.Frame(rail,bg=RAIL,padx=16,pady=21)
+        brand=tk.Frame(rail,bg=RAIL,padx=16,pady=12)
         brand.pack(fill="x")
         mark=tk.Canvas(brand,width=46,height=43,bg=RAIL,highlightthickness=0)
         mark.pack(anchor="w")
@@ -80,19 +84,21 @@ class CommandShell:
         mark.create_line(15,27,23,34,31,27,fill=ACCENT,width=2)
         self.label(brand,"MONGREL",size=15,bold=True,bg=RAIL).pack(anchor="w",pady=(6,0))
         self.label(brand,"S C O U T",size=10,color=ACCENT,bg=RAIL).pack(anchor="w")
-        self.label(rail,"COMMAND CENTER",size=9,color=MUTED,bg=RAIL).pack(anchor="w",padx=17,pady=(4,8))
+        self.label(rail,"COMMAND CENTER",size=9,color=MUTED,bg=RAIL).pack(anchor="w",padx=17,pady=(3,6))
+        self.nav_labels={}
         for idx,page in enumerate(("Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Activity","Settings"),1):
             button=tk.Button(rail,text=f"{idx:02d}    {page}",anchor="w",relief="flat",bd=0,
-                padx=16,pady=11,bg=RAIL,fg=SILVER,activebackground=SURFACE,
+                padx=12,pady=7,bg=RAIL,fg=SILVER,activebackground=SURFACE,
                 activeforeground=TEXT,font=(FONT,11),command=lambda p=page:self.show(p))
             button.pack(fill="x",padx=6,pady=1)
             self.nav[page]=button
-        bottom=tk.Frame(rail,bg=RAIL,padx=16,pady=18)
+            self.nav_labels[page]=f"{idx:02d}    {page}"
+        bottom=tk.Frame(rail,bg=RAIL,padx=16,pady=9)
         bottom.pack(side="bottom",fill="x")
         self.label(bottom,version,size=10,color=SILVER,bg=RAIL).pack(anchor="w")
         self.label(bottom,"REPORTING CANDIDATE" if capable else "DEVELOPMENT CHANNEL",
                    size=8,color=MUTED,bg=RAIL).pack(anchor="w",pady=(3,0))
-        self.label(bottom,"REGIMENT OF IMPERIAL\nMONGRELS",size=9,color=MUTED,bg=RAIL).pack(anchor="w",pady=(12,0))
+        self.label(bottom,"REGIMENT OF IMPERIAL\nMONGRELS",size=9,color=MUTED,bg=RAIL).pack(anchor="w",pady=(5,0))
         work=tk.Frame(body,bg=BG)
         work.pack(side="left",fill="both",expand=True)
         header=tk.Frame(work,bg=BG,padx=23,pady=12)
@@ -102,7 +108,7 @@ class CommandShell:
         self.page_title=self.label(heading,"Dashboard",size=22,bold=True)
         self.page_title.pack(anchor="w")
         self.label(heading,"MONGREL COMMAND  /  OPERATIONS",size=9,color=MUTED).pack(anchor="w")
-        self.health=self.dynamic(header,"health",size=10,bold=True,color=MUTED)
+        self.health=self.dynamic(header,"health",size=10,bold=True,color=MUTED,wrap=190)
         self.health.pack(side="right",padx=(10,0))
         tk.Frame(work,bg=BORDER,height=1).pack(fill="x")
         footer=tk.Frame(work,bg=RAIL,padx=16,pady=9)
@@ -120,7 +126,7 @@ class CommandShell:
         self.canvas.configure(yscrollcommand=scroll.set)
         self.content=tk.Frame(self.canvas,bg=BG,padx=23,pady=18)
         self.window=self.canvas.create_window((0,0),window=self.content,anchor="nw")
-        self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfigure(self.window,width=e.width))
+        self.canvas.bind("<Configure>",self.resize_content)
         self.content.bind("<Configure>",lambda _:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<MouseWheel>",self.wheel)
         for name in self.nav:
@@ -134,6 +140,23 @@ class CommandShell:
         self.build_activity()
         self.show("Dashboard")
 
+    def resize_content(self,event):
+        self.canvas.itemconfigure(self.window,width=event.width)
+        self.layout_for_width(event.width)
+
+    def layout_for_width(self,width):
+        # Reflow rather than shrinking text; leave sufficient space for long values.
+        columns=2 if width<760 else 3
+        if self.layout_width==columns:
+            return
+        self.layout_width=columns
+        for grid,cards,preferred in self.metric_grids:
+            actual=min(preferred,columns)
+            for col in range(preferred):
+                grid.columnconfigure(col,weight=1 if col<actual else 0,uniform="metrics" if col<actual else "")
+            for i,card in enumerate(cards):
+                card.grid_configure(row=i//actual,column=i%actual)
+
     def wheel(self,event):
         self.canvas.yview_scroll(-int(event.delta/120),"units")
         return "break"
@@ -141,6 +164,9 @@ class CommandShell:
     def bind_page_wheel(self):
         # Bind only shell content, never global wheel events from dialogs.
         def bind_tree(widget):
+            # Native list and text widgets keep their own scroll and combo selection.
+            if widget.winfo_class() in ("Listbox","Text","TCombobox","Treeview","Scrollbar","TScrollbar"):
+                return
             widget.bind("<MouseWheel>",self.wheel,add="+")
             for child in widget.winfo_children():
                 bind_tree(child)
@@ -167,12 +193,20 @@ class CommandShell:
                 widget.configure(fg=COLORS.get(tone,TEXT))
 
     def show(self,page):
+        if page==self.current_page:
+            return
+        if self.current_page is not None:
+            self.page_scroll[self.current_page]=self.canvas.yview()[0]
+        self.current_page=page
         for name,panel in self.pages.items():
             panel.pack_forget()
-            self.nav[name].configure(bg=SURFACE if name==page else RAIL,fg=ACCENT if name==page else SILVER)
+            self.nav[name].configure(bg=SURFACE if name==page else RAIL,fg=ACCENT if name==page else SILVER,
+                                     text=("▸  " if name==page else "    ")+self.nav_labels[name])
         self.pages[page].pack(fill="both",expand=True)
         self.page_title.configure(text=page)
-        self.canvas.yview_moveto(0)
+        self.canvas.update_idletasks()
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.canvas.yview_moveto(self.page_scroll.get(page,0))
 
     def section(self,parent,title,description=None):
         self.label(parent,title,size=13,bold=True).pack(anchor="w",pady=(14,4))
@@ -190,13 +224,16 @@ class CommandShell:
         grid.pack(fill="x",pady=4)
         for col in range(columns):
             grid.columnconfigure(col,weight=1,uniform="metrics")
+        card_widgets=[]
         for i,(label,key,detail) in enumerate(items):
             card=self.panel(grid)
             card.grid(row=i//columns,column=i%columns,sticky="nsew",padx=4,pady=4)
-            self.label(card,label.upper(),size=9,color=MUTED,bg=PANEL,bold=True).pack(anchor="w")
+            card_widgets.append(card)
+            self.label(card,label.upper(),size=9,color=MUTED,bg=PANEL,bold=True,wrap=170).pack(anchor="w")
             self.dynamic(card,key,size=19,bold=True,bg=PANEL,wrap=170).pack(anchor="w",pady=(5,3))
             if detail:
                 self.label(card,detail,size=9,color=MUTED,bg=PANEL,wrap=170).pack(anchor="w")
+        self.metric_grids.append((grid,card_widgets,columns))
         return grid
 
     def service_grid(self,parent,labels):
@@ -210,7 +247,7 @@ class CommandShell:
             top=tk.Frame(card,bg=PANEL)
             top.pack(fill="x")
             self.label(top,label,size=10,color=SILVER,bg=PANEL,bold=True).pack(side="left")
-            self.dynamic(card,"svc:"+label,size=15,bold=True,bg=PANEL).pack(anchor="w",pady=(3,2))
+            self.dynamic(card,"svc:"+label,size=15,bold=True,bg=PANEL,wrap=245).pack(anchor="w",pady=(3,2))
             self.dynamic(card,"detail:"+label,size=9,color=MUTED,bg=PANEL,wrap=245).pack(anchor="w")
         return grid
 
@@ -307,6 +344,7 @@ class CommandShell:
     def build_activity(self):
         p=self.pages["Activity"]
         self.section(p,"Commander activity","Local journal observations only. Not squadron rewards or a complete lifetime ledger.")
+        self.action(p,"Historical statistics (7 / 30 / 90 days)",self.show_statistics).pack(anchor="w",pady=(0,6))
         controls=tk.Frame(p,bg=BG)
         controls.pack(fill="x",pady=(4,8))
         style_dialog(self.app.root)
@@ -340,22 +378,32 @@ class CommandShell:
         self.dynamic(p,"activityDetail",size=10,color=SILVER,wrap=590).pack(anchor="w",pady=6)
         self.activity_history=None
         self.activity_rows=[]
+        self.render_activity()
+
+    def show_statistics(self):
+        from statistics_ui import show
+        show(self.app)
 
     def set_activity(self,history):
         if history==self.activity_history:
             return
         old_commander=(self.activity_history or {}).get("commander")
+        old_session=self.activity_session.get()
         self.activity_history=history
         sessions=(history or {}).get("sessions",[])
         keys=[s["session"] for s in sessions]
         self.activity_session_box.configure(values=keys)
         if old_commander!=(history or {}).get("commander") or self.activity_session.get() not in keys:
             self.activity_session.set(keys[0] if keys else "")
-        self.render_activity()
+        self.render_activity(preserve=old_commander==(history or {}).get("commander")
+                             and old_session==self.activity_session.get())
 
-    def render_activity(self):
+    def render_activity(self,preserve=False):
         history=self.activity_history or {}
         session=next((s for s in history.get("sessions",[]) if s["session"]==self.activity_session.get()),None)
+        selection=self.activity_list.curselection()
+        previous=self.activity_rows[selection[0]] if preserve and len(selection)==1 and selection[0]<len(self.activity_rows) else None
+        previous_scroll=self.activity_list.yview()[0] if preserve else 0
         self.activity_list.delete(0,"end")
         self.activity_rows=[]
         self.put("activityDetail","Select an observation to view its details.")
@@ -379,6 +427,12 @@ class CommandShell:
         for row in self.activity_rows:
             value=formatted(row["value"]," "+row["unit"]) if row["value"] is not None else "—"
             self.activity_list.insert("end",row["time"][11:19]+" UTC  |  "+row["category"]+"  |  "+row["system"]+"  |  "+value)
+        if previous is not None and self.activity_rows.count(previous)==1:
+            index=self.activity_rows.index(previous)
+            self.activity_list.selection_set(index)
+            self.activity_list.activate(index)
+            self.activity_selection()
+            self.activity_list.yview_moveto(previous_scroll)
 
     def activity_selection(self):
         selected=self.activity_list.curselection()
