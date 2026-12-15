@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.66 — Standalone Scout ship telemetry
+
+Own-ship and combat displays can show a bounded last-observed standalone Scout ship sample when Status.json stops changing. Older observations are explicitly labelled and expire after five minutes; fresh warnings, route authority and reporting remain separate. Matching main-ship status and loadout evidence can display cargo totals and mass even when the complete cargo manifest or jump model is unavailable. EDMC Scout behavior is unchanged. Update standalone Scout as well for this fix. Live focus changes and the system-information provider latency remain to be verified.
+
 ## Mongrel HUD 0.18.65 — Controller state recovery
 
 Fixed a reconnect regression in 0.18.62: the Scout session reset stored a null navigation-arrival cue, but both the HUD navigation panel and the authenticated controller converted it to a dictionary. The controller could pair successfully and then receive an empty HTTP response. Preserve the empty-dictionary invariant and tolerate a missing cue. Controller state exceptions now return an explicit HTTP 500 without private exception details. Browser qualification uses the real HUD state builder after the real Scout polling path, not a substituted controller response. Existing pairing credentials and settings remain intact.
