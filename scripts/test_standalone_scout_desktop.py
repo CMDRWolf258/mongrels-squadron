@@ -804,3 +804,32 @@ assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capab
 assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=True,reporting_action="stop")["services"]}["Website reporting"]=="Stopping"
 assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=False)["services"]}["Website reporting"]=="Read-only build"
 print("Command dashboard truthful health, report queue, stale data and gameplay metrics fixtures passed")
+
+# Recovery guidance stays local, conservative and evidence-scoped.
+from operations_view import timestamp
+def service_map(v):
+    return {s["label"]:s for s in v["services"]}
+t="2026-12-15T16:00:00+00:00"
+clean={**snap,"observation":{**snap["observation"],"timestamp":t}}
+qualified={**bridge,"siteFeedStatus":{"ok":True,"updatedAt":t},
+    "colonization":{"connected":True,"requirementsObservedAt":t}}
+s=service_map(project(clean,qualified,bridge_open=True,age=1))
+assert s["Journal"]["evidence"]=="2026-12-15 16:00:00 UTC"
+assert s["Squadron feed"]["evidence"]==s["Raven Colonial"]["evidence"]==s["Journal"]["evidence"]
+assert timestamp("2026-12-15T16:00:00") is None and timestamp("not a timestamp") is None
+s=service_map(project(clean,{"siteFeedStatus":{"ok":False,"updatedAt":t,"error":"tls_failed"},
+    "colonization":{"connected":True,"stale":True,"requirementsObservedAt":t}},bridge_open=True,age=1))
+assert "do not bypass TLS" in s["Squadron feed"]["recovery"]
+assert s["Squadron feed"]["evidence"]==s["Raven Colonial"]["evidence"]=="—"
+s=service_map(project(clean,qualified,bridge_open=True,age=10))
+assert all(row["evidence"]=="—" for row in s.values())
+s=service_map(project(clean,None,age=1,restore_pending=True))
+assert "Saved connection" in s["HUD bridge"]["recovery"]
+s=service_map(project({**clean,"hudCompatibilityReady":False},None,age=1))
+assert s["Surveyor"]["state"]=="Waiting"
+s=service_map(project(clean,{"siteFeedStatus":{"ok":False,"error":"invalid_or_revoked"}},bridge_open=True,age=1))
+assert "verify your standalone token" in s["Squadron feed"]["recovery"]
+s=service_map(project({**clean,"reportingRuntime":{"outboxStates":{"review":1}}},None,age=1,reporting_capable=True))
+assert "Do not resend" in s["Website reporting"]["recovery"]
+assert project({**clean,"persistentSurveyor":{"status":"ledger_unavailable"}},None,age=1)["health"][0]=="ATTENTION REQUIRED"
+print("Command recovery guidance, evidence timestamps, safe transitions and stale data passed")
