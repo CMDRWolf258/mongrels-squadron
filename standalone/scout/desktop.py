@@ -81,6 +81,8 @@ class Desktop:
         self.reporting_owned = False
         self.reporting_message = "Reporting disabled in this build" if not LIVE_RELEASE_ENABLED else "Reporting not started"
         self.shadow_surveyor = None
+        self.surveyor_action=None
+        self.surveyor_active=False
         self.expedition = None
         self.expedition_credits = None
         if dev_bridge is not None:
@@ -176,6 +178,9 @@ class Desktop:
                        command=self.show_comparison).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development Surveyor", style="Scout.TButton",
                        command=self.show_surveyor).pack(anchor="w", pady=(0, 6))
+            self.persistent_surveyor_button=ttk.Button(frame,text="Enable persistent Surveyor",style="Scout.TButton",
+                command=self.toggle_persistent_surveyor)
+            self.persistent_surveyor_button.pack(anchor="w",pady=(0,6))
             ttk.Button(frame, text="Activity reporting preview", style="Scout.TButton",
                        command=self.show_activity).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development expedition", style="Scout.TButton",
@@ -209,6 +214,11 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
+        if getattr(self,"persistent_surveyor_button",None) is not None:
+            view=(snapshot or {}).get("persistentSurveyor") or {}
+            status=view.get("status")
+            self.surveyor_active=status in ("active","catching_up","current_system_unavailable")
+            self.persistent_surveyor_button.configure(text="Pause persistent Surveyor" if self.surveyor_active else "Enable persistent Surveyor")
         if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
             if getattr(self,"expedition",None) is not None:
@@ -236,8 +246,9 @@ class Desktop:
             self.change_directory(Path(chosen))
 
     def change_directory(self, directory, *, use_default=False):
-        if getattr(self,"reporting_owned",False) or getattr(self,"reporting_action",None) is not None:
-            self.settings_text.set("Stop reporting before changing the journal folder.")
+        if (getattr(self,"reporting_owned",False) or getattr(self,"reporting_action",None) is not None
+                or getattr(self,"surveyor_active",False) or getattr(self,"surveyor_action",None) is not None):
+            self.settings_text.set("Stop reporting and persistent Surveyor before changing the journal folder.")
             return
         if self.dev_bridge is not None:
             self.dev_bridge.commands.disable()
@@ -312,6 +323,22 @@ class Desktop:
                         self.reporting_message="Reporting stopped unexpectedly. Review outstanding reports."
                 if getattr(self,"dev_bridge",None) is not None:
                     self.dev_bridge.commands.process(self)
+        survey_action=getattr(self,"surveyor_action",None)
+        if survey_action is not None:
+            if not survey_action.done():
+                self.root.after(POLL_MS,self.tick)
+                return
+            self.surveyor_action=None
+            try:
+                reader,result=survey_action.result()
+                if reader is self.reader:
+                    self.render(result)
+                    view=result.get("persistentSurveyor") or {}
+                    self.settings_text.set("Persistent Surveyor: "+str(view.get("status","unavailable")))
+            except Exception:
+                self.settings_text.set("Surveyor handoff unavailable. Verify current journal and original ledger.")
+            if getattr(self,"persistent_surveyor_button",None) is not None:
+                self.persistent_surveyor_button.configure(state="normal")
         action=getattr(self,"reporting_action",None)
         if action is not None:
             kind,future=action
@@ -407,6 +434,41 @@ class Desktop:
         self.start_with_windows.set(status == "enabled")
         self.startup_checkbox.configure(state="normal" if status in {"enabled", "disabled"} else "disabled")
         self.startup_text.set("Windows startup: " + status)
+
+    @staticmethod
+    def _change_surveyor(reader,pending,root,enable):
+        from persistent_surveyor import PersistentSurveyor
+        if pending is not None and pending.result()[0] is not reader:
+            raise ValueError("Reader changed")
+        snapshot=reader.poll()
+        if enable:
+            runtime=PersistentSurveyor(root)
+            view=runtime.arm(reader,snapshot,confirmed=True)
+            reader.persistent_surveyor=runtime
+        else:
+            if reader.persistent_surveyor is None:
+                raise ValueError("Surveyor unavailable")
+            reader.persistent_surveyor.pause()
+            view=reader.persistent_surveyor.view()
+        snapshot["persistentSurveyor"]=view
+        snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
+        if snapshot["hudCompatibilityReady"] and reader.activity is not None:
+            snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
+        return reader,snapshot
+
+    def toggle_persistent_surveyor(self):
+        if (self.closed or self.reader is None or self.surveyor_action is not None
+                or self.reporting_action is not None):
+            return
+        enable=not self.surveyor_active
+        if enable and not messagebox.askyesno("Persistent Surveyor handoff",
+                "Close EDMC Scout first. Your existing Surveyor ledger will be copied only if no standalone copy exists. "
+                "New observations will be saved locally; the original ledger will not be modified. "
+                "Missing periods are not imported automatically. Confirm this handoff?",
+                parent=self.root):
+            return
+        self.persistent_surveyor_button.configure(state="disabled")
+        self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,self.future,self.preferences_root,enable)
 
     def show_expedition(self):
         if self.expedition is None:
