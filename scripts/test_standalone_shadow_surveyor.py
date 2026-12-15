@@ -369,3 +369,52 @@ assert view["refinedPerHour"]==80 and view["outputValue"]==100000 and view["hold
 assert view["fillSeconds"]==3960
 assert m.snapshot(hold,at+21601)["outputValue"] is None
 print("Standalone live mining statistics, verified cargo hold, SRV separation and quote expiry passed")
+
+
+# Clean game restart without restarting Scout: reuse the same persistent
+# ledger only after a verified header, matching LoadGame and location.
+for next_commander in ("Pilot","Other"):
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp)/"MongrelScoutStandaloneDev"
+        directory=Path(tmp)/"journals"
+        directory.mkdir()
+        journal=directory/"Journal.2026-12-13T080000.01.log"
+        shadow=ss.ShadowSurveyor()
+        try:
+            source=legacy_path(root)
+            legacy=shadow.ledger_type(source)
+            legacy.apply("Pilot",event("Location",StarSystem="Diaba",SystemAddress=123))
+            legacy.apply("Pilot",scan)
+            now=datetime.now(timezone.utc)-timedelta(seconds=10)
+            append_event("Fileheader",now,part=1,gameversion="4.0")
+            append_event("LoadGame",now,Commander="Pilot",GameMode="Solo")
+            append_event("Location",now,StarSystem="Diaba",SystemAddress=123)
+            reader=JournalReader(directory,shadow_surveyor=shadow)
+            reader.poll()
+            append_event("Cargo",Vessel="Ship",Count=0)
+            snap=reader.poll()
+            runtime=PersistentSurveyor(root)
+            runtime.arm(reader,snap,confirmed=True)
+            reader.persistent_surveyor=runtime
+            runtime.control(reader,snap,"start")
+            append_event("Scan",BodyID=4,BodyName="Diaba 4",SystemAddress=123,
+                PlanetClass="Earthlike body",MassEM=1,WasDiscovered=False,WasMapped=False,ScanType="Detailed")
+            append_event("Shutdown")
+            assert reader.poll()["persistentSurveyor"]["status"]=="session_ended"
+            journal=directory/"Journal.2026-12-13T080100.01.log"
+            append_event("Fileheader",part=1,gameversion="4.0")
+            append_event("LoadGame",Commander=next_commander,GameMode="Solo")
+            append_event("Location",StarSystem="Diaba",SystemAddress=123)
+            append_event("Scan",BodyID=5,BodyName="Diaba 5",SystemAddress=123,
+                PlanetClass="Water world",MassEM=.9,WasDiscovered=False,WasMapped=False,ScanType="Detailed")
+            view=reader.poll()["persistentSurveyor"]
+            if next_commander=="Pilot":
+                assert view["status"]=="active" and view["data"]["knownBodies"]==3
+                assert reader.persistent_surveyor is runtime
+                assert view["data"]["persistentLedger"]
+            else:
+                assert view["status"]=="session_identity_unverified"
+                assert runtime.ledger.snapshot("Pilot")["knownBodies"]==2
+        finally:
+            shadow.close()
+print("Persistent Surveyor clean game restart and mismatched commander fixtures passed")
