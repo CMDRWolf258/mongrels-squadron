@@ -22,3 +22,6 @@ Pure projection fixtures cover stale evidence, disconnected/paused services, rev
 
 ## Next
 Unify the remaining credential/review dialogs visually; enrich last-success timestamps and specific recovery guidance; implement safe candidate channel updater, then commander activity history. Keep automatic write recovery explicit and separately qualified.
+
+## Phase 6C: recovery guidance
+Connections and Reporting now show context-specific read-only recovery advice. Source timestamps are explicitly labeled: journal event time, verified squadron read time, authoritative Raven requirements time; failed, stale, missing or cached values remain unknown. A pending remembered HUD connection is distinguished from a manual disconnect. Surveyor cannot display active when the current session is unqualified. Recovery suggestions never send, retry uncertain writes, activate a route, or change ownership. Automated projection and packaged shell checks cover the new fields. No additional network requests or persistence.
