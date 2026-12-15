@@ -593,7 +593,10 @@ class JournalReader:
         if status=="observed" and not unread:
             # The local mining session is separate from cargo ownership and
             # website reporting. HUD projects matching hold evidence below.
-            result["miningSession"]=self.mining.snapshot(hold_from_inventory(self.inventory.snapshot()),datetime.now(timezone.utc).timestamp())
+            now=datetime.now(timezone.utc).timestamp()
+            if self.snapshot_preview is not None and not self.activity.gap:
+                self.mining.market_snapshot(self.snapshot_preview.latest.get("market"),now)
+            result["miningSession"]=self.mining.snapshot(hold_from_inventory(self.inventory.snapshot()),now)
         return result
 
 
