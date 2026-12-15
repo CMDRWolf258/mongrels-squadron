@@ -166,3 +166,78 @@ with TemporaryDirectory() as tmp:
     finally:
         shadow.close()
 print("Non-destructive Surveyor database migration, WAL history and expedition isolation fixtures passed")
+
+
+# Current-session persistent ledger: copy historical data, then process fresh
+# journal appends through the actual reader and shared exploration model.
+from persistent_surveyor import PersistentSurveyor
+from hud_exploration import exploration_state
+from datetime import datetime,timezone,timedelta
+
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)/"MongrelScoutStandaloneDev"
+    directory=Path(tmp)/"journals"
+    directory.mkdir()
+    journal=directory/"Journal.2026-12-13T080000.01.log"
+    now=datetime.now(timezone.utc)-timedelta(seconds=5)
+    def append_event(kind,when=None,**fields):
+        row={"event":kind,"timestamp":(when or datetime.now(timezone.utc)).isoformat(),**fields}
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps(row)+"\n")
+        return row
+    shadow=ss.ShadowSurveyor()
+    try:
+        source=legacy_path(root)
+        legacy=shadow.ledger_type(source)
+        legacy.apply("Pilot",event("Location",StarSystem="Diaba",SystemAddress=123))
+        legacy.apply("Pilot",scan)
+        before=source.read_bytes()
+        append_event("Fileheader",now,part=1,gameversion="4.0")
+        append_event("LoadGame",now,Commander="Pilot",GameMode="Solo")
+        append_event("Location",now,StarSystem="Diaba",SystemAddress=123)
+        # Historical replay must never appear in the copied ledger.
+        append_event("Scan",now,BodyID=3,BodyName="Diaba 3",SystemAddress=123,
+            PlanetClass="Water world",MassEM=.7,WasDiscovered=False,WasMapped=False,ScanType="Detailed")
+        reader=JournalReader(directory,shadow_surveyor=shadow)
+        runtime=PersistentSurveyor(root)
+        snap=reader.poll()
+        try:
+            runtime.arm(reader,snap,confirmed=True)
+            raise AssertionError("Historical session activated persistent Surveyor")
+        except PermissionError:
+            pass
+        append_event("Cargo",Vessel="Ship",Count=0)
+        snap=reader.poll()
+        assert reader.reporting_evidence(snap)
+        view=runtime.arm(reader,snap,confirmed=True)
+        reader.persistent_surveyor=runtime
+        assert view["status"]=="active" and view["data"]["knownBodies"]==1
+        runtime.control(reader,snap,"start")
+        fresh=append_event("Scan",BodyID=4,BodyName="Diaba 4",SystemAddress=123,
+            PlanetClass="Earthlike body",MassEM=1,WasDiscovered=False,WasMapped=False,ScanType="Detailed")
+        snap=reader.poll()
+        view=snap["persistentSurveyor"]
+        assert view["status"]=="active" and view["data"]["knownBodies"]==2
+        assert view["data"]["persistentLedger"] and not view["data"]["historicalOnly"]
+        assert exploration_state(snap,{"name":"Diaba","address":"123"})["persistentLedger"]
+        assert exploration_state(snap,{"name":"Other","address":"456"}) is None
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps(fresh)+"\n")
+        assert reader.poll()["persistentSurveyor"]["data"]["knownBodies"]==2
+        runtime.control(reader,reader.poll(),"end")
+        assert source.read_bytes()==before
+        runtime.pause()
+        assert reader.poll()["persistentSurveyor"]["status"]=="stopped"
+        # Reopening the persistent ledger retains the new scan, with no replay.
+        append_event("Cargo",Vessel="Ship",Count=0)
+        runtime=PersistentSurveyor(root)
+        snap=reader.poll()
+        assert runtime.arm(reader,snap,confirmed=True)["data"]["knownBodies"]==2
+        reader.persistent_surveyor=runtime
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write("malformed\n")
+        assert reader.poll()["persistentSurveyor"]["status"]!="active"
+        assert source.read_bytes()==before
+    finally:
+        shadow.close()
+print("Persistent Surveyor live journal, preserved migration, expedition control and coverage safeguards passed")
