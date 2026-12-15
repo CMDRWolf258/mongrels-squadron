@@ -590,3 +590,67 @@ observe("MiningRefined",Type="gold")
 observe("MarketSell",Type="gold",Count=1,TotalSale=100,AvgPricePaid=50,SellPrice=100)
 assert "offlineContractRow" not in preview.rows[-1]
 print("Offline activity row shape and sale ordinal fixtures passed")
+
+
+# Reporting ownership is explicit, never initiated by a development build.
+from unittest.mock import patch
+from website_ui import WebsiteDialog
+app=Desktop.__new__(Desktop)
+app.closed=False
+app.reader=object()
+app.future=None
+app.reporting_owned=False
+app.reporting_action=None
+app.reporting=Mock()
+app.executor=Mock()
+app.executor.submit.return_value=Future()
+app.reporting_message="disabled"
+token="mscout_"+"x"*43
+assert not app.request_reporting_start(token,confirmed=True,resume_pending=True)
+app.executor.submit.assert_not_called()
+with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+    assert not app.request_reporting_start(token,confirmed=False)
+    assert not app.request_reporting_start("bad",confirmed=True)
+    assert app.request_reporting_start(token,confirmed=True,resume_pending=True)
+    assert app.reporting_action[0]=="start"
+    args=app.executor.submit.call_args.args
+    assert args[1:]==(app.reporting,app.reader,None,token,True)
+    assert not app.request_reporting_start(token,confirmed=True)
+    assert not app.request_reporting_stop()
+    app.reporting_action=None
+    app.reporting_owned=True
+    app.settings_text=Mock()
+    app.change_directory(Path("other"))
+    app.settings_text.set.assert_called_once()
+    assert app.request_reporting_stop()
+    app.reporting.request_stop.assert_called_once()
+    assert app.reporting_action[0]=="stop"
+# A prior poll result from a different reader must not start capture.
+pending=Future()
+pending.set_result((object(),{}))
+try:
+    Desktop._start_reporting(app.reporting,app.reader,pending,token,True)
+    raise AssertionError("Stale reader accepted")
+except ValueError:
+    pass
+app.reporting.start.assert_not_called()
+panel=WebsiteDialog.__new__(WebsiteDialog)
+panel.reporting_available=False
+panel.closed=False
+panel.future=None
+panel.app=Mock()
+panel.start_reporting()
+panel.app.request_reporting_start.assert_not_called()
+panel.reporting_available=True
+panel.verified=Mock(return_value=True)
+panel.checked_token=token
+panel.window=Mock()
+panel.status=Mock()
+panel.reporting_status=Mock()
+with patch("website_ui.messagebox.askyesno",return_value=False,create=True):
+    panel.start_reporting()
+panel.app.request_reporting_start.assert_not_called()
+with patch("website_ui.messagebox.askyesno",return_value=True,create=True):
+    panel.start_reporting()
+panel.app.request_reporting_start.assert_called_once_with(token,confirmed=True,resume_pending=True)
+print("Desktop reporting release gate, explicit handoff, reader ownership and stop controls passed")
