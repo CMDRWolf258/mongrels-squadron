@@ -81,7 +81,7 @@ class CommandShell:
         self.label(brand,"MONGREL",size=15,bold=True,bg=RAIL).pack(anchor="w",pady=(6,0))
         self.label(brand,"S C O U T",size=10,color=ACCENT,bg=RAIL).pack(anchor="w")
         self.label(rail,"COMMAND CENTER",size=9,color=MUTED,bg=RAIL).pack(anchor="w",padx=17,pady=(4,8))
-        for idx,page in enumerate(("Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Settings"),1):
+        for idx,page in enumerate(("Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Activity","Settings"),1):
             button=tk.Button(rail,text=f"{idx:02d}    {page}",anchor="w",relief="flat",bd=0,
                 padx=16,pady=11,bg=RAIL,fg=SILVER,activebackground=SURFACE,
                 activeforeground=TEXT,font=(FONT,11),command=lambda p=page:self.show(p))
@@ -131,6 +131,7 @@ class CommandShell:
         self.build_exploration()
         self.build_mining()
         self.build_navigation()
+        self.build_activity()
         self.show("Dashboard")
 
     def wheel(self,event):
@@ -303,7 +304,91 @@ class CommandShell:
         self.cards(p,[("Destination","navigation0",None),("Next waypoint","navigation1",None)],columns=2)
         self.cards(p,[("Remaining targets","navigation2",None),("Completion","navigation3",None)],columns=2)
 
+    def build_activity(self):
+        p=self.pages["Activity"]
+        self.section(p,"Commander activity","Local journal observations only. Not squadron rewards or a complete lifetime ledger.")
+        controls=tk.Frame(p,bg=BG)
+        controls.pack(fill="x",pady=(4,8))
+        style_dialog(self.app.root)
+        self.activity_session=tk.StringVar(value="")
+        self.activity_category=tk.StringVar(value="All categories")
+        self.activity_session_box=ttk.Combobox(controls,textvariable=self.activity_session,
+            style="Scout.Dialog.TCombobox",state="readonly",width=27)
+        self.activity_session_box.pack(side="left",padx=(0,8))
+        categories=("All categories","Missions","Trade","Combat","Exploration","Colonization")
+        category_box=ttk.Combobox(controls,textvariable=self.activity_category,
+            values=categories,style="Scout.Dialog.TCombobox",state="readonly",width=17)
+        category_box.pack(side="left")
+        for field in (self.activity_session_box,category_box):
+            field.bind("<<ComboboxSelected>>",lambda _:self.render_activity())
+        self.activity_status=self.dynamic(p,"activityStatus",size=10,color=MUTED,wrap=590)
+        self.activity_status.pack(anchor="w",pady=(2,8))
+        self.cards(p,[("Observed records","activityCount","Retained rows"),("Qualified trade profit","activityTrade","Journal candidate Cr"),("Voucher redemptions","activityCombat","Journal candidate Cr"),
+                      ("Exploration sales","activityExploration","Journal candidate Cr"),("Construction contributions","activityColonization","Observed candidate tonnes"),("Missions completed","activityMissions","Observed events")])
+        self.section(p,"Activity timeline","Amounts are shown only for locally qualified candidates. Unverified events remain visible without amounts.")
+        panel=self.panel(p)
+        panel.pack(fill="x",pady=4)
+        self.activity_list=tk.Listbox(panel,height=13,bg=PANEL,fg=TEXT,
+            selectbackground=SURFACE,selectforeground=ACCENT,highlightthickness=0,
+            relief="flat",font=(FONT,10),exportselection=False)
+        scroll=ttk.Scrollbar(panel,orient="vertical",command=self.activity_list.yview)
+        self.activity_list.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right",fill="y")
+        self.activity_list.pack(side="left",fill="both",expand=True)
+        self.activity_list.bind("<<ListboxSelect>>",lambda _:self.activity_selection())
+        self.dynamic(p,"activityDetail",size=10,color=SILVER,wrap=590).pack(anchor="w",pady=6)
+        self.activity_history=None
+        self.activity_rows=[]
+
+    def set_activity(self,history):
+        if history==self.activity_history:
+            return
+        old_commander=(self.activity_history or {}).get("commander")
+        self.activity_history=history
+        sessions=(history or {}).get("sessions",[])
+        keys=[s["session"] for s in sessions]
+        self.activity_session_box.configure(values=keys)
+        if old_commander!=(history or {}).get("commander") or self.activity_session.get() not in keys:
+            self.activity_session.set(keys[0] if keys else "")
+        self.render_activity()
+
+    def render_activity(self):
+        history=self.activity_history or {}
+        session=next((s for s in history.get("sessions",[]) if s["session"]==self.activity_session.get()),None)
+        self.activity_list.delete(0,"end")
+        self.activity_rows=[]
+        self.put("activityDetail","Select an observation to view its details.")
+        def formatted(value,suffix=""):
+            return f"{value:,}"+suffix if type(value) is int else "—"
+        if session is None:
+            self.put("activityStatus","Waiting for a complete local journal observation.")
+            for key in ("Count","Trade","Combat","Exploration","Colonization","Missions"):
+                self.put("activity"+key,"—")
+            return
+        self.put("activityStatus",history["commander"]+"  ·  "+("Closed journal session" if session["closed"] else "Current journal session")
+            +"  ·  "+str(len(session["rows"]))+" retained records"
+            +("  ·  "+str(session["omitted"])+" older rows omitted" if session.get("omitted") else ""))
+        self.put("activityCount",formatted(len(session["rows"])))
+        for category,suffix in (("Trade"," Cr"),("Combat"," Cr"),("Exploration"," Cr"),("Colonization"," t"),("Missions","")):
+            total=session["totals"][category]
+            value=total["count"] if category=="Missions" else total["qualifiedValue"]
+            self.put("activity"+category,formatted(value,suffix))
+        category=self.activity_category.get()
+        self.activity_rows=[row for row in reversed(session["rows"]) if category=="All categories" or row["category"]==category]
+        for row in self.activity_rows:
+            value=formatted(row["value"]," "+row["unit"]) if row["value"] is not None else "—"
+            self.activity_list.insert("end",row["time"][11:19]+" UTC  |  "+row["category"]+"  |  "+row["system"]+"  |  "+value)
+
+    def activity_selection(self):
+        selected=self.activity_list.curselection()
+        if len(selected)!=1 or selected[0]>=len(self.activity_rows):
+            return
+        row=self.activity_rows[selected[0]]
+        self.put("activityDetail",row["event"]+"  ·  "+row["time"]+"  ·  "+(row["station"] or "Station unknown")
+                 +"  ·  "+row["status"].replace("_"," "))
+
     def refresh(self,snapshot,bridge,age):
+        self.set_activity((snapshot or {}).get("commanderActivity") if type(age) in (int,float) and 0<=age<=5 else None)
         action=getattr(self.app,"reporting_action",None)
         v=project(snapshot,bridge,bridge_open=self.app.hud_bridge is not None,
                   reporting_capable=self.capable,age=age,reporting_action=action[0] if action else None,
