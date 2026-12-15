@@ -44,6 +44,12 @@ def activity_view(snapshot,fresh):
                        "retained":len(rows),"omitted":numeric(session.get("omitted")) or 0,
                        "totals":{k:{name:ledger_number(mapping(totals.get(k)).get(name)) for name in ("count","qualifiedValue")} for k in categories},
                        "rows":items})
+    # Keep worst-case escaped Unicode within the frame budget as well.
+    while len(json.dumps(result,ensure_ascii=True).encode("ascii"))>24000:
+        session=next((s for s in reversed(result) if s["rows"]),None)
+        if session is None:
+            break
+        session["rows"].pop()
     return result
 
 def local_ship_projection(snapshot):
