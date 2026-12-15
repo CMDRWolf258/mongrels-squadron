@@ -652,7 +652,7 @@ def cart_view(snapshot, cargo, market=None, *, source="raven", selected=(), cons
                      "available": None if market is None else bool(info and info.get("supply", 0) > 0),
                      "marketOrder": info.get("order") if info else None,
                      "fulfilled": hold_known and in_ship >= amount,
-                     "toCollect": max(0, amount - covered - in_ship)})
+                     "toCollect": max(0, amount - covered - in_ship) if hold_known and not unknown else None})
     category_order = {name: i for i, name in enumerate(CATEGORIES)}
     if construction:
         rows.sort(key=lambda r: r["name"].casefold())
@@ -660,7 +660,7 @@ def cart_view(snapshot, cargo, market=None, *, source="raven", selected=(), cons
         rows.sort(key=lambda r: (category_order.get(r["category"], 99), r["category"].casefold(),
                                  r["name"].casefold(), r["key"]))
     remaining = sum(r["need"] for r in rows)
-    collect = sum(r["toCollect"] for r in rows)
+    collect = sum(r["toCollect"] for r in rows if r["toCollect"] is not None)
     incomplete_inventory = not hold_known or any(r["carrierUnknown"] for r in rows)
     cap = cargo.get("capacity") if isinstance(cargo, dict) else None
     capacity = cap if type(cap) is int and cap > 0 else None
