@@ -14,7 +14,7 @@ from app_support import APP_VERSION
 from local_install import install,hash_file,install_root
 from lifecycle import settings_root
 
-CHANNEL="standalone-scout-development"
+from release_policy import CHANNEL,REPORTING_CAPABLE
 MAX_MANIFEST=8192
 
 
@@ -27,11 +27,11 @@ def package(directory):
         raise ValueError("Manifest too large")
     data=json.loads(raw)
     if (not isinstance(data,dict) or data.get("schema")!=1 or data.get("channel")!=CHANNEL
-            or data.get("version")!=APP_VERSION or data.get("reportingEnabled") is not False
+            or data.get("version")!=APP_VERSION or data.get("reportingEnabled") is not REPORTING_CAPABLE
             or not re.fullmatch(r"[a-f0-9]{40}",str(data.get("commit","")))
             or not re.fullmatch(r"[a-f0-9]{64}",str(data.get("sha256","")))
             or data.get("filename")!="MongrelScout.exe"):
-        raise ValueError("Unexpected development build manifest")
+        raise ValueError("Unexpected Scout build channel or manifest")
     exe=directory/"MongrelScout.exe"
     if hash_file(exe)!=data["sha256"]:
         raise ValueError("Executable integrity check failed")
@@ -46,7 +46,10 @@ def install_package(directory,**kwargs):
 def launch(exe):
     env=os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
-    subprocess.Popen([str(exe),"--dev-bridge","--show-window"],env=env,close_fds=True)
+    args=[str(exe),"--show-window"]
+    if not REPORTING_CAPABLE:
+        args.append("--dev-bridge")
+    subprocess.Popen(args,env=env,close_fds=True)
 
 
 def wait_for_previous(pid):
@@ -118,8 +121,8 @@ def main():
             messagebox.showerror("Mongrel Scout Setup","Extract the entire official development ZIP and verify its contents before running Setup.",parent=root)
             return 1
         approved=messagebox.askyesno("Mongrel Scout Setup",
-            f"Install development Scout {manifest['version']}?\n\n"
-            "Read-only gameplay qualification. EDMC and HUD remain unchanged.\n"
+            f"Install {'reporting-capable candidate' if REPORTING_CAPABLE else 'development'} Scout {manifest['version']}?\n\n"
+            ("Reporting starts only after your explicit handoff. Installing alone does not activate reporting.\n" if REPORTING_CAPABLE else "Read-only gameplay qualification. EDMC and HUD remain unchanged.\n")+
             "Install only from the trusted Mongrels GitHub release.\n"
             "The unsigned build has a checksum, not a publisher signature.\n\n"
             "Exit any existing standalone Scout completely before continuing.",parent=root)
@@ -130,7 +133,7 @@ def main():
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
             messagebox.showerror("Mongrel Scout Setup","Installation did not complete. Exit standalone Scout and check the extracted build. Existing production applications are unchanged.",parent=root)
             return 1
-        if messagebox.askyesno("Mongrel Scout Setup","Installation complete.\nLaunch standalone Scout in development comparison mode now?",parent=root):
+        if messagebox.askyesno("Mongrel Scout Setup","Installation complete.\nLaunch standalone Scout now?" if REPORTING_CAPABLE else "Installation complete.\nLaunch standalone Scout in development comparison mode now?",parent=root):
             try:
                 launch(Path(result["executable"]))
             except OSError:
