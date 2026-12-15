@@ -141,3 +141,13 @@ assert m["connections"]=={"websiteSaved":True,"ravenSaved":False}
 assert b"PRIVATE" not in encode(m)
 assert frame(local,None,age=8)["activity"]==[]
 print("Command Deck local ship telemetry, bounded activity timeline and protected setup indicators passed")
+
+local["navigationObservation"]={"system":{"source":"FSDJump","name":"Diaba","address":"123",
+    "coordinates":[-20.5,40,0],"observedAt":now},"target":{"source":"FSDTarget","name":"Target",
+    "address":"456","starClass":"K","remainingJumps":4,"observedAt":now}}
+location=frame(local,None,age=1)["location"]
+assert location=={"name":"Diaba","coordinates":[-20.5,40,0],"target":"Target","starClass":"K","remainingJumps":4}
+assert frame(local,None,age=8)["location"]["coordinates"] is None
+local["navigationObservation"]["target"]["source"]="unverified"
+assert frame(local,None,age=1)["location"]["target"]=="—"
+print("Qualified local navigation context and stale clearing passed")
