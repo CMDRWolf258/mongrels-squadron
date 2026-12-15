@@ -164,6 +164,7 @@ class Desktop:
                 ("Development Surveyor",self.show_surveyor),("Activity reporting preview",self.show_activity),
                 ("Development expedition",self.show_expedition)):
                 ttk.Button(frame,text=label,style="Scout.TButton",command=command).pack(anchor="w",pady=3)
+        self.command_shell.bind_page_wheel()
         self.render(None)
         self.tray.start()
         self.root.after(0, self.tick)
@@ -289,7 +290,7 @@ class Desktop:
                     # Keep disk inspection off the UI thread, with bounded cadence.
                     now=time.monotonic()
                     cached=getattr(reporting,"_dashboard_outbox",None)
-                    if cached is None or now-cached[0]>=10:
+                    if not isinstance(cached,tuple) or len(cached)!=2 or now-cached[0]>=10:
                         cached=(now,reporting.summary())
                         reporting._dashboard_outbox=cached
                     snapshot["dashboardOutbox"]=cached[1]
