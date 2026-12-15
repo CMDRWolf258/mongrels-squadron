@@ -3,9 +3,10 @@
 No historical rehearsal or qualification report import. Actual activation
 requires release qualification and a separate explicit operator handoff.
 """
-from datetime import timezone
+from datetime import datetime,timezone
 from contextlib import closing
 from pathlib import Path
+from threading import Event
 import http.client
 import json
 import ssl
@@ -13,7 +14,7 @@ import sqlite3
 
 from lifecycle import InstanceLock
 from report_cutover import CutoverCapture
-from report_rehearsal import digest
+from report_rehearsal import digest,scope_key,DIGEST
 from report_delivery import prepare,classify,Decision,MAX_REPLY,MAX_ATTEMPTS,LIMITS
 from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
 
@@ -42,6 +43,7 @@ class WebsiteTransport:
         self._token=token
         self._factory=connection_factory
         self.commander=record[1]
+        self.owner_key=digest([record[0]])
         self.closed=False
 
     def __call__(self,route,body):
@@ -104,33 +106,39 @@ class DeliveryCapture(CutoverCapture):
     def _delivery_allowed(self):
         return self.active
 
+    def _claim_scope(self):
+        return "p.run=?", (self.run,)
+
     def _claim(self,now):
         db=self.connection
         db.execute("BEGIN IMMEDIATE")
         try:
             # Preserve ordering; a deferred earlier report blocks later ones.
+            predicate,params=self._claim_scope()
             row=db.execute("""SELECT p.id,p.kind,p.payload,p.payload_hash,
-                COALESCE(r.attempt,0),COALESCE(r.next_attempt,0)
-                FROM reports p LEFT JOIN receipts r ON r.report_id=p.id
-                WHERE p.run=? AND (r.report_id IS NULL OR r.state='deferred')
-                ORDER BY p.rowid LIMIT 1""",(self.run,)).fetchone()
+                COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
+                FROM reports p LEFT JOIN receipts r ON r.report_id=p.id AND r.run=p.run
+                WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred')
+                ORDER BY p.rowid LIMIT 1""",params).fetchone()
             if row is None or row[5]>now:
                 db.execute("COMMIT")
                 return None
-            key,kind,raw,ph,attempt,_=row
+            key,kind,raw,ph,attempt,_,run=row
             payload=json.loads(raw)
             if digest(payload)!=ph or attempt>=MAX_ATTEMPTS:
                 db.execute("""INSERT INTO receipts VALUES(?,?,?,'review',0,'stored_report_unverified')
                     ON CONFLICT(report_id) DO UPDATE SET state='review',reason='stored_report_unverified'""",
-                    (key,self.run,attempt))
+                    (key,run,attempt))
                 db.execute("COMMIT")
                 self.send_blocked=True
                 return None
-            db.execute("""INSERT INTO receipts VALUES(?,?,?,'sending',0,'')
+            changed=db.execute("""INSERT INTO receipts VALUES(?,?,?,'sending',0,'')
                 ON CONFLICT(report_id) DO UPDATE SET attempt=excluded.attempt,state='sending',next_attempt=0,reason=''
-                WHERE receipts.run=excluded.run""",(key,self.run,attempt+1))
+                WHERE receipts.run=excluded.run""",(key,run,attempt+1)).rowcount
+            if changed!=1:
+                raise ValueError("Receipt run mismatch")
             db.execute("COMMIT")
-            return key,kind,payload,attempt+1
+            return key,kind,payload,attempt+1,run
         except BaseException:
             db.execute("ROLLBACK")
             raise
@@ -148,7 +156,7 @@ class DeliveryCapture(CutoverCapture):
             return "review"
         if claim is None:
             return "review" if self.send_blocked else "idle"
-        key,kind,payload,attempt=claim
+        key,kind,payload,attempt,run=claim
         self.last_send=now
         try:
             route,body=prepare(kind,payload)
@@ -164,7 +172,7 @@ class DeliveryCapture(CutoverCapture):
         try:
             changed=self.connection.execute("""UPDATE receipts SET state=?,next_attempt=?,reason=?
                 WHERE report_id=? AND run=? AND attempt=? AND state='sending'""",
-                (state,deadline,decision.reason,key,self.run,attempt)).rowcount
+                (state,deadline,decision.reason,key,run,attempt)).rowcount
             if changed!=1 or state=="review":
                 self.send_blocked=True
                 return "review"
@@ -177,7 +185,9 @@ class DeliveryCapture(CutoverCapture):
         result=super().summary()
         states={}
         if self.connection is not None and self.run is not None:
-            states=dict(self.connection.execute("SELECT state,COUNT(*) FROM receipts WHERE run=? GROUP BY state",(self.run,)))
+            predicate,params=self._claim_scope()
+            states=dict(self.connection.execute("SELECT r.state,COUNT(*) FROM reports p JOIN receipts r ON p.id=r.report_id WHERE ("+predicate+") GROUP BY r.state",params))
+            result["newReports"]=self.connection.execute("SELECT COUNT(*) FROM reports p WHERE ("+predicate+")",params).fetchone()[0]
         result.update(deliveryMode="offline_fixture_only",deliveryPaused=self.send_blocked,
                       receipts=states,awaitingReceipt=result["newReports"]-sum(states.values()))
         return result
@@ -191,9 +201,16 @@ class DeliveryCapture(CutoverCapture):
 
 def outbox_counts(db):
     """Aggregate pending/receipt states without exposing report content."""
-    rows=db.execute("""SELECT CASE WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,
-        COUNT(*) FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
-        GROUP BY 1""")
+    has_resolutions=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resolutions'").fetchone()
+    if has_resolutions:
+        rows=db.execute("""SELECT CASE WHEN z.disposition IS NOT NULL THEN z.disposition
+            WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,COUNT(*)
+            FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash GROUP BY 1""")
+    else:
+        rows=db.execute("""SELECT CASE WHEN r.report_id IS NULL THEN 'pending' ELSE r.state END,
+            COUNT(*) FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            GROUP BY 1""")
     return dict(rows)
 
 
@@ -209,7 +226,7 @@ def inspect_live_outbox(root):
                 raise ValueError("Unsupported outbox schema")
             states=outbox_counts(db)
             result.update(status="review_required" if any(n for k,n in states.items()
-                if k!="acknowledged") else "clear",states=states)
+                if k not in ("acknowledged","operator_confirmed_received","operator_abandoned")) else "clear",states=states)
     except (sqlite3.Error,OSError,ValueError):
         result["status"]="unavailable"
     return result
@@ -219,13 +236,15 @@ class LiveDeliveryCapture(DeliveryCapture):
     """Separate production outbox lifecycle. Release gate remains closed.
 
     Never reuse fixture data or silently take ownership on restart.
-    Unresolved reports block a fresh run until explicitly reconciled by a
-    future operator workflow. A local lock is not a server ownership lease.
+    An explicit resume can drain previously captured, definitely unsent rows
+    for the same website owner and journal scope. Uncertain sends still block.
+    A local lock is not a server ownership lease.
     """
-    def __init__(self,root,clock=None,*,transport=None):
+    def __init__(self,root,clock=None,*,transport=None,resume_pending=False):
         super().__init__(root,clock,transport=transport)
         self.root=Path(root)/"report-delivery-live"
         self.lock=InstanceLock(self.root)
+        self.resume_pending=resume_pending is True
 
     def arm(self,reader,snapshot):
         if not LIVE_RELEASE_ENABLED:
@@ -239,8 +258,33 @@ class LiveDeliveryCapture(DeliveryCapture):
 
     def _before_new_run(self,db):
         super()._before_new_run(db)
-        if any(n for k,n in outbox_counts(db).items() if k!="acknowledged"):
-            raise PermissionError("Previous outbox requires reconciliation")
+        db.execute("""CREATE TABLE IF NOT EXISTS report_owners (
+            run TEXT PRIMARY KEY,owner_key TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS resolutions (
+            report_id TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,
+            disposition TEXT NOT NULL CHECK(disposition IN ('operator_confirmed_received','operator_abandoned')),
+            resolved_at TEXT NOT NULL)""")
+        unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key
+            FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            LEFT JOIN runs u ON p.run=u.id LEFT JOIN report_owners o ON p.run=o.run
+            LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
+            WHERE z.report_id IS NULL AND (r.state IS NULL OR r.state!='acknowledged')""")
+        for _,state,reason,scope,owner_key in unresolved:
+            known_unsent=(state is None or (state=="deferred" and reason in
+                         ("rate_limited","connection_not_sent")))
+            if (not self.resume_pending or not known_unsent or scope!=self.scope
+                    or owner_key!=self.transport.owner_key):
+                raise PermissionError("Previous outbox requires reconciliation")
+
+    def _record_new_run(self,db):
+        db.execute("INSERT INTO report_owners VALUES(?,?)",(self.run,self.transport.owner_key))
+
+    def _claim_scope(self):
+        if not self.resume_pending:
+            return super()._claim_scope()
+        return """p.run IN (SELECT u.id FROM runs u JOIN report_owners o ON u.id=o.run
+                    WHERE u.scope=? AND o.owner_key=?)
+                    AND NOT EXISTS (SELECT 1 FROM resolutions z WHERE z.report_id=p.id AND z.payload_hash=p.payload_hash)""", (self.scope,self.transport.owner_key)
 
     def _delivery_allowed(self):
         return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)
@@ -264,3 +308,163 @@ class LiveDeliveryCapture(DeliveryCapture):
         finally:
             if isinstance(transport,WebsiteTransport):
                 transport.close()
+
+
+def _review_scope(transport,directory):
+    if (not LIVE_RELEASE_ENABLED or not isinstance(transport,WebsiteTransport)
+            or transport.closed):
+        raise PermissionError("Qualified website identity required")
+    return scope_key(transport.commander,directory),transport.owner_key
+
+
+def review_live_reports(root,transport,directory):
+    """Local, bounded review details for the authenticated owner; no network send."""
+    scope,owner=_review_scope(transport,directory)
+    path=Path(root)/"report-delivery-live"/"capture-v1.sqlite3"
+    if not path.exists():
+        return []
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+        if db.execute("PRAGMA user_version").fetchone()[0]!=1:
+            raise ValueError("Unsupported outbox schema")
+        rows=db.execute("""SELECT p.id,p.kind,p.payload_hash,p.payload,r.state,r.reason
+            FROM reports p JOIN runs u ON p.run=u.id JOIN report_owners o ON u.id=o.run
+            LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
+            WHERE u.scope=? AND o.owner_key=? AND z.report_id IS NULL
+                AND (r.state IS NULL OR r.state!='acknowledged')
+            ORDER BY p.rowid LIMIT 300""",(scope,owner))
+        result=[]
+        for key,kind,ph,raw,state,reason in rows:
+            payload=json.loads(raw)
+            if digest(payload)!=ph:
+                raise ValueError("Stored report integrity mismatch")
+            result.append({"id":key,"kind":kind,"payloadHash":ph,"state":state or "pending",
+                "reason":reason or "", "timestamp":payload.get("timestamp"),
+                "event":payload.get("event"),"system":payload.get("system"),
+                "station":payload.get("station") or payload.get("stationName"),
+                "amount":payload.get("amount"),"commodity":payload.get("commodity"),
+                "count":payload.get("count"),"total":payload.get("total")})
+        return result
+
+
+def reconcile_live_report(root,transport,directory,report_id,payload_hash,disposition,*,confirmed=False):
+    """Record an explicit operator decision; never resend an ambiguous attempt.
+
+    Confirmed received is an operator assertion, not a verified server receipt.
+    Abandoned means it will not be delivered by Scout; it does not award credit.
+    """
+    scope,owner=_review_scope(transport,directory)
+    if (confirmed is not True or disposition not in ("operator_confirmed_received","operator_abandoned")
+            or not isinstance(report_id,str) or not DIGEST.fullmatch(report_id)
+            or not isinstance(payload_hash,str) or not DIGEST.fullmatch(payload_hash)):
+        raise ValueError("Explicit report-specific reconciliation required")
+    folder=Path(root)/"report-delivery-live"
+    path=folder/"capture-v1.sqlite3"
+    if not path.is_file():
+        raise ValueError("Outbox unavailable")
+    lock=InstanceLock(folder)
+    if not lock.acquire():
+        raise PermissionError("Stop active reporting before reconciliation")
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=rw",uri=True,timeout=2,isolation_level=None)) as db:
+            db.execute("PRAGMA synchronous=FULL")
+            if db.execute("PRAGMA user_version").fetchone()[0]!=1:
+                raise ValueError("Unsupported outbox schema")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row=db.execute("""SELECT p.payload_hash,p.payload,r.state
+                    FROM reports p JOIN runs u ON p.run=u.id JOIN report_owners o ON u.id=o.run
+                    LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+                    WHERE p.id=? AND u.scope=? AND o.owner_key=?""",(report_id,scope,owner)).fetchone()
+                if (not row or row[0]!=payload_hash or digest(json.loads(row[1]))!=payload_hash
+                        or row[2]=="acknowledged"):
+                    raise ValueError("Report unavailable or changed")
+                if db.execute("SELECT 1 FROM resolutions WHERE report_id=?",(report_id,)).fetchone():
+                    raise ValueError("Report already resolved")
+                db.execute("INSERT INTO resolutions VALUES(?,?,?,?)",
+                    (report_id,payload_hash,disposition,datetime.now(timezone.utc).isoformat()))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+    finally:
+        lock.close()
+
+
+class ReportingWorker:
+    """Journal-worker-owned capture and delivery, not a background network daemon.
+
+    The UI may request stop from another thread. Opening/closing SQLite and all
+    capture/delivery operations stay on the single journal executor thread.
+    """
+    def __init__(self,root):
+        self.root=Path(root)
+        self.capture=None
+        self.reader=None
+        self.stopping=Event()
+
+    def start(self,reader,token,*,handoff_confirmed=False,resume_pending=False,
+              connection_factory=http.client.HTTPSConnection):
+        if not LIVE_RELEASE_ENABLED or self.stopping.is_set():
+            raise PermissionError("Reporting release gate is closed")
+        if self.capture is not None:
+            raise ValueError("Reporting already started")
+        if handoff_confirmed is not True:
+            raise PermissionError("Explicit handoff required")
+        snapshot=reader.poll()
+        # No source flag or UI acknowledgement can substitute for live-galaxy
+        # evidence. The existing development reader always returns False.
+        if snapshot.get("liveGalaxyVerified") is not True:
+            raise PermissionError("Live galaxy not verified")
+        commander=(snapshot.get("observation") or {}).get("commander")
+        transport=WebsiteTransport(token,commander,handoff_confirmed=True,
+                                   connection_factory=connection_factory)
+        capture=LiveDeliveryCapture(self.root,transport=transport,resume_pending=resume_pending)
+        try:
+            if self.stopping.is_set():
+                raise PermissionError("Reporting stopping")
+            # Re-read after the HTTPS check so the capture boundary is current.
+            snapshot=reader.poll()
+            if snapshot.get("liveGalaxyVerified") is not True:
+                raise PermissionError("Live galaxy not verified")
+            capture.arm(reader,snapshot)
+        except BaseException:
+            capture.close()
+            raise
+        self.capture,self.reader=capture,reader
+        return capture.summary()
+
+    def before_poll(self,reader):
+        if self.capture is not None and (self.stopping.is_set() or reader is not self.reader):
+            self.close()
+
+    def after_poll(self,reader,snapshot):
+        if self.capture is None:
+            return
+        if self.stopping.is_set() or reader is not self.reader:
+            self.close()
+            return
+        if (snapshot.get("status")!="observed" or snapshot.get("unread") is not False
+                or snapshot.get("liveGalaxyVerified") is not True):
+            # Temporary catch-up is not proof of failure. Never send while
+            # observations are incomplete, and halt on loss of identity.
+            if snapshot.get("status")!="observed" or snapshot.get("liveGalaxyVerified") is not True:
+                self.capture.halt("journal_verification_lost")
+            return
+        self.capture.tick_delivery()
+
+    def request_stop(self):
+        self.stopping.set()
+
+    def close(self):
+        if self.capture is not None:
+            capture,self.capture=self.capture,None
+            reader,self.reader=self.reader,None
+            try:
+                capture.close()
+            finally:
+                if reader is not None and reader.report_capture is capture:
+                    reader.report_capture=None
+
+    def summary(self):
+        return self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)

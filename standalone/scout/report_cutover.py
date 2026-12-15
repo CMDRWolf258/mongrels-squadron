@@ -66,17 +66,24 @@ class CutoverCapture:
                 raise ValueError("Unsupported capture schema")
             # An old process may have died; never silently resume its authority.
             db.execute("UPDATE runs SET status='interrupted_review' WHERE status='capturing'")
+            self.scope=scope_key(obs["commander"],reader.directory)
             self._before_new_run(db)
             self.run=str(uuid.uuid4())
-            self.scope=scope_key(obs["commander"],reader.directory)
             self.commander=obs["commander"]
             self.boundary=when
             self.initial_file=self.file=reader.path.name
             self.initial_offset=self.offset=reader.offset
             self.identity=reader.identity
             self.segments={self.file:self.offset}
-            db.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?,?)",(self.run,self.scope,
-                when.isoformat(),self.file,self.offset,self.file,self.offset,"capturing"))
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?,?)",(self.run,self.scope,
+                    when.isoformat(),self.file,self.offset,self.file,self.offset,"capturing"))
+                self._record_new_run(db)
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
             self.active=True
             self.reason="capturing"
             reader.report_capture=self
@@ -86,6 +93,10 @@ class CutoverCapture:
 
     def _before_new_run(self,db):
         """Subclass may initialize/validate its separate storage while locked."""
+        pass
+
+    def _record_new_run(self,db):
+        """Subclass may bind ownership atomically with the new capture boundary."""
         pass
 
     def halt(self,reason):
