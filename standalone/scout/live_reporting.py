@@ -415,7 +415,21 @@ class LiveDeliveryCapture(DeliveryCapture):
                 transport.close()
 
 
+class ReviewIdentity:
+    """Read-only authenticated identity, not a delivery transport."""
+    def __init__(self,token,commander,*,connection_factory=http.client.HTTPSConnection):
+        if not valid_token(token) or not commander:
+            raise PermissionError("Qualified website identity required")
+        status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+        record=identity_record(data)
+        if status.get("status")!="ok" or not record or record[1].casefold()!=commander.casefold():
+            raise PermissionError("Website identity does not match")
+        self.commander=record[1]
+        self.owner_key=digest([record[0]])
+
 def _review_scope(transport,directory):
+    if isinstance(transport,ReviewIdentity):
+        return scope_key(transport.commander,directory),transport.owner_key
     if (not LIVE_RELEASE_ENABLED or not isinstance(transport,WebsiteTransport)
             or transport.closed):
         raise PermissionError("Qualified website identity required")
