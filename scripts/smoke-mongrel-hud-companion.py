@@ -808,6 +808,11 @@ with tempfile.TemporaryDirectory() as td:
     })
     assert app._arrival_for_controller()["kind"]=="neutron"
     assert app._arrival_for_controller()["system"]=="Neutron Arrival"
+    # Defensive compatibility: an absent cue must never crash a state read.
+    app.navigation_arrival=None
+    assert app._arrival_for_controller() is None
+    assert app.controller_state()["navigationArrival"] is None
+    app.navigation_arrival={}
     assert app.set_profile("navigation")=="navigation"
     assert app.controller_state()["profile"]=="navigation"
     # Unrelated overlay assignments remain unchanged on profile switches.

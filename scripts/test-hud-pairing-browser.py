@@ -1,6 +1,7 @@
 """Real Chromium/ChromeDriver pairing test with actual local HUD HTTP handler."""
 from pathlib import Path
 import json
+import io
 import os
 import shutil
 import subprocess
@@ -37,13 +38,26 @@ def call(path,body=None,method=None):
 
 with tempfile.TemporaryDirectory() as tmp:
     store=hud.LocalStore(Path(tmp)/"state.json")
-    # Use real authentication/persistence, no game or upstream network.
-    app=types.SimpleNamespace(store=store,pin="012345",controller_html=(ROOT/"downloads/mongrel-hud/controller.html").read_text(encoding="utf-8"))
-    app._token_hash=hud.MongrelHudApp._token_hash
-    app.register_controller_device=types.MethodType(hud.MongrelHudApp.register_controller_device,app)
-    app.authorized_controller_token=types.MethodType(hud.MongrelHudApp.authorized_controller_token,app)
-    app.controller_state=lambda:{"connected":False,"scout":{},"layout":hud.default_layout(),"profile":"combat"}
-    app.saved_carrier_plan=lambda:{"ok":True}
+    # Instantiate the real HUD and run a real poll iteration. Suppress only
+    # unrelated worker startup and external I/O; never replace controller_state.
+    with patch.object(threading.Thread,"start"), patch.multiple(hud.MongrelHudApp,
+        _restore_scheduled_voice=lambda self:None,
+        _refresh_voice_pack_status=lambda self:None,
+        _ensure_voice_worker=lambda self:None):
+        app=hud.MongrelHudApp(store,(ROOT/"downloads/mongrel-hud/controller.html").read_text(encoding="utf-8"))
+    app.pin="012345"
+    snapshot={"sessionId":"fixture-session-1","commander":"Fixture",
+              "system":{"name":"Sol","address":10477373803},
+              "ship":{"name":"Fixture Ship"},"status":{},
+              "navigation":{"active":False},"siteFeed":{}}
+    def poll_once(data):
+        with patch.object(hud.urllib.request,"urlopen",return_value=io.BytesIO(json.dumps(data).encode())), patch.object(app,"poll_scout_events"), patch.object(hud.time,"sleep",side_effect=InterruptedError):
+            try:app.poll_scout()
+            except InterruptedError:pass
+        assert app.snapshot.connected and app.snapshot.data["sessionId"]==data["sessionId"]
+    poll_once(snapshot)
+    assert app.navigation_arrival=={}
+    assert app.controller_state()["navigationArrival"] is None
     server=ThreadingHTTPServer(("127.0.0.1",0),hud.make_handler(app))
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
@@ -72,7 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
             call(prefix+"/element/"+key+"/clear",{})
             call(prefix+"/element/"+key+"/value",{"text":value})
         call(prefix+"/url",{"url":f"http://127.0.0.1:{server.server_port}/"})
-        wait("return document.getElementById('pairNotice').textContent.includes('Enter the six-digit PIN')")
+        wait("return !document.getElementById('pairButton').disabled && document.getElementById('pairNotice').textContent === ''")
         type_pin("123456")
         click("#pairButton")
         wait("return document.getElementById('pairNotice').textContent.includes('Incorrect PIN')")
@@ -88,7 +102,24 @@ with tempfile.TemporaryDirectory() as tmp:
         call(prefix+"/refresh",{})
         wait("return document.getElementById('pair').classList.contains('hidden')")
         assert len(store.data["controllerAuth"]["tokenHashes"])==1
-        print("Real Chromium pairing: click, wrong PIN, failed save, successful session and reload passed")
+        # A fresh Scout process must not break an already authenticated browser.
+        app.navigation_arrival={"routeId":"old","index":2,"atMonotonic":time.monotonic()}
+        poll_once({**snapshot,"sessionId":"fixture-session-2"})
+        assert app.navigation_arrival=={}
+        assert execute("return document.getElementById('pair').classList.contains('hidden')")
+        # Use the browser cookie and actual state endpoint after reconnect.
+        execute("window.stateCheck=null;fetch('/api/state').then(async r=>{window.stateCheck={status:r.status,state:await r.json()}})")
+        wait("return window.stateCheck !== null")
+        assert execute("return window.stateCheck.status")==200
+        assert execute("return window.stateCheck.state.scout.sessionId")=="fixture-session-2"
+        assert execute("return window.stateCheck.state.navigationArrival")==None
+        with patch.object(app,"controller_state",side_effect=RuntimeError("private fixture")):
+            execute("window.stateCheck=null;fetch('/api/state').then(async r=>{window.stateCheck={status:r.status,state:await r.json()}})")
+            wait("return window.stateCheck !== null")
+            assert execute("return window.stateCheck.status")==500
+            assert execute("return window.stateCheck.state.error")=="controller_state_failed"
+            assert "private fixture" not in json.dumps(execute("return window.stateCheck.state"))
+        print("Real Chromium pairing, actual state builder, Scout reconnect and structured HTTP errors passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")

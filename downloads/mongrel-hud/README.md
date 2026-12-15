@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.65 — Controller state recovery
+
+Fixed a reconnect regression in 0.18.62: the Scout session reset stored a null navigation-arrival cue, but both the HUD navigation panel and the authenticated controller converted it to a dictionary. The controller could pair successfully and then receive an empty HTTP response. Preserve the empty-dictionary invariant and tolerate a missing cue. Controller state exceptions now return an explicit HTTP 500 without private exception details. Browser qualification uses the real HUD state builder after the real Scout polling path, not a substituted controller response. Existing pairing credentials and settings remain intact.
+
 ## Mongrel HUD 0.18.64 — Controller pairing recovery
 
 Pairing now responds immediately, validates a six-digit PIN, prevents overlapping pairing requests, verifies the authenticated session despite touch refresh suppression, and reports PIN, storage, initialization and timeout failures. Pairing persistence no longer calls Tk from an HTTP worker. Existing trusted devices remain unchanged. Added a real browser regression against the local pairing endpoint.

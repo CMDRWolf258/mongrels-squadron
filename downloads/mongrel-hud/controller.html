@@ -1055,18 +1055,20 @@ async function pairController(){
   if(pairBusy)return;
   if(!controllerReady){pairNotice("Controller initialization failed. Reload the page.");return}
   var pin=el("pin").value.trim(),button=el("pairButton");
-  if(!/^\d{6}$/.test(pin)){pairNotice("Enter the six-digit PIN shown in Mongrel HUD.");return}
+  if(!/^\d{6}$/.test(pin)){pairNotice("Invalid six-digit PIN.");return}
   pairBusy=true;button.disabled=true;pairNotice("Pairing with Mongrel HUD…");
+  var accepted=false;
   try{
     var result=await api("/api/pair",{pin:pin},10000);
     if(result.ok!==true)throw new Error("Invalid pairing response");
-    pairNotice("PIN accepted. Verifying trusted session…");
+    accepted=true;pairNotice("PIN accepted. Verifying trusted session…");
     await load(true,true);
     if(!el("pair").classList.contains("hidden")){
       pairNotice("PIN accepted, but the browser session could not be verified. Reload the page.");
     }else{el("pin").value="";pairNotice("")}
   }catch(e){
-    pairNotice(e.code==="bad_pin"?"Incorrect PIN. Use the current PIN from Mongrel HUD.":
+    pairNotice(accepted?"Paired, but controller state failed: "+e.message:
+      e.code==="bad_pin"?"Incorrect PIN. Use the current PIN from Mongrel HUD.":
       e.code==="pairing_save_failed"?"HUD could not save the pairing. Check the desktop application.":
       e.name==="AbortError"?"Pairing timed out. Check HUD, then reload before retrying.":
       "Pairing failed: "+e.message);
@@ -3556,6 +3558,7 @@ async function load(force,pairing){
     if(!pairing&&pairBusy)return;
     el("connection").textContent=e.code==="pair_required"?"Pairing required":"HUD disconnected · retained data";
     if(e.code==="pair_required")el("pair").classList.remove("hidden");
+    else if(!pairing&&!el("pair").classList.contains("hidden"))pairNotice("Controller state unavailable: "+e.message);
     if(pairing)throw e;
     intelOffline(e);
   }
@@ -4030,7 +4033,7 @@ if(status==="duplicate_review_local"&&r.deposit.site&&r.deposit.site.id){
   reviewButton.classList.remove("hidden");
 }
 notice.className="notice "+(status.includes("duplicate_review")?"review":"success");notice.textContent=status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=e.message}};
-showControllerTab("hud");controllerReady=true;pairNotice("Enter the six-digit PIN shown in Mongrel HUD.");load();setInterval(load,1000);
+showControllerTab("hud");controllerReady=true;pairNotice("");load();setInterval(load,1000);
 })();
 </script>
 </body>
