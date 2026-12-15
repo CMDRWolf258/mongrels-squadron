@@ -256,6 +256,18 @@ class CommandShell:
         app.hud_button.pack(anchor="w",pady=3)
         self.action(controls,"Website identity & credentials",app.show_website).pack(anchor="w",pady=3)
         self.action(controls,"Raven connection & credentials",app.show_raven_connection).pack(anchor="w",pady=3)
+        self.section(p,"Recovery guidance","These are suggested next steps, not automatic repairs. Times are source observations, not proof of delivery.")
+        for label,time_label in (("Journal","Last journal event"),("HUD bridge",None),("Squadron feed","Last verified read"),("Raven Colonial","Requirements updated"),("Surveyor",None),("Scout Link",None)):
+            self.recovery_card(p,label,time_label)
+
+    def recovery_card(self,parent,label,time_label=None):
+        card=self.panel(parent)
+        card.pack(fill="x",pady=3)
+        self.label(card,label,size=10,bold=True,bg=PANEL,color=SILVER).pack(anchor="w")
+        self.dynamic(card,"recovery:"+label,size=10,bg=PANEL,wrap=590).pack(anchor="w",pady=(4,0))
+        if time_label:
+            self.label(card,time_label,size=9,bg=PANEL,color=MUTED).pack(anchor="w",pady=(5,0))
+            self.dynamic(card,"evidence:"+label,size=9,bg=PANEL,color=SILVER).pack(anchor="w")
 
     def build_reporting(self):
         p=self.pages["Reporting"]
@@ -266,6 +278,9 @@ class CommandShell:
         self.action(p,"Manage website reporting",self.app.show_website).pack(anchor="w",pady=4)
         self.action(p,"Review outstanding reports",self.app.show_report_review).pack(anchor="w",pady=4)
         self.action(p,"Manage Raven reporting",self.app.show_raven_connection).pack(anchor="w",pady=4)
+        self.section(p,"Recovery guidance")
+        self.recovery_card(p,"Website reporting")
+        self.recovery_card(p,"Raven Colonial","Requirements updated")
 
     def build_exploration(self):
         p=self.pages["Exploration"]
@@ -291,13 +306,16 @@ class CommandShell:
     def refresh(self,snapshot,bridge,age):
         action=getattr(self.app,"reporting_action",None)
         v=project(snapshot,bridge,bridge_open=self.app.hud_bridge is not None,
-                  reporting_capable=self.capable,age=age,reporting_action=action[0] if action else None)
+                  reporting_capable=self.capable,age=age,reporting_action=action[0] if action else None,
+                  restore_pending=getattr(self.app,"restore_pending",False))
         self.put("health",*v["health"])
         for key in ("commander","ship","system","pending","review","acknowledged","age","cargo","capacity","event","eventTime","reportDetail"):
             self.put(key,v[key])
         for row in v["services"]:
             self.put("svc:"+row["label"],row["state"],row["tone"])
             self.put("detail:"+row["label"],row["detail"])
+            self.put("recovery:"+row["label"],row["recovery"])
+            self.put("evidence:"+row["label"],row["evidence"])
         for key in ("mining","exploration","navigation"):
             for idx,value in enumerate(v[key]):
                 self.put(key+str(idx),value)
