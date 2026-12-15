@@ -51,10 +51,24 @@ def main(argv=None):
     verified=Event()
     action_verified=Event()
     preference_verified=Event()
+    renderer_ready=Event()
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
     lock=Lock()
     class RequestAPI:
+        def ready(self):
+            try:
+                with lock:
+                    if renderer_ready.is_set():
+                        return True
+                    if output is not None:
+                        output.write(b"renderer_ready\n")
+                        output.flush()
+                    renderer_ready.set()
+                    return True
+            except (OSError,ValueError):
+                return False
+
         def request(self,action):
             try:
                 raw=encode_action(action)
@@ -75,7 +89,7 @@ def main(argv=None):
         def ack(self,value):
             if value=="Synthetic <test>":
                 verified.set()
-    window=webview.create_window("Mongrel Scout | Command Deck preview",html=html,width=1250,height=800,
+    window=webview.create_window("Mongrel Scout | Command Deck",html=html,width=1250,height=800,
                                  min_size=(880,560),background_color="#070c14",text_select=True,
                                  js_api=TestAck() if test else RequestAPI())
     def worker():
@@ -96,7 +110,7 @@ def main(argv=None):
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' ? document.getElementById('commander').textContent : 'Instrument render failed')")
                 window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelectorAll('#page-actions button')[1].click()")
-                first=verified.wait(10) and action_verified.wait(10)
+                first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
                 if first:
                     time.sleep(1.1)
                     window.run_js("document.querySelectorAll(\'#nav button\')[7].click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")

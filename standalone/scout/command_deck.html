@@ -55,7 +55,7 @@
 @media(max-width:700px){.instrument-panel .grid{grid-template-columns:1fr}.status-grid{grid-template-columns:1fr}}
 :root[data-theme=arctic] .instrument-panel,:root[data-theme=arctic] .tactical{background:linear-gradient(125deg,#263746,#17222e)}
 </style></head><body>
-<aside><div class="brand"><span class="mark">◈</span> MONGREL<small>SCOUT // X</small></div><div class="eyebrow">Command deck</div><nav id="nav"></nav><div class="foot">INTERACTIVE PREVIEW<br>Local engine · No writer authority</div></aside>
+<aside><div class="brand"><span class="mark">◈</span> MONGREL<small>SCOUT // X</small></div><div class="eyebrow">Command deck</div><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Development · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
 <section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong></div></div></div>
 <div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div><div class="command-layout"><article class="instrument-panel"><div class="eyebrow">01 / Flight instrumentation</div><div class="grid" id="telemetry"></div></article>
@@ -63,14 +63,16 @@
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><div class="grid" id="page-cards"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
-<div class="notice">Interface migration preview. Actions open existing Scout controls; credentials and service changes remain in those controls. No simulated game information is shown.</div></main>
+<div class="notice">Development interface. Protected credentials and reporting confirmations still use native controls. Closing Command Deck restores the native window; use Settings → Exit Scout to stop the application.</div></main>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), pages=["Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▤","◎","◇","➤","≡","⚙"];
 let current="Dashboard", model=null, received=0, actionBusy=false, pendingPreference=null;
-const actions={Connections:[["HUD connection","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Manage reporting","reporting"],["Review outstanding reports","report_review"]],Exploration:[["Manage exploration ledger","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Application preferences","settings"],["Check for updates","updates"],["Diagnostics","diagnostics"]]};
-function drawActions(){const host=$("page-actions");host.replaceChildren();text($("action-status"),"");for(const [label,action] of actions[current]||[]){const b=node("button","action",label);b.type="button";b.disabled=!window.pywebview?.api?.request||actionBusy;b.addEventListener("click",async()=>{if(actionBusy||!window.pywebview?.api?.request)return;actionBusy=true;for(const x of host.children)x.disabled=true;try{const ok=await window.pywebview.api.request(action);text($("action-status"),ok?"Request sent · continue in the existing Scout window.":"Request not accepted. Try again.");}catch{text($("action-status"),"Local controls unavailable.");}finally{actionBusy=false;for(const x of host.children)x.disabled=false;}});host.append(b)}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences()});
+const actions={Connections:[["HUD connection","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Manage reporting","reporting"],["Review outstanding reports","report_review"]],Exploration:[["Manage exploration ledger","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Open native controls","legacy_window"],["Return to Command Deck only","return_to_deck"],["Check for updates","updates"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
+function drawActions(){const host=$("page-actions");host.replaceChildren();text($("action-status"),"");for(const [label,action] of actions[current]||[]){const b=node("button","action",label);b.type="button";b.disabled=!window.pywebview?.api?.request||actionBusy;b.addEventListener("click",async()=>{if(actionBusy||!window.pywebview?.api?.request)return;actionBusy=true;for(const x of host.children)x.disabled=true;try{const ok=await window.pywebview.api.request(action);text($("action-status"),ok?(action==="return_to_deck"?"Request sent · close any native dialogs first.":action==="exit_scout"?"Confirm exit in the native window.":"Request sent · continue in the existing Scout window."):"Request not accepted. Try again.");}catch{text($("action-status"),"Local controls unavailable.");}finally{actionBusy=false;for(const x of host.children)x.disabled=false;}});host.append(b)}}
+let readySent=false;
+async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();announceReady()});
 const text=(el,v)=>{el.textContent=v??"—"};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){const signature=JSON.stringify(rows);if(container.dataset.signature===signature)return;container.dataset.signature=signature;container.replaceChildren();for(const [name,value,detail,ratio,tone] of rows){const card=node("article","card service");card.append(node("div","eyebrow",name));const v=node("div",tone?"status":"metric",value);if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted",detail));if(container.id==="telemetry"&&(name==="Fuel"||name==="Cargo")){card.classList.add("telemetry-dial");const known=Number.isFinite(ratio),fraction=known?Math.max(0,Math.min(1,ratio)):0;const dial=node("div","dial"+(known?"":" dial-unknown"));dial.style.setProperty("--progress",String(fraction));dial.append(node("strong","",known?Math.round(fraction*100)+"%":"—"));card.insertBefore(dial,v)}else if(container.id==="telemetry"&&name==="Power distribution"){const bars=node("div","power-bars"),values=model?.telemetry?.pips;for(const [i,caption] of ["SYS","ENG","WEP"].entries()){const line=node("div","power-line"),segments=node("div","power-segments");for(let k=0;k<8;k++)segments.append(node("i",Array.isArray(values)&&k<Math.round(values[i]*2)?"on":""));line.append(node("span","muted",caption),segments);bars.append(line)}card.append(bars)}else if(container.id==="telemetry"&&name==="Shields"){v.classList.add("shield-indicator");v.dataset.state=value==="UP"?"up":value==="DOWN"?"down":"unknown"}else if(Number.isFinite(ratio)){const gauge=node("div","gauge"),bar=node("span");bar.style.width=Math.max(0,Math.min(100,ratio*100))+"%";gauge.append(bar);card.append(gauge)}container.append(card)}}
@@ -117,6 +119,7 @@ function drawSetup(){
 }
 const preferenceControls={};
 const prefSpecs=[
+ ["primaryDeck","Use Command Deck on launch","Open Command Deck as the primary window. Native controls remain available as a fallback.","primary",null],
  ["theme","Color theme","Choose Imperial Blue or Arctic Silver.","theme",null],
  ["animations","Interface animations","Enable smooth transitions and animated indicators.","animations",null],
  ["compact","Compact layout","Reduce spacing to show more information.","compact",null],
@@ -144,7 +147,7 @@ function initPreferences(){
    control.addEventListener("click",()=>requestPreference(key,action+(control.getAttribute("aria-checked")==="true"?"_off":"_on")));
   }
   control.setAttribute("aria-label",name);control.id="pref-"+key;row.append(control);preferenceControls[key]={control,availability};
-  $(["theme","animations","compact"].includes(key)?"appearance-rows":"windows-rows").append(row);
+  $(["primaryDeck","theme","animations","compact"].includes(key)?"appearance-rows":"windows-rows").append(row);
  }
 }
 function syncPreferences(){
@@ -167,7 +170,7 @@ const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString(und
 function draw(){
  const m=model||{}, t=m.telemetry||{}, services=m.services||[];
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
- text($("health"),m.health||"WAITING FOR ENGINE");
+ text($("health"),m.health||"WAITING FOR ENGINE");text($("build-label"),m.build);
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");
  $("health").style.color=m.tone==="good"?"var(--good)":m.tone==="warn"?"var(--warn)":"var(--muted)";
@@ -181,7 +184,7 @@ function draw(){
  syncPreferences();drawTimeline();drawSetup();
 }
 for(const [i,p] of pages.entries()){const b=node("button","",icons[i]+"   "+p);b.type="button";b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");draw();drawActions()});$("nav").append(b)}
-window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw()};
+window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw();announceReady()};
 setInterval(()=>{if(model&&performance.now()-received>6000){model=null;draw()}},1000);
 initPreferences();initTimeline();draw();drawActions();
 </script></body></html>

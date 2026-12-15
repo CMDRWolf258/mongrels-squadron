@@ -2,6 +2,7 @@
 import json
 import math
 from operations_view import project
+from app_support import APP_VERSION,build_label
 
 MAX_FRAME=65536
 SCHEMA=1
@@ -84,7 +85,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     fields["pips"]=[numeric(x) for x in pips] if isinstance(pips,list) and len(pips)==3 and all(numeric(x) is not None and x<=4 for x in pips) else None
     fields["shieldsUp"]=display.get("shieldsUp") if type(display.get("shieldsUp")) is bool else None
     prefs=mapping(preferences)
-    settings={k:prefs[k] for k in ("closeToTray","launchMinimized","startWithWindows","startupAvailable","trayAvailable","animations","compact") if type(prefs.get(k)) is bool}
+    settings={k:prefs[k] for k in ("closeToTray","launchMinimized","startWithWindows","startupAvailable","trayAvailable","animations","compact","primaryDeck") if type(prefs.get(k)) is bool}
     if prefs.get("theme") in ("imperial","arctic"):
         settings["theme"]=prefs["theme"]
     result=mapping(prefs.get("result"))
@@ -102,7 +103,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
               "remainingJumps":target.get("remainingJumps")}
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
-    return {"schema":SCHEMA,"mode":"read-only-preview",
+    return {"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
             "commander":label(view["commander"]),"ship":label(view["ship"]),"system":label(view["system"]),
             "health":label(view["health"][0]),"tone":label(view["health"][1]),
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),

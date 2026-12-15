@@ -104,8 +104,12 @@ class Desktop:
         self.update_window = None
         self.last_snapshot = None
         self.command_deck_preview = None
-        from lifecycle import load_deck_preferences
+        from lifecycle import load_deck_preferences,load_deck_primary
         self.deck_preferences=load_deck_preferences(preferences_root)
+        self.deck_primary=load_deck_primary(preferences_root) and not LIVE_RELEASE_ENABLED
+        self.deck_hidden=False
+        self.deck_focus_deadline=None
+        self.deck_legacy_override=False
         self.deck_preference_result={"sequence":0,"key":"","ok":False,"message":""}
         self.statistics_dialog = None
         self.last_poll_at = None
@@ -202,24 +206,61 @@ class Desktop:
                 self.labels[key].set(value)
         self.refresh_command_shell()
 
-    def open_command_deck(self):
+    def open_command_deck(self,primary=False):
         from release_policy import REPORTING_CAPABLE
         if REPORTING_CAPABLE:
             return
         deck=getattr(self,"command_deck_preview",None)
         if deck is not None and deck.process.poll() is None:
-            self.settings_text.set("Command Deck preview already open")
+            self.settings_text.set("Command Deck already open")
+            if primary:
+                self.request_deck_focus()
             return
         if deck is not None:
             deck.close()
         try:
             from command_deck_pipe import DeckPublisher
             self.command_deck_preview=DeckPublisher()
-            self.settings_text.set("Opening Command Deck preview · read-only")
+            self.settings_text.set("Opening Command Deck · development")
+            if primary:
+                self.request_deck_focus()
             self.refresh_command_shell()
         except (OSError,RuntimeError,ImportError):
             self.command_deck_preview=None
             messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=self.root)
+
+    def request_deck_focus(self):
+        deck=getattr(self,"command_deck_preview",None)
+        if deck is None or deck.process.poll() is not None or deck.stop.is_set() or deck.channel_closed.is_set():
+            return False
+        # Native dialogs can stay open independently. Never hide their owner
+        # implicitly while a native confirmation or credential dialog is open.
+        if any(isinstance(child,tk.Toplevel) and child.winfo_exists() for child in self.root.winfo_children()):
+            self.settings_text.set("Close the native dialogs before returning to Command Deck.")
+            return False
+        self.deck_focus_deadline=time.monotonic()+35
+        self.advance_deck_focus()
+        return True
+
+    def advance_deck_focus(self):
+        deck=getattr(self,"command_deck_preview",None)
+        from command_deck_lifecycle import transition
+        available=(deck is not None and deck.process.poll() is None and not deck.stop.is_set()
+                   and not deck.channel_closed.is_set())
+        decision=transition(available=available,ready=available and deck.ready.is_set(),
+            hidden=self.deck_hidden,deadline=self.deck_focus_deadline,now=time.monotonic(),
+            dialog_open=any(isinstance(child,tk.Toplevel) and child.winfo_exists() for child in self.root.winfo_children()))
+        if decision=="keep":
+            return
+        self.deck_focus_deadline=None
+        if decision in ("recover","timeout"):
+            self.show_window()
+            self.settings_text.set("Command Deck unavailable · native recovery window")
+        elif decision=="hide":
+            self.pending_launch_hide=False
+            self.root.withdraw()
+            self.hidden=False
+            self.deck_hidden=True
 
     def deck_connections_view(self):
         # File presence only: do not decrypt credentials for dashboard rendering.
@@ -230,7 +271,7 @@ class Desktop:
 
     def deck_preferences_view(self):
         startup=self.startup.status()
-        return {**self.deck_preferences,"closeToTray":bool(self.close_to_tray.get()),
+        return {**self.deck_preferences,"primaryDeck":self.deck_primary,"closeToTray":bool(self.close_to_tray.get()),
                 "launchMinimized":bool(self.launch_minimized.get()),
                 "startWithWindows":startup=="enabled","startupAvailable":startup in ("enabled","disabled"),
                 "trayAvailable":bool(self.tray.available()),"result":dict(self.deck_preference_result)}
@@ -238,7 +279,7 @@ class Desktop:
     def apply_deck_preference(self,key,value):
         """Validate desired state, persist before acknowledging, never start reporting."""
         from release_policy import REPORTING_CAPABLE
-        from lifecycle import save_deck_preferences
+        from lifecycle import save_deck_preferences,save_deck_primary
         if REPORTING_CAPABLE or self.closed:
             return False
         ok=False
@@ -259,6 +300,14 @@ class Desktop:
                 self.startup_checkbox.configure(state="normal" if status in ("enabled","disabled") else "disabled")
                 self.startup_text.set("Windows startup: "+status)
                 ok=status==("enabled" if value else "disabled")
+            elif key=="primaryDeck" and type(value) is bool:
+                save_deck_primary(self.preferences_root,value)
+                self.deck_primary=value
+                ok=True
+                if value:
+                    self.request_deck_focus()
+                else:
+                    self.show_window()
             elif key in ("theme","animations","compact"):
                 candidate={**self.deck_preferences,key:value}
                 save_deck_preferences(self.preferences_root,candidate["theme"],candidate["animations"],candidate["compact"])
@@ -292,7 +341,8 @@ class Desktop:
                 dialog.close()
         shell.refresh(self.last_snapshot,state,age)
         deck=getattr(self,"command_deck_preview",None)
-        if deck is not None and deck.process.poll() is not None:
+        self.advance_deck_focus()
+        if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
             deck.close()
             self.command_deck_preview=None
             self.settings_text.set("Command Deck preview closed or unavailable")
@@ -909,6 +959,8 @@ class Desktop:
         self.hidden = True
 
     def show_window(self):
+        self.deck_focus_deadline=None
+        self.deck_hidden=False
         self.pending_launch_hide = False
         self.root.deiconify()
         self.root.lift()
@@ -929,6 +981,8 @@ class Desktop:
             return
         if action == "open":
             self.show_window()
+            if self.deck_primary and not self.deck_legacy_override and getattr(self,"command_deck_preview",None) is None:
+                self.open_command_deck(primary=True)
         ready = self.tray.available()
         if self.pending_launch_hide:
             if ready and time.monotonic() < self.launch_deadline:
@@ -936,6 +990,8 @@ class Desktop:
                 self.hide_to_tray()
             elif time.monotonic() >= self.launch_deadline:
                 self.pending_launch_hide = False
+                if self.deck_primary and not self.deck_legacy_override:
+                    self.open_command_deck(primary=True)
         if self.hidden and not ready:
             self.show_window()
         self.hide_button.configure(state="normal" if ready else "disabled")
@@ -951,6 +1007,8 @@ class Desktop:
                     dispatch(self,action)
                 except (ValueError,RuntimeError,OSError,tk.TclError):
                     self.settings_text.set("Command Deck action unavailable")
+                if self.closed:
+                    return
         if time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1:
             self._dashboard_refresh_at=time.monotonic()
             self.refresh_command_shell()
@@ -990,7 +1048,8 @@ def main():
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
     parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
-    parser.add_argument("--command-deck-preview",action="store_true",help="Read-only WebView2 companion preview (development only).")
+    parser.add_argument("--command-deck-preview",action="store_true",help="Open WebView2 companion (development only).")
+    parser.add_argument("--legacy-ui",action="store_true",help="Use native recovery window for this launch, regardless of preference.")
     parser.add_argument("--command-deck-renderer",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--command-deck-renderer-test",type=Path,help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -1032,8 +1091,12 @@ def main():
                 messagebox.showwarning("Mongrel Scout", "Development bridge unavailable; continuing without it.", parent=root)
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
                       show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
-        if args.command_deck_preview:
-            app.open_command_deck()
+        app.deck_legacy_override=args.legacy_ui
+        if not args.legacy_ui:
+            if args.command_deck_preview:
+                app.open_command_deck(primary=app.deck_primary)
+            elif app.deck_primary and not app.pending_launch_hide:
+                app.open_command_deck(primary=True)
         root.mainloop()
     finally:
         # Keep the instance lock until the background journal worker has stopped.
