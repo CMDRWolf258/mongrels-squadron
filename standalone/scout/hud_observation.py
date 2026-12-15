@@ -1,7 +1,6 @@
 """Bounded HUD event and dashboard projections; no EDMC, cloud or control dependencies."""
 from collections import deque
 from datetime import datetime,timezone
-import math
 import secrets
 
 from inventory import stamp,count,amount
@@ -106,7 +105,7 @@ class HudObservation:
             self.docking=None
         if kind=="SupercruiseEntry":
             self.supercruise={"active":True,"timestamp":event["timestamp"]}
-        elif kind in ("SupercruiseExit","SupercruiseDestinationDrop","Docked","Location","Died"):
+        elif kind in ("SupercruiseExit","SupercruiseDestinationDrop","Docked","Died") or (kind=="Location" and event.get("Docked") is True):
             self.supercruise={"active":False,"timestamp":event["timestamp"]}
         if not live_append or not 0<=(now-when).total_seconds()<=EVENT_AGE:
             return
@@ -184,7 +183,7 @@ def dashboard_projection(snapshot,ship,cargo,now=None):
     for key in ("bodyName","latitude","longitude","altitude","heading","planetRadius","legalState","pips","fireGroup","guiFocus","destination"):
         if key in source:
             result[key]=source[key]
-    if main_ship(flags,flags2 if flags2 is not None else 0):
+    if main_ship(flags,flags2 if flags2 is not None else 0) and ship.get("shipId") is not None:
         fuel=mapping(source.get("fuel"))
         a,b=amount(fuel.get("FuelMain")),amount(fuel.get("FuelReservoir"))
         cap,res=amount(ship.get("fuelCapacity")),amount(ship.get("fuelReserveCapacity"))
