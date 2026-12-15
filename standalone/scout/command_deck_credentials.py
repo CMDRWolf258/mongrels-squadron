@@ -116,7 +116,7 @@ class SavedCredentialCheck:
         self.closed=False
 
     def set_status(self,status):
-        self.status=status if status in MESSAGES else "invalid_response"
+        self.status=status if isinstance(status,str) and status in MESSAGES else "invalid_response"
         self.sequence+=1
 
     def start(self,scope):
@@ -205,7 +205,8 @@ class SavedCredentialCheck:
                 self.set_status("scope_changed")
                 return
             if kind=="feed":
-                data=bounded_feed(response)
+                owner=response.get("commander") if isinstance(response,dict) else None
+                data=bounded_feed(response) if isinstance(owner,str) and owner.casefold()==scope[1].casefold() else None
                 if data is not None:
                     self.feed=data
                     self.feed_at=self.clock()
