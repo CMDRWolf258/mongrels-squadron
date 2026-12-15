@@ -55,7 +55,7 @@
 @media(max-width:700px){.instrument-panel .grid{grid-template-columns:1fr}.status-grid{grid-template-columns:1fr}}
 :root[data-theme=arctic] .instrument-panel,:root[data-theme=arctic] .tactical{background:linear-gradient(125deg,#263746,#17222e)}
 </style></head><body>
-<aside><div class="brand"><span class="mark">◈</span> MONGREL<small>SCOUT // X</small></div><div class="eyebrow">Command deck</div><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Development · No writer authority</div></aside>
+<aside><div class="brand"><span class="mark">◈</span> MONGREL<small>SCOUT // X</small></div><div class="eyebrow">Command deck</div><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Development · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
 <section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong></div></div></div>
 <div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div><div class="command-layout"><article class="instrument-panel"><div class="eyebrow">01 / Flight instrumentation</div><div class="grid" id="telemetry"></div></article>
@@ -63,7 +63,7 @@
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><div class="grid" id="page-cards"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
-<div class="notice">Interface migration preview. Actions open existing Scout controls; credentials and service changes remain in those controls. No simulated game information is shown.</div></main>
+<div class="notice">Development interface. Protected credentials and reporting confirmations still use native controls. Closing Command Deck restores the native window; use Settings → Exit Scout to stop the application.</div></main>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), pages=["Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▤","◎","◇","➤","≡","⚙"];
@@ -170,7 +170,7 @@ const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString(und
 function draw(){
  const m=model||{}, t=m.telemetry||{}, services=m.services||[];
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
- text($("health"),m.health||"WAITING FOR ENGINE");
+ text($("health"),m.health||"WAITING FOR ENGINE");text($("build-label"),m.build);
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");
  $("health").style.color=m.tone==="good"?"var(--good)":m.tone==="warn"?"var(--warn)":"var(--muted)";
