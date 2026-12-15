@@ -1094,3 +1094,81 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Standalone mining archive origin, system isolation, public reads and owner health fixtures passed")
+
+
+# Explicit mining publishing uses the same active Scout credential, not
+# Route Director's optional telemetry permission. No real archive requests.
+from mining_archive import normalize_write,write_archive,write_receipt
+from hashlib import sha256
+token="mscout_"+"x"*43
+authority=sha256(token.encode("ascii")).hexdigest()
+kind="/v1/mining/report"
+body={"system":"Icy Test","systemAddress":"123","body":"Icy Test A 2 a",
+      "signal":1,"latitude":12.3,"longitude":-45.0,"commodity":"Gold","rigs":4,
+      "notes":"Ridge","planetRadius":123456,"ignored":"DO NOT SEND"}
+assert normalize_write(kind,body)["systemAddress"]=="123"
+assert "ignored" not in normalize_write(kind,body)
+assert normalize_write(kind,{**body,"latitude":91}) is None
+assert normalize_write(kind,{**body,"body":"Other A 2"}) is None
+assert normalize_write(kind,{**body,"systemAddress":"18446744073709551616"}) is None
+assert normalize_write(kind,{**body,"systemAddress":TEN16,"body":"2a"})["body"]=="2a"
+row={"id":2000000001,"systemAddress":"123","systemName":"Icy Test","body":"Icy Test A 2 a",
+     "signal":1,"latitude":12.3,"longitude":-45.0,"commodity":"Gold","rigs":4}
+assert write_receipt(kind,{"ok":True,"status":"approved","site":row},normalize_write(kind,body))["site"]["id"]==2000000001
+assert write_receipt(kind,{"ok":True,"status":"approved","site":{**row,"systemAddress":"456"}},normalize_write(kind,body))["error"]=="mining_outcome_unknown"
+store=Mock()
+store.return_value.load.return_value=(token,"loaded")
+factory=Mock()
+conn=factory.return_value
+reply=conn.getresponse.return_value
+reply.status=200
+reply.getheader.return_value="application/json"
+reply.read.return_value=json.dumps({"ok":True,"status":"approved","site":row}).encode()
+with patch("mining_archive._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Pilot","access":"member"})):
+    assert write_archive(Path("."),kind,body,"Pilot",authority,guard=lambda:True,
+        store_factory=store,connection_factory=factory)["error"]=="mining_reporting_handoff_required"
+    factory.assert_not_called()
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+        assert write_archive(Path("."),kind,body,"Pilot","wrong",guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="mining_reporting_handoff_required"
+        assert write_archive(Path("."),kind,body,"Other",authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="mining_identity_unavailable"
+        factory.assert_not_called()
+        assert write_archive(Path("."),kind,body,"Pilot",authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["ok"]
+        assert factory.call_args.args[:2]==(ARCHIVE_HOST,443)
+        assert conn.request.call_args.args==("POST","/api/hud/mining-report")
+        assert "ignored" not in json.loads(conn.request.call_args.kwargs["body"])
+        before=conn.request.call_count
+        reply.read.side_effect=OSError("interrupted response")
+        assert write_archive(Path("."),kind,body,"Pilot",authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="mining_outcome_unknown"
+        assert conn.request.call_count==before+1
+        assert write_archive(Path("."),kind,body,"Pilot",authority,guard=lambda:False,
+            store_factory=store,connection_factory=factory)["error"]=="mining_context_changed"
+        assert conn.request.call_count==before+1
+
+with TemporaryDirectory() as tmp:
+    hud=HudBridge(port=0,preferences_root=Path(tmp))
+    hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
+    hud.mining_writer=Mock(return_value={"ok":True,"status":"pending"})
+    url=hud.start()
+    try:
+        now=datetime.now(timezone.utc).isoformat()
+        snapshot={"status":"observed","unread":False,"hudCompatibilityReady":True,
+            "observation":{"commander":"Pilot","system":"Diaba","timestamp":now},
+            "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],
+                 "source":"Location","observedAt":now}}}
+        hud.publish(snapshot)
+        assert hud_request(kind,method="POST")[0]==501
+        hud.publish(snapshot,mining_authority=authority)
+        with opener.open(Request(url+kind,data=json.dumps(body).encode(),
+                headers={"Content-Type":"application/json"},method="POST"),timeout=5) as response:
+            assert json.load(response)["status"]=="pending"
+        assert hud.mining_writer.call_args.args[3:5]==("Pilot",authority)
+        assert authority not in json.dumps(hud_request()[1])
+        hud.invalidate_route_authority()
+        assert hud_request(kind,method="POST")[0]==501
+    finally:
+        hud.close()
+print("Standalone explicit shared mining submission, scope checks and uncertain-response fixtures passed")

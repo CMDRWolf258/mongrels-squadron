@@ -27,7 +27,7 @@ from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
 from hud_navigation import NavigationRuntime
 from hud_exploration import exploration_state
-from mining_archive import read_archive,PATHS as MINING_PATHS
+from mining_archive import read_archive,write_archive,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
 
 PORT=43857
 MAX_AGE=5
@@ -170,6 +170,8 @@ class HudBridge:
         self.latest_seq=0
         self.preferences_root=preferences_root
         self.mining_reader=read_archive
+        self.mining_writer=write_archive
+        self.mining_authority=None
         self.mining_lock=threading.Lock()
         self.mining_closed=False
         self.navigation=NavigationRuntime(preferences_root)
@@ -197,7 +199,7 @@ class HudBridge:
             self.mission_worker=HudFeedWorker(preferences_root,fetcher=fetch_mission_requirements,
                 refresh_seconds=MISSION_REFRESH_SECONDS,expiry_seconds=600)
 
-    def publish(self,snapshot,*,route_authority=None):
+    def publish(self,snapshot,*,route_authority=None,mining_authority=None):
         try:
             state=project_state(snapshot,self.session)
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
@@ -262,6 +264,9 @@ class HudBridge:
                 if mission_status.get("ok"):
                     state["supportedCapabilities"].append("missionSyncRead")
             self.route_authority=(route_authority or {}).get("credential") if state is not None else None
+            self.mining_authority=mining_authority if state is not None else None
+            if state is not None and self.mining_authority:
+                state["supportedCapabilities"].append("miningArchiveWrite")
             self.route_ship_ready=False
             if self.route_authority:
                 current=current_ship_payload(snapshot,state["commander"])
@@ -364,6 +369,26 @@ class HudBridge:
                 return None
             return pending
 
+    def mining_write(self,path,body):
+        if not self.mining_lock.acquire(blocking=False):
+            return fail("mining_request_busy")
+        try:
+            with self.lock:
+                context=self._route_context()
+                authority=self.mining_authority
+                if self.mining_closed or context is None or not authority:
+                    return fail("mining_reporting_handoff_required")
+            # Historical saved off-system points are intentionally allowed.
+            # Scope the request to the active commander, not their current body.
+            def guard():
+                with self.lock:
+                    current=self._route_context()
+                    return bool(not self.mining_closed and current and current[:2]==context[:2]
+                                and self.mining_authority==authority)
+            return self.mining_writer(self.preferences_root,path,body,context[1],authority,guard=guard)
+        finally:
+            self.mining_lock.release()
+
     def mining_read(self,path):
         if not self.mining_lock.acquire(blocking=False):
             return fail("mining_request_busy")
@@ -443,6 +468,7 @@ class HudBridge:
     def invalidate_route_authority(self):
         with self.lock:
             self.route_authority=None
+            self.mining_authority=None
             self.route_ship_ready=False
             if self.route_pending is not None:
                 self.route_pending[1].cancel()
@@ -644,7 +670,15 @@ class HudBridge:
             def do_POST(self):
                 route=self.path=="/v1/route"
                 surveyor=self.path=="/v1/exploration/control"
-                if surveyor:
+                mining=self.path in MINING_WRITE_PATHS
+                if mining:
+                    if owner.mining_authority is None:
+                        return self.reject()
+                    # Legacy Python HUD requests use application/json without
+                    # a custom header. Origin checks and denied OPTIONS prevent
+                    # browser cross-origin requests.
+                    header=None
+                elif surveyor:
                     if not owner.surveyor_enabled:
                         return self.reject()
                     header="X-Mongrel-HUD-Surveyor-Action"
@@ -656,7 +690,7 @@ class HudBridge:
                     header="X-Mongrel-HUD-Raven-Action"
                 else:
                     return self.reject()
-                if not self.local_client() or self.headers.get_all(header)!=["1"]:
+                if not self.local_client() or (header is not None and self.headers.get_all(header)!=["1"]):
                     return self.reply(403,{"ok":False,"error":"local_client_required"})
                 try:
                     lengths=self.headers.get_all("Content-Length")
@@ -673,6 +707,8 @@ class HudBridge:
                         return self.reply(200,owner.route_command(body))
                     if surveyor:
                         return self.reply(200,owner.surveyor_command(body))
+                    if mining:
+                        return self.reply(200,owner.mining_write(self.path,body))
                     with owner.lock:
                         if (owner.state is None or owner.published is None
                                 or not 0<=owner.clock()-owner.published<=MAX_AGE):

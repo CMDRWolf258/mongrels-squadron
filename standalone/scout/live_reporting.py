@@ -590,6 +590,14 @@ class ReportingWorker:
                 if reader is not None and reader.report_capture is capture:
                     reader.report_capture=None
 
+    def mining_authority(self):
+        capture=self.capture
+        if (self.stopping.is_set() or capture is None or not capture.active
+                or capture.send_blocked or not capture._delivery_allowed()):
+            return None
+        from hashlib import sha256
+        return sha256(capture.transport._token.encode("ascii")).hexdigest()
+
     def route_authority(self):
         # Private desktop-to-bridge context, never included in an HTTP response.
         capture=self.capture

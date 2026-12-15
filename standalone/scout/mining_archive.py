@@ -162,3 +162,109 @@ def read_archive(root,value,commander=None,*,guard=lambda:True,store_factory=Cre
     finally:
         if conn is not None:
             conn.close()
+
+
+# The existing archive accepts explicit reports from the HUD. Keep the old
+# payload schema and distinguish legacy short body names from off-system IDs.
+WRITE_PATHS={"/v1/mining/report":"/api/hud/mining-report",
+             "/v1/mining/center":"/api/hud/mining-center"}
+
+def normalize_write(kind,body):
+    if kind not in WRITE_PATHS or not isinstance(body,dict):
+        return None
+    ident=address(body.get("systemAddress"))
+    clean=strings(body,(("system",160),("body",200),("bodyType",60)))
+    system,name=clean.get("system",""),clean.get("body","")
+    signal,lat,lon=body.get("signal"),body.get("latitude"),body.get("longitude")
+    if (not ident or not system or not name or type(signal) is not int
+            or not 1<=signal<=999 or not coord(lat,90) or not coord(lon,180)):
+        return None
+    if ident==TEN16:
+        if not re.fullmatch(r"[0-9]+[a-z]*",name.casefold()):
+            return None
+    elif not name.casefold().startswith((system+" ").casefold()):
+        return None
+    clean.update(systemAddress=ident,signal=signal,latitude=lat,longitude=lon)
+    if kind.endswith("/report"):
+        extra=strings(body,(("commodity",100),("notes",1000)))
+        rigs=body.get("rigs")
+        radius=body.get("planetRadius")
+        if (not extra.get("commodity") or type(rigs) is not int or not 0<=rigs<=100
+                or radius is not None and (not coord(radius,1e9) or radius<=0)):
+            return None
+        clean.update(extra,rigs=rigs,planetRadius=radius)
+    return clean
+
+def write_receipt(kind,data,command):
+    if not isinstance(data,dict) or data.get("ok") is not True:
+        return fail("mining_outcome_unknown")
+    center=kind.endswith("/center")
+    status=data.get("status")
+    if status not in (("saved",) if center else ("approved","existing","pending","duplicate_review")):
+        return fail("mining_outcome_unknown")
+    result={"ok":True,"status":status,**strings(data,(("message",500),))}
+    field="center" if center else "site"
+    row=data.get(field)
+    if status in ("saved","approved","existing"):
+        if not isinstance(row,dict):
+            return fail("mining_outcome_unknown")
+        ident=command["systemAddress"]
+        projected=project("/v1/mining/centers" if center else "/v1/mining/data",[row],ident)
+        rows=projected.get("data",[])
+        if (len(rows)!=1 or rows[0]["body"].casefold()!=command["body"].casefold()
+                or rows[0]["signal"]!=command["signal"]):
+            return fail("mining_outcome_unknown")
+        result[field]=rows[0]
+    if type(data.get("reportId")) is int and 0<data["reportId"]<2**53:
+        result["reportId"]=data["reportId"]
+    if isinstance(data.get("duplicate"),dict):
+        result["duplicate"]=strings(data["duplicate"],(("body",200),("commodity",100),("reason",200)))
+    elif type(data.get("duplicate")) is bool:
+        result["duplicate"]=data["duplicate"]
+    return result
+
+def write_archive(root,kind,body,commander,authority,*,guard,store_factory=CredentialStore,
+                  connection_factory=http.client.HTTPSConnection):
+    """One explicit write. Never retry a response whose outcome is uncertain."""
+    from hashlib import sha256
+    from live_reporting import LIVE_RELEASE_ENABLED
+    command=normalize_write(kind,body)
+    if command is None:
+        return fail("invalid_mining_report")
+    if not LIVE_RELEASE_ENABLED or not commander or not authority or root is None:
+        return fail("mining_reporting_handoff_required")
+    token,state=store_factory(root).load()
+    if state!="loaded" or not valid_token(token):
+        return fail("scout_token_missing")
+    if sha256(token.encode("ascii")).hexdigest()!=authority:
+        return fail("mining_reporting_handoff_required")
+    status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+    owner=identity_record(data)
+    if status.get("status")!="ok" or not owner or owner[1].casefold()!=commander.casefold():
+        return fail("mining_identity_unavailable")
+    if not guard():
+        return fail("mining_context_changed")
+    conn=None
+    attempted=False
+    try:
+        conn=connection_factory(HOST,443,timeout=8,context=ssl.create_default_context())
+        conn.connect()
+        if not guard() or not LIVE_RELEASE_ENABLED:
+            return fail("mining_context_changed")
+        attempted=True
+        conn.request("POST",WRITE_PATHS[kind],body=json.dumps(command,ensure_ascii=True,
+            allow_nan=False,separators=(",",":")).encode("ascii"),headers={
+                "Authorization":"Bearer "+token,"Accept":"application/json",
+                "Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"})
+        reply=conn.getresponse()
+        if not 200<=reply.status<300 or reply.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json":
+            return fail("mining_outcome_unknown")
+        raw=reply.read(LIMIT+1)
+        if len(raw)>LIMIT or not guard():
+            return fail("mining_outcome_unknown")
+        return write_receipt(kind,json.loads(raw),command)
+    except (OSError,http.client.HTTPException,ValueError,TypeError,RecursionError,OverflowError):
+        return fail("mining_outcome_unknown" if attempted else "mining_archive_unavailable")
+    finally:
+        if conn is not None:
+            conn.close()

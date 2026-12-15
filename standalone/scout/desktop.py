@@ -228,7 +228,8 @@ class Desktop:
                 reporting=getattr(self,"reporting",None)
                 authority=reporting.route_authority() if reporting is not None else None
                 self.hud_bridge.surveyor_enabled=bool(getattr(self,"surveyor_active",False))
-                self.hud_bridge.publish(published,route_authority=authority)
+                mining_authority=reporting.mining_authority() if reporting is not None else None
+                self.hud_bridge.publish(published,route_authority=authority,mining_authority=mining_authority)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
                 self.dev_bridge.publish(published)
@@ -439,6 +440,9 @@ class Desktop:
             # reporting ownership. No new mutation can pass the authority guard.
             with bridge.route_controls.lock:
                 pass
+        if bridge is not None:
+            with bridge.mining_lock:
+                pass
         reporting.close()
 
     def save_background(self):
@@ -618,7 +622,8 @@ class Desktop:
             return
         self.hud_bridge=bridge
         reporting=getattr(self,"reporting",None)
-        bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None)
+        bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
+            mining_authority=reporting.mining_authority() if reporting is not None else None)
         self.hud_button.configure(text="Disconnect HUD integration preview")
 
     def close_hud_bridge(self):
