@@ -888,6 +888,15 @@ class Desktop:
         self.tray_checkbox.configure(state="normal" if ready else "disabled")
         self.tray_text.set("Tray available" if ready else
                            "Tray unavailable — window remains accessible")
+        deck=getattr(self,"command_deck_preview",None)
+        if deck is not None:
+            action=deck.take_action()
+            if action is not None:
+                from command_deck_actions import dispatch
+                try:
+                    dispatch(self,action)
+                except (ValueError,RuntimeError,OSError,tk.TclError):
+                    self.settings_text.set("Command Deck action unavailable")
         if time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1:
             self._dashboard_refresh_at=time.monotonic()
             self.refresh_command_shell()

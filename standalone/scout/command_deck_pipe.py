@@ -1,10 +1,11 @@
-"""Opt-in WebView2 companion; one-way inherited stdin, no listener."""
+"""Opt-in WebView2 companion; bounded inherited pipes, no listener."""
 from pathlib import Path
 from queue import Queue, Empty, Full
 from threading import Thread, Event
 import subprocess
 import sys
 from command_deck_model import encode
+from command_deck_actions import decode_action,MAX_ACTION,ActionGate
 
 class DeckPublisher:
     def __init__(self):
@@ -12,12 +13,43 @@ class DeckPublisher:
             command=[sys.executable,"--command-deck-renderer"]
         else:
             command=[sys.executable,"-u",str(Path(__file__).with_name("command_deck_host.py"))]
-        self.process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,
+        self.process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL,close_fds=True)
         self.queue=Queue(maxsize=1)
         self.stop=Event()
         self.worker=Thread(target=self._write,name="CommandDeckPreview",daemon=True)
         self.worker.start()
+        self.actions=Queue(maxsize=1)
+        self.action_gate=ActionGate()
+        self.action_reader=Thread(target=self._read_actions,name="DeckActions",daemon=True)
+        self.action_reader.start()
+
+    def _read_actions(self):
+        try:
+            while not self.stop.is_set():
+                raw=self.process.stdout.readline(MAX_ACTION+1)
+                if not raw:
+                    break
+                try:
+                    action=decode_action(raw)
+                    if self.action_gate.accept(action):
+                        self.actions.put_nowait(action)
+                except (ValueError,UnicodeError,Full):
+                    # Reject invalid or excess requests; do not dispatch partial lines.
+                    if len(raw)>MAX_ACTION and not raw.endswith(b"\n"):
+                        break
+        except (OSError,ValueError):
+            pass
+        finally:
+            self.process.stdout.close()
+
+    def take_action(self):
+        if self.stop.is_set() or self.process.poll() is not None:
+            return None
+        try:
+            return self.actions.get_nowait()
+        except Empty:
+            return None
 
     def publish(self,model):
         if self.stop.is_set() or self.process.poll() is not None:
@@ -70,3 +102,4 @@ class DeckPublisher:
                 self.process.kill()
                 self.process.wait(timeout=2)
             self.worker.join(timeout=1)
+        self.action_reader.join(timeout=1)
