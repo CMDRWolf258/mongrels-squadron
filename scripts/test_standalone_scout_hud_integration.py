@@ -439,3 +439,40 @@ own,status,note=app.own_ship_display(state)
 assert own["currentJumpRange"]==display["currentJumpRange"] and note==""
 assert "currentJumpRange" not in state["ship"]
 print("Integral JSON float cargo, display-only jump calculation and quiet idle overlay passed")
+
+# Feed the same current observation through the actual compatibility bridge,
+# Command Deck and the HUD's detached controller presentation.
+from copy import deepcopy
+from hud_bridge import project_state
+from command_deck_model import frame
+when=datetime.now(timezone.utc)
+iso=when.isoformat()
+observed=deepcopy(snapshot)
+observed.update(status="observed",unread=False,hudCompatibilityReady=True,
+    observation={"commander":"Pilot","system":"Diaba","timestamp":iso},
+    navigationObservation={"system":{"source":"FSDJump","name":"Diaba","address":"123",
+        "coordinates":[1,2,3],"observedAt":iso}})
+observed["hudObservation"].update(loadAt=iso,dashboardInvalidatedAt=iso)
+observed["inventory"]["ship"].update(source="Loadout",timestamp=iso,shipId=8,
+    UnladenMass=100,CargoCapacity=30,FuelCapacity={"Main":32,"Reserve":1},MaxJumpRange=25.62)
+observed["inventory"]["cargo"]={"count":0,"items":[],"timestamp":iso,"source":"journal"}
+observed["dashboard"].update(timestamp=iso,cargo=0)
+publication=project_state(observed,"telemetry-parity")
+assert publication is not None and publication["shipDisplay"]["cargo"]==0
+app.snapshot=hud.ScoutSnapshot(publication,True)
+local=frame(observed,None,age=1)["telemetry"]
+bridged=frame(observed,publication,age=1,bridge_open=True)["telemetry"]
+display=app.controller_ship_display(publication)
+for key in ("currentMass","currentJumpRange","shieldsUp"):
+    assert local[key]==bridged[key]==display["ship"][key],key
+for key in ("fuelMain","fuelReserve","cargo","pips"):
+    assert local[key]==bridged[key]==display["status"][key],key
+assert local["currentMass"]==110.5
+assert local["cargo"]==0
+assert local["currentJumpRange"]>0
+before=deepcopy(publication)
+app.snapshot.connected=False
+display=app.controller_ship_display(publication)
+assert display["ship"]["currentMass"] is None and display["status"]["cargo"] is None
+assert publication==before
+print("Cross-component ship telemetry parity, zero cargo and disconnected presentation passed")

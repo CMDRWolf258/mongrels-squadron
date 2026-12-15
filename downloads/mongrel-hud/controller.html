@@ -3002,6 +3002,19 @@ el("sourcingResults").onclick=async function(e){
   }catch(err){setText(el("sourcingCopyNotice"),"Copy failed · "+err.message)}
 };
 
+function renderOwnShipDisplay(display){
+  var own=display.ship||{},status=display.status||{},valid=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+  el("ownShipName").textContent=own.name||own.type||"YOUR SHIP";
+  el("ownShields").textContent=own.shieldsUp===true?"UP":own.shieldsUp===false?"DOWN":"—";
+  el("ownHull").textContent=pct(own.hullHealth);
+  el("ownCurrentJump").textContent=valid(own.currentJumpRange)?own.currentJumpRange.toFixed(2)+" LY":"—";
+  el("ownUnladenJump").textContent=valid(own.maxJumpRange)?own.maxJumpRange.toFixed(2)+" LY":"—";
+  var total=valid(status.fuelMain)&&valid(status.fuelReserve)?status.fuelMain+status.fuelReserve:null;
+  el("ownFuel").textContent=total!==null?total.toFixed(1)+" t":valid(status.fuelMain)?status.fuelMain.toFixed(1)+" t (main only)":"—";
+  el("ownCargo").textContent=Number.isInteger(status.cargo)&&status.cargo>=0?status.cargo.toLocaleString()+" t":"—";
+  el("ownMass").textContent=valid(own.currentMass)?own.currentMass.toFixed(1)+" t":"—";
+  var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4)?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
+}
 function render(){
   if(!state)return;
   if(controllerTab==="intel")refreshIntelligence();
@@ -3177,13 +3190,7 @@ function render(){
   el("orderAlerts").innerHTML=renderAlertList(orderAlerts,feedStatus.ok===false?"Current order changes unavailable.":"No recent Daily Order changes.");
   document.querySelectorAll("[data-alert-ack]").forEach(function(button){button.onclick=async function(){try{await api("/api/alert-ack",{alertId:button.getAttribute("data-alert-ack")});await load()}catch(e){el("siteFeedStatus").textContent="Acknowledge failed · "+e.message}}});
   var notesBox=el("hudNotes");if(document.activeElement!==notesBox&&!notesDirty&&notesBox.value!==(state.notes||""))notesBox.value=state.notes||"";
-  el("ownShipName").textContent=own.name||own.type||"YOUR SHIP";
-  el("ownShields").textContent=own.shieldsUp===true?"UP":own.shieldsUp===false?"DOWN":"—";el("ownHull").textContent=pct(own.hullHealth);
-  el("ownCurrentJump").textContent=typeof own.currentJumpRange==="number"?own.currentJumpRange.toFixed(2)+" LY":"—";
-  el("ownUnladenJump").textContent=typeof own.maxJumpRange==="number"?own.maxJumpRange.toFixed(2)+" LY":"—";
-  var totalFuel=typeof status.fuelMain==="number"?status.fuelMain+(typeof status.fuelReserve==="number"?status.fuelReserve:0):null;
-  el("ownFuel").textContent=typeof totalFuel==="number"?totalFuel.toFixed(1)+" t":"—";
-  el("ownCargo").textContent=typeof status.cargo==="number"?Math.round(status.cargo)+" t":"—";
+  renderOwnShipDisplay(state.ownShipDisplay||{ship:own,status:status});
   var cargo=scout.cargo&&typeof scout.cargo==="object"?scout.cargo:{},cargoUsed=Number.isInteger(cargo.used)?cargo.used:null,cargoCap=Number.isInteger(cargo.capacity)?cargo.capacity:null,cargoFree=Number.isInteger(cargo.free)?cargo.free:null;
   el("cargoHoldSummary").textContent=cargoUsed===null?"Waiting for cargo data":cargoCap===null?(cargoUsed.toLocaleString()+" t"):(cargoUsed.toLocaleString()+" / "+cargoCap.toLocaleString()+" t"+(cargoFree===null?"":" · "+cargoFree.toLocaleString()+" t free"));
   el("cargoLimpets").textContent=Number.isInteger(cargo.limpets)?cargo.limpets.toLocaleString()+" t":"—";
@@ -3204,8 +3211,6 @@ function render(){
   el("cargoMissionNeeds").innerHTML=missionHtml||'<span class="muted">No tracked commodity missions.</span>';
   el("cargoStolen").innerHTML=stolenCargo.length?stolenCargo.map(function(row){return '<div class="row"><span>'+escapeHtml(row.name||row.key||"Cargo")+'</span><strong>'+Math.max(0,Number(row.count)||0).toLocaleString()+' t</strong></div>'}).join(""):'<span class="muted">None.</span>';
   el("cargoItems").innerHTML=cargoItems.length?cargoItems.map(function(row){return '<div class="row"><span>'+escapeHtml(row.name||row.key||"Cargo")+'</span><strong>'+Math.max(0,Number(row.count)||0).toLocaleString()+' t</strong></div>'}).join(""):'<span class="muted">Hold empty.</span>';
-  el("ownMass").textContent=typeof own.currentMass==="number"?own.currentMass.toFixed(1)+" t":"—";
-  var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length>=3?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
   var ledger=state.bounty||{};el("unclaimedBounties").textContent=(ledger.unclaimed||0).toLocaleString()+" CR";el("runBounties").textContent=(ledger.runEarned||0).toLocaleString()+" CR";el("runKills").textContent=(ledger.runKills||0)+" · "+(ledger.last||0).toLocaleString()+" CR";
   el("targetName").textContent=target.pilotName||target.ship||"NO TARGET";
   var bounty=(target.legalStatus||"").toUpperCase();if(typeof target.bounty==="number"&&target.bounty>0)bounty+=(bounty?" · ":"")+target.bounty.toLocaleString()+" CR";el("targetBounty").textContent=bounty||"—";
