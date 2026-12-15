@@ -1,0 +1,24 @@
+# Phase 6A — Mongrel Command desktop
+
+## Intent
+Make Scout a polished native operations console rather than a developer status window. Preserve the qualified reporting candidate and existing data, control paths, credentials, and Windows installation. Theme: near-black graphite, layered steel-blue panels, silver text, icy blue accents; green indicates a qualified healthy observation, amber requires attention. No orange primary or excessive animation.
+
+## Interface
+- Dashboard: commander/vessel/system, four primary service cards, local report queue and last observed journal event.
+- Connections: HUD bridge, squadron feed, Raven, Surveyor and Scout Link, with existing credential dialogs and HUD controls.
+- Reporting: queue health, report review and the existing reporting dialogs.
+- Exploration: persistent ledger state, observed bodies and confirmed lifetime sales; HUD/iPad retain expedition commands.
+- Mining: current local session metrics, cargo and qualified market estimate; existing HUD retains shared archive actions.
+- Navigation: route status, destination, next waypoint, remaining targets and completion receipt state; existing HUD retains route planning and activation.
+- Settings: existing startup, tray, folder, update, diagnostics and development comparison controls.
+
+The shell uses Tk already included in the packaged application, so no additional runtime or web dependencies. Page navigation and scrolling keep details off the dashboard. The original qualified rc.1 tag remains available. No database schema changes, live writes, automatic reporting activation or new cloud services in this batch.
+
+## Evidence rules
+Project only qualified, fresh reader/bridge fields. Bridge serving does not prove a HUD or iPad client is connected. Local outbox counts do not prove website rewards; an unavailable outbox is unknown, not empty. Raven armed is not remote delivery confirmation. Missing/expired evidence uses an em dash or waiting status. Inactive outbox inspection runs on the journal worker, at a bounded ten-second cadence, not in the GUI. Do not display secrets or raw journal dumps.
+
+## Qualification
+Pure projection fixtures cover stale evidence, disconnected/paused services, review counts, channel controls and mining/exploration/navigation metrics. The packaged Windows self-test constructs the native shell and visits all seven pages using synthetic observations; it verifies existing action wiring without any live network or game activity. Manual visual inspection at normal laptop DPI and actual gameplay remain outstanding.
+
+## Next
+Unify the remaining credential/review dialogs visually; enrich last-success timestamps and specific recovery guidance; implement safe candidate channel updater, then commander activity history. Keep automatic write recovery explicit and separately qualified.
