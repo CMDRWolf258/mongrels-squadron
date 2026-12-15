@@ -172,6 +172,8 @@ class RavenRuntime:
             raise ValueError("Invalid Raven credential")
         if self.writer is not None:
             raise ValueError("Raven reporting already started")
+        if self.state is None or not self.state.get("commander"):
+            raise PermissionError("Current Raven commander unavailable")
         self.writer=RavenWriter(self.module,self.scope,key)
 
     def stop_reporting(self):
@@ -492,4 +494,7 @@ class RavenWriter:
         self.stop.set()
         self.queue.clear()
         self.key=""
-        self.executor.shutdown(wait=False,cancel_futures=True)
+        # The writer never acquires the HUD lock. Wait for its last bounded
+        # request before allowing another owner to take over this ledger.
+        self.executor.shutdown(wait=True,cancel_futures=True)
+        self.future=None
