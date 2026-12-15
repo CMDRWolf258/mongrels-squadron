@@ -3,8 +3,9 @@
 This is not the full EDMC plugin replacement. Unsupported routes fail closed.
 The old bridge port is exclusively owned; no forwarding to EDMC or website.
 """
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from http.server import BaseHTTPRequestHandler
+from socketserver import ThreadingMixIn
 import json
 import re
 import secrets
@@ -119,7 +120,29 @@ def project_state(snapshot,session):
             "supportedCapabilities":["system","ship","cargo","station","events","dashboard"],
             "unsupportedCapabilities":["combatTarget","siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
-class ExclusiveServer(LocalServer):
+class ExclusiveServer(ThreadingMixIn,LocalServer):
+    daemon_threads=True
+    block_on_close=False
+    slots=None
+
+    def process_request(self,request,client_address):
+        if self.slots is None:
+            self.slots=threading.BoundedSemaphore(8)
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request,client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self,request,client_address):
+        try:
+            super().process_request_thread(request,client_address)
+        finally:
+            self.slots.release()
+
     allow_reuse_address=False
     allow_reuse_port=False
 
@@ -149,6 +172,7 @@ class HudBridge:
         self.route_ship_ready=False
         self.route_pending=None
         self.route_hold=None
+        self.route_busy=False
         self.route_copied=None
         self.feed_worker=None
         self.mission_worker=None
@@ -246,7 +270,7 @@ class HudBridge:
                     state["unsupportedCapabilities"].remove("navigationControl")
                 if state["navigation"] is not None:
                     state["navigation"]["autoCopyEnabled"]=bool(self.route_authority and self.route_hold is None
-                        and self.route_controls is not None and not self.route_controls.lock.locked())
+                        and self.route_controls is not None and not self.route_busy)
                 if state["navigation"] is not None:
                     state["supportedCapabilities"].append("navigationRead")
                 if state["exploration"] is not None:
@@ -270,14 +294,15 @@ class HudBridge:
     def _apply_route_hold(self,state):
         if self.route_hold is None:
             return
-        expected,requested=self.route_hold
+        expected,requested,old_activation=self.route_hold
         feed=state.get("siteFeed") or {}
         route=feed.get("navigationRoute")
         generated=stamp(feed.get("generatedAt"))
-        if (state.get("siteFeedStatus",{}).get("ok") and generated and generated>requested
+        if (state.get("siteFeedStatus",{}).get("ok") and generated and not self.route_busy and generated>requested
                 and ((expected=="" and route is None) or (expected and isinstance(route,dict)
                     and route.get("id")==expected and stamp(route.get("activatedAt")) is not None
-                    and stamp(route["activatedAt"])>=requested))):
+                    and stamp(route["activatedAt"])>=requested-timedelta(seconds=5)
+                    and route.get("activatedAt")!=old_activation))):
             self.route_hold=None
         else:
             state["navigation"]=None
@@ -302,13 +327,16 @@ class HudBridge:
         if command is None:
             return fail("invalid_route_action")
         action=command["action"]
+        from live_reporting import LIVE_RELEASE_ENABLED
         with self.lock:
             context=self._route_context()
             authority=self.route_authority
             if context is None or self.route_controls is None:
                 return fail("standalone_state_unavailable")
-            if action!="read" and not authority:
+            if action!="read" and (not LIVE_RELEASE_ENABLED or not authority):
                 return fail("route_reporting_handoff_required")
+            if self.route_busy:
+                return fail("route_command_busy")
             needs_ship=action=="start" or (action=="plot" and command.get("mode")!="carrier")
             if needs_ship and not self.route_ship_ready:
                 return fail("ship_telemetry_stale")
@@ -318,10 +346,19 @@ class HudBridge:
                     return fail("route_or_fuel_unavailable")
                 if self.route_pending is not None:
                     return fail("route_command_busy")
+                copy_context=self._copy_context()
+                if copy_context is None:
+                    return fail("route_or_fuel_unavailable")
                 future=Future()
-                self.route_pending=(self._copy_context(),future)
+                self.route_pending=(copy_context,future)
             else:
                 future=None
+                self.route_busy=True
+                requested=datetime.now(timezone.utc)
+                previous_hold=self.route_hold
+                if action in ("start","stop"):
+                    prior=((self.state.get("siteFeed") or {}).get("navigationRoute") or {}).get("activatedAt")
+                    self.route_hold=(command["routeId"] if action=="start" else "",requested,prior)
         if future is not None:
             try:
                 return future.result(timeout=3)
@@ -333,22 +370,27 @@ class HudBridge:
             with self.lock:
                 return self._route_context()==context and (action=="read" or
                     self.route_authority==authority and (not needs_ship or self.route_ship_ready))
-        requested=datetime.now(timezone.utc)
-        result=self.route_controls.request(context[1],command,authority,guard)
-        if action in ("start","stop") and (result.get("ok") or result.get("error")=="route_outcome_unknown"):
+        result=fail("route_outcome_unknown" if action!="read" else "route_unavailable")
+        try:
+            result=self.route_controls.request(context[1],command,authority,guard)
+            return result
+        finally:
             with self.lock:
-                self.route_hold=(command["routeId"] if action=="start" else "",requested)
-                if self.state is not None:
-                    self.state["navigation"]=None
-                if self.feed_worker is not None:
-                    self.feed_worker.next_at=0
-        return result
+                self.route_busy=False
+                if action in ("start","stop"):
+                    if result.get("ok") or result.get("error")=="route_outcome_unknown":
+                        if self.state is not None:
+                            self.state["navigation"]=None
+                        if self.feed_worker is not None:
+                            self.feed_worker.next_at=0
+                    else:
+                        self.route_hold=previous_hold
 
     def _copy_context(self):
         nav=(self.state or {}).get("navigation") or {}
         route=((self.state or {}).get("siteFeed") or {}).get("navigationRoute") or {}
         if (not self.route_authority or self.route_hold is not None or self._route_context() is None
-                or self.route_controls is None or self.route_controls.lock.locked()
+                or self.route_controls is None or self.route_busy
                 or not nav.get("active") or nav.get("refuelPending") or not nav.get("nextSystem")):
             return None
         return (self._route_context(),route.get("id"),route.get("activatedAt"),nav.get("waypointIndex"),nav["nextSystem"])
@@ -363,7 +405,7 @@ class HudBridge:
             explicit=bool(future and future.set_running_or_notify_cancel())
             if explicit and (context is None or pending[0]!=context):
                 future.set_result(fail("route_context_changed"))
-                explicit=False
+                return
             marker=context[1:] if context else None
             if context is None or (not explicit and marker==self.route_copied):
                 return
