@@ -210,3 +210,26 @@ try:
 except ValueError:
     pass
 print("Primary presentation persistence, readiness, recovery and channel boundaries passed")
+
+# The renderer receives fixed verification messages, never secrets or remote data.
+app=Mock()
+app.closed=False
+app.check_deck_website.return_value=True
+with patch("release_policy.REPORTING_CAPABLE",False):
+    assert dispatch(app,"verify_saved_website")
+    app.check_deck_website.assert_called_once_with()
+    app.show_window.assert_not_called()
+with patch("release_policy.REPORTING_CAPABLE",True):
+    assert not dispatch(app,"verify_saved_website")
+assert app.check_deck_website.call_count==1
+v=frame(None,None,age=None,connections={"websiteSaved":True,"websiteStatus":"commander_matched",
+    "websiteVerified":True,"websiteMessage":"PRIVATE","busy":False,"sequence":4,"token":"PRIVATE"})
+assert v["connections"]["websiteVerified"] is True
+assert v["connections"]["sequence"]==4
+assert b"PRIVATE" not in encode(v)
+v=frame(None,None,age=None,connections={"websiteStatus":"expired","websiteVerified":True})
+assert v["connections"]["websiteVerified"] is False
+v=frame(None,None,age=None,connections={"websiteStatus":"PRIVATE","websiteVerified":True})
+assert "websiteStatus" not in v["connections"]
+assert b"PRIVATE" not in encode(v)
+print("Command Deck saved credential dispatch and redacted verification presentation passed")
