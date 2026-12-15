@@ -124,7 +124,7 @@ class ExclusiveServer(LocalServer):
         super().server_bind()
 
 class HudBridge:
-    def __init__(self,port=PORT,*,clock=time.monotonic,preferences_root=None):
+    def __init__(self,port=PORT,*,clock=time.monotonic,preferences_root=None,raven_enabled=False):
         self.port=port
         self.clock=clock
         self.session=secrets.token_hex(16)
@@ -140,6 +140,10 @@ class HudBridge:
         self.latest_seq=0
         self.feed_worker=None
         self.mission_worker=None
+        self.raven=None
+        if raven_enabled and preferences_root is not None:
+            from raven_runtime import RavenRuntime
+            self.raven=RavenRuntime(preferences_root,clock=clock)
         if preferences_root is not None:
             from hud_website_feed import HudFeedWorker,fetch_mission_requirements,MISSION_REFRESH_SECONDS
             self.feed_worker=HudFeedWorker(preferences_root)
@@ -210,6 +214,12 @@ class HudBridge:
                         state["cargo"]["missionNeeds"]=cargo_needs(requirements,inventory.get("items",[]))
                 if mission_status.get("ok"):
                     state["supportedCapabilities"].append("missionSyncRead")
+            if self.raven is not None:
+                scope=(self.session,state["commander"]) if state is not None else None
+                raven=self.raven.publish(scope,snapshot,state)
+                if state is not None:
+                    state["colonization"]=raven
+                    state["supportedCapabilities"].append("ravenRead")
             self.state=state
             self.published=self.clock()
 
@@ -245,10 +255,13 @@ class HudBridge:
                 self.wfile.write(raw)
                 self.close_connection=True
 
+            def local_client(self):
+                return (self.headers.get_all("Host")==["127.0.0.1:"+str(self.server.server_port)]
+                        and self.headers.get("Origin") is None
+                        and self.headers.get("Sec-Fetch-Site") in (None,"none"))
+
             def do_GET(self):
-                if (self.headers.get_all("Host")!=["127.0.0.1:"+str(self.server.server_port)]
-                        or self.headers.get("Origin") is not None
-                        or self.headers.get("Sec-Fetch-Site") not in (None,"none")):
+                if not self.local_client():
                     return self.reply(403,{"ok":False,"error":"local_client_required"})
                 path=urlsplit(self.path)
                 if path.path not in ("/v1/state","/v1/events"):
@@ -275,7 +288,32 @@ class HudBridge:
 
             def reject(self):
                 self.reply(501,{"ok":False,"error":"standalone_capability_unavailable"})
-            do_POST=do_PUT=do_PATCH=do_DELETE=do_OPTIONS=reject
+            def do_POST(self):
+                if self.path!="/v1/colonization/control" or owner.raven is None:
+                    return self.reject()
+                if not self.local_client() or self.headers.get_all("X-Mongrel-HUD-Raven-Action")!=["1"]:
+                    return self.reply(403,{"ok":False,"error":"local_client_required"})
+                try:
+                    lengths=self.headers.get_all("Content-Length")
+                    if (not lengths or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,5}",lengths[0])
+                            or self.headers.get("Transfer-Encoding") is not None
+                            or self.headers.get("Content-Type","").split(";")[0].strip().lower()!="application/json"):
+                        raise ValueError("invalid request")
+                    length=int(lengths[0])
+                    if not 0<length<=16384:
+                        raise ValueError("invalid request")
+                    self.connection.settimeout(2)
+                    body=json.loads(self.rfile.read(length))
+                    with owner.lock:
+                        if (owner.state is None or owner.published is None
+                                or not 0<=owner.clock()-owner.published<=MAX_AGE):
+                            return self.reply(503,{"ok":False,"error":"standalone_state_unavailable"})
+                        result=owner.raven.control(body)
+                    self.reply(200,result)
+                except (ValueError,TypeError,UnicodeError,RecursionError,OSError):
+                    self.reply(400,{"ok":False,"error":"invalid_raven_control"})
+
+            do_PUT=do_PATCH=do_DELETE=do_OPTIONS=reject
 
         self.server=ExclusiveServer(("127.0.0.1",self.port),Handler)
         self.thread=threading.Thread(target=self.server.serve_forever,
@@ -284,6 +322,9 @@ class HudBridge:
         return "http://127.0.0.1:"+str(self.server.server_port)
 
     def close(self):
+        if self.raven is not None:
+            self.raven.close()
+            self.raven=None
         if self.mission_worker is not None:
             self.mission_worker.close()
             self.mission_worker=None
