@@ -244,7 +244,7 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -252,6 +252,13 @@ class Desktop:
                 if shadow_surveyor is not None:
                     shadow_surveyor.reset()
                 reader = JournalReader(directory, shadow_surveyor=shadow_surveyor)
+            if mission_restore is not None and reporting is not None and reporting.capture is not None:
+                capture=reporting.capture
+                if capture.active:
+                    if (reporting.reader is reader and reader.hud.epoch==mission_restore.get("epoch")
+                            and reader.observation.commander==mission_restore.get("commander")
+                            and capture.transport.owner_key==mission_restore.get("ownerKey")):
+                        reader.cargo_missions.restore(mission_restore.get("missions",[]))
             snapshot = reader.poll()
             # Separate qualification from historical diagnostic and upload flags.
             snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
@@ -320,8 +327,13 @@ class Desktop:
             self.future_generation = self.generation
             shadow = getattr(self, "shadow_surveyor", None)
             reporting = getattr(self,"reporting",None)
+            bridge=getattr(self,"hud_bridge",None)
+            restore=bridge.mission_restore() if bridge is not None else None
             if reporting is not None:
-                self.future = self.executor.submit(self.read, self.reader, self.directory, shadow, reporting)
+                if restore is not None:
+                    self.future = self.executor.submit(self.read, self.reader, self.directory, shadow, reporting, restore)
+                else:
+                    self.future = self.executor.submit(self.read, self.reader, self.directory, shadow, reporting)
             elif shadow is not None:
                 self.future = self.executor.submit(self.read, self.reader, self.directory, shadow)
             else:
