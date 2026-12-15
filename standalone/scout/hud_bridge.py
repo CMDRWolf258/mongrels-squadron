@@ -113,11 +113,12 @@ def project_state(snapshot,session):
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
             "status":status,"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
             "missionIntelligence":snapshot.get("missionIntelligence"),
+            "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession"],
             "unsupportedCapabilities":["combatTarget","siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
