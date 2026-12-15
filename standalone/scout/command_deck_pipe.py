@@ -17,6 +17,8 @@ class DeckPublisher:
                                       stderr=subprocess.DEVNULL,close_fds=True)
         self.queue=Queue(maxsize=1)
         self.stop=Event()
+        self.ready=Event()
+        self.channel_closed=Event()
         self.worker=Thread(target=self._write,name="CommandDeckPreview",daemon=True)
         self.worker.start()
         self.actions=Queue(maxsize=1)
@@ -30,6 +32,9 @@ class DeckPublisher:
                 raw=self.process.stdout.readline(MAX_ACTION+1)
                 if not raw:
                     break
+                if raw==b"renderer_ready\n":
+                    self.ready.set()
+                    continue
                 try:
                     action=decode_action(raw)
                     if self.action_gate.accept(action):
@@ -41,6 +46,7 @@ class DeckPublisher:
         except (OSError,ValueError):
             pass
         finally:
+            self.channel_closed.set()
             self.process.stdout.close()
 
     def take_action(self):
