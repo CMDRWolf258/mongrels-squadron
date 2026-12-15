@@ -378,6 +378,7 @@ class CommandShell:
         self.dynamic(p,"activityDetail",size=10,color=SILVER,wrap=590).pack(anchor="w",pady=6)
         self.activity_history=None
         self.activity_rows=[]
+        self.render_activity()
 
     def show_statistics(self):
         from statistics_ui import show
@@ -387,13 +388,15 @@ class CommandShell:
         if history==self.activity_history:
             return
         old_commander=(self.activity_history or {}).get("commander")
+        old_session=self.activity_session.get()
         self.activity_history=history
         sessions=(history or {}).get("sessions",[])
         keys=[s["session"] for s in sessions]
         self.activity_session_box.configure(values=keys)
         if old_commander!=(history or {}).get("commander") or self.activity_session.get() not in keys:
             self.activity_session.set(keys[0] if keys else "")
-        self.render_activity(preserve=old_commander==(history or {}).get("commander"))
+        self.render_activity(preserve=old_commander==(history or {}).get("commander")
+                             and old_session==self.activity_session.get())
 
     def render_activity(self,preserve=False):
         history=self.activity_history or {}
