@@ -245,6 +245,11 @@ print("Persistent Surveyor live journal, preserved migration, expedition control
 
 # Exercise HUD's existing local expedition action path against the persistent
 # journal-worker ledger, not the disposable replay estimate.
+# Use the same headless Tk shim as the desktop regression suite.
+import types
+tk=types.ModuleType("tkinter")
+tk.filedialog=tk.ttk=tk.messagebox=types.SimpleNamespace()
+sys.modules.setdefault("tkinter",tk)
 from desktop import Desktop
 from hud_bridge import HudBridge
 from concurrent.futures import ThreadPoolExecutor
