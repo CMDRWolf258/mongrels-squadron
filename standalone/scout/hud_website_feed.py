@@ -1,0 +1,221 @@
+"""Read-only, owner-matched website feed for the standalone HUD bridge.
+
+One worker per explicitly enabled bridge. No writes, no EDMC token import,
+no carrier update query parameters, no automatic route activation.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime,timezone
+import http.client
+import json
+import math
+import time
+
+from website_credentials import CredentialStore
+from website_identity import _get,identity_record,PATH,MAX_RESPONSE
+from website_feed import FEED,FEED_LIMIT,project as validate_feed
+from inventory import stamp
+
+REFRESH_SECONDS=60
+FAILURE_SECONDS=120
+EXPIRY_SECONDS=300
+MAX_FEED_BYTES=2*1024*1024
+
+# The existing server is authoritative for these public-to-the-owner HUD
+# sections. Retain their original field names and types, not raw credentials
+# or arbitrary new top-level properties. Navigation is intentionally absent.
+def fields(row,strings="",numbers="",booleans=""):
+    if not isinstance(row,dict):
+        raise ValueError("invalid row")
+    out={}
+    for key in strings.split():
+        val=row.get(key)
+        if isinstance(val,str) and len(val)<=1000:
+            out[key]=val
+    for key in numbers.split():
+        val=row.get(key)
+        if type(val) in (int,float) and abs(val)<=1e16 and math.isfinite(val):
+            out[key]=val
+    for key in booleans.split():
+        if type(row.get(key)) is bool:
+            out[key]=row[key]
+    return out
+
+def rows(value,limit,fn):
+    if not isinstance(value,list) or len(value)>limit:
+        raise ValueError("invalid rows")
+    return [fn(row) for row in value]
+
+def coords(value):
+    if isinstance(value,list) and len(value)==3 and all(type(n) in (int,float)
+            and math.isfinite(n) and abs(n)<=1e6 for n in value):
+        return value
+    return None
+
+def order(row):
+    out=fields(row,"id system faction priority task detail status","revision")
+    if isinstance(row.get("reporting"),dict):
+        out["reporting"]=fields(row["reporting"],"type","target","blitz")
+    if isinstance(row.get("progress"),dict):
+        out["progress"]=fields(row["progress"],"unit","current target percent manual verified","met")
+    return out
+
+def attention(row):
+    out=fields(row,"system objective dataCondition","influence")
+    alerts=row.get("alerts",[])
+    if not isinstance(alerts,list):
+        raise ValueError("invalid alerts")
+    out["alerts"]=[v for v in alerts[:4] if isinstance(v,str) and len(v)<=1000]
+    return out
+
+def route(row):
+    out=fields(row,"id title commodity originSystem originStation destinationSystem destinationStation priority state updatedAt",
+               "profitPerTon loopProfit","official")
+    out["legs"]=rows(row.get("legs",[]),3,lambda leg:fields(leg,
+        "commodity sourceSystem sourceStation destinationSystem destinationStation",
+        "index buyPrice sellPrice profitPerTon tripProfit"))
+    return out
+
+def scout_location(row):
+    out=fields(row,"system coordinateSource observedAt latestScoutAt")
+    out["coords"]=coords(row.get("coords"))
+    return out
+
+def job(row):
+    return {**scout_location(row),**fields(row,"status bonusReason claimCommander claimExpiresAt",
+            "rewardMillions bonusMillions","claimMine")}
+
+def dialogue(row):
+    out=fields(row,"carrierId","starterSeedVersion")
+    out["settings"]=fields(row.get("settings",{}),"","hangarMinSeconds hangarMaxSeconds concourseMinSeconds concourseMaxSeconds",
+                            "sharedEnabled ambientEnabled")
+    out["lines"]=rows(row.get("lines",[]),1500,lambda line:fields(line,"id category audience rarity text","weight","enabled"))
+    prefs=row.get("voicePreferences") or {}
+    if not isinstance(prefs,dict):
+        raise ValueError("invalid voice preferences")
+    role=lambda v:fields(v,"voiceProvider voiceId voiceName","","enabled")
+    roles=prefs.get("roles") or {}
+    cues=prefs.get("cues") or {}
+    if not isinstance(roles,dict) or not isinstance(cues,dict) or len(cues)>32:
+        raise ValueError("invalid voice preferences")
+    out["voicePreferences"]={
+        "roles":{k:role(roles[k]) for k in ("announcement","atc") if k in roles},
+        "concourseVoices":rows(prefs.get("concourseVoices",[]),4,role),
+        "cues":{k:fields(v,"","minDelay maxDelay cooldown offsetSeconds","enabled") for k,v in cues.items()
+                if isinstance(k,str) and k.startswith(("docking.","carrier.")) and len(k)<=40}
+    }
+    return out
+
+def project_hud_feed(data,owner,commander,now=None):
+    try:
+        if not isinstance(data,dict):
+            return "invalid_response",None
+        checked=validate_feed(data,owner,commander,now=now)
+        if checked.get("status")!="feed_ready":
+            return checked["status"],None
+        mission,trade,scout=(data[k] for k in ("mission","trade","scout"))
+        carriers=rows(data["carriers"],300,lambda row:fields(row,
+            "id marketId callsign name commanderName ownershipType custodianName role relationship personality","","official"))
+        result={"generatedAt":checked["generatedAt"],
+                "viewer":fields(data["viewer"],"commander spokenName access"),
+                "mission":{**fields(mission,"title updatedAt","orderCount attentionCount"),
+                    "orders":rows(mission["orders"],24,order),
+                    "attention":rows(mission.get("attention",[]),8,attention)},
+                "trade":{**fields(trade,"","activeCount"),"routes":rows(trade["routes"],8,route)},
+                "scout":{"summary":fields(scout.get("summary",{}),"","available claimed fresh priority coordinates"),
+                    "origin":scout_location(scout["origin"]) if isinstance(scout.get("origin"),dict) else None,
+                    "jobs":rows(scout["jobs"],250,job)},
+                "carriers":carriers,
+                "alerts":rows(data["alerts"],40,lambda row:fields(row,
+                    "id type severity title detail createdAt acknowledgedAt source indicator","","acknowledged")),
+                **fields(data,"carrierDialogueUpdatedAt","unacknowledgedCount")}
+        library=data.get("carrierDialogue",{})
+        if not isinstance(library,dict):
+            raise ValueError("invalid dialogue")
+        result["carrierDialogue"]={r["id"]:dialogue(library[r["id"]]) for r in carriers
+            if r.get("id") in library}
+        raw=json.dumps(result,ensure_ascii=True,allow_nan=False).encode("ascii")
+        if len(raw)>MAX_FEED_BYTES:
+            return "feed_too_large",None
+        return "ok",result
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):
+        return "invalid_response",None
+
+def fetch_hud_feed(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection):
+    token,state=store_factory(root).load()
+    if state!="loaded" or not token:
+        return "credential_"+state,None
+    status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+    if data is None:
+        return status["status"],None
+    record=identity_record(data)
+    if not record:
+        return "invalid_response",None
+    owner,remote=record
+    if remote.casefold()!=commander.casefold():
+        return "commander_mismatch",None
+    status,data=_get(token,FEED,FEED_LIMIT,connection_factory=connection_factory)
+    if data is None:
+        return status["status"],None
+    return project_hud_feed(data,owner,commander)
+
+class HudFeedWorker:
+    """GUI-owned scheduling, single worker, no automatic requests on import."""
+    def __init__(self,root,*,fetcher=fetch_hud_feed,clock=time.monotonic):
+        self.root=root
+        self.fetcher=fetcher
+        self.clock=clock
+        self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutHudFeed")
+        self.future=None
+        self.pending_scope=None
+        self.scope=None
+        self.next_at=0
+        self.feed=None
+        self.updated=None
+        self.error="not_started"
+        self.closed=False
+
+    def tick(self,scope):
+        now=self.clock()
+        if self.closed:
+            return
+        if scope!=self.scope:
+            self.scope=scope
+            self.feed=None
+            self.updated=None
+            self.error="not_started"
+            self.next_at=now
+            if self.future is not None:
+                self.pending_scope=None
+                self.future.cancel()
+        if self.future is not None and self.future.done():
+            try:
+                status,feed=self.future.result()
+            except Exception:
+                status,feed="connection_unavailable",None
+            if scope is not None and scope==self.pending_scope:
+                self.feed=feed if status=="ok" else None
+                self.updated=datetime.now(timezone.utc).isoformat()
+                self.error="" if self.feed is not None else status
+                self.next_at=now+(REFRESH_SECONDS if self.feed is not None else FAILURE_SECONDS)
+            self.future=None
+            self.pending_scope=None
+        if scope is not None and self.future is None and now>=self.next_at:
+            self.pending_scope=scope
+            self.future=self.executor.submit(self.fetcher,self.root,scope[1])
+
+    def view(self,now=None):
+        now=now or datetime.now(timezone.utc)
+        feed=self.feed
+        if feed is not None:
+            generated=stamp(feed.get("generatedAt"))
+            if generated is None or not -5<=(now-generated).total_seconds()<=EXPIRY_SECONDS:
+                feed=None
+        return feed,{"ok":feed is not None,"updatedAt":self.updated,
+                     "error":"" if feed is not None else self.error or "feed_expired"}
+
+    def close(self):
+        self.closed=True
+        self.scope=self.pending_scope=self.feed=None
+        if self.future is not None:
+            self.future.cancel()
+        self.executor.shutdown(wait=False,cancel_futures=True)

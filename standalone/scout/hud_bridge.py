@@ -23,7 +23,7 @@ from navigation_observation import label
 
 PORT=43857
 MAX_AGE=5
-MAX_BODY=256*1024
+MAX_BODY=3*1024*1024
 
 def ship_type(value):
     value=label(value)
@@ -122,7 +122,7 @@ class ExclusiveServer(LocalServer):
         super().server_bind()
 
 class HudBridge:
-    def __init__(self,port=PORT,*,clock=time.monotonic):
+    def __init__(self,port=PORT,*,clock=time.monotonic,preferences_root=None):
         self.port=port
         self.clock=clock
         self.session=secrets.token_hex(16)
@@ -136,6 +136,10 @@ class HudBridge:
         self.event_base=0
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
+        self.feed_worker=None
+        if preferences_root is not None:
+            from hud_website_feed import HudFeedWorker
+            self.feed_worker=HudFeedWorker(preferences_root)
 
     def publish(self,snapshot):
         try:
@@ -171,6 +175,14 @@ class HudBridge:
                 if self.events:
                     last=self.events[-1]
                     state["lastEvent"]={k:last[k] for k in ("type","journalEvent","timestamp","seq")}
+            if self.feed_worker is not None:
+                scope=(self.session,state["commander"]) if state is not None else None
+                self.feed_worker.tick(scope)
+                if state is not None:
+                    state["siteFeed"],state["siteFeedStatus"]=self.feed_worker.view()
+                    if state["siteFeed"] is not None:
+                        state["supportedCapabilities"].append("siteFeed")
+                        state["unsupportedCapabilities"].remove("siteFeed")
             self.state=state
             self.published=self.clock()
 
@@ -234,6 +246,9 @@ class HudBridge:
         return "http://127.0.0.1:"+str(self.server.server_port)
 
     def close(self):
+        if self.feed_worker is not None:
+            self.feed_worker.close()
+            self.feed_worker=None
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()
