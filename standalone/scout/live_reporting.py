@@ -20,7 +20,8 @@ from report_delivery import prepare,classify,Decision,MAX_REPLY,MAX_ATTEMPTS,LIM
 from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
 
 # Deliberate source-level release gate. No CLI flag, setting or env override.
-LIVE_RELEASE_ENABLED=False
+from release_policy import REPORTING_CAPABLE
+LIVE_RELEASE_ENABLED=REPORTING_CAPABLE
 ENDPOINTS={"activity":"/api/operations/scout-activity",
            "snapshot":"/api/operations/scout-ingest",
            "mission_sync":"/api/operations/scout-mission-sync"}
