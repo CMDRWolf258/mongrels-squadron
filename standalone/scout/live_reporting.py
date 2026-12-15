@@ -13,7 +13,7 @@ import sqlite3
 
 from lifecycle import InstanceLock
 from report_cutover import CutoverCapture
-from report_rehearsal import digest
+from report_rehearsal import digest,scope_key
 from report_delivery import prepare,classify,Decision,MAX_REPLY,MAX_ATTEMPTS,LIMITS
 from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
 
@@ -42,6 +42,7 @@ class WebsiteTransport:
         self._token=token
         self._factory=connection_factory
         self.commander=record[1]
+        self.owner_key=digest([record[0]])
         self.closed=False
 
     def __call__(self,route,body):
@@ -104,33 +105,37 @@ class DeliveryCapture(CutoverCapture):
     def _delivery_allowed(self):
         return self.active
 
+    def _claim_scope(self):
+        return "p.run=?", (self.run,)
+
     def _claim(self,now):
         db=self.connection
         db.execute("BEGIN IMMEDIATE")
         try:
             # Preserve ordering; a deferred earlier report blocks later ones.
+            predicate,params=self._claim_scope()
             row=db.execute("""SELECT p.id,p.kind,p.payload,p.payload_hash,
-                COALESCE(r.attempt,0),COALESCE(r.next_attempt,0)
+                COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
                 FROM reports p LEFT JOIN receipts r ON r.report_id=p.id
-                WHERE p.run=? AND (r.report_id IS NULL OR r.state='deferred')
-                ORDER BY p.rowid LIMIT 1""",(self.run,)).fetchone()
+                WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred')
+                ORDER BY p.rowid LIMIT 1""",params).fetchone()
             if row is None or row[5]>now:
                 db.execute("COMMIT")
                 return None
-            key,kind,raw,ph,attempt,_=row
+            key,kind,raw,ph,attempt,_,run=row
             payload=json.loads(raw)
             if digest(payload)!=ph or attempt>=MAX_ATTEMPTS:
                 db.execute("""INSERT INTO receipts VALUES(?,?,?,'review',0,'stored_report_unverified')
                     ON CONFLICT(report_id) DO UPDATE SET state='review',reason='stored_report_unverified'""",
-                    (key,self.run,attempt))
+                    (key,run,attempt))
                 db.execute("COMMIT")
                 self.send_blocked=True
                 return None
             db.execute("""INSERT INTO receipts VALUES(?,?,?,'sending',0,'')
                 ON CONFLICT(report_id) DO UPDATE SET attempt=excluded.attempt,state='sending',next_attempt=0,reason=''
-                WHERE receipts.run=excluded.run""",(key,self.run,attempt+1))
+                WHERE receipts.run=excluded.run""",(key,run,attempt+1))
             db.execute("COMMIT")
-            return key,kind,payload,attempt+1
+            return key,kind,payload,attempt+1,run
         except BaseException:
             db.execute("ROLLBACK")
             raise
@@ -148,7 +153,7 @@ class DeliveryCapture(CutoverCapture):
             return "review"
         if claim is None:
             return "review" if self.send_blocked else "idle"
-        key,kind,payload,attempt=claim
+        key,kind,payload,attempt,run=claim
         self.last_send=now
         try:
             route,body=prepare(kind,payload)
@@ -164,7 +169,7 @@ class DeliveryCapture(CutoverCapture):
         try:
             changed=self.connection.execute("""UPDATE receipts SET state=?,next_attempt=?,reason=?
                 WHERE report_id=? AND run=? AND attempt=? AND state='sending'""",
-                (state,deadline,decision.reason,key,self.run,attempt)).rowcount
+                (state,deadline,decision.reason,key,run,attempt)).rowcount
             if changed!=1 or state=="review":
                 self.send_blocked=True
                 return "review"
@@ -177,7 +182,9 @@ class DeliveryCapture(CutoverCapture):
         result=super().summary()
         states={}
         if self.connection is not None and self.run is not None:
-            states=dict(self.connection.execute("SELECT state,COUNT(*) FROM receipts WHERE run=? GROUP BY state",(self.run,)))
+            predicate,params=self._claim_scope()
+            states=dict(self.connection.execute("SELECT r.state,COUNT(*) FROM reports p JOIN receipts r ON p.id=r.report_id WHERE ("+predicate+") GROUP BY r.state",params))
+            result["newReports"]=self.connection.execute("SELECT COUNT(*) FROM reports p WHERE ("+predicate+")",params).fetchone()[0]
         result.update(deliveryMode="offline_fixture_only",deliveryPaused=self.send_blocked,
                       receipts=states,awaitingReceipt=result["newReports"]-sum(states.values()))
         return result
@@ -219,13 +226,15 @@ class LiveDeliveryCapture(DeliveryCapture):
     """Separate production outbox lifecycle. Release gate remains closed.
 
     Never reuse fixture data or silently take ownership on restart.
-    Unresolved reports block a fresh run until explicitly reconciled by a
-    future operator workflow. A local lock is not a server ownership lease.
+    An explicit resume can drain previously captured, definitely unsent rows
+    for the same website owner and journal scope. Uncertain sends still block.
+    A local lock is not a server ownership lease.
     """
-    def __init__(self,root,clock=None,*,transport=None):
+    def __init__(self,root,clock=None,*,transport=None,resume_pending=False):
         super().__init__(root,clock,transport=transport)
         self.root=Path(root)/"report-delivery-live"
         self.lock=InstanceLock(self.root)
+        self.resume_pending=resume_pending is True
 
     def arm(self,reader,snapshot):
         if not LIVE_RELEASE_ENABLED:
@@ -239,8 +248,27 @@ class LiveDeliveryCapture(DeliveryCapture):
 
     def _before_new_run(self,db):
         super()._before_new_run(db)
-        if any(n for k,n in outbox_counts(db).items() if k!="acknowledged"):
-            raise PermissionError("Previous outbox requires reconciliation")
+        db.execute("""CREATE TABLE IF NOT EXISTS report_owners (
+            run TEXT PRIMARY KEY,owner_key TEXT NOT NULL)""")
+        unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key
+            FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+            LEFT JOIN runs u ON p.run=u.id LEFT JOIN report_owners o ON p.run=o.run
+            WHERE r.state IS NULL OR r.state!='acknowledged'""")
+        for _,state,reason,scope,owner_key in unresolved:
+            known_unsent=(state is None or (state=="deferred" and reason in
+                         ("rate_limited","connection_not_sent")))
+            if (not self.resume_pending or not known_unsent or scope!=self.scope
+                    or owner_key!=self.transport.owner_key):
+                raise PermissionError("Previous outbox requires reconciliation")
+
+    def _record_new_run(self,db):
+        db.execute("INSERT INTO report_owners VALUES(?,?)",(self.run,self.transport.owner_key))
+
+    def _claim_scope(self):
+        if not self.resume_pending:
+            return super()._claim_scope()
+        return """p.run IN (SELECT u.id FROM runs u JOIN report_owners o ON u.id=o.run
+                    WHERE u.scope=? AND o.owner_key=?)""", (self.scope,self.transport.owner_key)
 
     def _delivery_allowed(self):
         return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)
