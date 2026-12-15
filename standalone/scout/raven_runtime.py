@@ -35,7 +35,7 @@ def core_module():
     spec.loader.exec_module(module)
     return module
 
-def fetch(root,commander,*,module=None,stop=None):
+def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
     module=module or core_module()
     started=time.monotonic()
     class ReadOnlyClient(module.RavenClient):
@@ -48,7 +48,17 @@ def fetch(root,commander,*,module=None,stop=None):
             return super().request(path,method=method,body=body,missing=missing)
     cache=Path(root)/"raven-requirements.json"
     try:
-        snapshot=ReadOnlyClient().snapshot(commander)
+        client=ReadOnlyClient()
+        snapshot=client.snapshot(commander)
+        verified=[]
+        for target in completion_targets[:8]:
+            try:
+                if target[0]=="completion" and module.verify_completion(client,target):
+                    verified.append(target)
+            except Exception:
+                pass
+        if verified:
+            snapshot["_verifiedCompletions"]=verified
         # The shared validator also bounds project metadata and quantities.
         module._offline_requirements(snapshot)
         if stop is None or not stop.is_set():
@@ -130,7 +140,8 @@ class RavenRuntime:
         self.stop=Event()
         self.clock=clock
         self.worker=HudFeedWorker(root,fetcher=fetcher or (lambda root,commander:fetch(
-            root,commander,module=self.module,stop=self.stop)),clock=clock,refresh_seconds=REFRESH_SECONDS,
+            root,commander,module=self.module,stop=self.stop,
+            completion_targets=self.completion_targets(commander))),clock=clock,refresh_seconds=REFRESH_SECONDS,
             expiry_seconds=300)
         self.scope=None
         self.settings=default_settings()
@@ -147,6 +158,12 @@ class RavenRuntime:
         self.seen=set()
         self.refresh_needed=False
         self.writer=None
+
+    def completion_targets(self,commander):
+        # Snapshot only bounded public project IDs from the current owner.
+        scope=self.scope
+        targets=tuple(self.targets)
+        return tuple(t for t in targets if t[0]=="completion") if scope and scope[1]==commander else ()
 
     def activate_reporting(self,key,*,confirmed=False):
         if not RAVEN_WRITE_RELEASE_ENABLED or confirmed is not True or self.scope is None:
