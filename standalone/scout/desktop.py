@@ -227,6 +227,7 @@ class Desktop:
             if getattr(self,"hud_bridge",None) is not None:
                 reporting=getattr(self,"reporting",None)
                 authority=reporting.route_authority() if reporting is not None else None
+                self.hud_bridge.surveyor_enabled=bool(getattr(self,"surveyor_active",False))
                 self.hud_bridge.publish(published,route_authority=authority)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
@@ -264,7 +265,7 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -280,6 +281,21 @@ class Desktop:
                             and capture.transport.owner_key==mission_restore.get("ownerKey")):
                         reader.cargo_missions.restore(mission_restore.get("missions",[]))
             snapshot = reader.poll()
+            if surveyor_command is not None:
+                context,action,value,response=surveyor_command
+                if response.set_running_or_notify_cancel():
+                    try:
+                        nav=reader.navigation.system or {}
+                        current=(reader.hud.epoch,reader.observation.commander,nav.get("name"),nav.get("address"))
+                        if current!=context or reader.persistent_surveyor is None:
+                            raise PermissionError("Surveyor context changed")
+                        view=reader.persistent_surveyor.control(reader,snapshot,action,value)
+                        snapshot["persistentSurveyor"]=view
+                        response.set_result({"ok":True,"exploration":view["data"]})
+                    except (ValueError,PermissionError):
+                        response.set_result({"ok":False,"error":"surveyor_action_unavailable"})
+                    except Exception:
+                        response.set_result({"ok":False,"error":"surveyor_outcome_unknown"})
             # Separate qualification from historical diagnostic and upload flags.
             snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
@@ -365,7 +381,10 @@ class Desktop:
             reporting = getattr(self,"reporting",None)
             bridge=getattr(self,"hud_bridge",None)
             restore=bridge.mission_restore() if bridge is not None else None
-            if reporting is not None:
+            command=bridge.take_surveyor_command() if bridge is not None else None
+            if command is not None:
+                self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command)
+            elif reporting is not None:
                 if restore is not None:
                     self.future = self.executor.submit(self.read, self.reader, self.directory, shadow, reporting, restore)
                 else:
@@ -392,7 +411,8 @@ class Desktop:
         from live_reporting import LIVE_RELEASE_ENABLED
         from website_identity import valid_token
         if (not LIVE_RELEASE_ENABLED or confirmed is not True or not valid_token(token)
-                or self.closed or self.reader is None or self.reporting_owned or self.reporting_action is not None):
+                or self.closed or self.reader is None or self.reporting_owned or self.reporting_action is not None
+                or getattr(self,"surveyor_action",None) is not None):
             return False
         args=(self.reporting,self.reader,self.future,token,resume_pending is True)
         if share_telemetry is True:

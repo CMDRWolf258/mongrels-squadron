@@ -113,11 +113,12 @@ def project_state(snapshot,session):
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
             "status":status,"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
             "missionIntelligence":snapshot.get("missionIntelligence"),
+            "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession"],
             "unsupportedCapabilities":["combatTarget","siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
@@ -177,6 +178,8 @@ class HudBridge:
         self.route_hold=None
         self.route_busy=False
         self.route_copied=None
+        self.surveyor_pending=None
+        self.surveyor_enabled=False
         self.feed_worker=None
         self.mission_worker=None
         self.raven=None
@@ -279,6 +282,9 @@ class HudBridge:
                 if state["exploration"] is not None:
                     state["supportedCapabilities"].append("explorationRead")
                     persistent=state["exploration"].get("persistentLedger") is True
+                    if persistent and self.surveyor_enabled:
+                        state["supportedCapabilities"].append("explorationControl")
+                        state["unsupportedCapabilities"].remove("explorationControl")
                     state["explorationStatus"]={"ok":True,"historicalOnly":not persistent,
                         "coverage":"migrated_and_observed_journal" if persistent else "bounded_replay"}
                 else:
@@ -296,6 +302,62 @@ class HudBridge:
             self.state=state
             self.published=self.clock()
             self._tick_completion()
+
+    def surveyor_context(self):
+        state=self.state or {}
+        exploration=state.get("exploration") or {}
+        system=state.get("system") or {}
+        if (not self.surveyor_enabled or not exploration.get("persistentLedger")
+                or not self.reader_epoch or self.published is None
+                or not 0<=self.clock()-self.published<=MAX_AGE):
+            return None
+        return (self.reader_epoch,state.get("commander"),system.get("name"),system.get("address"))
+
+    def surveyor_command(self,body):
+        from persistent_surveyor import ACTIONS
+        if not isinstance(body,dict) or body.get("action") not in ACTIONS:
+            return fail("invalid_expedition_action")
+        action,value=body["action"],body.get("value")
+        if action=="include_previous":
+            if (not isinstance(value,dict) or not isinstance(value.get("systemAddress"),str)
+                    or not isinstance(value.get("bodyIds"),list) or not 1<=len(value["bodyIds"])<=30
+                    or any(not isinstance(v,str) or not v or len(v)>80 for v in value["bodyIds"])):
+                return fail("invalid_prestart_selection")
+            value={"systemAddress":value["systemAddress"],"bodyIds":list(value["bodyIds"])}
+        else:
+            value=None
+        with self.lock:
+            context=self.surveyor_context()
+            if context is None:
+                return fail("surveyor_unavailable")
+            requested=body.get("system")
+            if not isinstance(requested,str) or (requested and requested.casefold()!=context[2].casefold()):
+                return fail("surveyor_context_changed")
+            if action=="include_previous" and value["systemAddress"]!=context[3]:
+                return fail("surveyor_context_changed")
+            if self.surveyor_pending is not None:
+                return fail("surveyor_command_busy")
+            future=Future()
+            self.surveyor_pending=(context,action,value,future)
+        try:
+            return future.result(timeout=4)
+        except TimeoutError:
+            return fail("surveyor_unavailable" if future.cancel() else "surveyor_outcome_unknown")
+        except Exception:
+            return fail("surveyor_unavailable")
+
+    def take_surveyor_command(self):
+        with self.lock:
+            pending,self.surveyor_pending=self.surveyor_pending,None
+            if pending is None:
+                return None
+            if pending[3].cancelled():
+                return None
+            if self.surveyor_context()!=pending[0]:
+                if pending[3].set_running_or_notify_cancel():
+                    pending[3].set_result(fail("surveyor_context_changed"))
+                return None
+            return pending
 
     def _tick_completion(self):
         # GUI thread under self.lock. Never perform network work here.
@@ -556,7 +618,12 @@ class HudBridge:
                 self.reply(501,{"ok":False,"error":"standalone_capability_unavailable"})
             def do_POST(self):
                 route=self.path=="/v1/route"
-                if route:
+                surveyor=self.path=="/v1/exploration/control"
+                if surveyor:
+                    if not owner.surveyor_enabled:
+                        return self.reject()
+                    header="X-Mongrel-HUD-Surveyor-Action"
+                elif route:
                     if owner.route_controls is None or owner.route_authority is None:
                         return self.reject()
                     header="X-Mongrel-HUD-Route-Action"
@@ -579,6 +646,8 @@ class HudBridge:
                     body=json.loads(self.rfile.read(length))
                     if route:
                         return self.reply(200,owner.route_command(body))
+                    if surveyor:
+                        return self.reply(200,owner.surveyor_command(body))
                     with owner.lock:
                         if (owner.state is None or owner.published is None
                                 or not 0<=owner.clock()-owner.published<=MAX_AGE):
@@ -597,6 +666,11 @@ class HudBridge:
         return "http://127.0.0.1:"+str(self.server.server_port)
 
     def close(self):
+        with self.lock:
+            self.surveyor_enabled=False
+            if self.surveyor_pending is not None:
+                self.surveyor_pending[3].cancel()
+                self.surveyor_pending=None
         self.invalidate_route_authority()
         if self.route_controls is not None:
             self.route_controls.close()

@@ -20,6 +20,7 @@ from snapshot_contract import SnapshotPreview
 from inventory import stamp
 from hud_observation import HudObservation
 from mission_observation import MissionIntelligence,CargoMissions
+from mining_session import MiningSession,hold_from_inventory
 
 
 MAX_LINE = 256 * 1024
@@ -196,6 +197,8 @@ class JournalReader:
         self.hud=HudObservation()
         self.mission_intelligence=MissionIntelligence()
         self.cargo_missions=CargoMissions()
+        self.mining=MiningSession()
+        self.mining_vehicle=None
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self._caught_up=False
@@ -204,6 +207,8 @@ class JournalReader:
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
             self.cargo_missions=CargoMissions()
+            self.mining=MiningSession()
+            self.mining_vehicle=None
         if self.shadow_surveyor is not None and not preserve_surveyor:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
@@ -383,6 +388,8 @@ class JournalReader:
                         self.hud.reset()
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
+                        self.mining=MiningSession()
+                        self.mining_vehicle=None
                         appending=False
                         self.discarding = not complete
                         self.offset = stream.tell()
@@ -405,6 +412,8 @@ class JournalReader:
                         self.hud.reset()
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
+                        self.mining=MiningSession()
+                        self.mining_vehicle=None
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -417,6 +426,8 @@ class JournalReader:
                         self.hud.reset()
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
+                        self.mining=MiningSession()
+                        self.mining_vehicle=None
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -431,6 +442,8 @@ class JournalReader:
                             self.hud.reset()
                             self.mission_intelligence=MissionIntelligence()
                             self.cargo_missions=CargoMissions()
+                            self.mining=MiningSession()
+                            self.mining_vehicle=None
                             self.inventory = ShipInventory()
                             self.navigation.reset()
                             self.route.reset()
@@ -461,6 +474,22 @@ class JournalReader:
                             self.mission_intelligence.observe(self.observation.commander,event,
                                 self.observation.system,station)
                             self.cargo_missions.observe(event)
+                            kind=event.get("event")
+                            # Historical records may seed vehicle context, not output.
+                            if kind in ("LoadGame","Loadout","DockSRV") and self.inventory.ship_id is not None:
+                                self.mining_vehicle=False
+                            elif kind=="LaunchSRV":
+                                self.mining_vehicle=True
+                            elif kind in ("Disembark","Died","Shutdown","ShipyardSwap"):
+                                self.mining_vehicle=None
+                            elif kind=="Embark":
+                                self.mining_vehicle=True if event.get("SRV") is True else False if event.get("SRV") is False else None
+                            if appending and newest==latest and (self._fresh_append or kind=="Shutdown") and not (self.activity and self.activity.gap):
+                                nav=self.navigation.system or {}
+                                if kind not in ("MiningRefined","CollectCargo") or self.mining_vehicle is not None:
+                                    self.mining.observe(self.observation.commander,event,
+                                        nav.get("name",""),nav.get("address",""),self.inventory.ship_id,
+                                        self.mining_vehicle is True,station)
                             self.shadow.observe(self.observation.commander, event)
                             if self.activity is not None:
                                 source_identity={"file":newest.name,"offset":start,"sha256":sha256(line).hexdigest()}
@@ -516,6 +545,8 @@ class JournalReader:
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
             self.cargo_missions=CargoMissions()
+            self.mining=MiningSession()
+            self.mining_vehicle=None
             if self.report_capture is not None:
                 self.report_capture.halt("journal_unavailable")
             # Do not serve previously observed identity as a fresh successful read.
@@ -559,6 +590,13 @@ class JournalReader:
         result["activityPreview"] = self.activity.snapshot(unread) if self.activity is not None and status=="observed" else None
         result["websiteSnapshotPreview"] = self.snapshot_preview.snapshot(unread) if self.snapshot_preview is not None and status=="observed" else None
         result["fuelEstimate"] = estimate(result)
+        if status=="observed" and not unread:
+            # The local mining session is separate from cargo ownership and
+            # website reporting. HUD projects matching hold evidence below.
+            now=datetime.now(timezone.utc).timestamp()
+            if self.snapshot_preview is not None and not self.activity.gap:
+                self.mining.market_snapshot(self.snapshot_preview.latest.get("market"),now)
+            result["miningSession"]=self.mining.snapshot(hold_from_inventory(self.inventory.snapshot()),now)
         return result
 
 
