@@ -312,7 +312,8 @@ class JournalReader:
         if journal_key(self.path)[0] != journal_key(newest)[0]:
             # A new session may appear before we poll the old Shutdown line.
             # Finish reading that exact file before verifying the rollover.
-            if self.report_capture is not None and self.report_capture.active and not self.partial_line:
+            if ((self.report_capture is not None and self.report_capture.active)
+                    or (self.persistent_surveyor is not None and self.persistent_surveyor.status=="active")) and not self.partial_line:
                 try:
                     stat=self.path.stat()
                     if (stat.st_dev,stat.st_ino)==self.identity and stat.st_size>self.offset:
@@ -354,6 +355,10 @@ class JournalReader:
                 identity = (stat.st_dev, stat.st_ino)
                 appending=prior_complete and newest==self.path and identity==self.identity and stat.st_size>=self.offset
                 if newest != self.path:
+                    surveyor_resumed=False
+                    if self.persistent_surveyor is not None and self.persistent_surveyor.status=="session_ended":
+                        header=self._next_clean_session(newest,stream,candidates)
+                        surveyor_resumed=self.persistent_surveyor.resume_clean_session(self,header)
                     retained = (self.observation, self.inventory, self.shadow, self.navigation, self.route) if self._continuous(newest, stream) else None
                     appending=prior_complete and retained is not None and newest==latest
                     if self.report_capture is not None:
@@ -365,6 +370,7 @@ class JournalReader:
                             appending=bool(resumed)
                         else:
                             capture.rotate(self.path.name if self.path else None,self.offset,newest.name,identity,retained is not None)
+                    appending=appending or surveyor_resumed
                     self._reset(newest, identity, preserve_surveyor=retained is not None)
                     if retained is not None:
                         self.observation, self.inventory, self.shadow, self.navigation, self.route = retained
@@ -524,7 +530,7 @@ class JournalReader:
                                 self.shadow_surveyor.observe(self.observation.commander, event)
                             if self.persistent_surveyor is not None:
                                 self.persistent_surveyor.observe(self,event,
-                                    live_append=bool(appending and newest==latest and self._fresh_append
+                                    live_append=bool(appending and self._fresh_append
                                         and not self.observation.shutdown_observed))
                 # Resolve only after all available journal entries have been read.
                 # A still-unread mutation might otherwise invalidate the reference.
