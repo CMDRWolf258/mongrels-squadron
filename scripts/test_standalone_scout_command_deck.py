@@ -32,3 +32,41 @@ try:
 except ValueError:
     pass
 print("Command Deck projection and framing checks passed")
+
+# Requests never carry data, commands, credentials or arbitrary method names.
+from command_deck_actions import ACTIONS,encode_action,decode_action,ActionGate,dispatch
+from unittest.mock import Mock,patch
+for action in ACTIONS:
+    assert decode_action(encode_action(action))==action
+for action in ("start_reporting","connect_hud","set_token","open_url","website_dialog\nsettings",{},None):
+    try:
+        encode_action(action)
+        raise AssertionError("Unexpected action accepted")
+    except ValueError:
+        pass
+for raw in (b"website_dialog\nsettings\n",b"website_dialog",b"x"*65+b"\n"):
+    try:
+        decode_action(raw)
+        raise AssertionError("Invalid action frame accepted")
+    except ValueError:
+        pass
+clock=[0.0]
+gate=ActionGate(lambda:clock[0])
+assert gate.accept("website_dialog") and not gate.accept("settings")
+clock[0]=1.1
+assert gate.accept("settings")
+app=Mock()
+app.closed=False
+with patch("release_policy.REPORTING_CAPABLE",False):
+    assert dispatch(app,"website_dialog")
+    app.show_website.assert_called_once_with()
+    app.command_shell.show.assert_called_once_with("Connections")
+    app.toggle_hud_bridge.assert_not_called()
+    app.start_reporting.assert_not_called()
+    app.closed=True
+    assert not dispatch(app,"website_dialog")
+app.closed=False
+with patch("release_policy.REPORTING_CAPABLE",True):
+    assert not dispatch(app,"website_dialog")
+assert app.show_website.call_count==1
+print("Command Deck allowlist, pacing and native confirmation boundaries passed")
