@@ -590,6 +590,15 @@ class ReportingWorker:
                 if reader is not None and reader.report_capture is capture:
                     reader.report_capture=None
 
+    def route_authority(self):
+        # Private desktop-to-bridge context, never included in an HTTP response.
+        capture=self.capture
+        if (self.stopping.is_set() or capture is None or not capture.active or capture.send_blocked
+                or not capture._delivery_allowed() or not capture.transport.admin or self.telemetry is None):
+            return None
+        from hashlib import sha256
+        return sha256(capture.transport._token.encode("ascii")).hexdigest()
+
     def summary(self):
         result=self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
         result["shipTelemetry"]={"enabled":self.telemetry is not None,
