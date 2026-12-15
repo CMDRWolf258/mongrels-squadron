@@ -49,8 +49,8 @@ class WebsiteDialog:
         self.window.protocol("WM_DELETE_WINDOW",self.close)
         tk.Label(self.window,text="MONGRELS WEBSITE CONNECTION",bg=BG,fg=ACCENT,
                  font=("Segoe UI",16,"bold")).pack(anchor="w",padx=15,pady=12)
-        tk.Label(self.window,text="Read-only identity check. Use a separately issued owner-bound Scout token. "
-                 "No activity reporting, no automatic website requests, no EDMC credential import.",
+        tk.Label(self.window,text="Use a separately issued owner-bound Scout token. Identity checks are read-only. "
+                 "Reporting requires explicit handoff in a reporting-capable build. No EDMC credential import.",
                  bg=BG,fg=TEXT,wraplength=580,justify="left").pack(anchor="w",padx=15)
         self.entry=ttk.Entry(self.window,width=64,show="*")
         self.entry.pack(anchor="w",padx=15,pady=12)
@@ -105,6 +105,12 @@ class WebsiteDialog:
             "Scout will capture new events and resume only definitely unsent reports belonging to this account. "
             "Uncertain submissions require review. Confirm that these handoff steps are complete.",
             parent=self.window):
+            return
+        # Other integrations use the saved protected credential. Require it
+        # to match before beginning the reporting owner handoff.
+        store=getattr(self,"store",None)
+        if store is not None and store.load()!=(self.checked_token,"loaded"):
+            self.status.set("Save the verified credential before starting independent reporting.")
             return
         options={"confirmed":True,"resume_pending":True}
         telemetry=getattr(self,"share_telemetry",None)
@@ -238,6 +244,9 @@ class WebsiteDialog:
         self.feed_after=self.window.after(1000,self.guard_feed)
 
     def save(self):
+        if getattr(self.app,"reporting_owned",False) or getattr(self.app,"reporting_action",None) is not None:
+            self.status.set("Stop reporting before replacing the credential.")
+            return
         token=self.entry.get()
         if not self.verified():
             self.status.set("Verify this credential against the current journal first.")
