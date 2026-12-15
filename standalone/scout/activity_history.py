@@ -94,7 +94,7 @@ def history_view(snapshot,session,archive):
             "coverage":"Current retained rows and up to three verified prior journal sessions; not lifetime history."}
 
 def read_session(parts,commander,version,seed,current_time,*,archive=None,
-                 preview_factory=ActivityPreview,max_age=MAX_AGE,on_verified=None,max_bytes=None):
+                 preview_factory=ActivityPreview,max_age=MAX_AGE,on_verified=None,max_bytes=None,cancelled=None):
     """Return only an in-memory context from a stable complete session."""
     preview=preview_factory()
     bytes_read=0
@@ -107,6 +107,8 @@ def read_session(parts,commander,version,seed,current_time,*,archive=None,
             before=os.fstat(stream.fileno())
             first=True
             while True:
+                if cancelled is not None and cancelled():
+                    return None
                 line=stream.readline(MAX_LINE+1)
                 if not line:
                     break
