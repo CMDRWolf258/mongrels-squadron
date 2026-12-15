@@ -2,6 +2,7 @@
 import json
 import math
 from operations_view import project
+from app_support import APP_VERSION,build_label
 
 MAX_FRAME=65536
 SCHEMA=1
@@ -102,7 +103,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
               "remainingJumps":target.get("remainingJumps")}
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
-    return {"schema":SCHEMA,"mode":"read-only-preview",
+    return {"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
             "commander":label(view["commander"]),"ship":label(view["ship"]),"system":label(view["system"]),
             "health":label(view["health"][0]),"tone":label(view["health"][1]),
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),
