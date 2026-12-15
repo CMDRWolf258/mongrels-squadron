@@ -125,8 +125,8 @@ class NavigationRuntime:
             if self.index==len(names)-1:
                 self.completion_candidate=(key,arrived)
         elif self.index is not None and matches and self.index not in matches:
-            # A skipped or backwards waypoint is not a sequential arrival.
-            self.index=None
+            # Suppress guidance at skipped/backwards waypoints without
+            # destroying the last verified sequential checkpoint.
             self.completion_candidate=None
         if self.index is None:
             self.last=None
@@ -141,7 +141,7 @@ class NavigationRuntime:
         if not completed:
             self.completion_candidate=None
         checkpoint=(key,index,self.arrived.isoformat(),current,arrived.isoformat())
-        if self.store and checkpoint!=self.saved:
+        if self.store and (on_waypoint or (not exact and not matches)) and checkpoint!=self.saved:
             if self.store.save(*checkpoint):
                 self.saved=checkpoint
         completion_status=self.store.completion(key) if self.store and completed else None
@@ -154,7 +154,7 @@ class NavigationRuntime:
             fuel_pending=(fuel is None or cap is None or fuel<cap-.05 or sample is None or sample<=self.arrived)
         remaining=route["waypoints"][index+1:]
         jumps=[w.get("estimatedJumpsFromPrevious") for w in remaining]
-        active=bool(next_system) and (on_waypoint or not exact)
+        active=bool(next_system) and (on_waypoint or (not exact and not matches))
         result={"active":active,"completed":completed,"routeId":route["id"],"destination":route["destination"],
             "waypointIndex":index,"waypointCount":len(names),"completedTargets":index,
             "remainingTargets":len(remaining),"navigationTargetCount":len(names)-1,
@@ -166,7 +166,7 @@ class NavigationRuntime:
             "nextFuelStop":next((w["system"] for w in remaining if w.get("fuelStop") is True),"") if exact else "",
             "localProgressOnly":True,"checkpointRecovered":recovered,
             "completionStatus":completion_status or ("awaiting_confirmation" if completed else None)}
-        if exact and not on_waypoint:
+        if not on_waypoint and (exact or matches):
             result["reason"]="off_route_replot_required"
         self.last=result
         return result
