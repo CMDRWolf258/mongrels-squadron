@@ -7889,15 +7889,21 @@ class MongrelHudApp:
         with self.lock:
             connected = self.snapshot.connected
         display = state.get("shipDisplay")
+        def unavailable():
+            for key in ("fuelMain", "fuelReserve", "cargo", "pips", "massLocked", "silentRunning", "lowFuel", "overheating"):
+                status.pop(key, None)
+            for key in ("shieldsUp", "currentMass", "currentJumpRange"):
+                own.pop(key, None)
+            return own, status, "TELEMETRY UNAVAILABLE"
         if not connected or not isinstance(display, dict):
-            return own, status, ""
+            return unavailable()
         try:
             when = datetime.fromisoformat(display["timestamp"].replace("Z", "+00:00"))
             age = (datetime.now(timezone.utc) - when).total_seconds()
         except (KeyError, ValueError, TypeError, AttributeError):
-            return own, status, ""
+            return unavailable()
         if not 0 <= age <= 300:
-            return own, status, ""
+            return unavailable()
         for key in ("fuelMain", "fuelReserve", "cargo", "pips"):
             if key in display:
                 status[key] = display[key]
@@ -7905,6 +7911,7 @@ class MongrelHudApp:
             if key in display:
                 own[key] = display[key]
         if age > 30 or display.get("lastObserved") is True:
+            own.pop("currentJumpRange", None)
             for key in ("massLocked", "silentRunning", "lowFuel", "overheating"):
                 status.pop(key, None)
             return own, status, f"LAST OBSERVED · {int(age)}s AGO"
