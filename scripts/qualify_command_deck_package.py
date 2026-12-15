@@ -26,4 +26,5 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
     data=json.loads(report.read_text(encoding="utf-8"))
     print(data)
     assert data.get("ok") is True and data.get("renderer")=="edgechromium"
-    assert result.stdout==b"website_dialog\ntheme_arctic\n", "Expected exactly two allowlisted UI requests"
+    assert result.stdout.splitlines().count(b"renderer_ready")==1, "Missing or duplicate readiness handshake"
+    assert [line for line in result.stdout.splitlines() if line!=b"renderer_ready"]==[b"website_dialog",b"theme_arctic"], "Expected exactly two allowlisted UI requests"
