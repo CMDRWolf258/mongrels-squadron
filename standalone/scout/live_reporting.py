@@ -6,6 +6,7 @@ requires release qualification and a separate explicit operator handoff.
 from datetime import datetime,timezone
 from contextlib import closing
 from pathlib import Path
+from threading import Event
 import http.client
 import json
 import ssl
@@ -116,7 +117,7 @@ class DeliveryCapture(CutoverCapture):
             predicate,params=self._claim_scope()
             row=db.execute("""SELECT p.id,p.kind,p.payload,p.payload_hash,
                 COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
-                FROM reports p LEFT JOIN receipts r ON r.report_id=p.id
+                FROM reports p LEFT JOIN receipts r ON r.report_id=p.id AND r.run=p.run
                 WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred')
                 ORDER BY p.rowid LIMIT 1""",params).fetchone()
             if row is None or row[5]>now:
@@ -131,9 +132,11 @@ class DeliveryCapture(CutoverCapture):
                 db.execute("COMMIT")
                 self.send_blocked=True
                 return None
-            db.execute("""INSERT INTO receipts VALUES(?,?,?,'sending',0,'')
+            changed=db.execute("""INSERT INTO receipts VALUES(?,?,?,'sending',0,'')
                 ON CONFLICT(report_id) DO UPDATE SET attempt=excluded.attempt,state='sending',next_attempt=0,reason=''
-                WHERE receipts.run=excluded.run""",(key,run,attempt+1))
+                WHERE receipts.run=excluded.run""",(key,run,attempt+1)).rowcount
+            if changed!=1:
+                raise ValueError("Receipt run mismatch")
             db.execute("COMMIT")
             return key,kind,payload,attempt+1,run
         except BaseException:
@@ -386,3 +389,82 @@ def reconcile_live_report(root,transport,directory,report_id,payload_hash,dispos
                 raise
     finally:
         lock.close()
+
+
+class ReportingWorker:
+    """Journal-worker-owned capture and delivery, not a background network daemon.
+
+    The UI may request stop from another thread. Opening/closing SQLite and all
+    capture/delivery operations stay on the single journal executor thread.
+    """
+    def __init__(self,root):
+        self.root=Path(root)
+        self.capture=None
+        self.reader=None
+        self.stopping=Event()
+
+    def start(self,reader,token,*,handoff_confirmed=False,resume_pending=False,
+              connection_factory=http.client.HTTPSConnection):
+        if not LIVE_RELEASE_ENABLED or self.stopping.is_set():
+            raise PermissionError("Reporting release gate is closed")
+        if self.capture is not None:
+            raise ValueError("Reporting already started")
+        if handoff_confirmed is not True:
+            raise PermissionError("Explicit handoff required")
+        snapshot=reader.poll()
+        # No source flag or UI acknowledgement can substitute for live-galaxy
+        # evidence. The existing development reader always returns False.
+        if snapshot.get("liveGalaxyVerified") is not True:
+            raise PermissionError("Live galaxy not verified")
+        commander=(snapshot.get("observation") or {}).get("commander")
+        transport=WebsiteTransport(token,commander,handoff_confirmed=True,
+                                   connection_factory=connection_factory)
+        capture=LiveDeliveryCapture(self.root,transport=transport,resume_pending=resume_pending)
+        try:
+            if self.stopping.is_set():
+                raise PermissionError("Reporting stopping")
+            # Re-read after the HTTPS check so the capture boundary is current.
+            snapshot=reader.poll()
+            if snapshot.get("liveGalaxyVerified") is not True:
+                raise PermissionError("Live galaxy not verified")
+            capture.arm(reader,snapshot)
+        except BaseException:
+            capture.close()
+            raise
+        self.capture,self.reader=capture,reader
+        return capture.summary()
+
+    def before_poll(self,reader):
+        if self.capture is not None and (self.stopping.is_set() or reader is not self.reader):
+            self.close()
+
+    def after_poll(self,reader,snapshot):
+        if self.capture is None:
+            return
+        if self.stopping.is_set() or reader is not self.reader:
+            self.close()
+            return
+        if (snapshot.get("status")!="observed" or snapshot.get("unread") is not False
+                or snapshot.get("liveGalaxyVerified") is not True):
+            # Temporary catch-up is not proof of failure. Never send while
+            # observations are incomplete, and halt on loss of identity.
+            if snapshot.get("status")!="observed" or snapshot.get("liveGalaxyVerified") is not True:
+                self.capture.halt("journal_verification_lost")
+            return
+        self.capture.tick_delivery()
+
+    def request_stop(self):
+        self.stopping.set()
+
+    def close(self):
+        if self.capture is not None:
+            capture,self.capture=self.capture,None
+            reader,self.reader=self.reader,None
+            try:
+                capture.close()
+            finally:
+                if reader is not None and reader.report_capture is capture:
+                    reader.report_capture=None
+
+    def summary(self):
+        return self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
