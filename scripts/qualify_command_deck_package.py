@@ -26,4 +26,4 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
     data=json.loads(report.read_text(encoding="utf-8"))
     print(data)
     assert data.get("ok") is True and data.get("renderer")=="edgechromium"
-    assert result.stdout==b"website_dialog\n", "Expected exactly one allowlisted UI request"
+    assert result.stdout==b"website_dialog\ntheme_arctic\n", "Expected exactly two allowlisted UI requests"
