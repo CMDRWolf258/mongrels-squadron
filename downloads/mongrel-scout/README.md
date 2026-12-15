@@ -1,3 +1,7 @@
+## Scout 1.14.30 — Cross-PC mission restore consistency
+
+Restored mission requirements preserve established delivery progress, reject contradictory cargo quantities and compare actual timestamp instants. Current ship cargo remains local to Elite.
+
 ## Scout 1.14.29 — Construction contribution identity
 
 Distinct construction deliveries recorded in the same second retain separate occurrence numbers. Retries reuse the original queued contribution. The website reconciles the same delivery from Scout and Frontier rather than counting it twice.
