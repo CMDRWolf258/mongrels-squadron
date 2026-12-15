@@ -1031,3 +1031,66 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Persistent navigation checkpoint, fresh destination qualification and non-replaying completion intent fixtures passed")
+
+
+# Mining archive uses a fixed HTTPS origin, public GETs without credentials,
+# explicit owner health, exact system IDs and no shared write side effects.
+from mining_archive import read_archive,request_path,project as mining_project,HOST as ARCHIVE_HOST,TEN16
+from unittest.mock import Mock,patch
+from tempfile import TemporaryDirectory
+assert request_path("/v1/mining/data?systemAddress=18446744073709551615")[2]=="18446744073709551615"
+assert request_path("/v1/mining/data?systemAddress=18446744073709551616") is None
+assert request_path("/v1/mining/data?systemAddress=1&other=2") is None
+assert request_path("/v1/mining/data?systemAddress=1&systemAddress=2") is None
+assert request_path("https://example.com/v1/mining/data") is None
+assert request_path("/v1/mining/health?systemAddress=1") is None
+row={"id":1,"systemAddress":"123","systemName":"Icy Test","body":"Icy Test A 2 a",
+     "commodity":"Gold","signal":1,"latitude":12.3,"longitude":-45.0,"rigs":4,"notes":"Ridge",
+     "token":"DO NOT SEND"}
+data=mining_project("/v1/mining/data",[row,{**row,"systemAddress":"456"},{**row,"latitude":91}],"123")
+assert data["ok"] and len(data["data"])==1 and data["data"][0]["notes"]=="Ridge"
+assert "DO NOT SEND" not in json.dumps(data)
+legacy={k:v for k,v in row.items() if k!="systemAddress"}
+assert mining_project("/v1/mining/data",[legacy],"123")["data"]==[]
+assert mining_project("/v1/mining/data",[legacy],TEN16)["data"][0]["systemAddress"]==TEN16
+factory=Mock()
+conn=factory.return_value
+response=conn.getresponse.return_value
+response.status=200
+response.getheader.return_value="application/json"
+response.read.return_value=json.dumps([row]).encode()
+store=Mock()
+store.return_value.load.return_value=("mscout_"+"x"*43,"loaded")
+assert read_archive(Path("."),"/v1/mining/data?systemAddress=123",store_factory=store,
+                    connection_factory=factory)["data"][0]["systemAddress"]=="123"
+store.assert_not_called()
+assert factory.call_args.args[:2]==(ARCHIVE_HOST,443)
+assert conn.request.call_args.args==("GET","/api/mining?systemAddress=123")
+assert "Authorization" not in conn.request.call_args.kwargs["headers"]
+before=conn.request.call_count
+assert not read_archive(Path("."),"/v1/mining/data?systemAddress=123",guard=lambda:False,
+                        connection_factory=factory)["ok"]
+assert conn.request.call_count==before
+with patch("mining_archive._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Pilot","access":"member"})):
+    assert read_archive(Path("."),"/v1/mining/health","Pilot",store_factory=store,
+                        connection_factory=factory)["error"]=="site_admin_required"
+    assert conn.request.call_count==before
+with patch("mining_archive._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Pilot","access":"site_admin"})):
+    response.read.return_value=b'{"ok":true,"dbBound":true,"legacyReady":true,"multiSchemaReady":true,"sharedOffSystemReady":false,"backupVerified":true}'
+    health=read_archive(Path("."),"/v1/mining/health","Pilot",store_factory=store,connection_factory=factory)
+    assert health["ok"] and health["legacyReady"] and not health["sharedOffSystemReady"] and health["backupVerified"] is None
+    assert conn.request.call_args.args==("GET","/api/hud/mining-multi-health")
+    assert conn.request.call_args.kwargs["headers"]["Authorization"].startswith("Bearer mscout_")
+with TemporaryDirectory() as tmp:
+    hud=HudBridge(port=0,preferences_root=Path(tmp))
+    hud.mining_reader=Mock(return_value={"ok":True,"systems":[{"systemAddress":"123","systemName":"Icy Test"}]})
+    url=hud.start()
+    try:
+        assert hud_request("/v1/mining/systems")[1]["systems"][0]["systemAddress"]=="123"
+        assert hud.mining_reader.call_args.args[1]=="/v1/mining/systems"
+        assert hud_request("/v1/mining/health")[1]["error"]=="site_admin_required"
+        assert hud_request("/v1/mining/report",method="POST")[0]==501
+        assert hud_request("/v1/mining/center",method="POST")[0]==501
+    finally:
+        hud.close()
+print("Standalone mining archive origin, system isolation, public reads and owner health fixtures passed")
