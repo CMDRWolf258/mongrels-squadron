@@ -3,12 +3,32 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 
-from release_policy import VERSION,REPORTING_CAPABLE
+from release_policy import VERSION,REPORTING_CAPABLE,CHANNEL
 APP_VERSION = VERSION
+
+try:
+    from build_revision import BUILD_SEQUENCE,BUILD_COMMIT
+except ImportError:
+    BUILD_SEQUENCE,BUILD_COMMIT=0,""
+
+
+def build_identity():
+    """Expose only stamped release metadata; never infer a revision from version."""
+    valid=(type(BUILD_SEQUENCE) is int and BUILD_SEQUENCE>0 and isinstance(BUILD_COMMIT,str)
+           and re.fullmatch(r"[a-f0-9]{40}",BUILD_COMMIT) is not None)
+    return {"channel":CHANNEL,"buildSequence":BUILD_SEQUENCE if valid else None,
+            "buildCommit":BUILD_COMMIT if valid else None}
+
+
+def build_label():
+    identity=build_identity()
+    return (f"Build {identity['buildSequence']} · {identity['buildCommit'][:12]}"
+            if identity['buildSequence'] is not None else "Unstamped build")
 
 
 def diagnostics(snapshot, completed_at=None, *, tray_ready=False, worker_pending=False):
@@ -30,6 +50,7 @@ def diagnostics(snapshot, completed_at=None, *, tray_ready=False, worker_pending
         age = max(0, int((datetime.now(timezone.utc) - completed_at).total_seconds()))
     return {
         "version": APP_VERSION,
+        **build_identity(),
         "build": "packaged" if getattr(sys, "frozen", False) else "source",
         "mode": "reporting-capable candidate" if REPORTING_CAPABLE else "development/read-only",
         "journal": status,
