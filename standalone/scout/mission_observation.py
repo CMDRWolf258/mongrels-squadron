@@ -260,6 +260,35 @@ class CargoMissions:
                     self.rows[key].update(self.progress[key])
         self.last_at=at
 
+    def restore(self,remote):
+        if self.active is None or self.overflow:
+            return
+        for row in merged_requirements(self.view(),remote):
+            key=str(row["missionId"])
+            if key in self.active and key not in self.closed:
+                self.rows[key]=row
+
+    def operation(self,event,commander):
+        """Only an actual accepted, progress or terminal journal event yields a write."""
+        kind=event.get("event")
+        mid=sync_id(event.get("MissionID"))
+        at=stamp(event.get("timestamp"))
+        if mid is None or at is None or not commander_key(commander):
+            return None
+        op={"missionId":mid,"occurredAt":at.isoformat()}
+        if kind in ("MissionCompleted","MissionFailed","MissionAbandoned"):
+            if str(mid) not in self.closed:
+                return None
+            op["kind"]="closed"
+        elif kind in ("MissionAccepted","CargoDepot"):
+            row=normalize_requirement(self.rows.get(str(mid)))
+            if row is None or stamp(row["updatedAt"])!=at:
+                return None
+            op.update(kind="upsert",mission=row)
+        else:
+            return None
+        return {"timestamp":at.isoformat(),"commander":commander_key(commander),"operation":op}
+
     def view(self):
         return {"activeIds":sorted(self.active) if self.active is not None and not self.overflow else None,
                 "rows":[dict(v) for v in self.rows.values()],"progress":{k:dict(v) for k,v in self.progress.items()}}
