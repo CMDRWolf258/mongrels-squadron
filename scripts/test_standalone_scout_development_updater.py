@@ -76,3 +76,11 @@ try:
 except ValueError:
     assert calls==[("wait",123)]
 print("One-click approved updater handoff and fail-closed relaunch fixtures passed")
+
+if os.name == "nt":
+    import subprocess
+    from setup_desktop import wait_for_previous
+    with subprocess.Popen([sys.executable,"-c","import time; time.sleep(0.3)"]) as child:
+        wait_for_previous(child.pid)
+        assert child.poll() == 0
+print("Windows process exit handoff fixture passed (on Windows)")
