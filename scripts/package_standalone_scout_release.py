@@ -20,10 +20,16 @@ def main():
     commit=os.environ.get("GITHUB_SHA","")
     if not re.fullmatch(r"[a-f0-9]{40}",commit):
         raise ValueError("Full source revision required")
+    sequence=int(os.environ["GITHUB_RUN_NUMBER"])
+    if sequence<=0:
+        raise ValueError("Positive release sequence required")
     report=Path(sys.argv[1])
     data=json.loads(report.read_text(encoding="utf-8"))
     if data.get("version")!=APP_VERSION or data.get("ok") is not True or data.get("packaged") is not True or data.get("reportingCapable",False) is not REPORTING_CAPABLE:
         raise ValueError("Packaged qualification required")
+    if (data.get("channel")!=CHANNEL or data.get("buildCommit")!=commit
+            or type(data.get("buildSequence")) is not int or data["buildSequence"]!=sequence):
+        raise ValueError("Qualified executable identity does not match this release")
     dest=root/"scout-release-package"
     dest.mkdir(exist_ok=False)
     files={"MongrelScout.exe":root/"dist/MongrelScout.exe",
@@ -36,7 +42,7 @@ def main():
     for name,path in files.items():
         shutil.copyfile(path,dest/name)
     manifest={"schema":1,"channel":CHANNEL,"version":APP_VERSION,
-              "buildSequence":int(os.environ["GITHUB_RUN_NUMBER"]),
+              "buildSequence":sequence,
               "commit":commit,"reportingEnabled":REPORTING_CAPABLE,"filename":"MongrelScout.exe",
               "sha256":sha(dest/"MongrelScout.exe")}
     (dest/"Scout-build.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")

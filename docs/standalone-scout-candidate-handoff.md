@@ -25,3 +25,14 @@ Do not assume all features are live-qualified from synthetic tests. If unexpecte
 Stop and drain Raven and website reporting, pause persistent Surveyor, and disconnect HUD to clear remembered restoration before exiting Scout. Review uncertain reports. Restore an appropriately authorized EDMC credential only after standalone reporting stops; revoke the standalone token if abandoning that owner. Reopen EDMC and verify its HUD connection. The original Surveyor database is retained but observations made solely in the standalone copy are not automatically merged back. Do not delete EDMC until the candidate is satisfactory.
 
 Candidate release packaging and automated tests are not proof of live server acceptance. No cloud resources are added by this release.
+
+## Consolidated Phase 6 / release-readiness check
+
+Use one normal gameplay session rather than testing every intermediate commit. Before switching channels, record the version, build sequence and commit shown in Scout's sidebar or Settings / Diagnostics. A development build can update directly to a newer published development build; it cannot become a reporting candidate through the updater. The initial reporting candidate needs a one-time manual candidate Setup upgrade; newer candidates with the updater can update in their own channel. The installed executable, local preferences and records should remain intact after an in-channel update. Do not activate reporting merely to test updating.
+
+- Installation: launch the intended channel, confirm its build identity, then check for updates. Test a restart; verify settings and journal folder persisted. A published package is not the same as a merged PR.
+- Visual review: navigate all eight pages, resize to a comfortable minimum and wider window, inspect long values and scroll behavior. On Activity, choose a different session/category and open Historical statistics; verify the 7/30/90-day selection and clearly labeled coverage. No need to audit every statistic during the first session.
+- Normal gameplay: confirm commander, ship, system, a hyperspace arrival, docking, HUD/iPad and a representative activity. Only test actual reporting after the explicit handoff above; check website/Raven receipt separately from local observations. Stop the relevant writer on ambiguous or duplicate activity.
+- Record only the build identity, pass/fail, affected page or service and the symptom. Do not copy tokens or raw credentials. Keep EDMC installed until the actual standalone workflow is satisfactory.
+
+Automated qualification covers synthetic behavior and packaging; it does not demonstrate live gameplay, visual appearance at every Windows DPI or actual server acceptance. No need to perform every specialized gameplay activity in one session.
