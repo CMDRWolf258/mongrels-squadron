@@ -391,3 +391,97 @@ try:
 finally:
     hud.close()
 print("Standalone website feed owner isolation, compatible projections, pacing and local integration passed")
+
+
+# Independent missions, read-only cross-PC restore and exact local cargo allocation.
+from mission_observation import CargoMissions,MissionIntelligence,merged_requirements,cargo_needs
+from hud_website_feed import fetch_mission_requirements,MISSION_SYNC_PATH
+from report_delivery import prepare,classify
+from urllib.parse import urlencode
+now=datetime.now(timezone.utc)
+def mission_event(kind,**kw):
+    return {"event":kind,"timestamp":now.isoformat(),**kw}
+m=CargoMissions()
+m.observe(mission_event("LoadGame"))
+m.observe(mission_event("MissionAccepted",MissionID=1,Name="Mission_Collect",
+    LocalisedName="Collect Gold",Commodity="Gold",Count=100,Faction="Mongrels"))
+m.observe(mission_event("Missions",Active=[{"MissionID":1},{"MissionID":2}]))
+local=m.view()
+other={**local["rows"][0],"missionId":2,"faction":"Other","count":50}
+unrelated={**other,"missionId":3}
+requirements=merged_requirements(local,[other,unrelated])
+assert {r["missionId"] for r in requirements}=={1,2}
+allocation=cargo_needs(requirements,[{"name":"gold","count":60,"missionId":1},
+    {"name":"gold","count":50},{"name":"gold","count":20,"stolen":20},
+    {"name":"gold","count":20,"missionId":3}])
+assert [(r["faction"],r["inHold"],r["stillNeeded"]) for r in allocation]==[("Mongrels",100,0),("Other",10,40)]
+m.restore([other,unrelated])
+assert set(m.rows)=={"1","2"}
+e=mission_event("CargoDepot",MissionID=2,TotalItemsToDeliver=50,ItemsDelivered=25)
+m.observe(e)
+op=m.operation(e,"Synthetic")
+route,raw=prepare("mission_sync",op)
+assert route=="mission_sync" and json.loads(raw)["operations"][0]["mission"]["delivered"]==25
+assert classify("mission_sync",op,200,b'{"ok":true,"accepted":1,"changed":true}').outcome=="simulated"
+assert classify("mission_sync",op,200,b'{"ok":true,"accepted":true,"changed":true}').outcome=="review"
+close=mission_event("MissionCompleted",MissionID=2)
+m.observe(close)
+assert m.operation(close,"Synthetic")["operation"]["kind"]=="closed"
+assert [r["missionId"] for r in merged_requirements(m.view(),[other])]==[1]
+m.observe(mission_event("Missions",Active=[{"MissionID":None}]))
+assert m.view()["activeIds"] is None
+assert all(r["missionId"]==1 for r in merged_requirements(m.view(),[other]))
+ledger=MissionIntelligence()
+ledger.observe("Synthetic",mission_event("MissionAccepted",MissionID=2**63+1,Name="Courier"),"Diaba","Port")
+assert ledger.snapshot(now.timestamp())["active"][0]["id"]==str(2**63+1)
+store=Mock()
+store.return_value.load.return_value=("mscout_"+"x"*43,"loaded")
+with patch("hud_website_feed._get",side_effect=[({"status":"ok"},{"ownerId":"owner","commander":"Synthetic"}),
+    ({"status":"ok"},{"ok":True,"version":1,"missions":[other]})]) as get:
+    status,remote=fetch_mission_requirements(Path("."),"Synthetic",store_factory=store)
+    assert status=="ok" and remote["missions"][0]["missionId"]==2 and remote["ownerKey"]
+    assert get.call_args_list[1].args[1]==MISSION_SYNC_PATH+"?"+urlencode({"commander":"Synthetic"})
+with patch("hud_website_feed._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Other"})) as get:
+    assert fetch_mission_requirements(Path("."),"Synthetic",store_factory=store)==("commander_mismatch",None)
+    assert get.call_count==1
+# Actual journal->HUD projection (no network or remote cargo inventory).
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    journal=directory/"Journal.2026-12-13T100000.01.log"
+    for kind,extra in [
+        ("Fileheader",{"gameversion":"4.0","part":1}),
+        ("LoadGame",{"Commander":"Synthetic","GameMode":"Solo","Ship":"sidewinder","ShipID":1}),
+        ("Loadout",{"Ship":"sidewinder","ShipID":1,"CargoCapacity":100}),
+        ("Location",{"StarSystem":"Diaba","SystemAddress":123}),
+        ("MissionAccepted",{"MissionID":1,"Commodity":"Gold","Count":100,"Faction":"Mongrels"}),
+        ("Missions",{"Active":[{"MissionID":1},{"MissionID":2}]})]:
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps(mission_event(kind,**extra))+"\n")
+    reader=JournalReader(directory,shadow_surveyor=Shadow())
+    reader.poll()
+    with journal.open("a",encoding="utf-8") as stream:
+        stream.write(json.dumps(mission_event("Cargo",Vessel="Ship",Count=20,
+            Inventory=[{"Name":"gold","Count":20,"MissionID":1}]))+"\n")
+    _,sample=desktop.Desktop.read(reader,directory)
+    assert sample["hudCompatibilityReady"]
+    hud=HudBridge(port=0,preferences_root=directory)
+    hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
+    hud.mission_worker.fetcher=Mock(return_value=("ok",remote))
+    url=hud.start()
+    try:
+        hud.publish(sample)
+        hud.mission_worker.future.result(timeout=4)
+        hud.publish(sample)
+        state=hud_request()[1]
+        assert state["cargo"]["used"]==20
+        assert len(state["cargo"]["missionNeeds"])==2
+        assert state["missionSyncStatus"]["ok"] and not state["missionSyncStatus"]["writeEnabled"]
+        assert "ownerKey" not in json.dumps(state)
+        assert state["missionIntelligence"]["fullBoard"]
+        restored=hud.mission_restore()
+        assert restored["epoch"]==sample["hudObservation"]["epoch"]
+        assert restored["commander"]=="Synthetic"
+        assert restored["missions"][0]["missionId"]==2
+    finally:
+        hud.close()
+print("Standalone mission ledger, active-ID restore, cargo allocation, gated write contract and HUD integration passed")
