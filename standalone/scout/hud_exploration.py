@@ -6,6 +6,13 @@ from inventory import stamp
 from datetime import datetime,timezone
 
 def exploration_state(snapshot,system):
+    persistent=snapshot.get("persistentSurveyor") or {}
+    if persistent.get("status")=="active" and isinstance(persistent.get("data"),dict):
+        data=persistent["data"]
+        current=data.get("system") or {}
+        if (str(current.get("address"))==str(system.get("address"))
+                and isinstance(current.get("name"),str) and current["name"].casefold()==system["name"].casefold()):
+            return data
     survey=project_exploration(snapshot.get("shadowSurveyor"))
     detail=survey.get("systemDetail")
     if survey["status"]!="observed" or not detail:
