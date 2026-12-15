@@ -93,6 +93,13 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     setup=mapping(connections)
     connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
     fresh=type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed" and mapping(snapshot).get("unread") is False
+    from navigation_observation import project_navigation
+    observed=project_navigation(mapping(snapshot).get("navigationObservation")) if current else {}
+    system=mapping(observed.get("system"))
+    target=mapping(observed.get("target"))
+    location={"name":label(system.get("name")),"coordinates":system.get("coordinates"),
+              "target":label(target.get("name")),"starClass":label(target.get("starClass")),
+              "remainingJumps":target.get("remainingJumps")}
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
     return {"schema":SCHEMA,"mode":"read-only-preview",
@@ -102,7 +109,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "services":[{k:label(s[k]) for k in ("label","state","tone","detail")} for s in view["services"]],
             "queue":{key:label(view[key]) for key in ("pending","review","acknowledged")},
             "telemetry":fields,"settings":settings,"connections":connection_state,
-            "activity":activity_view(snapshot,fresh),
+            "activity":activity_view(snapshot,fresh),"location":location,
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],
             "exploration":[label(x) for x in view["exploration"]]}
