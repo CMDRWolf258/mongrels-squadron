@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 from tempfile import TemporaryDirectory
 
 from lifecycle import InstanceLock,settings_root
@@ -100,7 +101,18 @@ def install(source,expected,*,root=None,prefs=None,validator=qualify,rollback=Fa
                 checked_copy(active,backup,prior)
                 os.replace(backup,previous)
             # Atomic same-volume replacement. Failure leaves active untouched.
-            os.replace(staged,active)
+            # Windows may briefly retain the previous PyInstaller image
+            # after its application process exits. Retry sharing violations
+            # only; any other failure leaves the active executable intact.
+            deadline=time.monotonic()+10
+            while True:
+                try:
+                    os.replace(staged,active)
+                    break
+                except OSError as exc:
+                    if getattr(exc,"winerror",None) not in (32,33) or time.monotonic()>=deadline:
+                        raise
+                    time.sleep(0.2)
         return {"version":version,"sha256":expected,"executable":str(active),"rollbackAvailable":previous.is_file()}
     finally:
         lock.close()
