@@ -240,8 +240,16 @@ def ship_display(snapshot,ship,cargo,now=None):
     result["shieldsUp"]=bool(flags&(1<<3))
     if "pips" in source:
         result["pips"]=source["pips"]
+    inv=mapping(mapping(snapshot.get("inventory")).get("ship"))
+    ship_time=stamp(inv.get("timestamp"))
     used,capacity=count(source.get("cargo")),count(ship.get("cargoCapacity"))
-    if used is not None and capacity is not None and used<=capacity:
+    if used is None and isinstance(cargo,dict):
+        cargo_time=stamp(cargo.get("updatedAt"))
+        # A complete, still-valid current-ship journal manifest can supply
+        # the display total if Status omits Cargo. Never guess zero.
+        if ship_time is not None and cargo_time is not None and loaded<=ship_time<=cargo_time<=when:
+            used=count(cargo.get("used"))
+    if used is not None and (capacity is None or used<=capacity):
         result["cargo"]=used
     fuel=mapping(source.get("fuel"))
     a,b=amount(fuel.get("FuelMain")),amount(fuel.get("FuelReservoir"))
@@ -250,10 +258,19 @@ def ship_display(snapshot,ship,cargo,now=None):
         result.update(fuelMain=a,fuelReserve=b)
         # Mass does not depend on a supported jump model, but requires a known
         # current loadout and an observed total. It is not route authority.
-        inv=mapping(mapping(snapshot.get("inventory")).get("ship"))
-        ship_time=stamp(inv.get("timestamp"))
         mass=amount(ship.get("unladenMass"))
         if (inv.get("source")=="Loadout" and ship_time is not None and loaded<=ship_time<=when
                 and mass and "cargo" in result):
-            result["currentMass"]=mass+a+b+result["cargo"]
+            result["currentMass"]=round(mass+a+b+result["cargo"],6)
+            model=mapping(inv.get("jumpModel"))
+            max_fuel=amount(model.get("maxFuelPerJump"))
+            if max_fuel and a>=min(a+b,max_fuel):
+                candidate={"jumpModel":model,"unladenMass":mass}
+                try:
+                    _update_current_jump_range_locked(candidate,result)
+                    rng=amount(candidate.get("currentJumpRange"))
+                    if rng is not None:
+                        result["currentJumpRange"]=rng
+                except (ValueError,TypeError,ArithmeticError):
+                    pass
     return result
