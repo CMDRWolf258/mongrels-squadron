@@ -21,7 +21,7 @@ class Worker:
     def __init__(self):
         self.tasks=[]
         self.closed=False
-    def submit(self,fn,token):
+    def submit(self,fn,*args):
         future=Future()
         self.tasks.append(future)
         return future
@@ -74,3 +74,53 @@ with TemporaryDirectory() as tmp:
     assert worker.closed and not service.start(scope)
     assert not service.view()["websiteVerified"]
 print("Saved website identity scope, expiry, rotation, failure and secret exclusion passed")
+
+from datetime import datetime,timezone,timedelta
+from command_deck_credentials import bounded_feed,SECTIONS
+from command_deck_model import frame,encode
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    token="mscout_"+"C"*43
+    store=Store(root/"test.dpapi",token)
+    raven=Store(root/"raven.dpapi")
+    worker=Worker()
+    clock=[0.]
+    scope=(1,"Wolf258")
+    service=SavedCredentialCheck(root,store=store,raven=raven,executor=worker,clock=lambda:clock[0])
+    assert not service.refresh_feed(scope)
+    assert not worker.tasks
+    assert service.start(scope)
+    worker.tasks[-1].set_result({"status":"website_identity_verified","commander":"Wolf258"})
+    service.poll(scope)
+    assert service.refresh_feed(scope)
+    assert not service.refresh_feed(scope)
+    raw={"status":"feed_ready","scope":"website_snapshot_not_live_game","commander":"Wolf258",
+         "generatedAt":datetime.now(timezone.utc).isoformat(),
+         "tabs":{name:[] for name in SECTIONS},"counts":{"Mission Control":8},
+         "omitted":{"Mission Control":2},"private":token}
+    raw["tabs"]["Mission Control"]=[{"system":"Diaba","task":"Trade","current":5,"target":10,"token":token}]*8
+    worker.tasks[-1].set_result(raw)
+    service.poll(scope)
+    view=service.view()
+    assert view["feedStatus"]=="feed_ready" and view["websiteVerified"]
+    section=view["feed"]["sections"][0]
+    assert len(section["rows"])==6 and section["omitted"]==4
+    assert section["rows"][0]["current"]==5
+    assert token not in json.dumps(view)
+    rendered=frame(None,None,age=None,connections=view)
+    assert rendered["connections"]["feed"]["sections"][0]["count"]==8
+    assert token.encode() not in encode(rendered)
+    clock[0]=121
+    service.poll(scope)
+    assert service.view()["feed"] is None and service.view()["feedStatus"]=="expired"
+    assert service.view()["websiteVerified"]
+    assert service.refresh_feed(scope)
+    store.token="mscout_"+"D"*43
+    worker.tasks[-1].set_result(raw)
+    service.poll(scope)
+    assert service.view()["feed"] is None and not service.view()["websiteVerified"]
+    assert service.view()["feedStatus"]=="scope_changed"
+    old={**raw,"generatedAt":(datetime.now(timezone.utc)-timedelta(minutes=10)).isoformat()}
+    assert bounded_feed(old) is None
+    service.close()
+print("Read-only squadron feed verification, expiry, bounded rows and secret exclusion passed")
