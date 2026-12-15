@@ -15,6 +15,7 @@ import sqlite3
 from lifecycle import InstanceLock
 from report_cutover import CutoverCapture
 from report_rehearsal import digest,scope_key,DIGEST
+from inventory import stamp
 from report_delivery import prepare,classify,Decision,MAX_REPLY,MAX_ATTEMPTS,LIMITS
 from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
 
