@@ -18,6 +18,7 @@ CORE_PATH=Path(__file__).resolve().parents[2]/"downloads"/"mongrel-scout"/"raven
 MAX_SETTINGS=65536
 REFRESH_SECONDS=45
 MAX_REQUESTS=24
+PREVIEW_SECONDS=120
 
 def core_module():
     if getattr(sys,"frozen",False):
@@ -132,15 +133,125 @@ class RavenRuntime:
         self.last_manual=None
         self.snapshot=None
         self.state=None
+        self.cursor=None
+        self.epoch=None
+        self.preview=None
+        self.targets=[]
+        self.preview_started=None
+        self.preview_error=""
+        self.preview_base=None
+        self.seen=set()
+
+    def _reset_preview(self):
+        self.cursor=self.epoch=None
+        self.preview=None
+        self.targets=[]
+        self.preview_started=None
+        self.preview_base=None
+        self.preview_error=""
+        self.seen.clear()
+
+    def _observe_deliveries(self,snapshot,old_cache):
+        hud=(snapshot or {}).get("hudObservation") or {}
+        epoch=hud.get("epoch")
+        latest=hud.get("ravenLatest")
+        if not isinstance(epoch,str) or type(latest) is not int or latest<0:
+            return False
+        if self.cursor is None or self.epoch!=epoch or latest<self.cursor:
+            self._reset_preview()
+            self.epoch,self.cursor=epoch,latest
+            return False
+        if latest==self.cursor:
+            return False
+        rows=[row for row in hud.get("ravenEvents",[]) if isinstance(row,dict)
+              and type(row.get("seq")) is int and self.cursor<row["seq"]<=latest]
+        previous=self.cursor
+        self.cursor=latest
+        if [row["seq"] for row in rows]!=list(range(previous+1,latest+1)):
+            self.preview=None
+            self.targets=[]
+            self.preview_error="Construction event coverage interrupted; verify Raven."
+            return True
+        # Only use a server snapshot already known before the local event.
+        # Do not subtract a delta from a refresh that might already include it.
+        base=self.preview or (old_cache or {}).get("snapshot")
+        if not isinstance(base,dict) or (old_cache or {}).get("offline") is True:
+            self.preview_error="Raven baseline unavailable; refreshing requirements."
+            return True
+        base_time=stamp(base.get("updatedAt"))
+        for row in rows:
+            entry=row.get("entry")
+            if not isinstance(entry,dict) or row.get("commander")!=self.scope[1]:
+                continue
+            when=stamp(entry.get("timestamp"))
+            if when is None or base_time is None or when<=base_time:
+                continue
+            if not 0<=(datetime.now(timezone.utc)-when).total_seconds()<=PREVIEW_SECONDS:
+                continue
+            try:
+                market,system=row["market"],row["system"]
+                request=self.module.reporting_request(base.get("projects",[]),self.scope[1],market,system,entry)
+                if request is None:
+                    continue
+                fingerprint=digest([self.scope[1].casefold(),market,entry])
+                if fingerprint in self.seen:
+                    continue
+                if len(self.seen)>=512:
+                    self.preview_error="Construction preview limit reached; refresh Raven."
+                    return True
+                self.seen.add(fingerprint)
+                # Exact absolute depot observations can replace need. Delta
+                # previews remain explicitly provisional until a later read.
+                changed=self.module.preview_live_event(base,self.scope[1],market,system,entry)
+                target=self.module.report_verification_target(base,changed,self.scope[1],market,system,entry)
+                if target:
+                    self.targets=[t for t in self.targets if t[:2]!=target[:2] or t[0]=="completion"]
+                    self.targets.append(target)
+                    if self.preview_started is None:
+                        self.preview_started=self.clock()
+                    self.preview_base=old_cache
+                if changed is not base:
+                    self.preview=changed
+                    base=changed
+            except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError,RecursionError):
+                self.preview_error="Construction event could not be reconciled."
+        return True
+
+    def _reconcile_preview(self,cached):
+        if self.preview_started is None:
+            return
+        if (isinstance(cached,dict) and cached is not self.preview_base and not cached.get("offline")
+                and self.targets and all(self.module.report_target_verified(cached["snapshot"],t) for t in self.targets)):
+            self.preview=None
+            self.targets=[]
+            self.preview_started=None
+            self.preview_base=None
+            self.preview_error=""
+        elif self.clock()-self.preview_started>=PREVIEW_SECONDS:
+            self.preview=None
+            self.targets=[]
+            self.preview_started=None
+            self.preview_base=None
+            self.preview_error="Raven progress unverified; check authoritative requirements."
 
     def publish(self,scope,snapshot,state):
-        if scope!=self.scope:
+        changed=scope!=self.scope
+        if changed:
             self.scope=scope
             self.settings=read_settings(self.root,scope[1]) if scope else default_settings()
             self.last_manual=None
+            self._reset_preview()
         self.snapshot=snapshot if scope else None
         self.state=state if scope else None
+        old_cache=None if changed else self.worker.view()[0]
+        observed=self._observe_deliveries(snapshot,old_cache) if scope else False
+        # Do not race the existing in-flight refresh. Request a follow-up
+        # after it finishes; only a read can confirm a preview.
+        if observed and self.worker.future is None:
+            self.worker.next_at=min(self.worker.next_at,self.clock())
         self.worker.tick(scope)
+        if scope:
+            self._reconcile_preview(self.worker.view()[0])
         return self.view()
 
     def view(self):
@@ -155,6 +266,13 @@ class RavenRuntime:
             return result
         data=cached["snapshot"]
         offline=cached.get("offline") is True
+        pending=self.preview_started is not None
+        if self.preview is not None and not offline:
+            data=self.preview
+        result["deliveryPending"]=pending
+        result["pendingCommodityKeys"]=sorted({key for values in data.get("_deliveryPending",{}).values() for key in values})
+        result["reportError"]=self.preview_error or ("Local delivery observed; Raven confirmation pending. Reporting disabled." if pending else "")
+        result["localPreviewOnly"]=pending
         cargo=self.state.get("cargo")
         # The shared cart excludes mission-reserved tonnes. Preserve exact
         # legal tagged amounts rather than using a server inventory.
@@ -182,6 +300,8 @@ class RavenRuntime:
                 result.update(self.module.cart_view(data,cargo,market,construction=construction,**args))
                 focus=(self.state.get("status") or {}).get("guiFocus")
                 result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)))
+                if pending:
+                    result["stale"]=True
         except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
             result.update(error="Raven logistics unavailable",stale=True,connected=False)
         return result
@@ -223,3 +343,4 @@ class RavenRuntime:
         self.stop.set()
         self.worker.close()
         self.scope=self.state=self.snapshot=None
+        self._reset_preview()
