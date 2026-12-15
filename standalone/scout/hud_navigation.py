@@ -123,7 +123,17 @@ class NavigationRuntime:
             self.index+=1
             self.arrived=arrived
             if self.index==len(names)-1:
-                self.completion_candidate=(key,arrived)
+                # A historical location or a replayed final jump is not proof
+                # of a fresh completion. Require the reader's live append event.
+                events=(snapshot.get("hudObservation") or {}).get("events",[])
+                if arrived>=stamp(route["activatedAt"]) and any(
+                    isinstance(e,dict) and e.get("journalEvent")=="FSDJump"
+                    and stamp(e.get("timestamp"))==arrived
+                    and e.get("commander")==state["commander"]
+                    and e.get("system")==current
+                    and e.get("systemAddress")==nav.get("address")
+                    and nav.get("address") is not None for e in events):
+                    self.completion_candidate=(key,arrived)
         elif self.index is not None and matches and self.index not in matches:
             # Suppress guidance at skipped/backwards waypoints without
             # destroying the last verified sequential checkpoint.
