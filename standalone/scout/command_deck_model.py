@@ -18,7 +18,9 @@ def mapping(value):
 def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
-    display=mapping(mapping(bridge).get("shipDisplay")) if type(age) in (int,float) and 0<=age<=5 else {}
+    current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
+             and mapping(snapshot).get("unread") is False and mapping(snapshot).get("hudCompatibilityReady") is True)
+    display=mapping(mapping(bridge).get("shipDisplay")) if current else {}
     ship=mapping(mapping(bridge).get("ship")) if display else {}
     fields={key:numeric(display.get(key)) for key in ("fuelMain","fuelReserve","cargo","currentMass","currentJumpRange")}
     fields["fuelCapacity"]=numeric(ship.get("fuelCapacity"))
