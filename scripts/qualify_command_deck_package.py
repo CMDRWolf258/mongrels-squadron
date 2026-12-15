@@ -19,10 +19,11 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
     env=os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
     result=subprocess.run([str(exe),"--command-deck-renderer-test",str(report)],
-                          input=encode(model),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                          input=encode(model),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                           cwd=work,env=env,timeout=100,check=False)
     if result.returncode!=0 or not report.is_file():
         raise RuntimeError("Packaged Command Deck renderer did not qualify")
     data=json.loads(report.read_text(encoding="utf-8"))
     print(data)
     assert data.get("ok") is True and data.get("renderer")=="edgechromium"
+    assert result.stdout==b"website_dialog\n", "Expected exactly one allowlisted UI request"
