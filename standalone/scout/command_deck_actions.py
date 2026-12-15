@@ -19,6 +19,9 @@ ACTIONS={
     "diagnostics":None,
     "journal_dialog":None,
     "hud_control":None,
+    "legacy_window":None,
+    "return_to_deck":None,
+    "exit_scout":None,
 }
 PREFERENCES={
     "tray_on":("closeToTray",True),"tray_off":("closeToTray",False),
@@ -26,6 +29,7 @@ PREFERENCES={
     "startup_on":("startWithWindows",True),"startup_off":("startWithWindows",False),
     "theme_imperial":("theme","imperial"),"theme_arctic":("theme","arctic"),
     "animations_on":("animations",True),"animations_off":("animations",False),
+    "primary_on":("primaryDeck",True),"primary_off":("primaryDeck",False),
     "compact_on":("compact",True),"compact_off":("compact",False),
 }
 MAX_ACTION=64
@@ -61,6 +65,17 @@ def dispatch(app,action):
     if REPORTING_CAPABLE or app.closed:
         return False
     encode_action(action)
+    if action=="legacy_window":
+        app.show_window()
+        return True
+    if action=="return_to_deck":
+        return app.request_deck_focus()
+    if action=="exit_scout":
+        from tkinter import messagebox
+        app.show_window()
+        if messagebox.askyesno("Exit Mongrel Scout","Exit Scout and stop its local services?",parent=app.root):
+            app.close()
+        return True
     if action in PREFERENCES:
         key,value=PREFERENCES[action]
         return app.apply_deck_preference(key,value)
