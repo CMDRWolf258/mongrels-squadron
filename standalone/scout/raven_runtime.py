@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 from threading import Event
+from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 
 from hud_website_feed import HudFeedWorker
 from inventory import stamp
@@ -19,6 +21,8 @@ MAX_SETTINGS=65536
 REFRESH_SECONDS=45
 MAX_REQUESTS=24
 PREVIEW_SECONDS=120
+RAVEN_WRITE_RELEASE_ENABLED=False
+MAX_QUEUE=64
 
 def core_module():
     if getattr(sys,"frozen",False):
@@ -142,6 +146,22 @@ class RavenRuntime:
         self.preview_base=None
         self.seen=set()
         self.refresh_needed=False
+        self.writer=None
+
+    def activate_reporting(self,key,*,confirmed=False):
+        if not RAVEN_WRITE_RELEASE_ENABLED or confirmed is not True or self.scope is None:
+            raise PermissionError("Raven reporting release gate is closed or handoff not confirmed")
+        if not isinstance(key,str) or not 1<=len(key)<=512 or any(not 33<=ord(c)<=126 for c in key):
+            raise ValueError("Invalid Raven credential")
+        if self.writer is not None:
+            raise ValueError("Raven reporting already started")
+        self.writer=RavenWriter(self.module,self.scope,key)
+
+    def stop_reporting(self):
+        if self.writer is not None:
+            writer,self.writer=self.writer,None
+            writer.close()
+            self.preview_error="Raven reporting stopped; verify any outstanding deliveries."
 
     def _reset_preview(self):
         self.cursor=self.epoch=None
@@ -169,11 +189,17 @@ class RavenRuntime:
               and type(row.get("seq")) is int and self.cursor<row["seq"]<=latest]
         previous=self.cursor
         self.cursor=latest
-        if [row["seq"] for row in rows]!=list(range(previous+1,latest+1)):
+        if len(rows)!=latest-previous or any(row["seq"]!=previous+i+1 for i,row in enumerate(rows)):
+            if self.writer is not None:
+                self.writer.block("Construction event coverage interrupted; verify Raven.")
             self.preview=None
             self.targets=[]
             self.preview_error="Construction event coverage interrupted; verify Raven."
             return True
+        if self.writer is not None:
+            for row in rows:
+                if row.get("commander")==self.scope[1]:
+                    self.writer.enqueue(row)
         # Only use a server snapshot already known before the local event.
         # Do not subtract a delta from a refresh that might already include it.
         base=self.preview or (old_cache or {}).get("snapshot")
@@ -246,6 +272,7 @@ class RavenRuntime:
     def publish(self,scope,snapshot,state):
         changed=scope!=self.scope
         if changed:
+            self.stop_reporting()
             self.scope=scope
             self.settings=read_settings(self.root,scope[1]) if scope else default_settings()
             self.last_manual=None
@@ -264,14 +291,20 @@ class RavenRuntime:
         self.worker.tick(scope)
         if scope:
             self._reconcile_preview(self.worker.view()[0])
+            if self.writer is not None and self.writer.tick():
+                self.refresh_needed=True
         return self.view()
 
     def view(self):
+        writer=self.writer
         result={"enabled":self.scope is not None,**self.settings,"connected":False,
-                "refreshing":self.worker.future is not None,"reportingEnabled":False,
+                "refreshing":self.worker.future is not None,"reportingEnabled":bool(writer and not writer.blocked),
                 "offlineSnapshot":False,"stale":False,"error":"","rows":[],"projects":[],"availableProjects":[]}
         if self.scope is None:
             return result
+        if writer is not None:
+            result.update(reportQueue=len(writer.queue)+(1 if writer.future is not None else 0),
+                reportError=writer.error)
         cached,status=self.worker.view()
         if cached is None:
             result["error"]=status.get("error") or "Raven refresh pending"
@@ -283,7 +316,9 @@ class RavenRuntime:
             data=self.preview
         result["deliveryPending"]=pending
         result["pendingCommodityKeys"]=sorted({key for values in data.get("_deliveryPending",{}).values() for key in values})
-        result["reportError"]=self.preview_error or ("Local delivery observed; Raven confirmation pending. Reporting disabled." if pending else "")
+        result["reportError"]=(writer.error if writer else "") or self.preview_error or (
+            ("Local delivery observed; Raven confirmation pending." if writer else
+            "Local delivery observed; Raven confirmation pending. Reporting disabled.") if pending else "")
         result["localPreviewOnly"]=pending
         cargo=self.state.get("cargo")
         # The shared cart excludes mission-reserved tonnes. Preserve exact
@@ -352,7 +387,92 @@ class RavenRuntime:
         return {"ok":True,"colonization":self.view()}
 
     def close(self):
+        self.stop_reporting()
         self.stop.set()
         self.worker.close()
         self.scope=self.state=self.snapshot=None
         self._reset_preview()
+
+
+class RavenWriter:
+    """Single live writer, using the legacy adapter's shared durable fingerprint ledger.
+
+    The release gate is closed. No automatic re-arm, no historical import, no
+    automatic retry on uncertain outcomes; stopping invalidates queued work.
+    The credential stays in process memory only for the explicitly armed run.
+    """
+    def __init__(self,module,scope,key):
+        self.module=module
+        self.scope=scope
+        self.key=key
+        self.stop=Event()
+        self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutRavenWrite")
+        self.queue=deque()
+        self.future=None
+        self.blocked=False
+        self.error=""
+
+    def block(self,reason):
+        self.blocked=True
+        self.error=reason
+        self.stop.set()
+        self.queue.clear()
+
+    def enqueue(self,row):
+        if self.blocked or self.stop.is_set() or not RAVEN_WRITE_RELEASE_ENABLED:
+            return
+        if len(self.queue)>=MAX_QUEUE:
+            self.block("Raven report queue full; verify outstanding deliveries.")
+            return
+        self.queue.append(row)
+
+    def _send(self,row,key):
+        if not RAVEN_WRITE_RELEASE_ENABLED or self.stop.is_set():
+            return "stopped"
+        entry=row.get("entry") or {}
+        when=stamp(entry.get("timestamp"))
+        if when is None or not 0<=(datetime.now(timezone.utc)-when).total_seconds()<=120:
+            return "expired"
+        if row.get("commander")!=self.scope[1]:
+            return "scope_changed"
+        # The legacy adapter records its fingerprint BEFORE the write.
+        # Keep the same ledger path as EDMC for a safe local handoff.
+        module=self.module
+        stop=self.stop
+        class GuardedClient(module.RavenClient):
+            def request(self,path,method="GET",body=None,missing=None):
+                if stop.is_set() or not RAVEN_WRITE_RELEASE_ENABLED:
+                    raise module.RavenSyncError("Reporting stopped")
+                return super().request(path,method=method,body=body,missing=missing)
+        try:
+            client=GuardedClient(key)
+            return module.report_live_event(client,row["commander"],row["market"],row["system"],entry)
+        except Exception:
+            # Never replay a delta just because a network response was lost.
+            return "uncertain"
+
+    def tick(self):
+        refresh=False
+        if self.future is not None and self.future.done():
+            try:
+                outcome=self.future.result()
+            except Exception:
+                outcome="uncertain"
+            self.future=None
+            if outcome=="sent":
+                refresh=True
+            elif outcome!="ignored":
+                # A duplicate might be a pending fingerprint from an
+                # interrupted request; do not label it a successful receipt.
+                self.block("Raven report uncertain or not sent; verify inventory and progress. No automatic replay.")
+                refresh=True
+        if not self.blocked and self.future is None and self.queue:
+            row=self.queue.popleft()
+            self.future=self.executor.submit(self._send,row,self.key)
+        return refresh
+
+    def close(self):
+        self.stop.set()
+        self.queue.clear()
+        self.key=""
+        self.executor.shutdown(wait=False,cancel_futures=True)
