@@ -26,3 +26,68 @@ const limited=normalizeScoutActivityBatch({kind:'activity_batch',events:rows},
 assert.equal(limited.events.length,1);
 assert.equal(limited.events[0].effects[0].system,'Other');
 console.log('Standalone historical contract rows accepted by existing server normalizer offline');
+
+
+// Exercise actual authenticated endpoint, in-memory KV only. These synthetic
+// credentials never leave the Node process; there is no real network call.
+const {onRequestPost}=await import('../functions/api/operations/scout-activity.js');
+const {getEvents,mergeEventsWithResult,parseJournal,summarizeEvents}=await import('../lib/frontier.js');
+const {matchVerifiedActivity}=await import('../lib/order-activity.js');
+const token='mscout_'+'Q'.repeat(43);
+const owner='qa-synthetic-owner';
+const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const store=new Map([['wolf-bgs-scout-tokens-v1',JSON.stringify({tokens:{qa:{id:'qa',label:'QA fixture',hash,ownerId:owner,ownerCommander:'Synthetic Pilot',scope:'trusted'}}})]]);
+const env={DAILY_ORDERS:{async get(key,{type}={}){const raw=store.get(key);return raw===undefined?null:type==='json'?JSON.parse(raw):raw;},async put(key,value){store.set(key,String(value));}}};
+async function submit(row,credential=token){
+  const request=new Request('https://offline.invalid/api/operations/scout-activity',{method:'POST',headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({version:1,kind:'activity_batch',events:[row]})});
+  const response=await onRequestPost({request,env});
+  return {payload:row,status:response.status,raw:await response.text()};
+}
+const receipts=[];
+const tradeRows=rows.filter(r=>r.event==='MarketSell');
+for(const row of tradeRows)receipts.push(await submit(row));
+const tradeReplay=await submit(tradeRows[0]);receipts.push(tradeReplay);
+assert.equal(JSON.parse(tradeReplay.raw).changed,false);
+const missionRow=rows.find(r=>r.event==='MissionCompleted');
+receipts.push(await submit(missionRow),await submit(missionRow));
+assert.equal(JSON.parse(receipts.at(-1).raw).changed,false);
+const rejected=await submit({...tradeRows[0],tradeSource:'mined'});receipts.push(rejected);
+assert.equal(JSON.parse(rejected.raw).rejected,1);
+const unauth=await submit(tradeRows[0],'mscout_'+'X'.repeat(43));receipts.push(unauth);
+assert.equal(unauth.status,401);
+const excludedRow=rows.filter(r=>r.event==='RedeemVoucher'&&r.stationType==='FleetCarrier')[0];
+assert.ok(excludedRow);
+const excludedReceipt=await submit(excludedRow);receipts.push(excludedReceipt);
+assert.equal(JSON.parse(excludedReceipt.raw).excluded,1);
+const actual=await getEvents(env,owner);
+assert.equal(actual.filter(e=>e.type==='market_sell').length,2);
+assert.equal(summarizeEvents(actual).tradeEligibleProfit,200);
+const cycle={cycleId:'qa-cycle',cycleStartedAt:'2026-12-13T00:00:00Z',cycleEndsAt:'2026-12-14T00:00:00Z'};
+const order=(id,system,faction,type)=>({id,system,faction,status:'active',reporting:{type,target:25},workCycle:cycle});
+const matched=matchVerifiedActivity(actual,{orders:[order('source','Diaba','Mongrels','inf'),order('secondary','Other','Other Faction','inf')]});
+assert.equal(matched.orderTotals.find(x=>x.orderId==='source')?.contribution,3);
+assert.equal(matched.orderTotals.find(x=>x.orderId==='secondary')?.contribution,2);
+const classifications=JSON.parse(execFileSync('python3',['scripts/qa_activity_receipts.py'],{input:JSON.stringify(receipts),encoding:'utf8'}));
+assert.deepEqual(classifications.map(x=>x.reason),['activity_normalized','activity_normalized','activity_normalized','activity_normalized','activity_normalized','activity_rejected','authorization_rejected','activity_excluded']);
+assert.deepEqual(classifications.map(x=>x.outcome),['simulated','simulated','simulated','simulated','simulated','review','review','review']);
+console.log('Actual activity endpoint, owner-scoped KV, retry deduplication, mission INF and Scout receipt classification passed offline');
+
+// Diagnostic only: historical colonization identity may split one journal
+// delivery into two records. Do not modify paid reward history in this audit.
+const contribution=rows.find(r=>r.event==='ColonisationContribution');
+const receipt=await submit(contribution);
+assert.equal(JSON.parse(receipt.raw).normalized,1);
+const rawJournal=[
+ {event:'Location',timestamp:contribution.timestamp,StarSystem:contribution.system,SystemAddress:Number(contribution.systemAddress),Docked:true,StationName:contribution.station,StationType:contribution.stationType,StationFaction:{Name:contribution.stationFaction},MarketID:Number(contribution.marketId)},
+ {event:'ColonisationContribution',timestamp:contribution.timestamp,MarketID:Number(contribution.marketId),Contributions:contribution.contributions}
+].map(JSON.stringify).join('\n');
+const capi=parseJournal(rawJournal,[contribution.system]).events.filter(e=>e.type==='colonization_contribution');
+assert.equal(capi.length,1,'Synthetic CAPI contribution must parse');
+const merged=await mergeEventsWithResult(env,owner,capi);
+const contributionRows=merged.events.filter(e=>e.type==='colonization_contribution');
+const tons=contributionRows.reduce((sum,e)=>sum+e.totalTons,0);
+console.log('QA-006 colonization cross-source identity diagnostic: '+JSON.stringify({expectedRows:1,actualRows:contributionRows.length,expectedTons:50,actualTons:tons,duplicate:contributionRows.length!==1||tons!==50}));
+if(process.env.QA_STRICT_COLONIZATION==='1'){
+ assert.equal(contributionRows.length,1);
+ assert.equal(tons,50);
+}
