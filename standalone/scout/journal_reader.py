@@ -20,7 +20,7 @@ from snapshot_contract import SnapshotPreview
 from inventory import stamp
 from hud_observation import HudObservation
 from mission_observation import MissionIntelligence,CargoMissions
-from mining_session import MiningSession
+from mining_session import MiningSession,hold_from_inventory
 
 
 MAX_LINE = 256 * 1024
@@ -593,7 +593,7 @@ class JournalReader:
         if status=="observed" and not unread:
             # The local mining session is separate from cargo ownership and
             # website reporting. HUD projects matching hold evidence below.
-            result["miningSession"]=self.mining.snapshot(None,datetime.now(timezone.utc).timestamp())
+            result["miningSession"]=self.mining.snapshot(hold_from_inventory(self.inventory.snapshot()),datetime.now(timezone.utc).timestamp())
         return result
 
 
