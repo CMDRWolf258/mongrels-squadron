@@ -314,3 +314,53 @@ with TemporaryDirectory() as tmp:
         bridge.close()
         shadow.close()
 print("HUD persistent expedition controls, local headers and stale-context rejection passed")
+
+
+# Live mining session: historical quantities stay excluded, ship cargo and
+# SRV pickups remain distinct, and market estimates require a valid quote.
+from mining_session import MiningSession,hold_from_inventory
+from hud_bridge import project_state
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    journal=directory/"Journal.2026-12-13T080000.01.log"
+    now=datetime.now(timezone.utc)-timedelta(seconds=5)
+    append_event("Fileheader",now,part=1,gameversion="4.0")
+    append_event("LoadGame",now,Commander="Pilot",GameMode="Solo",Ship="sidewinder",ShipID=42)
+    append_event("Location",now,StarSystem="Diaba",SystemAddress=123)
+    append_event("Loadout",now,Ship="sidewinder",ShipID=42,CargoCapacity=100)
+    append_event("MiningRefined",now,Type="platinum",Count=90)
+    shadow=ss.ShadowSurveyor()
+    try:
+        reader=JournalReader(directory,shadow_surveyor=shadow)
+        assert reader.poll()["miningSession"]["status"]=="waiting"
+        append_event("MiningRefined",Type="platinum",Count=2)
+        append_event("Cargo",Vessel="Ship",Count=12,Inventory=[{"Name":"platinum","Count":2},{"Name":"drones","Count":10}])
+        _,snap=Desktop.read(reader,directory)
+        m=snap["miningSession"]
+        assert m["refinedTons"]==2 and m["hold"]["free"]==88 and m["hold"]["limpets"]==10
+        assert project_state(snap,"fixture")["miningSession"]["refinedTons"]==2
+        assert reader.poll()["miningSession"]["refinedTons"]==2
+        append_event("LaunchSRV")
+        append_event("CollectCargo",Type="gold",Count=1)
+        m=reader.poll()["miningSession"]
+        assert m["refinedTons"]==2 and m["surfacePickups"][0]["count"]==1
+        append_event("DockSRV")
+        append_event("FSDJump",StarSystem="Other",SystemAddress=456)
+        assert reader.poll()["miningSession"]["status"]=="ended"
+    finally:
+        shadow.close()
+m=MiningSession()
+t=datetime.now(timezone.utc)-timedelta(seconds=90)
+m.observe("Pilot",{"event":"MiningRefined","timestamp":t.isoformat(),"Type":"platinum","Count":2},
+          "Diaba","123",42)
+hold=hold_from_inventory({"ship":{"CargoCapacity":100},"cargo":{"timestamp":t.isoformat(),
+    "count":12,"items":[{"name":"platinum","count":2},{"name":"drones","count":10}]}})
+at=t.timestamp()+90
+assert m.snapshot(hold,at)["holdValue"] is None
+m.market_snapshot({"timestamp":t.isoformat(),"system":"Diaba","station":"Port One",
+                   "commodities":[{"name":"platinum","sellPrice":50000,"demand":50}]},at)
+view=m.snapshot(hold,at)
+assert view["refinedPerHour"]==80 and view["outputValue"]==100000 and view["holdValue"]==100000
+assert view["fillSeconds"]==3960
+assert m.snapshot(hold,at+21601)["outputValue"] is None
+print("Standalone live mining statistics, verified cargo hold, SRV separation and quote expiry passed")
