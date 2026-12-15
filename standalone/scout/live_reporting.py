@@ -22,7 +22,8 @@ from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_t
 # Deliberate source-level release gate. No CLI flag, setting or env override.
 LIVE_RELEASE_ENABLED=False
 ENDPOINTS={"activity":"/api/operations/scout-activity",
-           "snapshot":"/api/operations/scout-ingest"}
+           "snapshot":"/api/operations/scout-ingest",
+           "mission_sync":"/api/operations/scout-mission-sync"}
 MIN_SEND_INTERVAL=35
 
 
@@ -241,6 +242,8 @@ class LiveDeliveryCapture(DeliveryCapture):
     for the same website owner and journal scope. Uncertain sends still block.
     A local lock is not a server ownership lease.
     """
+    supports_mission_sync=True
+
     def __init__(self,root,clock=None,*,transport=None,resume_pending=False):
         super().__init__(root,clock,transport=transport)
         self.root=Path(root)/"report-delivery-live"
