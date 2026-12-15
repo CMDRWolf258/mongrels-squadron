@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 
 from lifecycle import InstanceLock,settings_root
 from app_support import APP_VERSION
+from release_policy import REPORTING_CAPABLE
 
 MAX_EXE=256*1024*1024
 MAX_REPORT=32768
@@ -51,7 +52,8 @@ def qualify(exe,expected_version=None):
                 or not {"journal","inventory","intelligence","surveyor","readOnly","preferences",
                          "instanceLock","trayBackend","tk"}.issubset(checks)
                 or any(v is not True for v in checks.values())
-                or expected_version is not None and data["version"]!=expected_version):
+                or expected_version is not None and (data["version"]!=expected_version
+                    or data.get("reportingCapable",False) is not REPORTING_CAPABLE)):
             raise ValueError("Executable qualification report invalid")
         return data["version"]
 
