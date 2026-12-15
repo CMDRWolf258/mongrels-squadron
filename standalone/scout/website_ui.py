@@ -9,9 +9,9 @@ from website_credentials import CredentialStore
 from website_identity import check_identity,journal_identity,associate,valid_token
 from website_feed import fetch_feed,lines,SECTIONS
 
-BG="#091017"
-TEXT="#d9edf5"
-ACCENT="#56d7ef"
+BG="#080f19"
+TEXT="#e5edf6"
+ACCENT="#65baff"
 MESSAGES={"invalid_token_format":"Invalid Scout token format.",
           "invalid_or_revoked":"Website rejected the token (invalid or revoked).",
           "owner_not_bound":"Token has no website owner association.",
@@ -43,8 +43,11 @@ class WebsiteDialog:
         self.checked_scope=None
         self.review_dialog=None
         self.window=tk.Toplevel(app.root)
+        from command_ui import style_dialog
+        style_dialog(self.window)
         self.window.title("Mongrel Scout — website identity")
-        self.window.geometry("760x690")
+        self.window.geometry("780x680")
+        self.window.minsize(700,600)
         self.window.configure(bg=BG)
         self.window.protocol("WM_DELETE_WINDOW",self.close)
         tk.Label(self.window,text="MONGRELS WEBSITE CONNECTION",bg=BG,fg=ACCENT,
@@ -52,8 +55,8 @@ class WebsiteDialog:
         tk.Label(self.window,text="Use a separately issued owner-bound Scout token. Identity checks are read-only. "
                  "Reporting requires explicit handoff in a reporting-capable build. No EDMC credential import.",
                  bg=BG,fg=TEXT,wraplength=580,justify="left").pack(anchor="w",padx=15)
-        self.entry=ttk.Entry(self.window,width=64,show="*")
-        self.entry.pack(anchor="w",padx=15,pady=12)
+        self.entry=ttk.Entry(self.window,style="Scout.Dialog.TEntry",width=64,show="*")
+        self.entry.pack(fill="x",padx=15,pady=12)
         self.status=tk.StringVar(value="Enter a token or explicitly load the saved protected credential.")
         tk.Label(self.window,textvariable=self.status,bg=BG,fg=TEXT,wraplength=580,
                  justify="left").pack(anchor="w",padx=15,pady=8)
@@ -65,23 +68,27 @@ class WebsiteDialog:
                  wraplength=580,justify="left").pack(anchor="w",padx=15,pady=5)
         if self.reporting_available:
             self.share_telemetry=tk.BooleanVar(value=False)
-            ttk.Checkbutton(self.window,text="Share current ship data for Route Director (owner only)",
+            ttk.Checkbutton(self.window,style="Scout.Dialog.TCheckbutton",text="Share current ship data for Route Director (owner only)",
                 variable=self.share_telemetry).pack(anchor="w",padx=15)
-            controls=ttk.Frame(self.window)
+            controls=ttk.Frame(self.window,style="Scout.Dialog.TFrame")
             controls.pack(anchor="w",padx=15,pady=5)
-            ttk.Button(controls,text="Start independent reporting",command=self.start_reporting).pack(side="left")
-            ttk.Button(controls,text="Stop reporting",command=self.stop_reporting).pack(side="left",padx=6)
-        for name,action in (("Check website identity",self.check),("Load saved credential",self.load),
+            ttk.Button(controls,style="Scout.TButton",text="Start independent reporting",command=self.start_reporting).pack(side="left")
+            ttk.Button(controls,style="Scout.TButton",text="Stop reporting",command=self.stop_reporting).pack(side="left",padx=6)
+        actions=ttk.Frame(self.window,style="Scout.Dialog.TFrame")
+        actions.pack(fill="x",padx=15,pady=5)
+        for col in range(2):
+            actions.columnconfigure(col,weight=1)
+        for index,(name,action) in enumerate((("Check website identity",self.check),("Load saved credential",self.load),
                             ("Save verified credential",self.save),("Remove saved credential",self.remove),
-                            ("Refresh squadron data (manual)",self.refresh_feed),("Review outstanding reports",self.show_report_review)):
-            button=ttk.Button(self.window,text=name,command=action)
-            button.pack(anchor="w",padx=15,pady=3)
+                            ("Refresh squadron data (manual)",self.refresh_feed),("Review outstanding reports",self.show_report_review))):
+            button=ttk.Button(actions,style="Scout.TButton",text=name,command=action)
+            button.grid(row=index//2,column=index%2,sticky="ew",padx=3,pady=3)
             self.buttons.append(button)
         self.section=tk.StringVar(value=SECTIONS[0])
-        selector=ttk.Combobox(self.window,textvariable=self.section,values=SECTIONS,state="readonly")
+        selector=ttk.Combobox(self.window,style="Scout.Dialog.TCombobox",textvariable=self.section,values=SECTIONS,state="readonly")
         selector.pack(anchor="w",padx=15,pady=(8,3))
         selector.bind("<<ComboboxSelected>>",lambda _:self.render_feed())
-        self.output=tk.Text(self.window,height=12,wrap="word",bg="#111e29",fg=TEXT,state="disabled")
+        self.output=tk.Text(self.window,height=12,wrap="word",bg="#101d2b",fg=TEXT,state="disabled",relief="flat",padx=10,pady=8,highlightthickness=1,highlightbackground="#25394d")
         self.output.pack(fill="both",expand=True,padx=15,pady=(0,12))
         self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
         self.feed_after=self.window.after(1000,self.guard_feed)

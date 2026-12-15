@@ -10,26 +10,29 @@ class RavenDialog:
         self.store=RavenCredentialStore(app.preferences_root)
         self.closed=False
         self.window=tk.Toplevel(app.root)
+        from command_ui import style_dialog
+        style_dialog(self.window)
         self.window.title("Mongrel Scout — Raven connection")
-        self.window.geometry("620x360")
+        self.window.geometry("660x430")
+        self.window.minsize(620,400)
         self.window.protocol("WM_DELETE_WINDOW",self.close)
-        ttk.Label(self.window,text="Raven Colonial",font=("Segoe UI",16,"bold")).pack(anchor="w",padx=16,pady=10)
-        ttk.Label(self.window,text="Construction requirements can be read without a key. Save your own Raven API key for delivery reporting. "
+        ttk.Label(self.window,style="Scout.Dialog.TLabel",text="Raven Colonial",font=("Segoe UI",16,"bold")).pack(anchor="w",padx=16,pady=10)
+        ttk.Label(self.window,style="Scout.Dialog.TLabel",text="Construction requirements can be read without a key. Save your own Raven API key for delivery reporting. "
                   "It is encrypted for this Windows user and never imported from EDMC. Saving does not verify account ownership or enable submissions.",
                   wraplength=570,justify="left").pack(anchor="w",padx=16)
-        self.entry=ttk.Entry(self.window,width=60,show="*")
-        self.entry.pack(anchor="w",padx=16,pady=12)
+        self.entry=ttk.Entry(self.window,style="Scout.Dialog.TEntry",width=60,show="*")
+        self.entry.pack(fill="x",padx=16,pady=12)
         self.status=tk.StringVar(value="Credential not checked.")
-        ttk.Label(self.window,textvariable=self.status,wraplength=570).pack(anchor="w",padx=16)
-        controls=ttk.Frame(self.window)
+        ttk.Label(self.window,style="Scout.Dialog.TLabel",textvariable=self.status,wraplength=570).pack(anchor="w",padx=16)
+        controls=ttk.Frame(self.window,style="Scout.Dialog.TFrame")
         controls.pack(anchor="w",padx=16,pady=8)
         for label,action in (("Load saved key",self.load),("Save key",self.save),("Remove key",self.remove)):
-            ttk.Button(controls,text=label,command=action).pack(side="left",padx=(0,5))
+            ttk.Button(controls,style="Scout.TButton",text=label,command=action).pack(side="left",padx=(0,5))
         if RAVEN_WRITE_RELEASE_ENABLED:
-            ttk.Button(self.window,text="Start Raven reporting",command=self.start).pack(anchor="w",padx=16,pady=4)
-            ttk.Button(self.window,text="Stop and drain Raven reporting",command=self.stop).pack(anchor="w",padx=16,pady=4)
+            ttk.Button(self.window,style="Scout.TButton",text="Start Raven reporting",command=self.start).pack(anchor="w",padx=16,pady=4)
+            ttk.Button(self.window,style="Scout.TButton",text="Stop and drain Raven reporting",command=self.stop).pack(anchor="w",padx=16,pady=4)
         else:
-            ttk.Label(self.window,text="Delivery reporting is disabled in this build.",wraplength=570).pack(anchor="w",padx=16,pady=10)
+            ttk.Label(self.window,style="Scout.Dialog.TLabel",text="Delivery reporting is disabled in this build.",wraplength=570).pack(anchor="w",padx=16,pady=10)
 
     def writer(self):
         bridge=getattr(self.app,"hud_bridge",None)
