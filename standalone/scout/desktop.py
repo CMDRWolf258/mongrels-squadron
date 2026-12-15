@@ -215,12 +215,20 @@ class Desktop:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
             if getattr(self,"hud_bridge",None) is not None:
-                self.hud_bridge.publish(published)
+                reporting=getattr(self,"reporting",None)
+                authority=reporting.route_authority() if reporting is not None else None
+                self.hud_bridge.publish(published,route_authority=authority)
+                self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
                 self.dev_bridge.publish(published)
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key, value in display_snapshot(snapshot).items():
             self.labels[key].set(value)
+
+    def copy_route_system(self,system):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(system)
+        self.root.update_idletasks()
 
     def choose(self):
         chosen = filedialog.askdirectory(parent=self.root, initialdir=str(self.directory))
@@ -370,9 +378,21 @@ class Desktop:
         if self.closed or self.reporting_action is not None or not self.reporting_owned:
             return False
         self.reporting.request_stop()
-        self.reporting_action=("stop",self.executor.submit(self.reporting.close))
+        bridge=getattr(self,"hud_bridge",None)
+        if bridge is not None:
+            bridge.invalidate_route_authority()
+        self.reporting_action=("stop",self.executor.submit(self._finish_reporting_stop,self.reporting,bridge))
         self.reporting_message="Stopping reporting…"
         return True
+
+    @staticmethod
+    def _finish_reporting_stop(reporting,bridge):
+        if bridge is not None and bridge.route_controls is not None:
+            # Wait for the bounded in-flight route request before releasing
+            # reporting ownership. No new mutation can pass the authority guard.
+            with bridge.route_controls.lock:
+                pass
+        reporting.close()
 
     def save_background(self):
         try:
@@ -502,7 +522,7 @@ class Desktop:
             return
         if not messagebox.askyesno("Standalone HUD integration preview",
             "Close EDMC first. This preview supplies core flight, cargo, docking, bounty and carrier event data. "
-            "Dashboard and fuel estimates depend on fresh matching observations. If a protected website credential is saved, read-only squadron information refreshes automatically while connected. Raven can read projects for your observed commander; no deliveries will be reported. Navigation and other controls are not ready. "
+            "Dashboard and fuel estimates depend on fresh matching observations. If a protected website credential is saved, read-only squadron information refreshes automatically while connected. Raven can read projects for your observed commander; no deliveries will be reported. Route planning and clipboard controls require the verified reporting handoff and owner ship sharing. "
             "Website reporting stays unchanged. To restore EDMC, disconnect this preview and reopen EDMC.",
             parent=self.root):
             return
@@ -515,7 +535,8 @@ class Desktop:
             messagebox.showwarning("HUD integration preview","The Scout bridge port is occupied. No connection was changed.",parent=self.root)
             return
         self.hud_bridge=bridge
-        bridge.publish(self.last_snapshot)
+        reporting=getattr(self,"reporting",None)
+        bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None)
         self.hud_button.configure(text="Disconnect HUD integration preview")
 
     def close_hud_bridge(self):

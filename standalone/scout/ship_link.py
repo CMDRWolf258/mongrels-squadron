@@ -79,6 +79,8 @@ class TelemetryPublisher:
         self.stop=Event()
         self.next_at=0
         self.last_observed=None
+        self.pending=None
+        self.confirmed=None
         self.status="waiting_for_current_ship"
         self.closed=False
 
@@ -94,6 +96,8 @@ class TelemetryPublisher:
             except Exception:
                 self.status="telemetry_unavailable"
             self.future=None
+            self.confirmed=self.pending if self.status=="stored" else None
+            self.pending=None
             self.next_at=now+(INTERVAL if self.status in ("stored","older_observation") else FAILURE_INTERVAL)
         if now<self.next_at:
             return
@@ -105,6 +109,7 @@ class TelemetryPublisher:
             return
         self.last_observed=data["observedAt"]
         self.status="sending"
+        self.pending=data
         self.future=self.executor.submit(self._send,data)
 
     def _send(self,data):
@@ -119,4 +124,5 @@ class TelemetryPublisher:
             self.stop.set()
             self.executor.shutdown(wait=True,cancel_futures=True)
             self.future=None
+            self.pending=self.confirmed=None
             self.status="stopped"
