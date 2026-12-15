@@ -15,7 +15,7 @@ import time
 
 from dev_bridge import LocalServer,project
 from inventory import stamp
-from inventory_comparison import quantity
+from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
 
 PORT=43857
@@ -68,7 +68,7 @@ def project_state(snapshot,session):
                 if not name or count is None or theft is None or theft>count:
                     valid=False
                     break
-                key=name.casefold()
+                key=commodity_key(name)
                 if theft:
                     stolen.append({"name":name,"key":key,"count":theft})
                 clean=count-theft
@@ -119,7 +119,10 @@ class HudBridge:
         self.thread=None
 
     def publish(self,snapshot):
-        state=project_state(snapshot,self.session)
+        try:
+            state=project_state(snapshot,self.session)
+        except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
+            state=None
         with self.lock:
             self.state=state
             self.published=self.clock()
