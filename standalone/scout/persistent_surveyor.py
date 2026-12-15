@@ -25,6 +25,8 @@ class PersistentSurveyor:
         self.current=None
         self.cached=None
         self.dirty=True
+        self.resume_version=None
+        self.resume_identity=False
 
     @staticmethod
     def context(reader):
@@ -65,10 +67,50 @@ class PersistentSurveyor:
         self.cached=None
         self.current=None
 
+    def resume_clean_session(self,reader,header):
+        if self.status!="session_ended":
+            return False
+        when=stamp(header.get("timestamp")) if isinstance(header,dict) else None
+        if (when is None or not 0<=(datetime.now(timezone.utc)-when).total_seconds()<=120
+                or str(reader.directory.resolve())!=self.scope[0]
+                or reader.observation.commander!=self.scope[2]):
+            self.pause("session_continuity_unverified")
+            return False
+        self.resume_version=header["gameversion"]
+        self.resume_identity=False
+        self.status="resuming"
+        return True
+
     def observe(self,reader,event,*,live_append):
+        kind=event.get("event")
+        if self.status=="resuming":
+            obs=reader.observation
+            if (obs.game_version!=self.resume_version
+                    or (obs.commander and obs.commander!=self.scope[2])
+                    or kind=="Shutdown"):
+                self.pause("session_identity_unverified")
+                return
+            if kind=="LoadGame":
+                if not live_append or obs.commander!=self.scope[2] or obs.game_mode not in ("Open","Solo","Group"):
+                    self.pause("session_identity_unverified")
+                    return
+                self.resume_identity=True
+            if kind in ("Location","FSDJump","CarrierJump") and self.resume_identity:
+                nav=reader.navigation.system or {}
+                if not live_append or not address(nav.get("address")):
+                    self.pause("session_location_unverified")
+                    return
+                self.scope=self.context(reader)
+                self.current=(nav["name"],nav["address"])
+                self.status="active"
+                self.dirty=True
+            elif kind in self.ledger.SURVEY_EVENTS:
+                self.pause("session_location_unverified")
+                return
+            else:
+                return
         if self.status!="active":
             return
-        kind=event.get("event")
         if kind=="Shutdown":
             # The HUD epoch resets at Shutdown. Finish may commit only the
             # pending rows from the same commander and journal folder.
@@ -90,6 +132,12 @@ class PersistentSurveyor:
         self.pending.append((dict(event),nav["name"],nav["address"]))
 
     def finish(self,reader,snapshot):
+        if self.status=="resuming":
+            if (snapshot.get("status")!="observed" or reader.activity is None
+                    or reader.activity.gap or reader.discarding
+                    or reader.observation.shutdown_observed):
+                self.pause("session_continuity_unverified")
+            return self.view()
         if self.status!="active":
             return self.view()
         shutdown=reader.observation.shutdown_observed
@@ -99,8 +147,17 @@ class PersistentSurveyor:
             self.pause("journal_scope_changed")
             return self.view()
         if snapshot.get("unread"):
-            # Wait for the next poll, but do not commit a partial journal batch.
-            return {"status":"catching_up","data":None}
+            # A newer file can exist while the prior clean shutdown is drained.
+            # Commit only when the old file is still identical and fully read.
+            drained=False
+            if shutdown and snapshot.get("replayingPriorPart") and reader.path is not None:
+                try:
+                    stat=reader.path.stat()
+                    drained=(stat.st_dev,stat.st_ino)==reader.identity and stat.st_size==reader.offset
+                except OSError:
+                    pass
+            if not drained:
+                return {"status":"catching_up","data":None}
         if (reader.activity is None or reader.activity.gap or reader.partial_line
                 or reader.discarding or (not shutdown and not reader.reporting_evidence(snapshot,require_recent=False))):
             self.pause("journal_coverage_unverified")

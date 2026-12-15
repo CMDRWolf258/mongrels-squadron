@@ -217,7 +217,7 @@ class Desktop:
         if getattr(self,"persistent_surveyor_button",None) is not None:
             view=(snapshot or {}).get("persistentSurveyor") or {}
             status=view.get("status")
-            self.surveyor_active=status in ("active","catching_up","current_system_unavailable")
+            self.surveyor_active=status in ("active","catching_up","current_system_unavailable","resuming","session_ended")
             self.persistent_surveyor_button.configure(text="Pause persistent Surveyor" if self.surveyor_active else "Enable persistent Surveyor")
         if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
