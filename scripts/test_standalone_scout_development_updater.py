@@ -84,3 +84,29 @@ if os.name == "nt":
         wait_for_previous(child.pid)
         assert child.poll() == 0
 print("Windows process exit handoff fixture passed (on Windows)")
+
+
+# The default updater must not select the reporting-capable channel.
+from release_policy import CHANNEL,REPORTING_CAPABLE,VERSION
+assert CHANNEL=="standalone-scout-development" and REPORTING_CAPABLE is False and VERSION=="0.1.0-dev.1"
+candidate={**release,"tag_name":"mongrel-scout-rc-"+commit[:12]}
+assert choose([candidate],41) is None
+from setup_desktop import package,launch
+with TemporaryDirectory() as tmp:
+    folder=Path(tmp)
+    exe=folder/"MongrelScout.exe"
+    exe.write_bytes(b"fixture")
+    manifest={"schema":1,"channel":"standalone-scout-candidate","version":VERSION,
+              "commit":commit,"reportingEnabled":True,"filename":"MongrelScout.exe","sha256":hash_file(exe)}
+    (folder/"Scout-build.json").write_text(json.dumps(manifest))
+    try:
+        package(folder)
+        raise AssertionError("Development installer accepted reporting-capable package")
+    except ValueError:
+        pass
+    with patch("setup_desktop.CHANNEL","standalone-scout-candidate"),patch("setup_desktop.REPORTING_CAPABLE",True):
+        assert package(folder)[0]==exe
+        with patch("setup_desktop.subprocess.Popen") as popen:
+            launch(exe)
+            assert popen.call_args.args[0]==[str(exe),"--show-window"]
+print("Separate reporting candidate and development channel isolation passed")
