@@ -27,6 +27,7 @@ from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
 from hud_navigation import NavigationRuntime
 from hud_exploration import exploration_state
+from mining_archive import read_archive,PATHS as MINING_PATHS
 
 PORT=43857
 MAX_AGE=5
@@ -167,6 +168,10 @@ class HudBridge:
         self.event_base=0
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
+        self.preferences_root=preferences_root
+        self.mining_reader=read_archive
+        self.mining_lock=threading.Lock()
+        self.mining_closed=False
         self.navigation=NavigationRuntime(preferences_root)
         self.completion_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutRouteCompletion") if preferences_root is not None else None
         self.completion_future=None
@@ -358,6 +363,24 @@ class HudBridge:
                     pending[3].set_result(fail("surveyor_context_changed"))
                 return None
             return pending
+
+    def mining_read(self,path):
+        if not self.mining_lock.acquire(blocking=False):
+            return fail("mining_request_busy")
+        try:
+            with self.lock:
+                if self.mining_closed:
+                    return fail("mining_archive_unavailable")
+                health=urlsplit(path).path=="/v1/mining/health"
+                context=self._route_context() if health else None
+                if health and context is None:
+                    return fail("site_admin_required")
+            def guard():
+                with self.lock:
+                    return not self.mining_closed and (not health or self._route_context()==context)
+            return self.mining_reader(self.preferences_root,path,context[1] if context else None,guard=guard)
+        finally:
+            self.mining_lock.release()
 
     def _tick_completion(self):
         # GUI thread under self.lock. Never perform network work here.
@@ -583,6 +606,8 @@ class HudBridge:
                 if not self.local_client():
                     return self.reply(403,{"ok":False,"error":"local_client_required"})
                 path=urlsplit(self.path)
+                if path.path in MINING_PATHS:
+                    return self.reply(200,owner.mining_read(self.path))
                 if path.path=="/v1/route":
                     try:
                         q=parse_qs(path.query,strict_parsing=True,max_num_fields=1)
@@ -666,6 +691,10 @@ class HudBridge:
         return "http://127.0.0.1:"+str(self.server.server_port)
 
     def close(self):
+        with self.lock:
+            self.mining_closed=True
+        with self.mining_lock:
+            pass
         with self.lock:
             self.surveyor_enabled=False
             if self.surveyor_pending is not None:
