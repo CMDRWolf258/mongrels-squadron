@@ -57,6 +57,16 @@ class WebsiteDialog:
         tk.Label(self.window,textvariable=self.status,bg=BG,fg=TEXT,wraplength=580,
                  justify="left").pack(anchor="w",padx=15,pady=8)
         self.buttons=[]
+        from live_reporting import LIVE_RELEASE_ENABLED
+        self.reporting_available=LIVE_RELEASE_ENABLED
+        self.reporting_status=tk.StringVar(value=getattr(app,"reporting_message","Reporting disabled"))
+        tk.Label(self.window,textvariable=self.reporting_status,bg=BG,fg=ACCENT,
+                 wraplength=580,justify="left").pack(anchor="w",padx=15,pady=5)
+        if self.reporting_available:
+            controls=ttk.Frame(self.window)
+            controls.pack(anchor="w",padx=15,pady=5)
+            ttk.Button(controls,text="Start independent reporting",command=self.start_reporting).pack(side="left")
+            ttk.Button(controls,text="Stop reporting",command=self.stop_reporting).pack(side="left",padx=6)
         for name,action in (("Check website identity",self.check),("Load saved credential",self.load),
                             ("Save verified credential",self.save),("Remove saved credential",self.remove),
                             ("Refresh squadron data (manual)",self.refresh_feed)):
@@ -71,6 +81,28 @@ class WebsiteDialog:
         self.output.pack(fill="both",expand=True,padx=15,pady=(0,12))
         self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
         self.feed_after=self.window.after(1000,self.guard_feed)
+
+    def start_reporting(self):
+        if not self.reporting_available or self.closed or self.future is not None:
+            return
+        if not self.verified():
+            self.status.set("Check website identity before starting independent reporting.")
+            return
+        if not messagebox.askyesno("Transfer reporting to Mongrel Scout",
+            "Before continuing, close EDMC Scout, confirm its outgoing reports have finished, "
+            "revoke its old Scout credential and use a separate standalone credential. "
+            "Scout will capture new events and resume only definitely unsent reports belonging to this account. "
+            "Uncertain submissions require review. Confirm that these handoff steps are complete.",
+            parent=self.window):
+            return
+        if not self.verified() or not self.app.request_reporting_start(self.checked_token,
+                confirmed=True,resume_pending=True):
+            self.status.set("Reporting cannot start. Check the current journal and connection state.")
+        self.reporting_status.set(self.app.reporting_message)
+
+    def stop_reporting(self):
+        if self.app.request_reporting_stop():
+            self.reporting_status.set(self.app.reporting_message)
 
     def scope(self):
         commander=journal_identity(self.app.last_snapshot)
@@ -181,6 +213,7 @@ class WebsiteDialog:
     def guard_feed(self):
         if self.closed:
             return
+        self.reporting_status.set(getattr(self.app,"reporting_message","Reporting disabled"))
         if self.future is None and self.checked_token is not None and not self.verified():
             self.clear_verified()
             self.status.set("Identity expired or journal scope changed. Recheck manually.")
@@ -203,6 +236,9 @@ class WebsiteDialog:
         self.status.set("Saved using Windows current-user protection. Recheck identity after restart.")
 
     def remove(self):
+        if getattr(self.app,"reporting_owned",False) or getattr(self.app,"reporting_action",None) is not None:
+            self.status.set("Stop reporting before removing the credential.")
+            return
         if not messagebox.askyesno("Remove local credential","Remove the saved standalone token from this PC? Website revocation is separate.",parent=self.window):
             return
         self.clear_verified()
