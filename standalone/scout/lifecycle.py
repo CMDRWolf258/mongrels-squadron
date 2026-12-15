@@ -33,6 +33,8 @@ def _read_preferences(root: Path) -> tuple[dict, str]:
         for key in ("closeToTray", "launchMinimized"):
             if key in value and type(value[key]) is not bool:
                 return {}, "invalid"
+        if "integrationRestore" in value and not valid_integration_restore(value["integrationRestore"]):
+            return {}, "invalid"
         return value, "loaded"
     except FileNotFoundError:
         return {}, "missing"
@@ -73,6 +75,34 @@ def save_background_preferences(root: Path, close_to_tray: bool, launch_minimize
     value.update(schema=1, closeToTray=close_to_tray, launchMinimized=launch_minimized)
     _save(root, value)
 
+
+def valid_integration_restore(value):
+    if not isinstance(value,dict) or set(value)!={"hud","surveyor"} or type(value["hud"]) is not bool:
+        return False
+    scope=value["surveyor"]
+    if scope is None:
+        return True
+    if not value["hud"] or not isinstance(scope,dict) or set(scope)!={"commander","directory"}:
+        return False
+    commander,folder=scope["commander"],scope["directory"]
+    return (isinstance(commander,str) and 0<len(commander)<=128
+        and not any(ord(c)<32 for c in commander)
+        and isinstance(folder,str) and 0<len(folder)<=4096 and "\0" not in folder
+        and Path(folder).is_absolute())
+
+def load_integration_restore(root):
+    value,status=_read_preferences(root)
+    return value.get("integrationRestore",{"hud":False,"surveyor":None}),status
+
+def save_integration_restore(root,hud,surveyor=None):
+    restore={"hud":hud,"surveyor":surveyor}
+    if not valid_integration_restore(restore):
+        raise ValueError("Invalid integration preferences")
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1,integrationRestore=restore)
+    _save(root,value)
 
 def _save(root: Path, value: dict) -> None:
     raw = json.dumps(value, ensure_ascii=True).encode("utf-8")
