@@ -412,9 +412,9 @@ class ReportingWorker:
         if handoff_confirmed is not True:
             raise PermissionError("Explicit handoff required")
         snapshot=reader.poll()
-        # No source flag or UI acknowledgement can substitute for live-galaxy
-        # evidence. The existing development reader always returns False.
-        if snapshot.get("liveGalaxyVerified") is not True:
+        # Only the local reader's fresh append and release-version evidence
+        # qualifies, not a generic snapshot flag or user acknowledgement.
+        if not reader.reporting_evidence(snapshot):
             raise PermissionError("Live galaxy not verified")
         commander=(snapshot.get("observation") or {}).get("commander")
         transport=WebsiteTransport(token,commander,handoff_confirmed=True,
@@ -425,7 +425,7 @@ class ReportingWorker:
                 raise PermissionError("Reporting stopping")
             # Re-read after the HTTPS check so the capture boundary is current.
             snapshot=reader.poll()
-            if snapshot.get("liveGalaxyVerified") is not True:
+            if not reader.reporting_evidence(snapshot):
                 raise PermissionError("Live galaxy not verified")
             capture.arm(reader,snapshot)
         except BaseException:
@@ -444,12 +444,18 @@ class ReportingWorker:
         if self.stopping.is_set() or reader is not self.reader:
             self.close()
             return
-        if (snapshot.get("status")!="observed" or snapshot.get("unread") is not False
-                or snapshot.get("liveGalaxyVerified") is not True):
-            # Temporary catch-up is not proof of failure. Never send while
-            # observations are incomplete, and halt on loss of identity.
-            if snapshot.get("status")!="observed" or snapshot.get("liveGalaxyVerified") is not True:
-                self.capture.halt("journal_verification_lost")
+        if snapshot.get("status")!="observed":
+            self.capture.halt("journal_verification_lost")
+            return
+        if snapshot.get("unread") is not False:
+            return
+        if self.capture.reason=="session_ended":
+            # A clean shutdown ends capture, but already qualified reports can
+            # drain while the owning process is still running.
+            self.capture.tick_delivery()
+            return
+        if not reader.reporting_evidence(snapshot,require_recent=False):
+            self.capture.halt("journal_verification_lost")
             return
         self.capture.tick_delivery()
 
