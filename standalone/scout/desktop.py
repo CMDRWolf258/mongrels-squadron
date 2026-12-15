@@ -87,6 +87,8 @@ class Desktop:
         self.future = None
         self.closed = False
         self.restart_requested = False
+        self.pending_update_setup = None
+        self.update_window = None
         self.last_snapshot = None
         self.last_poll_at = None
         self.hidden = False
@@ -168,6 +170,7 @@ class Desktop:
                        command=self.show_activity).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Development expedition", style="Scout.TButton",
                        command=self.show_expedition).pack(anchor="w", pady=(0, 6))
+        ttk.Button(frame,text="Check for Scout updates",style="Scout.TButton",command=self.show_updates).pack(anchor="w",pady=(0,6))
         self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
         tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
         self.tray_text = tk.StringVar(value="Initializing optional tray…")
@@ -443,6 +446,10 @@ class Desktop:
         field.pack(padx=12,pady=8)
         ttk.Button(window,text="Disable commands",command=lambda:(self.dev_bridge.commands.disable(),window.destroy())).pack(pady=8)
 
+    def show_updates(self):
+        from update_ui import show
+        show(self)
+
     def show_diagnostics(self):
         window = tk.Toplevel(self.root)
         window.title("Scout diagnostics — " + APP_VERSION)
@@ -574,6 +581,17 @@ def main():
         if dev_bridge is not None:
             dev_bridge.close()
         lock.close()
+    if app is not None and isinstance(getattr(app,"pending_update_setup",None),Path):
+        try:
+            from development_updater import launch_setup
+            launch_setup(app.pending_update_setup)
+        except OSError:
+            root=tk.Tk()
+            root.withdraw()
+            messagebox.showerror("Scout update","Could not open Setup. Current installation unchanged.",parent=root)
+            root.destroy()
+            return 1
+        return 0
     if app is not None and app.restart_requested:
         try:
             launch_restart(app.directory)
