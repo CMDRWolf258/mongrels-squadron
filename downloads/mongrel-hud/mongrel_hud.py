@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.67"
+APP_VERSION = "0.18.68"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -7760,6 +7760,7 @@ class MongrelHudApp:
             "scoutEventStatus": getattr(self,"scout_event_status","Waiting for event queue"),
             "profile": profile,
             "scout": state,
+            "ownShipDisplay": self.controller_ship_display(state),
             "navigationArrival": self._arrival_for_controller(),
             "carrierJourney": self.carrier_journey_snapshot(),
             "carrierLive": self.carrier_live_snapshot(),
@@ -7915,6 +7916,12 @@ class MongrelHudApp:
                 status.pop(key, None)
             return own, status, ""
         return own, status, ""
+
+    def controller_ship_display(self, state):
+        """Detached presentation only: never overwrite the raw Scout payload."""
+        own,status,_=self.own_ship_display(state)
+        return {"ship":{key:own.get(key) for key in ("name","type","shieldsUp","hullHealth","currentJumpRange","maxJumpRange","currentMass")},
+                "status":{key:status.get(key) for key in ("fuelMain","fuelReserve","cargo","pips")}}
 
     def combat_panel_texts(self) -> dict[str, str]:
         state = self.scout_state()
