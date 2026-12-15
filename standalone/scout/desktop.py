@@ -66,6 +66,7 @@ class Desktop:
                  dev_bridge=None, bridge_url=None):
         self.root = root
         self.dev_bridge = dev_bridge
+        self.hud_bridge = None
         self.bridge_url = bridge_url
         self.comparison_dialog = None
         self.surveyor_dialog = None
@@ -167,6 +168,8 @@ class Desktop:
         ttk.Button(startup_controls, text="Website identity", style="Scout.TButton",
                    command=self.show_website).pack(side="right", padx=4)
         if self.dev_bridge is not None:
+            self.hud_button = ttk.Button(frame,text="Connect HUD (core preview)",style="Scout.TButton",command=self.toggle_hud_bridge)
+            self.hud_button.pack(anchor="w",pady=(0,6))
             ttk.Button(frame, text="Development bridge connection", style="Scout.TButton",
                        command=self.show_bridge).pack(anchor="w", pady=(0, 6))
             ttk.Button(frame, text="Compare with EDMC Scout", style="Scout.TButton",
@@ -206,6 +209,8 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
+        if getattr(self,"hud_bridge",None) is not None:
+            self.hud_bridge.publish(snapshot)
         if self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
             if self.expedition is not None:
@@ -248,6 +253,10 @@ class Desktop:
                     shadow_surveyor.reset()
                 reader = JournalReader(directory, shadow_surveyor=shadow_surveyor)
             snapshot = reader.poll()
+            # Separate qualification from historical diagnostic and upload flags.
+            snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
+            if snapshot["hudCompatibilityReady"] and reader.activity is not None:
+                snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
             if reporting is not None:
                 reporting.after_poll(reader,snapshot)
                 if reporting.capture is not None:
@@ -472,6 +481,34 @@ class Desktop:
         ttk.Button(window,text="Stage local rehearsal (never submit)",command=stage).pack(pady=4)
         refresh()
 
+    def toggle_hud_bridge(self):
+        if self.hud_bridge is not None:
+            self.close_hud_bridge()
+            return
+        if not messagebox.askyesno("Standalone HUD core preview",
+            "Close EDMC first. This preview supplies system, ship and cargo information only. "
+            "Events, fuel/dashboard, website feed, missions, Raven and other controls are not ready. "
+            "Website reporting stays unchanged. To restore EDMC, disconnect this preview and reopen EDMC.",
+            parent=self.root):
+            return
+        from hud_bridge import HudBridge
+        bridge=HudBridge()
+        try:
+            bridge.start()
+        except OSError:
+            messagebox.showwarning("HUD core preview","The Scout bridge port is occupied. No connection was changed.",parent=self.root)
+            return
+        self.hud_bridge=bridge
+        bridge.publish(self.last_snapshot)
+        self.hud_button.configure(text="Disconnect HUD core preview")
+
+    def close_hud_bridge(self):
+        bridge=getattr(self,"hud_bridge",None)
+        if bridge is not None:
+            self.hud_bridge=None
+            bridge.close()
+            self.hud_button.configure(text="Connect HUD (core preview)")
+
     def show_website(self):
         if self.website_dialog is not None and not self.website_dialog.closed:
             self.website_dialog.window.lift()
@@ -613,6 +650,7 @@ class Desktop:
         if getattr(self,"website_dialog",None) is not None:
             self.website_dialog.close()
         self.tray.close()
+        self.close_hud_bridge()
         self.stop_reporting()
         self.root.destroy()
 
@@ -672,6 +710,9 @@ def main():
             app.stop_reporting()
             app.executor.shutdown(wait=True, cancel_futures=False)
             app.close_surveyor()
+            bridge=getattr(app,"hud_bridge",None)
+            if bridge is not None:
+                bridge.close()
         if dev_bridge is not None:
             dev_bridge.close()
         lock.close()
