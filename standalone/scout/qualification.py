@@ -117,13 +117,36 @@ def qualify(output: Path) -> int:
                     ttk.Label(window, text="Synthetic qualification").pack()
                     window.update_idletasks()
                     checks["tk"] = True
+                    stage="command_shell"
+                    from types import SimpleNamespace
+                    from command_ui import CommandShell
+                    actions=("toggle_hud_bridge","show_website","show_raven_connection","show_report_review","toggle_persistent_surveyor")
+                    invoked=[]
+                    fake=SimpleNamespace(root=window,restore_pending=False,hud_bridge=None,reporting_action=None,
+                        **{action:(lambda a=action:invoked.append(a)) for action in actions})
+                    shell=CommandShell(fake,APP_VERSION,REPORTING_CAPABLE)
+                    shell.bind_page_wheel()
+                    shell.refresh(None,None,None)
+                    checks["commandShellUnknown"]=shell.values["pending"][0].get()=="—"
+                    shell.refresh({"status":"observed","unread":False,"hudCompatibilityReady":True,
+                        "observation":{"commander":"Synthetic","system":"Diaba"},
+                        "dashboardOutbox":{"status":"review_required","states":{"pending":2,"review":1,"acknowledged":3}}},None,1)
+                    for page in shell.pages:
+                        shell.show(page)
+                        window.update_idletasks()
+                    fake.hud_button.invoke()
+                    checks["commandShell"]=(len(shell.pages)==7 and shell.values["commander"][0].get()=="Synthetic"
+                        and shell.values["pending"][0].get()=="2" and shell.values["review"][0].get()=="1"
+                        and invoked==["toggle_hud_bridge"])
+                    shell.refresh(None,None,10)
+                    checks["commandShellStale"]=shell.values["commander"][0].get()=="Commander not observed" and shell.values["pending"][0].get()=="—"
                 finally:
                     window.destroy()
     except Exception as exc:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
