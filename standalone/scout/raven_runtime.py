@@ -366,7 +366,8 @@ class RavenRuntime:
                 construction=bool(dock and any(p.get("marketId")==str(dock) for p in data["projects"]))
                 result.update(self.module.cart_view(data,cargo,market,construction=construction,**args))
                 focus=(self.state.get("status") or {}).get("guiFocus")
-                result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)))
+                result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)),
+                              requirementsObservedAt=cached["snapshot"].get("updatedAt"))
                 if pending:
                     result["stale"]=True
         except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
