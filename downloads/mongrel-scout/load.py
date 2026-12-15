@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.29"
+PLUGIN_VERSION = "1.14.30"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -4328,6 +4328,34 @@ def _get_mission_sync() -> Any:
     return _mission_sync_instance
 
 
+def _merge_synced_cargo_requirement(existing, incoming):
+    """Keep verified progress monotonic; reject incompatible remote quantities."""
+    def valid(row):
+        if not isinstance(row, Mapping):
+            return False
+        total, done = row.get("count"), row.get("delivered")
+        return type(total) is int and type(done) is int and 0 <= done <= total <= 1000000 and total > 0
+
+    def observed(row):
+        try:
+            value = datetime.fromisoformat(str(row.get("updatedAt") or row.get("acceptedAt") or "").replace("Z", "+00:00"))
+            return value if value.tzinfo is not None else None
+        except (ValueError, TypeError, OverflowError):
+            return None
+
+    if not valid(incoming) or observed(incoming) is None:
+        return existing
+    if not valid(existing) or observed(existing) is None:
+        return dict(incoming)
+    if incoming.get("missionId") != existing.get("missionId") or observed(incoming) < observed(existing):
+        return existing
+    if incoming.get("commodity") != existing.get("commodity") or existing["delivered"] > incoming["count"]:
+        return existing
+    if observed(incoming) == observed(existing) and existing["delivered"] >= incoming["delivered"]:
+        return existing
+    return {**incoming, "delivered": max(existing["delivered"], incoming["delivered"])}
+
+
 def _apply_remote_cargo_missions(commander: str, rows: list[dict[str, Any]],
                                  active_ids: set[str]) -> None:
     """Only restore a MissionID Frontier marks active on this PC."""
@@ -4336,6 +4364,8 @@ def _apply_remote_cargo_missions(commander: str, rows: list[dict[str, Any]],
     with _cargo_missions_lock:
         bucket = _cargo_missions.setdefault(cmdr, {})
         for row in rows:
+            if not isinstance(row, Mapping) or type(row.get("count")) is not int or type(row.get("delivered")) is not int or not 0 <= row["delivered"] <= row["count"] <= 1000000 or row["count"] == 0:
+                continue
             incoming = _normalized_cached_mission(row)
             if not incoming:
                 continue
@@ -4344,13 +4374,10 @@ def _apply_remote_cargo_missions(commander: str, rows: list[dict[str, Any]],
                     or not _mission_sync_instance.is_active(cmdr, incoming["missionId"])):
                 continue
             existing = bucket.get(mid)
-            new_time = str(incoming.get("updatedAt") or incoming.get("acceptedAt") or "")
-            old_time = str(existing.get("updatedAt") or existing.get("acceptedAt") or "") if existing else ""
-            if existing and (new_time < old_time or
-                             new_time == old_time and
-                             int(incoming.get("delivered") or 0) <= int(existing.get("delivered") or 0)):
+            merged = _merge_synced_cargo_requirement(existing, incoming)
+            if merged is None or merged == existing:
                 continue
-            bucket[mid] = incoming
+            bucket[mid] = merged
             changed = True
         if not bucket:
             _cargo_missions.pop(cmdr, None)
