@@ -120,6 +120,25 @@ class MiningSession:
         item["count"] += qty
         s["last"], s["lastAt"] = at, entry["timestamp"]
 
+    def market_snapshot(self, data, now):
+        # Only SnapshotPreview's verified station/MarketID/timestamp projection.
+        # A quote may predate the session; it never changes session statistics.
+        if not isinstance(data,dict):
+            return
+        at=self.stamp(data.get("timestamp"))
+        system,station=data.get("system"),data.get("station")
+        if (at is None or not 0<=now-at<=21600 or not system or not station
+                or (self.quote and at<=self.quote["at"])):
+            return
+        prices={}
+        for row in data.get("commodities",[])[:250]:
+            key=_commodity_key(row.get("name"))
+            price,demand=row.get("sellPrice"),row.get("demand")
+            if key and type(price) is int and 0<price<=10**9 and type(demand) is int and demand>0:
+                prices[key]=(price,demand)
+        if prices:
+            self.quote={"at":at,"timestamp":data["timestamp"],"system":system,"station":station,"prices":prices}
+
     def snapshot(self, cargo, now):
         s = self.session
         if not s:
