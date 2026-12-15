@@ -140,6 +140,9 @@ def qualify(output: Path) -> int:
                         and invoked==["toggle_hud_bridge"])
                     shell.refresh(None,None,10)
                     checks["commandShellStale"]=shell.values["commander"][0].get()=="Commander not observed" and shell.values["pending"][0].get()=="—"
+                    checks["commandRecovery"]=(len(shell.values["recovery:Journal"])==1
+                        and "No action if Elite is closed" in shell.values["recovery:Journal"][0].get()
+                        and shell.values["evidence:Squadron feed"][0].get()=="—")
                     stage="command_dialogs"
                     from website_ui import WebsiteDialog
                     from raven_ui import RavenDialog
@@ -169,7 +172,7 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
