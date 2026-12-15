@@ -586,6 +586,9 @@ class Desktop:
                                  worker_pending=self.future is not None and not self.future.done())
             from live_reporting import inspect_live_outbox
             report["productionOutbox"] = inspect_live_outbox(self.preferences_root)
+            if self.hud_bridge is not None:
+                report["hudConnection"]="standalone_core_preview"
+                report["hudCoreReady"]=bool((self.last_snapshot or {}).get("hudCompatibilityReady"))
             output.configure(state="normal")
             output.delete("1.0", "end")
             output.insert("1.0", json.dumps(report, indent=2))
