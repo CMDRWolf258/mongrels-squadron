@@ -15,13 +15,57 @@ def numeric(value):
 def mapping(value):
     return value if isinstance(value,dict) else {}
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None):
+def activity_view(snapshot,fresh):
+    history=mapping(mapping(snapshot).get("commanderActivity")) if fresh else {}
+    sessions=history.get("sessions")
+    if not isinstance(sessions,list):
+        return []
+    result=[]
+    # Bounded display data; never pass raw journal records or ledger objects.
+    for session in sessions[:3]:
+        if not isinstance(session,dict):
+            continue
+        rows=session.get("rows")
+        if not isinstance(rows,list):
+            continue
+        totals=mapping(session.get("totals"))
+        categories=("Missions","Trade","Combat","Exploration","Colonization","Mining","Exobiology")
+        items=[]
+        for row in reversed(rows[-25:]):
+            if not isinstance(row,dict) or row.get("category") not in categories:
+                continue
+            value=row.get("value")
+            items.append({**{k:label(row.get(k))[:64] for k in ("time","category","event","system","station","status","unit")},
+                          "value":value if type(value) is int and abs(value)<=10**15 else None})
+        result.append({"session":label(session.get("session")),"closed":session.get("closed") is True,
+                       "retained":len(rows),"omitted":numeric(session.get("omitted")) or 0,
+                       "totals":{k:{name:numeric(mapping(totals.get(k)).get(name)) for name in ("count","qualifiedValue")} for k in categories},
+                       "rows":items})
+    return result
+
+def local_ship_projection(snapshot):
+    """Pure display projection, not an active HUD bridge or a route authority."""
+    from hud_observation import ship_display
+    inv=mapping(mapping(snapshot).get("inventory"))
+    raw=mapping(inv.get("ship"))
+    capacity=mapping(raw.get("FuelCapacity"))
+    ship={"shipId":raw.get("shipId"),"cargoCapacity":raw.get("CargoCapacity"),
+          "unladenMass":raw.get("UnladenMass"),"maxJumpRange":raw.get("MaxJumpRange"),
+          "fuelCapacity":capacity.get("Main"),"fuelReserveCapacity":capacity.get("Reserve")}
+    cargo=mapping(inv.get("cargo"))
+    manifest={"used":cargo.get("count"),"updatedAt":cargo.get("timestamp")} if cargo and not inv.get("cargoAwaitingSidecar") else None
+    return ship,ship_display(snapshot,ship,manifest)
+
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
              and mapping(snapshot).get("unread") is False and mapping(snapshot).get("hudCompatibilityReady") is True)
     display=mapping(mapping(bridge).get("shipDisplay")) if current else {}
     ship=mapping(mapping(bridge).get("ship")) if display else {}
+    if current and not bridge_open and not display:
+        ship,display=local_ship_projection(snapshot)
+        display=mapping(display)
     fields={key:numeric(display.get(key)) for key in ("fuelMain","fuelReserve","cargo","currentMass","currentJumpRange")}
     fields["fuelCapacity"]=numeric(ship.get("fuelCapacity"))
     fields["fuelReserveCapacity"]=numeric(ship.get("fuelReserveCapacity"))
@@ -37,6 +81,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     result=mapping(prefs.get("result"))
     if type(result.get("sequence")) is int and result["sequence"]>=0 and type(result.get("ok")) is bool:
         settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
+    setup=mapping(connections)
+    connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
+    fresh=type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed" and mapping(snapshot).get("unread") is False
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
     return {"schema":SCHEMA,"mode":"read-only-preview",
@@ -45,7 +92,8 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),
             "services":[{k:label(s[k]) for k in ("label","state","tone","detail")} for s in view["services"]],
             "queue":{key:label(view[key]) for key in ("pending","review","acknowledged")},
-            "telemetry":fields,"settings":settings,
+            "telemetry":fields,"settings":settings,"connections":connection_state,
+            "activity":activity_view(snapshot,fresh),
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],
             "exploration":[label(x) for x in view["exploration"]]}
