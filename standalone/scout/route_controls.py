@@ -16,6 +16,7 @@ from website_credentials import CredentialStore
 from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
 from hud_navigation import ROUTE_ID,number
 from navigation_observation import label
+from inventory import stamp
 
 ENDPOINT="/api/hud/route"
 LIMIT=512*1024
@@ -28,11 +29,17 @@ def normalize_request(value):
         return None
     action=value.get("action")
     ident=value.get("routeId","")
-    if action not in ("read","plot","check","start","stop","copy") or not isinstance(ident,str) or (ident and not ROUTE_ID.fullmatch(ident)):
+    if action not in ("read","plot","check","start","stop","copy","complete") or not isinstance(ident,str) or (ident and not ROUTE_ID.fullmatch(ident)):
         return None
-    if action in ("check","start") and not ident:
+    if action in ("check","start","complete") and not ident:
         return None
     result={"action":action,"routeId":ident}
+    if action=="complete":
+        ship,system=label(value.get("ship")),label(value.get("system"))
+        activated=value.get("activatedAt")
+        if not ship or not system or stamp(activated) is None:
+            return None
+        result.update(ship=ship,system=system,activatedAt=activated)
     if action!="plot":
         return result
     mode=value.get("mode","neutron")

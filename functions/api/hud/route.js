@@ -70,7 +70,7 @@ export async function onRequestPost({request,env}){
     }
     if(body.action==='complete'){
       const result=await completeRoute(env,{
-        routeId:body.routeId,ship:body.ship,system:body.system,
+        routeId:body.routeId,ship:body.ship,system:body.system,activatedAt:body.activatedAt,
       });
       return reply(result,result.ok?200:409);
     }

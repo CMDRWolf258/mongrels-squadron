@@ -970,3 +970,64 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Route Director owner-gated transport, telemetry matching and confirmed-route clipboard fixtures passed")
+
+
+# Restore the exact active route's intermediate progress and never replay a
+# completion after a crash or infer one from a historical destination.
+from route_store import RouteStore
+from hud_navigation import NavigationRuntime
+now=datetime.now(timezone.utc)
+t0=(now-timedelta(seconds=10)).isoformat()
+t1=(now-timedelta(seconds=5)).isoformat()
+t2=(now-timedelta(seconds=2)).isoformat()
+route={"id":"12345678-1234-1234-1234-123456789012","ship":"Test",
+    "source":"Diaba","destination":"Destination","routeType":"neutron_replot_waypoints",
+    "autoCopy":True,"activatedAt":t0,"waypoints":[{"system":"Diaba"},{"system":"Destination"}]}
+state={"commander":"Synthetic","ship":{"shipId":42,"name":"Test"},
+    "system":{"name":"Diaba"},"siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route}}
+snap={"navigationObservation":{"system":{"name":"Diaba","address":"123","observedAt":t0,"source":"Location"}}}
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    nav=NavigationRuntime(root)
+    assert nav.publish(state,snap)["nextSystem"]=="Destination"
+    state["system"]["name"]="Intermediate"
+    snap["navigationObservation"]["system"]={"name":"Intermediate","address":"456","observedAt":t1,"source":"FSDJump"}
+    assert nav.publish(state,snap)["nextSystem"]=="Destination"
+    recovered=NavigationRuntime(root)
+    assert recovered.publish(state,snap)["checkpointRecovered"]
+    assert recovered.last["nextSystem"]=="Destination"
+    # Same route ID but a different activation cannot reuse this checkpoint.
+    changed=deepcopy(state)
+    changed["siteFeed"]["navigationRoute"]["activatedAt"]=t1
+    assert not NavigationRuntime(root).publish(changed,snap)["active"]
+    state["system"]["name"]="Destination"
+    snap["navigationObservation"]["system"]={"name":"Destination","address":"789","observedAt":t2,"source":"FSDJump"}
+    snap["hudObservation"]={"events":[{"journalEvent":"FSDJump","timestamp":t2,
+        "commander":"Synthetic","system":"Destination","systemAddress":"789"}]}
+    state["navigation"]=recovered.publish(state,snap)
+    assert state["navigation"]["completed"]
+    key,command=recovered.completion_request(state,now=now)
+    assert command["activatedAt"]==t0 and command["system"]=="Destination"
+    assert normalize_request(command)==command
+    assert recovered.store.claim(key)
+    assert not RouteStore(root).claim(key)
+    assert recovered.completion_request(state,now=now) is None
+    restarted=NavigationRuntime(root)
+    state["navigation"]=restarted.publish(state,snap)
+    assert state["navigation"]["completed"] and state["navigation"]["completionStatus"]=="attempted"
+    assert restarted.completion_request(state,now=now) is None
+    restarted.store.resolve(key,"review")
+    assert RouteStore(root).completion(key)=="review"
+    assert not RouteStore(root).claim(key)
+    # Reaching the destination on initial replay is never a new completion.
+    assert NavigationRuntime(root).publish(state,snap)["completed"]
+
+# Invalid public completion cannot be used to mutate a server route.
+with TemporaryDirectory() as tmp:
+    hud=HudBridge(port=0,preferences_root=Path(tmp))
+    try:
+        with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+            assert hud.route_command(command)["error"]=="invalid_route_action"
+    finally:
+        hud.close()
+print("Persistent navigation checkpoint, fresh destination qualification and non-replaying completion intent fixtures passed")

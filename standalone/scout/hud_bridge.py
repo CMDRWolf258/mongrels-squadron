@@ -15,7 +15,7 @@ import threading
 import time
 from urllib.parse import urlsplit,parse_qs
 from collections import deque
-from concurrent.futures import Future,TimeoutError
+from concurrent.futures import Future,TimeoutError,ThreadPoolExecutor
 from route_controls import RouteControls,normalize_request,fail
 from ship_link import payload as current_ship_payload
 from hud_observation import dashboard_projection,MAX_EVENTS
@@ -166,7 +166,10 @@ class HudBridge:
         self.event_base=0
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
-        self.navigation=NavigationRuntime()
+        self.navigation=NavigationRuntime(preferences_root)
+        self.completion_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutRouteCompletion") if preferences_root is not None else None
+        self.completion_future=None
+        self.completion_key=None
         self.route_controls=RouteControls(preferences_root) if preferences_root is not None else None
         self.route_authority=None
         self.route_ship_ready=False
@@ -290,6 +293,49 @@ class HudBridge:
                     state["supportedCapabilities"].append("ravenRead")
             self.state=state
             self.published=self.clock()
+            self._tick_completion()
+
+    def _tick_completion(self):
+        # GUI thread under self.lock. Never perform network work here.
+        from live_reporting import LIVE_RELEASE_ENABLED
+        if self.completion_future is not None:
+            if not self.completion_future.done():
+                return
+            try:
+                result=self.completion_future.result()
+            except Exception:
+                result={}
+            confirmed=(result.get("ok") is True and result.get("completed") is True
+                       and result.get("active") is False)
+            self.navigation.store.resolve(self.completion_key,"confirmed" if confirmed else "review")
+            self.completion_future=self.completion_key=None
+            self.route_busy=False
+            if self.feed_worker is not None:
+                self.feed_worker.next_at=0
+        if (not LIVE_RELEASE_ENABLED or not self.route_authority or self.state is None
+                or self.route_controls is None or self.route_busy or self.route_hold is not None):
+            return
+        candidate=self.navigation.completion_request(self.state)
+        if candidate is None:
+            return
+        key,command=candidate
+        context=self._route_context()
+        authority=self.route_authority
+        if context is None or not self.navigation.store.claim(key):
+            return
+        self.route_busy=True
+        self.completion_key=key
+        def guard():
+            with self.lock:
+                state=self.state or {}
+                route=(state.get("siteFeed") or {}).get("navigationRoute") or {}
+                nav=state.get("navigation") or {}
+                return (self._route_context()==context and self.route_authority==authority
+                        and self.navigation.key==key and nav.get("completed") is True
+                        and route.get("id")==command["routeId"]
+                        and route.get("activatedAt")==command["activatedAt"])
+        self.completion_future=self.completion_executor.submit(
+            self.route_controls.request,context[1],command,authority,guard)
 
     def _apply_route_hold(self,state):
         if self.route_hold is None:
@@ -327,6 +373,9 @@ class HudBridge:
         if command is None:
             return fail("invalid_route_action")
         action=command["action"]
+        # Completion is internal-only and requires a durable observed arrival.
+        if action=="complete":
+            return fail("invalid_route_action")
         from live_reporting import LIVE_RELEASE_ENABLED
         with self.lock:
             context=self._route_context()
@@ -549,6 +598,18 @@ class HudBridge:
         self.invalidate_route_authority()
         if self.route_controls is not None:
             self.route_controls.close()
+        if self.completion_executor is not None:
+            self.completion_executor.shutdown(wait=True,cancel_futures=True)
+            self.completion_executor=None
+            if self.completion_future is not None:
+                try:
+                    result=self.completion_future.result()
+                except Exception:
+                    result={}
+                confirmed=(result.get("ok") is True and result.get("completed") is True
+                           and result.get("active") is False)
+                self.navigation.store.resolve(self.completion_key,"confirmed" if confirmed else "review")
+                self.completion_future=self.completion_key=None
         if self.raven is not None:
             self.raven.close()
             self.raven=None
