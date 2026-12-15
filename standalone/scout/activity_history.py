@@ -93,9 +93,11 @@ def history_view(snapshot,session,archive):
     return {"commander":safe_text(commander),"sessions":[current]+list(reversed(archive[-MAX_SESSIONS:])),
             "coverage":"Current retained rows and up to three verified prior journal sessions; not lifetime history."}
 
-def read_session(parts,commander,version,seed,current_time,*,archive=None):
+def read_session(parts,commander,version,seed,current_time,*,archive=None,
+                 preview_factory=ActivityPreview,max_age=MAX_AGE,on_verified=None,max_bytes=None,cancelled=None):
     """Return only an in-memory context from a stable complete session."""
-    preview=ActivityPreview()
+    preview=preview_factory()
+    bytes_read=0
     last=None
     loaded=False
     ended=False
@@ -105,9 +107,14 @@ def read_session(parts,commander,version,seed,current_time,*,archive=None):
             before=os.fstat(stream.fileno())
             first=True
             while True:
+                if cancelled is not None and cancelled():
+                    return None
                 line=stream.readline(MAX_LINE+1)
                 if not line:
                     break
+                bytes_read+=len(line)
+                if max_bytes is not None and bytes_read>max_bytes:
+                    return None
                 if ended or len(line)>MAX_LINE or not line.endswith(b"\n"):
                     return None
                 event=json.loads(line)
@@ -116,7 +123,7 @@ def read_session(parts,commander,version,seed,current_time,*,archive=None):
                 kind=event.get("event")
                 when=stamp(event.get("timestamp"))
                 if (not isinstance(kind,str) or when is None or when>=current_time
-                        or current_time-when>MAX_AGE or last is not None and when<last):
+                        or current_time-when>max_age or last is not None and when<last):
                     return None
                 last=when
                 if first:
@@ -153,6 +160,8 @@ def read_session(parts,commander,version,seed,current_time,*,archive=None):
             if (final.st_dev,final.st_ino,final.st_size,final.st_mtime_ns)!=(
                     after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
                 return None
+    if loaded and ended and handoff is not None and on_verified is not None:
+        on_verified(preview)
     if loaded and ended and handoff is not None and archive is not None:
         match=NAME.fullmatch(parts[0].name)
         if match:
