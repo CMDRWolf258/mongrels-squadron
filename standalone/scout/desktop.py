@@ -114,109 +114,57 @@ class Desktop:
         self.launch_deadline = time.monotonic() + 5
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutJournal")
         root.title("Mongrel Scout — " + APP_VERSION)
-        root.geometry("760x680")
-        root.minsize(620, 550)
-        root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.window_close)
-        style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure("Scout.TButton", background=PANEL, foreground=TEXT, padding=(10, 6))
-        style.map("Scout.TButton", background=[("active", "#203447")])
-        frame = tk.Frame(root, bg=BG, padx=22, pady=18)
-        frame.pack(fill="both", expand=True)
-        tk.Label(frame, text="MONGREL SCOUT", font=("Segoe UI", 22, "bold"), bg=BG, fg=ACCENT).pack(anchor="w")
-        tk.Label(frame, text="REPORTING CONTROLLED BY WEBSITE CONNECTION" if LIVE_RELEASE_ENABLED else "DEVELOPMENT  /  READ-ONLY  /  NO REPORTING", bg=BG, fg=MUTED,
-                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 12))
-        self.labels = {}
-        self.path_text = tk.StringVar(value=str(self.directory))
-        tk.Label(frame, textvariable=self.path_text, bg=BG, fg=MUTED, wraplength=620,
-                 justify="left").pack(anchor="w")
-        buttons = tk.Frame(frame, bg=BG)
-        buttons.pack(fill="x", pady=(6, 12))
-        ttk.Button(buttons, text="Choose journal folder", style="Scout.TButton",
-                   command=self.choose).pack(side="left", padx=(0, 8))
-        ttk.Button(buttons, text="Use default", style="Scout.TButton",
-                   command=lambda: self.change_directory(default_directory(), use_default=True)).pack(side="left")
-        self.settings_text = tk.StringVar(value=("Local preferences ready" if preference_status in {"loaded", "missing"} else
-                                                "Settings unavailable or unsupported — retained without changes"))
-        tk.Label(frame, textvariable=self.settings_text, bg=BG, fg=MUTED, wraplength=620,
-                 justify="left").pack(anchor="w", pady=(0, 6))
-        tray_controls = tk.Frame(frame, bg=BG)
-        tray_controls.pack(fill="x", pady=(0, 8))
-        close_pref, launch_pref = load_background_preferences(preferences_root)
-        self.close_to_tray = tk.BooleanVar(value=close_pref)
-        self.launch_minimized = tk.BooleanVar(value=launch_pref)
-        self.pending_launch_hide = launch_pref and not show_window
-        self.tray_checkbox = tk.Checkbutton(tray_controls, text="Close window to tray",
-                                           command=self.save_background,
-                                           variable=self.close_to_tray, bg=BG, fg=TEXT,
-                                           activebackground=BG, activeforeground=TEXT,
-                                           selectcolor=PANEL, state="disabled")
-        self.tray_checkbox.pack(side="left")
-        self.hide_button = ttk.Button(tray_controls, text="Hide to tray", style="Scout.TButton",
-                                      command=self.hide_to_tray, state="disabled")
-        self.hide_button.pack(side="left", padx=8)
-        ttk.Button(tray_controls, text="Restart", style="Scout.TButton",
-                   command=self.restart).pack(side="right", padx=4)
-        ttk.Button(tray_controls, text="Exit", style="Scout.TButton",
-                   command=self.close).pack(side="right")
-        startup_controls = tk.Frame(frame, bg=BG)
-        startup_controls.pack(fill="x", pady=(0, 6))
-        tk.Checkbutton(startup_controls, text="Launch minimized to tray", variable=self.launch_minimized,
-                       command=self.save_background, bg=BG, fg=TEXT, selectcolor=PANEL,
-                       activebackground=BG, activeforeground=TEXT).pack(side="left")
-        startup_status = self.startup.status()
-        self.start_with_windows = tk.BooleanVar(value=startup_status == "enabled")
-        self.startup_checkbox = tk.Checkbutton(startup_controls, text="Start with Windows",
-                         variable=self.start_with_windows, command=self.toggle_startup,
-                         bg=BG, fg=TEXT, selectcolor=PANEL, activebackground=BG,
-                         activeforeground=TEXT, state="normal" if startup_status in {"enabled", "disabled"} else "disabled")
-        self.startup_checkbox.pack(side="left", padx=8)
-        ttk.Button(startup_controls, text="Diagnostics", style="Scout.TButton",
-                   command=self.show_diagnostics).pack(side="right")
-        ttk.Button(startup_controls, text="Website identity", style="Scout.TButton",
-                   command=self.show_website).pack(side="right", padx=4)
-        integration_controls=tk.Frame(frame,bg=BG)
-        integration_controls.pack(fill="x",pady=(0,6))
-        self.hud_button = ttk.Button(integration_controls,text="Cancel HUD restore" if self.restore_pending else "Connect HUD",style="Scout.TButton",command=self.toggle_hud_bridge)
-        self.hud_button.pack(side="left",padx=(0,4))
-        self.persistent_surveyor_button=ttk.Button(integration_controls,text="Enable persistent Surveyor",style="Scout.TButton",
-            command=self.toggle_persistent_surveyor)
-        self.persistent_surveyor_button.pack(side="left",padx=(0,4))
-        ttk.Button(integration_controls,text="Raven connection",style="Scout.TButton",command=self.show_raven_connection).pack(side="left")
+        from command_ui import CommandShell
+        self.command_shell=CommandShell(self,APP_VERSION,LIVE_RELEASE_ENABLED)
+        self.labels={}
+        frame=self.command_shell.pages["Settings"]
+        self.command_shell.section(frame,"Journal and local preferences","Choose where Scout reads Elite Dangerous journals.")
+        self.path_text=tk.StringVar(value=str(self.directory))
+        tk.Label(frame,textvariable=self.path_text,bg=BG,fg=TEXT,wraplength=610,justify="left").pack(anchor="w")
+        buttons=tk.Frame(frame,bg=BG)
+        buttons.pack(fill="x",pady=(6,12))
+        ttk.Button(buttons,text="Choose journal folder",style="Scout.TButton",command=self.choose).pack(side="left",padx=(0,8))
+        ttk.Button(buttons,text="Use default",style="Scout.TButton",
+                   command=lambda:self.change_directory(default_directory(),use_default=True)).pack(side="left")
+        self.settings_text.set("Local preferences ready" if preference_status in {"loaded","missing"} else
+                               "Settings unavailable or unsupported — retained without changes")
+        self.command_shell.section(frame,"Windows and background behavior")
+        close_pref,launch_pref=load_background_preferences(preferences_root)
+        self.close_to_tray=tk.BooleanVar(value=close_pref)
+        self.launch_minimized=tk.BooleanVar(value=launch_pref)
+        self.pending_launch_hide=launch_pref and not show_window
+        def check(text,variable,command,state="normal"):
+            control=tk.Checkbutton(frame,text=text,variable=variable,command=command,bg=BG,fg=TEXT,
+                                  activebackground=BG,activeforeground=TEXT,selectcolor=PANEL,state=state)
+            control.pack(anchor="w",pady=3)
+            return control
+        self.tray_checkbox=check("Close window to tray",self.close_to_tray,self.save_background,"disabled")
+        check("Launch minimized to tray",self.launch_minimized,self.save_background)
+        startup_status=self.startup.status()
+        self.start_with_windows=tk.BooleanVar(value=startup_status=="enabled")
+        self.startup_checkbox=check("Start with Windows",self.start_with_windows,self.toggle_startup,
+            "normal" if startup_status in {"enabled","disabled"} else "disabled")
+        self.startup_text=tk.StringVar(value="Windows startup: "+startup_status)
+        self.tray_text=tk.StringVar(value="Initializing optional tray…")
+        for var in (self.startup_text,self.tray_text):
+            tk.Label(frame,textvariable=var,bg=BG,fg=MUTED,wraplength=600).pack(anchor="w")
+        self.command_shell.section(frame,"Application")
+        buttons=tk.Frame(frame,bg=BG)
+        buttons.pack(fill="x",pady=4)
+        self.hide_button=ttk.Button(buttons,text="Hide to tray",style="Scout.TButton",command=self.hide_to_tray,state="disabled")
+        self.hide_button.pack(side="left",padx=(0,5))
+        for label,command in (("Restart",self.restart),("Exit",self.close)):
+            ttk.Button(buttons,text=label,style="Scout.TButton",command=command).pack(side="left",padx=5)
+        for label,command in (("Check for Scout updates",self.show_updates),("Diagnostics",self.show_diagnostics)):
+            ttk.Button(frame,text=label,style="Scout.TButton",command=command).pack(anchor="w",pady=4)
         if self.dev_bridge is not None:
-            ttk.Button(frame, text="Development bridge connection", style="Scout.TButton",
-                       command=self.show_bridge).pack(anchor="w", pady=(0, 6))
-            ttk.Button(frame, text="Compare with EDMC Scout", style="Scout.TButton",
-                       command=self.show_comparison).pack(anchor="w", pady=(0, 6))
-            ttk.Button(frame, text="Development Surveyor", style="Scout.TButton",
-                       command=self.show_surveyor).pack(anchor="w", pady=(0, 6))
-            ttk.Button(frame, text="Activity reporting preview", style="Scout.TButton",
-                       command=self.show_activity).pack(anchor="w", pady=(0, 6))
-            ttk.Button(frame, text="Development expedition", style="Scout.TButton",
-                       command=self.show_expedition).pack(anchor="w", pady=(0, 6))
-        ttk.Button(frame,text="Check for Scout updates",style="Scout.TButton",command=self.show_updates).pack(anchor="w",pady=(0,6))
-        self.startup_text = tk.StringVar(value="Windows startup: " + startup_status)
-        tk.Label(frame, textvariable=self.startup_text, bg=BG, fg=MUTED).pack(anchor="w")
-        self.tray_text = tk.StringVar(value="Initializing optional tray…")
-        tk.Label(frame, textvariable=self.tray_text, bg=BG, fg=MUTED).pack(anchor="w")
-        card = tk.Frame(frame, bg=PANEL, padx=14, pady=12)
-        card.pack(fill="both", expand=True)
-        for i, (key, label) in enumerate((
-            ("status", "Journal status"), ("commander", "Commander"), ("ship", "Ship"),
-            ("system", "System"), ("game", "Game"), ("cargo", "Observed cargo"),
-            ("event", "Last journal event"), ("dashboard", "Dashboard"),
-        )):
-            tk.Label(card, text=label, bg=PANEL, fg=MUTED, anchor="w",
-                     font=("Segoe UI", 10)).grid(row=i, column=0, sticky="nw", pady=5, padx=(0, 15))
-            value = tk.StringVar()
-            tk.Label(card, textvariable=value, bg=PANEL, fg=ACCENT if key == "status" else TEXT,
-                     anchor="w", justify="left", wraplength=410,
-                     font=("Segoe UI", 11)).grid(row=i, column=1, sticky="ew", pady=5)
-            self.labels[key] = value
-        card.columnconfigure(1, weight=1)
-        tk.Label(frame, text=("Candidate: reporting remains off until explicitly activated. Stop and drain before returning to EDMC." if LIVE_RELEASE_ENABLED else "Historical observations only. EDMC remains the active reporting application."),
-                 bg=BG, fg=MUTED, wraplength=620, justify="left").pack(anchor="w", pady=(12, 0))
+            self.command_shell.section(frame,"Development tools","Comparison and synthetic diagnostics only.")
+            for label,command in (("Development bridge connection",self.show_bridge),("Compare with EDMC Scout",self.show_comparison),
+                ("Development Surveyor",self.show_surveyor),("Activity reporting preview",self.show_activity),
+                ("Development expedition",self.show_expedition)):
+                ttk.Button(frame,text=label,style="Scout.TButton",command=command).pack(anchor="w",pady=3)
+        self.command_shell.bind_page_wheel()
         self.render(None)
         self.tray.start()
         self.root.after(0, self.tick)
@@ -244,8 +192,25 @@ class Desktop:
             if self.dev_bridge is not None:
                 self.dev_bridge.publish(published)
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
-        for key, value in display_snapshot(snapshot).items():
-            self.labels[key].set(value)
+        for key,value in display_snapshot(snapshot).items():
+            if key in self.labels:
+                self.labels[key].set(value)
+        self.refresh_command_shell()
+
+    def refresh_command_shell(self):
+        shell=getattr(self,"command_shell",None)
+        if shell is None:
+            return
+        bridge=getattr(self,"hud_bridge",None)
+        state=None
+        if bridge is not None:
+            # Only detached display fields; never hand a widget a credential,
+            # route authority or the raw event journal.
+            with bridge.lock:
+                if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
+                    state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
+        age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
+        shell.refresh(self.last_snapshot,state,age)
 
     def copy_route_system(self,system):
         self.root.clipboard_clear()
@@ -321,6 +286,14 @@ class Desktop:
                 reporting.after_poll(reader,snapshot)
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
+                else:
+                    # Keep disk inspection off the UI thread, with bounded cadence.
+                    now=time.monotonic()
+                    cached=getattr(reporting,"_dashboard_outbox",None)
+                    if not isinstance(cached,tuple) or len(cached)!=2 or now-cached[0]>=10:
+                        cached=(now,reporting.summary())
+                        reporting._dashboard_outbox=cached
+                    snapshot["dashboardOutbox"]=cached[1]
             return reader,snapshot
         except BaseException:
             if reporting is not None:
@@ -732,6 +705,10 @@ class Desktop:
             bridge.close()
             self.hud_button.configure(text="Connect HUD")
 
+    def show_report_review(self):
+        self.show_website()
+        self.website_dialog.show_report_review()
+
     def show_website(self):
         if self.website_dialog is not None and not self.website_dialog.closed:
             self.website_dialog.window.lift()
@@ -865,8 +842,11 @@ class Desktop:
             self.show_window()
         self.hide_button.configure(state="normal" if ready else "disabled")
         self.tray_checkbox.configure(state="normal" if ready else "disabled")
-        self.tray_text.set("Tray available · reporting disabled" if ready else
+        self.tray_text.set("Tray available" if ready else
                            "Tray unavailable — window remains accessible")
+        if time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1:
+            self._dashboard_refresh_at=time.monotonic()
+            self.refresh_command_shell()
         self.root.after(200, self.tray_tick)
 
     def close(self):

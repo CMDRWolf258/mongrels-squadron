@@ -772,3 +772,35 @@ with TemporaryDirectory() as tmp:
     except PermissionError:
         pass
 print("Remembered local integration scope, cancellation, occupied-port blocker and no automatic migration passed")
+
+
+# Command dashboard projection never confuses missing evidence with healthy
+# connections or empty report queues.
+from operations_view import project
+v=project(None,None)
+assert v["pending"]=="—" and v["health"][0]=="WAITING FOR JOURNAL"
+snap={"status":"observed","unread":False,"hudCompatibilityReady":True,
+      "observation":{"commander":"Pilot","system":"Diaba","last_event":"FSDJump"},
+      "inventory":{"ship":{"ShipName":"Albatross","CargoCapacity":1234},"cargo":{"count":500}},
+      "dashboardOutbox":{"status":"review_required","states":{"pending":2,"review":1,"acknowledged":4,"operator_abandoned":1}},
+      "persistentSurveyor":{"status":"active","data":{"knownBodies":8,"personallyMappedBodies":3}},
+      "miningSession":{"status":"active","refinedTons":200,"refinedPerHour":150}}
+bridge={"colonization":{"connected":True,"reportingEnabled":False},"siteFeedStatus":{"ok":True},
+        "navigation":{"active":True,"destination":"Destination","nextSystem":"Next","remainingTargets":3}}
+v=project(snap,bridge,bridge_open=True,reporting_capable=True,age=1)
+assert v["commander"]=="Pilot" and v["cargo"]=="500 t"
+assert (v["pending"],v["review"],v["acknowledged"])==("2","1","4")
+assert v["health"][0]=="ATTENTION REQUIRED"
+services={r["label"]:r for r in v["services"]}
+assert services["HUD bridge"]["state"]=="Serving" and "unverified" in services["HUD bridge"]["detail"]
+assert services["Website reporting"]["state"]=="Not started" and services["Raven Colonial"]["state"]=="Read-only"
+assert v["mining"][1]=="200 t" and v["exploration"][1]=="8" and v["navigation"][1]=="Next"
+assert project({**snap,"dashboardOutbox":{"status":"unavailable","states":{}}},None,age=1)["pending"]=="—"
+assert project(snap,bridge,age=10)["commander"]=="Commander not observed"
+assert project(snap,bridge,age=10)["navigation"][1]=="—"
+assert project({**snap,"hudCompatibilityReady":False},bridge,age=1)["mining"][1]=="—"
+snap["reportingRuntime"]={"reportingEnabled":True,"outboxStates":{"acknowledged":5},"shipTelemetry":{"status":"stored"}}
+assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=True)["services"]}["Website reporting"]=="Active"
+assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=True,reporting_action="stop")["services"]}["Website reporting"]=="Stopping"
+assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=False)["services"]}["Website reporting"]=="Read-only build"
+print("Command dashboard truthful health, report queue, stale data and gameplay metrics fixtures passed")
