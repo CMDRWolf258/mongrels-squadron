@@ -315,7 +315,7 @@ class CommandShell:
         self.activity_session_box=ttk.Combobox(controls,textvariable=self.activity_session,
             style="Scout.Dialog.TCombobox",state="readonly",width=27)
         self.activity_session_box.pack(side="left",padx=(0,8))
-        categories=("All categories","Missions","Trade","Combat","Exploration","Colonization")
+        categories=("All categories","Missions","Trade","Combat","Exploration","Colonization","Mining","Exobiology")
         category_box=ttk.Combobox(controls,textvariable=self.activity_category,
             values=categories,style="Scout.Dialog.TCombobox",state="readonly",width=17)
         category_box.pack(side="left")
@@ -324,8 +324,9 @@ class CommandShell:
         self.activity_status=self.dynamic(p,"activityStatus",size=10,color=MUTED,wrap=590)
         self.activity_status.pack(anchor="w",pady=(2,8))
         self.cards(p,[("Observed records","activityCount","Retained rows"),("Qualified trade profit","activityTrade","Journal candidate Cr"),("Voucher redemptions","activityCombat","Journal candidate Cr"),
-                      ("Exploration sales","activityExploration","Journal candidate Cr"),("Construction contributions","activityColonization","Observed candidate tonnes"),("Missions completed","activityMissions","Observed events")])
-        self.section(p,"Activity timeline","Amounts are shown only for locally qualified candidates. Unverified events remain visible without amounts.")
+                      ("Exploration sales","activityExploration","Journal candidate Cr"),("Construction contributions","activityColonization","Observed candidate tonnes"),("Missions completed","activityMissions","Observed events"),
+                      ("Refinery output","activityMining","Observed tonnes"),("Exobiology sales","activityExobiology","Observed base + bonus Cr")])
+        self.section(p,"Activity timeline","Amounts require local evidence. Unverified events remain visible without amounts.")
         panel=self.panel(p)
         panel.pack(fill="x",pady=4)
         self.activity_list=tk.Listbox(panel,height=13,bg=PANEL,fg=TEXT,
@@ -362,14 +363,14 @@ class CommandShell:
             return f"{value:,}"+suffix if type(value) is int else "—"
         if session is None:
             self.put("activityStatus","Waiting for a complete local journal observation.")
-            for key in ("Count","Trade","Combat","Exploration","Colonization","Missions"):
+            for key in ("Count","Trade","Combat","Exploration","Colonization","Missions","Mining","Exobiology"):
                 self.put("activity"+key,"—")
             return
         self.put("activityStatus",history["commander"]+"  ·  "+("Closed journal session" if session["closed"] else "Current journal session")
             +"  ·  "+str(len(session["rows"]))+" retained records"
             +("  ·  "+str(session["omitted"])+" older rows omitted" if session.get("omitted") else ""))
         self.put("activityCount",formatted(len(session["rows"])))
-        for category,suffix in (("Trade"," Cr"),("Combat"," Cr"),("Exploration"," Cr"),("Colonization"," t"),("Missions","")):
+        for category,suffix in (("Trade"," Cr"),("Combat"," Cr"),("Exploration"," Cr"),("Colonization"," t"),("Missions",""),("Mining"," t"),("Exobiology"," Cr")):
             total=session["totals"][category]
             value=total["count"] if category=="Missions" else total["qualifiedValue"]
             self.put("activity"+category,formatted(value,suffix))
@@ -385,7 +386,9 @@ class CommandShell:
             return
         row=self.activity_rows[selected[0]]
         self.put("activityDetail",row["event"]+"  ·  "+row["time"]+"  ·  "+(row["station"] or "Station unknown")
-                 +"  ·  "+row["status"].replace("_"," "))
+                 +"  ·  "+row["status"].replace("_"," ")
+                 +("  ·  "+row["detail"] if row.get("detail") else "")
+                 +(f"  ·  Base {row['base']:,} Cr + bonus {row['bonus']:,} Cr" if row.get("base") is not None and row.get("bonus") is not None else ""))
 
     def refresh(self,snapshot,bridge,age):
         self.set_activity((snapshot or {}).get("commanderActivity") if type(age) in (int,float) and 0<=age<=5 else None)

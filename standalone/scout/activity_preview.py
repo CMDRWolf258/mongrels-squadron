@@ -40,6 +40,9 @@ class ActivityPreview:
         self.known_systems={}
         self.commander=None
         self.rows=[]
+        self.personal_rows=[]
+        self.personal_omitted=0
+        self.personal_loaded=False
         self.counts=Counter()
         self.omitted=0
         self.last=None
@@ -85,6 +88,38 @@ class ActivityPreview:
             self.omitted+=1
         self.rows.append(row)
 
+    def observe_personal(self,kind,event):
+        # Separate from reporting rows, ordinals, provenance and payloads.
+        if not self.personal_loaded or kind not in ("MiningRefined","SellOrganicData"):
+            return
+        value=None
+        detail=""
+        base=bonus=None
+        if self.system and self.same_system(event):
+            if kind=="MiningRefined":
+                key=commodity_key(event.get("Type"))
+                qty=positive(event.get("Count",1),25000)
+                if key and key not in ("drones","limpet","limpets") and qty is not None:
+                    value=qty
+                    detail=label(event.get("Type_Localised")) or key
+            elif self.station_matches(event):
+                entries=event.get("BioData")
+                if isinstance(entries,list) and 0<len(entries)<=300:
+                    parts=[(integer(x.get("Value")),integer(x.get("Bonus"))) if isinstance(x,dict) else (None,None) for x in entries]
+                    if all(a is not None and b is not None for a,b in parts):
+                        base=sum(a for a,b in parts)
+                        bonus=sum(b for a,b in parts)
+                        value=base+bonus
+                        detail=str(len(entries))+" biological sale entries"
+        row={"event":kind,"timestamp":event["timestamp"],"status":"observed_local" if value is not None else "personal_unverified",
+             "system":self.system["name"] if self.system else "",
+             "station":self.station["name"] if self.station else "",
+             "personalValue":value,"detail":detail,"base":base,"bonus":bonus}
+        if len(self.personal_rows)>=MAX_ROWS:
+            self.personal_rows.pop(0)
+            self.personal_omitted+=1
+        self.personal_rows.append(row)
+
     def observe(self,commander,event,source_identity=None):
         kind=event.get("event")
         if not isinstance(kind,str) or not label(commander):
@@ -99,6 +134,8 @@ class ActivityPreview:
             return
         self.last=when
         if kind in ("LoadGame","Shutdown","Died"):
+            if kind in ("LoadGame","Shutdown"):
+                self.personal_loaded=kind=="LoadGame"
             self.system=self.station=None
             self.trade.reset()
             self.known_systems.clear()
@@ -169,6 +206,7 @@ class ActivityPreview:
                 self.trade.transfer(event,market,self.is_carrier())
             elif kind!="MarketSell":
                 self.trade.invalidate_ship()
+        self.observe_personal(kind,event)
         if kind not in EVENTS:
             return
         if not self.system or not self.same_system(event):
@@ -309,4 +347,6 @@ class ActivityPreview:
                 "pendingMissionOrigins":len(self.pending_missions) if not unread else None,
                 "counts":dict(self.counts) if not unread else {},
                 "omitted":self.omitted,"tradeProvenance":self.trade.summary() if not unread else None,
-                "rows":deepcopy(self.rows) if not unread else []}
+                "rows":deepcopy(self.rows) if not unread else [],
+                "personalRows":deepcopy(self.personal_rows) if not unread else [],
+                "personalOmitted":self.personal_omitted}

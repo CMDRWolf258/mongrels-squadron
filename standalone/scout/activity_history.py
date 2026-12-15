@@ -24,7 +24,8 @@ MAX_AGE=timedelta(days=7)
 
 CATEGORIES={"MissionCompleted":"Missions","MarketSell":"Trade","RedeemVoucher":"Combat",
             "SellExplorationData":"Exploration","MultiSellExplorationData":"Exploration",
-            "ColonisationContribution":"Colonization","ColonisationConstructionDepot":"Colonization"}
+            "ColonisationContribution":"Colonization","ColonisationConstructionDepot":"Colonization",
+            "MiningRefined":"Mining","SellOrganicData":"Exobiology"}
 
 def safe_text(value):
     return "".join(c for c in value[:180] if c.isprintable()) if isinstance(value,str) else ""
@@ -35,7 +36,7 @@ def amount(value,limit=10**13):
 def session_view(preview,session,*,closed=False):
     """Local-only projection of bounded retained activity observations, not a ledger."""
     rows=[]
-    for raw in preview.get("rows",[])[-300:]:
+    for raw in preview.get("rows",[])[-300:]+preview.get("personalRows",[])[-300:]:
         if not isinstance(raw,dict):
             continue
         category=CATEGORIES.get(raw.get("event"))
@@ -59,9 +60,15 @@ def session_view(preview,session,*,closed=False):
                     if all(n is not None for n in amounts):
                         value=sum(amounts)
                         unit="t delivered"
+        if status=="observed_local" and category in ("Mining","Exobiology"):
+            value=amount(raw.get("personalValue"),6*10**15)
+            unit="t refined" if category=="Mining" else "Cr"
         rows.append({"time":when.isoformat(),"category":category,"event":safe_text(raw.get("event")),
                      "system":safe_text(raw.get("system")),"station":safe_text(raw.get("station")),
-                     "status":status,"value":value,"unit":unit})
+                     "status":status,"value":value,"unit":unit,"detail":safe_text(raw.get("detail")),
+                     "base":amount(raw.get("base"),3*10**15) if category=="Exobiology" and value is not None else None,
+                     "bonus":amount(raw.get("bonus"),3*10**15) if category=="Exobiology" and value is not None else None})
+    rows.sort(key=lambda row:row["time"])
     totals={k:{"count":0,"qualifiedValue":None} for k in dict.fromkeys(CATEGORIES.values())}
     for row in rows:
         total=totals[row["category"]]
@@ -69,7 +76,7 @@ def session_view(preview,session,*,closed=False):
         if row["value"] is not None:
             total["qualifiedValue"]=(total["qualifiedValue"] or 0)+row["value"]
     return {"session":session,"closed":closed,"rows":rows,"totals":totals,
-            "omitted":amount(preview.get("omitted")),"gap":preview.get("gapObserved") is True}
+            "omitted":(amount(preview.get("omitted")) or 0)+(amount(preview.get("personalOmitted")) or 0),"gap":preview.get("gapObserved") is True}
 
 def history_view(snapshot,session,archive):
     """Never show old commander data or unqualified partial reads."""
