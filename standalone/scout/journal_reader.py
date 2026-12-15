@@ -176,6 +176,7 @@ class JournalReader:
     def __init__(self, directory: Path, *, shadow_surveyor=None):
         self.directory = Path(directory)
         self.shadow_surveyor = shadow_surveyor
+        self.persistent_surveyor=None
         self.activity = ActivityPreview() if shadow_surveyor is not None else None
         self.activity_recovery_attempted=False
         self.snapshot_preview=SnapshotPreview() if self.activity is not None else None
@@ -324,6 +325,12 @@ class JournalReader:
         return parts[parts.index(self.path) + 1]
 
     def poll(self) -> dict:
+        result=self._poll()
+        if self.persistent_surveyor is not None:
+            result["persistentSurveyor"]=self.persistent_surveyor.finish(self,result)
+        return result
+
+    def _poll(self) -> dict:
         try:
             candidates = [p for p in self.directory.iterdir()
                           if JOURNAL_NAME.fullmatch(p.name) and p.is_file()]
@@ -486,6 +493,10 @@ class JournalReader:
                                             self.activity.restore_context(seed)
                             if self.shadow_surveyor is not None:
                                 self.shadow_surveyor.observe(self.observation.commander, event)
+                            if self.persistent_surveyor is not None:
+                                self.persistent_surveyor.observe(self,event,
+                                    live_append=bool(appending and newest==latest and self._fresh_append
+                                        and not self.observation.shutdown_observed))
                 # Resolve only after all available journal entries have been read.
                 # A still-unread mutation might otherwise invalidate the reference.
                 size = os.fstat(stream.fileno()).st_size
