@@ -222,3 +222,38 @@ def dashboard_projection(snapshot,ship,cargo,now=None):
                     except (ValueError,TypeError,ArithmeticError):
                         pass
     return result
+
+
+def ship_display(snapshot,ship,cargo,now=None):
+    """Display-only last observation; never used by route, delivery or reporting."""
+    now=now or datetime.now(timezone.utc)
+    source=mapping(snapshot.get("dashboard"))
+    hud=mapping(snapshot.get("hudObservation"))
+    when,loaded,invalidated=(stamp(v) for v in (source.get("timestamp"),hud.get("loadAt"),hud.get("dashboardInvalidatedAt")))
+    if (source.get("status")!="observed" or None in (when,loaded,invalidated)
+            or when<max(loaded,invalidated) or not 0<=(now-when).total_seconds()<=300
+            or not main_ship(source.get("Flags"),source.get("Flags2",0)) or ship.get("shipId") is None):
+        return None
+    age=(now-when).total_seconds()
+    result={"timestamp":source["timestamp"],"ageSeconds":int(age),"lastObserved":age>DASHBOARD_AGE}
+    flags=source["Flags"]
+    result["shieldsUp"]=bool(flags&(1<<3))
+    if "pips" in source:
+        result["pips"]=source["pips"]
+    used,capacity=count(source.get("cargo")),count(ship.get("cargoCapacity"))
+    if used is not None and capacity is not None and used<=capacity:
+        result["cargo"]=used
+    fuel=mapping(source.get("fuel"))
+    a,b=amount(fuel.get("FuelMain")),amount(fuel.get("FuelReservoir"))
+    cap,res=amount(ship.get("fuelCapacity")),amount(ship.get("fuelReserveCapacity"))
+    if None not in (a,b,cap,res) and a<=cap+.001 and b<=res+.001:
+        result.update(fuelMain=a,fuelReserve=b)
+        # Mass does not depend on a supported jump model, but requires a known
+        # current loadout and an observed total. It is not route authority.
+        inv=mapping(mapping(snapshot.get("inventory")).get("ship"))
+        ship_time=stamp(inv.get("timestamp"))
+        mass=amount(ship.get("unladenMass"))
+        if (inv.get("source")=="Loadout" and ship_time is not None and loaded<=ship_time<=when
+                and mass and "cargo" in result):
+            result["currentMass"]=mass+a+b+result["cargo"]
+    return result

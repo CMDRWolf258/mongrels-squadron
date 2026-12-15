@@ -18,7 +18,7 @@ from collections import deque
 from concurrent.futures import Future,TimeoutError,ThreadPoolExecutor
 from route_controls import RouteControls,normalize_request,fail
 from ship_link import payload as current_ship_payload
-from hud_observation import dashboard_projection,MAX_EVENTS
+from hud_observation import dashboard_projection,ship_display,MAX_EVENTS
 from mission_observation import merged_requirements,cargo_needs
 
 from dev_bridge import LocalServer,project
@@ -112,7 +112,7 @@ def project_state(snapshot,session):
             "bridgeVersion":1,"pluginVersion":"","commander":dev["commander"],
             "updatedAt":dev["observedAt"],"system":{"name":system["name"],"address":system["address"],
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
-            "status":status,"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
+            "status":status,"shipDisplay":ship_display(snapshot,ship,cargo),"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
             "missionIntelligence":snapshot.get("missionIntelligence"),
             "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),

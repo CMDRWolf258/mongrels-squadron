@@ -381,3 +381,32 @@ with patch("expedition_command_client.post",return_value=(200,{"ok":True,"status
         "action":"start","historicalOnly":True,"reportingEnabled":False})):
     assert execute_command(endpoint,"z"*43,{"permit":"p"*43,"action":"start"})["status"]=="executed"
 print("PC command dialog source lease and explicit confirmation fixtures passed")
+
+
+# Idle Status.json is display-only after 30 seconds, never route authority.
+from datetime import timedelta
+from hud_observation import dashboard_projection,ship_display
+now=datetime.now(timezone.utc)
+old=(now-timedelta(seconds=60)).isoformat()
+load=(now-timedelta(seconds=120)).isoformat()
+snapshot={"dashboard":{"status":"observed","timestamp":old,"Flags":(1<<24)|(1<<3),
+                       "Flags2":0,"cargo":12,"fuel":{"FuelMain":10,"FuelReservoir":0.5},"pips":[2,2,2]},
+          "hudObservation":{"loadAt":load,"dashboardInvalidatedAt":load},
+          "inventory":{"ship":{"source":"Loadout","timestamp":load}}}
+ship={"shipId":8,"cargoCapacity":30,"fuelCapacity":32,"fuelReserveCapacity":1,"unladenMass":100}
+assert dashboard_projection(snapshot,dict(ship),None,now) is None
+display=ship_display(snapshot,ship,None,now)
+assert display["lastObserved"] and display["cargo"]==12 and display["currentMass"]==122.5
+assert display["shieldsUp"] and display["pips"]==[2,2,2]
+assert ship_display(snapshot,ship,None,now+timedelta(minutes=5)) is None
+snapshot["hudObservation"]["dashboardInvalidatedAt"]=now.isoformat()
+assert ship_display(snapshot,ship,None,now) is None
+state={"source":"standalone-scout-hud-compatibility","ship":ship,"status":None,"shipDisplay":display}
+app.snapshot=hud.ScoutSnapshot(state,True)
+own,status,note=app.own_ship_display(state)
+assert own["currentMass"]==122.5 and status["cargo"]==12 and "LAST OBSERVED" in note
+assert state["status"] is None and "currentMass" not in state["ship"]
+app.snapshot.connected=False
+own,status,note=app.own_ship_display(state)
+assert "currentMass" not in own and "cargo" not in status and note=="TELEMETRY UNAVAILABLE"
+print("Idle standalone HUD telemetry display, scope invalidation and authority isolation passed")
