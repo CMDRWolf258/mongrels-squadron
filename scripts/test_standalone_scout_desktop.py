@@ -924,3 +924,36 @@ assert len(a.personal_rows)==5
 a.reset()
 assert not a.personal_rows and not a.personal_omitted
 print("Separate personal refinery, biological sale evidence and reporting isolation passed")
+
+# Long-term statistics use all qualified observations from each stable closed
+# session, not the last 300 timeline rows or the active journal.
+from activity_statistics import scan,summarize
+from datetime import datetime,timezone
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    def make(name,day,owner="Pilot",closed=True,amount=1,repeat=1):
+        records=[{"event":"Fileheader","part":1,"gameversion":"4.0"},
+                 {"event":"LoadGame","Commander":owner},
+                 {"event":"Location","StarSystem":"Diaba","SystemAddress":123}]
+        records.extend({"event":"MiningRefined","Type":"platinum","Count":amount} for _ in range(repeat))
+        if closed:
+            records.append({"event":"Shutdown"})
+        (root/name).write_text("".join(json.dumps({**e,"timestamp":day+"T12:00:00Z"})+"\n" for e in records),encoding="utf-8")
+    make("Journal.2026-10-20T120000.01.log","2026-10-20",amount=5)
+    make("Journal.2026-12-12T120000.01.log","2026-12-12",repeat=350)
+    make("Journal.2026-12-13T120000.01.log","2026-12-13",owner="Other",amount=99)
+    make("Journal.2026-12-14T120000.01.log","2026-12-14",closed=False,amount=99)
+    make("Journal.2026-12-15T120000.01.log","2026-12-15",amount=99)
+    now=datetime(2026,12,15,18,tzinfo=timezone.utc)
+    result=scan(root,"Journal.2026-12-15T120000","Pilot","4.0",now=now)
+    assert result["sessions"]==2 and result["skipped"]==2
+    assert summarize(result,7)["Mining"]=={"count":350,"qualifiedValue":350}
+    assert summarize(result,30)["Mining"]["qualifiedValue"]==350
+    assert summarize(result,90)["Mining"]=={"count":351,"qualifiedValue":355}
+    assert summarize(result,90)["Combat"]["qualifiedValue"] is None
+    try:
+        scan(root,"Journal.2026-12-15T120000","Pilot","4.0",now=now,cancelled=lambda:True)
+        raise AssertionError("Cancelled scan returned results")
+    except InterruptedError:
+        pass
+print("Long-term closed-session statistics, retained-row independence and cancellation passed")
