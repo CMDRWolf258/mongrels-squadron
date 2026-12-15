@@ -18,11 +18,7 @@ import json
 from datetime import datetime, timezone
 from app_support import APP_VERSION, diagnostics, launch_restart
 
-BG = "#091017"
-PANEL = "#111e29"
-TEXT = "#d9edf5"
-MUTED = "#8ca5b0"
-ACCENT = "#56d7ef"
+from command_theme import BG,PANEL,TEXT,MUTED,ACCENT,toggle,enable_dpi_awareness
 POLL_MS = 1000
 
 
@@ -136,8 +132,7 @@ class Desktop:
         self.launch_minimized=tk.BooleanVar(value=launch_pref)
         self.pending_launch_hide=launch_pref and not show_window
         def check(text,variable,command,state="normal"):
-            control=tk.Checkbutton(frame,text=text,variable=variable,command=command,bg=BG,fg=TEXT,
-                                  activebackground=BG,activeforeground=TEXT,selectcolor=PANEL,state=state)
+            control=toggle(frame,text,variable,command,state)
             control.pack(anchor="w",pady=3)
             return control
         self.tray_checkbox=check("Close window to tray",self.close_to_tray,self.save_background,"disabled")
@@ -889,6 +884,7 @@ def main():
     if args.self_test is not None:
         from qualification import qualify
         return qualify(args.self_test)
+    enable_dpi_awareness()
     preferences_root = settings_root()
     lock = InstanceLock(preferences_root)
     app = None
