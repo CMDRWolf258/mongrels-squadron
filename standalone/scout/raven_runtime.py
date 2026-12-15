@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 from threading import Event
+from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 
 from hud_website_feed import HudFeedWorker
 from inventory import stamp
@@ -18,6 +20,9 @@ CORE_PATH=Path(__file__).resolve().parents[2]/"downloads"/"mongrel-scout"/"raven
 MAX_SETTINGS=65536
 REFRESH_SECONDS=45
 MAX_REQUESTS=24
+PREVIEW_SECONDS=120
+RAVEN_WRITE_RELEASE_ENABLED=False
+MAX_QUEUE=64
 
 def core_module():
     if getattr(sys,"frozen",False):
@@ -30,7 +35,7 @@ def core_module():
     spec.loader.exec_module(module)
     return module
 
-def fetch(root,commander,*,module=None,stop=None):
+def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
     module=module or core_module()
     started=time.monotonic()
     class ReadOnlyClient(module.RavenClient):
@@ -43,7 +48,17 @@ def fetch(root,commander,*,module=None,stop=None):
             return super().request(path,method=method,body=body,missing=missing)
     cache=Path(root)/"raven-requirements.json"
     try:
-        snapshot=ReadOnlyClient().snapshot(commander)
+        client=ReadOnlyClient()
+        snapshot=client.snapshot(commander)
+        verified=[]
+        for target in completion_targets[:8]:
+            try:
+                if target[0]=="completion" and module.verify_completion(client,target):
+                    verified.append(target)
+            except Exception:
+                pass
+        if verified:
+            snapshot["_verifiedCompletions"]=verified
         # The shared validator also bounds project metadata and quantities.
         module._offline_requirements(snapshot)
         if stop is None or not stop.is_set():
@@ -125,36 +140,203 @@ class RavenRuntime:
         self.stop=Event()
         self.clock=clock
         self.worker=HudFeedWorker(root,fetcher=fetcher or (lambda root,commander:fetch(
-            root,commander,module=self.module,stop=self.stop)),clock=clock,refresh_seconds=REFRESH_SECONDS,
+            root,commander,module=self.module,stop=self.stop,
+            completion_targets=self.completion_targets(commander))),clock=clock,refresh_seconds=REFRESH_SECONDS,
             expiry_seconds=300)
         self.scope=None
         self.settings=default_settings()
         self.last_manual=None
         self.snapshot=None
         self.state=None
+        self.cursor=None
+        self.epoch=None
+        self.preview=None
+        self.targets=[]
+        self.preview_started=None
+        self.preview_error=""
+        self.preview_base=None
+        self.seen=set()
+        self.refresh_needed=False
+        self.writer=None
+
+    def completion_targets(self,commander):
+        # Snapshot only bounded public project IDs from the current owner.
+        scope=self.scope
+        targets=tuple(self.targets)
+        return tuple(t for t in targets if t[0]=="completion") if scope and scope[1]==commander else ()
+
+    def activate_reporting(self,key,*,confirmed=False):
+        if not RAVEN_WRITE_RELEASE_ENABLED or confirmed is not True or self.scope is None or self.cursor is None:
+            raise PermissionError("Raven reporting release gate is closed or handoff not confirmed")
+        if not isinstance(key,str) or not 1<=len(key)<=512 or any(not 33<=ord(c)<=126 for c in key):
+            raise ValueError("Invalid Raven credential")
+        if self.writer is not None:
+            raise ValueError("Raven reporting already started")
+        self.writer=RavenWriter(self.module,self.scope,key)
+
+    def stop_reporting(self):
+        if self.writer is not None:
+            writer,self.writer=self.writer,None
+            writer.close()
+            self.preview_error="Raven reporting stopped; verify any outstanding deliveries."
+
+    def _reset_preview(self):
+        self.cursor=self.epoch=None
+        self.preview=None
+        self.targets=[]
+        self.preview_started=None
+        self.preview_base=None
+        self.preview_error=""
+        self.seen.clear()
+        self.refresh_needed=False
+
+    def _observe_deliveries(self,snapshot,old_cache):
+        hud=(snapshot or {}).get("hudObservation") or {}
+        epoch=hud.get("epoch")
+        latest=hud.get("ravenLatest")
+        if not isinstance(epoch,str) or type(latest) is not int or latest<0:
+            return False
+        if self.cursor is None or self.epoch!=epoch or latest<self.cursor:
+            self._reset_preview()
+            self.epoch,self.cursor=epoch,latest
+            return False
+        if latest==self.cursor:
+            return False
+        rows=[row for row in hud.get("ravenEvents",[]) if isinstance(row,dict)
+              and type(row.get("seq")) is int and self.cursor<row["seq"]<=latest]
+        previous=self.cursor
+        self.cursor=latest
+        if len(rows)!=latest-previous or any(row["seq"]!=previous+i+1 for i,row in enumerate(rows)):
+            if self.writer is not None:
+                self.writer.block("Construction event coverage interrupted; verify Raven.")
+            self.preview=None
+            self.targets=[]
+            self.preview_error="Construction event coverage interrupted; verify Raven."
+            return True
+        if self.writer is not None:
+            for row in rows:
+                if row.get("commander")==self.scope[1]:
+                    self.writer.enqueue(row)
+        # Only use a server snapshot already known before the local event.
+        # Do not subtract a delta from a refresh that might already include it.
+        base=self.preview or (old_cache or {}).get("snapshot")
+        if not isinstance(base,dict) or (old_cache or {}).get("offline") is True:
+            self.preview_error="Raven baseline unavailable; refreshing requirements."
+            return True
+        base_time=stamp(base.get("updatedAt"))
+        for row in rows:
+            entry=row.get("entry")
+            if not isinstance(entry,dict) or row.get("commander")!=self.scope[1]:
+                continue
+            when=stamp(entry.get("timestamp"))
+            if when is None or base_time is None or when<=base_time:
+                continue
+            if not 0<=(datetime.now(timezone.utc)-when).total_seconds()<=PREVIEW_SECONDS:
+                continue
+            try:
+                market,system=row["market"],row["system"]
+                request=self.module.reporting_request(base.get("projects",[]),self.scope[1],market,system,entry)
+                if request is None:
+                    continue
+                fingerprint=digest([self.scope[1].casefold(),market,entry])
+                if fingerprint in self.seen:
+                    continue
+                if len(self.seen)>=512:
+                    self.preview_error="Construction preview limit reached; refresh Raven."
+                    return True
+                self.seen.add(fingerprint)
+                # Exact absolute depot observations can replace need. Delta
+                # previews remain explicitly provisional until a later read.
+                changed=self.module.preview_live_event(base,self.scope[1],market,system,entry)
+                target=self.module.report_verification_target(base,changed,self.scope[1],market,system,entry)
+                if target:
+                    # Preserve earlier commodity expectations for the same
+                    # project/carrier when a later delivery affects another item.
+                    merged=dict(target[2])
+                    if target[0]!="completion":
+                        for prior in self.targets:
+                            if prior[:2]==target[:2]:
+                                merged={**prior[2],**merged}
+                    self.targets=[t for t in self.targets if t[:2]!=target[:2]]
+                    self.targets.append((target[0],target[1],merged))
+                    if self.preview_started is None:
+                        self.preview_started=self.clock()
+                    self.preview_base=old_cache
+                if changed is not base:
+                    self.preview=changed
+                    base=changed
+            except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError,RecursionError):
+                self.preview_error="Construction event could not be reconciled."
+        return True
+
+    def _reconcile_preview(self,cached):
+        if self.preview_started is None:
+            return
+        if (isinstance(cached,dict) and cached is not self.preview_base and not cached.get("offline")
+                and self.targets and all(self.module.report_target_verified(cached["snapshot"],t) for t in self.targets)):
+            self.preview=None
+            self.targets=[]
+            self.preview_started=None
+            self.preview_base=None
+            self.preview_error=""
+        elif self.clock()-self.preview_started>=PREVIEW_SECONDS:
+            self.preview=None
+            self.targets=[]
+            self.preview_started=None
+            self.preview_base=None
+            self.preview_error="Raven progress unverified; check authoritative requirements."
 
     def publish(self,scope,snapshot,state):
-        if scope!=self.scope:
+        changed=scope!=self.scope
+        if changed:
+            self.stop_reporting()
             self.scope=scope
             self.settings=read_settings(self.root,scope[1]) if scope else default_settings()
             self.last_manual=None
+            self._reset_preview()
         self.snapshot=snapshot if scope else None
         self.state=state if scope else None
+        old_cache=None if changed else self.worker.view()[0]
+        observed=self._observe_deliveries(snapshot,old_cache) if scope else False
+        # Do not race the existing in-flight refresh. Request a follow-up
+        # after it finishes; only a read can confirm a preview.
+        if observed:
+            self.refresh_needed=True
+        if self.refresh_needed and self.worker.future is None:
+            self.worker.next_at=min(self.worker.next_at,self.clock())
+            self.refresh_needed=False
         self.worker.tick(scope)
+        if scope:
+            self._reconcile_preview(self.worker.view()[0])
+            if self.writer is not None and self.writer.tick():
+                self.refresh_needed=True
         return self.view()
 
     def view(self):
+        writer=self.writer
         result={"enabled":self.scope is not None,**self.settings,"connected":False,
-                "refreshing":self.worker.future is not None,"reportingEnabled":False,
+                "refreshing":self.worker.future is not None,"reportingEnabled":bool(writer and not writer.blocked),
                 "offlineSnapshot":False,"stale":False,"error":"","rows":[],"projects":[],"availableProjects":[]}
         if self.scope is None:
             return result
+        if writer is not None:
+            result.update(reportQueue=len(writer.queue)+(1 if writer.future is not None else 0),
+                reportError=writer.error)
         cached,status=self.worker.view()
         if cached is None:
             result["error"]=status.get("error") or "Raven refresh pending"
             return result
         data=cached["snapshot"]
         offline=cached.get("offline") is True
+        pending=self.preview_started is not None
+        if self.preview is not None and not offline:
+            data=self.preview
+        result["deliveryPending"]=pending
+        result["pendingCommodityKeys"]=sorted({key for values in data.get("_deliveryPending",{}).values() for key in values})
+        result["reportError"]=(writer.error if writer else "") or self.preview_error or (
+            ("Local delivery observed; Raven confirmation pending." if writer else
+            "Local delivery observed; Raven confirmation pending. Reporting disabled.") if pending else "")
+        result["localPreviewOnly"]=pending
         cargo=self.state.get("cargo")
         # The shared cart excludes mission-reserved tonnes. Preserve exact
         # legal tagged amounts rather than using a server inventory.
@@ -182,6 +364,8 @@ class RavenRuntime:
                 result.update(self.module.cart_view(data,cargo,market,construction=construction,**args))
                 focus=(self.state.get("status") or {}).get("guiFocus")
                 result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)))
+                if pending:
+                    result["stale"]=True
         except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
             result.update(error="Raven logistics unavailable",stale=True,connected=False)
         return result
@@ -220,6 +404,92 @@ class RavenRuntime:
         return {"ok":True,"colonization":self.view()}
 
     def close(self):
+        self.stop_reporting()
         self.stop.set()
         self.worker.close()
         self.scope=self.state=self.snapshot=None
+        self._reset_preview()
+
+
+class RavenWriter:
+    """Single live writer, using the legacy adapter's shared durable fingerprint ledger.
+
+    The release gate is closed. No automatic re-arm, no historical import, no
+    automatic retry on uncertain outcomes; stopping invalidates queued work.
+    The credential stays in process memory only for the explicitly armed run.
+    """
+    def __init__(self,module,scope,key):
+        self.module=module
+        self.scope=scope
+        self.key=key
+        self.stop=Event()
+        self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutRavenWrite")
+        self.queue=deque()
+        self.future=None
+        self.blocked=False
+        self.error=""
+
+    def block(self,reason):
+        self.blocked=True
+        self.error=reason
+        self.stop.set()
+        self.queue.clear()
+
+    def enqueue(self,row):
+        if self.blocked or self.stop.is_set() or not RAVEN_WRITE_RELEASE_ENABLED:
+            return
+        if len(self.queue)>=MAX_QUEUE:
+            self.block("Raven report queue full; verify outstanding deliveries.")
+            return
+        self.queue.append(row)
+
+    def _send(self,row,key):
+        if not RAVEN_WRITE_RELEASE_ENABLED or self.stop.is_set():
+            return "stopped"
+        entry=row.get("entry") or {}
+        when=stamp(entry.get("timestamp"))
+        if when is None or not 0<=(datetime.now(timezone.utc)-when).total_seconds()<=120:
+            return "expired"
+        if row.get("commander")!=self.scope[1]:
+            return "scope_changed"
+        # The legacy adapter records its fingerprint BEFORE the write.
+        # Keep the same ledger path as EDMC for a safe local handoff.
+        module=self.module
+        stop=self.stop
+        class GuardedClient(module.RavenClient):
+            def request(self,path,method="GET",body=None,missing=None):
+                if stop.is_set() or not RAVEN_WRITE_RELEASE_ENABLED:
+                    raise module.RavenSyncError("Reporting stopped")
+                return super().request(path,method=method,body=body,missing=missing)
+        try:
+            client=GuardedClient(key)
+            return module.report_live_event(client,row["commander"],row["market"],row["system"],entry)
+        except Exception:
+            # Never replay a delta just because a network response was lost.
+            return "uncertain"
+
+    def tick(self):
+        refresh=False
+        if self.future is not None and self.future.done():
+            try:
+                outcome=self.future.result()
+            except Exception:
+                outcome="uncertain"
+            self.future=None
+            if outcome=="sent":
+                refresh=True
+            elif outcome!="ignored":
+                # A duplicate might be a pending fingerprint from an
+                # interrupted request; do not label it a successful receipt.
+                self.block("Raven report uncertain or not sent; verify inventory and progress. No automatic replay.")
+                refresh=True
+        if not self.blocked and self.future is None and self.queue:
+            row=self.queue.popleft()
+            self.future=self.executor.submit(self._send,row,self.key)
+        return refresh
+
+    def close(self):
+        self.stop.set()
+        self.queue.clear()
+        self.key=""
+        self.executor.shutdown(wait=False,cancel_futures=True)

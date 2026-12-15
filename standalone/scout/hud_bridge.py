@@ -223,6 +223,17 @@ class HudBridge:
             self.state=state
             self.published=self.clock()
 
+    def activate_raven_reporting(self,key,*,confirmed=False):
+        with self.lock:
+            if self.raven is None or self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
+                raise PermissionError("Raven or current journal unavailable")
+            self.raven.activate_reporting(key,confirmed=confirmed)
+
+    def stop_raven_reporting(self):
+        with self.lock:
+            if self.raven is not None:
+                self.raven.stop_reporting()
+
     def mission_restore(self):
         # Called on the GUI thread; the journal worker receives a detached
         # owner/reader-scoped snapshot, never a live shared mission object.

@@ -572,3 +572,97 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Standalone Raven shared adapter, offline requirements, tagged cargo exclusion, scoped local controls and write rejection passed")
+
+
+# A real new journal contribution updates the cart immediately, using the
+# dock captured at the event rather than a later undocked snapshot.
+from raven_runtime import RavenRuntime,RavenWriter
+from copy import deepcopy
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    journal=directory/"Journal.2026-12-13T100000.01.log"
+    start=datetime.now(timezone.utc)-timedelta(seconds=5)
+    def add(kind,when=None,**fields):
+        with journal.open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps({"event":kind,"timestamp":(when or datetime.now(timezone.utc)).isoformat(),**fields})+"\n")
+    add("Fileheader",start,gameversion="4.0",part=1)
+    add("LoadGame",start,Commander="Synthetic",GameMode="Solo",Ship="sidewinder",ShipID=42)
+    add("Location",start,StarSystem="Diaba",SystemAddress=123,Docked=True,
+        StationName="Port One",StationType="Coriolis",MarketID=42)
+    add("ColonisationContribution",start,MarketID=42,Contributions=[{"Name":"Steel","Amount":20}])
+    reader=JournalReader(directory,shadow_surveyor=Shadow())
+    assert reader.poll()["hudObservation"]["ravenLatest"]==0
+    add("Cargo",Vessel="Ship",Count=0,Inventory=[])
+    _,sample=desktop.Desktop.read(reader,directory)
+    assert sample["hudCompatibilityReady"]
+    baseline=deepcopy(data)
+    baseline["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=1)).isoformat()
+    cached={"generatedAt":baseline["updatedAt"],"snapshot":baseline,"offline":False}
+    hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
+    hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
+    hud.raven.worker.fetcher=Mock(return_value=("ok",cached))
+    url=hud.start()
+    try:
+        hud.publish(sample)
+        hud.raven.worker.future.result(timeout=4)
+        hud.publish(sample)
+        assert hud_request()[1]["colonization"]["remaining"]==150
+        try:
+            hud.activate_raven_reporting("test-only",confirmed=True)
+            raise AssertionError("Closed Raven release gate accepted")
+        except PermissionError:
+            pass
+        add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":20}])
+        add("Undocked",StationName="Port One",MarketID=42,StationType="Coriolis")
+        _,sample=desktop.Desktop.read(reader,directory)
+        events=sample["hudObservation"]["ravenEvents"]
+        assert len(events)==1 and events[0]["market"]=="42" and events[0]["system"]=="Diaba"
+        hud.publish(sample)
+        raven=hud_request()[1]["colonization"]
+        assert raven["remaining"]==130 and raven["deliveryPending"] and raven["localPreviewOnly"]
+        assert not raven["reportingEnabled"] and baseline["projects"][0]["need"]["steel"]==100
+        assert "ravenEvents" not in hud_request()[1]
+        # Repeated publishing does not subtract the same delivery again.
+        hud.publish(sample)
+        assert hud_request()[1]["colonization"]["remaining"]==130
+        if hud.raven.worker.future is not None:
+            hud.raven.worker.future.result(timeout=4)
+        hud.publish(sample)
+        authoritative=deepcopy(baseline)
+        authoritative["projects"][0]["need"]["steel"]=80
+        authoritative["updatedAt"]=datetime.now(timezone.utc).isoformat()
+        hud.raven.worker.fetcher.return_value=("ok",{"generatedAt":authoritative["updatedAt"],
+            "snapshot":authoritative,"offline":False})
+        hud.raven.worker.next_at=hud.raven.clock()
+        hud.publish(sample)
+        hud.raven.worker.future.result(timeout=4)
+        hud.publish(sample)
+        raven=hud_request()[1]["colonization"]
+        assert raven["remaining"]==130 and not raven["deliveryPending"]
+        # Gated writer uses the actual captured context, never replay or retry.
+        with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True),patch.object(
+                hud.raven.module,"report_live_event",return_value="sent") as send:
+            hud.activate_raven_reporting("test-only",confirmed=True)
+            hud.publish(sample)
+            send.assert_not_called()
+            add("Docked",StationName="Port One",StationType="Coriolis",MarketID=42)
+            add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
+            _,sample=desktop.Desktop.read(reader,directory)
+            hud.publish(sample)
+            writer=hud.raven.writer
+            assert writer.future.result(timeout=4)=="sent"
+            hud.publish(sample)
+            assert send.call_count==1 and send.call_args.args[1:4]==("Synthetic","42","Diaba")
+            send.side_effect=OSError("ambiguous")
+            add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
+            _,sample=desktop.Desktop.read(reader,directory)
+            hud.publish(sample)
+            assert writer.future.result(timeout=4)=="uncertain"
+            hud.publish(sample)
+            assert writer.blocked and not hud_request()[1]["colonization"]["reportingEnabled"]
+            hud.publish(sample)
+            assert send.call_count==2
+            hud.stop_raven_reporting()
+    finally:
+        hud.close()
+print("Standalone Raven delivery preview, captured dock, authoritative reconciliation and gated non-replaying writer passed")
