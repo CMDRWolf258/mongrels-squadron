@@ -110,6 +110,15 @@ class CommandShell:
 
     def wheel(self,event):
         self.canvas.yview_scroll(-int(event.delta/120),"units")
+        return "break"
+
+    def bind_page_wheel(self):
+        # Bind only shell content, never global wheel events from dialogs.
+        def bind_tree(widget):
+            widget.bind("<MouseWheel>",self.wheel,add="+")
+            for child in widget.winfo_children():
+                bind_tree(child)
+        bind_tree(self.content)
 
     def label(self,parent,text="",*,size=11,color=TEXT,bold=False,bg=BG,wrap=0):
         return tk.Label(parent,text=text,bg=bg,fg=color,font=(FONT,size,"bold" if bold else "normal"),
@@ -159,9 +168,9 @@ class CommandShell:
             card=self.panel(grid)
             card.grid(row=i//columns,column=i%columns,sticky="nsew",padx=4,pady=4)
             self.label(card,label.upper(),size=9,color=MUTED,bg=PANEL,bold=True).pack(anchor="w")
-            self.dynamic(card,key,size=20,bold=True,bg=PANEL,wrap=220).pack(anchor="w",pady=(5,3))
+            self.dynamic(card,key,size=19,bold=True,bg=PANEL,wrap=170).pack(anchor="w",pady=(5,3))
             if detail:
-                self.label(card,detail,size=9,color=MUTED,bg=PANEL,wrap=200).pack(anchor="w")
+                self.label(card,detail,size=9,color=MUTED,bg=PANEL,wrap=170).pack(anchor="w")
         return grid
 
     def service_grid(self,parent,labels):
@@ -176,7 +185,7 @@ class CommandShell:
             top.pack(fill="x")
             self.label(top,label,size=10,color=SILVER,bg=PANEL,bold=True).pack(side="left")
             self.dynamic(card,"svc:"+label,size=15,bold=True,bg=PANEL).pack(anchor="w",pady=(3,2))
-            self.dynamic(card,"detail:"+label,size=9,color=MUTED,bg=PANEL,wrap=280).pack(anchor="w")
+            self.dynamic(card,"detail:"+label,size=9,color=MUTED,bg=PANEL,wrap=245).pack(anchor="w")
         return grid
 
     def build_dashboard(self):
@@ -192,7 +201,7 @@ class CommandShell:
             box=tk.Frame(line,bg=PANEL)
             box.pack(side="left",expand=True,fill="x",padx=(0,12))
             self.label(box,title,size=9,color=MUTED,bg=PANEL).pack(anchor="w")
-            self.dynamic(box,key,size=13,bold=True,bg=PANEL,wrap=310).pack(anchor="w",pady=2)
+            self.dynamic(box,key,size=13,bold=True,bg=PANEL,wrap=250).pack(anchor="w",pady=2)
         self.section(p,"Operations status")
         self.service_grid(p,("Journal","HUD bridge","Website reporting","Raven Colonial"))
         self.section(p,"Report queue")
@@ -206,6 +215,10 @@ class CommandShell:
         strip.pack(fill="x")
         self.dynamic(strip,"event",size=13,bold=True,bg=PANEL).pack(anchor="w")
         self.dynamic(strip,"eventTime",size=9,color=MUTED,bg=PANEL).pack(anchor="w")
+        line=tk.Frame(strip,bg=PANEL)
+        line.pack(fill="x",pady=(5,0))
+        self.label(line,"Reader result age: ",size=9,color=MUTED,bg=PANEL).pack(side="left")
+        self.dynamic(line,"age",size=9,color=SILVER,bg=PANEL).pack(side="left")
 
     def build_connections(self):
         p=self.pages["Connections"]
