@@ -9,6 +9,7 @@ import re
 
 from inventory import stamp
 from navigation_observation import label
+from route_store import RouteStore,route_key
 
 ROUTE_ID=re.compile(r"[0-9a-fA-F-]{24,64}\Z")
 TYPES=("neutron_replot_waypoints","galaxy_exact_jumps")
@@ -48,14 +49,32 @@ def active_route(value):
             "waypoints":waypoints,"estimatedTotalJumps":number(value.get("estimatedTotalJumps"))}
 
 class NavigationRuntime:
-    def __init__(self):
+    def __init__(self,root=None):
+        self.store=RouteStore(root) if root is not None else None
         self.scope=None
+        self.key=None
         self.index=None
         self.arrived=None
         self.last=None
+        self.saved=None
+        self.completion_candidate=None
 
     def clear(self):
-        self.scope=self.index=self.arrived=self.last=None
+        self.scope=self.index=self.arrived=self.last=self.key=self.saved=self.completion_candidate=None
+
+    def completion_request(self,state,now=None):
+        now=now or datetime.now(timezone.utc)
+        route=active_route((state.get("siteFeed") or {}).get("navigationRoute"))
+        nav=state.get("navigation") or {}
+        if not self.store or not route or not nav.get("completed") or not self.completion_candidate:
+            return None
+        key,arrival=self.completion_candidate
+        if key!=self.key or not 0<=(now-arrival).total_seconds()<=120:
+            return None
+        if self.store.completion(key) is not None:
+            return None
+        return key,{"action":"complete","routeId":route["id"],"ship":route["ship"],
+            "system":route["destination"],"activatedAt":route["activatedAt"]}
 
     def publish(self,state,snapshot):
         feed=state.get("siteFeed") or {}
@@ -79,13 +98,36 @@ class NavigationRuntime:
         names=[w["system"] for w in route["waypoints"]]
         scope=(state["commander"].casefold(),ship["shipId"],route["id"],route["activatedAt"],tuple(names))
         matches=[i for i,name in enumerate(names) if name.casefold()==current.casefold()]
-        if scope!=self.scope:
-            self.scope=scope
+        key=route_key(scope,route)
+        recovered=False
+        if scope!=self.scope or key!=self.key:
+            self.scope,self.key=scope,key
             self.index=matches[0] if len(matches)==1 else None
             self.arrived=arrived
+            self.saved=None
+            self.completion_candidate=None
+            record=self.store.load(key) if self.store else None
+            if record is not None:
+                idx,prior,system,observed=record
+                prior,observed=stamp(prior),stamp(observed)
+                # Recover an intermediate neutron leg only at the same last
+                # observed system, never across an unobserved change of location.
+                if (type(idx) is int and 0<=idx<len(names) and prior and observed
+                        and prior<=observed<=arrived and isinstance(system,str)
+                        and system.casefold()==current.casefold()
+                        and (not matches or idx in matches)
+                        and (route["routeType"]!="galaxy_exact_jumps" or idx in matches)):
+                    self.index,self.arrived=idx,prior
+                    recovered=True
         elif self.index is not None and self.index+1<len(names) and arrived>self.arrived and nav.get("source")=="FSDJump" and names[self.index+1].casefold()==current.casefold():
             self.index+=1
             self.arrived=arrived
+            if self.index==len(names)-1:
+                self.completion_candidate=(key,arrived)
+        elif self.index is not None and matches and self.index not in matches:
+            # A skipped or backwards waypoint is not a sequential arrival.
+            self.index=None
+            self.completion_candidate=None
         if self.index is None:
             self.last=None
             return {"active":False,"reason":"off_route_without_checkpoint","routeId":route["id"]}
@@ -96,6 +138,13 @@ class NavigationRuntime:
         exact=route["routeType"]=="galaxy_exact_jumps"
         next_system=names[index+1] if index+1<len(names) else ""
         completed=not next_system and on_waypoint
+        if not completed:
+            self.completion_candidate=None
+        checkpoint=(key,index,self.arrived.isoformat(),current,arrived.isoformat())
+        if self.store and checkpoint!=self.saved:
+            if self.store.save(*checkpoint):
+                self.saved=checkpoint
+        completion_status=self.store.completion(key) if self.store and completed else None
         fuel_pending=False
         if exact and route["waypoints"][index].get("fuelStop") is True:
             status=state.get("status") or {}
@@ -115,7 +164,8 @@ class NavigationRuntime:
             "autoCopyEnabled":False,"refuelPending":fuel_pending,
             "scheduledFuelStops":sum(w.get("fuelStop") is True for w in route["waypoints"]) if exact else None,
             "nextFuelStop":next((w["system"] for w in remaining if w.get("fuelStop") is True),"") if exact else "",
-            "localProgressOnly":True}
+            "localProgressOnly":True,"checkpointRecovered":recovered,
+            "completionStatus":completion_status or ("awaiting_confirmation" if completed else None)}
         if exact and not on_waypoint:
             result["reason"]="off_route_replot_required"
         self.last=result
