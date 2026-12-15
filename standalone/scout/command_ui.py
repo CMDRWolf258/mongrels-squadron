@@ -9,42 +9,12 @@ from datetime import datetime,timezone
 from operations_view import project
 from app_support import build_label
 
-BG="#080f19"
-RAIL="#0c1623"
-PANEL="#101d2b"
-SURFACE="#142537"
-BORDER="#25394d"
-ACCENT="#65baff"
-TEXT="#e5edf6"
-MUTED="#8fa4b8"
-SILVER="#bccbda"
+from command_theme import (BG,RAIL,PANEL,SURFACE,BORDER,ACCENT,HOVER,PRESSED,TEXT,MUTED,SILVER,FONT,
+                           configure_theme,scale)
 COLORS={"good":"#68d5ac","warn":"#f2ca78","muted":MUTED,"accent":ACCENT}
-FONT="Segoe UI"
 
 def style_dialog(window):
-    """Use scoped command styles; never modify native confirmation dialogs."""
-    window.configure(bg=BG)
-    style=ttk.Style(window)
-    style.configure("Scout.Dialog.TLabel",background=BG,foreground=TEXT,font=(FONT,10))
-    style.configure("Scout.Dialog.TFrame",background=BG)
-    style.configure("Scout.Dialog.TCheckbutton",background=BG,foreground=TEXT,font=(FONT,10))
-    style.map("Scout.Dialog.TCheckbutton",background=[("active",PANEL)],
-              foreground=[("disabled",MUTED)])
-    for kind in ("TEntry","TCombobox"):
-        key="Scout.Dialog."+kind
-        style.configure(key,fieldbackground=SURFACE,background=SURFACE,
-                        foreground=TEXT,bordercolor=BORDER,insertcolor=TEXT,
-                        arrowcolor=SILVER,padding=6)
-        style.map(key,fieldbackground=[("disabled",PANEL),("readonly",SURFACE)],
-                  foreground=[("disabled",MUTED),("readonly",TEXT)],
-                  selectbackground=[("!disabled",SURFACE)],
-                  selectforeground=[("!disabled",TEXT)])
-    # Keep the named button style usable even when a dialog is constructed alone.
-    style.configure("Scout.TButton",background=SURFACE,foreground=TEXT,
-                    bordercolor=BORDER,lightcolor=SURFACE,darkcolor=SURFACE,
-                    padding=(12,8),font=(FONT,10))
-    style.map("Scout.TButton",background=[("active","#234462"),("pressed","#1b3650")],
-              foreground=[("disabled","#617387")])
+    return configure_theme(window)
 
 class CommandShell:
     def __init__(self,app,version,capable):
@@ -59,21 +29,15 @@ class CommandShell:
         self.current_page=None
         self.layout_width=None
         root=app.root
-        root.geometry("1140x790")
-        root.minsize(880,640)
+        # Fit the monitor rather than forcing a DPI-scaled window off screen.
+        root.geometry(f"{min(scale(root,1140),int(root.winfo_screenwidth()*.92))}x{min(scale(root,790),int(root.winfo_screenheight()*.86))}")
+        root.minsize(min(scale(root,880),int(root.winfo_screenwidth()*.9)),min(scale(root,600),int(root.winfo_screenheight()*.8)))
         root.configure(bg=BG)
-        style=ttk.Style(root)
-        style.theme_use("clam")
-        style.configure("Scout.TButton",background=SURFACE,foreground=TEXT,
-                        bordercolor=BORDER,lightcolor=SURFACE,darkcolor=SURFACE,
-                        padding=(12,8),font=(FONT,10))
-        style.map("Scout.TButton",background=[("active","#234462"),("pressed","#1b3650")],
-                  foreground=[("disabled","#617387")])
-        style.configure("Scout.Vertical.TScrollbar",background=SURFACE,troughcolor=BG,
-                        bordercolor=BG,arrowcolor=SILVER)
+        configure_theme(root)
+        self.px=lambda v:scale(root,v)
         body=tk.Frame(root,bg=BG)
         body.pack(fill="both",expand=True)
-        rail=tk.Frame(body,bg=RAIL,width=194)
+        rail=tk.Frame(body,bg=RAIL,width=self.px(210))
         rail.pack(side="left",fill="y")
         rail.pack_propagate(False)
         brand=tk.Frame(rail,bg=RAIL,padx=16,pady=12)
@@ -87,13 +51,23 @@ class CommandShell:
         self.label(brand,"S C O U T",size=10,color=ACCENT,bg=RAIL).pack(anchor="w")
         self.label(rail,"COMMAND CENTER",size=9,color=MUTED,bg=RAIL).pack(anchor="w",padx=17,pady=(3,6))
         self.nav_labels={}
+        self.nav_indicators={}
+        icons={"Dashboard":"◈","Connections":"⊞","Reporting":"≡","Exploration":"◎","Mining":"◇","Navigation":"➤","Activity":"▤","Settings":"⚙"}
         for idx,page in enumerate(("Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Activity","Settings"),1):
-            button=tk.Button(rail,text=f"{idx:02d}    {page}",anchor="w",relief="flat",bd=0,
-                padx=12,pady=7,bg=RAIL,fg=SILVER,activebackground=SURFACE,
-                activeforeground=TEXT,font=(FONT,11),command=lambda p=page:self.show(p))
-            button.pack(fill="x",padx=6,pady=1)
+            row=tk.Frame(rail,bg=RAIL)
+            row.pack(fill="x",padx=self.px(8),pady=self.px(2))
+            indicator=tk.Frame(row,bg=RAIL,width=self.px(3))
+            indicator.pack(side="left",fill="y")
+            button=tk.Button(row,text=f"{icons[page]}   {page}",anchor="w",relief="flat",bd=0,
+                padx=self.px(12),pady=self.px(7),bg=RAIL,fg=SILVER,activebackground=HOVER,
+                activeforeground=TEXT,font=(FONT,11),highlightthickness=1,
+                highlightbackground=RAIL,highlightcolor=ACCENT,takefocus=True,command=lambda p=page:self.show(p))
+            button.pack(side="left",fill="x",expand=True)
+            button.bind("<Enter>",lambda _,p=page:self.paint_nav(p,True))
+            button.bind("<Leave>",lambda _,p=page:self.paint_nav(p,False))
             self.nav[page]=button
-            self.nav_labels[page]=f"{idx:02d}    {page}"
+            self.nav_indicators[page]=indicator
+            self.nav_labels[page]=f"{icons[page]}   {page}"
         bottom=tk.Frame(rail,bg=RAIL,padx=16,pady=9)
         bottom.pack(side="bottom",fill="x")
         self.label(bottom,version,size=10,color=SILVER,bg=RAIL).pack(anchor="w")
@@ -195,6 +169,13 @@ class CommandShell:
             for widget in self.tones.get(key,[]):
                 widget.configure(fg=COLORS.get(tone,TEXT))
 
+    def paint_nav(self,page,hover=False):
+        selected=page==self.current_page
+        color=HOVER if hover else SURFACE if selected else RAIL
+        self.nav[page].configure(bg=color,fg=ACCENT if selected else TEXT if hover else SILVER,
+                                 highlightbackground=color)
+        self.nav_indicators[page].configure(bg=ACCENT if selected else BORDER if hover else RAIL)
+
     def show(self,page):
         if page==self.current_page:
             return
@@ -203,8 +184,7 @@ class CommandShell:
         self.current_page=page
         for name,panel in self.pages.items():
             panel.pack_forget()
-            self.nav[name].configure(bg=SURFACE if name==page else RAIL,fg=ACCENT if name==page else SILVER,
-                                     text=("▸  " if name==page else "    ")+self.nav_labels[name])
+            self.paint_nav(name)
         self.pages[page].pack(fill="both",expand=True)
         self.page_title.configure(text=page)
         self.canvas.update_idletasks()
@@ -212,15 +192,19 @@ class CommandShell:
         self.canvas.yview_moveto(self.page_scroll.get(page,0))
 
     def section(self,parent,title,description=None):
-        self.label(parent,title,size=13,bold=True).pack(anchor="w",pady=(14,4))
+        header=tk.Frame(parent,bg=BG)
+        header.pack(fill="x",pady=(self.px(14),self.px(4)))
+        tk.Frame(header,bg=ACCENT,width=self.px(3)).pack(side="left",fill="y",padx=(0,self.px(8)))
+        self.label(header,title,size=13,bold=True).pack(side="left")
+        tk.Frame(header,bg=BORDER,height=1).pack(side="left",fill="x",expand=True,padx=(12,0))
         if description:
             self.label(parent,description,size=10,color=MUTED,wrap=610).pack(anchor="w",pady=(0,7))
 
     def panel(self,parent):
-        return tk.Frame(parent,bg=PANEL,highlightbackground=BORDER,highlightthickness=1,bd=0,padx=14,pady=12)
+        return tk.Frame(parent,bg=PANEL,highlightbackground=BORDER,highlightthickness=1,bd=0,padx=self.px(13),pady=self.px(9))
 
-    def action(self,parent,label,fn):
-        return ttk.Button(parent,text=label,style="Scout.TButton",command=fn)
+    def action(self,parent,label,fn,primary=False):
+        return ttk.Button(parent,text=label,style="Scout.Primary.TButton" if primary else "Scout.TButton",command=fn)
 
     def cards(self,parent,items,columns=3):
         grid=tk.Frame(parent,bg=BG)
@@ -250,7 +234,10 @@ class CommandShell:
             top=tk.Frame(card,bg=PANEL)
             top.pack(fill="x")
             self.label(top,label,size=10,color=SILVER,bg=PANEL,bold=True).pack(side="left")
-            self.dynamic(card,"svc:"+label,size=15,bold=True,bg=PANEL,wrap=245).pack(anchor="w",pady=(3,2))
+            status=tk.Frame(card,bg=PANEL)
+            status.pack(fill="x",pady=(3,2))
+            self.dynamic(status,"dot:"+label,size=11,bold=True,bg=PANEL).pack(side="left",padx=(0,6))
+            self.dynamic(status,"svc:"+label,size=15,bold=True,bg=PANEL,wrap=245).pack(side="left",fill="x",expand=True)
             self.dynamic(card,"detail:"+label,size=9,color=MUTED,bg=PANEL,wrap=245).pack(anchor="w")
         return grid
 
@@ -275,7 +262,7 @@ class CommandShell:
         bar=tk.Frame(p,bg=BG)
         bar.pack(fill="x",pady=3)
         self.dynamic(bar,"reportDetail",size=9,color=MUTED,wrap=440).pack(side="left",fill="x",expand=True)
-        self.action(bar,"Open reporting",lambda:self.show("Reporting")).pack(side="right")
+        self.action(bar,"Open reporting",lambda:self.show("Reporting"),primary=True).pack(side="right")
         self.section(p,"Most recent journal observation")
         strip=self.panel(p)
         strip.pack(fill="x")
@@ -458,6 +445,7 @@ class CommandShell:
             self.put(key,v[key])
         for row in v["services"]:
             self.put("svc:"+row["label"],row["state"],row["tone"])
+            self.put("dot:"+row["label"],"●",row["tone"])
             self.put("detail:"+row["label"],row["detail"])
             self.put("recovery:"+row["label"],row["recovery"])
             self.put("evidence:"+row["label"],row["evidence"])
