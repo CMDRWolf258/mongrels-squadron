@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.67 — Own-ship telemetry parity
+
+Remove the added Last Observed overlay line. Standalone Scout normalizes whole-tonne JSON cargo values and supplies display-only cargo, current mass and jump range where observed ship and fuel data permit. Freshness and scope limits remain internal; retained telemetry does not authorize routing or reporting. Update Scout and HUD together. EDMC telemetry behavior remains unchanged.
+
 ## Mongrel HUD 0.18.66 — Standalone Scout ship telemetry
 
 Own-ship and combat displays can show a bounded last-observed standalone Scout ship sample when Status.json stops changing. Older observations are explicitly labelled and expire after five minutes; fresh warnings, route authority and reporting remain separate. Matching main-ship status and loadout evidence can display cargo totals and mass even when the complete cargo manifest or jump model is unavailable. EDMC Scout behavior is unchanged. Update standalone Scout as well for this fix. Live focus changes and the system-information provider latency remain to be verified.
