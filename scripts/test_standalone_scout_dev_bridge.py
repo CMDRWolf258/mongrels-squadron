@@ -765,3 +765,79 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Standalone HUD route progression, fuel-stop guards and bounded Surveyor projection passed")
+
+
+# Owner-only, replaceable ship telemetry for existing Route Director endpoint.
+from ship_link import payload as ship_payload,TelemetryPublisher
+from live_reporting import WebsiteTransport
+from threading import Event
+now=datetime.now(timezone.utc)
+earlier=(now-timedelta(seconds=4)).isoformat()
+later=(now-timedelta(seconds=1)).isoformat()
+sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
+    "observation":{"commander":"Synthetic","system":"Diaba","timestamp":later},
+    "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],
+        "source":"Location","observedAt":earlier}},
+    "inventory":{"ship":{"ShipName":"Test","type":"sidewinder","shipId":42,"source":"Loadout",
+        "timestamp":earlier,"CargoCapacity":100,"UnladenMass":200,
+        "FuelCapacity":{"Main":32,"Reserve":.5},"fuelScoopInstalled":True,
+        "jumpModel":{"kind":"standard","optimalMass":500,"maxFuelPerJump":5,
+            "ratingConstant":12,"powerConstant":2.15,"guardianBoost":0,"private":"DO NOT SEND"}},
+        "cargo":{"count":10,"timestamp":earlier,"source":"journal",
+                 "items":[{"name":"steel","count":10}]}},
+    "hudObservation":{"loadAt":earlier,"dashboardInvalidatedAt":earlier},
+    "dashboard":{"status":"observed","timestamp":later,"Flags":1<<24,"Flags2":0,
+        "fuel":{"FuelMain":20,"FuelReservoir":.4},"cargo":10}}
+data=ship_payload(sample,"Synthetic",now)
+assert data and data["system"]=="Diaba" and data["ship"]=="Test"
+assert data["fuel"]==20 and data["cargo"]==10 and data["currentJumpRange"]>0
+assert data["observedAt"]==datetime.fromisoformat(later).isoformat()
+assert "DO NOT SEND" not in json.dumps(data) and "commander" not in data
+assert ship_payload(sample,"Other",now) is None
+assert ship_payload(sample,"Synthetic",now+timedelta(seconds=31)) is None
+assert ship_payload({**sample,"hudCompatibilityReady":False},"Synthetic",now) is None
+wrong=deepcopy(sample)
+wrong["dashboard"]["cargo"]=9
+assert ship_payload(wrong,"Synthetic",now) is None
+
+clock=[100.]
+transport=Mock()
+transport.commander="Synthetic"
+transport.ship_snapshot.return_value="stored"
+publisher=TelemetryPublisher(transport,clock=lambda:clock[0])
+try:
+    publisher.tick(sample)
+    publisher.future.result(timeout=4)
+    publisher.tick(sample)
+    assert publisher.status=="stored" and transport.ship_snapshot.call_count==1
+    clock[0]+=70
+    publisher.tick(sample)
+    assert transport.ship_snapshot.call_count==1 # same observation is never refreshed by changing the clock
+    publisher.close()
+    publisher.tick(sample)
+    assert transport.ship_snapshot.call_count==1
+finally:
+    publisher.close()
+factory=Mock()
+conn=factory.return_value
+response=conn.getresponse.return_value
+response.status=200
+response.getheader.return_value="application/json"
+response.read.return_value=b'{"ok":true,"accepted":true,"stored":true}'
+with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",
+        return_value=({"status":"ok"},{"ownerId":"owner","commander":"Synthetic","access":"site_admin"})):
+    owner=WebsiteTransport("mscout_"+"x"*43,"Synthetic",handoff_confirmed=True,connection_factory=factory)
+    stop=Event()
+    assert owner.ship_snapshot(json.dumps(data).encode(),stop=stop)=="stored"
+    assert conn.request.call_args.args[:2]==("POST","/api/scout-link/ingest")
+    stop.set()
+    assert owner.ship_snapshot(b"{}",stop=stop)=="disabled"
+    assert conn.request.call_count==1
+    owner.close()
+with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",
+        return_value=({"status":"ok"},{"ownerId":"member","commander":"Synthetic","access":"member"})):
+    member=WebsiteTransport("mscout_"+"x"*43,"Synthetic",handoff_confirmed=True,connection_factory=factory)
+    assert member.ship_snapshot(b"{}",stop=Event())=="disabled"
+    assert conn.request.call_count==1
+    member.close()
+print("Qualified ship snapshot projection, freshness, optional owner telemetry and stop safeguards passed")
