@@ -125,8 +125,12 @@ def status_snapshot(directory: Path) -> dict:
         levels = ({key: value for key in ("FuelMain", "FuelReservoir")
                    if (value := amount(fuel.get(key))) is not None}
                   if isinstance(fuel, dict) else {})
+        # Frontier Status.json can serialize whole tonnes as a JSON float.
+        # Keep the journal count parser strict; normalize only this field.
+        cargo=amount(data.get("Cargo"))
+        cargo=count(int(cargo)) if cargo is not None and cargo==int(cargo) else None
         result={"status":"observed","timestamp":timestamp,"commanderVerified":False,
-                "historicalOnly":True,**flags,"fuel":levels,"cargo":count(data.get("Cargo"))}
+                "historicalOnly":True,**flags,"fuel":levels,"cargo":cargo}
         import math
         for key in ("BodyName","LegalState"):
             value=data.get(key)
