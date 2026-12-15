@@ -1,7 +1,7 @@
-"""Only opening existing local UI controls is permitted by this migration stage.
+"""Fixed local UI requests and explicit non-reporting preference changes.
 
 No action accepts credentials, arbitrary arguments, shell commands or file paths.
-The existing desktop owns all confirmations and service changes.
+The existing desktop owns all confirmations, preferences and service changes.
 """
 import time
 
@@ -18,10 +18,18 @@ ACTIONS={
     "updates":None,
     "diagnostics":None,
 }
+PREFERENCES={
+    "tray_on":("closeToTray",True),"tray_off":("closeToTray",False),
+    "minimized_on":("launchMinimized",True),"minimized_off":("launchMinimized",False),
+    "startup_on":("startWithWindows",True),"startup_off":("startWithWindows",False),
+    "theme_imperial":("theme","imperial"),"theme_arctic":("theme","arctic"),
+    "animations_on":("animations",True),"animations_off":("animations",False),
+    "compact_on":("compact",True),"compact_off":("compact",False),
+}
 MAX_ACTION=64
 
 def encode_action(action):
-    if type(action) is not str or action not in ACTIONS:
+    if type(action) is not str or action not in ACTIONS and action not in PREFERENCES:
         raise ValueError("Unsupported Command Deck action")
     return action.encode("ascii")+b"\n"
 
@@ -51,6 +59,9 @@ def dispatch(app,action):
     if REPORTING_CAPABLE or app.closed:
         return False
     encode_action(action)
+    if action in PREFERENCES:
+        key,value=PREFERENCES[action]
+        return app.apply_deck_preference(key,value)
     if action in ("statistics","report_review","website_dialog","raven_dialog","updates","diagnostics"):
         # Existing dialogs need their actual parent on screen.
         app.show_window()
