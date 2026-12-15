@@ -30,16 +30,18 @@ jobs:
           python-version: '3.12'
       - name: Install development build dependencies
         run: |
-          python -m pip install --disable-pip-version-check -r standalone/scout/requirements-windows.txt -r standalone/scout/build-requirements-windows.txt
+          python -m pip install --disable-pip-version-check -r standalone/scout/requirements-windows.txt -r standalone/scout/build-requirements-windows.txt -r standalone/scout/requirements-command-deck-preview.txt
           python -m pip check
       - name: Stamp build revision
         shell: pwsh
         run: |
           python -c "import os,pathlib; pathlib.Path('standalone/scout/build_revision.py').write_text('BUILD_SEQUENCE = '+str(int(os.environ['GITHUB_RUN_NUMBER']))+'\nBUILD_COMMIT = '+repr(os.environ['GITHUB_SHA'])+'\n',encoding='ascii')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Collect Command Deck dependency notices
+        run: python scripts/collect_command_deck_notices.py
       - name: Build standalone executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 standalone/scout/desktop.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." --add-data "dist-deck-notices;deck-notices" standalone/scout/desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build standalone graphical installer
         run: |
@@ -61,6 +63,8 @@ jobs:
           if ($p.ExitCode -ne 0 -or $result.ok -ne $true -or $result.packaged -ne $true -or $result.version -ne '0.1.0-dev.1') { throw 'Packaged Scout qualification failed' }
           python -c "import hashlib,sys; print('SHA256:', hashlib.file_digest(open(sys.argv[1], 'rb'), 'sha256').hexdigest())" $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify actual packaged Command Deck WebView2 renderer
+        run: python scripts/qualify_command_deck_package.py dist/MongrelScout.exe
       - name: Qualify actual packaged installation and rollback
         shell: pwsh
         run: |
