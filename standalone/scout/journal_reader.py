@@ -461,6 +461,10 @@ class JournalReader:
                                 self.snapshot_preview.observe(self.observation.commander,event,source_identity)
                                 if self.report_capture is not None and self.report_capture.active:
                                     shapes=[]
+                                    if getattr(self.report_capture,"supports_mission_sync",False):
+                                        operation=self.cargo_missions.operation(event,self.observation.commander)
+                                        if operation is not None:
+                                            shapes.append(("mission_sync",source_identity,operation))
                                     if self.activity.rows:
                                         row=self.activity.rows[-1]
                                         if row.get("sourceIdentity")==source_identity and row.get("offlineContractRow") is not None:
