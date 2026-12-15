@@ -103,6 +103,7 @@ class Desktop:
         self.pending_update_setup = None
         self.update_window = None
         self.last_snapshot = None
+        self.command_deck_preview = None
         self.statistics_dialog = None
         self.last_poll_at = None
         self.hidden = False
@@ -146,6 +147,11 @@ class Desktop:
         for var in (self.startup_text,self.tray_text):
             tk.Label(frame,textvariable=var,bg=BG,fg=MUTED,wraplength=600).pack(anchor="w")
         self.command_shell.section(frame,"Application")
+        if not LIVE_RELEASE_ENABLED:
+            ttk.Button(frame,text="Open Command Deck preview",style="Scout.Primary.TButton",
+                       command=self.open_command_deck).pack(anchor="w",pady=4)
+            tk.Label(frame,text="New interface preview · existing window remains active",bg=BG,fg=MUTED,
+                     wraplength=600).pack(anchor="w")
         buttons=tk.Frame(frame,bg=BG)
         buttons.pack(fill="x",pady=4)
         self.hide_button=ttk.Button(buttons,text="Hide to tray",style="Scout.TButton",command=self.hide_to_tray,state="disabled")
@@ -193,6 +199,25 @@ class Desktop:
                 self.labels[key].set(value)
         self.refresh_command_shell()
 
+    def open_command_deck(self):
+        from release_policy import REPORTING_CAPABLE
+        if REPORTING_CAPABLE:
+            return
+        deck=getattr(self,"command_deck_preview",None)
+        if deck is not None and deck.process.poll() is None:
+            self.settings_text.set("Command Deck preview already open")
+            return
+        if deck is not None:
+            deck.close()
+        try:
+            from command_deck_pipe import DeckPublisher
+            self.command_deck_preview=DeckPublisher()
+            self.settings_text.set("Opening Command Deck preview · read-only")
+            self.refresh_command_shell()
+        except (OSError,RuntimeError,ImportError):
+            self.command_deck_preview=None
+            messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=self.root)
+
     def refresh_command_shell(self):
         shell=getattr(self,"command_shell",None)
         if shell is None:
@@ -213,6 +238,11 @@ class Desktop:
                 dialog.close()
         shell.refresh(self.last_snapshot,state,age)
         deck=getattr(self,"command_deck_preview",None)
+        if deck is not None and deck.process.poll() is not None:
+            deck.close()
+            self.command_deck_preview=None
+            self.settings_text.set("Command Deck preview closed or unavailable")
+            deck=None
         if deck is not None:
             from command_deck_model import frame
             from live_reporting import LIVE_RELEASE_ENABLED
@@ -897,8 +927,16 @@ def main():
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
     parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
-    parser.add_argument("--command-deck-preview",action="store_true",help="Source-only read-only WebView2 companion preview.")
+    parser.add_argument("--command-deck-preview",action="store_true",help="Read-only WebView2 companion preview (development only).")
+    parser.add_argument("--command-deck-renderer",action="store_true",help=argparse.SUPPRESS)
+    parser.add_argument("--command-deck-renderer-test",type=Path,help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.command_deck_renderer or args.command_deck_renderer_test is not None:
+        from release_policy import REPORTING_CAPABLE
+        if REPORTING_CAPABLE:
+            return 1
+        from command_deck_host import main as render_deck
+        return render_deck(["--pipe-test",str(args.command_deck_renderer_test)] if args.command_deck_renderer_test else [])
     if args.self_test is not None:
         from qualification import qualify
         return qualify(args.self_test)
@@ -931,12 +969,8 @@ def main():
                 messagebox.showwarning("Mongrel Scout", "Development bridge unavailable; continuing without it.", parent=root)
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
                       show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
-        if args.command_deck_preview and not getattr(__import__("sys"),"frozen",False):
-            try:
-                from command_deck_pipe import DeckPublisher
-                app.command_deck_preview=DeckPublisher()
-            except (OSError,RuntimeError):
-                messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=root)
+        if args.command_deck_preview:
+            app.open_command_deck()
         root.mainloop()
     finally:
         # Keep the instance lock until the background journal worker has stopped.
