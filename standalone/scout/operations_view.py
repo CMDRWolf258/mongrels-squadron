@@ -101,7 +101,7 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
     if feed.get("ok") is True:
         rows["Squadron feed"]["evidence"]=timestamp(feed.get("updatedAt")) or "—"
     if raven.get("connected") is True and not raven.get("offlineSnapshot") and not raven.get("stale"):
-        rows["Raven Colonial"]["evidence"]=timestamp(raven.get("updatedAt")) or "—"
+        rows["Raven Colonial"]["evidence"]=timestamp(raven.get("requirementsObservedAt")) or "—"
     if fresh and observed:
         rows["Journal"]["evidence"]=timestamp(observed.get("timestamp")) or "—"
 
