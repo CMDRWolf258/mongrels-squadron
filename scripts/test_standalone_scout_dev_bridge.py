@@ -666,3 +666,102 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Standalone Raven delivery preview, captured dock, authoritative reconciliation and gated non-replaying writer passed")
+
+
+# The existing HUD route and Surveyor panels receive qualified observations.
+# No clipboard write, remote activation or completion request is made.
+from hud_navigation import NavigationRuntime,active_route
+from hud_exploration import exploration_state
+from exploration_diagnostics import COUNTS
+
+now=datetime.now(timezone.utc)
+t0=(now-timedelta(seconds=10)).isoformat()
+t1=(now-timedelta(seconds=5)).isoformat()
+t2=(now-timedelta(seconds=2)).isoformat()
+route={"id":"12345678-1234-1234-1234-123456789012","ship":"Test","source":"Diaba","destination":"Destination",
+    "routeType":"galaxy_exact_jumps","autoCopy":True,"activatedAt":t0,
+    "waypoints":[{"system":"Diaba","estimatedJumpsFromPrevious":0},
+        {"system":"Fuel Stop","fuelStop":True,"estimatedJumpsFromPrevious":1},
+        {"system":"Destination","estimatedJumpsFromPrevious":1}],
+    "estimatedTotalJumps":2,"secret":"DO NOT SEND"}
+assert active_route(route)["waypoints"][1]["fuelStop"]
+assert "secret" not in active_route(route)
+assert active_route({**route,"autoCopy":False}) is None
+assert active_route({**route,"destination":"Other"}) is None
+nav=NavigationRuntime()
+state={"commander":"Synthetic","ship":{"shipId":42,"name":"Test","fuelCapacity":32},
+    "system":{"name":"Diaba"},"siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route}}
+snap={"navigationObservation":{"system":{"observedAt":t0,"source":"Location"}}}
+assert nav.publish(state,snap)["nextSystem"]=="Fuel Stop"
+assert nav.publish(state,snap)["autoCopyEnabled"] is False
+state["system"]["name"]="Destination"
+snap["navigationObservation"]["system"]={"observedAt":t1,"source":"FSDJump"}
+assert nav.publish(state,snap)["reason"]=="off_route_replot_required"
+state["system"]["name"]="Fuel Stop"
+assert nav.publish(state,snap)["waypointIndex"]==1
+assert nav.publish(state,snap)["refuelPending"]
+state["status"]={"fuelMain":32,"timestamp":t0}
+assert nav.publish(state,snap)["refuelPending"]
+state["status"]["timestamp"]=t2
+assert not nav.publish(state,snap)["refuelPending"]
+state["system"]["name"]="Destination"
+snap["navigationObservation"]["system"]["observedAt"]=t2
+assert nav.publish(state,snap)["completed"]
+state["siteFeedStatus"]["ok"]=False
+assert nav.publish(state,snap) is None
+state["siteFeedStatus"]["ok"]=True
+state["ship"]["name"]="Different ship"
+assert nav.publish(state,snap)["reason"]=="ship_or_location_unavailable"
+
+detail={"name":"Diaba","address":"123","lastObservedAt":t2,"reportedBodyCount":1,
+    "knownBodies":1,"personallyScannedBodies":1,"personallyMappedBodies":0,
+    "potentialFirstBodies":1,"currentSystemEstimate":100000,"currentSystemValueCoverage":1,
+    "bodyCountTruncated":0,"bodies":[{"bodyId":"1","systemAddress":"123","name":"Diaba 1",
+        "personallyScanned":True,"currentValue":100000}]}
+survey={"status":"observed","accepted":1,"eventCounts":{**dict.fromkeys(COUNTS,0),"bodyScans":1},
+    "totals":{"estimatedUnsold":100000,"estimateCoverage":1},"systemContext":{"name":"Diaba","address":"123"},
+    "systemDetail":detail}
+snap={"shadowSurveyor":survey}
+explore=exploration_state(snap,{"name":"Diaba","address":"123"})
+assert explore["historicalOnly"] and explore["estimateCoverage"]=="bounded_journal_replay"
+assert explore["currentSystemEstimate"]==100000 and explore["system"]["bodyCount"]==1
+assert explore["unsoldEstimateStatus"]=="incomplete_sale_reconciliation"
+assert exploration_state(snap,{"name":"Diaba","address":"456"}) is None
+assert exploration_state({"shadowSurveyor":{**survey,"status":"limited"}},{"name":"Diaba","address":"123"}) is None
+
+# Authenticated website feed projects only verified active admin routes.
+fixture={"ok":True,"generatedAt":now.isoformat(),
+    "viewer":{"userId":"owner","commander":"Synthetic","access":"site_admin"},
+    "mission":{"orders":[]},"trade":{"routes":[]},"scout":{"jobs":[]},
+    "carriers":[],"alerts":[],"navigationRoute":route}
+status,feed=project_hud_feed(fixture,"owner","Synthetic",now=now)
+assert status=="ok" and feed["navigationRoute"]["id"]==route["id"]
+assert "DO NOT SEND" not in json.dumps(feed)
+fixture["viewer"]["access"]="member"
+assert "navigationRoute" not in project_hud_feed(fixture,"owner","Synthetic",now=now)[1]
+
+with TemporaryDirectory() as tmp:
+    hud=HudBridge(port=0,preferences_root=Path(tmp))
+    hud.feed_worker.fetcher=Mock(return_value=("ok",feed))
+    url=hud.start()
+    try:
+        sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
+            "observation":{"commander":"Synthetic","system":"Diaba","timestamp":t2},
+            "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],
+                "source":"Location","observedAt":t0}},
+            "inventory":{"ship":{"ShipName":"Test","type":"sidewinder","shipId":42,"timestamp":t0}},
+            "shadowSurveyor":survey}
+        hud.publish(sample)
+        hud.feed_worker.future.result(timeout=4)
+        hud.publish(sample)
+        response=hud_request()[1]
+        assert response["navigation"]["nextSystem"]=="Fuel Stop"
+        assert response["exploration"]["currentSystemEstimate"]==100000
+        assert response["explorationStatus"]["historicalOnly"]
+        assert hud_request("/v1/route",method="POST")[0]==501
+        assert hud_request("/v1/exploration/control",method="POST")[0]==501
+        hud.publish({**sample,"hudCompatibilityReady":False})
+        assert hud_request()[0]==503
+    finally:
+        hud.close()
+print("Standalone HUD route progression, fuel-stop guards and bounded Surveyor projection passed")
