@@ -700,3 +700,75 @@ writer.close()
 assert writer.stop.is_set() and not writer.queue and not writer.key
 writer.executor.shutdown.assert_called_once_with(wait=True,cancel_futures=True)
 print("Separate protected Raven key storage and writer drain safeguards passed")
+
+
+# Normal-launch local integration restoration is explicitly remembered.
+# No automatic network reporting activation, no fresh ledger migration.
+from lifecycle import load_integration_restore,save_integration_restore,save_background_preferences,save_preferences,load_preferences,load_background_preferences
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    folder=root/"journals"
+    scope={"commander":"Pilot","directory":str(folder.resolve())}
+    assert load_integration_restore(root)[0]=={"hud":False,"surveyor":None}
+    save_preferences(root,folder)
+    save_background_preferences(root,True,True)
+    save_integration_restore(root,True,scope)
+    assert load_integration_restore(root)[0]=={"hud":True,"surveyor":scope}
+    assert load_preferences(root)[0]==folder and load_background_preferences(root)==(True,True)
+    try:
+        save_integration_restore(root,False,scope)
+        raise AssertionError("Invalid restore scope saved")
+    except ValueError:
+        pass
+    app=Desktop.__new__(Desktop)
+    app.preferences_root=root
+    app.directory=folder
+    app.integration_restore=load_integration_restore(root)[0]
+    app.restore_pending=True
+    app.restore_surveyor_pending=scope
+    app.last_snapshot={"observation":{"commander":"Pilot"},"hudCompatibilityReady":False}
+    app.future=None
+    app.reader=Mock()
+    app.executor=Mock()
+    app.settings_text=Mock()
+    app.hud_button=Mock()
+    app.persistent_surveyor_button=Mock()
+    app.hud_bridge=None
+    app.connect_hud_bridge=Mock(return_value=False)
+    app.restore_integrations()
+    app.connect_hud_bridge.assert_not_called()
+    app.last_snapshot["hudCompatibilityReady"]=True
+    app.restore_integrations()
+    app.connect_hud_bridge.assert_called_once()
+    app.executor.submit.assert_not_called()
+    assert not app.restore_pending and app.restore_surveyor_pending is None
+    assert load_integration_restore(root)[0]=={"hud":False,"surveyor":None}
+    app.restore_pending=True
+    app.restore_surveyor_pending=scope
+    app.connect_hud_bridge=Mock(return_value=True)
+    app.hud_bridge=Mock()
+    app.last_snapshot["observation"]["commander"]="Other"
+    app.restore_integrations()
+    app.executor.submit.assert_not_called()
+    app.restore_surveyor_pending=scope
+    app.last_snapshot["observation"]["commander"]="Pilot"
+    app.restore_integrations()
+    app.executor.submit.assert_called_once_with(app._change_surveyor,app.reader,None,root,True,scope)
+    assert app.restore_surveyor_pending is None
+    # Cancelling the remembered connection works before any live journal.
+    app.hud_bridge=None
+    app.restore_pending=True
+    app.restore_surveyor_pending=scope
+    app.toggle_hud_bridge()
+    assert not app.restore_pending and app.restore_surveyor_pending is None
+    assert load_integration_restore(root)[0]=={"hud":False,"surveyor":None}
+    # Restore worker will not create a ledger if the existing file disappears.
+    reader=Mock()
+    reader.directory=folder
+    reader.observation.commander="Pilot"
+    try:
+        Desktop._change_surveyor(reader,None,root,True,scope)
+        raise AssertionError("Automatic Surveyor migration accepted")
+    except PermissionError:
+        pass
+print("Remembered local integration scope, cancellation, occupied-port blocker and no automatic migration passed")
