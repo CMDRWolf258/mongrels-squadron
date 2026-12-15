@@ -7881,10 +7881,38 @@ class MongrelHudApp:
                 lines.append(name + (f" ×{count}" if count > 1 else ""))
         return lines
 
+    def own_ship_display(self, state):
+        """Presentation only; never feed retained telemetry into route controls."""
+        own, status = dict(state.get("ship") or {}), dict(state.get("status") or {})
+        if state.get("source") != "standalone-scout-hud-compatibility" or "shipDisplay" not in state:
+            return own, status, ""
+        with self.lock:
+            connected = self.snapshot.connected
+        display = state.get("shipDisplay")
+        if not connected or not isinstance(display, dict):
+            return own, status, ""
+        try:
+            when = datetime.fromisoformat(display["timestamp"].replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - when).total_seconds()
+        except (KeyError, ValueError, TypeError, AttributeError):
+            return own, status, ""
+        if not 0 <= age <= 300:
+            return own, status, ""
+        for key in ("fuelMain", "fuelReserve", "cargo", "pips"):
+            if key in display:
+                status[key] = display[key]
+        for key in ("shieldsUp", "currentMass"):
+            if key in display:
+                own[key] = display[key]
+        if age > 30 or display.get("lastObserved") is True:
+            for key in ("massLocked", "silentRunning", "lowFuel", "overheating"):
+                status.pop(key, None)
+            return own, status, f"LAST OBSERVED · {int(age)}s AGO"
+        return own, status, ""
+
     def combat_panel_texts(self) -> dict[str, str]:
         state = self.scout_state()
-        own = state.get("ship") or {}
-        status = state.get("status") or {}
+        own, status, observation_note = self.own_ship_display(state)
         target = state.get("target") or {}
         ledger = self.bounty_ledger()
 
@@ -7923,6 +7951,8 @@ class MongrelHudApp:
         for key, label in (("massLocked", "MASS LOCK"), ("silentRunning", "SILENT"), ("lowFuel", "LOW FUEL"), ("overheating", "OVERHEAT")):
             if status.get(key):
                 warnings.append(label)
+        if observation_note:
+            own_lines.append(observation_note)
         if warnings:
             own_lines.append(" · ".join(warnings))
 
@@ -7970,8 +8000,7 @@ class MongrelHudApp:
 
     def combat_lines(self) -> list[str]:
         state = self.scout_state()
-        own = state.get("ship") or {}
-        status = state.get("status") or {}
+        own, status, observation_note = self.own_ship_display(state)
         target = state.get("target") or {}
         ledger = self.bounty_ledger()
         shields = own.get("shieldsUp")
@@ -8000,6 +8029,8 @@ class MongrelHudApp:
         for key, label in (("massLocked", "MASS LOCK"), ("silentRunning", "SILENT"), ("lowFuel", "LOW FUEL"), ("overheating", "OVERHEAT")):
             if status.get(key):
                 warnings.append(label)
+        if observation_note:
+            lines.append(observation_note)
         if warnings:
             lines.append("STATUS   " + " · ".join(warnings))
         lines += ["", f"BOUNTIES   UNCLAIMED {ledger['unclaimed']:,} CR   THIS RUN {ledger['runEarned']:,} CR   KILLS {ledger['runKills']}   LAST {ledger['last']:,} CR"]
@@ -8565,7 +8596,7 @@ class MongrelHudApp:
 
     def _render_own_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
-        own, status = state.get("ship") or {}, state.get("status") or {}
+        own, status, observation_note = self.own_ship_display(state)
         width = round(410 * scale)
         y = self._draw_title(canvas, "OWN SHIP", scale, width)
         ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").upper()
@@ -8609,6 +8640,8 @@ class MongrelHudApp:
         pips = status.get("pips")
         if isinstance(pips, list) and len(pips) >= 3:
             self._draw_text(canvas, 8 * scale, y, f"SYS {pips[0]:.1f}   ENG {pips[1]:.1f}   WEP {pips[2]:.1f}", scale, 11, HUD_WHITE, True); y += 20 * scale
+        if observation_note:
+            self._draw_text(canvas, 8 * scale, y, observation_note, scale, 9, HUD_MUTED, True); y += 18 * scale
         warnings = [label for key, label in (("massLocked", "MASS LOCK"), ("silentRunning", "SILENT"), ("lowFuel", "LOW FUEL"), ("overheating", "OVERHEAT")) if status.get(key)]
         if warnings:
             self._draw_text(canvas, 8 * scale, y, " · ".join(warnings), scale, 10, HUD_AMBER, True); y += 20 * scale
