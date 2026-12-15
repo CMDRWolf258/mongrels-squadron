@@ -20,6 +20,31 @@ SILVER="#bccbda"
 COLORS={"good":"#68d5ac","warn":"#f2ca78","muted":MUTED,"accent":ACCENT}
 FONT="Segoe UI"
 
+def style_dialog(window):
+    """Use scoped command styles; never modify native confirmation dialogs."""
+    window.configure(bg=BG)
+    style=ttk.Style(window)
+    style.configure("Scout.Dialog.TLabel",background=BG,foreground=TEXT,font=(FONT,10))
+    style.configure("Scout.Dialog.TFrame",background=BG)
+    style.configure("Scout.Dialog.TCheckbutton",background=BG,foreground=TEXT,font=(FONT,10))
+    style.map("Scout.Dialog.TCheckbutton",background=[("active",PANEL)],
+              foreground=[("disabled",MUTED)])
+    for kind in ("TEntry","TCombobox"):
+        key="Scout.Dialog."+kind
+        style.configure(key,fieldbackground=SURFACE,background=SURFACE,
+                        foreground=TEXT,bordercolor=BORDER,insertcolor=TEXT,
+                        arrowcolor=SILVER,padding=6)
+        style.map(key,fieldbackground=[("disabled",PANEL),("readonly",SURFACE)],
+                  foreground=[("disabled",MUTED),("readonly",TEXT)],
+                  selectbackground=[("!disabled",SURFACE)],
+                  selectforeground=[("!disabled",TEXT)])
+    # Keep the named button style usable even when a dialog is constructed alone.
+    style.configure("Scout.TButton",background=SURFACE,foreground=TEXT,
+                    bordercolor=BORDER,lightcolor=SURFACE,darkcolor=SURFACE,
+                    padding=(12,8),font=(FONT,10))
+    style.map("Scout.TButton",background=[("active","#234462"),("pressed","#1b3650")],
+              foreground=[("disabled","#617387")])
+
 class CommandShell:
     def __init__(self,app,version,capable):
         self.app=app
