@@ -135,10 +135,19 @@ def qualify(output: Path) -> int:
                         shell.show(page)
                         window.update_idletasks()
                     fake.hud_button.invoke()
-                    checks["commandShell"]=(len(shell.pages)==7 and shell.values["commander"][0].get()=="Synthetic"
+                    checks["commandShell"]=(len(shell.pages)==8 and shell.values["commander"][0].get()=="Synthetic"
                         and shell.values["pending"][0].get()=="2" and shell.values["review"][0].get()=="1"
                         and invoked==["toggle_hud_bridge"])
+                    shell.refresh(snapshot,None,1)
+                    shell.show("Activity")
+                    checks["commandActivity"]=(shell.values["activityCombat"][0].get()=="100 Cr"
+                        and shell.activity_list.size()==1)
+                    shell.activity_category.set("Trade")
+                    shell.render_activity()
+                    checks["commandActivityFilter"]=shell.activity_list.size()==0
                     shell.refresh(None,None,10)
+                    checks["commandActivityStale"]=(shell.activity_list.size()==0
+                        and shell.values["activityCount"][0].get()=="—")
                     checks["commandShellStale"]=shell.values["commander"][0].get()=="Commander not observed" and shell.values["pending"][0].get()=="—"
                     checks["commandRecovery"]=(len(shell.values["recovery:Journal"])==1
                         and "No action if Elite is closed" in shell.values["recovery:Journal"][0].get()
@@ -172,7 +181,7 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
