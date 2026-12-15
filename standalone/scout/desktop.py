@@ -280,6 +280,13 @@ class Desktop:
             service=self.deck_credential_check=SavedCredentialCheck(self.preferences_root)
         return service.start(self.deck_identity_scope())
 
+    def refresh_deck_squadron(self):
+        from release_policy import REPORTING_CAPABLE
+        service=getattr(self,"deck_credential_check",None)
+        if REPORTING_CAPABLE or self.closed or service is None or getattr(self,"command_deck_preview",None) is None:
+            return False
+        return service.refresh_feed(self.deck_identity_scope())
+
     def close_deck_identity(self):
         service=getattr(self,"deck_credential_check",None)
         if service is not None:
