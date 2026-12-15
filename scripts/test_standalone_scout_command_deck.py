@@ -233,3 +233,21 @@ v=frame(None,None,age=None,connections={"websiteStatus":"PRIVATE","websiteVerifi
 assert "websiteStatus" not in v["connections"]
 assert b"PRIVATE" not in encode(v)
 print("Command Deck saved credential dispatch and redacted verification presentation passed")
+
+app=Mock()
+app.closed=False
+app.request_deck_surveyor.return_value=True
+with patch("release_policy.REPORTING_CAPABLE",False):
+    assert dispatch(app,"surveyor_enable")
+    assert dispatch(app,"surveyor_pause")
+    assert app.request_deck_surveyor.call_args_list[0].args==(True,)
+    assert app.request_deck_surveyor.call_args_list[1].args==(False,)
+with patch("release_policy.REPORTING_CAPABLE",True):
+    assert not dispatch(app,"surveyor_enable")
+    assert app.request_deck_surveyor.call_count==2
+view=frame(None,None,age=None,controls={"surveyorActive":False,"surveyorBusy":True,"surveyorAvailable":1,"private":"PRIVATE"})
+assert view["controls"]=={"surveyorActive":False,"surveyorBusy":True}
+assert "Local outbox" in view["reportDetail"]
+assert all("recovery" in s and "evidence" in s for s in view["services"])
+assert b"PRIVATE" not in encode(view)
+print("Explicit Surveyor state, operational recovery and candidate channel gate passed")
