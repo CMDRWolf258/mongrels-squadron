@@ -1,10 +1,11 @@
-"""Isolated WebView2 renderer. No exposed Python methods or network listener."""
+"""Isolated WebView2 renderer with a narrow local UI-request API."""
 import argparse
 import json
 from pathlib import Path
 import sys
 import os
-from threading import Event,Thread
+from threading import Event,Thread,Lock
+from command_deck_actions import encode_action,ActionGate
 from command_deck_model import decode,MAX_FRAME
 
 def script_for(model):
@@ -13,10 +14,11 @@ def script_for(model):
     literal=json.dumps(json.dumps(model,ensure_ascii=True,allow_nan=False),ensure_ascii=True)
     return "window.renderScout(JSON.parse("+literal+"))"
 
-def input_stream():
-    """PyInstaller windowed mode omits sys.stdin even with a redirected pipe."""
-    if sys.stdin is not None:
-        return sys.stdin.buffer
+def pipe_stream(output=False):
+    """PyInstaller windowed mode omits standard streams despite redirection."""
+    standard=sys.stdout if output else sys.stdin
+    if standard is not None:
+        return standard.buffer
     if os.name!="nt":
         raise RuntimeError("No inherited input stream")
     import ctypes
@@ -27,10 +29,13 @@ def input_stream():
     kernel.GetStdHandle.restype=wintypes.HANDLE
     kernel.GetFileType.argtypes=[wintypes.HANDLE]
     kernel.GetFileType.restype=wintypes.DWORD
-    handle=kernel.GetStdHandle(wintypes.DWORD(-10))
+    handle=kernel.GetStdHandle(wintypes.DWORD(-11 if output else -10))
     if not handle or kernel.GetFileType(handle)!=3:
         raise RuntimeError("No inherited input pipe")
-    return os.fdopen(msvcrt.open_osfhandle(handle,os.O_RDONLY|os.O_BINARY),"rb")
+    return os.fdopen(msvcrt.open_osfhandle(handle,(os.O_WRONLY if output else os.O_RDONLY)|os.O_BINARY),"wb" if output else "rb")
+
+def input_stream():
+    return pipe_stream()
 
 def main(argv=None):
     parser=argparse.ArgumentParser()
@@ -40,16 +45,35 @@ def main(argv=None):
     test=args.self_test or args.pipe_test
     import webview
     html=Path(__file__).with_name("command_deck.html").read_text(encoding="utf-8")
-    # Only the isolated synthetic qualification exposes a result callback.
-    # The actual preview exposes no Python APIs.
+    # No generic engine access: only fixed UI-opening requests over a pipe.
+    # The synthetic test uses the same API but records the action locally.
     verified=Event()
-    class TestAck:
+    action_verified=Event()
+    output=pipe_stream(True) if not test or args.pipe_test else None
+    gate=ActionGate()
+    lock=Lock()
+    class RequestAPI:
+        def request(self,action):
+            try:
+                raw=encode_action(action)
+                with lock:
+                    if not gate.accept(action):
+                        return False
+                    if output is not None:
+                        output.write(raw)
+                        output.flush()
+                    if test and action=="website_dialog":
+                        action_verified.set()
+                    return True
+            except (ValueError,OSError,TypeError):
+                return False
+    class TestAck(RequestAPI):
         def ack(self,value):
             if value=="Synthetic <test>":
                 verified.set()
     window=webview.create_window("Mongrel Scout | Command Deck preview",html=html,width=1250,height=800,
                                  min_size=(880,560),background_color="#070c14",text_select=True,
-                                 js_api=TestAck() if test else None)
+                                 js_api=TestAck() if test else RequestAPI())
     def worker():
         try:
             if not window.events.loaded.wait(25):
@@ -64,8 +88,9 @@ def main(argv=None):
                     data["commander"]="Synthetic <test>"
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('commander').textContent)")
+                window.run_js("window.pywebview.api.request('website_dialog')")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":verified.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
+                test.write_text(json.dumps({"ok":verified.wait(10) and action_verified.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:
@@ -87,6 +112,8 @@ def main(argv=None):
     # thread is disposable; never keep the engine or its lock alive for it.
     webview.start(lambda:Thread(target=worker,daemon=True,name="DeckInput").start(),
                   gui="edgechromium",debug=False,private_mode=True,http_server=False)
+    if output is not None:
+        output.close()
     return 0
 
 if __name__=="__main__":
