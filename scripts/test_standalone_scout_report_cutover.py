@@ -320,3 +320,51 @@ with TemporaryDirectory() as tmp:
     append(path,recent("Cargo",Vessel="Ship",Count=0))
     assert not reader.reporting_evidence(reader.poll())
 print("Live release-version and post-catch-up journal evidence fixtures passed")
+
+
+# A running Scout retains authority across an observed clean shutdown and a
+# verified next session. Startup events never become reports before identity.
+for new_commander,skip in (("Pilot",False),("Other",False),("Pilot",True)):
+    with TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        path=root/"Journal.2026-12-13T100000.01.log"
+        append(path,event("Fileheader",part=1,gameversion="4.0"),
+            event("LoadGame",Commander="Pilot",GameMode="Solo"),
+            event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+                  StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+        reader=JournalReader(root,shadow_surveyor=Shadow())
+        clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+        factory=Mock()
+        with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+            transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+            cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=transport)
+            cap.arm(reader,reader.poll())
+            original_run=cap.run
+            clock[0]=datetime(2026,12,13,10,0,30,tzinfo=timezone.utc)
+            append(path,event("RedeemVoucher",6,Type="bounty",Amount=100,Faction="Mongrels"),event("Shutdown",7))
+            if skip:
+                intermediate=root/"Journal.2026-12-13T100009.01.log"
+                append(intermediate,event("Fileheader",9,part=1,gameversion="4.0"))
+            new=root/"Journal.2026-12-13T100010.01.log"
+            append(new,event("Fileheader",10,part=1,gameversion="4.0"))
+            assert reader.poll()["unread"] # drain old session before moving on
+            assert cap.reason=="session_ended"
+            reader.poll()
+            if skip:
+                assert not cap.active and cap.reason=="session_continuity_unverified"
+            else:
+                assert cap.active and cap.session_pending and cap.tick_delivery()=="disabled"
+                append(new,event("Commander",11,Name=new_commander),event("LoadGame",12,Commander=new_commander,GameMode="Solo"),
+                    event("Location",13,StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+                        StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42),
+                    event("RedeemVoucher",14,Type="bounty",Amount=200,Faction="Mongrels"))
+                reader.poll()
+                if new_commander=="Pilot":
+                    assert cap.active and cap.run==original_run and not cap.session_pending and not cap.session_waiting_location
+                    rows=cap.connection.execute("SELECT payload FROM reports WHERE kind='activity' ORDER BY rowid").fetchall()
+                    assert [json.loads(row[0])["amount"] for row in rows]==[100,200]
+                else:
+                    assert not cap.active and cap.reason=="session_identity_unverified"
+            factory.assert_not_called()
+            cap.close()
+print("Clean game restart continuity, startup identity and skipped session guards passed")
