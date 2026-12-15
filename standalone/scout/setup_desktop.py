@@ -121,7 +121,7 @@ def main():
             messagebox.showerror("Mongrel Scout Setup","Extract the entire official development ZIP and verify its contents before running Setup.",parent=root)
             return 1
         approved=messagebox.askyesno("Mongrel Scout Setup",
-            f"Install {'reporting-capable candidate' if REPORTING_CAPABLE else 'development'} Scout {manifest['version']}?\n\n"
+            f"Install {'reporting-capable candidate' if REPORTING_CAPABLE else 'development'} Scout {manifest['version']}?\n\n"+
             ("Reporting starts only after your explicit handoff. Installing alone does not activate reporting.\n" if REPORTING_CAPABLE else "Read-only gameplay qualification. EDMC and HUD remain unchanged.\n")+
             "Install only from the trusted Mongrels GitHub release.\n"
             "The unsigned build has a checksum, not a publisher signature.\n\n"
