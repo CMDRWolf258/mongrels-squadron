@@ -140,13 +140,36 @@ def qualify(output: Path) -> int:
                         and invoked==["toggle_hud_bridge"])
                     shell.refresh(None,None,10)
                     checks["commandShellStale"]=shell.values["commander"][0].get()=="Commander not observed" and shell.values["pending"][0].get()=="—"
+                    stage="command_dialogs"
+                    from website_ui import WebsiteDialog
+                    from raven_ui import RavenDialog
+                    from report_review_ui import ReportReviewDialog
+                    fake.preferences_root=prefs
+                    dialogs=[]
+                    try:
+                        for dialog_type in (WebsiteDialog,RavenDialog,ReportReviewDialog):
+                            dialog=dialog_type(fake)
+                            dialogs.append(dialog)
+                            dialog.window.withdraw()
+                            window.update_idletasks()
+                        website,raven,review=dialogs
+                        checks["commandDialogs"]=(all(d.window.cget("bg")=="#080f19" for d in dialogs)
+                            and website.entry.cget("style")=="Scout.Dialog.TEntry"
+                            and raven.entry.cget("style")=="Scout.Dialog.TEntry"
+                            and website.entry.cget("show")=="*" and raven.entry.cget("show")=="*"
+                            and len(website.buttons)==6 and len(review.buttons)==3
+                            and review.list.cget("bg")=="#101d2b"
+                            and bool(review.list.cget("yscrollcommand")))
+                    finally:
+                        for dialog in reversed(dialogs):
+                            dialog.close()
                 finally:
                     window.destroy()
     except Exception as exc:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")
