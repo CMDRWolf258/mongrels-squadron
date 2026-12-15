@@ -14,6 +14,8 @@ ACTIONS={
     "website_dialog":None,
     "verify_saved_website":None,
     "refresh_squadron":None,
+    "surveyor_enable":None,
+    "surveyor_pause":None,
     "raven_dialog":None,
     "report_review":None,
     "statistics":None,
@@ -67,6 +69,8 @@ def dispatch(app,action):
     if REPORTING_CAPABLE or app.closed:
         return False
     encode_action(action)
+    if action in ("surveyor_enable","surveyor_pause"):
+        return app.request_deck_surveyor(action=="surveyor_enable")
     if action=="refresh_squadron":
         return app.refresh_deck_squadron()
     if action=="verify_saved_website":
