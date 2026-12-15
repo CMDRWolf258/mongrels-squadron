@@ -213,6 +213,17 @@ class HudBridge:
             self.state=state
             self.published=self.clock()
 
+    def mission_restore(self):
+        # Called on the GUI thread; the journal worker receives a detached
+        # owner/reader-scoped snapshot, never a live shared mission object.
+        if self.mission_worker is None or self.state is None:
+            return None
+        cached,status=self.mission_worker.view()
+        if cached is None or not status.get("ok"):
+            return None
+        return {"epoch":self.reader_epoch,"commander":self.state["commander"],
+                "ownerKey":cached.get("ownerKey"),"missions":[dict(row) for row in cached["missions"]]}
+
     def start(self):
         if self.server is not None:
             raise RuntimeError("HUD compatibility already started")
