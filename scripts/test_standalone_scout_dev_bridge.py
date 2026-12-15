@@ -841,3 +841,132 @@ with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._ge
     assert conn.request.call_count==1
     member.close()
 print("Qualified ship snapshot projection, freshness, optional owner telemetry and stop safeguards passed")
+
+
+# Route Director transport: owner verification, no writes before handoff,
+# fixed endpoint, sanitized response, no automatic retry.
+from route_controls import normalize_request,route_request,response_projection
+from hashlib import sha256
+token="mscout_"+"x"*43
+authority=sha256(token.encode("ascii")).hexdigest()
+command=normalize_request({"action":"plot","mode":"carrier","destination":"Diaba",
+    "source":"Sol","usedCapacity":1234,"tankFuel":1000,"storedTritium":200,"determineTritium":True})
+assert command["usedCapacity"]==1234
+assert normalize_request({"action":"start","routeId":"bad"}) is None
+assert normalize_request({"action":"plot","mode":"carrier","destination":"Diaba","source":"Sol",
+    "usedCapacity":25001,"tankFuel":1000,"storedTritium":200}) is None
+store=Mock()
+store.return_value.load.return_value=(token,"loaded")
+factory=Mock()
+conn=factory.return_value
+response=conn.getresponse.return_value
+response.status=200
+response.getheader.return_value="application/json"
+response.read.return_value=json.dumps({"ok":True,"id":"12345678-1234-1234-1234-123456789012",
+    "status":"pending","routeType":"fleet_carrier","source":"Sol","destination":"Diaba",
+    "upstream":"private-job","secret":"DO NOT SEND"}).encode()
+with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Synthetic","access":"site_admin"})):
+    assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:True,
+        store_factory=store,connection_factory=factory)["error"]=="route_reporting_handoff_required"
+    factory.assert_not_called()
+    read=normalize_request({"action":"read"})
+    assert route_request(Path("."),"Synthetic",read,None,guard=lambda:True,
+        store_factory=store,connection_factory=factory)["ok"]
+    assert conn.request.call_args.args[:2]==("GET","/api/hud/route")
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+        assert route_request(Path("."),"Synthetic",command,"wrong",guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="route_reporting_handoff_required"
+        reply=route_request(Path("."),"Synthetic",command,authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)
+        assert reply["ok"] and "upstream" not in reply and "DO NOT SEND" not in json.dumps(reply)
+        assert conn.request.call_args.args[:2]==("POST","/api/hud/route")
+        assert json.loads(conn.request.call_args.kwargs["body"])["mode"]=="carrier"
+        before=conn.request.call_count
+        assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:False,
+            store_factory=store,connection_factory=factory)["error"]=="route_context_changed"
+        assert conn.request.call_count==before
+        conn.getresponse.side_effect=OSError("lost response")
+        assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="route_outcome_unknown"
+        assert conn.request.call_count==before+1
+with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"member","commander":"Synthetic","access":"member"})):
+    assert route_request(Path("."),"Synthetic",read,None,guard=lambda:True,
+        store_factory=store,connection_factory=factory)["error"]=="site_admin_required"
+
+# Exercise the actual loopback routes and owner-thread clipboard callbacks.
+# All outbound route requests and clipboard actions are mocked.
+from concurrent.futures import ThreadPoolExecutor
+from time import sleep
+now=datetime.now(timezone.utc)
+earlier=(now-timedelta(seconds=4)).isoformat()
+later=(now-timedelta(seconds=1)).isoformat()
+sample["observation"]["timestamp"]=later
+sample["navigationObservation"]["system"]["observedAt"]=earlier
+sample["inventory"]["ship"]["timestamp"]=earlier
+sample["inventory"]["cargo"]["timestamp"]=earlier
+sample["hudObservation"].update(loadAt=earlier,dashboardInvalidatedAt=earlier)
+sample["dashboard"]["timestamp"]=later
+telemetry=ship_payload(sample,"Synthetic",now)
+assert telemetry is not None
+active={"id":"12345678-1234-1234-1234-123456789012","ship":"Test","source":"Diaba","destination":"Destination",
+    "routeType":"neutron_replot_waypoints","autoCopy":True,"activatedAt":earlier,
+    "waypoints":[{"system":"Diaba"},{"system":"Destination"}]}
+feed={"generatedAt":now.isoformat(),"viewer":{"access":"site_admin"},"navigationRoute":active}
+with TemporaryDirectory() as tmp:
+    hud=HudBridge(port=0,preferences_root=Path(tmp))
+    hud.feed_worker.fetcher=Mock(return_value=("ok",feed))
+    hud.route_controls.requester=Mock(return_value={"ok":True,"route":None})
+    url=hud.start()
+    copied=Mock()
+    try:
+        hud.publish(sample)
+        hud.feed_worker.future.result(timeout=4)
+        hud.publish(sample)
+        assert hud_request("/v1/route")[1]["ok"]
+        assert hud_request("/v1/route",method="POST")[0]==501
+        hud.process_clipboard(copied)
+        copied.assert_not_called()
+        auth={"credential":authority,"telemetry":telemetry}
+        with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+            hud.publish(sample,route_authority=auth)
+            assert hud.route_ship_ready
+            hud.process_clipboard(copied)
+            copied.assert_called_once_with("Destination")
+            hud.process_clipboard(copied)
+            assert copied.call_count==1
+            def post_route(body,header=True):
+                try:
+                    headers={"Content-Type":"application/json"}
+                    if header:
+                        headers["X-Mongrel-HUD-Route-Action"]="1"
+                    with opener.open(Request(url+"/v1/route",data=json.dumps(body).encode(),headers=headers,
+                            method="POST"),timeout=5) as r:
+                        return r.status,json.load(r)
+                except HTTPError as e:
+                    with e:
+                        return e.code,json.load(e)
+            assert post_route({"action":"copy"},False)[0]==403
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                future=worker.submit(post_route,{"action":"copy"})
+                for _ in range(100):
+                    with hud.lock:
+                        if hud.route_pending is not None:
+                            break
+                    sleep(.01)
+                hud.process_clipboard(copied)
+                assert future.result(timeout=5)[1]["ok"]
+            assert copied.call_count==2
+            stale={**auth,"telemetry":{**telemetry,"system":"Other"}}
+            hud.publish(sample,route_authority=stale)
+            assert not hud.route_ship_ready
+            assert post_route({"action":"start","routeId":active["id"]})[1]["error"]=="ship_telemetry_stale"
+            hud.publish(sample,route_authority=auth)
+            assert post_route({"action":"stop"})[1]["ok"]
+            hud.process_clipboard(copied)
+            assert copied.call_count==2 and hud.route_hold is not None
+            hud.invalidate_route_authority()
+            assert post_route({"action":"copy"})[0]==501
+        assert authority not in json.dumps(hud_request()[1])
+    finally:
+        hud.close()
+print("Route Director owner-gated transport, telemetry matching and confirmed-route clipboard fixtures passed")
