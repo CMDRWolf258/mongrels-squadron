@@ -33,6 +33,8 @@ def qualify(output: Path) -> int:
                       StationFaction={"Name":"Synthetic Faction"}),
                 event("Cargo", Vessel="Ship", Count=2, Inventory=[{"Name":"steel","Count":2}]),
                 event("RedeemVoucher", Type="bounty", Amount=100, Faction="Synthetic Faction"),
+                event("MiningRefined", Type="platinum"),
+                event("SellOrganicData", BioData=[{"Value":1000,"Bonus":4000}]),
                 event("Scan", SystemAddress=123, BodyID=2, BodyName="Synthetic System 2",
                       PlanetClass="Water world", MassEM=0.9, WasDiscovered=False,
                       WasMapped=False, ScanType="Detailed"),
@@ -141,7 +143,9 @@ def qualify(output: Path) -> int:
                     shell.refresh(snapshot,None,1)
                     shell.show("Activity")
                     checks["commandActivity"]=(shell.values["activityCombat"][0].get()=="100 Cr"
-                        and shell.activity_list.size()==1)
+                        and shell.activity_list.size()==3
+                        and shell.values["activityMining"][0].get()=="1 t"
+                        and shell.values["activityExobiology"][0].get()=="5,000 Cr")
                     shell.activity_category.set("Trade")
                     shell.render_activity()
                     checks["commandActivityFilter"]=shell.activity_list.size()==0
