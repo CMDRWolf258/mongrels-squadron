@@ -186,7 +186,9 @@ def fetch_mission_requirements(root,commander,*,store_factory=CredentialStore,co
         if row is None:
             return "invalid_response",None
         result.append(row)
-    return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"missions":result}
+    from report_rehearsal import digest
+    return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"missions":result,
+                 "ownerKey":digest([record[0]])}
 
 
 class HudFeedWorker:
