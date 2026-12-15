@@ -107,3 +107,62 @@ try:
 finally:
     shadow.close()
 print("Standalone organic completion candidate fixtures passed")
+
+
+# Migrate the actual shared Surveyor schema, preserving exploration and
+# expedition records, including committed WAL data, without editing EDMC.
+from surveyor_migration import migrate,inspect,destination,legacy_path
+from contextlib import closing
+import sqlite3
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)/"MongrelScoutStandaloneDev"
+    source=legacy_path(root)
+    shadow=ss.ShadowSurveyor()
+    try:
+        ledger=shadow.ledger_type(source)
+        ledger.apply("Pilot",event("Location",StarSystem="Diaba",SystemAddress=123))
+        ledger.apply("Pilot",scan)
+        ledger.control("Pilot","start")
+        with closing(sqlite3.connect(source)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("INSERT INTO sales VALUES(?,?,?,?)",("Pilot","fixture-sale",12345,"2026-12-13T08:00:00Z"))
+            db.commit()
+            before=db.execute("SELECT COUNT(*) FROM events").fetchone()
+            assert inspect(root)["migrationRequired"]
+            try:
+                migrate(root)
+                raise AssertionError("Unconfirmed migration accepted")
+            except PermissionError:
+                pass
+            assert not destination(root).exists()
+            copied=migrate(root,confirmed=True)
+            assert copied==destination(root) and copied!=source
+            assert inspect(root)["standaloneExists"]
+            with closing(sqlite3.connect(copied)) as copied_db:
+                assert copied_db.execute("SELECT total FROM sales WHERE digest='fixture-sale'").fetchone()==(12345,)
+                assert copied_db.execute("SELECT COUNT(*) FROM events").fetchone()==before
+                assert copied_db.execute("SELECT COUNT(*) FROM expeditions WHERE ended_at IS NULL").fetchone()==(1,)
+            new=shadow.ledger_type(copied)
+            assert new.snapshot("Pilot")["confirmedSalesLifetime"]==12345
+            new.control("Pilot","end")
+            assert db.execute("SELECT COUNT(*) FROM expeditions WHERE ended_at IS NULL").fetchone()==(1,)
+            try:
+                migrate(root,confirmed=True)
+                raise AssertionError("Existing standalone ledger overwritten")
+            except FileExistsError:
+                pass
+        # Invalid data must not leave a destination or a partial snapshot.
+        invalid=Path(tmp)/"invalid.sqlite3"
+        with closing(sqlite3.connect(invalid)) as db:
+            db.execute("CREATE TABLE unrelated(value TEXT)")
+            db.commit()
+        alternate=Path(tmp)/"other"
+        try:
+            migrate(alternate,confirmed=True,source=invalid)
+            raise AssertionError("Unrelated database accepted")
+        except ValueError:
+            pass
+        assert not destination(alternate).exists()
+    finally:
+        shadow.close()
+print("Non-destructive Surveyor database migration, WAL history and expedition isolation fixtures passed")
