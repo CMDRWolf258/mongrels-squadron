@@ -119,6 +119,27 @@ assert.ok(excess.members[0].obligations[0].blockers.includes('existing_ledger_ex
 assert.equal(excess.members[0].obligations[0].readyForLive,false);
 assert.equal(priorCredit.amountCredits,10_000_000);
 console.log('✓ Canonicalized evidence preserves prior credits and flags excess without clawback');
+const belowFirstBlock=[contribution('canonical-small-delivery','2026-09-21T12:15:00.000Z','12345',250)];
+const belowThreshold=await buildColonizationRewardDryRun({
+  accounts:[account('wolf','Wolf258',belowFirstBlock)],
+  colonizationStore:{version:1,jobs:[boundJob]},historyRecords:history,ledgerEntries:[priorCredit],
+});
+const below=belowThreshold.members[0].obligations[0];
+assert.equal(below.contribution,250);
+assert.equal(below.completeBlocks,0);
+assert.equal(below.entitlementCredits,0);
+assert.equal(below.existingCredits,10_000_000);
+assert.equal(below.overIssuedCredits,10_000_000);
+assert.equal(below.deltaCredits,0);
+assert.equal(below.readyForLive,false);
+assert.equal(below.plannedEntry,null);
+assert.ok(below.blockers.includes('existing_ledger_exceeds_entitlement'));
+const unpaidBelow=await buildColonizationRewardDryRun({
+  accounts:[account('wolf','Wolf258',belowFirstBlock)],
+  colonizationStore:{version:1,jobs:[boundJob]},historyRecords:history,ledgerEntries:[],
+});
+assert.equal(unpaidBelow.members.length,0);
+console.log('✓ Existing credit remains visible after corrected tonnage drops below first reward block');
 
 const jobB={
   ...boundJob,
