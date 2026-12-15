@@ -84,7 +84,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     fields["pips"]=[numeric(x) for x in pips] if isinstance(pips,list) and len(pips)==3 and all(numeric(x) is not None and x<=4 for x in pips) else None
     fields["shieldsUp"]=display.get("shieldsUp") if type(display.get("shieldsUp")) is bool else None
     prefs=mapping(preferences)
-    settings={k:prefs[k] for k in ("closeToTray","launchMinimized","startWithWindows","startupAvailable","trayAvailable","animations","compact") if type(prefs.get(k)) is bool}
+    settings={k:prefs[k] for k in ("closeToTray","launchMinimized","startWithWindows","startupAvailable","trayAvailable","animations","compact","primaryDeck") if type(prefs.get(k)) is bool}
     if prefs.get("theme") in ("imperial","arctic"):
         settings["theme"]=prefs["theme"]
     result=mapping(prefs.get("result"))
