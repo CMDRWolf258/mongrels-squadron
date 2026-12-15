@@ -214,6 +214,36 @@ class JournalReader:
         finally:
             stream.seek(0)
 
+    def _next_clean_session(self,newest,stream,candidates):
+        """Only an observed clean shutdown and an unskipped new part 1 qualify."""
+        if (self.path is None or not self._caught_up or self.discarding
+                or not self.observation.shutdown_observed):
+            return None
+        old_session,_=journal_key(self.path)
+        session,part=journal_key(newest)
+        if part!=1 or session<=old_session or any(
+                old_session<journal_key(p)[0]<session for p in candidates):
+            return None
+        try:
+            old=self.path.stat()
+            if (old.st_dev,old.st_ino)!=self.identity or old.st_size!=self.offset:
+                return None
+            raw=stream.readline(MAX_LINE+1)
+            if len(raw)>MAX_LINE or not raw.endswith(b"\n"):
+                return None
+            header=json.loads(raw)
+            when=stamp(header.get("timestamp"))
+            previous=stamp(self.observation.timestamp)
+            if (header.get("event")=="Fileheader" and type(header.get("part")) is int
+                    and header["part"]==1 and live_version(header.get("gameversion"))
+                    and when is not None and previous is not None and previous<=when):
+                return header
+        except (OSError,ValueError,UnicodeError,RecursionError,AttributeError):
+            return None
+        finally:
+            stream.seek(0)
+        return None
+
     def _replay_parts(self, newest: Path) -> list[Path]:
         """Select a bounded contiguous suffix of the newest filename session."""
         session, last = journal_key(newest)
@@ -254,8 +284,8 @@ class JournalReader:
 
     def poll(self) -> dict:
         try:
-            candidates = (p for p in self.directory.iterdir()
-                          if JOURNAL_NAME.fullmatch(p.name) and p.is_file())
+            candidates = [p for p in self.directory.iterdir()
+                          if JOURNAL_NAME.fullmatch(p.name) and p.is_file()]
             # Numeric part ordering avoids part 100 sorting before part 99.
             newest = max(candidates, key=journal_key, default=None)
             if newest is None:
@@ -274,7 +304,14 @@ class JournalReader:
                     retained = (self.observation, self.inventory, self.shadow, self.navigation, self.route) if self._continuous(newest, stream) else None
                     appending=prior_complete and retained is not None and newest==latest
                     if self.report_capture is not None:
-                        self.report_capture.rotate(self.path.name if self.path else None,self.offset,newest.name,identity,retained is not None)
+                        capture=self.report_capture
+                        resume=getattr(capture,"rotate_clean_session",None)
+                        if resume is not None and capture.reason=="session_ended":
+                            header=self._next_clean_session(newest,stream,candidates)
+                            resumed=resume(self.path.name if self.path else None,self.offset,newest.name,identity,header)
+                            appending=bool(resumed)
+                        else:
+                            capture.rotate(self.path.name if self.path else None,self.offset,newest.name,identity,retained is not None)
                     self._reset(newest, identity, preserve_surveyor=retained is not None)
                     if retained is not None:
                         self.observation, self.inventory, self.shadow, self.navigation, self.route = retained
