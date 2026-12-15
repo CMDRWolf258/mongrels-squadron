@@ -1,0 +1,226 @@
+"""Standalone read-only Raven logistics using the existing shared adapter."""
+from datetime import datetime,timezone
+from pathlib import Path
+from urllib.parse import quote
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import time
+from threading import Event
+
+from hud_website_feed import HudFeedWorker
+from inventory import stamp
+from report_rehearsal import digest
+from inventory_comparison import commodity_key
+
+CORE_PATH=Path(__file__).resolve().parents[2]/"downloads"/"mongrel-scout"/"raven_colonization.py"
+MAX_SETTINGS=65536
+REFRESH_SECONDS=45
+MAX_REQUESTS=24
+
+def core_module():
+    if getattr(sys,"frozen",False):
+        import raven_colonization
+        return raven_colonization
+    spec=importlib.util.spec_from_file_location("mongrel_shared_raven",CORE_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Raven adapter unavailable")
+    module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+def fetch(root,commander,*,module=None,stop=None):
+    module=module or core_module()
+    started=time.monotonic()
+    class ReadOnlyClient(module.RavenClient):
+        remaining=MAX_REQUESTS
+        def request(self,path,method="GET",body=None,missing=None):
+            if (method!="GET" or body is not None or self.remaining<=0
+                    or time.monotonic()-started>35 or stop is not None and stop.is_set()):
+                raise module.RavenSyncError("Read budget exhausted")
+            self.remaining-=1
+            return super().request(path,method=method,body=body,missing=missing)
+    cache=Path(root)/"raven-requirements.json"
+    try:
+        snapshot=ReadOnlyClient().snapshot(commander)
+        # The shared validator also bounds project metadata and quantities.
+        module._offline_requirements(snapshot)
+        if stop is None or not stop.is_set():
+            module.save_offline_requirements(commander,snapshot,path=cache)
+        return "ok",{"generatedAt":snapshot["updatedAt"],"snapshot":snapshot,"offline":False}
+    except Exception:
+        saved=module.load_offline_requirements(commander,path=cache)
+        if saved is not None:
+            return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"snapshot":saved,"offline":True}
+        return "raven_unavailable",None
+
+def default_settings():
+    return {"mode":"continuous","source":"raven","selected":[]}
+
+def settings_path(root,commander):
+    return Path(root)/("raven-settings-"+digest([commander.casefold()])[:24]+".json")
+
+def read_settings(root,commander):
+    try:
+        with settings_path(root,commander).open("rb") as stream:
+            raw=stream.read(MAX_SETTINGS+1)
+        data=json.loads(raw)
+        if len(raw)>MAX_SETTINGS or not isinstance(data,dict):
+            raise ValueError("invalid settings")
+        mode=data.get("mode")
+        source=data.get("source")
+        selected=data.get("selected")
+        if (mode not in ("continuous","automatic","off") or source not in ("raven","manual")
+                or not isinstance(selected,list) or len(selected)>100
+                or any(not isinstance(x,str) or not 0<len(x)<=160 for x in selected)):
+            raise ValueError("invalid settings")
+        return {"mode":mode,"source":source,"selected":selected}
+    except (OSError,ValueError,TypeError,RecursionError):
+        return default_settings()
+
+def save_settings(root,commander,data):
+    path=settings_path(root,commander)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temp=None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent,prefix="raven-settings-",delete=False) as stream:
+            temp=Path(stream.name)
+            stream.write(json.dumps(data,separators=(",",":")).encode("ascii"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp,path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+def market_view(snapshot,state):
+    """Only a matched currently docked market may supply availability."""
+    latest=((snapshot.get("websiteSnapshotPreview") or {}).get("latest") or {}).get("market")
+    station=state.get("station") or {}
+    system=state.get("system") or {}
+    if not isinstance(latest,dict) or not station.get("marketId"):
+        return None
+    if str(latest.get("marketId"))!=str(station["marketId"]) or str(latest.get("systemAddress"))!=str(system.get("address")):
+        return None
+    when=stamp(latest.get("timestamp"))
+    docked=stamp(station.get("timestamp"))
+    now=datetime.now(timezone.utc)
+    if when is None or docked is None or not docked<=when<=now or (now-when).total_seconds()>900:
+        return None
+    result={}
+    for order,row in enumerate(latest.get("commodities",[])):
+        key=commodity_key(row.get("name"))
+        if key:
+            result[key]={"name":row.get("nameLocalised") or row.get("name"),
+                "category":row.get("categoryLocalised") or row.get("category"),
+                "supply":row.get("supply",0),"order":order}
+    return result
+
+class RavenRuntime:
+    """All public methods are serialized by the HUD bridge lock."""
+    def __init__(self,root,*,module=None,fetcher=None,clock=time.monotonic):
+        self.root=Path(root)
+        self.module=module or core_module()
+        self.stop=Event()
+        self.clock=clock
+        self.worker=HudFeedWorker(root,fetcher=fetcher or (lambda root,commander:fetch(
+            root,commander,module=self.module,stop=self.stop)),clock=clock,refresh_seconds=REFRESH_SECONDS,
+            expiry_seconds=300)
+        self.scope=None
+        self.settings=default_settings()
+        self.last_manual=None
+        self.snapshot=None
+        self.state=None
+
+    def publish(self,scope,snapshot,state):
+        if scope!=self.scope:
+            self.scope=scope
+            self.settings=read_settings(self.root,scope[1]) if scope else default_settings()
+            self.last_manual=None
+        self.snapshot=snapshot if scope else None
+        self.state=state if scope else None
+        self.worker.tick(scope)
+        return self.view()
+
+    def view(self):
+        result={"enabled":self.scope is not None,**self.settings,"connected":False,
+                "refreshing":self.worker.future is not None,"reportingEnabled":False,
+                "offlineSnapshot":False,"stale":False,"error":"","rows":[],"projects":[],"availableProjects":[]}
+        if self.scope is None:
+            return result
+        cached,status=self.worker.view()
+        if cached is None:
+            result["error"]=status.get("error") or "Raven refresh pending"
+            return result
+        data=cached["snapshot"]
+        offline=cached.get("offline") is True
+        cargo=self.state.get("cargo")
+        # The shared cart excludes mission-reserved tonnes. Preserve exact
+        # legal tagged amounts rather than using a server inventory.
+        if isinstance(cargo,dict):
+            cargo=dict(cargo)
+            items=[]
+            for row in ((self.snapshot.get("inventory") or {}).get("cargo") or {}).get("items",[]):
+                key=commodity_key(row.get("name"))
+                if not key or key=="drones":
+                    continue
+                count=max(0,row["count"]-row.get("stolen",0))
+                items.append({"key":key,"count":count,"missionCount":count if row.get("missionId") else 0})
+            cargo["items"]=items
+        args={"source":self.settings["source"],"selected":self.settings["selected"]}
+        try:
+            if offline:
+                if not self.module.offline_fresh(data):
+                    raise ValueError("saved requirements expired")
+                result.update(self.module.offline_cart_view(data,cargo,**args))
+                result.update(offlineSnapshot=True,stale=True,error="Saved Raven requirements; progress unverified",autoVisible=False)
+            else:
+                market=market_view(self.snapshot,self.state)
+                dock=(self.state.get("station") or {}).get("marketId")
+                construction=bool(dock and any(p.get("marketId")==str(dock) for p in data["projects"]))
+                result.update(self.module.cart_view(data,cargo,market,construction=construction,**args))
+                focus=(self.state.get("status") or {}).get("guiFocus")
+                result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)))
+        except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
+            result.update(error="Raven logistics unavailable",stale=True,connected=False)
+        return result
+
+    def control(self,body):
+        if self.scope is None or not isinstance(body,dict):
+            raise ValueError("raven_not_enabled")
+        action=body.get("action")
+        if action=="refresh" and set(body)=={"action"}:
+            now=self.clock()
+            if self.last_manual is None or now-self.last_manual>=5:
+                self.last_manual=now
+                if self.worker.future is None:
+                    self.worker.next_at=now
+                    self.worker.tick(self.scope)
+        elif action=="settings" and set(body)<= {"action","mode","source","selected"}:
+            current=dict(self.settings)
+            if "mode" in body:
+                if body["mode"] not in ("continuous","automatic","off"):
+                    raise ValueError("invalid_raven_visibility")
+                current["mode"]=body["mode"]
+            if "source" in body:
+                if body["source"] not in ("raven","manual"):
+                    raise ValueError("invalid_raven_selection_source")
+                current["source"]=body["source"]
+            if "selected" in body:
+                known={p["id"] for p in self.view().get("availableProjects",[])}
+                selected=body["selected"]
+                if not isinstance(selected,list) or len(selected)>100 or any(not isinstance(p,str) or p not in known for p in selected):
+                    raise ValueError("invalid_raven_projects")
+                current["selected"]=list(dict.fromkeys(selected))
+            save_settings(self.root,self.scope[1],current)
+            self.settings=current
+        else:
+            raise ValueError("invalid_raven_action")
+        return {"ok":True,"colonization":self.view()}
+
+    def close(self):
+        self.stop.set()
+        self.worker.close()
+        self.scope=self.state=self.snapshot=None
