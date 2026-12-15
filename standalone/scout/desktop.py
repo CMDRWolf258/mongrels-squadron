@@ -396,7 +396,10 @@ class Desktop:
             try:
                 deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
-                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view()))
+                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),controls={
+                        "surveyorActive":bool(self.surveyor_active),
+                        "surveyorBusy":self.surveyor_action is not None,
+                        "surveyorAvailable":self.reader is not None and self.reporting_action is None}))
             except (ValueError,OSError):
                 pass
 
@@ -671,6 +674,20 @@ class Desktop:
         if snapshot["hudCompatibilityReady"] and reader.activity is not None:
             snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
         return reader,snapshot
+
+    def request_deck_surveyor(self,enable):
+        """Explicit desired state; retain existing native handoff and journal checks."""
+        from release_policy import REPORTING_CAPABLE
+        if REPORTING_CAPABLE or self.closed or type(enable) is not bool or self.reader is None or self.surveyor_action is not None or self.reporting_action is not None:
+            return False
+        if bool(self.surveyor_active)==enable:
+            return True
+        self.show_window()
+        if not enable and not messagebox.askyesno("Pause persistent Surveyor",
+                "Pause local Surveyor observations? The saved ledger is retained.",parent=self.root):
+            return False
+        self.toggle_persistent_surveyor()
+        return self.surveyor_action is not None
 
     def toggle_persistent_surveyor(self):
         if (self.closed or self.reader is None or self.surveyor_action is not None
