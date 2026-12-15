@@ -93,6 +93,15 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
     setup=mapping(connections)
     connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
+    from command_deck_credentials import MESSAGES
+    status=setup.get("websiteStatus")
+    if isinstance(status,str) and status in MESSAGES:
+        connection_state.update(websiteStatus=status,websiteMessage=MESSAGES[status],
+            websiteVerified=status=="commander_matched" and setup.get("websiteVerified") is True,
+            busy=setup.get("busy") is True)
+        seq=setup.get("sequence")
+        if type(seq) is int and 0<=seq<=10**9:
+            connection_state["sequence"]=seq
     fresh=type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed" and mapping(snapshot).get("unread") is False
     from navigation_observation import project_navigation
     observed=project_navigation(mapping(snapshot).get("navigationObservation")) if current else {}
