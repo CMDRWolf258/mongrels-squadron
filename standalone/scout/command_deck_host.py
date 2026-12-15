@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sys
 import os
-from threading import Event
+from threading import Event,Thread
 from command_deck_model import decode,MAX_FRAME
 
 def script_for(model):
@@ -78,9 +78,15 @@ def main(argv=None):
                         break
                     window.run_js(script_for(model))
         finally:
-            window.destroy()
+            try:
+                window.destroy()
+            except Exception:
+                pass
     # Force WebView2. Do not silently substitute the legacy IE renderer.
-    webview.start(worker,gui="edgechromium",debug=False,private_mode=True,http_server=False)
+    # A user may close the preview while input is blocked. Only the renderer
+    # thread is disposable; never keep the engine or its lock alive for it.
+    webview.start(lambda:Thread(target=worker,daemon=True,name="DeckInput").start(),
+                  gui="edgechromium",debug=False,private_mode=True,http_server=False)
     return 0
 
 if __name__=="__main__":
