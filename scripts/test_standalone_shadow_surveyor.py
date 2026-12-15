@@ -241,3 +241,76 @@ with TemporaryDirectory() as tmp:
     finally:
         shadow.close()
 print("Persistent Surveyor live journal, preserved migration, expedition control and coverage safeguards passed")
+
+
+# Exercise HUD's existing local expedition action path against the persistent
+# journal-worker ledger, not the disposable replay estimate.
+from desktop import Desktop
+from hud_bridge import HudBridge
+from concurrent.futures import ThreadPoolExecutor
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from time import sleep
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)/"MongrelScoutStandaloneDev"
+    directory=Path(tmp)/"journals"
+    directory.mkdir()
+    journal=directory/"Journal.2026-12-13T080000.01.log"
+    shadow=ss.ShadowSurveyor()
+    bridge=HudBridge(port=0)
+    try:
+        legacy=shadow.ledger_type(legacy_path(root))
+        legacy.apply("Pilot",event("Location",StarSystem="Diaba",SystemAddress=123))
+        legacy.apply("Pilot",scan)
+        now=datetime.now(timezone.utc)-timedelta(seconds=5)
+        append_event("Fileheader",now,part=1,gameversion="4.0")
+        append_event("LoadGame",now,Commander="Pilot",GameMode="Solo",Ship="sidewinder",ShipID=42)
+        append_event("Location",now,StarSystem="Diaba",SystemAddress=123)
+        reader=JournalReader(directory,shadow_surveyor=shadow)
+        reader.poll()
+        append_event("Cargo",Vessel="Ship",Count=0,Inventory=[])
+        snap=reader.poll()
+        runtime=PersistentSurveyor(root)
+        runtime.arm(reader,snap,confirmed=True)
+        reader.persistent_surveyor=runtime
+        _,snap=Desktop.read(reader,directory)
+        bridge.surveyor_enabled=True
+        bridge.publish(snap)
+        url=bridge.start()
+        def post(body,header=True):
+            headers={"Content-Type":"application/json"}
+            if header:
+                headers["X-Mongrel-HUD-Surveyor-Action"]="1"
+            try:
+                with urlopen(Request(url+"/v1/exploration/control",data=json.dumps(body).encode(),
+                                     headers=headers,method="POST"),timeout=6) as r:
+                    return r.status,json.load(r)
+            except HTTPError as e:
+                with e:
+                    return e.code,json.load(e)
+        assert post({"action":"start","system":"Diaba"},False)[0]==403
+        assert not post({"action":"start","system":"Other"})[1]["ok"]
+        assert not post({"action":"include_previous","system":"Diaba","value":{"systemAddress":"456","bodyIds":["2"]}})[1]["ok"]
+        def dispatch(body,move=False):
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                result=worker.submit(post,body)
+                pending=None
+                for _ in range(150):
+                    pending=bridge.take_surveyor_command()
+                    if pending:
+                        break
+                    sleep(.01)
+                assert pending is not None
+                if move:
+                    append_event("FSDJump",StarSystem="Other",SystemAddress=456)
+                _,snap=Desktop.read(reader,directory,surveyor_command=pending)
+                bridge.publish(snap)
+                return result.result(timeout=6)[1]
+        assert dispatch({"action":"start","system":"Diaba"})["ok"]
+        assert dispatch({"action":"mark_existing","system":"Diaba"})["ok"]
+        assert dispatch({"action":"undo_existing","system":"Diaba"})["ok"]
+        assert not dispatch({"action":"end","system":"Diaba"},move=True)["ok"]
+    finally:
+        bridge.close()
+        shadow.close()
+print("HUD persistent expedition controls, local headers and stale-context rejection passed")
