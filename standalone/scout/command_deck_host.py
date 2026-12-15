@@ -51,6 +51,7 @@ def main(argv=None):
     verified=Event()
     action_verified=Event()
     preference_verified=Event()
+    identity_requested=Event()
     renderer_ready=Event()
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
@@ -82,6 +83,8 @@ def main(argv=None):
                         action_verified.set()
                     if test and action=="theme_arctic":
                         preference_verified.set()
+                    if test and action=="verify_saved_website":
+                        identity_requested.set()
                     return True
             except (ValueError,OSError,TypeError):
                 return False
@@ -105,6 +108,7 @@ def main(argv=None):
                     data=frame(None,None,age=None)
                     data["commander"]="Synthetic <test>"
                 data["settings"]={"theme":"imperial","animations":True,"compact":False}
+                data["connections"]={"websiteSaved":True,"ravenSaved":False}
                 data["location"]={"name":"Synthetic System","coordinates":[-20.5,40,0],"target":"Synthetic Target","starClass":"K","remainingJumps":4}
                 data["telemetry"]={"pips":[1,4,1],"shieldsUp":True}
                 window.run_js(script_for(data))
@@ -114,8 +118,12 @@ def main(argv=None):
                 if first:
                     time.sleep(1.1)
                     window.run_js("document.querySelectorAll(\'#nav button\')[7].click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")
+                second=first and preference_verified.wait(10)
+                if second:
+                    time.sleep(1.1)
+                    window.run_js("document.querySelectorAll('#nav button')[1].click(); document.getElementById('verify-website').click()")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":first and preference_verified.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
+                test.write_text(json.dumps({"ok":second and identity_requested.wait(10) and renderer=="edgechromium","renderer":renderer}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:
