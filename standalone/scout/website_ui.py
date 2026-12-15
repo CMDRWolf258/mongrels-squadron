@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime,timezone
 from time import monotonic
 import tkinter as tk
+import webbrowser
 from tkinter import ttk,messagebox
 
 from website_credentials import CredentialStore
@@ -55,9 +56,13 @@ class WebsiteDialog:
         tk.Label(self.window,text="Use a separately issued owner-bound Scout token. Identity checks are read-only. "
                  "Reporting requires explicit handoff in a reporting-capable build. No EDMC credential import.",
                  bg=BG,fg=TEXT,wraplength=580,justify="left").pack(anchor="w",padx=15)
+        ttk.Button(self.window,style="Scout.TButton",text="Open Scout Token Management (website)",
+                   command=lambda: webbrowser.open("https://mongrels-squadron.pages.dev/wolf-bgs/")).pack(anchor="w",padx=15,pady=(8,0))
+        ttk.Label(self.window,style="Scout.Dialog.TLabel",text="Wolf BGS Control → Scout Network. Leadership: issue a separate token bound to your commander.",
+                  wraplength=580,justify="left").pack(anchor="w",padx=15,pady=(3,0))
         self.entry=ttk.Entry(self.window,style="Scout.Dialog.TEntry",width=64,show="*")
         self.entry.pack(fill="x",padx=15,pady=12)
-        self.status=tk.StringVar(value="Enter a token or explicitly load the saved protected credential.")
+        self.status=tk.StringVar(value="Enter the website Scout token, or load your saved credential. This is not your Raven API key.")
         tk.Label(self.window,textvariable=self.status,bg=BG,fg=TEXT,wraplength=580,
                  justify="left").pack(anchor="w",padx=15,pady=8)
         self.buttons=[]
