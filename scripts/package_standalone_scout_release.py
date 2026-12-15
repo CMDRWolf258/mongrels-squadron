@@ -39,6 +39,9 @@ def main():
            "THIRD_PARTY_NOTICES.md":root/"downloads/mongrel-scout/THIRD_PARTY_NOTICES.md",
            "Apache-2.0.txt":root/"downloads/mongrel-scout/licenses/Apache-2.0.txt",
            "qualification.json":report}
+    notices=root/"dist-deck-notices/COMMAND-DECK-NOTICES.txt"
+    if not REPORTING_CAPABLE and notices.is_file():
+        files["COMMAND-DECK-NOTICES.txt"]=notices
     for name,path in files.items():
         shutil.copyfile(path,dest/name)
     manifest={"schema":1,"channel":CHANNEL,"version":APP_VERSION,
