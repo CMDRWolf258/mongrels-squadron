@@ -26,7 +26,7 @@ MISSION_REFRESH_SECONDS=240
 
 # The existing server is authoritative for these public-to-the-owner HUD
 # sections. Retain their original field names and types, not raw credentials
-# or arbitrary new top-level properties. Navigation is intentionally absent.
+# or arbitrary new top-level properties. Active routes are read-only here.
 def fields(row,strings="",numbers="",booleans=""):
     if not isinstance(row,dict):
         raise ValueError("invalid row")
@@ -137,6 +137,11 @@ def project_hud_feed(data,owner,commander,now=None):
             raise ValueError("invalid dialogue")
         result["carrierDialogue"]={r["id"]:dialogue(library[r["id"]]) for r in carriers
             if r.get("id") in library}
+        if result["viewer"].get("access")=="site_admin":
+            from hud_navigation import active_route
+            nav=active_route(data.get("navigationRoute"))
+            if nav is not None:
+                result["navigationRoute"]=nav
         raw=json.dumps(result,ensure_ascii=True,allow_nan=False).encode("ascii")
         if len(raw)>MAX_FEED_BYTES:
             return "feed_too_large",None

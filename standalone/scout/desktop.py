@@ -209,14 +209,15 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
-        if getattr(self,"hud_bridge",None) is not None:
-            self.hud_bridge.publish(snapshot)
-        if self.dev_bridge is not None:
+        if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
-            if self.expedition is not None:
+            if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
-            self.dev_bridge.publish(published)
+            if getattr(self,"hud_bridge",None) is not None:
+                self.hud_bridge.publish(published)
+            if self.dev_bridge is not None:
+                self.dev_bridge.publish(published)
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key, value in display_snapshot(snapshot).items():
             self.labels[key].set(value)

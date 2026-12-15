@@ -21,6 +21,8 @@ from dev_bridge import LocalServer,project
 from inventory import stamp
 from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
+from hud_navigation import NavigationRuntime
+from hud_exploration import exploration_state
 
 PORT=43857
 MAX_AGE=5
@@ -105,7 +107,7 @@ def project_state(snapshot,session):
             "bridgeVersion":1,"pluginVersion":"","commander":dev["commander"],
             "updatedAt":dev["observedAt"],"system":{"name":system["name"],"address":system["address"],
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
-            "status":status,"siteFeed":None,"navigation":None,"exploration":None,
+            "status":status,"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
             "missionIntelligence":snapshot.get("missionIntelligence"),
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
             "supercruise":hud.get("supercruise"),
@@ -138,6 +140,7 @@ class HudBridge:
         self.event_base=0
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
+        self.navigation=NavigationRuntime()
         self.feed_worker=None
         self.mission_worker=None
         self.raven=None
@@ -214,6 +217,19 @@ class HudBridge:
                         state["cargo"]["missionNeeds"]=cargo_needs(requirements,inventory.get("items",[]))
                 if mission_status.get("ok"):
                     state["supportedCapabilities"].append("missionSyncRead")
+            if state is not None:
+                state["navigation"]=self.navigation.publish(state,snapshot)
+                if state["navigation"] is not None:
+                    state["supportedCapabilities"].append("navigationRead")
+                if state["exploration"] is not None:
+                    state["supportedCapabilities"].append("explorationRead")
+                    state["explorationStatus"]={"ok":True,"historicalOnly":True,"coverage":"bounded_replay"}
+                else:
+                    state["explorationStatus"]={"ok":False,"error":"local_surveyor_unavailable"}
+            else:
+                # A missing reader snapshot can conceal an identity transition.
+                # Require a fresh observed waypoint after recovery.
+                self.navigation.clear()
             if self.raven is not None:
                 scope=(self.session,state["commander"]) if state is not None else None
                 raven=self.raven.publish(scope,snapshot,state)
