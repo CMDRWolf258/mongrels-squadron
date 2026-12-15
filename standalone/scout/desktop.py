@@ -73,9 +73,12 @@ class Desktop:
         self.directory = Path(directory)
         self.preferences_root = preferences_root
         self.reader = None
-        from live_reporting import ReportingWorker
+        from live_reporting import ReportingWorker,LIVE_RELEASE_ENABLED
         self.reporting = ReportingWorker(preferences_root)
         self.reporting_stop_future = None
+        self.reporting_action = None
+        self.reporting_owned = False
+        self.reporting_message = "Reporting disabled in this build" if not LIVE_RELEASE_ENABLED else "Reporting not started"
         self.shadow_surveyor = None
         self.expedition = None
         self.expedition_credits = None
@@ -84,6 +87,7 @@ class Desktop:
             self.expedition = ExpeditionSession(preferences_root)
             from expedition_credits import ExpeditionCredits
             self.expedition_credits = ExpeditionCredits(self.expedition)
+        if dev_bridge is not None or LIVE_RELEASE_ENABLED:
             from shadow_surveyor import ShadowSurveyor
             self.shadow_surveyor = ShadowSurveyor()
         self.generation = 0
@@ -218,6 +222,9 @@ class Desktop:
             self.change_directory(Path(chosen))
 
     def change_directory(self, directory, *, use_default=False):
+        if getattr(self,"reporting_owned",False) or getattr(self,"reporting_action",None) is not None:
+            self.settings_text.set("Stop reporting before changing the journal folder.")
+            return
         if self.dev_bridge is not None:
             self.dev_bridge.commands.disable()
         self.directory = Path(directory).absolute()
@@ -243,6 +250,8 @@ class Desktop:
             snapshot = reader.poll()
             if reporting is not None:
                 reporting.after_poll(reader,snapshot)
+                if reporting.capture is not None:
+                    snapshot["reportingRuntime"]=reporting.summary()
             return reader,snapshot
         except BaseException:
             if reporting is not None:
@@ -268,8 +277,33 @@ class Desktop:
                     self.reader = None
                     result = {"status": "failed"}
                 self.render(result)
+                if getattr(self,"reporting",None) is not None:
+                    runtime=result.get("reportingRuntime")
+                    self.reporting_owned=runtime is not None
+                    if runtime is not None:
+                        self.reporting_message=self.format_reporting(runtime)
                 if getattr(self,"dev_bridge",None) is not None:
                     self.dev_bridge.commands.process(self)
+        action=getattr(self,"reporting_action",None)
+        if action is not None:
+            kind,future=action
+            if future.done():
+                self.reporting_action=None
+                try:
+                    result=future.result()
+                    if kind=="start":
+                        self.reporting_owned=True
+                        self.reporting_message=self.format_reporting(result)
+                    else:
+                        from live_reporting import ReportingWorker
+                        self.reporting=ReportingWorker(self.preferences_root)
+                        self.reporting_owned=False
+                        self.reporting_message="Reporting stopped. Check outstanding reports before returning to EDMC."
+                except Exception:
+                    self.reporting_message="Reporting action could not be completed. Check journal, identity and outstanding reports."
+            else:
+                self.root.after(POLL_MS,self.tick)
+                return
         if self.future is None:
             self.future_generation = self.generation
             shadow = getattr(self, "shadow_surveyor", None)
@@ -281,6 +315,37 @@ class Desktop:
             else:
                 self.future = self.executor.submit(self.read, self.reader, self.directory)
         self.root.after(POLL_MS, self.tick)
+
+    @staticmethod
+    def format_reporting(runtime):
+        if not runtime.get("reportingEnabled"):
+            return "Reporting paused: "+str(runtime.get("status","review required"))
+        return "Reporting active · "+str(runtime.get("status","capturing"))
+
+    @staticmethod
+    def _start_reporting(reporting,reader,pending,token,resume_pending):
+        if pending is not None and pending.result()[0] is not reader:
+            raise ValueError("Reader changed")
+        return reporting.start(reader,token,handoff_confirmed=True,resume_pending=resume_pending)
+
+    def request_reporting_start(self,token,*,confirmed=False,resume_pending=False):
+        from live_reporting import LIVE_RELEASE_ENABLED
+        from website_identity import valid_token
+        if (not LIVE_RELEASE_ENABLED or confirmed is not True or not valid_token(token)
+                or self.closed or self.reader is None or self.reporting_owned or self.reporting_action is not None):
+            return False
+        self.reporting_action=("start",self.executor.submit(self._start_reporting,self.reporting,
+            self.reader,self.future,token,resume_pending is True))
+        self.reporting_message="Verifying reporting handoff…"
+        return True
+
+    def request_reporting_stop(self):
+        if self.closed or self.reporting_action is not None or not self.reporting_owned:
+            return False
+        self.reporting.request_stop()
+        self.reporting_action=("stop",self.executor.submit(self.reporting.close))
+        self.reporting_message="Stopping reporting…"
+        return True
 
     def save_background(self):
         try:
