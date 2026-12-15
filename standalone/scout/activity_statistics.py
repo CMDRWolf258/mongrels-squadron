@@ -42,7 +42,7 @@ class StatisticsPreview(ActivityPreview):
         if self.personal_rows and self.personal_rows[-1] is not previous:
             self.add(self.personal_rows[-1],personal=True)
 
-def scan(directory,current_session,commander,version,*,now=None):
+def scan(directory,current_session,commander,version,*,now=None,cancelled=lambda:False):
     """Read up to 90 days of older closed sessions; never count the current session."""
     now=now or datetime.now(timezone.utc)
     if not isinstance(current_session,str) or not NAME.fullmatch(current_session+".01.log") or not commander or not version:
@@ -51,6 +51,8 @@ def scan(directory,current_session,commander,version,*,now=None):
     groups=defaultdict(dict)
     limited=False
     for i,path in enumerate(Path(directory).iterdir()):
+        if cancelled():
+            raise InterruptedError("Historical scan cancelled")
         if i>=MAX_ENTRIES:
             # An incomplete directory listing cannot safely establish which are newest.
             raise ValueError("Journal directory limit")
@@ -87,13 +89,17 @@ def scan(directory,current_session,commander,version,*,now=None):
     daily={}
     sessions=0
     for paths,size in reversed(chosen):
+        if cancelled():
+            raise InterruptedError("Historical scan cancelled")
         verified=[]
         try:
             # Independent sessions intentionally do not inherit trade or mission provenance.
             read_session(paths,commander,version,None,now,preview_factory=StatisticsPreview,
-                         max_age=timedelta(days=DAYS),on_verified=verified.append,max_bytes=size)
+                         max_age=timedelta(days=DAYS),on_verified=verified.append,max_bytes=size,cancelled=cancelled)
         except (OSError,ValueError,TypeError,UnicodeError,RecursionError,OverflowError):
             verified.clear()
+        if cancelled():
+            raise InterruptedError("Historical scan cancelled")
         if not verified:
             skipped+=1
             continue
