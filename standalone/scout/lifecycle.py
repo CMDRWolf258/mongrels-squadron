@@ -96,6 +96,21 @@ def save_deck_preferences(root,theme,animations,compact):
     _save(root,value)
 
 
+def load_deck_primary(root):
+    value,_=_read_preferences(root)
+    return value.get("commandDeckPrimary") is True
+
+
+def save_deck_primary(root,enabled):
+    if type(enabled) is not bool:
+        raise ValueError("Invalid primary interface preference")
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1,commandDeckPrimary=enabled)
+    _save(root,value)
+
+
 def valid_integration_restore(value):
     if not isinstance(value,dict) or set(value)!={"hud","surveyor"} or type(value["hud"]) is not bool:
         return False
