@@ -221,6 +221,13 @@ class Desktop:
             self.command_deck_preview=None
             messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=self.root)
 
+    def deck_connections_view(self):
+        # File presence only: do not decrypt credentials for dashboard rendering.
+        from website_credentials import CredentialStore,RavenCredentialStore
+        return {"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),
+                "websiteSaved":CredentialStore(self.preferences_root).path.is_file(),
+                "ravenSaved":RavenCredentialStore(self.preferences_root).path.is_file()}
+
     def deck_preferences_view(self):
         startup=self.startup.status()
         return {**self.deck_preferences,"closeToTray":bool(self.close_to_tray.get()),
@@ -303,7 +310,7 @@ class Desktop:
             try:
                 deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
-                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view()))
+                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view()))
             except (ValueError,OSError):
                 pass
 
