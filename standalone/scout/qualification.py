@@ -139,12 +139,31 @@ def qualify(output: Path) -> int:
                     stage="command_shell"
                     from types import SimpleNamespace
                     from command_ui import CommandShell
+                    from command_theme import BG,PANEL,ACCENT,HOVER,SURFACE,toggle,scale
                     actions=("toggle_hud_bridge","show_website","show_raven_connection","show_report_review","toggle_persistent_surveyor")
                     invoked=[]
                     fake=SimpleNamespace(root=window,restore_pending=False,hud_bridge=None,reporting_action=None,
                         **{action:(lambda a=action:invoked.append(a)) for action in actions})
                     shell=CommandShell(fake,APP_VERSION,REPORTING_CAPABLE)
                     shell.bind_page_wheel()
+                    shell.show("Dashboard")
+                    shell.paint_nav("Connections",True)
+                    checks["modernNavigation"]=(shell.nav["Connections"].cget("bg")==HOVER
+                        and shell.nav_indicators["Dashboard"].cget("bg")==ACCENT)
+                    shell.paint_nav("Connections",False)
+                    variable=tk.BooleanVar(master=window,value=False)
+                    calls=[]
+                    switch=toggle(shell.pages["Settings"],"Synthetic switch",variable,lambda:calls.append(variable.get()))
+                    switch.invoke()
+                    selected=variable.get() is True and calls==[True]
+                    switch.configure(state="disabled")
+                    switch.invoke()
+                    checks["modernSwitch"]=(selected and variable.get() is True and calls==[True])
+                    style=ttk.Style(window)
+                    checks["modernControls"]=(int(style.lookup("Scout.Dialog.TCombobox","arrowsize"))>=18
+                        and style.lookup("Scout.TButton","background",("active",))==HOVER
+                        and style.lookup("Scout.TButton","bordercolor",("focus",))==ACCENT
+                        and scale(window,20)>=20)
                     shell.refresh(None,None,None)
                     checks["commandBuildLabel"]=shell.build_label.cget("text")==build_label()
                     checks["commandShellUnknown"]=shell.values["pending"][0].get()=="—"
@@ -204,12 +223,12 @@ def qualify(output: Path) -> int:
                             dialog.window.withdraw()
                             window.update_idletasks()
                         website,raven,review=dialogs
-                        checks["commandDialogs"]=(all(d.window.cget("bg")=="#080f19" for d in dialogs)
+                        checks["commandDialogs"]=(all(d.window.cget("bg")==BG for d in dialogs)
                             and website.entry.cget("style")=="Scout.Dialog.TEntry"
                             and raven.entry.cget("style")=="Scout.Dialog.TEntry"
                             and website.entry.cget("show")=="*" and raven.entry.cget("show")=="*"
                             and len(website.buttons)==6 and len(review.buttons)==3
-                            and review.list.cget("bg")=="#101d2b"
+                            and review.list.cget("bg")==PANEL
                             and bool(review.list.cget("yscrollcommand")))
                     finally:
                         for dialog in reversed(dialogs):
@@ -220,7 +239,7 @@ def qualify(output: Path) -> int:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls"}
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, **build_identity(), "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")

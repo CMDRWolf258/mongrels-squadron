@@ -10,9 +10,7 @@ from website_credentials import CredentialStore
 from website_identity import check_identity,journal_identity,associate,valid_token
 from website_feed import fetch_feed,lines,SECTIONS
 
-BG="#080f19"
-TEXT="#e5edf6"
-ACCENT="#65baff"
+from command_theme import BG,TEXT,ACCENT,PANEL,BORDER
 MESSAGES={"invalid_token_format":"Invalid Scout token format.",
           "invalid_or_revoked":"Website rejected the token (invalid or revoked).",
           "owner_not_bound":"Token has no website owner association.",
@@ -47,7 +45,7 @@ class WebsiteDialog:
         from command_ui import style_dialog
         style_dialog(self.window)
         self.window.title("Mongrel Scout — website identity")
-        self.window.geometry("780x680")
+        self.window.geometry("800x740")
         self.window.minsize(700,600)
         self.window.configure(bg=BG)
         self.window.protocol("WM_DELETE_WINDOW",self.close)
@@ -93,7 +91,7 @@ class WebsiteDialog:
         selector=ttk.Combobox(self.window,style="Scout.Dialog.TCombobox",textvariable=self.section,values=SECTIONS,state="readonly")
         selector.pack(anchor="w",padx=15,pady=(8,3))
         selector.bind("<<ComboboxSelected>>",lambda _:self.render_feed())
-        self.output=tk.Text(self.window,height=12,wrap="word",bg="#101d2b",fg=TEXT,state="disabled",relief="flat",padx=10,pady=8,highlightthickness=1,highlightbackground="#25394d")
+        self.output=tk.Text(self.window,height=12,wrap="word",bg=PANEL,fg=TEXT,state="disabled",relief="flat",padx=10,pady=8,highlightthickness=1,highlightbackground=BORDER)
         self.output.pack(fill="both",expand=True,padx=15,pady=(0,12))
         self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
         self.feed_after=self.window.after(1000,self.guard_feed)
