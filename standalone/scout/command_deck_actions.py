@@ -12,6 +12,7 @@ ACTIONS={
     "activity":"Activity",
     "settings":"Settings",
     "website_dialog":None,
+    "verify_saved_website":None,
     "raven_dialog":None,
     "report_review":None,
     "statistics":None,
@@ -65,6 +66,8 @@ def dispatch(app,action):
     if REPORTING_CAPABLE or app.closed:
         return False
     encode_action(action)
+    if action=="verify_saved_website":
+        return app.check_deck_website()
     if action=="legacy_window":
         app.show_window()
         return True
