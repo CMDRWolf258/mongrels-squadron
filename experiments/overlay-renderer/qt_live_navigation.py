@@ -53,7 +53,7 @@ def main():
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     area=app.primaryScreen().availableGeometry()
-    if area.width()<(980 if slots==3 else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled or carrier_enabled or logistics_enabled else 480): return 2
+    if area.width()<(980 if slots==3 or logistics_enabled else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled or carrier_enabled or logistics_enabled else 480): return 2
     width=min(460,(area.width()-20*(slots+1))//slots) if slots>1 else min(460,area.width()-20)
     widget.setGeometry(area.x()+20,area.y()+60,width,min(600,area.height()-60))
     layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
