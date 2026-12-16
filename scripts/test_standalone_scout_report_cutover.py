@@ -467,9 +467,11 @@ with TemporaryDirectory() as tmp:
         # Seed an equivalent older history in the same on-disk schema.
         seeded=[(digest(["qa-settled",i]),old[1],old[2],old[3],old[4]+i+1,old[5],old[6],old[7])
                 for i in range(MAX_ROWS-1)]
+        db.execute("BEGIN IMMEDIATE")
         db.executemany("INSERT INTO reports VALUES(?,?,?,?,?,?,?,?)",seeded)
         db.executemany("INSERT INTO receipts VALUES(?,?,1,'acknowledged',0,'activity_normalized')",
                        [(row[0],row[1]) for row in seeded])
+        db.execute("COMMIT")
         assert cap.summary()["outboxStates"]=={"acknowledged":MAX_ROWS}
         cap.close()
         reader=JournalReader(root,shadow_surveyor=Shadow())
