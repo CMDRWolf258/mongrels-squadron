@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.75 — Responsive controller layout
+
+Improve narrow-window tabs, long labels, data panel readability and carrier waypoint touch controls while preserving the wider tablet layout.
+
 ## Mongrel HUD 0.18.74 — Flight instrument formatting
 
 Consistent grouped numbers, fixed units and decimal precision, unknown values, and explicit main-only fuel across the own-ship presentation and Command Deck.
