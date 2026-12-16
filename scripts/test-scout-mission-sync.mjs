@@ -108,3 +108,27 @@ assert.equal((await call('GET','mscout_Laptop','Wolf258')).body.missions.some(m=
 assert.equal((await call('POST','mscout_Laptop','Wolf258',[upsert({...oldMission,updatedAt:nextTime})])).status,200);
 assert.equal((await call('GET','mscout_Laptop','Wolf258')).body.missions.find(m=>m.missionId===878).count,120);
 console.log('QA-009 mandatory regression: contradictory quantities rejected, progress retained, legacy repair and atomic validation passed');
+
+// Post-audit QA-F: unrelated terminal history cannot evict live cargo or a
+// still-replayable tombstone. Simulate multiple requests and persistence.
+{
+  const at=now+360000;
+  let data=mergeMissionSync(null,[upsert(mission(1001,40)),closed(1002,stamp(0))],at).state;
+  for(let i=0;i<264;i+=24){
+    const ops=Array.from({length:24},(_,j)=>closed(2000+i+j,stamp(1)));
+    data=JSON.parse(JSON.stringify(mergeMissionSync(data,ops,at).state));
+  }
+  assert.equal(visibleMissionSyncRecords(data).length,1);
+  assert.equal(visibleMissionSyncRecords(data)[0].missionId,1001);
+  assert.equal(visibleMissionSyncRecords(data)[0].delivered,40);
+  assert.equal(data.records['1002'].closed,true);
+  data=mergeMissionSync(data,[upsert(mission(1002,0,stamp(2)))],at).state;
+  assert.equal(visibleMissionSyncRecords(data).some(m=>m.missionId===1002),false);
+  data=mergeMissionSync(data,[closed(1001,stamp(3))],at).state;
+  assert.equal(visibleMissionSyncRecords(data).length,0);
+  const future=at+91*86400000;
+  const expired=mergeMissionSync(data,[upsert(mission(1002,0,stamp(2)))],future);
+  assert.equal(expired.rejected,1,'Expired historical operation cannot restore a terminal mission');
+  assert.equal(visibleMissionSyncRecords(expired.state).length,0);
+}
+console.log('Post-audit QA-F: active recovery and terminal history survive 264 closures and restart');
