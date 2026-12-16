@@ -236,6 +236,36 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Ship combat showcase: shields, hull, fuel, pips, separate legal observations, offline and responsive layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/carrier-showcase.html").as_uri()})
+        wait("return typeof window.renderCarrier==='function'")
+        assert execute("return document.getElementById('clock').textContent")=="09:07"
+        assert execute("return document.getElementById('progress').textContent")=="7 / 18"
+        assert execute("return document.getElementById('pad').textContent")=="PAD LOCKDOWN IN 05:47 · EST."
+        assert execute("return document.getElementById('evidence').textContent")=="ESTIMATED / UNVERIFIED"
+        execute("window.renderCarrier({...carrierFixture,carrier:{...carrierFixture.carrier,timing:{status:'transit',estimated:true,source:'owner',remainingSeconds:75,padStatus:'locked'}}})")
+        assert execute("return document.getElementById('phaseName').textContent")=="IN TRANSIT (EST.)"
+        assert execute("return document.getElementById('progress').textContent")=="7 / 18"
+        assert execute("return document.getElementById('pad').textContent")=="PADS LOCKED · ESTIMATED"
+        execute("window.renderCarrier({...carrierFixture,carrier:{...carrierFixture.carrier,timing:{status:'ready',source:'route',estimated:true,remainingSeconds:0}}})")
+        assert execute("return document.getElementById('evidence').textContent")=="ESTIMATED / UNVERIFIED"
+        execute("window.renderCarrier({...carrierFixture,carrier:{...carrierFixture.carrier,route:{...carrierFixture.carrier.route,status:'completed',completedJumps:18,remainingJumps:0,remainingDistance:0,estimatedTritiumRemaining:0}}})")
+        assert execute("return document.getElementById('progress').textContent")=="18 / 18"
+        assert execute("return document.getElementById('phaseName').textContent")=="JUMP PLOTTED"
+        assert execute("return document.getElementById('tritium').textContent")=="~0 t"
+        execute("window.renderCarrier({...carrierFixture,carrier:{verifiedOwner:true,timing:{status:'cancelled',source:'owner',estimated:false}}})")
+        assert execute("return document.getElementById('phaseName').textContent")=="JUMP CANCELLED"
+        assert execute("return document.getElementById('clock').textContent")=="—"
+        assert execute("return document.getElementById('progress').textContent")=="—"
+        execute("window.renderCarrier({...carrierFixture,connected:false})")
+        assert execute("return document.getElementById('state').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('bar').style.width")=="0%"
+        assert execute("return document.getElementById('pad').hidden")
+        execute("window.renderCarrier({...carrierFixture,carrier:{...carrierFixture.carrier,route:{...carrierFixture.carrier.route,nextSystem:'X'.repeat(180)}}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Carrier showcase: countdown, evidence, progress separation, cancellation and responsive layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
