@@ -4,6 +4,7 @@ on:
     paths:
       - 'experiments/overlay-renderer/**'
       - 'shared/icons/**'
+      - 'scripts/test-overlay-qt-stream.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -26,9 +27,16 @@ jobs:
           if (-not (Test-Path overlay-qt-report.json)) { throw "Qt candidate produced no report" }
           Get-Content overlay-qt-report.json
           if ($exitCode -ne 0) { Write-Warning "Qt candidate did not qualify; inspect report before further integration." }
+      - name: Qualify sustained inherited-pipe stream
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-qt-stream.py overlay-qt-stream-report.json
+          if ($LASTEXITCODE -ne 0) { throw "Qt stream qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: overlay-qt-report
-          path: overlay-qt-report.json
+          path: |
+            overlay-qt-report.json
+            overlay-qt-stream-report.json
           if-no-files-found: ignore
