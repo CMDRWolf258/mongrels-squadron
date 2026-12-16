@@ -2,6 +2,11 @@ name: Build Mongrel HUD Windows
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'downloads/mongrel-hud/**'
+      - 'scripts/test-hud-http-diagnostics.py'
+      - '.github/workflows/build-mongrel-hud-windows.yml'
   push:
     branches:
       - main
@@ -10,10 +15,10 @@ on:
       - '.github/workflows/build-mongrel-hud-windows.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: mongrel-hud-windows
+  group: mongrel-hud-windows-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
   cancel-in-progress: true
 
 jobs:
@@ -75,6 +80,9 @@ jobs:
       - name: Exercise Windows updater rollback with inert fixtures
         run: python scripts/test_hud_updater.py
 
+      - name: Exercise exclusive controller socket and startup recovery on Windows
+        run: python scripts/test-hud-http-diagnostics.py HudStartupOwnershipTests NavigationFreshnessTests
+
       - name: Build standalone executable
         shell: pwsh
         run: |
@@ -91,6 +99,25 @@ jobs:
           Copy-Item downloads/mongrel-hud/README.md package/README.md
           Compress-Archive -Path package/* -DestinationPath MongrelHUD-Windows.zip -Force
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MongrelHUD-Windows-qualified
+          path: MongrelHUD-Windows.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MongrelHUD-Windows-qualified
       - name: Publish rolling Windows build
         shell: pwsh
         env:
