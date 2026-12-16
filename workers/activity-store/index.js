@@ -62,7 +62,11 @@ export class MemberActivityStore{
     const outcome=await this.ctx.storage.transaction(async tx=>{
       const prior=await loadState(tx);
       if(action==='/initialize'){
-        if(prior!==null)return {status:409,value:{error:'already_initialized'}};
+        if(prior!==null){
+          if(JSON.stringify(prior)===JSON.stringify(body.state))
+            return {status:200,value:{initialized:false,eventCount:prior.events.length}};
+          return {status:409,value:{error:'already_initialized'}};
+        }
         await writeState(tx,body.state);
         return {status:200,value:{initialized:true,eventCount:body.state.events.length}};
       }
