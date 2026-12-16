@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.70 — Expedition display consistency
+
+Historical expedition observations now display correct scan/map counts and exclusion status with read-only controls. Live Surveyor retains its normal expedition actions.
+
 ## Mongrel HUD 0.18.69 — Mining archive reference reliability
 
 Invalid mining deposit responses no longer clear retained references or replace the live 10-16 feed with wrong-system or invalid-coordinate records. Explicit empty responses still supersede old records. Off-system browser deposits must pass existing reference identity and coordinate checks.

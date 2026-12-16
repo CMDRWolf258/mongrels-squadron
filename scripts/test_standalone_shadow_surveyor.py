@@ -241,6 +241,18 @@ with TemporaryDirectory() as tmp:
         bad={**snap,"persistentSurveyor":{"status":"active","data":{**data,"historicalOnly":True}}}
         fallback=exploration_state(bad,matching)
         assert fallback is None or fallback["historicalOnly"] is True
+        # Verify fallback field aliases consumed by the existing HUD.
+        from unittest.mock import patch as project_patch
+        marker={"status":"active","startedAt":"2026-12-13T08:00:00Z","endedAt":None}
+        credits={"status":"candidate_estimates","estimate":500,"excludedEstimate":100,
+                 "currentSystemExcluded":True,"currentSystemEstimate":300,"scanCount":2,"mapCount":1,
+                 "bioBaseEstimate":1000,"bioPossibleBonus":4000,"coverage":"bounded_replay_not_complete"}
+        with project_patch("hud_exploration.project_session",return_value=marker), project_patch("hud_exploration.project_credits",return_value=credits):
+            historical=exploration_state(bad,matching)
+            assert historical is not None and historical["historicalOnly"] is True
+            exp=historical["expedition"]
+            assert exp["currentSystemGain"]==300 and exp["existingDataExcluded"] is True
+            assert exp["countedScans"]==2 and exp["countedMaps"]==1 and exp["historicalOnly"] is True
         with journal.open("a",encoding="utf-8") as stream:
             stream.write(json.dumps(fresh)+"\n")
         assert reader.poll()["persistentSurveyor"]["data"]["knownBodies"]==2

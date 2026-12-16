@@ -2779,21 +2779,25 @@ function renderSurveyorControls(){
   var survey=(state&&state.scout&&state.scout.exploration)||{};
   var system=survey.system||{},exp=survey.expedition||{};
   var active=exp.active===true,excluded=exp.existingDataExcluded===true;
+  var readOnly=survey.historicalOnly===true||exp.historicalOnly===true||
+    (Array.isArray(state&&state.scout&&state.scout.unsupportedCapabilities)&&state.scout.unsupportedCapabilities.includes("explorationControl"));
   var current=survey.currentSystemEstimate;
   setText(el("surveyorCurrentEstimate"),typeof current==="number"?current.toLocaleString()+" CR":"UNVALUED");
   setText(el("surveyorExpeditionEstimate"),active?Number(exp.estimate||0).toLocaleString()+" CR":"NOT STARTED");
   setText(el("surveyorExpeditionStatus"),active?("ACTIVE · "+String(system.name||"Unknown system")+(excluded?" · PRIOR DATA EXCLUDED":"")+" · "+Number(exp.countedScans||0)+" scans / "+Number(exp.countedMaps||0)+" maps counted"):("STANDBY · Start a new expedition when ready"));
-  el("surveyorStart").disabled=active;
-  el("surveyorEnd").disabled=!active;
-  el("surveyorMark").disabled=!active||excluded||!system.address;
-  el("surveyorUndo").disabled=!active||!excluded;
+  if(readOnly)setText(el("surveyorExpeditionStatus"),"READ ONLY · "+(active?"HISTORICAL EXPEDITION · "+(excluded?"PRIOR DATA EXCLUDED · ":"")+Number(exp.countedScans||0)+" scans / "+Number(exp.countedMaps||0)+" maps counted":"Live expedition controls unavailable"));
+  el("surveyorStart").disabled=readOnly||active;
+  el("surveyorEnd").disabled=readOnly||!active;
+  el("surveyorMark").disabled=readOnly||!active||excluded||!system.address;
+  el("surveyorUndo").disabled=readOnly||!active||!excluded||!system.address;
   var candidates=Array.isArray(exp.prestartCandidates)?exp.prestartCandidates:[];
   var address=String(system.address||"");
   var rowsNode=el("surveyorPrestartRows");
   var selectedBefore=surveyorPrestartAddress===address?
     Array.from(rowsNode.querySelectorAll('input[type="checkbox"]:checked')).map(function(input){return input.value}):[];
   surveyorPrestartAddress=address;
-  if(!active)setText(rowsNode,"Start an expedition to see eligible scans.");
+  if(readOnly)setText(rowsNode,"Live expedition controls unavailable.");
+  else if(!active)setText(rowsNode,"Start an expedition to see eligible scans.");
   else if(!candidates.length)setText(rowsNode,"No eligible pre-start scans in this system.");
   else rowsNode.innerHTML=candidates.map(function(candidate){
     var id=String(candidate.bodyId||"");
@@ -2803,7 +2807,7 @@ function renderSurveyorControls(){
       Number(candidate.estimatedValue||0).toLocaleString()+' CR estimated · '+escapeHtml(candidate.observedAt||"")+
       '</small></span></label>';
   }).join("");
-  el("surveyorIncludePrevious").disabled=!active||excluded||!candidates.length;
+  el("surveyorIncludePrevious").disabled=readOnly||!active||excluded||!candidates.length;
   renderSurveyorDiscovery(survey);
   renderBioSurvey(survey);
   var eddEnabled=state.scout&&state.scout.explorationEDDiscoveryEnabled===true;
@@ -2843,6 +2847,12 @@ function renderSurveyorControls(){
     " distinct system quote comparisons · reference only (no blanket multiplier)");
 }
 async function surveyorAction(action,value){
+  var scout=(state&&state.scout)||{},survey=scout.exploration||{},exp=survey.expedition||{};
+  if(survey.historicalOnly===true||exp.historicalOnly===true||
+      (Array.isArray(scout.unsupportedCapabilities)&&scout.unsupportedCapabilities.includes("explorationControl"))){
+    setText(el("surveyorExpeditionNotice"),"Live expedition controls unavailable · read only");
+    return;
+  }
   holdRefresh(1200);
   try{
     var payload={action:action};
