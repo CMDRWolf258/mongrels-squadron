@@ -6,7 +6,8 @@ master hide retire the child. Unexpected exits are not restarted in a loop.
 """
 from pathlib import Path
 from threading import Event,Thread
-from studio_layout import load,PROFILES
+from tempfile import TemporaryDirectory
+from studio_layout import load,save,PROFILES
 from live_navigation_bridge import NavigationPreview
 
 MODE_KEYS={
@@ -29,6 +30,7 @@ class StudioSupervisor:
         self.stop_event=Event()
         self.worker=None
         self.child=None
+        self.snapshot_dir=None
         self.generation=None
         self.failed=None
         self.status="idle"
@@ -45,7 +47,7 @@ class StudioSupervisor:
         active=tuple((key,tuple(sorted(panels[key].items()))) for key in MODE_KEYS[self.mode]
                      if panels[key]["visible"])
         if not active: return None
-        return profile,active
+        return (profile,active),layout
 
     def retire(self):
         if self.child is not None:
@@ -54,15 +56,19 @@ class StudioSupervisor:
             if self.child.proc is not None and self.child.proc.poll() is None:
                 raise RuntimeError("preview child did not stop")
             self.child=None
+        if self.snapshot_dir is not None:
+            self.snapshot_dir.cleanup()
+            self.snapshot_dir=None
         self.generation=None
 
     def step(self):
-        try: desired=self.desired()
+        try: snapshot=self.desired()
         except (OSError,ValueError,TypeError,KeyError):
             self.retire()
             self.failed=None
             self.status="invalid_layout"
             return
+        desired=snapshot[0] if snapshot else None
         if desired!=self.generation:
             self.retire()
         if desired is None:
@@ -79,10 +85,15 @@ class StudioSupervisor:
         if self.stop_event.is_set() or desired==self.failed: return
         self.failed=None
         flags={} if self.mode=="surface" else {self.mode:True}
-        child=self.factory(self.app,studio_path=str(self.path),studio_profile=desired[0],**flags)
-        self.child=child
-        self.generation=desired
         try:
+            # Freeze the validated generation: parent and child cannot load
+            # different versions of a file edited while startup is underway.
+            self.snapshot_dir=TemporaryDirectory(prefix="mongrel-studio-generation-")
+            snapshot_path=Path(self.snapshot_dir.name)/"layout.json"
+            save(snapshot_path,snapshot[1])
+            child=self.factory(self.app,studio_path=str(snapshot_path),studio_profile=desired[0],**flags)
+            self.child=child
+            self.generation=desired
             child.start()
         except (OSError,RuntimeError,ValueError):
             self.retire()
@@ -90,7 +101,9 @@ class StudioSupervisor:
             self.status="start_failed"
             return
         # Configuration may have changed while the process was starting.
-        try: still_current=self.desired()==desired
+        try:
+            latest=self.desired()
+            still_current=latest is not None and latest[0]==desired
         except (OSError,ValueError,TypeError,KeyError): still_current=False
         if not still_current or self.stop_event.is_set():
             self.retire()
