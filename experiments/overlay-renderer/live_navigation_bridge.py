@@ -170,10 +170,14 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         return frame
 
 class NavigationPreview:
-    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False,studio_path=None,studio_profile=None,unified=False):
+    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False,studio_path=None,studio_profile=None,unified=False,health=False):
         self.app=app
         self.unified=bool(unified)
         self.selected=None
+        self.health_enabled=bool(health)
+        if self.health_enabled and not self.unified: raise ValueError('health requires unified mode')
+        self.watchdog=None
+        self.health_reader=None
         if self.unified and studio_path is None: raise ValueError("unified requires Studio layout")
         self.studio_path=studio_path
         self.studio_profile=studio_profile
@@ -223,8 +227,16 @@ class NavigationPreview:
             studio_options=["--studio-layout",str(self.studio_path),"--studio-profile",self.studio_profile]
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
+        if self.health_enabled:
+            from health_watchdog import HealthWatchdog
+            from renderer_health import read_health
+            self.watchdog=HealthWatchdog(self.selected)
+            studio_options.append("--health")
         self.proc=subprocess.Popen([*command,*(["--unified"] if self.unified else ["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"]),*studio_options],stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)
+            stdout=subprocess.PIPE if self.health_enabled else subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)
+        if self.watchdog is not None:
+            self.health_reader=Thread(target=read_health,args=(self.proc.stdout,self.watchdog.lease),name='MongrelRendererHealth',daemon=True)
+            self.health_reader.start()
         if (self.unified and "miningCompass" in self.selected) or (not self.unified and not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts)):
             self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
@@ -249,8 +261,12 @@ class NavigationPreview:
         finally:
             try: self.proc.stdin.close()
             except OSError: pass
+    def health_status(self):
+        return self.watchdog.status() if self.watchdog is not None else 'running'
+
     def stop(self):
         self.stop_event.set()
+        if self.watchdog is not None: self.watchdog.lease.close()
         if getattr(self.app,"surface_preview_observer",None) is self.surface:
             self.app.surface_preview_observer=None
             self.surface()
@@ -263,3 +279,4 @@ class NavigationPreview:
             self.proc.wait(timeout=2)
         finally:
             if self.worker: self.worker.join(timeout=1)
+            if self.health_reader: self.health_reader.join(timeout=1)
