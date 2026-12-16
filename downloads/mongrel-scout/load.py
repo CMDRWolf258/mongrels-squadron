@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.33"
+PLUGIN_VERSION = "1.14.34"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -166,10 +166,13 @@ _raven_last_attempt = 0.0
 _raven_read_failures = 0
 _raven_read_retry_at = 0.0
 _raven_market = None
+_raven_market_stamp = None
+_raven_dock_stamp = None
 _raven_dock = ""
 _raven_dock_type = ""
 _raven_construction = False
 _raven_context_owner = ""
+RAVEN_MARKET_MAX_AGE_SECONDS = 900.0
 RAVEN_REFRESH_SECONDS = 45.0
 RAVEN_DELIVERY_PREVIEW_SECONDS = 120.0
 
@@ -487,9 +490,30 @@ def _raven_refresh(commander, force=False):
     threading.Thread(target=worker, name="MongrelRavenRefresh", daemon=True).start()
 
 
+def _raven_observation_time(value):
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+        return parsed.timestamp() if parsed.tzinfo is not None else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def _raven_current_market(commander, now=None):
+    # Called while holding _raven_lock (also safe for direct diagnostic reads).
+    now = time.time() if now is None else now
+    with _raven_lock:
+        if (_raven_context_owner != str(commander or "").casefold() or not _raven_dock
+                or _raven_market_stamp is None or _raven_dock_stamp is None
+                or not _raven_dock_stamp <= _raven_market_stamp <= now
+                or now - _raven_market_stamp > RAVEN_MARKET_MAX_AGE_SECONDS):
+            return None
+        return _raven_market
+
+
 def _raven_observe_context(commander, entry):
     """Market availability belongs only to the current docked market."""
     global _raven_context_owner, _raven_market, _raven_dock, _raven_dock_type, _raven_construction
+    global _raven_market_stamp, _raven_dock_stamp
     event = str(entry.get("event") or "")
     market_id = _decimal_text(entry.get("MarketID")) or ""
     identity = str(commander or "").casefold()
@@ -497,18 +521,22 @@ def _raven_observe_context(commander, entry):
         if identity != _raven_context_owner:
             _raven_context_owner = identity
             _raven_market = None
+            _raven_market_stamp = _raven_dock_stamp = None
             _raven_dock = ""
             _raven_dock_type = ""
             _raven_construction = False
         if event in {"Undocked", "FSDJump", "SupercruiseEntry", "Shutdown", "LoadGame"} or (
                 event == "Location" and not entry.get("Docked")):
             _raven_market = None
+            _raven_market_stamp = _raven_dock_stamp = None
             _raven_dock = ""
             _raven_dock_type = ""
             _raven_construction = False
         if event == "Docked" or (event in {"Location", "CarrierJump"} and entry.get("Docked")):
+            _raven_market = None
+            _raven_market_stamp = None
+            _raven_dock_stamp = _raven_observation_time(entry.get("timestamp"))
             if _raven_dock != market_id:
-                _raven_market = None
                 _raven_construction = False
             _raven_dock = market_id
             station_type = str(entry.get("StationType") or "").casefold()
@@ -545,6 +573,7 @@ def _raven_observe_context(commander, entry):
                                "supply": max(0, _optional_int(item.get("Stock")) or 0),
                                "order": index}
         _raven_market = market
+        _raven_market_stamp = _raven_observation_time(entry.get("timestamp"))
 
 
 def _raven_requires_report(event, dock_type):
@@ -693,7 +722,7 @@ def _raven_snapshot(state):
         pending = data.get("_deliveryPending", {}) if data else {}
         result["deliveryPending"] = bool(pending)
         result["pendingCommodityKeys"] = sorted({key for values in pending.values() for key in values})
-        market = _raven_market if _raven_context_owner == commander.casefold() else None
+        market = _raven_current_market(commander)
         construction = bool(_raven_construction and _raven_context_owner == commander.casefold())
         dock = _raven_dock if _raven_context_owner == commander.casefold() else ""
     if data is None:
