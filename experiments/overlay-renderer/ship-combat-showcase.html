@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel Overlay Lab | Ship & Target</title>
+<style>
+:root{color-scheme:dark;--cyan:#7bdcff;--ink:#e9f1f8;--muted:#a6b6c6;--amber:#f0c77d;--red:#ff8991;--line:#48657a;--green:#88e2c0}*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:14px "Segoe UI",system-ui,sans-serif;pointer-events:none}main{padding:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;max-width:960px}
+.panel{min-width:0;background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.91) 48%);border:1px solid var(--line);border-radius:12px 3px 12px 3px;padding:14px;position:relative}
+.panel:before{content:"";position:absolute;top:-1px;left:-1px;width:24px;height:12px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan);border-radius:12px 0 0 0}
+header{display:flex;align-items:center;gap:10px;border-bottom:1px solid #48657a88;padding-bottom:10px;flex-wrap:wrap}.mark{width:28px;height:28px;color:var(--cyan);flex:none}.kicker,.label{font-size:10px;letter-spacing:.11em;font-weight:700;color:var(--muted)}h1{font-size:14px;margin:2px 0 0;letter-spacing:.1em}.status{margin-left:auto;font-size:10px;color:var(--cyan);font-weight:700}
+.name{font-size:22px;line-height:1.2;font-weight:650;overflow-wrap:anywhere;margin:12px 0;color:var(--ink)}.sub{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.primary{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;align-items:center;padding:10px 0}.hull{position:relative;display:grid;place-items:center;width:110px;height:110px;max-width:100%}.hull svg{position:absolute;width:100%;height:100%;transform:rotate(-90deg)}#hullArc{stroke:var(--cyan);transition:stroke-dasharray .2s ease}#hullValue{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}.shield{font-size:20px;font-weight:700;color:var(--muted)}.shield[data-state=up]{color:var(--cyan)}.shield[data-state=down],.danger{color:var(--red)!important}.caution{color:var(--amber)!important}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border-top:1px solid #48657a66;padding:12px 0}.metric{min-width:0}.metric strong{display:block;font-size:17px;line-height:1.25;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;border-top:1px solid #48657a66;padding:12px 0}.pip-head{display:flex;justify-content:space-between;gap:4px;align-items:baseline}.pip-head strong{font-size:12px;font-variant-numeric:tabular-nums}.segments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-top:6px}.segments i{display:block;height:7px;background:#2b4355;position:relative;border-radius:1px;overflow:hidden}.segments i:after{content:"";position:absolute;inset:0 auto 0 0;width:var(--fill,0%);background:var(--cyan)}.notice{font-size:11px;line-height:1.5;color:var(--muted);padding-top:9px;border-top:1px solid #48657a66;overflow-wrap:anywhere}.legal{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 0;border-block:1px solid #48657a66}.legal strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:9px 0;border-bottom:1px solid #48657a44}.row strong{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.preview{grid-column:1/-1;font-size:10px;color:var(--muted);letter-spacing:.12em}@media(max-width:290px){.panel{padding:10px}.primary{grid-template-columns:84px minmax(0,1fr);gap:8px}.hull{width:84px;height:84px}#hullValue{font-size:19px}.pips{gap:4px}.pip-head{flex-wrap:wrap}.metric strong{font-size:15px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<section class="panel" aria-label="Own ship preview">
+<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M16 3 28 10 25 23 16 29 7 23 4 10Z"/><path d="M16 8 23 21 16 18 9 21Z"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
+<div class="name" id="shipName">—</div>
+<div class="primary"><div class="hull"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="47" stroke="#345163" stroke-width="6" fill="none"/><circle id="hullArc" cx="55" cy="55" r="47" pathLength="100" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 100" fill="none"/></svg><strong id="hullValue">—</strong></div><div><div class="label">HULL INTEGRITY</div><div class="label" style="margin-top:12px">SHIELD STATUS</div><div class="shield" id="shieldValue">—</div><div class="sub">State only · strength not measured</div></div></div>
+<div class="metrics"><div class="metric"><span class="label">CURRENT JUMP</span><strong id="jump">—</strong></div><div class="metric"><span class="label">UNLADEN JUMP</span><strong id="unladen">—</strong></div><div class="metric"><span class="label">FUEL</span><strong id="fuel">—</strong></div><div class="metric"><span class="label">CARGO</span><strong id="cargo">—</strong></div><div class="metric"><span class="label">MASS</span><strong id="mass">—</strong></div></div>
+<div class="pips" id="pips"></div><div class="notice" id="ownNotice">Live ship data unavailable.</div></section>
+<section class="panel" aria-label="Target preview">
+<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="16" cy="16" r="10"/><path d="M16 2v8m0 12v8M2 16h8m12 0h8"/><circle cx="16" cy="16" r="3"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
+<div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
+<div id="legalAmounts"></div><div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
+<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),put=(id,v)=>{$(id).textContent=v};
+const number=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;
+const valid=v=>number(v,0,Number.MAX_SAFE_INTEGER),integer=v=>Number.isSafeInteger(v)&&v>=0;
+const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
+const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const measure=(v,u,d)=>valid(v)&&(d!==0||integer(v))?fmt(v,d)+" "+u:"—";
+for(const [i,name] of ["SYS","ENG","WEP"].entries()){
+  const cell=document.createElement("div");
+  cell.innerHTML='<div class="pip-head"><span class="label"></span><strong>—</strong></div><div class="segments"><i></i><i></i><i></i><i></i></div>';
+  cell.querySelector(".label").textContent=name;cell.id="pip"+i;$("pips").append(cell);
+}
+function renderShipCombat(frame){
+  const f=frame?.schema===1?frame:{},live=f.connected===true;
+  const own=live&&f.own?.verifiedShip===true?f.own:null;
+  const ship=own?.ship||{},s=own?.status||{};
+  put("ownState",!live?"OFFLINE":own?"LOCAL TELEMETRY":"STANDBY");
+  put("shipName",label(ship.name)!=="—"?label(ship.name):label(ship.type));
+  const hull=number(ship.hullHealth,0,100)?ship.hullHealth:null;
+  put("hullValue",hull===null?"—":fmt(hull)+"%");
+  $("hullArc").style.visibility=hull!==null&&hull>0?"visible":"hidden";
+  $("hullArc").setAttribute("stroke-dasharray",hull===null?"0 100":hull+" 100");
+  const shield=ship.shieldsUp===true?"up":ship.shieldsUp===false?"down":"unknown";
+  $("shieldValue").dataset.state=shield;put("shieldValue",shield==="unknown"?"—":shield.toUpperCase());
+  put("jump",measure(ship.currentJumpRange,"LY",2));put("unladen",measure(ship.maxJumpRange,"LY",2));
+  const main=s.fuelMain,reserve=s.fuelReserve;
+  put("fuel",!valid(main)?"—":!valid(reserve)?measure(main,"t",1)+" (main only)":valid(main+reserve)?measure(main+reserve,"t",1):"—");
+  put("cargo",measure(s.cargo,"t",0));put("mass",measure(ship.currentMass,"t",1));
+  const pips=Array.isArray(s.pips)&&s.pips.length===3&&s.pips.every(v=>number(v,0,4)&&Number.isInteger(v*2))?s.pips:null;
+  for(let i=0;i<3;i++){
+    const cell=$("pip"+i),v=pips?.[i];
+    cell.querySelector("strong").textContent=v===undefined?"—":fmt(v,1);
+    [...cell.querySelectorAll("i")].forEach((seg,j)=>seg.style.setProperty("--fill",v===undefined?"0%":Math.max(0,Math.min(1,v-j))*100+"%"));
+  }
+  const warnings=[["massLocked","MASS LOCK"],["silentRunning","SILENT RUNNING"],["lowFuel","LOW FUEL"],["overheating","OVERHEAT"]].filter(([k])=>s[k]===true).map(([,v])=>v);
+  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":warnings.length?warnings.join(" · "):"Observed telemetry · unavailable values shown as —.");
+  $("ownNotice").classList.toggle("caution",warnings.length>0);
+  const t=live&&f.target?.verifiedTarget===true?f.target:null;
+  put("targetState",!live?"OFFLINE":t?"OBSERVED":"NO TARGET");
+  put("targetName",label(t?.pilotName)!=="—"?label(t.pilotName):label(t?.ship));
+  put("targetShip",label(t?.ship));const legal=label(t?.legalStatus).toUpperCase();put("legalStatus",legal);
+  $("legalStatus").classList.toggle("danger",legal==="WANTED");
+  put("bounty",measure(t?.bounty,"Cr",0));put("subsystem",label(t?.subsystem?.name));
+  $("legalAmounts").replaceChildren();
+  for(const [prefix,caption] of [["Global","GLOBAL"],["LocalUnconfirmedFaction","UNCONF. FACTION"],["LocalUnconfirmedPower","UNCONF. POWER"]]){
+    for(const field of ["Bounty","Fine"]){
+      const value=t?.legalAmounts?.[prefix+field];if(!integer(value)||value===0)continue;
+      const row=document.createElement("div");row.className="row";
+      const key=document.createElement("span");key.className="label";key.textContent=caption+" "+field.toUpperCase();
+      const val=document.createElement("strong");val.textContent=measure(value,"Cr",0);row.append(key,val);$("legalAmounts").append(row);
+    }
+  }
+  put("targetNotice",!t?"No current target observation.":"Observed legal amounts are separate · not a combined reward or threat assessment.");
+}
+window.renderShipCombat=renderShipCombat;
+window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",hullHealth:87,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
+renderShipCombat(window.shipCombatFixture);
+</script></body></html>

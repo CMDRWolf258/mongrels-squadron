@@ -196,6 +196,46 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Flagship showcase: compass direction, missing heading/target, scope, estimated gains, historical, offline and narrow layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/ship-combat-showcase.html").as_uri()})
+        wait("return typeof window.renderShipCombat==='function'")
+        assert execute("return document.getElementById('hullValue').textContent")=="87%"
+        assert execute("return document.getElementById('shieldValue').textContent")=="UP"
+        assert execute("return document.getElementById('fuel').textContent")=="10.5 t"
+        assert execute("return document.getElementById('mass').textContent")=="1,040.3 t"
+        assert execute("return document.getElementById('cargo').textContent")=="0 t"
+        assert execute("return document.getElementById('jump').textContent")=="25.00 LY"
+        assert execute("return document.querySelector('#pip0 strong').textContent")=="2.5"
+        assert execute("return document.querySelectorAll('#pip0 i')[2].style.getPropertyValue('--fill')")=="50%"
+        assert execute("return document.getElementById('legalStatus').textContent")=="WANTED"
+        assert execute("return document.getElementById('bounty').textContent")=="186,000 Cr"
+        assert execute("return [...document.querySelectorAll('#legalAmounts .row strong')].map(x=>x.textContent)")==["180,000 Cr","6,000 Cr"]
+        execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
+          ship:{...shipCombatFixture.own.ship,shieldsUp:false,hullHealth:0},
+          status:{fuelMain:10,fuelReserve:null,cargo:0,pips:[0,0,0],lowFuel:true}}})""")
+        assert execute("return document.getElementById('shieldValue').textContent")=="DOWN"
+        assert execute("return document.getElementById('hullValue').textContent")=="0%"
+        assert execute("return document.getElementById('fuel').textContent")=="10.0 t (main only)"
+        assert execute("return document.getElementById('ownNotice').textContent")=="LOW FUEL"
+        assert execute("return document.querySelector('#pip0 strong').textContent")=="0.0"
+        execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
+          ship:{hullHealth:101,shieldsUp:1,currentJumpRange:-1},
+          status:{fuelMain:null,fuelReserve:1,cargo:2.5,pips:[2,1,9]}}})""")
+        for key in ("hullValue","shieldValue","jump","fuel","cargo"):
+            assert execute("return document.getElementById("+json.dumps(key)+").textContent")=="—"
+        assert execute("return document.querySelector('#pip0 strong').textContent")=="—"
+        execute("window.renderShipCombat({...shipCombatFixture,target:{...shipCombatFixture.target,verifiedTarget:false}})")
+        assert execute("return document.getElementById('targetState').textContent")=="NO TARGET"
+        assert execute("return document.querySelectorAll('#legalAmounts .row').length")==0
+        execute("window.renderShipCombat({...shipCombatFixture,connected:false})")
+        assert execute("return document.getElementById('ownState').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('targetState').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('hullArc').style.visibility")=="hidden"
+        execute("window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,ship:{...shipCombatFixture.own.ship,name:'X'.repeat(180)}},target:{...shipCombatFixture.target,pilotName:'Y'.repeat(180)}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Ship combat showcase: shields, hull, fuel, pips, separate legal observations, offline and responsive layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
