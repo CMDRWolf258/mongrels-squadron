@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel Overlay Lab | Carrier Director</title>
+<style>
+:root{color-scheme:dark;--cyan:#7bdcff;--ink:#e9f1f8;--muted:#a6b6c6;--amber:#f0c77d;--green:#88e2c0;--line:#48657a}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:14px "Segoe UI",system-ui,sans-serif;pointer-events:none}
+main{max-width:540px;padding:8px}.panel{background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.91) 50%);border:1px solid var(--line);border-radius:12px 3px 12px 3px;padding:14px;position:relative;min-width:0}
+.panel:before{content:"";position:absolute;top:-1px;left:-1px;width:24px;height:12px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan);border-radius:12px 0 0 0}
+header{display:flex;align-items:center;gap:10px;border-bottom:1px solid #48657a88;padding-bottom:12px;flex-wrap:wrap}.mark{width:32px;height:32px;color:var(--cyan);flex:none}.kicker,.label{font-size:10px;letter-spacing:.11em;font-weight:700;color:var(--muted)}h1{font-size:15px;letter-spacing:.09em;margin:3px 0 0}.state{font-size:11px;color:var(--cyan);font-weight:700;margin-left:auto}
+.phase{padding:14px 0;border-bottom:1px solid #48657a66}.phase-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.phase-head strong{color:var(--cyan);font-size:13px;letter-spacing:.06em}.phase[data-tone=estimated] .phase-head strong{color:var(--amber)}.phase[data-tone=ready] .phase-head strong{color:var(--green)}
+.clock{font-variant-numeric:tabular-nums;font-size:clamp(32px,10vw,50px);font-weight:650;line-height:1.2;letter-spacing:.03em;margin:6px 0}.scope{font-size:11px;color:var(--muted);overflow-wrap:anywhere;line-height:1.4}
+.pad{margin-top:10px;border-left:2px solid var(--cyan);padding:7px 9px;background:#17324970;font-size:12px;overflow-wrap:anywhere}.pad[data-locked=true]{border-color:var(--amber);color:var(--amber)}
+.route{padding:14px 0 4px}.route-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.route-head strong{font-size:20px;font-variant-numeric:tabular-nums}.track{height:7px;background:#2b4355;border-radius:2px;margin:8px 0 12px;overflow:hidden}.track i{display:block;height:100%;width:0;background:var(--cyan);transition:width .25s ease}.next{font-size:16px;font-weight:600;overflow-wrap:anywhere;margin:3px 0 10px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid #48657a66;padding:12px 0}.metric strong{display:block;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.notice{color:var(--muted);font-size:11px;line-height:1.4;border-top:1px solid #48657a66;padding-top:9px}.preview{margin-top:8px;font-size:10px;letter-spacing:.1em;color:var(--muted)}[hidden]{display:none!important}
+@media(max-width:320px){.panel{padding:10px}.metrics{gap:6px}.state{margin-left:0}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<section class="panel" aria-label="Fleet carrier director">
+<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 9 9H24L29 13V20L24 23H9L3 20Z M10 9V5H21V9M8 16H24M10 23V27H21V23M13 13V20M18 13V20"/></svg><div><div class="kicker">MONGREL // CARRIER</div><h1>FLEET CARRIER DIRECTOR</h1></div><span id="state" class="state">OFFLINE</span></header>
+<div id="phase" class="phase"><div class="phase-head"><strong id="phaseName">—</strong><span id="evidence" class="label">—</span></div>
+<div id="clock" class="clock">—</div><div id="timingDestination" class="scope">—</div><div id="pad" class="pad" hidden></div></div>
+<div id="route" class="route"><div class="route-head"><span id="routeState" class="label">NO ACTIVE ROUTE</span><strong id="progress">—</strong></div>
+<div class="track"><i id="bar"></i></div><div class="label">NEXT WAYPOINT</div><div id="next" class="next">—</div><div id="destination" class="scope">—</div></div>
+<div class="metrics"><div class="metric"><span class="label">REMAINING DISTANCE</span><strong id="distance">—</strong></div><div class="metric"><span class="label">TRITIUM REQUIRED (EST.)</span><strong id="tritium">—</strong></div></div>
+<div id="notice" class="notice">No qualified carrier observation.</div>
+</section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),put=(id,v)=>{$(id).textContent=v};
+const num=(v,lo,hi)=>typeof v==="number"&&Number.isFinite(v)&&v>=lo&&v<=hi;
+const whole=(v,hi)=>Number.isSafeInteger(v)&&num(v,0,hi);
+const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
+const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:0});
+const clock=v=>whole(v,21600)?(v>=3600?String(Math.floor(v/3600)).padStart(2,"0")+":":"")+String(Math.floor(v/60)%60).padStart(2,"0")+":"+String(v%60).padStart(2,"0"):"—";
+const phases={plotted:"JUMP PLOTTED",scheduled:"JUMP PLOTTED",lockdown:"PAD LOCKDOWN",transit:"IN TRANSIT (EST.)",jump_expected:"IN TRANSIT (EST.)",estimated_cooldown:"COOLDOWN (EST.)",cooldown:"CARRIER COOLDOWN",ready:"READY TO JUMP",estimated_ready:"ESTIMATED READY",cancelled:"JUMP CANCELLED",unverified:"JUMP UNVERIFIED"};
+function renderCarrier(frame){
+ const live=frame?.schema===1&&frame.connected===true;
+ const c=live&&frame.carrier?.verifiedOwner===true?frame.carrier:null;
+ const r=c?.route,t=c?.timing;
+ const phase=Object.hasOwn(phases,t?.status)?t.status:null;
+ put("state",!live?"OFFLINE":c?"OWNER SCOPED":"STANDBY");
+ put("phaseName",phase?phases[phase]:"AWAITING CARRIER ACTIVITY");
+ const evidence=phase?(t.estimated===true?"ESTIMATED / UNVERIFIED":t.source==="owner"?"JOURNAL OBSERVED":"ROUTE OBSERVATION"):"—";
+ put("evidence",evidence);
+ $("phase").dataset.tone=phase&&t.estimated===true?"estimated":phase==="ready"?"ready":"neutral";
+ put("clock",phase?clock(t.remainingSeconds):"—");
+ put("timingDestination",label(t?.destinationSystem)!=="—"?"CARRIER TARGET · "+label(t.destinationSystem):"—");
+ const lock=t?.padStatus==="locked",upcoming=t?.padStatus==="upcoming"&&whole(t.padRemainingSeconds,21600);
+ $("pad").hidden=!(lock||upcoming);$("pad").dataset.locked=String(lock);
+ put("pad",lock?"PADS LOCKED · ESTIMATED":upcoming?"PAD LOCKDOWN IN "+clock(t.padRemainingSeconds)+" · EST.":"");
+ const valid=r&&whole(r.totalJumps,511)&&r.totalJumps>0&&whole(r.completedJumps,r.totalJumps)&&r.remainingJumps===r.totalJumps-r.completedJumps;
+ put("routeState",valid?r.status==="completed"?"ROUTE COMPLETED":r.paused===true?"ROUTE PAUSED":"ROUTE ACTIVE":"NO ACTIVE ROUTE");
+ put("progress",valid?r.completedJumps+" / "+r.totalJumps:"—");
+ $("bar").style.width=valid?r.completedJumps/r.totalJumps*100+"%":"0%";
+ put("next",valid?r.status==="completed"?"DESTINATION REACHED":label(r.nextSystem):"—");
+ put("destination",valid?"DESTINATION · "+label(r.destination):"—");
+ put("distance",valid&&num(r.remainingDistance,0,511*501)?fmt(r.remainingDistance)+" LY":"—");
+ put("tritium",valid&&num(r.estimatedTritiumRemaining,0,511*1000)?"~"+fmt(r.estimatedTritiumRemaining)+" t":"—");
+ put("notice",!c?"No qualified carrier observation.":t?.estimated===true?"Schedule or manual timing is unverified. Only confirmed route evidence advances progress.":"Route progress and carrier timing are independent observations.");
+}
+window.renderCarrier=renderCarrier;
+window.carrierFixture={schema:1,connected:true,carrier:{verifiedOwner:true,route:{status:"active",paused:false,completedJumps:7,totalJumps:18,remainingJumps:11,destination:"Diaba",nextSystem:"Synuefe EN-H d11-96",remainingDistance:4280,estimatedTritiumRemaining:1036},timing:{status:"plotted",estimated:true,source:"owner",remainingSeconds:547,destinationSystem:"Synuefe EN-H d11-96",padStatus:"upcoming",padRemainingSeconds:347}}};
+renderCarrier(window.carrierFixture);
+</script></body></html>
