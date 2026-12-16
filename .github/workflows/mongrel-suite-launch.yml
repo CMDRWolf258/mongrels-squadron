@@ -1,0 +1,19 @@
+name: Mongrel suite launch checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/Start-Mongrel.ps1'
+      - 'scripts/test-mongrel-suite-launch.ps1'
+      - '.github/workflows/mongrel-suite-launch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate launch planning and conflict detection
+        shell: powershell
+        run: .\scripts\test-mongrel-suite-launch.ps1
