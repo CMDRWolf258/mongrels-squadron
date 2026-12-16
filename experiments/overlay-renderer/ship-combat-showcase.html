@@ -10,15 +10,73 @@ header{display:flex;align-items:center;gap:10px;border-bottom:1px solid #48657a8
 .name{font-size:22px;line-height:1.2;font-weight:650;overflow-wrap:anywhere;margin:12px 0;color:var(--ink)}.sub{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.primary{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;align-items:center;padding:10px 0}.hull{position:relative;display:grid;place-items:center;width:110px;height:110px;max-width:100%}.hull svg{position:absolute;width:100%;height:100%;transform:rotate(-90deg)}#hullArc{stroke:var(--cyan);transition:stroke-dasharray .2s ease}#hullValue{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}.shield{font-size:20px;font-weight:700;color:var(--muted)}.shield[data-state=up]{color:var(--cyan)}.shield[data-state=down],.danger{color:var(--red)!important}.caution{color:var(--amber)!important}
 .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border-top:1px solid #48657a66;padding:12px 0}.metric{min-width:0}.metric strong{display:block;font-size:17px;line-height:1.25;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .pips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;border-top:1px solid #48657a66;padding:12px 0}.pip-head{display:flex;justify-content:space-between;gap:4px;align-items:baseline}.pip-head strong{font-size:12px;font-variant-numeric:tabular-nums}.segments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin-top:6px}.segments i{display:block;height:7px;background:#2b4355;position:relative;border-radius:1px;overflow:hidden}.segments i:after{content:"";position:absolute;inset:0 auto 0 0;width:var(--fill,0%);background:var(--cyan)}.notice{font-size:11px;line-height:1.5;color:var(--muted);padding-top:9px;border-top:1px solid #48657a66;overflow-wrap:anywhere}.legal{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 0;border-block:1px solid #48657a66}.legal strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:9px 0;border-bottom:1px solid #48657a44}.row strong{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.preview{grid-column:1/-1;font-size:10px;color:var(--muted);letter-spacing:.12em}@media(max-width:290px){.panel{padding:10px}.primary{grid-template-columns:84px minmax(0,1fr);gap:8px}.hull{width:84px;height:84px}#hullValue{font-size:19px}.pips{gap:4px}.pip-head{flex-wrap:wrap}.metric strong{font-size:15px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body><main>
+
+/* MONGREL_SHARED_STYLE_START */
+/* Mongrel cockpit design system; generated into offline templates. */
+:root{
+  color-scheme:dark;
+  --ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;
+  --amber:#f0c77d;--green:#88e2c0;--red:#ff9c9c;
+  --panel-top:rgba(27,49,68,.94);--panel:rgba(9,18,29,.92);
+  --chrome-radius:12px 3px 12px 3px;
+  --chrome-shadow:0 3px 14px #0005;
+  --chrome-rule:#48657a88;--chrome-divider:#48657a66;
+  --chrome-font:"Segoe UI",system-ui,sans-serif;
+  --chrome-icon:28px;--chrome-title:15px;
+  --chrome-label:10px;--chrome-detail:11px;
+  --chrome-heading-tracking:.10em;--chrome-label-tracking:.08em;
+  --chrome-duration:180ms;
+}
+/* Presets alter paint only, not window geometry or telemetry. */
+:root[data-appearance="glass"]{
+  --panel-top:rgba(27,49,68,.78);--panel:rgba(9,18,29,.70);
+  --chrome-shadow:0 2px 10px #0004;
+}
+:root[data-appearance="contrast"]{
+  --panel-top:rgba(17,34,48,.99);--panel:rgba(5,11,18,.98);
+  --muted:#c4d1db;--line:#7895a8;--chrome-rule:#7895a8;--chrome-divider:#48657a;
+}
+body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
+.panel,.instrument{
+  background:linear-gradient(145deg,var(--panel-top),var(--panel) 48%);
+  border-color:var(--line);border-radius:var(--chrome-radius);
+  box-shadow:var(--chrome-shadow);
+}
+.panel::before,.instrument::before,.panel::after,.instrument::after{pointer-events:none}
+.panel header,.instrument .head{border-bottom-color:var(--chrome-rule)}
+.panel .mark,.instrument .emblem{width:var(--chrome-icon);height:var(--chrome-icon)}
+.panel h1,.instrument .head strong{
+  font-size:var(--chrome-title);letter-spacing:var(--chrome-heading-tracking);
+}
+.label,.kicker,.panel .state,.panel .status{
+  font-size:var(--chrome-label);letter-spacing:var(--chrome-label-tracking);
+}
+.detail,.notice,.note{font-size:var(--chrome-detail)}
+.preview{font-size:9px;letter-spacing:.10em}
+.track i,#arc,#hullArc,.compass .arrow{transition-duration:var(--chrome-duration)}
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after{
+  animation:none!important;transition:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+/* MONGREL_SHARED_STYLE_END */
+</style></head><body>
+<!-- MONGREL_ICON_SUBSET_START -->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
+  <symbol id="mongrel-ship-status" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3 28 10 25 23 16 29 7 23 4 10Z"/><path d="M16 8 23 21 16 18 9 21Z"/></g></symbol>
+  <symbol id="mongrel-target-intel" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="16" r="10"/><path d="M16 2v8m0 12v8M2 16h8m12 0h8"/><circle cx="16" cy="16" r="3"/></g></symbol>
+</svg>
+<!-- MONGREL_ICON_SUBSET_END -->
+<main>
 <section class="panel" aria-label="Own ship preview">
-<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M16 3 28 10 25 23 16 29 7 23 4 10Z"/><path d="M16 8 23 21 16 18 9 21Z"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
 <div class="name" id="shipName">—</div>
 <div class="primary"><div class="hull"><svg viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="47" stroke="#345163" stroke-width="6" fill="none"/><circle id="hullArc" cx="55" cy="55" r="47" pathLength="100" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 100" fill="none"/></svg><strong id="hullValue">—</strong></div><div><div class="label">HULL INTEGRITY</div><div class="label" style="margin-top:12px">SHIELD STATUS</div><div class="shield" id="shieldValue">—</div><div class="sub">State only · strength not measured</div></div></div>
 <div class="metrics"><div class="metric"><span class="label">CURRENT JUMP</span><strong id="jump">—</strong></div><div class="metric"><span class="label">UNLADEN JUMP</span><strong id="unladen">—</strong></div><div class="metric"><span class="label">FUEL</span><strong id="fuel">—</strong></div><div class="metric"><span class="label">CARGO</span><strong id="cargo">—</strong></div><div class="metric"><span class="label">MASS</span><strong id="mass">—</strong></div></div>
 <div class="pips" id="pips"></div><div class="notice" id="ownNotice">Live ship data unavailable.</div></section>
 <section class="panel" aria-label="Target preview">
-<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="16" cy="16" r="10"/><path d="M16 2v8m0 12v8M2 16h8m12 0h8"/><circle cx="16" cy="16" r="3"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
 <div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
 <div id="legalAmounts"></div><div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
