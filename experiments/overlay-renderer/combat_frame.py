@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from frame_contract import mapping, label, fresh
 from mining_frame import number
-from survey_frame import observed_time, integer, MAX_SAFE
+from survey_frame import observed_time, integer, MAX_SAFE, address
 
 WARNINGS=("massLocked","silentRunning","lowFuel","overheating")
 LEGAL_FIELDS=tuple(prefix+kind for prefix in
@@ -94,11 +94,20 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
     projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status},True)
     if projected is not None: frame["own"]=projected
     target=mapping(snapshot.get("target"))
-    # Existing EDMC Scout clears this record on unlock/transition. Standalone
-    # combat target compatibility is currently unsupported; never invent it.
     unsupported=snapshot.get("unsupportedCapabilities")
+    supported=snapshot.get("supportedCapabilities")
     stamp=observed_time(target.get("timestamp"))
-    if (not standalone and not (isinstance(unsupported,list) and "combatTarget" in unsupported)
+    qualified=not standalone
+    if standalone:
+        system=mapping(snapshot.get("system"))
+        sysaddr=address(system.get("address"))
+        sysname=label(system.get("name"))
+        qualified=(isinstance(supported,list) and "combatTarget" in supported
+                   and target.get("source")=="standalone_live_ship_targeted"
+                   and stamp is not None and 0<=(now-stamp).total_seconds()<=120
+                   and sysaddr is not None and sysaddr==address(target.get("systemAddress"))
+                   and bool(sysname) and sysname.casefold()==(label(target.get("systemName")) or "").casefold())
+    if (qualified and not (isinstance(unsupported,list) and "combatTarget" in unsupported)
             and target.get("locked") is True and stamp is not None and stamp<=now):
         clean=sanitize_target({**target,"verifiedTarget":True},True)
         if clean is not None: frame["target"]=clean

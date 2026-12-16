@@ -221,6 +221,7 @@ with TemporaryDirectory() as tmp:
     add("CarrierStats",initial,CarrierID=123456,Callsign="ABC-123",Name="Test Carrier")
     add("Cargo",initial,Vessel="Ship",Count=0,Inventory=[])
     add("Bounty",initial,TotalReward=5000)
+    add("ShipTargeted",initial,TargetLocked=True,Ship="Historical contact")
     reader=JournalReader(directory,shadow_surveyor=Shadow())
     snap=reader.poll()
     assert snap["hudObservation"]["latest"]==0
@@ -235,7 +236,25 @@ with TemporaryDirectory() as tmp:
     url=hud.start()
     try:
         hud.publish(sample)
+        assert hud_request()[1]["target"] is None
+        assert "combatTarget" in hud_request()[1]["supportedCapabilities"]
         assert hud_request("/v1/events?after=0&wait=0")[1]["events"]==[]
+        add("ShipTargeted",TargetLocked=True,Ship="test",Ship_Localised="Chieftain",
+            PilotName="Synthetic contact",LegalStatus="Wanted",Bounty=186000,
+            GlobalBounty=180000,LocalUnconfirmedFactionFine=6000,Subsystem_Localised="Power Plant")
+        hud.publish(current())
+        observed=hud_request()[1]["target"]
+        assert observed["ship"]=="Chieftain" and observed["locked"] is True
+        assert observed["legalAmounts"]=={"GlobalBounty":180000,"LocalUnconfirmedFactionFine":6000}
+        assert observed["bounty"]==186000 and observed["subsystem"]=={"name":"Power Plant"}
+        from combat_observation import project_target
+        assert project_target(observed,{"name":"Other","address":"123"}) is None
+        assert project_target(observed,{"name":"Diaba","address":"456"}) is None
+        assert project_target(observed,{"name":"Diaba","address":"123"},
+                              now=datetime.now(timezone.utc)+timedelta(seconds=121)) is None
+        add("ShipTargeted",TargetLocked=False)
+        hud.publish(current())
+        assert hud_request()[1]["target"] is None
         add("DockingGranted",StationName="Test Carrier",StationType="Fleet Carrier",MarketID=123456,LandingPad=12)
         add("Bounty",TotalReward=1234)
         add("RedeemVoucher",Type="bounty",Amount=300)
@@ -282,10 +301,13 @@ with TemporaryDirectory() as tmp:
         sample["dashboard"]["cargo"]=1
         hud.publish(sample)
         assert "currentJumpRange" not in hud_request()[1]["ship"]
-        # A new hull cannot inherit the earlier dashboard.
+        # A new hull cannot inherit the earlier dashboard or target.
+        add("ShipTargeted",TargetLocked=True,Ship="Other contact")
+        hud.publish(current())
+        assert hud_request()[1]["target"]["ship"]=="Other contact"
         add("ShipyardSwap")
         hud.publish(current())
-        assert hud_request()[1]["status"] is None
+        assert hud_request()[1]["status"] is None and hud_request()[1]["target"] is None
         # A journal gap invalidates the stream.
         with journal.open("a",encoding="utf-8") as stream:
             stream.write("invalid json\n")

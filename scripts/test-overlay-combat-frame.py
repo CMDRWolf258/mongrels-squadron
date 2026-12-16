@@ -43,6 +43,12 @@ standalone={**snapshot,"source":"standalone-scout-hud-compatibility",
             "shipDisplay":{"timestamp":stamp(2),"shieldsUp":False,"fuelMain":0,"lastObserved":False}}
 fresh=project(standalone)
 assert "target" not in fresh and fresh["own"]["ship"]["shieldsUp"] is False
+qualified={**standalone,"supportedCapabilities":["combatTarget"],"system":{"name":"Diaba","address":"123"},
+           "target":{**target,"source":"standalone_live_ship_targeted","systemAddress":"123","systemName":"Diaba"}}
+assert project(qualified)["target"]==frame["target"]
+assert "target" not in project({**qualified,"system":{"name":"Diaba","address":"456"}})
+assert "target" not in project({**qualified,"target":{**qualified["target"],"timestamp":stamp(121)}})
+assert "target" not in project({**qualified,"unsupportedCapabilities":["combatTarget"]})
 assert fresh["own"]["status"]["fuelMain"]==0 and "cargo" not in fresh["own"]["status"]
 assert "currentJumpRange" not in fresh["own"]["ship"]
 last=project({**standalone,"shipDisplay":{**standalone["shipDisplay"],"timestamp":stamp(45)}})["own"]
