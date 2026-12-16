@@ -261,7 +261,9 @@ class HudBridge:
                     if cached is not None:
                         remote=cached["missions"]
             scope=(self.session,state["commander"],self.reader_epoch) if state is not None and self.reader_epoch else None
-            if scope!=self.cargo_priority_scope or scope is None:
+            if (scope!=self.cargo_priority_scope or scope is None or state["cargo"] is None
+                    or not isinstance(local.get("activeIds"),list) or self.published is None
+                    or not 0<=self.clock()-self.published<=MAX_AGE):
                 self.cargo_priority=""
             self.cargo_priority_scope=scope
             self.cargo_priority_inputs=None
