@@ -102,7 +102,9 @@ def main():
     profile=QWebEngineProfile(app)
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
-    if nav_place: view.setZoomFactor(nav_place['scale'])
+    if nav_place:
+        view.setZoomFactor(nav_place["scale"])
+        report(event="studio_window",title=widget.windowTitle(),rect=widget.geometry().getRect(),scale=view.zoomFactor(),visible=widget.isVisible())
     layout.activate()
     view.resize(widget.size())
     # Keep the document active while its native window is hidden. Qt
