@@ -1307,3 +1307,6 @@ execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_stand
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_comparison_ui.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_hud_integration.py'], {stdio:'inherit'});
 assert.doesNotMatch(readFileSync('downloads/mongrel-scout/intelligence.py','utf8'), /https?:|import (?:requests|urllib|socket|http)/);
+
+// Actual cross-language receiver and receipt regression, synthetic KV only.
+execFileSync(process.execPath,['scripts/test-scout-receipt-contract.mjs'],{stdio:'inherit'});
