@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.34"
+PLUGIN_VERSION = "1.14.35"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -736,8 +736,10 @@ def _raven_snapshot(state):
         except Exception:
             result["error"] = "Saved Raven requirements unavailable."
         return result
-    # A selected build's exact dock ID is also proof of construction context.
-    construction = construction or bool(dock and any(p["marketId"] == dock for p in data["projects"]))
+    # Infer a construction context only from a unique matching site and system.
+    # Explicit journal construction events remain independent evidence.
+    system = (state.get("system") or {}).get("name")
+    construction = construction or _get_raven_module().matches_construction_dock(data["projects"], dock, system)
     try:
         model = _get_raven_module().cart_view(
             data, state.get("cargo"), market, source=settings["source"],
