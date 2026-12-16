@@ -17,6 +17,7 @@ on:
       - 'scripts/test-overlay-carrier-preview.py'
       - 'scripts/test-overlay-logistics-frame.py'
       - 'scripts/test-overlay-cargo-mining-frame.py'
+      - 'scripts/test-overlay-cargo-mining-preview.py'
       - 'scripts/test-overlay-logistics-preview.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
@@ -94,6 +95,11 @@ jobs:
         run: |
           python scripts/test-overlay-logistics-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Logistics preview qualification failed" }
+      - name: Qualify independent cargo and mining session preview windows
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-cargo-mining-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Inventory preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
