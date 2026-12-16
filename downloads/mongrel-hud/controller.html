@@ -475,6 +475,27 @@ main.data-wide>.controller-tabs button{min-height:39px}
   .intel-stack{gap:8px}
   #intelChecks+.intel-sub{margin:2px 0}
 }
+/* Narrow controller layouts retain usable controls instead of tiny labels. */
+.controller-tabs>button,.row>*,.data-row>*,.data-module-summary strong,.carrier-summary-stat strong,.big{min-width:0;overflow-wrap:anywhere}
+.row>strong,.data-row>strong{text-align:right}
+.deck-tools{flex-wrap:wrap;max-width:100%}
+.carrier-waypoint-actions{min-width:0;max-width:100%;flex-wrap:wrap}
+.carrier-copy{min-height:44px}
+@media(max-width:620px){
+  .controller-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .controller-tabs button,main.deck-wide .controller-tabs button,main.data-wide .controller-tabs button{min-height:44px;font-size:.75rem}
+  #dataTab .data-grid{grid-template-columns:minmax(0,1fr)}
+  #dataTab .data-panel-head{flex-wrap:wrap}
+  #dataTab .data-section-tabs button{min-height:44px;font-size:.75rem}
+  .data-panel-actions .data-expand,.data-hide{min-height:44px}
+}
+@media(max-width:520px){
+  .carrier-waypoint-actions{grid-column:2;flex-direction:row;align-items:center}
+  .carrier-copy{max-width:100%}
+  .carrier-confirm{overflow-wrap:anywhere}
+  .carrier-summary-stat{padding:9px}
+  .row,.data-row{gap:8px}
+}
 </style>
 </head>
 <body>
