@@ -68,6 +68,8 @@ def main():
         # Run the exact installed executable, not a second copied bundle.
         subprocess.run([sys.executable,str(ROOT/"scripts/test-overlay-unified-preview.py"),
             "--installed-package",str(exe)],check=True,timeout=180,cwd=work)
+        subprocess.run([sys.executable,str(ROOT/"scripts/qualify_installed_hud_bridge.py"),
+            str(root)],check=True,timeout=120,cwd=work)
         assert verify(path,commit)==manifest
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 
