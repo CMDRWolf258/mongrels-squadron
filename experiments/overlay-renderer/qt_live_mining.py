@@ -28,7 +28,7 @@ class MiningPanel:
     title = "Mongrel HUD | Advanced Mining Preview"
     template = staticmethod(mining_html)
 
-    def __init__(self, root, profile, area, box, report, shutdown, *, slots=2, slot=1):
+    def __init__(self, root, profile, area, box, report, shutdown, *, slots=2, slot=1, placement=None):
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QColor
         from PySide6.QtWidgets import QWidget,QVBoxLayout
@@ -46,7 +46,7 @@ class MiningPanel:
         self.widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         width = min(460, (area.width()-20*(slots+1))//slots)
         x = area.x()+20+slot*(area.width()-40-width)//(slots-1)
-        self.widget.setGeometry(x,area.y()+60,width,min(600,area.height()-60))
+        self.widget.setGeometry(*(placement['rect'] if placement else (x,area.y()+60,width,min(600,area.height()-60))))
         layout = QVBoxLayout(self.widget)
         layout.setContentsMargins(0,0,0,0)
         self.view = QWebEngineView(self.widget)
@@ -60,7 +60,12 @@ class MiningPanel:
         self.view.resize(self.widget.size())
         self.page.setVisible(True)
         self.view.loadFinished.connect(self.on_load)
-        self.view.setHtml(self.template(root))
+        html=self.template(root)
+        if placement:
+            from appearance import appearance_html
+            html=appearance_html(html,placement["appearance"],placement["motion"])
+            self.view.setZoomFactor(placement["scale"])
+        self.view.setHtml(html)
 
     def on_load(self, ok):
         if not ok:
