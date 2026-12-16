@@ -241,7 +241,10 @@ def qualify(output: Path) -> int:
     if getattr(sys,"frozen",False):
         from hud_application import launcher_path
         try:
-            checks["suiteLaunchResource"] = "-HudOnly" in launcher_path().read_text(encoding="utf-8")
+            script=launcher_path().read_text(encoding="utf-8")
+            checks["suiteLaunchResource"] = all(marker in script for marker in (
+                "[switch]$HudOnly", "[int]$ScoutPid", "function Get-SuitePlan",
+                "Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly) ([bool]$HudOnly) $ScoutPid"))
         except OSError:
             checks["suiteLaunchResource"] = False
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
