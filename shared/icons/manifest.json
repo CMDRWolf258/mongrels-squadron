@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "viewBox": "0 0 32 32",
+  "icons": [
+    {
+      "id": "route-director",
+      "label": "Route Director",
+      "symbol": "mongrel-route-director",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "scout-network",
+      "label": "Scout Network",
+      "symbol": "mongrel-scout-network",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "mining-intel",
+      "label": "Mining Intelligence",
+      "symbol": "mongrel-mining-intel",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "surveyor",
+      "label": "Surveyor",
+      "symbol": "mongrel-surveyor",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "colonization",
+      "label": "Colonization",
+      "symbol": "mongrel-colonization",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "bgs-control",
+      "label": "BGS Control",
+      "symbol": "mongrel-bgs-control",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "daily-orders",
+      "label": "Daily Orders",
+      "symbol": "mongrel-daily-orders",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "payouts",
+      "label": "Payouts",
+      "symbol": "mongrel-payouts",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "construction-logistics",
+      "label": "Construction Logistics",
+      "symbol": "mongrel-construction-logistics",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "fuel-stop",
+      "label": "Fuel Stop",
+      "symbol": "mongrel-fuel-stop",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "waypoint",
+      "label": "Waypoint",
+      "symbol": "mongrel-waypoint",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "status-unknown",
+      "label": "Unknown status",
+      "symbol": "mongrel-status-unknown",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    }
+  ],
+  "candidates": [
+    {
+      "source": "Elite Dangerous Almanac",
+      "url": "https://github.com/Elite-Dangerous-Almanac/Almanac-Core",
+      "scope": "galaxy map marker replicas",
+      "status": "review-required"
+    },
+    {
+      "source": "EDAssets",
+      "url": "https://edcodex.info/?entry=178&m=tools",
+      "scope": "official assets and fan traces",
+      "status": "review-required"
+    },
+    {
+      "source": "ICARUS Terminal",
+      "url": "https://github.com/iaincollins/icarus",
+      "scope": "mixed original, inspired and traced assets",
+      "status": "review-required"
+    },
+    {
+      "source": "Rob-Manders",
+      "url": "https://github.com/Rob-Manders/elite-dangerous-stream-deck-icons",
+      "scope": "MIT-described original Elite-inspired control icons",
+      "status": "review-required"
+    }
+  ]
+}
