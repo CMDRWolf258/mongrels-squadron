@@ -19,6 +19,7 @@ from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
 from operations_frame import operations_frame
 from scout_intel_frame import scout_intel_frame
+from alerts_frame import alerts_frame
 
 def capture_navigation(app,clock=None):
     # Capture connection, timestamp, and route projection under the SAME
@@ -90,10 +91,12 @@ def capture_carrier(app):
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
         return carrier_frame(connected=source.connected,age=age,owner_id=owner_id,**observed)
 
-def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False):
+def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False):
     """Capture projected panels against the same Scout observation."""
     carrier_source=app.snapshot if carrier else None
     carrier_observation=capture_carrier(app) if carrier else {}
+    show_faction_alerts=panel_enabled(app,"alerts") if alerts else False
+    show_order_alerts=panel_enabled(app,"orderalerts") if alerts else False
     show_board=panel_enabled(app,"scoutboard") if intel else False
     show_nearby=panel_enabled(app,"scoutnearby") if intel else False
     with app.store.lock:
@@ -105,13 +108,13 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     trade_selection=app.trade_route_selection() if show_trade else None
     show_cargo=panel_enabled(app,"cargo") if inventory else False
     show_session=panel_enabled(app,"miningsession") if inventory else False
-    show_survey=dss_enabled(app) if not (combat or carrier or logistics or inventory or operations or intel or local_intel) else False
+    show_survey=dss_enabled(app) if not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts) else False
     show_own=panel_enabled(app,"own") if combat else False
     show_target=panel_enabled(app,"target") if combat else False
     with app.lock:
         frame = capture_navigation(app)
         if frame["connected"]:
-            mining = surface.current() if not (combat or carrier or logistics or inventory or operations or intel or local_intel) else {}
+            mining = surface.current() if not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts) else {}
             if mining.get("connected") is True and "mining" in mining:
                 frame["mining"] = mining["mining"]
             stamp=getattr(app,"last_scout_success_monotonic",None)
@@ -152,10 +155,16 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             observed=scout_intel_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
             for key,enabled in (("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local)):
                 if enabled and key in observed: frame[key]=observed[key]
+        if (show_faction_alerts or show_order_alerts) and mapping(app.target_scan_status).get("phase")!="capturing":
+            stamp=getattr(app,"last_scout_success_monotonic",None)
+            age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+            observed=alerts_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
+            for key,enabled in (("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts)):
+                if enabled and key in observed: frame[key]=observed[key]
         return frame
 
 class NavigationPreview:
-    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False):
+    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False):
         self.app=app
         self.combat=bool(combat)
         self.carrier=bool(carrier)
@@ -164,7 +173,8 @@ class NavigationPreview:
         self.operations=bool(operations)
         self.intel=bool(intel)
         self.local_intel=bool(local_intel)
-        if sum((self.combat,self.carrier,self.logistics,self.inventory,self.operations,self.intel,self.local_intel))>1: raise ValueError("conflicting_preview_modes")
+        self.alerts=bool(alerts)
+        if sum((self.combat,self.carrier,self.logistics,self.inventory,self.operations,self.intel,self.local_intel,self.alerts))>1: raise ValueError("conflicting_preview_modes")
         if not .1<=interval<=1:
             raise ValueError("preview_interval_out_of_range")
         self.interval=interval
@@ -180,9 +190,9 @@ class NavigationPreview:
         child=Path(__file__).with_name("qt_live_navigation.py")
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
-        self.proc=subprocess.Popen([sys.executable,str(child),*(["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"])],stdin=subprocess.PIPE,
+        self.proc=subprocess.Popen([sys.executable,str(child),*(["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"])],stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        if not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel):
+        if not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts):
             self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
         self.worker.start()
@@ -190,7 +200,7 @@ class NavigationPreview:
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel)
+                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts)
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                 self.proc.stdin.write(encode(frame))
