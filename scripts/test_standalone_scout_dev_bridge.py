@@ -217,7 +217,11 @@ with TemporaryDirectory() as tmp:
     add("Loadout",initial,Ship="mediumsmuggler01",ShipID=42,CargoCapacity=100,
         UnladenMass=200,FuelCapacity={"Main":32,"Reserve":.5})
     add("Location",initial,StarSystem="Diaba",SystemAddress=123,Docked=True,
-        StationName="Port",StationType="Coriolis",MarketID=42,StationFaction={"Name":"Mongrels"})
+        StationName="Port",StationType="Coriolis",MarketID=42,StationFaction={"Name":"Mongrels"},
+        SystemSecurity_Localised="High",SystemGovernment_Localised="Democracy",Population=0,
+        SystemFaction={"Name":"Mongrels"},Factions=[{"Name":"Mongrels","Influence":.425,
+        "FactionState":"Boom","Government":"Democracy","private":"not exposed"},
+        {"Name":"Other","Influence":0}])
     add("CarrierStats",initial,CarrierID=123456,Callsign="ABC-123",Name="Test Carrier")
     add("Cargo",initial,Vessel="Ship",Count=0,Inventory=[])
     add("Bounty",initial,TotalReward=5000)
@@ -238,6 +242,23 @@ with TemporaryDirectory() as tmp:
         hud.publish(sample)
         assert hud_request()[1]["target"] is None
         assert "combatTarget" in hud_request()[1]["supportedCapabilities"]
+        from system_intelligence import project_system,arrival_system
+        initial_state=hud_request()[1]
+        intel=initial_state["journalSystem"]
+        assert intel["system"]=="Diaba" and intel["address"]=="123"
+        assert intel["population"]==0 and intel["governmentLocalized"]=="Democracy"
+        assert intel["factions"][0]["influence"]==42.5 and intel["factions"][1]["influence"]==0
+        assert "private" not in intel["factions"][0]
+        assert "journalSystem" in initial_state["supportedCapabilities"]
+        location=sample["hudObservation"]["journalSystem"]
+        from navigation_observation import project_navigation
+        scope={"name":"Diaba","address":"123","observedAt":initial.isoformat(),"source":"Location"}
+        assert project_system(location,scope)==intel
+        assert project_system(location,{**scope,"address":"456"}) is None
+        assert project_system(location,{**scope,"observedAt":datetime.now(timezone.utc).isoformat()}) is None
+        assert project_system(location,{**scope,"name":"Other"}) is None
+        assert arrival_system({"event":"FSDJump","StarSystem":"Diaba","SystemAddress":123,
+            "timestamp":initial.isoformat()}, {**scope,"source":"FSDJump"}) is None
         assert hud_request("/v1/events?after=0&wait=0")[1]["events"]==[]
         add("ShipTargeted",TargetLocked=True,Ship="test",Ship_Localised="Chieftain",
             PilotName="Synthetic contact",LegalStatus="Wanted",Bounty=186000,
@@ -308,6 +329,14 @@ with TemporaryDirectory() as tmp:
         add("ShipyardSwap")
         hud.publish(current())
         assert hud_request()[1]["status"] is None and hud_request()[1]["target"] is None
+        add("FSDJump",StarSystem="Other",SystemAddress=456,StarPos=[1,2,3])
+        hud.publish(current())
+        assert hud_request()[1]["journalSystem"] is None
+        add("FSDJump",StarSystem="Diaba",SystemAddress=123,StarPos=[0,0,0],
+            SystemSecurity_Localised="Low",Factions=[{"Name":"Mongrels","Influence":.5}])
+        hud.publish(current())
+        assert hud_request()[1]["journalSystem"]["securityLocalized"]=="Low"
+        assert hud_request()[1]["journalSystem"]["factions"][0]["influence"]==50
         # A journal gap invalidates the stream.
         with journal.open("a",encoding="utf-8") as stream:
             stream.write("invalid json\n")
