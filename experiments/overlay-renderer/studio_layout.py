@@ -19,6 +19,7 @@ PANELS={
     "factionAlerts":"alerts","orderAlerts":"orderalerts",
 }
 MAX_BYTES=65536
+UNIFIED_LIMIT=6
 
 def finite(value,lo,hi):
     if type(value) not in (int,float) or not math.isfinite(value) or not lo<=value<=hi:
@@ -70,6 +71,20 @@ def validate(value):
         result["profiles"][profile]=cleaned
     return result
 
+def visible_keys(layout,profile):
+    choice(profile,PROFILES)
+    keys=tuple(key for key in PANELS if layout["profiles"][profile][key]["visible"])
+    if len(keys)>UNIFIED_LIMIT:
+        raise ValueError(f"{profile.title()} has {len(keys)} visible instruments; maximum is {UNIFIED_LIMIT}")
+    return keys
+
+def validate_runtime_profiles(layout):
+    # Old over-budget files remain structurally loadable for repair, but
+    # neither the editor nor the save API may persist another invalid layout.
+    for profile in PROFILES:
+        visible_keys(layout,profile)
+    return layout
+
 def replace_panel(layout,profile,panel,changes):
     """Copy and validate, leaving the original layout untouched on failure."""
     out=validate(layout)
@@ -110,7 +125,7 @@ def load(path):
 def save(path,layout):
     """Atomic replacement in a caller-selected separate development directory."""
     path=Path(path)
-    clean=validate(layout)
+    clean=validate_runtime_profiles(validate(layout))
     raw=(json.dumps(clean,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
