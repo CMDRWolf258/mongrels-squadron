@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel Overlay Lab | Cargo and Mining</title>
+<style>
+:root{color-scheme:dark;--cyan:#7bdcff;--ink:#e9f1f8;--muted:#a6b6c6;--amber:#f0c77d;--green:#88e2c0;--line:#48657a}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:13px "Segoe UI",system-ui,sans-serif;pointer-events:none}
+main{max-width:530px;padding:8px;display:grid;gap:10px}.panel{background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.92) 50%);border:1px solid var(--line);border-radius:12px 3px 12px 3px;padding:14px;position:relative;min-width:0}
+.panel:before{content:"";position:absolute;top:-1px;left:-1px;width:24px;height:12px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan);border-radius:12px 0 0 0}header{display:flex;align-items:center;gap:9px;border-bottom:1px solid #48657a88;padding-bottom:10px;flex-wrap:wrap}.mark{width:30px;height:30px;color:var(--cyan);flex:none}.label,.state{font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.08em}h1{font-size:15px;margin:3px 0;letter-spacing:.07em}.state{color:var(--cyan);margin-left:auto}.headline{font-size:clamp(23px,7vw,34px);font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:8px}.track{height:9px;border-radius:2px;background:#2c4356;margin:9px 0;overflow:hidden}.track i{display:block;height:100%;width:0;background:var(--cyan);transition:width .2s ease}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.metrics strong{display:block;font-size:20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.group{padding:9px 0 4px;border-top:1px solid #48657a66;color:var(--cyan);font-size:10px;letter-spacing:.09em}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:5px 0;border-bottom:1px solid #48657a33;align-items:center}.row strong{font-variant-numeric:tabular-nums;text-align:right}.row span{overflow-wrap:anywhere}.detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere;line-height:1.45}.detail.warn{color:var(--amber)}.preview{font-size:10px;letter-spacing:.08em;color:var(--muted)}.illegal{color:var(--amber)}@media(max-width:320px){.panel{padding:10px}.state{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<section class="panel" aria-label="Cargo hold preview"><header><svg class="mark" viewBox="0 0 32 32" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true"><path d="m16 3 12 7v13l-12 6-12-6V10zM4 10l12 7 12-7M16 17v12M10 6l12 7"/></svg><div><div class="label">MONGREL // INVENTORY</div><h1>CARGO HOLD</h1></div><span id="cargoState" class="state">OFFLINE</span></header>
+<div id="hold" class="headline">—</div><div class="track"><i id="fill"></i></div><div class="metrics"><div><div class="label">FREE SPACE</div><strong id="free">—</strong></div><div><div class="label">LIMPETS</div><strong id="limpets">—</strong></div></div><div id="cargoRows"></div><div id="cargoNote" class="detail"></div></section>
+<section class="panel" aria-label="Mining session preview"><header><svg class="mark" viewBox="0 0 32 32" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true"><path d="m4 23 7-13 6 7 5-11 6 17-12 5zM11 10l5 18 6-22M4 23h24"/></svg><div><div class="label">MONGREL // EXTRACTION</div><h1>MINING SESSION</h1></div><span id="miningState" class="state">OFFLINE</span></header>
+<div id="elapsed" class="headline">—</div><div id="miningSystem" class="detail">—</div><div class="metrics"><div><div class="label">REFINED OUTPUT</div><strong id="refined">—</strong></div><div><div class="label">PRODUCTIVITY</div><strong id="rate">—</strong></div></div>
+<div id="miningRows"></div><div class="group">QUOTED SESSION OUTPUT · ESTIMATE</div><div id="output" class="headline">—</div><div id="revenue" class="detail">—</div><div id="price" class="detail"></div></section>
+<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),put=(id,v)=>{$(id).textContent=v};
+const num=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+const qty=(v,suffix="")=>num(v)?v.toLocaleString("en-US",{maximumFractionDigits:1})+suffix:"—";
+const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
+const duration=v=>Number.isSafeInteger(v)&&v>=0?[Math.floor(v/3600),Math.floor(v/60)%60,v%60].map(x=>String(x).padStart(2,"0")).join(":"):"—";
+function cell(parent,cls,text){const e=document.createElement("div");e.className=cls;e.textContent=text;parent.append(e);return e}
+function row(parent,name,value,detail="",tone=""){const e=cell(parent,"row "+tone,"");const left=document.createElement("span");left.textContent=name;if(detail)cell(left,"detail",detail);const right=document.createElement("strong");right.textContent=value;e.append(left,right)}
+function group(parent,heading,list,omitted,format){if(!Array.isArray(list))return;if(list.length||omitted){cell(parent,"group",heading);for(const item of list)format(item);if(omitted)cell(parent,"detail",omitted+" additional rows not shown")}}
+function renderCargoMining(f){
+ const live=f?.schema===1&&f.connected===true,c=live&&f.cargo?.verifiedShipHold===true?f.cargo:null,s=live&&["active","ended"].includes(f.miningSession?.status)?f.miningSession:null;
+ put("cargoState",!live?"OFFLINE":c?"OBSERVED HOLD":"STANDBY");
+ put("hold",c&&num(c.used)?qty(c.used)+(num(c.capacity)?" / "+qty(c.capacity," t"):" t"):"—");$("fill").style.width=c&&num(c.used)&&num(c.capacity)&&c.capacity>0&&c.used<=c.capacity?100*c.used/c.capacity+"%":"0%";
+ put("free",qty(c?.free," t"));put("limpets",qty(c?.limpets," t"));
+ const cr=$("cargoRows");cr.replaceChildren();
+ group(cr,"MISSION REQUIREMENTS",c?.missionNeeds,c?.missionNeedsOmitted,n=>row(cr,label(n.name),qty(n.inHold)+" / "+qty(n.remaining," t"),label(n.faction)+(n.nextRun?" · NEXT RUN":"")+(num(n.stillNeeded)?" · "+(n.stillNeeded===0?"READY":"NEED "+qty(n.stillNeeded)):" · NEED UNKNOWN")));
+ group(cr,"CARGO MANIFEST",c?.items,c?.itemsOmitted,n=>row(cr,label(n.name),qty(n.count," t"),n.missionCount===null||n.missionCount===undefined?"Mission reservation unknown":n.missionCount>0?qty(n.missionCount," t")+" mission-reserved":""));
+ group(cr,"STOLEN CARGO",c?.stolenItems,c?.stolenItemsOmitted,n=>row(cr,label(n.name),qty(n.count," t"),"","illegal"));
+ put("cargoNote",c?c.used===0?"Hold empty.":c.updatedAt?"Observed "+c.updatedAt:"Observed inventory · timestamp unavailable.":"Awaiting qualified ship inventory.");
+ put("miningState",!live?"OFFLINE":s?s.status==="active"?"ACTIVE":"LAST SESSION":"STANDBY");put("elapsed",duration(s?.elapsedSeconds));put("miningSystem",label(s?.system));put("refined",qty(s?.refinedTons," t"));put("rate",qty(s?.refinedPerHour," t/h"));
+ const mr=$("miningRows");mr.replaceChildren();
+ group(mr,"REFINED COMMODITIES",s?.refined,s?.refinedOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
+ group(mr,"SRV PICKUPS · ORIGIN UNKNOWN",s?.surfacePickups,s?.surfacePickupsOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
+ put("output",s?.priceSource?qty(s.outputValue," Cr"):"—");put("revenue",s?.priceSource&&num(s.revenuePerHour)?qty(s.revenuePerHour," Cr/h")+" · estimated":"—");
+ put("price",s?.priceSource?[s.priceSource.station,s.priceSource.system,s.priceSource.timestamp].filter(Boolean).join(" · ")+" · Not a sale guarantee":"No qualified price quote.");
+}
+window.renderCargoMining=renderCargoMining;
+window.cargoMiningFixture={schema:1,connected:true,cargo:{verifiedShipHold:true,used:284,capacity:395,free:111,limpets:48,items:[{name:"Platinum",count:220,missionCount:0},{name:"Gold",count:16,missionCount:4}],stolenItems:[],missionNeeds:[]},miningSession:{status:"active",elapsedSeconds:5400,system:"Example system",refinedTons:220,refinedPerHour:146.7,refined:[{name:"Platinum",count:220}],surfacePickups:[],outputValue:55000000,revenuePerHour:36666667,priceSource:{station:"Example port",system:"Example system",timestamp:"2026-12-15T00:00:00Z"}}};
+renderCargoMining(window.cargoMiningFixture);
+</script></body></html>
