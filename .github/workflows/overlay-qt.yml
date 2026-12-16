@@ -20,6 +20,7 @@ on:
       - 'scripts/test-overlay-operations-frame.py'
       - 'scripts/test-overlay-scout-intel-frame.py'
       - 'scripts/test-overlay-alerts-frame.py'
+      - 'scripts/test-overlay-alerts-preview.py'
       - 'scripts/test-overlay-scout-intel-preview.py'
       - 'scripts/test-overlay-operations-preview.py'
       - 'scripts/test-overlay-cargo-mining-preview.py'
@@ -121,6 +122,11 @@ jobs:
         run: |
           python scripts/test-overlay-scout-intel-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Scout Intelligence preview qualification failed" }
+      - name: Qualify independent faction and order alert preview windows
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-alerts-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Alert preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
