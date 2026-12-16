@@ -9,6 +9,7 @@ import secrets
 from threading import Lock
 from lifecycle import InstanceLock
 from shadow_intelligence import load_core
+from local_market import LocalMarket,lookup
 
 MAX_REQUEST=2200000
 ROOT_NAME="intelligence-live"
@@ -20,6 +21,7 @@ class LocalIntelligence:
         self.core=load_core()
         self.lock=Lock()
         self.closed=False
+        self.market=LocalMarket(self.directory)
         lease=InstanceLock(self.root)
         if not lease.acquire():
             raise RuntimeError("local intelligence store already owned")
@@ -39,6 +41,7 @@ class LocalIntelligence:
         with self.lock:
             if not self.closed and Path(directory).resolve()==self.directory:
                 self.collector.observe(commander,event,version)
+                self.market.observe(commander,event)
 
     def authorized(self,supplied):
         secret=self.collector.secret
@@ -57,6 +60,8 @@ class LocalIntelligence:
                 raise ValueError("invalid version")
         elif action=="activity":
             self.core.activity_filter(value)
+        elif action=="local_market":
+            lookup(value)
         elif action in ("remember","recall"):
             if not isinstance(value,dict): raise ValueError("invalid directory")
             address,name=value.get("address"),value.get("name")
@@ -77,6 +82,7 @@ class LocalIntelligence:
             raise ValueError("unsupported intelligence action")
         with self.lock:
             if self.closed: raise RuntimeError("local intelligence stopped")
+            if action=="local_market": return self.market.rows(value)
             return self.collector.request(action,value,wait=action in ("activity","remember","recall"))
 
     def close(self):

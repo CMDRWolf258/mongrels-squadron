@@ -347,6 +347,10 @@ with TemporaryDirectory() as tmp:
                 _,snap=Desktop.read(reader,directory,surveyor_command=pending)
                 bridge.publish(snap)
                 return result.result(timeout=6)[1]
+        assert not post({"action":"record_quote","system":"Diaba","value":True})[1]["ok"]
+        assert not post({"action":"record_quote","system":"Other","value":1000})[1]["ok"]
+        quote=dispatch({"action":"record_quote","system":"Diaba","value":1000})
+        assert quote["ok"],quote
         assert dispatch({"action":"start","system":"Diaba"})["ok"]
         assert dispatch({"action":"mark_existing","system":"Diaba"})["ok"]
         assert dispatch({"action":"undo_existing","system":"Diaba"})["ok"]

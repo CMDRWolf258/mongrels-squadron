@@ -405,6 +405,9 @@ class HudBridge:
                     or any(not isinstance(v,str) or not v or len(v)>80 for v in value["bodyIds"])):
                 return fail("invalid_prestart_selection")
             value={"systemAddress":value["systemAddress"],"bodyIds":list(value["bodyIds"])}
+        elif action=="record_quote":
+            if type(value) is not int or not 0<=value<=2000000000:
+                return fail("invalid_carto_quote")
         else:
             value=None
         with self.lock:

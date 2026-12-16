@@ -1384,7 +1384,7 @@ with TemporaryDirectory() as folder:
     root=Path(folder)
     journals=root/"journals";journals.mkdir()
     journal=journals/"Journal.2026-12-16T120000.01.log"
-    at=datetime.now(timezone.utc).isoformat()
+    at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     entries=[{"event":"Fileheader","gameversion":"4.0","part":1},
              {"event":"LoadGame","Commander":"PrivateSynthetic","GameMode":"Solo"},
              {"event":"Location","StarSystem":"Diaba","SystemAddress":123},
@@ -1421,6 +1421,20 @@ with TemporaryDirectory() as folder:
         assert intelligence_request("recall",{"address":"123","name":"Diaba"})[1]["result"]["data"]["population"]==0
         assert intelligence_request("remember",{**item,"address":"456"})[0]==400
         assert intelligence_request("local_market",{})[0]==400
+        local=hud.intelligence
+        dock={"event":"Docked","timestamp":at,"StarSystem":"Diaba","SystemAddress":123,
+              "StationName":"Port","StationType":"Coriolis","MarketID":456,"LandingPads":{"Large":1}}
+        market={"event":"Market","timestamp":at,"MarketID":456,"Items":[{"Name":"$gold_name;","Stock":20,"BuyPrice":100}]}
+        local.observe(journals,"Pilot",dock,"4.0")
+        local.observe(journals,"Pilot",{**market,"MarketID":789},"4.0")
+        query={"system":"Diaba","keys":["gold"]}
+        assert intelligence_request("local_market",query)[1]["result"]==[]
+        local.observe(journals,"Pilot",market,"4.0")
+        rows=intelligence_request("local_market",query)[1]["result"]
+        assert len(rows)==1 and rows[0]["stock"]==20 and rows[0]["maxLandingPadSize"]==3
+        assert intelligence_request("local_market",{**query,"system":"Other"})[1]["result"]==[]
+        local.observe(journals,"Other",{"event":"LoadGame","timestamp":at},"4.0")
+        assert intelligence_request("local_market",query)[1]["result"]==[]
         assert intelligence_request("export","0.18.76")[0]==200
         assert not (root/"MongrelScout").exists()
         assert hud.configure_intelligence(journals,False,"0.1.0")

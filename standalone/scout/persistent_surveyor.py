@@ -13,7 +13,7 @@ import json
 
 MAX_PENDING=512
 MAX_VIEW=1024*1024
-ACTIONS=("start","end","mark_existing","undo_existing","include_previous")
+ACTIONS=("start","end","mark_existing","undo_existing","include_previous","record_quote")
 
 class PersistentSurveyor:
     def __init__(self,root):
@@ -189,7 +189,12 @@ class PersistentSurveyor:
         nav=reader.navigation.system or {}
         if self.current!=(nav.get("name"),nav.get("address")):
             raise PermissionError("Surveyor system changed")
-        self.ledger.control(self.scope[2],action,value)
+        if action=="record_quote":
+            if type(value) is not int or not 0<=value<=2000000000:
+                raise ValueError("invalid_carto_quote")
+            self.ledger.record_carto_reference(self.scope[2],value,self.current[0])
+        else:
+            self.ledger.control(self.scope[2],action,value)
         self.dirty=True
         return self.view()
 

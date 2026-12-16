@@ -3069,12 +3069,13 @@ def aggregate_sourcing(request, batches, *, make_plan=True):
 
 
 
-def historical_sourcing(request, failed_keys):
+def historical_sourcing(request, failed_keys, *, standalone=False):
     """Separate same-system local observations; never allocate historical stock."""
     keys = sorted(set(failed_keys) & set(request["needs"]))
     if not keys:
         return []
-    response = local_intelligence("local_market", {"system":request["system"], "keys":keys})
+    value={"system":request["system"], "keys":keys}
+    response = local_intelligence("local_market",value,standalone=True) if standalone else local_intelligence("local_market",value)
     rows = response.get("result") if response.get("ok") is True else None
     if not isinstance(rows,list):
         return []
@@ -6382,9 +6383,12 @@ class MongrelHudApp:
                         self.sourcing_job["done"] += 1
                 results = aggregate_sourcing(request, batches)
                 historical = []
-                if errors and not standalone:
+                if errors:
                     try:
-                        historical = historical_sourcing(request, errors)
+                        with self.lock:
+                            same_source=self.snapshot.connected and standalone_source(self.snapshot.data)==standalone
+                        if same_source:
+                            historical = historical_sourcing(request, errors,standalone=True) if standalone else historical_sourcing(request, errors)
                     except Exception:
                         pass  # Older Scout or local capability unavailable; preserve Spansh results.
                 with self.sourcing_lock:
