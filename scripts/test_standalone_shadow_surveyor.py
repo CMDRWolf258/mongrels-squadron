@@ -221,6 +221,26 @@ with TemporaryDirectory() as tmp:
         assert view["data"]["persistentLedger"] and not view["data"]["historicalOnly"]
         assert exploration_state(snap,{"name":"Diaba","address":"123"})["persistentLedger"]
         assert exploration_state(snap,{"name":"Other","address":"456"}) is None
+        # Exercise the actual persistent projection without a historical fallback.
+        persistent={"persistentSurveyor":view}
+        matching={"name":"Diaba","address":"123"}
+        assert exploration_state(persistent,matching)["persistentLedger"]
+        assert exploration_state(persistent,{"name":"diaba","address":123})["persistentLedger"]
+        for invalid in (None,{},{"name":"Diaba","address":None},{"name":None,"address":"123"},
+                        {"name":"Diaba","address":True},{"name":"Other","address":"123"}):
+            assert exploration_state(persistent,invalid) is None
+        data=view["data"]
+        current=data["system"]
+        for invalid in (None,"not a timestamp",(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()):
+            bad={"persistentSurveyor":{"status":"active","data":{**data,"system":{**current,"lastObservedAt":invalid}}}}
+            assert exploration_state(bad,matching) is None
+        for flag,value in (("persistentLedger",False),("historicalOnly",True)):
+            bad={"persistentSurveyor":{"status":"active","data":{**data,flag:value}}}
+            assert exploration_state(bad,matching) is None
+        # A separately verified historical fallback remains historical, not live.
+        bad={**snap,"persistentSurveyor":{"status":"active","data":{**data,"historicalOnly":True}}}
+        fallback=exploration_state(bad,matching)
+        assert fallback is None or fallback["historicalOnly"] is True
         with journal.open("a",encoding="utf-8") as stream:
             stream.write(json.dumps(fresh)+"\n")
         assert reader.poll()["persistentSurveyor"]["data"]["knownBodies"]==2
