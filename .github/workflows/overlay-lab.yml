@@ -13,6 +13,7 @@ on:
       - 'scripts/test-overlay-sidecar-install.py'
       - 'scripts/test-overlay-installed-bridge.py'
       - 'scripts/test-overlay-health-watchdog.py'
+      - 'scripts/test-overlay-legacy-takeover.py'
       - 'scripts/test-overlay-frame-contract.py'
       - 'scripts/test-overlay-frame-transport.py'
       - 'scripts/test-overlay-live-bridge.py'
@@ -39,6 +40,7 @@ jobs:
       - run: python scripts/test-overlay-sidecar-install.py
       - run: python scripts/test-overlay-installed-bridge.py
       - run: python scripts/test-overlay-health-watchdog.py
+      - run: python scripts/test-overlay-legacy-takeover.py
       - run: python scripts/test-overlay-frame-contract.py
       - run: python scripts/test-overlay-frame-transport.py
       - run: python scripts/test-overlay-live-bridge.py
