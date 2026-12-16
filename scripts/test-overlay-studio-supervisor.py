@@ -4,7 +4,7 @@ from threading import RLock
 from types import SimpleNamespace
 import sys,tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
-from studio_layout import defaults,replace_panel,save
+from studio_layout import defaults,replace_panel,save,load
 from studio_supervisor import StudioSupervisor
 
 live=[]
@@ -35,6 +35,8 @@ with tempfile.TemporaryDirectory() as directory:
     s=StudioSupervisor(app,path,mode="alerts",factory=Child)
     s.step();assert len(live)==1 and s.status=="running"
     first=s.child
+    first_snapshot=Path(first.kwargs["studio_path"])
+    assert first_snapshot!=path and load(first_snapshot)==config
     assert first.kwargs["studio_profile"]=="combat" and first.kwargs["alerts"] is True
     s.step();assert s.child is first and len(created)==1
     # An unrelated layout change should not restart this mode/profile.
@@ -44,6 +46,8 @@ with tempfile.TemporaryDirectory() as directory:
     config=replace_panel(config,"combat","factionAlerts",{"x":.5,"appearance":"glass"})
     save(path,config);s.step()
     assert s.child is not first and not first.running and len(live)==1
+    assert not first_snapshot.exists()
+    assert load(s.child.kwargs['studio_path'])==config
     app.store.data["profile"]="navigation"
     s.step();assert s.child.kwargs["studio_profile"]=="navigation" and len(live)==1
     gates["masterVisible"]=False
@@ -61,6 +65,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert len(created)==n
     config=replace_panel(config,"navigation","navigation",{"scale":1.1})
     save(path,config);s.step();assert len(live)==1
-    s.stop();assert not live
+    final_snapshot=Path(s.child.kwargs['studio_path'])
+    s.stop();assert not live and not final_snapshot.exists()
     s.step();assert not live
 print("Studio supervisor: profile/layout transitions, invalid settings, master visibility, exit containment and shutdown passed")
