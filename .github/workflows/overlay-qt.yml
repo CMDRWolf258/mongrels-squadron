@@ -9,6 +9,7 @@ on:
       - 'scripts/test-overlay-mining-frame.py'
       - 'scripts/test-overlay-surface-observation.py'
       - 'scripts/test-overlay-mixed-preview.py'
+      - 'scripts/test-overlay-survey-frame.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -22,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify DSS display projection and shared frame
+        run: python scripts/test-overlay-survey-frame.py
       - name: Verify mining display projection
         run: python scripts/test-overlay-mining-frame.py
       - name: Verify legacy surface capture and invalidation
