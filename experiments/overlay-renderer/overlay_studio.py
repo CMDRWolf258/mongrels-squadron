@@ -194,7 +194,8 @@ class Studio(QWidget):
         right=QWidget();preview=QVBoxLayout(right)
         preview.addWidget(QLabel("INSTRUMENT PREVIEW • Synthetic observations"))
         self.view=QWebEngineView()
-        self.web_profile=QWebEngineProfile(self)
+        from offline_web import offline_profile
+        self.web_profile=offline_profile(self)
         self.page=QWebEnginePage(self.web_profile,self.view)
         self.page.setBackgroundColor(QColor("#17283a"))
         self.view.setPage(self.page)

@@ -110,7 +110,8 @@ def main():
     view=QWebEngineView(widget)
     view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-    profile=QWebEngineProfile(app)
+    from offline_web import offline_profile
+    profile=offline_profile(app)
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
     if nav_place:
