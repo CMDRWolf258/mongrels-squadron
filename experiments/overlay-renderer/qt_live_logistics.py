@@ -39,7 +39,7 @@ def logistics_html(root):
 """
     return (html[:start]+replacement+html[end:]).replace(
         "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY").replace(
-        "</style>",".project,.project small,.cell{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n</style>")
+        "</style>",".manifest{grid-template-columns:minmax(0,1fr) repeat(var(--cols,1),minmax(88px,.38fr))}.num{white-space:nowrap}.project small{overflow-wrap:anywhere}\n</style>")
 
 def projection(frame):
     d=frame.get("logistics")
