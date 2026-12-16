@@ -1,0 +1,96 @@
+"""Development Studio UI qualification with synthetic data only."""
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+from PySide6.QtWidgets import QApplication
+from overlay_studio import Studio
+from studio_layout import default_panel,load,PANELS
+from studio_preview import preview_html,TEMPLATES
+
+for key in PANELS:
+    html=preview_html(ROOT,key,{**default_panel(),"appearance":"glass","motion":"off"})
+    assert 'data-appearance="glass" data-motion="off"' in html
+    assert "<!-- MONGREL_SHARED_ICON_SPRITE -->" not in html
+    sections=re.findall(r'<section\b[^>]*\baria-label="([^"]+)"[^>]*>',html)
+    assert sections.count(TEMPLATES[key][1])==1
+    visible=[m[1] for m in re.finditer(r'<section\b[^>]*\baria-label="([^"]+)"[^>]*>',html)
+             if not m[0].endswith(" hidden>")]
+    assert visible==[TEMPLATES[key][1]]
+
+app=QApplication([])
+app.setQuitOnLastWindowClosed(False)
+def until(test,timeout=12):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        app.processEvents()
+        if test(): return
+        time.sleep(.02)
+    raise AssertionError("Studio UI timeout")
+
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    screens={"wide":(0,0,5120,1400),"vertical":(-1080,-400,1080,1880)}
+    studio=Studio(path,screens=lambda:(dict(screens),"wide"))
+    studio.show()
+    studio.screen_timer.stop()
+    studio.preview_timer.stop()
+    def verify_preview(expected):
+        studio.preview_timer.stop()
+        loaded=[]
+        def finished(ok): loaded.append(ok)
+        studio.view.loadFinished.connect(finished)
+        try:
+            studio.render_preview()
+            until(lambda:bool(loaded))
+            assert loaded[-1]
+        finally: studio.view.loadFinished.disconnect(finished)
+        result=[]
+        studio.page.runJavaScript("""JSON.stringify({
+            appearance:document.documentElement.dataset.appearance,
+            motion:document.documentElement.dataset.motion,
+            sections:[...document.querySelectorAll('section[aria-label]')].filter(e=>!e.hidden).map(e=>e.getAttribute('aria-label')),
+            synthetic:document.body.textContent.includes('SYNTHETIC')
+        })""",0,result.append)
+        until(lambda:bool(result))
+        import json
+        assert json.loads(result[0])==expected
+    verify_preview({"appearance":"standard","motion":"system","sections":["Navigation overlay preview"],"synthetic":True})
+    studio.visible.setChecked(True)
+    studio.monitor.setCurrentIndex(studio.monitor.findData("vertical"))
+    studio.numbers["x"].setValue(90)
+    studio.numbers["width"].setValue(40)
+    studio.numbers["scale"].setValue(125)
+    studio.appearance.setCurrentIndex(studio.appearance.findData("glass"))
+    studio.motion.setCurrentIndex(studio.motion.findData("off"))
+    assert not path.exists() and studio.save_button.isEnabled()
+    assert studio.panel()["screen"]=="vertical" and studio.panel()["scale"]==1.25
+    assert studio.panel()["visible"] and "432 ×" in studio.geometry_note.text()
+    verify_preview({"appearance":"glass","motion":"off","sections":["Navigation overlay preview"],"synthetic":True})
+    assert abs(studio.view.zoomFactor()-1.25)<.01
+    studio.profile.setCurrentIndex(studio.profile.findData("combat"))
+    assert not studio.visible.isChecked() and studio.numbers["scale"].value()==100
+    studio.instrument.setCurrentIndex(studio.instrument.findData("own"))
+    studio.visible.setChecked(True)
+    verify_preview({"appearance":"standard","motion":"system","sections":["Own ship preview"],"synthetic":True})
+    assert studio.commit() and path.exists()
+    saved=load(path)
+    assert saved["profiles"]["combat"]["own"]["visible"]
+    assert saved["profiles"]["navigation"]["navigation"]["scale"]==1.25
+    studio.reset_selected()
+    assert not studio.panel()["visible"] and studio.save_button.isEnabled()
+    studio.revert()
+    assert studio.panel()["visible"] and not studio.save_button.isEnabled()
+    studio.profile.setCurrentIndex(studio.profile.findData("navigation"))
+    studio.instrument.setCurrentIndex(studio.instrument.findData("navigation"))
+    screens.pop("vertical")
+    studio.refresh_screens()
+    assert "primary fallback" in studio.geometry_note.text()
+    assert studio.panel()["screen"]=="vertical" and studio.draft==saved
+    studio.preview_timer.stop()
+    studio.close()
+    app.processEvents()
+print("Studio editor: all 16 fixture templates, live UI controls, appearance, scale, profile isolation, save/revert and monitor fallback passed")

@@ -1,0 +1,252 @@
+"""Explicit development-only desktop editor. No live overlay or Scout connection."""
+import argparse
+import os
+from pathlib import Path
+import sys
+from PySide6.QtCore import Qt,QTimer,QRectF
+from PySide6.QtGui import QColor,QBrush,QPen
+from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
+    QComboBox,QCheckBox,QSpinBox,QLabel,QPushButton,QMessageBox,QGraphicsScene,QGraphicsView,
+    QSplitter)
+from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,
+    load,save,replace_panel,rectangle)
+from studio_preview import preview_html
+
+ROOT=Path(__file__).resolve().parents[2]
+TITLES=dict(zip(PANELS,("Route Director","Mining compasses","DSS Target Director",
+    "Own ship","Target intelligence","Fleet Carrier Director","Colonization logistics",
+    "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
+    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes")))
+
+def screen_snapshot():
+    app=QApplication.instance()
+    primary=app.primaryScreen()
+    screens={}
+    primary_key=None
+    for screen in app.screens():
+        # OS name is preferred. Duplicate names get a deterministic suffix.
+        name=screen.name() or "Display"
+        key=name
+        i=2
+        while key in screens or key=="primary":
+            key=f"{name} ({i})"
+            i+=1
+        g=screen.availableGeometry()
+        screens[key]=(g.x(),g.y(),g.width(),g.height())
+        if screen==primary: primary_key=key
+    if not screens or primary_key is None: raise ValueError("no primary screen")
+    return screens,primary_key
+
+class LayoutMap(QGraphicsView):
+    def __init__(self):
+        super().__init__()
+        self.canvas=QGraphicsScene(self)
+        self.setScene(self.canvas)
+        self.setMinimumHeight(190)
+        self.setBackgroundBrush(QColor("#0b1420"))
+    def draw(self,screens,primary,panels,selected):
+        self.canvas.clear()
+        for key,(x,y,w,h) in screens.items():
+            self.canvas.addRect(x,y,w,h,QPen(QColor("#7895a8"),8),QBrush(QColor("#162c40")))
+            label=self.canvas.addSimpleText(key+(" • primary" if key==primary else ""))
+            label.setBrush(QBrush(QColor("#e9f1f8")))
+            label.setScale(max(2,min(w,h)/250))
+            label.setPos(x+15,y+15)
+        for key,panel in panels.items():
+            if not panel["visible"] and key!=selected: continue
+            resolved=rectangle(panel,screens,primary)
+            x,y,w,h=resolved["rect"]
+            color=QColor("#7bdcff" if key==selected else "#48657a")
+            pen=QPen(color,8)
+            if not panel["visible"]: pen.setStyle(Qt.PenStyle.DashLine)
+            self.canvas.addRect(x,y,w,h,pen,QBrush(QColor(9,18,29,155)))
+            label=self.canvas.addSimpleText(TITLES[key])
+            label.setBrush(QBrush(color))
+            label.setScale(max(1,min(w,h)/175))
+            label.setPos(x+10,y+10)
+        self.canvas.setSceneRect(self.canvas.itemsBoundingRect().adjusted(-35,-35,35,35))
+        self.fitInView(self.canvas.sceneRect(),Qt.AspectRatioMode.KeepAspectRatio)
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if not self.canvas.sceneRect().isEmpty():
+            self.fitInView(self.canvas.sceneRect(),Qt.AspectRatioMode.KeepAspectRatio)
+
+class Studio(QWidget):
+    def __init__(self,path,*,screens=screen_snapshot,root=ROOT):
+        super().__init__()
+        self.path=Path(path)
+        self.root=root
+        self.screen_provider=screens
+        self.baseline=load(path)
+        self.draft=load(path)
+        self.loading=False
+        self.setWindowTitle("Mongrel Overlay Studio | Development preview")
+        self.resize(1050,760)
+        self.setStyleSheet("QWidget{background:#101e2b;color:#e9f1f8;font:13px 'Segoe UI';}"
+            "QComboBox,QSpinBox,QPushButton{background:#20374a;border:1px solid #48657a;padding:5px;}"
+            "QPushButton:hover{border-color:#7bdcff;}QLabel#heading{font-size:23px;color:#7bdcff;}")
+        outer=QVBoxLayout(self)
+        title=QLabel("MONGREL  //  OVERLAY STUDIO")
+        title.setObjectName("heading")
+        outer.addWidget(title)
+        outer.addWidget(QLabel("DEVELOPMENT ONLY • Synthetic data • Changes do not alter installed HUD"))
+        split=QSplitter(Qt.Orientation.Horizontal)
+        outer.addWidget(split,1)
+        left=QWidget(); controls=QVBoxLayout(left)
+        form=QFormLayout(); controls.addLayout(form)
+        self.profile=QComboBox()
+        for p in PROFILES: self.profile.addItem(p.title(),p)
+        self.profile.setCurrentIndex(self.profile.findData("navigation"))
+        self.instrument=QComboBox()
+        for key in PANELS: self.instrument.addItem(TITLES[key],key)
+        form.addRow("Profile",self.profile);form.addRow("Instrument",self.instrument)
+        self.enabled=QCheckBox("Enable in future advanced renderer")
+        self.visible=QCheckBox("Visible in this profile")
+        form.addRow(self.enabled);form.addRow(self.visible)
+        self.monitor=QComboBox();form.addRow("Monitor",self.monitor)
+        self.numbers={}
+        for key,label,lo,hi in (("x","Horizontal position",0,100),("y","Vertical position",0,100),
+            ("width","Window width",10,100),("height","Window height",10,100),("scale","Content scale",75,150)):
+            box=QSpinBox();box.setRange(lo,hi);box.setSuffix(" %")
+            self.numbers[key]=box;form.addRow(label,box)
+            box.valueChanged.connect(self.changed)
+        self.appearance=QComboBox()
+        for p in APPEARANCES: self.appearance.addItem(p.title(),p)
+        self.motion=QComboBox()
+        self.motion.addItem("Follow system","system");self.motion.addItem("Reduced motion","off")
+        form.addRow("Appearance",self.appearance);form.addRow("Motion",self.motion)
+        self.geometry_note=QLabel();self.geometry_note.setWordWrap(True);controls.addWidget(self.geometry_note)
+        self.map=LayoutMap();controls.addWidget(self.map,1)
+        reset=QPushButton("Reset selected instrument")
+        reset.clicked.connect(self.reset_selected);controls.addWidget(reset)
+        split.addWidget(left)
+        right=QWidget();preview=QVBoxLayout(right)
+        preview.addWidget(QLabel("INSTRUMENT PREVIEW • Synthetic observations"))
+        self.view=QWebEngineView()
+        self.web_profile=QWebEngineProfile(self)
+        self.page=QWebEnginePage(self.web_profile,self.view)
+        self.page.setBackgroundColor(QColor("#17283a"))
+        self.view.setPage(self.page)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        preview.addWidget(self.view,1);split.addWidget(right)
+        split.setSizes([430,620])
+        buttons=QHBoxLayout();outer.addLayout(buttons)
+        self.status=QLabel();buttons.addWidget(self.status,1)
+        self.revert_button=QPushButton("Revert unsaved")
+        self.save_button=QPushButton("Save development layout")
+        buttons.addWidget(self.revert_button);buttons.addWidget(self.save_button)
+        self.revert_button.clicked.connect(self.revert)
+        self.save_button.clicked.connect(self.commit)
+        self.preview_timer=QTimer(self);self.preview_timer.setSingleShot(True)
+        self.preview_timer.setInterval(120);self.preview_timer.timeout.connect(self.render_preview)
+        self.profile.currentIndexChanged.connect(self.populate)
+        self.instrument.currentIndexChanged.connect(self.populate)
+        self.enabled.toggled.connect(self.changed);self.visible.toggled.connect(self.changed)
+        for widget in (self.monitor,self.appearance,self.motion):
+            widget.currentIndexChanged.connect(self.changed)
+        self.screen_timer=QTimer(self);self.screen_timer.setInterval(1000)
+        self.screen_timer.timeout.connect(self.refresh_screens)
+        self.last_screens=None
+        self.populate();self.screen_timer.start()
+
+    def selection(self): return self.profile.currentData(),self.instrument.currentData()
+    def panel(self):
+        profile,key=self.selection()
+        return self.draft["profiles"][profile][key]
+
+    def populate(self,*_):
+        self.loading=True
+        try:
+            p=self.panel()
+            self.enabled.setChecked(self.draft["enabled"]);self.visible.setChecked(p["visible"])
+            screens,primary=self.screen_provider()
+            self.last_screens=(screens,primary)
+            self.monitor.clear();self.monitor.addItem("Primary display","primary")
+            for key in screens: self.monitor.addItem(key,key)
+            if self.monitor.findData(p["screen"])<0:
+                self.monitor.addItem(p["screen"]+" (disconnected)",p["screen"])
+            self.monitor.setCurrentIndex(self.monitor.findData(p["screen"]))
+            for key,box in self.numbers.items(): box.setValue(round(p[key]*100))
+            self.appearance.setCurrentIndex(self.appearance.findData(p["appearance"]))
+            self.motion.setCurrentIndex(self.motion.findData(p["motion"]))
+        finally: self.loading=False
+        self.refresh()
+
+    def refresh_screens(self):
+        if self.screen_provider()!=self.last_screens: self.populate()
+
+    def changed(self,*_):
+        if self.loading: return
+        profile,key=self.selection()
+        # Preserve untouched fractional geometry loaded from a file; spinbox changes
+        # deliberately quantize only the fields the operator edits.
+        sender=self.sender()
+        p=self.panel()
+        changes={}
+        for name,box in self.numbers.items():
+            if sender is box: changes[name]=box.value()/100
+        for name,widget,value in (("visible",self.visible,self.visible.isChecked()),
+                ("screen",self.monitor,self.monitor.currentData()),
+                ("appearance",self.appearance,self.appearance.currentData()),
+                ("motion",self.motion,self.motion.currentData())):
+            if sender is widget: changes[name]=value
+        self.draft=replace_panel(self.draft,profile,key,changes)
+        self.draft["enabled"]=self.enabled.isChecked()
+        self.refresh()
+
+    def refresh(self):
+        profile,key=self.selection()
+        screens,primary=self.screen_provider()
+        resolved=rectangle(self.panel(),screens,primary)
+        x,y,w,h=resolved["rect"]
+        self.geometry_note.setText(("Disconnected monitor → primary fallback • " if resolved["fallback"] else "")+
+            f"{resolved['screen']} • {w} × {h} logical px at ({x}, {y})")
+        self.map.draw(screens,primary,self.draft["profiles"][profile],key)
+        dirty=self.draft!=self.baseline
+        self.status.setText("Unsaved layout changes" if dirty else "Saved / unchanged development layout")
+        self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty)
+        self.preview_timer.start()
+
+    def render_preview(self):
+        p=self.panel()
+        self.view.setZoomFactor(p["scale"])
+        self.view.setHtml(preview_html(self.root,self.selection()[1],p))
+
+    def reset_selected(self):
+        profile,key=self.selection()
+        self.draft=replace_panel(self.draft,profile,key,default_panel())
+        self.populate()
+
+    def revert(self):
+        from copy import deepcopy
+        self.draft=deepcopy(self.baseline)
+        self.populate()
+
+    def commit(self):
+        try: self.baseline=save(self.path,self.draft)
+        except (OSError,ValueError) as exc:
+            QMessageBox.warning(self,"Layout not saved",str(exc));return False
+        self.refresh();return True
+
+    def closeEvent(self,event):
+        if self.draft!=self.baseline and QMessageBox.question(self,"Unsaved layout",
+            "Discard unsaved development layout changes?",QMessageBox.StandardButton.Discard|
+            QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)!=QMessageBox.StandardButton.Discard:
+            event.ignore();return
+        self.preview_timer.stop();self.screen_timer.stop()
+        event.accept()
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--layout",type=Path,default=Path(os.environ.get("LOCALAPPDATA",Path.home()))/"MongrelOverlayLab"/"studio-layout.json")
+    args=parser.parse_args()
+    app=QApplication([])
+    try: studio=Studio(args.layout)
+    except (OSError,ValueError,TypeError) as exc:
+        QMessageBox.critical(None,"Overlay Studio cannot load layout",str(exc))
+        return 2
+    studio.show()
+    return app.exec()
+if __name__=="__main__": raise SystemExit(main())
