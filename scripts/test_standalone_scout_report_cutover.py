@@ -434,3 +434,111 @@ with TemporaryDirectory() as tmp:
         assert json.loads(conn.request.call_args.kwargs["body"])["operations"][0]["kind"]=="closed"
         cap.close()
 print("Mission sync actual gated capture, fixed endpoint, acknowledgment and historical exclusion passed")
+
+# QA-D: a full acknowledged outbox must accept fresh journal activity after
+# restart without discarding settled evidence or re-sending historical reports.
+from report_rehearsal import digest,canonical,MAX_ROWS
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),
+        event("LoadGame",Commander="Pilot",GameMode="Solo"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    factory=Mock()
+    conn=factory.return_value
+    response=conn.getresponse.return_value
+    response.status=200
+    response.getheader.return_value="application/json"
+    response.read.return_value=b'{"ok":true,"accepted":true,"received":1,"normalized":1,"excluded":0,"rejected":0}'
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        def new_transport():
+            return WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        reader=JournalReader(root,shadow_surveyor=Shadow())
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=new_transport())
+        cap.arm(reader,reader.poll())
+        clock[0]=datetime(2026,12,13,10,0,10,tzinfo=timezone.utc)
+        append(path,event("RedeemVoucher",6,Type="bounty",Amount=100,Faction="Mongrels"))
+        reader.poll()
+        assert cap.tick_delivery()=="acknowledged"
+        db=cap.connection
+        old=db.execute("SELECT * FROM reports").fetchone()
+        # Seed an equivalent older history in the same on-disk schema.
+        seeded=[(digest(["qa-settled",i]),old[1],old[2],old[3],old[4]+i+1,old[5],old[6],old[7])
+                for i in range(MAX_ROWS-1)]
+        db.executemany("INSERT INTO reports VALUES(?,?,?,?,?,?,?,?)",seeded)
+        db.executemany("INSERT INTO receipts VALUES(?,?,1,'acknowledged',0,'activity_normalized')",
+                       [(row[0],row[1]) for row in seeded])
+        assert cap.summary()["outboxStates"]=={"acknowledged":MAX_ROWS}
+        cap.close()
+        reader=JournalReader(root,shadow_surveyor=Shadow())
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=new_transport(),resume_pending=True)
+        cap.arm(reader,reader.poll())
+        assert cap.tick_delivery()=="idle" and conn.request.call_count==1
+        clock[0]=datetime(2026,12,13,10,1,0,tzinfo=timezone.utc)
+        append(path,event("RedeemVoucher",50,Type="bounty",Amount=200,Faction="Mongrels"))
+        reader.poll()
+        assert cap.active
+        assert cap.summary()["outboxStates"]=={"acknowledged":MAX_ROWS,"pending":1}
+        db=cap.connection
+        assert db.execute("SELECT COUNT(*) FROM archived_report_payloads").fetchone()[0]==MAX_ROWS
+        assert db.execute("SELECT payload_hash,payload FROM archived_report_payloads WHERE report_id=?",(old[0],)).fetchone()==(old[6],old[7])
+        assert db.execute("SELECT source_hash,payload_hash,payload FROM reports WHERE id=?",(old[0],)).fetchone()==(old[5],old[6],"")
+        assert db.execute("SELECT COUNT(*) FROM receipts WHERE state='acknowledged'").fetchone()[0]==MAX_ROWS
+        assert cap.tick_delivery()=="acknowledged" and conn.request.call_count==2
+        assert json.loads(conn.request.call_args.kwargs["body"])["events"][0]["amount"]==200
+        cap.close()
+        reader=JournalReader(root,shadow_surveyor=Shadow())
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=new_transport(),resume_pending=True)
+        cap.arm(reader,reader.poll())
+        assert cap.tick_delivery()=="idle" and conn.request.call_count==2
+        assert cap.summary()["outboxStates"]=={"acknowledged":MAX_ROWS+1}
+        cap.close()
+print("QA-D: full settled outbox archives exact payloads, captures new report and never resends old history across restart")
+
+
+# Small capacity fixture: an uncertain report must never be archived simply
+# to make room. The original source identity remains a deduplication record.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),event("LoadGame",Commander="Pilot"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    replies=iter([(200,b'{"ok":true,"accepted":true,"received":1,"normalized":1,"excluded":0,"rejected":0}')])
+    def fixture(*args):
+        return next(replies)
+    cap=DeliveryCapture(root/"prefs",lambda:clock[0],transport=fixture)
+    cap.arm(reader,reader.poll())
+    with patch("report_cutover.MAX_ROWS",2):
+        clock[0]=datetime(2026,12,13,10,0,10,tzinfo=timezone.utc)
+        append(path,event("RedeemVoucher",6,Type="bounty",Amount=100,Faction="Mongrels"),
+            event("RedeemVoucher",7,Type="bounty",Amount=200,Faction="Mongrels"))
+        reader.poll()
+        assert cap.tick_delivery()=="acknowledged"
+        db=cap.connection
+        settled=db.execute("SELECT p.* FROM reports p JOIN receipts r ON r.report_id=p.id").fetchone()
+        clock[0]=datetime(2026,12,13,10,0,45,tzinfo=timezone.utc)
+        assert cap.tick_delivery()=="review"
+        uncertain=db.execute("SELECT p.id,p.payload FROM reports p JOIN receipts r ON r.report_id=p.id WHERE r.state='review'").fetchone()
+        append(path,event("RedeemVoucher",8,Type="bounty",Amount=300,Faction="Mongrels"))
+        reader.poll()
+        assert cap.active
+        assert db.execute("SELECT COUNT(*) FROM archived_report_payloads").fetchone()[0]==1
+        assert db.execute("SELECT payload FROM reports WHERE id=?",(uncertain[0],)).fetchone()[0]==uncertain[1]
+        source={"file":settled[3],"offset":settled[4],"sha256":settled[5]}
+        db.execute("BEGIN IMMEDIATE")
+        cap._insert(settled[2],source,json.loads(settled[7]))
+        db.execute("COMMIT")
+        assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]==3
+        assert db.execute("SELECT payload FROM reports WHERE id=?",(settled[0],)).fetchone()[0]==""
+        append(path,event("RedeemVoucher",9,Type="bounty",Amount=400,Faction="Mongrels"))
+        reader.poll()
+        assert cap.reason=="capture_review_required"
+        assert db.execute("SELECT COUNT(*) FROM archived_report_payloads").fetchone()[0]==1
+        assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]==3
+    cap.close()
+print("QA-D: uncertain and pending reports retain capacity and payload; archived source replay is deduplicated")
