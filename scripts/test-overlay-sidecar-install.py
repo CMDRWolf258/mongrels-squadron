@@ -1,0 +1,63 @@
+"""Local inert archive tests; never execute package content."""
+from pathlib import Path
+import sys,json,tempfile,zipfile
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
+from sidecar_install import *
+
+def rejects(fn):
+    try: fn()
+    except (ValueError,OSError,zipfile.BadZipFile): return
+    raise AssertionError("invalid operation accepted")
+
+with tempfile.TemporaryDirectory() as tmp:
+    base=Path(tmp)
+    root=base/"overlay"
+    a="a"*40;b="b"*40
+    def archive(commit,content=b"synthetic",extra=None):
+        path=base/(commit+".zip")
+        files={EXE:content,"_internal/test.dll":b"fixture"}
+        import hashlib
+        manifest={"schema":1,"channel":CHANNEL,"commit":commit,"files":{
+            k:{"size":len(v),"sha256":hashlib.sha256(v).hexdigest()} for k,v in files.items()}}
+        with zipfile.ZipFile(path,"w") as z:
+            for k,v in files.items(): z.writestr(k,v)
+            z.writestr(MANIFEST,json.dumps(manifest))
+            if extra: z.writestr(*extra)
+        return path
+    first=archive(a)
+    rejects(lambda:stage(first,root,"0"*64,a))
+    rejects(lambda:stage(first,root,sha(first),b))
+    assert active_executable(root) is None
+    d=stage(first,root,sha(first),a)
+    assert verify(d,a)["commit"]==a and active_executable(root) is None
+    rejects(lambda:stage(first,root,sha(first),a))
+    assert activate(root,a)["previous"] is None
+    assert active_executable(root)==d/EXE
+    second=archive(b,b"second")
+    e=stage(second,root,sha(second),b)
+    before=(root/"active.json").read_bytes()
+    with patch("sidecar_install.os.replace",side_effect=OSError("simulated failure")):
+        rejects(lambda:activate(root,b))
+    assert (root/"active.json").read_bytes()==before
+    assert active_executable(root)==d/EXE
+    assert activate(root,b)["previous"]==a
+    assert active_executable(root)==e/EXE
+    (d/EXE).write_bytes(b"corrupted")
+    rejects(lambda:rollback(root))
+    assert active_executable(root)==e/EXE
+    (d/EXE).write_bytes(b"synthetic")
+    assert rollback(root)["active"]==a
+    assert active_executable(root)==d/EXE
+    (e/"unexpected.dll").write_bytes(b"x")
+    rejects(lambda:activate(root,b))
+    assert active_executable(root)==d/EXE
+    for n in ("../escape","/absolute","C:/absolute","_internal/CON.txt","_internal/abc.","_internal/TEST.dll"):
+        c="c"*40
+        bad=archive(c,extra=(n,b"x"))
+        rejects(lambda:stage(bad,root,sha(bad),c))
+        assert not (root/"versions"/c).exists()
+    assert not list((root/"versions").glob(".stage-*"))
+    assert not list(root.glob(".active-*"))
+    assert not (base/"escape").exists()
+print("Sidecar staging: trusted digest, exact inventory, safe paths, version isolation, atomic activation and rollback passed")
