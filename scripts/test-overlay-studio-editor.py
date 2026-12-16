@@ -122,6 +122,28 @@ with tempfile.TemporaryDirectory() as directory:
     studio.refresh_screens()
     assert "primary fallback" in studio.geometry_note.text()
     assert studio.panel()["screen"]=="vertical" and studio.draft==saved
+    # Actual Qt geometry at the audit's smaller work area: save stays
+    # inside the window and the left-hand controls can scroll independently.
+    studio.resize(1024,720)
+    app.processEvents()
+    assert studio.height()<=720
+    footer=studio.save_button.geometry()
+    assert studio.save_button.isVisible()
+    assert studio.save_button.mapTo(studio,footer.topLeft()-footer.topLeft()).y()+studio.save_button.height()<=studio.height()
+    assert studio.controls_scroll.verticalScrollBar().maximum()>0
+    # All profiles share the same budget, even if the seventh instrument
+    # is edited in a different tab. The existing layout stays on disk.
+    studio.profile.setCurrentIndex(studio.profile.findData("combat"))
+    for key in tuple(PANELS)[:7]:
+        studio.instrument.setCurrentIndex(studio.instrument.findData(key))
+        studio.visible.setChecked(True)
+    assert not studio.save_button.isEnabled()
+    assert "maximum is 6" in studio.status.text()
+    assert load(path)==saved
+    studio.profile.setCurrentIndex(studio.profile.findData("navigation"))
+    assert not studio.save_button.isEnabled()
+    studio.revert()
+    assert studio.draft==saved
     studio.preview_timer.stop()
     studio.close()
     app.processEvents()

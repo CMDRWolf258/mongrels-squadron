@@ -59,3 +59,14 @@ with tempfile.TemporaryDirectory() as directory:
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
 print("Studio layout: 16 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+
+# QA-I: reject over-budget save without destroying the previous valid file.
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    valid=defaults()
+    for key in tuple(PANELS)[:6]:
+        valid=replace_panel(valid,"combat",key,{"visible":True})
+    save(path,valid)
+    invalid=replace_panel(valid,"combat",tuple(PANELS)[6],{"visible":True})
+    rejects(lambda:save(path,invalid))
+    assert load(path)==valid
