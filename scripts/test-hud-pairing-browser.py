@@ -266,6 +266,32 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Carrier showcase: countdown, evidence, progress separation, cancellation and responsive layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/logistics-showcase.html").as_uri()})
+        wait("return typeof window.renderLogistics==='function'")
+        assert execute("return document.getElementById('remaining').textContent")=="3,680 t"
+        assert execute("return document.getElementById('collectionTrips').textContent")=="2"
+        assert execute("return document.getElementById('deliveryTrips').textContent")=="3"
+        assert execute("return document.querySelectorAll('#manifest .category-icon').length")==2
+        assert execute("return document.querySelector('#manifest .fulfilled').textContent")=="✓ Steel"
+        assert execute("return document.querySelector('#manifest .unavailable').textContent")=="Insulating Membrane"
+        assert execute("return [...document.querySelectorAll('#manifest .num')].some(e=>e.textContent==='—')")
+        execute("window.renderLogistics({...logisticsFixture,logistics:{...logisticsFixture.logistics,showCarrier:false,state:'DELIVERY ESTIMATE',rows:logisticsFixture.logistics.rows.map(r=>({...r,pending:true}))}})")
+        assert execute("return document.getElementById('state').textContent")=="DELIVERY ESTIMATE"
+        assert execute("return document.querySelectorAll('#manifest .head').length")==3
+        assert execute("return document.querySelectorAll('#manifest .pending').length")==4
+        execute("window.renderLogistics({...logisticsFixture,connected:false,logistics:{...logisticsFixture.logistics,state:'SAVED / UNVERIFIED',rows:[],remaining:0,collectionTrips:null,deliveryTrips:null}})")
+        assert execute("return document.getElementById('state').textContent")=="SAVED / UNVERIFIED"
+        assert execute("return !document.getElementById('notice').textContent.includes('All materials delivered')")
+        execute("window.renderLogistics({...logisticsFixture,connected:false})")
+        assert execute("return document.getElementById('state').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('remaining').textContent")=="—"
+        execute("window.renderLogistics({...logisticsFixture,logistics:{...logisticsFixture.logistics,projects:[{name:'X'.repeat(180)}],rows:logisticsFixture.logistics.rows.map(r=>({...r,name:'Y'.repeat(180)})),rowsOmitted:3}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        assert execute("return document.getElementById('notice').textContent.includes('3 additional material rows not shown')")
+        print("Logistics showcase: conditional columns, unknowns, pending, saved, omissions and narrow layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
