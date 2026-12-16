@@ -362,6 +362,28 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Scout Intelligence showcase: job status, distance provenance, local journal, historical restrictions and responsive layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/alerts-showcase.html").as_uri()})
+        wait("return typeof window.renderAlerts==='function'")
+        assert execute("return document.getElementById('factionCount').textContent")=="2 NEW"
+        assert execute("return document.getElementById('factionLamp').dataset.new")=="true"
+        assert execute("return document.querySelector('#factionRows .entry').dataset.severity")=="CRITICAL"
+        assert execute("return document.querySelector('#factionRows [data-ack=true] .meta').textContent.includes('ACKNOWLEDGED')")
+        assert execute("return document.getElementById('orderCount').textContent")=="1 NEW"
+        execute("window.renderAlerts({...alertsFixture,factionAlerts:{...alertsFixture.factionAlerts,state:'STALE / UNVERIFIED'}})")
+        assert execute("return document.getElementById('factionCount').textContent")=="3 HISTORICAL"
+        assert execute("return document.getElementById('factionLamp').dataset.new")=="false"
+        assert execute("return document.querySelectorAll('#factionRows [data-severity=CRITICAL],#factionRows [data-ack=true]').length")==0
+        execute("window.renderAlerts({...alertsFixture,orderAlerts:{...alertsFixture.orderAlerts,alerts:[],total:0,new:0,acknowledged:0,unknown:0}})")
+        assert execute("return document.getElementById('orderNote').textContent.includes('No alerts listed in the current feed')")
+        execute("window.renderAlerts({schema:1,connected:false})")
+        assert execute("return document.querySelectorAll('#factionRows .entry,#orderRows .entry').length")==0
+        execute("window.renderAlerts({...alertsFixture,factionAlerts:{...alertsFixture.factionAlerts,alerts:[{title:'X'.repeat(180),detail:'Y'.repeat(180),severity:'UNKNOWN',acknowledged:null}],unknown:1,new:0,acknowledged:0,total:1}})")
+        assert execute("return document.querySelector('#factionRows .meta').textContent.includes('ACK UNKNOWN')")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Alerts showcase: severity, acknowledgment, historical status, empty feed and responsive layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
