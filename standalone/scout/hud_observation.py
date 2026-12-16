@@ -7,6 +7,7 @@ from inventory import stamp,count,amount
 from navigation_observation import address,label
 from fuel_estimate import main_ship
 from ship_model import _update_current_jump_range_locked
+from combat_observation import target_event, CLEAR_EVENTS
 
 EVENT_TYPES={
     "DockingRequested":"docking.requested","DockingGranted":"docking.granted",
@@ -42,6 +43,7 @@ class HudObservation:
         self.station=None
         self.docking=None
         self.supercruise=None
+        self.target=None
         self.load_at=None
         self.last_dashboard_invalidation=None
 
@@ -61,7 +63,12 @@ class HudObservation:
         if kind=="Shutdown":
             self.reset()
             return
+        if kind in CLEAR_EVENTS or not obs.commander:
+            self.target=None
         if not obs.commander:
+            return
+        if kind=="ShipTargeted":
+            self.target=target_event(event,mapping(nav.system),live_append=live_append,now=now)
             return
         # Capture the dock at the actual event, not the station at the end
         # of a later poll. Private reader projection; never expose raw entries
@@ -161,7 +168,7 @@ class HudObservation:
         return {"epoch":self.epoch,"latest":self.seq,"events":list(self.events),
                 "ravenLatest":self.raven_seq,"ravenEvents":list(self.raven_events),
                 "ownerCarrier":self.owner,"station":self.station,"docking":self.docking,
-                "supercruise":self.supercruise,
+                "supercruise":self.supercruise,"target":self.target,
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
                 "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None}
 
