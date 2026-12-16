@@ -247,6 +247,22 @@ advisor = {"rankingBasis":"provisional_dss_gain_and_arrival_distance_heuristic_n
 m = mapping_detail(advisor)
 assert m["targets"][0]["dssGainMin"] == 1000 and mapping_detail(m) == m
 assert mapping_detail({**advisor,"eligibleCount":2}) is None
+assert mapping_detail({**advisor,"potentialGainMin":999}) is None
+assert mapping_detail({**advisor,"potentialGainMax":1201}) is None
+assert mapping_detail({**advisor,"eligibleCount":2,"targetsTruncated":1}) is None
+partial={**advisor,"eligibleCount":2,"targetsTruncated":1,"potentialGainMin":1100,"potentialGainMax":1250}
+assert mapping_detail(partial) is None
+partial["potentialGainMax"]=1400
+assert mapping_detail(partial)["targetsTruncated"]==1
+row={**advisor["targets"][0],"distanceStatus":"journal_confirmed_from_arrival",
+     "reasons":["Potential first mapping","Near arrival star","untrusted reason"]}
+with_reasons=mapping_detail({**advisor,"distanceUnknownCount":0,"targets":[row]})
+assert with_reasons["targets"][0]["reasons"]==["Potential first mapping","Near arrival star"]
+assert with_reasons["targets"][0]["distanceStatus"]=="journal_confirmed_from_arrival"
+assert mapping_detail(with_reasons)==with_reasons
+assert mapping_detail({**advisor,"distanceUnknownCount":2}) is None
+assert mapping_detail({**advisor,"targets":[{**row,"rank":True}]}) is None
+assert mapping_detail({**advisor,"targets":[{**row,"distanceLs":None}]})["targets"][0]["distanceStatus"]=="unknown"
 bio = {"biologicalBodiesTruncated":0,"currentSystemCompletedEstimate":1000,"currentSystemValuedCompletedCount":1,
        "biologicalBodies":[{"bodyId":"2","bodyName":"Diaba 2","signals":2,
           "footfallStatus":"first_footfall_indicated","confirmedGenuses":[{"id":"g","name":"Stratum"}],
