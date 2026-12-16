@@ -460,6 +460,30 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.app._remember_mining_reference(hud.TEN16_ID64,hud.TEN16_SYSTEM,[])
         self.assertFalse(self.app.browse_mining_system(hud.TEN16_ID64)["historicalDeposits"])
 
+    def test_invalid_mining_payload_preserves_reference_and_live_scope(self):
+        row={"id":321,"systemName":hud.TEN16_SYSTEM,"systemAddress":hud.TEN16_ID64,
+             "body":"7 b","commodity":"Gold","signal":10,"latitude":-22.77,
+             "longitude":-98.81,"rigs":5}
+        self.app._remember_mining_reference(hud.TEN16_ID64,hud.TEN16_SYSTEM,[row])
+        wrong={**row,"systemAddress":"123"}
+        self.app._remember_mining_reference(hud.TEN16_ID64,hud.TEN16_SYSTEM,[wrong])
+        self.assertEqual(self.app.store.data["sharedMiningReference"][hud.TEN16_ID64]["rows"][0]["id"],321)
+        self.app.mining_sites=[row]
+        for invalid in ([wrong],[{**row,"latitude":91}],[None]):
+            with patch.object(self.app,"_load_mining_bridge_payload",return_value=invalid):
+                self.app._refresh_mining_data_once(deposits_due=True,centers_due=False)
+            self.assertFalse(self.app.mining_status["depositsOk"])
+            self.assertEqual(self.app.mining_sites,[row])
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[wrong,row]):
+            self.app._refresh_mining_data_once(deposits_due=True,centers_due=False)
+        self.assertTrue(self.app.mining_status["depositsOk"])
+        self.assertEqual(len(self.app.mining_sites),1)
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[]):
+            self.app._refresh_mining_data_once(deposits_due=True,centers_due=False)
+        self.assertTrue(self.app.mining_status["depositsOk"])
+        self.assertEqual(self.app.mining_sites,[])
+        self.assertNotIn(hud.TEN16_ID64,self.app.store.data["sharedMiningReference"])
+
     def test_off_system_mining_reference_remains_in_catalog(self):
         row={"id":2000000001,"systemName":"Diaba","systemAddress":"123",
              "body":"Diaba 1 a","commodity":"Gold","signal":3,"latitude":1.0,"longitude":2.0}
@@ -469,6 +493,11 @@ class HudDiagnosticsTests(unittest.TestCase):
             report=self.app.browse_mining_system("123")
             self.assertEqual(report["historicalDeposits"][0]["id"],row["id"])
             self.assertFalse(report["deposits"])
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[{**row,"systemAddress":"456"}]):
+            report=self.app.browse_mining_system("123")
+            self.assertEqual(report["historicalDeposits"][0]["id"],row["id"])
+            self.assertFalse(report["deposits"])
+            self.assertTrue(report["warning"])
         with patch.object(self.app,"_load_mining_bridge_payload",return_value=[]):
             report=self.app.browse_mining_system("123")
             self.assertFalse(report["historicalDeposits"])

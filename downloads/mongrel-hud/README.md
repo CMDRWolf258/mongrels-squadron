@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.69 — Mining archive reference reliability
+
+Invalid mining deposit responses no longer clear retained references or replace the live 10-16 feed with wrong-system or invalid-coordinate records. Explicit empty responses still supersede old records. Off-system browser deposits must pass existing reference identity and coordinate checks.
+
 ## Mongrel HUD 0.18.68 — iPad ship telemetry parity
 
 - Own-ship instruments in the iPad controller use the same display-only observations as desktop HUD, including valid retained fuel, mass, cargo and jump range. Raw navigation and reporting evidence is unchanged. Incomplete reserve fuel is labeled main only rather than assumed zero.
