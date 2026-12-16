@@ -257,7 +257,7 @@ def main():
     view.loadFinished.connect(loaded)
     timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts) else None)
+    QTimer.singleShot(25000 if unified else 15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts) else None)
     view.setHtml(html)
     app.exec()
     return state["exit"]
