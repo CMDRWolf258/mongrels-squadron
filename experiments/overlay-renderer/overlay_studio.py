@@ -3,7 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import sys
-from PySide6.QtCore import Qt,QTimer,QRectF
+from PySide6.QtCore import Qt,QTimer,QRectF,Signal
 from PySide6.QtGui import QColor,QBrush,QPen
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
     QComboBox,QCheckBox,QSpinBox,QLabel,QPushButton,QMessageBox,QGraphicsScene,QGraphicsView,
@@ -13,6 +13,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,
     load,save,replace_panel,rectangle)
 from studio_preview import preview_html
+from studio_geometry import screen_at,move_panel,resize_panel
 
 ROOT=Path(__file__).resolve().parents[2]
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","DSS Target Director",
@@ -40,13 +41,20 @@ def screen_snapshot():
     return screens,primary_key
 
 class LayoutMap(QGraphicsView):
+    edited=Signal(str,dict)
     def __init__(self):
         super().__init__()
         self.canvas=QGraphicsScene(self)
         self.setScene(self.canvas)
         self.setMinimumHeight(190)
         self.setBackgroundBrush(QColor("#0b1420"))
+        self.drag=None
+        self.selected_rect=None
+        self.setToolTip("Drag the selected instrument to move it. Drag its lower-right handle to resize.")
     def draw(self,screens,primary,panels,selected):
+        self.drag=None
+        self.selected_rect=None
+        self.screens,self.primary,self.panels,self.selected=screens,primary,panels,selected
         self.canvas.clear()
         for key,(x,y,w,h) in screens.items():
             self.canvas.addRect(x,y,w,h,QPen(QColor("#7895a8"),8),QBrush(QColor("#162c40")))
@@ -61,13 +69,71 @@ class LayoutMap(QGraphicsView):
             color=QColor("#7bdcff" if key==selected else "#48657a")
             pen=QPen(color,8)
             if not panel["visible"]: pen.setStyle(Qt.PenStyle.DashLine)
-            self.canvas.addRect(x,y,w,h,pen,QBrush(QColor(9,18,29,155)))
+            item=self.canvas.addRect(x,y,w,h,pen,QBrush(QColor(9,18,29,155)))
+            if key==selected:
+                self.selected_rect=QRectF(x,y,w,h)
+                item.setZValue(2)
+                handle=min(w,h)*.10
+                self.canvas.addRect(x+w-handle,y+h-handle,handle,handle,QPen(color,4),QBrush(color)).setZValue(4)
             label=self.canvas.addSimpleText(TITLES[key])
             label.setBrush(QBrush(color))
             label.setScale(max(1,min(w,h)/175))
             label.setPos(x+10,y+10)
+            if key==selected: label.setZValue(3)
         self.canvas.setSceneRect(self.canvas.itemsBoundingRect().adjusted(-35,-35,35,35))
         self.fitInView(self.canvas.sceneRect(),Qt.AspectRatioMode.KeepAspectRatio)
+    def mousePressEvent(self,event):
+        if event.button()==Qt.MouseButton.LeftButton and self.selected_rect is not None:
+            point=self.mapToScene(event.position().toPoint())
+            if self.selected_rect.contains(point):
+                rect=self.selected_rect
+                corner=self.mapFromScene(rect.bottomRight())
+                delta=event.position().toPoint()-corner
+                resize=abs(delta.x())<=14 and abs(delta.y())<=14
+                self.drag={"key":self.selected,"resize":resize,"offset":point-rect.topLeft(),
+                           "changes":None,"start":event.position().toPoint()}
+                self.ghost=self.canvas.addRect(rect,QPen(QColor("#7bdcff"),5,Qt.PenStyle.DashLine),QBrush(QColor(123,220,255,55)))
+                self.ghost.setZValue(5)
+                event.accept();return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self,event):
+        if self.drag is None:
+            super().mouseMoveEvent(event);return
+        self.update_drag(event.position().toPoint())
+        event.accept()
+
+    def update_drag(self,position):
+        if self.drag is None: return
+        p=self.mapToScene(position)
+        d=self.drag
+        panel=self.panels[d["key"]]
+        if d["resize"]:
+            changes=resize_panel(panel,self.screens,self.primary,p.x(),p.y())
+        else:
+            target=screen_at(p.x(),p.y(),self.screens)
+            top=p-d["offset"]
+            changes=move_panel(panel,self.screens,self.primary,top.x(),top.y(),target)
+        d["changes"]=changes
+        if changes is None:
+            self.ghost.setVisible(False)
+        else:
+            self.ghost.setVisible(True)
+            self.ghost.setRect(QRectF(*rectangle({**panel,**changes},self.screens,self.primary)["rect"]))
+
+    def mouseReleaseEvent(self,event):
+        if self.drag is not None and event.button()==Qt.MouseButton.LeftButton:
+            d=self.drag
+            position=event.position().toPoint()
+            if (position-d["start"]).manhattanLength()>3:
+                self.update_drag(position)
+            else: d["changes"]=None
+            self.canvas.removeItem(self.ghost)
+            self.drag=None
+            if d["changes"] is not None: self.edited.emit(d["key"],d["changes"])
+            event.accept();return
+        super().mouseReleaseEvent(event)
+
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if not self.canvas.sceneRect().isEmpty():
@@ -119,6 +185,8 @@ class Studio(QWidget):
         form.addRow("Appearance",self.appearance);form.addRow("Motion",self.motion)
         self.geometry_note=QLabel();self.geometry_note.setWordWrap(True);controls.addWidget(self.geometry_note)
         self.map=LayoutMap();controls.addWidget(self.map,1)
+        controls.addWidget(QLabel("Drag selected outline • resize using lower-right handle"))
+        self.map.edited.connect(self.map_edited)
         reset=QPushButton("Reset selected instrument")
         reset.clicked.connect(self.reset_selected);controls.addWidget(reset)
         split.addWidget(left)
@@ -195,6 +263,12 @@ class Studio(QWidget):
         self.draft=replace_panel(self.draft,profile,key,changes)
         self.draft["enabled"]=self.enabled.isChecked()
         self.refresh()
+
+    def map_edited(self,key,changes):
+        profile,selected=self.selection()
+        if selected!=key or self.screen_provider()!=self.last_screens: return
+        self.draft=replace_panel(self.draft,profile,key,changes)
+        self.populate()
 
     def refresh(self):
         profile,key=self.selection()
