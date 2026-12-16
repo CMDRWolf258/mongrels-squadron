@@ -81,7 +81,7 @@ jobs:
           if (-not $check.liveMarket.ok) { Write-Warning "Live Spansh probe failed: $($check.liveMarket.error)" }
 
   intelligence-tablet:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
