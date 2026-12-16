@@ -146,12 +146,15 @@ class LatestFrame:
     def push(self,raw):
         try:
             frame=decode(raw,self.limit)
+            # Store only the validated canonical display payload. Serialize once
+            # per accepted frame, not again for every instrument read.
+            canonical=json.dumps(frame,ensure_ascii=True,allow_nan=False,separators=(',',':'))
         except (ValueError,TypeError,UnicodeError,RecursionError):
             self.invalidate()
             return False
         with self.lock:
             if self.closed: return False
-            self.frame=frame
+            self.frame=canonical
             self.received=self.clock()
             return True
     def invalidate(self):
@@ -170,8 +173,10 @@ class LatestFrame:
                 self.frame=None
                 self.received=None
                 return dict(OFFLINE)
-            # Copy the tiny bounded frame; caller cannot mutate shared state.
-            return json.loads(json.dumps(self.frame))
+            # The string is immutable. Decode outside the lock so other readers
+            # and the producer do not contend over a full snapshot copy.
+            canonical=self.frame
+        return json.loads(canonical)
 
 def read_stream(stream,mailbox):
     """Read an inherited binary stream; oversized/truncated/invalid input
