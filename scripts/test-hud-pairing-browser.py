@@ -319,6 +319,27 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Cargo/mining showcase: observed hold, mission reservation, productivity, quote expiry, SRV separation and narrow layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/operations-showcase.html").as_uri()})
+        wait("return typeof window.renderOperations==='function'")
+        assert execute("return document.getElementById('orderCount').textContent")=="2 ORDERS"
+        assert execute("return document.querySelector('#orders .track i').style.width")=="60%"
+        assert execute("return document.getElementById('routes').textContent.includes('16,500,000 Cr / loop · est.')")
+        assert execute("return document.getElementById('routes').textContent.includes('13,371 Cr / t · est.')")
+        assert execute("return document.querySelectorAll('#routes .leg').length")==2
+        execute("window.renderOperations({...operationsFixture,mission:{...operationsFixture.mission,state:'STALE / UNVERIFIED'},trade:{...operationsFixture.trade,state:'STALE / UNVERIFIED'}})")
+        assert execute("return document.querySelectorAll('#orders .track,#routes .profit').length")==0
+        assert execute("return document.getElementById('missionNote').textContent.includes('current state unverified')")
+        execute("window.renderOperations({schema:1,connected:false,mission:{state:'SAVED / UNVERIFIED',orders:[{task:'Saved task',system:'Diaba'}],omitted:0}})")
+        assert execute("return document.getElementById('missionState').textContent")=="SAVED / UNVERIFIED"
+        assert execute("return document.getElementById('tradeState').textContent")=="OFFLINE"
+        execute("window.renderOperations({schema:1,connected:false})")
+        assert execute("return document.querySelectorAll('#orders .entry,#routes .entry').length")==0
+        execute("window.renderOperations({...operationsFixture,mission:{...operationsFixture.mission,orders:[{system:'X'.repeat(180),task:'Y'.repeat(180)}]},trade:{...operationsFixture.trade,routes:[{title:'Z'.repeat(180),legs:[{sourceSystem:'X'.repeat(180),destinationSystem:'Y'.repeat(180)}]}]}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Operations showcase: order progress, separate profit units, route legs, historical and narrow layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
