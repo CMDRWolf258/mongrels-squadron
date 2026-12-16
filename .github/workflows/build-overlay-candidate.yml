@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'experiments/overlay-renderer/**'
+      - 'downloads/mongrel-hud/mongrel_hud.py'
+      - 'downloads/mongrel-hud/controller.html'
       - 'shared/icons/**'
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/test-overlay-installed-bridge.py'
