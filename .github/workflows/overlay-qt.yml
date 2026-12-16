@@ -8,6 +8,7 @@ on:
       - 'scripts/test-overlay-preview-child.py'
       - 'scripts/test-overlay-mining-frame.py'
       - 'scripts/test-overlay-surface-observation.py'
+      - 'scripts/test-overlay-mixed-preview.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -49,6 +50,11 @@ jobs:
         run: |
           python scripts/test-overlay-preview-child.py
           if ($LASTEXITCODE -ne 0) { throw "Navigation preview child qualification failed" }
+      - name: Qualify mixed navigation and mining preview
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-mixed-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Mixed preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
