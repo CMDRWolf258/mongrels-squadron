@@ -3,24 +3,38 @@ from exploration_diagnostics import project_exploration
 from expedition_session import project_session
 from expedition_credits import project_credits
 from inventory import stamp
+from navigation_observation import address,label
 from datetime import datetime,timezone
 
+def matches_system(observation,system,now):
+    if not isinstance(observation,dict):
+        return False
+    observed_address=address(observation.get("address"))
+    expected_address=address(system.get("address"))
+    observed_name=label(observation.get("name"))
+    expected_name=label(system.get("name"))
+    when=stamp(observation.get("lastObservedAt"))
+    return bool(expected_address and observed_address==expected_address
+                and expected_name and observed_name.casefold()==expected_name.casefold()
+                and when is not None and when<=now)
+
 def exploration_state(snapshot,system):
-    persistent=snapshot.get("persistentSurveyor") or {}
-    if persistent.get("status")=="active" and isinstance(persistent.get("data"),dict):
+    if not isinstance(snapshot,dict) or not isinstance(system,dict):
+        return None
+    if not address(system.get("address")) or not label(system.get("name")):
+        return None
+    now=datetime.now(timezone.utc)
+    persistent=snapshot.get("persistentSurveyor")
+    if isinstance(persistent,dict) and persistent.get("status")=="active" and isinstance(persistent.get("data"),dict):
         data=persistent["data"]
-        current=data.get("system") or {}
-        if (str(current.get("address"))==str(system.get("address"))
-                and isinstance(current.get("name"),str) and current["name"].casefold()==system["name"].casefold()):
+        if (data.get("persistentLedger") is True and data.get("historicalOnly") is False
+                and matches_system(data.get("system"),system,now)):
             return data
     survey=project_exploration(snapshot.get("shadowSurveyor"))
     detail=survey.get("systemDetail")
     if survey["status"]!="observed" or not detail:
         return None
-    if (detail["address"]!=system["address"] or detail["name"].casefold()!=system["name"].casefold()):
-        return None
-    when=stamp(detail["lastObservedAt"])
-    if when is None or when>datetime.now(timezone.utc):
+    if not matches_system(detail,system,now):
         return None
     total=survey.get("totals") or {}
     advisor=detail.get("mappingAdvisor")
