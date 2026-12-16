@@ -1,0 +1,7 @@
+# Internal installed-candidate qualification
+
+The package CI constructs a temporary archive containing the exact built sidecar files, including dependency notices, and a full-commit manifest with per-file sizes and SHA-256 digests. The same trusted CI job calculates the archive digest and uses the local sidecar staging library to verify it before extraction. No package or executable is uploaded or published.
+
+The test activates the real candidate, stages and activates a second inert fixture, and rolls back to the real candidate. The fixture is never executed and is not a second release build. The resulting active executable is run from its verified version directory outside the checkout; its diagnostic output and working directory are kept outside that version directory. The packaged Studio checks all sixteen templates and actual representative WebEngine DOM rendering. The unified renderer verifies six windows, resource samples, offline behavior and EOF. The installed file inventory is reverified after shutdown.
+
+This does not establish public redistribution permission, a signed release chain, installation over a real previous release, protection from same-user filesystem attackers, or production readiness. Actual HUD-managed startup/stop/recovery, user-facing install controls, dependency-license review and live-game qualification remain separate. Existing stable HUD and Scout packages are unchanged.
