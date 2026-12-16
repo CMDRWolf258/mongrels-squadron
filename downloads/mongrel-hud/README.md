@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.77 — Post-audit reliability corrections
+
+The controller reserves its exclusive local port before loading saved settings or starting workers. Disconnected and stale ship route information is explicitly unverified, not active flight guidance. Clipboard indications respect the actual Scout setting and verified route authority; they do not claim a successful copy. The Intelligence controller layout retains its touch target heights at common tablet sizes. Existing settings, paired devices and clipboard behavior are unchanged. Advanced renderer and standalone reporting remain separately qualified; this is the stable legacy HUD only.
+
 ## Mongrel HUD 0.18.76 — Standalone intelligence compatibility
 
 Select the local intelligence key and capability from the actual Scout source. Restore standalone diagnostics, retained activity and system directory caching when explicitly enabled in Scout. EDMC behavior remains supported. Same-session local market fallback uses separately labeled observations, never a live collection plan. Persistent Surveyor accepts current-system manual cartographic references and explicitly enabled Spansh/EDSM community charts; the optional EDDiscovery bridge is labeled unavailable under standalone.
