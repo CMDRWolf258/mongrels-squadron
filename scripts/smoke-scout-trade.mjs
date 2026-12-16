@@ -380,3 +380,43 @@ console.log('Bounty + combat-bond Scout/CAPI redemption dedupe, legacy repair an
 const personalEvents=['CommitCrime','CrimeVictim','CrimeConfirm','CrimeBountyPayoff','ShipTargeted'].map(event=>
   JSON.stringify({event,timestamp:'2026-12-11T00:21:00Z',Jurisdictions:[{Type:'Faction',Name:'Example',Bounty:1000000}]}));
 assert.deepEqual(parseJournal(personalEvents.join('\n'),[bountySystem]).events,[]);
+
+// Post-audit QA-A / QA-C: one journal sale, with or without localized text.
+{
+  const capiRaw=raw.map(row=>{const copy={...row};delete copy.Type_Localised;return copy;});
+  const rawSales=parseJournal(capiRaw.map(JSON.stringify).join('\n'),['Diaba']).events;
+  assert.deepEqual(rawSales.map(x=>x.saleOrdinal),[1,2]);
+  for(const [i,sequence] of [[0,[ordinalRows,rawSales]],[1,[rawSales,ordinalRows]]]){
+    const owner='qa-token-order-'+i;
+    for(const batch of sequence)await mergeEventsWithResult(e,owner,batch);
+    const final=await mergeEventsWithResult(e,owner,[]);
+    assert.equal(final.events.length,2,'Two actual same-second sales, not four');
+    assert.equal(summarizeEvents(final.events).tradeEligibleProfit,14000000);
+    assert.equal(final.events.every(x=>x.provisional!==true),true);
+  }
+  ledger.set('frontier-bgs-events:qa-token-legacy',JSON.stringify({events:[
+    {...ordinalRows[0],id:'scout-old'},{...rawSales[0],id:'frontier-old'},
+    {...ordinalRows[1],id:'scout-second'},{...rawSales[1],id:'frontier-second'},
+  ]}));
+  const repaired=await mergeEventsWithResult(e,'qa-token-legacy',[]);
+  assert.equal(repaired.events.length,2);
+  assert.equal(repaired.removed,2);
+  assert.equal(summarizeEvents(repaired.events).tradeProfit,14000000);
+  const different=rows({...exact,commodity:'Silver',saleOrdinal:1})[0];
+  assert.equal((await mergeEventsWithResult(e,'qa-token-legacy',[different])).events.length,3);
+  const mixed=raw.map((row,index)=>index===3?{...row,Type_Localised:undefined}:row);
+  assert.deepEqual(parseJournal(mixed.map(JSON.stringify).join('\n'),['Diaba']).events.map(x=>x.saleOrdinal),[1,2]);
+  for(const change of [{total:36000000},{sellPrice:180000},{count:199},{avgPricePaid:1.5},
+      {total:32000000.5},{total:Infinity},{sellPrice:true},{avgPricePaid:-1}]){
+    assert.equal(rows({...source,...change}).length,0,'Contradictory Scout evidence: '+JSON.stringify(change));
+  }
+  const invalidCapi=raw.slice(0,3).map(row=>row.event==='MarketSell'?{...row,TotalSale:36000000}:row);
+  assert.equal(parseJournal(invalidCapi.map(JSON.stringify).join('\n'),['Diaba']).events.length,0);
+  const unknownCost=raw.slice(0,3).map(row=>row.event==='MarketSell'?{...row,AvgPricePaid:undefined}:row);
+  const unknown=parseJournal(unknownCost.map(JSON.stringify).join('\n'),['Diaba']).events[0];
+  assert.equal(unknown.profitKnown,false);
+  assert.equal(unknown.bgsTradeEligible,false);
+  const zeroCost=raw.slice(0,3).map(row=>row.event==='MarketSell'?{...row,AvgPricePaid:0}:row);
+  assert.equal(parseJournal(zeroCost.map(JSON.stringify).join('\n'),['Diaba']).events[0].bgsTradeEligible,false);
+}
+console.log('Post-audit token identity, both source orders, historical repair, distinct sales and gross arithmetic checks passed');
