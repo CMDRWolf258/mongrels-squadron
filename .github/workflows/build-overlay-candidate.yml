@@ -1,0 +1,60 @@
+name: Build isolated advanced HUD candidate
+on:
+  pull_request:
+    paths:
+      - 'experiments/overlay-renderer/**'
+      - 'shared/icons/**'
+      - 'scripts/test-overlay-unified-preview.py'
+      - 'scripts/collect_overlay_package_notices.py'
+      - '.github/workflows/build-overlay-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned candidate build tools
+        run: |
+          python -m pip install -r experiments/overlay-renderer/requirements-qt.txt pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 psutil==6.1.1
+          python -m pip check
+          python -m pip freeze
+      - name: Inventory dependency notices
+        run: python scripts/collect_overlay_package_notices.py
+      - name: Build self-contained candidate
+        shell: pwsh
+        run: |
+          $lab = "experiments/overlay-renderer"
+          $options = @("--noconfirm","--clean","--onedir","--console","--name","MongrelOverlayCandidate")
+          Get-ChildItem "$lab/*.html" | ForEach-Object {
+            $options += @("--add-data", ($_.FullName + ";experiments/overlay-renderer"))
+          }
+          $options += @("--add-data","shared/icons/mongrel.svg;shared/icons")
+          python -m PyInstaller @options "$lab/package_entry.py"
+          if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
+          Copy-Item overlay-package-notices dist/MongrelOverlayCandidate/notices -Recurse
+      - name: Qualify packaged Studio and six native windows outside checkout
+        run: python scripts/test-overlay-unified-preview.py --package dist/MongrelOverlayCandidate/MongrelOverlayCandidate.exe
+      - name: Report candidate bundle size and digest inventory
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path dist/MongrelOverlayCandidate).Path
+          $files = @(Get-ChildItem $root -Recurse -File)
+          $size = ($files | Measure-Object Length -Sum).Sum
+          Write-Output "Candidate bytes: $size; files: $($files.Count)"
+          $files | ForEach-Object {
+            [PSCustomObject]@{ path=$_.FullName.Substring($root.Length+1); bytes=$_.Length; sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+          } | ConvertTo-Json -Depth 4 | Set-Content overlay-candidate-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: overlay-candidate-qualification-inventory
+          path: |
+            overlay-candidate-inventory.json
+            overlay-package-notices/inventory.json
+          retention-days: 7
+          if-no-files-found: error
