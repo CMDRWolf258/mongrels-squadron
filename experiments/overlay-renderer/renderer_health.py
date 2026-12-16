@@ -4,6 +4,7 @@ Health is evidence of a responding event loop and reported window state, not
 proof of game focus, click-through, correct pixels or safe legacy suppression.
 """
 import json
+import re
 import time
 from threading import Lock
 from studio_layout import PANELS
@@ -22,9 +23,12 @@ def validate(data,expected):
     rows=data["panels"]
     if not isinstance(rows,dict) or set(rows)!=set(expected) or not 1<=len(rows)<=6 or not set(rows)<=set(PANELS):
         raise ValueError("invalid health panel inventory")
-    for row in rows.values():
-        if not isinstance(row,dict) or set(row)!={"loaded","pending","visible","verified"} or any(type(v) is not bool for v in row.values()):
+    flags={"loaded","pending","visible","verified"}
+    for key,row in rows.items():
+        if not isinstance(row,dict) or set(row) not in (flags,flags|{"proof"}) or any(type(row[k]) is not bool for k in flags):
             raise ValueError("invalid health flags")
+        if "proof" in row and (key!="navigation" or not isinstance(row["proof"],str) or not re.fullmatch(r"[0-9a-f]{64}",row["proof"]) or row["verified"] is not True):
+            raise ValueError("invalid navigation proof")
         if row["verified"] and (not row["loaded"] or row["pending"] or not row["visible"]):
             raise ValueError("inconsistent verification")
         if row["visible"] and not row["loaded"]:
