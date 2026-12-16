@@ -3,7 +3,8 @@
 param(
     [string]$ScoutExe = (Join-Path $env:LOCALAPPDATA 'MongrelScoutStandaloneDevApp\MongrelScout.exe'),
     [Parameter(Mandatory=$true)][string]$HudExe,
-    [switch]$PlanOnly
+    [switch]$PlanOnly,
+    [switch]$HudOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -56,7 +57,14 @@ function Get-SuitePlan([string]$Scout,[string]$Hud,$Observation) {
     return $result
 }
 
-function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan) {
+function Select-HudPlan($Plan) {
+    if (@($Plan | Where-Object { $_.Name -eq 'MongrelScout.exe' -and $_.Action -eq 'reuse' }).Count -ne 1) {
+        throw 'HUD-only mode requires the existing verified Scout process.'
+    }
+    return @($Plan | Where-Object { $_.Name -eq 'MongrelHUD.exe' })
+}
+
+function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan,[bool]$OnlyHud=$false) {
     $scoutPath = Resolve-App $Scout 'MongrelScout.exe'
     $hudPath = Resolve-App $Hud 'MongrelHUD.exe'
     # Serialize this launcher's own invocations for the current Windows user.
@@ -68,11 +76,13 @@ function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan) {
         catch [Threading.AbandonedMutexException] { $held = $true }
         if (-not $held) { throw 'Another Mongrel launcher is already running.' }
         $plan = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation))
+        if ($OnlyHud) { $plan = @(Select-HudPlan $plan) }
         if ($OnlyPlan) { return $plan }
         foreach ($item in $plan) {
             # Reobserve before each launch; do not trust a stale port snapshot.
-            $current = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation) |
-                Where-Object { $_.Name -eq $item.Name })[0]
+            $fresh = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation))
+            if ($OnlyHud) { $fresh = @(Select-HudPlan $fresh) }
+            $current = @($fresh | Where-Object { $_.Name -eq $item.Name })[0]
             if ($current.Action -eq 'launch') {
                 Start-Process -FilePath $current.Path -WorkingDirectory (Split-Path -Parent $current.Path) -ErrorAction Stop
                 Write-Output "Started $($current.Name)"
@@ -87,5 +97,5 @@ function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan) {
 
 # Dot-sourcing permits synthetic plan tests without executing applications.
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly)
+    Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly) ([bool]$HudOnly)
 }
