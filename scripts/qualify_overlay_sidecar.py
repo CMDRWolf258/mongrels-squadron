@@ -70,6 +70,21 @@ def main():
             "--installed-package",str(exe)],check=True,timeout=180,cwd=work)
         subprocess.run([sys.executable,str(ROOT/"scripts/qualify_installed_hud_bridge.py"),
             str(root)],check=True,timeout=120,cwd=work)
+        if len(sys.argv)==3:
+            import shutil
+            candidate=work/"MongrelHUDCandidate.exe"
+            shutil.copyfile(Path(sys.argv[2]).resolve(),candidate)
+            report=work/"hud-controls.json"
+            env=os.environ.copy()
+            env.pop("PYTHONPATH",None);env.pop("PYTHONHOME",None)
+            env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+            result=subprocess.run([str(candidate),"--qualify",str(report),"--sidecar-root",str(root)],
+                cwd=work,env=env,timeout=180,check=False)
+            proof=json.loads(report.read_text(encoding="utf-8"))
+            print(json.dumps(proof),flush=True)
+            assert result.returncode==0 and proof.get("ok") is True and proof.get("packaged") is True
+            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented"):
+                assert proof.get(key) is True
         assert verify(path,commit)==manifest
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 

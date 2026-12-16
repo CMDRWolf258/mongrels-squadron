@@ -1,0 +1,167 @@
+"""Internal HUD candidate entry point; never publish as the stable HUD.
+
+Live execution is explicit, with separate candidate state and the existing HUD
+port. The qualification mode uses synthetic telemetry and starts no services.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import threading
+import tkinter as tk
+from types import SimpleNamespace
+import mongrel_hud as hud
+from hud_candidate_controls import CandidateControls,CandidateSupervisor
+from studio_layout import defaults,replace_panel,save
+
+class CandidateHud(hud.MongrelHudApp):
+    def __init__(self,store,controller,sidecar,layout,takeover=False):
+        super().__init__(store,controller)
+        self.candidate_supervisor=CandidateSupervisor(self,layout,sidecar)
+        self.candidate_sidecar=sidecar
+        self.candidate_layout=layout
+        self.candidate_controls=None
+        if takeover:
+            from legacy_takeover import install_route_gate
+            install_route_gate(self,self.candidate_supervisor)
+
+    def check_for_update(self,manual=True):
+        # Stable rolling release must never replace the candidate executable.
+        return None
+
+    def install_available_update(self):
+        return None
+
+    def _apply_update_status_ui(self):
+        if self.update_label:
+            self.update_label.config(text="Internal candidate · stable updater disabled")
+        if self.update_button:
+            self.update_button.config(state="disabled")
+
+    def _create_panel_window(self,panel_id):
+        if self.candidate_controls is None:
+            self.root.title("Mongrel HUD · Internal Advanced Candidate")
+            self.root.geometry("540x590")
+            self.candidate_controls=CandidateControls(self.root,self.candidate_supervisor,
+                self.candidate_sidecar,self.candidate_layout)
+        super()._create_panel_window(panel_id)
+
+    def start_gui(self):
+        self.candidate_supervisor.start()
+        try:
+            super().start_gui()
+        finally:
+            try:
+                if self.candidate_controls: self.candidate_controls.close()
+            finally:
+                self.candidate_supervisor.stop()
+
+def run_live(sidecar,layout,takeover):
+    # Reserve the existing controller port BEFORE creating a HUD instance,
+    # which starts background workers. Never run alongside the stable HUD.
+    server=hud.ThreadingHTTPServer((hud.CONTROLLER_HOST,hud.CONTROLLER_PORT),hud.BaseHTTPRequestHandler)
+    mdns=None
+    serving=False
+    try:
+        data=Path(os.environ.get("LOCALAPPDATA") or Path.home())/"MongrelHUD-Candidate"
+        controller=hud.resource_path("controller.html").read_text(encoding="utf-8")
+        app=CandidateHud(hud.LocalStore(data/"state.json"),controller,sidecar,layout,takeover)
+        server.RequestHandlerClass=hud.make_handler(app)
+        threading.Thread(target=app.poll_scout,name="CandidateHudScoutPoll",daemon=True).start()
+        threading.Thread(target=server.serve_forever,name="CandidateHudController",daemon=True).start()
+        serving=True
+        mdns=hud._start_mdns_service()
+        app.start_gui()
+    finally:
+        hud._stop_mdns_service(mdns)
+        if serving: server.shutdown()
+        server.server_close()
+
+def qualify(report,sidecar):
+    result={"ok":False,"packaged":bool(getattr(sys,"frozen",False))}
+    try:
+        assert result["packaged"]
+        assert "Mongrel" in hud.resource_path("controller.html").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory(prefix="hud-candidate-controls-") as tmp:
+            layout=Path(tmp)/"studio.json"
+            config=defaults();config["enabled"]=True
+            config=replace_panel(config,"combat","navigation",{"visible":True,"width":.6,"height":.9,"scale":.75})
+            save(layout,config)
+            app=SimpleNamespace(lock=threading.RLock(),store=SimpleNamespace(lock=threading.RLock(),data={"profile":"combat"}),
+                layout_snapshot=lambda:{"masterVisible":True},
+                snapshot=SimpleNamespace(data={"system":{"name":"Synthetic system"}},connected=True),
+                last_scout_success_monotonic=time.monotonic(),target_scan_status={})
+            supervisor=CandidateSupervisor(app,layout,sidecar)
+            root=tk.Tk()
+            root.title("Mongrel HUD candidate qualification")
+            controls=CandidateControls(root,supervisor,sidecar,layout)
+            def wait(predicate,timeout=40):
+                deadline=time.monotonic()+timeout
+                while time.monotonic()<deadline:
+                    with app.lock: app.last_scout_success_monotonic=time.monotonic()
+                    root.update()
+                    if predicate(): return
+                    time.sleep(.05)
+                raise RuntimeError("candidate control qualification timed out: "+supervisor.status)
+            def ready():
+                child=supervisor.child
+                return child is not None and supervisor.status=="running" and child.watchdog is not None and child.watchdog.lease.snapshot().get("navigation",{}).get("verified") is True
+            try:
+                supervisor.start()
+                root.update()
+                assert not supervisor.enabled.is_set()
+                assert controls.status.cget("text")=="Legacy renderer active"
+                controls.toggle.invoke()
+                wait(ready)
+                first=supervisor.child
+                controls.retry.invoke()
+                wait(lambda: ready() and supervisor.child is not first)
+                assert first.proc.poll() is not None
+                second=supervisor.child
+                controls.toggle.invoke()
+                wait(lambda: supervisor.child is None and second.proc.poll() is not None)
+                assert controls.status.cget("text")=="Legacy renderer active"
+                # The explicit Studio button invokes the verified sidecar.
+                controls.editor.invoke()
+                wait(lambda: controls.studio is not None or controls.editor_status.startswith("Studio unavailable"))
+                assert controls.studio is not None and controls.studio.poll() is None
+                editor=controls.studio
+                controls.editor.invoke()
+                assert controls.studio is editor
+                result.update(ok=True,legacyDefault=True,enabled=True,retry=True,disabled=True,
+                    studioLaunch=True,duplicateStudioPrevented=True,stableVersion=hud.APP_VERSION)
+            finally:
+                controls.close()
+                try: supervisor.stop()
+                finally:
+                    # Only the synthetic test-owned editor, with no saved edits.
+                    if controls.editor_worker: controls.editor_worker.join(timeout=10)
+                    if controls.studio is not None and controls.studio.poll() is None:
+                        controls.studio.terminate();controls.studio.wait(timeout=10)
+                    root.destroy()
+    except Exception as exc:
+        result["ok"]=False
+        result["error"]=type(exc).__name__+": "+str(exc)
+    Path(report).write_text(json.dumps(result,indent=2),encoding="utf-8")
+    return 0 if result["ok"] else 1
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    modes=parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--run",action="store_true")
+    modes.add_argument("--qualify",type=Path)
+    parser.add_argument("--sidecar-root",required=True,type=Path)
+    parser.add_argument("--layout",type=Path)
+    parser.add_argument("--route-director-takeover",action="store_true")
+    args=parser.parse_args()
+    if args.qualify is not None:
+        if args.layout or args.route_director_takeover: parser.error("qualification is isolated")
+        return qualify(args.qualify,args.sidecar_root)
+    if args.layout is None: parser.error("explicit candidate layout required")
+    run_live(args.sidecar_root.resolve(),args.layout.resolve(),args.route_director_takeover)
+    return 0
+
+if __name__=="__main__": raise SystemExit(main())
