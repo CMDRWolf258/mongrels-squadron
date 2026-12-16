@@ -197,6 +197,7 @@ class JournalReader:
         self.route = RouteRecovery()
         self.partial_line = False
         self.report_capture=None
+        self.local_intelligence=None
         self._caught_up=False
         self._fresh_append=None
         self.hud=HudObservation()
@@ -505,6 +506,14 @@ class JournalReader:
                                         nav.get("name",""),nav.get("address",""),self.inventory.ship_id,
                                         self.mining_vehicle is True,station)
                             self.shadow.observe(self.observation.commander, event)
+                            if self.local_intelligence is not None and appending and newest==latest:
+                                # Only newly appended records are live collector inputs.
+                                # Historical scanning belongs to the separate collector.
+                                try:
+                                    self.local_intelligence.observe(self.directory,self.observation.commander,
+                                        event,self.observation.game_version)
+                                except Exception:
+                                    pass  # Local evidence must never block the journal or writer.
                             if self.activity is not None:
                                 source_identity={"file":newest.name,"offset":start,"sha256":sha256(line).hexdigest()}
                                 self.activity.observe(self.observation.commander,event,source_identity)

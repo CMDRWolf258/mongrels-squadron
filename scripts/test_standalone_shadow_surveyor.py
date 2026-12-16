@@ -341,12 +341,33 @@ with TemporaryDirectory() as tmp:
                     if pending:
                         break
                     sleep(.01)
-                assert pending is not None
+                assert pending is not None, result.result(timeout=6) if result.done() else body
                 if move:
                     append_event("FSDJump",StarSystem="Other",SystemAddress=456)
-                _,snap=Desktop.read(reader,directory,surveyor_command=pending)
+                _,snap=Desktop.read(reader,directory,surveyor_command=pending,community=bridge.community)
                 bridge.publish(snap)
                 return result.result(timeout=6)[1]
+        assert not post({"action":"record_quote","system":"Diaba","value":True})[1]["ok"]
+        assert not post({"action":"record_quote","system":"Other","value":1000})[1]["ok"]
+        quote=dispatch({"action":"record_quote","system":"Diaba","value":1000})
+        assert quote["ok"],quote
+        provider_calls=[]
+        def catalogue(name,address):
+            provider_calls.append((name,address))
+            return {"status":"community_cataloged","providers":["Spansh"],"catalogedBodies":1,"claimEvidence":False},False
+        bridge.community.fetch=catalogue
+        assert not provider_calls
+        assert not post({"action":"intel_on"})[1]["ok"]  # malformed native request
+        assert dispatch({"action":"intel_on","system":""})["communityEnabled"]
+        for _ in range(100):
+            _,snap=Desktop.read(reader,directory,community=bridge.community)
+            bridge.publish(snap)
+            cached=runtime.ledger.cached_intelligence("Pilot","123")
+            if cached and cached.get("catalogedBodies")==1: break
+            sleep(.02)
+        assert cached and cached["claimEvidence"] is False and provider_calls==[("Diaba","123")]
+        assert snap["explorationCommunityEnabled"] is True
+        assert not dispatch({"action":"intel_off","system":""})["communityEnabled"]
         assert dispatch({"action":"start","system":"Diaba"})["ok"]
         assert dispatch({"action":"mark_existing","system":"Diaba"})["ok"]
         assert dispatch({"action":"undo_existing","system":"Diaba"})["ok"]
@@ -501,3 +522,59 @@ for next_commander in ("Pilot","Other"):
         finally:
             shadow.close()
 print("Persistent Surveyor clean game restart and mismatched commander fixtures passed")
+
+# Community lookup: no network, no ledger writes, no stale result applied
+# after a jump, opt-out, or reader/commander change. Fake clock avoids sleeps
+# for the provider pacing and cache expiry policy.
+from community_lookup import CommunityLookup
+from threading import Event
+from time import sleep
+def wait_catalogue(worker):
+    for _ in range(200):
+        if worker.future and worker.future[0].done(): return
+        sleep(.005)
+    raise AssertionError("fixture worker did not finish")
+
+calls=[]
+release=Event()
+def blocked_catalogue(name,address):
+    calls.append((name,address))
+    assert release.wait(3)
+    return {"status":"community_cataloged","providers":["Spansh"],"claimEvidence":False,"catalogedBodies":2},False
+
+clock=[10.]
+a=("epoch","Pilot","Diaba","123")
+b=("epoch","Pilot","Other","456")
+other=("other-epoch","OtherPilot","Other","456")
+worker=CommunityLookup(fetch=blocked_catalogue,clock=lambda:clock[0],wall=lambda:100.)
+try:
+    assert worker.tick(a,None) is None and worker.future is None
+    worker.command("intel_on",a)
+    assert worker.tick(a,None) is None
+    assert worker.tick(b,None) is None
+    release.set()
+    wait_catalogue(worker)
+    assert worker.tick(b,None) is None  # old result discarded, still paced
+    assert calls==[("Diaba","123")]
+    clock[0]+=4
+    assert worker.tick(b,None) is None
+    wait_catalogue(worker)
+    details,ttl=worker.tick(b,None)
+    assert details["claimEvidence"] is False and ttl==43200
+    assert calls==[("Diaba","123"),("Other","456")]
+    assert worker.tick(b,{"expiresAt":200}) is None
+    worker.command("intel_refresh",b)
+    clock[0]+=4
+    assert worker.tick(b,{"expiresAt":200}) is None
+    wait_catalogue(worker)
+    worker.command("intel_off",b)
+    assert worker.tick(b,None) is None and not worker.enabled(b)
+    worker.command("intel_on",b)
+    clock[0]+=4
+    assert worker.tick(b,None) is None
+    wait_catalogue(worker)
+    assert worker.tick(other,None) is None and not worker.enabled(other)
+finally:
+    release.set()
+    worker.close()
+print("Community lookup opt-in, scoped response, pacing, refresh and invalidation passed")

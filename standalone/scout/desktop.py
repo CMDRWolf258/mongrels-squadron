@@ -11,7 +11,7 @@ from journal_reader import JournalReader, default_directory
 from lifecycle import InstanceLock, load_preferences, save_preferences, settings_root
 from tray import Tray
 from lifecycle import load_background_preferences, save_background_preferences
-from lifecycle import load_integration_restore,save_integration_restore
+from lifecycle import load_integration_restore,save_integration_restore,load_intelligence_preference,save_intelligence_preference
 from startup import Startup
 import time
 import json
@@ -153,6 +153,9 @@ class Desktop:
         self.tray_text=tk.StringVar(value="Initializing optional tray…")
         for var in (self.startup_text,self.tray_text):
             tk.Label(frame,textvariable=var,bg=BG,fg=MUTED,wraplength=600).pack(anchor="w")
+        self.command_shell.section(frame,"Local intelligence","Optional retained local evidence and activity for the HUD/iPad. No upload. All profiles in the selected journal folder; 90-day / 64 MiB retention policy.")
+        self.intelligence_enabled=tk.BooleanVar(value=load_intelligence_preference(preferences_root))
+        check("Enable local intelligence while HUD is connected",self.intelligence_enabled,self.toggle_intelligence)
         self.command_shell.section(frame,"Application")
         from release_policy import command_deck_available
         if command_deck_available():
@@ -421,6 +424,8 @@ class Desktop:
         if self.dev_bridge is not None:
             self.dev_bridge.commands.disable()
         self.directory = Path(directory).absolute()
+        if getattr(self,"hud_bridge",None) is not None and getattr(self,"intelligence_enabled",None) is not None:
+            self.hud_bridge.configure_intelligence(self.directory,bool(self.intelligence_enabled.get()),APP_VERSION)
         self.restore_pending=False
         self.restore_surveyor_pending=None
         if getattr(self,"hud_button",None) is not None and self.hud_bridge is None:
@@ -438,7 +443,7 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -453,6 +458,7 @@ class Desktop:
                             and reader.observation.commander==mission_restore.get("commander")
                             and capture.transport.owner_key==mission_restore.get("ownerKey")):
                         reader.cargo_missions.restore(mission_restore.get("missions",[]))
+            reader.local_intelligence=intelligence
             snapshot = reader.poll()
             if surveyor_command is not None:
                 context,action,value,response=surveyor_command
@@ -462,13 +468,32 @@ class Desktop:
                         current=(reader.hud.epoch,reader.observation.commander,nav.get("name"),nav.get("address"))
                         if current!=context or reader.persistent_surveyor is None:
                             raise PermissionError("Surveyor context changed")
-                        view=reader.persistent_surveyor.control(reader,snapshot,action,value)
-                        snapshot["persistentSurveyor"]=view
-                        response.set_result({"ok":True,"exploration":view["data"]})
+                        runtime=reader.persistent_surveyor
+                        if action in ("intel_on","intel_off","intel_refresh"):
+                            if community is None or runtime.community_context(reader,snapshot)!=current:
+                                raise PermissionError("Community context unavailable")
+                            enabled=community.command(action,current)
+                            response.set_result({"ok":True,"communityEnabled":enabled,"queued":enabled})
+                        else:
+                            view=runtime.control(reader,snapshot,action,value)
+                            snapshot["persistentSurveyor"]=view
+                            response.set_result({"ok":True,"exploration":view["data"]})
                     except (ValueError,PermissionError):
                         response.set_result({"ok":False,"error":"surveyor_action_unavailable"})
                     except Exception:
                         response.set_result({"ok":False,"error":"surveyor_outcome_unknown"})
+            if community is not None:
+                runtime=reader.persistent_surveyor
+                try:
+                    if runtime is not None:
+                        scope=runtime.community_context(reader,snapshot)
+                        snapshot["persistentSurveyor"]=runtime.community_tick(reader,snapshot,community)
+                        snapshot["explorationCommunityEnabled"]=community.enabled(scope)
+                    else:
+                        community.tick(None,None)
+                except Exception:
+                    # Catalogue/cache failures must not stop journal reading or reporting.
+                    snapshot["explorationCommunityEnabled"]=False
             # Separate qualification from historical diagnostic and upload flags.
             snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
@@ -573,7 +598,11 @@ class Desktop:
             bridge=getattr(self,"hud_bridge",None)
             restore=bridge.mission_restore() if bridge is not None else None
             command=bridge.take_surveyor_command() if bridge is not None else None
-            if command is not None:
+            intelligence=getattr(bridge,"intelligence",None)
+            community=getattr(bridge,"community",None)
+            if intelligence is not None or community is not None:
+                self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community)
+            elif command is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command)
             elif reporting is not None:
                 if restore is not None:
@@ -884,6 +913,18 @@ class Desktop:
         else:
             messagebox.showwarning("HUD connection","The Scout bridge port is occupied or unavailable. No connection was changed.",parent=self.root)
 
+    def toggle_intelligence(self):
+        enabled=bool(self.intelligence_enabled.get())
+        try:
+            save_intelligence_preference(self.preferences_root,enabled)
+        except (OSError,ValueError):
+            self.intelligence_enabled.set(load_intelligence_preference(self.preferences_root))
+            self.settings_text.set("Intelligence preference not saved; existing settings retained")
+            return
+        bridge=getattr(self,"hud_bridge",None)
+        ok=bridge.configure_intelligence(self.directory,enabled,APP_VERSION) if bridge is not None else True
+        self.settings_text.set("Local intelligence preference saved" if ok else "Local intelligence unavailable; reconnect HUD to retry")
+
     def connect_hud_bridge(self):
         if self.hud_bridge is not None:
             return True
@@ -897,6 +938,9 @@ class Desktop:
                 bridge.close()
             return False
         self.hud_bridge=bridge
+        if getattr(self,"intelligence_enabled",None) is not None and self.intelligence_enabled.get():
+            if not bridge.configure_intelligence(self.directory,True,APP_VERSION):
+                self.settings_text.set("HUD connected; local intelligence unavailable")
         reporting=getattr(self,"reporting",None)
         bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
             mining_authority=reporting.mining_authority() if reporting is not None else None)

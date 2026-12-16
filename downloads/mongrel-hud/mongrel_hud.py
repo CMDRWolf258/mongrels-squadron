@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.75"
+APP_VERSION = "0.18.76"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1876,9 +1876,10 @@ def note_provider(provider, exc=None):
                                      "attempt": now, "last": last if exc else now}
 
 
-def local_intelligence(action, value=None):
+def local_intelligence(action, value=None, *, standalone=False):
     """Direct loopback only. Never follow a redirect, use a proxy or return a secret."""
-    root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "MongrelScout"
+    root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share")
+    root = root / "MongrelScoutStandaloneDev" / "intelligence-live" if standalone else root / "MongrelScout"
     conn = http.client.HTTPConnection("127.0.0.1", 43857, timeout=2)
     try:
         with (root / "intelligence.key").open("rb") as stream:
@@ -1906,8 +1907,21 @@ def local_intelligence(action, value=None):
         conn.close()
 
 
-def stored_directory(address, name):
-    saved = local_intelligence("recall", {"address": address, "name": name}).get("result")
+def standalone_source(state):
+    return state.get("source")=="standalone-scout-hud-compatibility"
+
+def intelligence_compatible(state,minimum):
+    if standalone_source(state):
+        return "localIntelligence" in (state.get("supportedCapabilities") or [])
+    return version_tuple(state.get("pluginVersion"))>=minimum
+
+def intelligence_for(state,action,value=None):
+    if standalone_source(state):
+        return local_intelligence(action,value,standalone=True)
+    return local_intelligence(action,value)
+
+def stored_directory(address, name, state=None):
+    saved = intelligence_for(state or {},"recall", {"address": address, "name": name}).get("result")
     data = saved.get("data") if isinstance(saved, dict) else None
     if (not isinstance(data, dict) or str(data.get("address")) != address
             or str(data.get("name")).casefold() != name.casefold()
@@ -1925,12 +1939,12 @@ def activity_snapshot(app, body):
             or not isinstance(query,str) or len(query)>80):
         raise ValueError("invalid_activity_filter")
     with app.lock:
-        connected, version = app.snapshot.connected, app.snapshot.data.get("pluginVersion")
+        connected, scout = app.snapshot.connected, dict(app.snapshot.data)
     if not connected:
         return {"ok":True,"problem":"disconnected"}
-    if version_tuple(version)<(1,14,21):
-        return {"ok":True,"problem":"incompatible"}
-    answer = local_intelligence("activity",{"category":category,"query":query})
+    if not intelligence_compatible(scout,(1,14,21)):
+        return {"ok":True,"problem":"disabled" if standalone_source(scout) else "incompatible"}
+    answer = intelligence_for(scout,"activity",{"category":category,"query":query})
     data = answer.get("result")
     if not isinstance(data,dict) or data.get("disabled"):
         return {"ok":True,"problem":"disabled" if isinstance(data,dict) and data.get("disabled") else answer.get("error") or "unavailable"}
@@ -2015,12 +2029,12 @@ def intelligence_snapshot(app, action):
     transport = ""
     if not connected:
         transport = "disconnected"
-    elif version_tuple(version) < (1, 14, 18):
-        transport = "incompatible"
+    elif not intelligence_compatible(scout,(1,14,18)):
+        transport = "disabled" if standalone_source(scout) else "incompatible"
     if not transport and action != "status":
-        outcome = local_intelligence(action, APP_VERSION if action == "export" else None)
+        outcome = intelligence_for(scout,action, APP_VERSION if action == "export" else None)
         transport = outcome.get("error")
-    answer = {} if transport else local_intelligence("status")
+    answer = {} if transport else intelligence_for(scout,"status")
     transport = transport or answer.get("error")
     stats = answer.get("result") or {}
     if not isinstance(stats, dict):
@@ -2056,7 +2070,7 @@ def intelligence_snapshot(app, action):
                          "recovered" if stats.get("recovered") else "connected")
     scan = stats.get("scan") or {}
     rows = [
-        health("EDMC journal", edmc, stamp),
+        health("Scout journal" if standalone_source(scout) else "EDMC journal", edmc, stamp),
         health("Scout", transport if transport in ("incompatible", "disconnected") else "connected", last, version),
         health("HUD", "connected", now, APP_VERSION),
         health("iPad controller", "connected", now, "Paired request"),
@@ -3055,12 +3069,13 @@ def aggregate_sourcing(request, batches, *, make_plan=True):
 
 
 
-def historical_sourcing(request, failed_keys):
+def historical_sourcing(request, failed_keys, *, standalone=False):
     """Separate same-system local observations; never allocate historical stock."""
     keys = sorted(set(failed_keys) & set(request["needs"]))
     if not keys:
         return []
-    response = local_intelligence("local_market", {"system":request["system"], "keys":keys})
+    value={"system":request["system"], "keys":keys}
+    response = local_intelligence("local_market",value,standalone=True) if standalone else local_intelligence("local_market",value)
     rows = response.get("result") if response.get("ok") is True else None
     if not isinstance(rows,list):
         return []
@@ -6305,6 +6320,7 @@ class MongrelHudApp:
             if not self.snapshot.connected:
                 raise ValueError("scout_not_connected")
             request = sourcing_request(self.snapshot.data, body)
+            standalone = standalone_source(self.snapshot.data)
         with self.sourcing_lock:
             if self.sourcing_job.get("status") == "running":
                 raise ValueError("sourcing_search_in_progress")
@@ -6369,7 +6385,10 @@ class MongrelHudApp:
                 historical = []
                 if errors:
                     try:
-                        historical = historical_sourcing(request, errors)
+                        with self.lock:
+                            same_source=self.snapshot.connected and standalone_source(self.snapshot.data)==standalone
+                        if same_source:
+                            historical = historical_sourcing(request, errors,standalone=True) if standalone else historical_sourcing(request, errors)
                     except Exception:
                         pass  # Older Scout or local capability unavailable; preserve Spansh results.
                 with self.sourcing_lock:
@@ -7781,19 +7800,19 @@ class MongrelHudApp:
                     return {**cached,"status":"local" if local else "unavailable","source":"Local journal" if local else "Spansh","data":local}
                 return cached
             response = {"ok":True, "status":"available", "address":address, "name":name, "source":"Spansh", "data":None}
-            compatible = version_tuple(scout.get("pluginVersion")) >= (1, 14, 18)
+            compatible = intelligence_compatible(scout,(1,14,18))
             try:
                 response["data"] = fetch_display_system(name, address)
                 response["fetchedAt"] = time.time()
                 if compatible:
-                    local_intelligence("remember", response)
+                    intelligence_for(scout,"remember", response)
             except (OSError, ValueError, RuntimeError) as exc:
                 note_provider("Spansh", exc)
                 previous = record["response"] if record else {}
                 if previous.get("status")=="local":
                     previous={}
                 if compatible and not previous.get("data"):
-                    previous = stored_directory(address, name)
+                    previous = stored_directory(address, name, scout)
                 response.update(status="stale" if previous.get("data") else "unavailable",
                                 data=previous.get("data"), fetchedAt=previous.get("fetchedAt"),
                                 error="Community system lookup failed")

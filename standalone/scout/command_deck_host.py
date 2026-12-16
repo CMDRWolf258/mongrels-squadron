@@ -44,7 +44,13 @@ def main(argv=None):
     parser.add_argument("--pipe-test",type=Path)
     args=parser.parse_args(argv)
     test=args.self_test or args.pipe_test
+    # Test-only checkpoints survive a failure before WebView2 creates a window.
+    def checkpoint(stage):
+        if test:
+            test.write_text(json.dumps({"ok":False,"stage":stage}),encoding="utf-8")
+    checkpoint("import_webview")
     import webview
+    checkpoint("read_html")
     html=Path(__file__).with_name("command_deck.html").read_text(encoding="utf-8")
     # No generic engine access: only fixed UI-opening requests over a pipe.
     # The synthetic test uses the same API but records the action locally.
@@ -58,6 +64,7 @@ def main(argv=None):
     layout_verified=Event()
     stale_verified=Event()
     renderer_ready=Event()
+    checkpoint("output_pipe")
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
     lock=Lock()
@@ -107,14 +114,17 @@ def main(argv=None):
                 layout_verified.set()
             elif value=="stale_verified":
                 stale_verified.set()
+    checkpoint("create_window")
     window=webview.create_window("Mongrel Scout | Command Deck",html=html,width=1250,height=800,
                                  min_size=(880,560),background_color="#070c14",text_select=True,
                                  js_api=TestAck() if test else RequestAPI())
     def worker():
         try:
+            checkpoint("wait_loaded")
             if not window.events.loaded.wait(25):
                 raise RuntimeError("Deck did not load")
             if test:
+                checkpoint("read_model")
                 if args.pipe_test:
                     with input_stream() as stream:
                         data=decode(stream.readline(MAX_FRAME+2))
@@ -126,10 +136,12 @@ def main(argv=None):
                 data["connections"]={"websiteSaved":True,"ravenSaved":False,"hudApplication":"idle","hudApplicationMessage":"Ready for explicit launch / reuse"}
                 data["location"]={"name":"Synthetic System","coordinates":[-20.5,40,0],"target":"Synthetic Target","starClass":"K","remainingJumps":4}
                 data["telemetry"]={"pips":[1,4,1],"shieldsUp":True,"fuelMain":10,"cargo":0,"currentMass":1040.3,"currentJumpRange":25}
+                checkpoint("initial_render")
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' && document.getElementById('telemetry').textContent.includes('10.0 t (main only)') && document.getElementById('telemetry').textContent.includes('1,040.3 t') && document.getElementById('telemetry').textContent.includes('25.00 LY') && document.getElementById('telemetry').textContent.includes('0 t') ? document.getElementById('commander').textContent : 'Instrument render failed')")
                 window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelector('#page-actions [data-action=website_dialog]').click()")
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
+                checkpoint("initial_actions")
                 if first:
                     time.sleep(1.1)
                     window.run_js("if(document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse')) document.querySelector('#page-actions [data-action=hud_application]').click()")
@@ -160,7 +172,12 @@ def main(argv=None):
                         time.sleep(7.2)
                         window.run_js("""document.querySelectorAll(\'#nav button\')[3].click();if(document.getElementById(\'commander\').textContent===\'—\' && document.getElementById(\'surveyor-toggle\').disabled)window.pywebview.api.ack(\'stale_verified\')""")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":fifth and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set()}),encoding="utf-8")
+                test.write_text(json.dumps({"ok":fifth and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
+                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set(),
+                    "initialInstrument":verified.is_set(),"websiteDialog":action_verified.is_set(),
+                    "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),
+                    "theme":preference_verified.is_set(),"identity":identity_requested.is_set(),
+                    "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set()}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:
@@ -180,6 +197,7 @@ def main(argv=None):
     # Force WebView2. Do not silently substitute the legacy IE renderer.
     # A user may close the preview while input is blocked. Only the renderer
     # thread is disposable; never keep the engine or its lock alive for it.
+    checkpoint("start_webview")
     webview.start(lambda:Thread(target=worker,daemon=True,name="DeckInput").start(),
                   gui="edgechromium",debug=False,private_mode=True,http_server=False)
     if output is not None:
