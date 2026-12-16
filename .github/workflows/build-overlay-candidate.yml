@@ -7,6 +7,7 @@ on:
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/collect_overlay_package_notices.py'
       - 'scripts/qualify_overlay_sidecar.py'
+      - 'scripts/qualify_installed_hud_bridge.py'
       - '.github/workflows/build-overlay-candidate.yml'
   workflow_dispatch:
 permissions:
