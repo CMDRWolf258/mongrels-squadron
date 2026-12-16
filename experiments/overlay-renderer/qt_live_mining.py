@@ -25,7 +25,10 @@ def projection(frame):
     return {"schema":1,"connected":False}
 
 class MiningPanel:
-    def __init__(self, root, profile, area, box, report, shutdown):
+    title = "Mongrel HUD | Advanced Mining Preview"
+    template = staticmethod(mining_html)
+
+    def __init__(self, root, profile, area, box, report, shutdown, *, slots=2, slot=1):
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QColor
         from PySide6.QtWidgets import QWidget,QVBoxLayout
@@ -37,12 +40,13 @@ class MiningPanel:
         self.widget = QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
             Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
             Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.widget.setWindowTitle("Mongrel HUD | Advanced Mining Preview")
+        self.widget.setWindowTitle(self.title)
         self.widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        width = min(460, (area.width()-60)//2)
-        self.widget.setGeometry(area.right()-width-19,area.y()+60,width,min(600,area.height()-60))
+        width = min(460, (area.width()-20*(slots+1))//slots)
+        x = area.x()+20+slot*(area.width()-40-width)//(slots-1)
+        self.widget.setGeometry(x,area.y()+60,width,min(600,area.height()-60))
         layout = QVBoxLayout(self.widget)
         layout.setContentsMargins(0,0,0,0)
         self.view = QWebEngineView(self.widget)
@@ -56,7 +60,7 @@ class MiningPanel:
         self.view.resize(self.widget.size())
         self.page.setVisible(True)
         self.view.loadFinished.connect(self.on_load)
-        self.view.setHtml(mining_html(root))
+        self.view.setHtml(self.template(root))
 
     def on_load(self, ok):
         if not ok:
