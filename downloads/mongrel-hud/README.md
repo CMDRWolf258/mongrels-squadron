@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.73 — Carrier manifest validation
+
+Reject incomplete or implausible carrier leg fuel and distance measurements when saving or starting a journey rather than treating missing evidence as zero.
+
 ## Mongrel HUD 0.18.72 — Fleet carrier event scope
 
 Keep saved jump schedules and cancellations tied to the correct owner carrier. Bind unassigned journeys only after validated owner jump requests.
