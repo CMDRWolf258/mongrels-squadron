@@ -2166,7 +2166,7 @@ function dataSurveyIntel(sc,connected){
     dataRows([["FSS completion",sys.fssComplete===true?"All bodies found event recorded":"Not confirmed"],["Personal scan coverage",pct===null?"Unknown":fmt(scanned)+" / "+fmt(count)+" · "+Math.round(pct)+"%"]])+dataBar(pct)+
     '<div class="data-sub">FSS discovery and personal scan coverage are distinct. Asteroid clusters excluded. Mapped count is not a percentage of all bodies.</div>'+
     '<h5>CARTOGRAPHIC INTELLIGENCE</h5>'+dataMetrics([["Current system estimate",fmt(s.currentSystemEstimate," Cr")],["Valued observations",fmt(s.currentSystemValueCoverage)],["Estimated DSS gain",dataSurveyRange(s.additionalMappingPotentialMin,s.additionalMappingPotentialMax," Cr")]])+
-    dataRows([["Confirmed journal sales (lifetime)",fmt(s.confirmedSalesLifetime," Cr")],["Estimated outstanding",fmt(s.unsoldEstimate," Cr")],["Outstanding valuation coverage",fmt(s.unsoldValueCoverage)]])+
+    dataRows([[s.historicalOnly===true?"Confirmed journal sales (bounded replay)":"Confirmed journal sales (lifetime)",fmt(s.confirmedSalesLifetime," Cr")],["Estimated outstanding",fmt(s.unsoldEstimate," Cr")],["Outstanding valuation coverage",fmt(s.unsoldValueCoverage)]])+
     '<div class="data-sub">Estimates exclude unscanned bodies and unmeasured bonuses. Outstanding estimates may include unreconciled sales; not guaranteed unsold data.</div>'+
     '<h5>EXPEDITION</h5>'+ (e.active===true?dataMetrics([["Estimated new scan/map gains",fmt(e.estimate," Cr")],["Current system gain",fmt(e.currentSystemGain," Cr")],["Counted scans",fmt(e.countedScans)],["Counted maps",fmt(e.countedMaps)]])+dataRows([["Started",e.startedAt],["Prior data",e.existingDataExcluded===true?"Excluded for current system":"Existing expedition rules apply"]]):'<div class="data-sub">No active expedition. Use existing Exploration HUD controls to start or manage one.</div>')+
     '<h5>DSS OPPORTUNITIES · EXISTING SURVEYOR RANKING</h5>';
@@ -2182,7 +2182,7 @@ function dataBioIntel(sc,connected){
   var s=ctx.survey,b=dataObj(s.exobiology),e=dataObj(dataObj(s.expedition).exobiology),fmt=dataSurveyNumber,worlds=dataArray(b.biologicalBodies).filter(v=>v&&typeof v==="object");
   if(!s.exobiology)return dataIdle("Exobiology Intelligence","No biological snapshot supplied by Surveyor.");
   var h='<h4>'+dataText(ctx.sys.name||"Current system")+'</h4><div class="data-sub">Local Surveyor · '+dataText(ctx.sys.lastObservedAt||"Observation time unknown")+'</div>'+
-    dataMetrics([["Completed known base estimate",fmt(b.currentSystemCompletedEstimate," Cr")],["Valued completed species",fmt(b.currentSystemValuedCompletedCount)],["Confirmed Vista sales (lifetime)",fmt(b.confirmedSalesLifetime," Cr")]])+
+    dataMetrics([["Completed known base estimate",fmt(b.currentSystemCompletedEstimate," Cr")],["Valued completed species",fmt(b.currentSystemValuedCompletedCount)],[s.historicalOnly===true?"Confirmed Vista sales (bounded replay)":"Confirmed Vista sales (lifetime)",fmt(b.confirmedSalesLifetime," Cr")]])+
     '<div class="data-sub">Completed samples are not proof of unsold data. First-logged bonuses are conditional, not guaranteed.</div>';
   if(s.expedition&&s.expedition.active===true)h+='<h5>EXPEDITION BIOLOGY</h5>'+dataRows([["Completed species",fmt(e.completedSpecies)],["Estimated base",fmt(e.estimatedBase," Cr")],["Conditional first-log total",fmt(e.potentialTotal," Cr")],["Confirmed Vista sales during expedition",fmt(e.confirmedVistaSales," Cr")],["Uncertain values",fmt(e.uncertainValues)]])+'<div class="data-sub">Sales during expedition are not reconciled to individual samples.</div>';
   h+='<h5>OBSERVED BIOLOGICAL WORLDS</h5>';
@@ -2762,11 +2762,13 @@ function renderBioSurvey(survey){
     setText(el("surveyorBioGenetics"),guide);
   }
   var expedition=survey&&survey.expedition||{},earned=expedition.exobiology||{};
-  var message="VISTA LIFETIME SALES · "+Number(bio.confirmedSalesLifetime||0).toLocaleString()+" CR";
+  var historical=survey&&survey.historicalOnly===true;
+  var creditsText=function(value){return Number.isSafeInteger(value)&&value>=0?value.toLocaleString()+" CR":"UNKNOWN"};
+  var message=(historical?"VISTA SALES · BOUNDED REPLAY · ":"VISTA LIFETIME SALES · ")+creditsText(bio.confirmedSalesLifetime);
   if(expedition.active){
-    message+=" · EXPEDITION BIO BASE ~"+Number(earned.estimatedBase||0).toLocaleString()+" CR";
-    message+=" · POSSIBLE FIRST-LOG TOTAL ~"+Number(earned.potentialTotal||0).toLocaleString()+" CR";
-    message+=" · VISTA SOLD DURING EXPEDITION "+Number(earned.confirmedVistaSales||0).toLocaleString()+" CR";
+    message+=" · EXPEDITION BIO BASE ~"+creditsText(earned.estimatedBase);
+    message+=" · POSSIBLE FIRST-LOG TOTAL ~"+creditsText(earned.potentialTotal);
+    message+=" · VISTA SOLD DURING EXPEDITION "+creditsText(earned.confirmedVistaSales);
     message+=" · SALES NOT RECONCILED TO INDIVIDUAL SAMPLES";
   }
   setText(el("surveyorBioSales"),message);
