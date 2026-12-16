@@ -6,6 +6,8 @@ on:
       - 'shared/icons/**'
       - 'scripts/test-shared-icons.py'
       - 'scripts/sync-overlay-icons.py'
+      - 'scripts/sync-overlay-style.py'
+      - 'scripts/test-overlay-appearance.py'
       - 'scripts/test-overlay-frame-contract.py'
       - 'scripts/test-overlay-frame-transport.py'
       - 'scripts/test-overlay-live-bridge.py'
@@ -25,6 +27,8 @@ jobs:
           python-version: '3.12'
       - run: python scripts/test-shared-icons.py
       - run: python scripts/sync-overlay-icons.py
+      - run: python scripts/sync-overlay-style.py
+      - run: python scripts/test-overlay-appearance.py
       - run: python scripts/test-overlay-frame-contract.py
       - run: python scripts/test-overlay-frame-transport.py
       - run: python scripts/test-overlay-live-bridge.py
