@@ -3688,6 +3688,20 @@ class MongrelHudApp:
             self.store.save()
 
 
+    def carrier_preview_observation(self, owner_id: str) -> dict[str, Any]:
+        """Read-only timing/route pair at one instant for the optional renderer."""
+        now = datetime.now(timezone.utc)
+        with self.store.lock:
+            live = self.store.data.get("carrierLive")
+            journey = self.store.data.get("carrierJourney")
+            live_id = str(live.get("carrierId") or "") if isinstance(live, dict) else ""
+            journey_id = str(journey.get("carrierId") or "") if isinstance(journey, dict) else ""
+            return {
+                "live_id": live_id, "journey_id": journey_id,
+                "live": _carrier_live_status(live, now=now) if owner_id and live_id == owner_id else {},
+                "journey": _carrier_journey_snapshot(journey, now=now) if owner_id and journey_id == owner_id else None,
+            }
+
     def carrier_journey_snapshot(self) -> dict[str, Any] | None:
         with self.store.lock:
             return _carrier_journey_snapshot(self.store.data.get("carrierJourney"))
