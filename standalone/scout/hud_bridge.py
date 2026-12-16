@@ -30,6 +30,7 @@ from navigation_observation import label
 from hud_navigation import NavigationRuntime
 from hud_exploration import exploration_state
 from mining_archive import read_archive,write_archive,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
+from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 
 PORT=43857
 MAX_AGE=5
@@ -175,6 +176,7 @@ class HudBridge:
         self.preferences_root=preferences_root
         self.mining_reader=read_archive
         self.mining_writer=write_archive
+        self.alert_writer=acknowledge
         self.mining_authority=None
         self.mining_lock=threading.Lock()
         self.mining_closed=False
@@ -268,7 +270,13 @@ class HudBridge:
             self.cargo_priority_scope=scope
             self.cargo_priority_inputs=None
             if state is not None:
-                state["missionSyncStatus"]={**mission_status,"writeEnabled":False}
+                from live_reporting import LIVE_RELEASE_ENABLED
+                writer_available=bool(LIVE_RELEASE_ENABLED and mining_authority)
+                state["missionSyncStatus"]={**mission_status,"writeEnabled":writer_available}
+                if writer_available:
+                    state["supportedCapabilities"].append("missionSyncWrite")
+                    if state["siteFeedStatus"].get("ok"):
+                        state["supportedCapabilities"].append("alertAcknowledgement")
                 if isinstance(local,dict):
                     state["supportedCapabilities"].append("missionIntelligence")
                     requirements=merged_requirements(local,remote)
@@ -408,6 +416,40 @@ class HudBridge:
                     pending[3].set_result(fail("surveyor_context_changed"))
                 return None
             return pending
+
+    def acknowledge_alerts(self,body):
+        ids=normalize_alert_ack(body)
+        if ids is None:
+            return fail("invalid_alert_ack")
+        # Share the existing explicit-write lock; reporting stop and bridge
+        # shutdown already invalidate its authority and drain this lock.
+        if not self.mining_lock.acquire(blocking=False):
+            return fail("alert_request_busy")
+        try:
+            with self.lock:
+                context=self._route_context()
+                authority=self.mining_authority
+                if self.mining_closed or context is None or not authority:
+                    return fail("alert_reporting_handoff_required")
+                if not set(ids)<=known_ids(self.state.get("siteFeed")):
+                    return fail("alert_not_current")
+            def guard():
+                with self.lock:
+                    current=self._route_context()
+                    return bool(not self.mining_closed and current and current[:2]==context[:2]
+                                and self.mining_authority==authority)
+            result=self.alert_writer(self.preferences_root,ids,context[1],authority,guard=guard)
+            if result.get("ok") is True:
+                with self.lock:
+                    current=self._route_context()
+                    if current and current[:2]==context[:2] and self.mining_authority==authority:
+                        # A normal subsequent feed read is authoritative. Do
+                        # not fabricate a local receipt or alter reward state.
+                        if self.feed_worker is not None:
+                            self.feed_worker.next_at=self.feed_worker.clock()
+            return result
+        finally:
+            self.mining_lock.release()
 
     def mining_write(self,path,body):
         if not self.mining_lock.acquire(blocking=False):
@@ -718,7 +760,12 @@ class HudBridge:
                 surveyor=self.path=="/v1/exploration/control"
                 mining=self.path in MINING_WRITE_PATHS
                 cargo_priority=self.path=="/v1/cargo-priority"
-                if cargo_priority:
+                alert_ack=self.path=="/v1/site-feed/ack"
+                if alert_ack:
+                    if owner.mining_authority is None:
+                        return self.reject()
+                    header=None
+                elif cargo_priority:
                     # Existing trusted native HUD request, no custom header.
                     header=None
                 elif mining:
@@ -753,6 +800,8 @@ class HudBridge:
                         raise ValueError("invalid request")
                     self.connection.settimeout(2)
                     body=json.loads(self.rfile.read(length))
+                    if alert_ack:
+                        return self.reply(200,owner.acknowledge_alerts(body))
                     if cargo_priority:
                         code,result=owner.set_cargo_priority(body)
                         return self.reply(code,result)

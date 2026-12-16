@@ -437,11 +437,70 @@ try:
     assert state["siteFeedStatus"]["ok"] and state["siteFeed"]["mission"]["orders"][0]["id"]=="order"
     assert "siteFeed" in state["supportedCapabilities"] and state["navigation"] is None
     assert hud_request("/v1/site-feed/ack",method="POST")[0]==501
+    from hashlib import sha256
+    authority=sha256(("mscout_"+"x"*43).encode("ascii")).hexdigest()
+    hud.alert_writer=Mock(return_value={"ok":True,"acknowledged":["alert"],"acknowledgedAt":now.isoformat()})
+    def alert_request(body,headers=None):
+        request=Request(url+"/v1/site-feed/ack",data=json.dumps(body).encode(),
+            headers={"Content-Type":"application/json",**(headers or {})},method="POST")
+        try:
+            with opener.open(request,timeout=5) as response:
+                return response.status,json.load(response)
+        except HTTPError as exc:
+            return exc.code,json.load(exc)
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+        hud.publish(sample,mining_authority=authority)
+        assert hud_request()[1]["missionSyncStatus"]["writeEnabled"]
+        assert alert_request({"action":"ack","alertId":"missing"})[1]["error"]=="alert_not_current"
+        assert alert_request({"action":"ack","alertId":"alert"},{"Origin":"https://example.com"})[0]==403
+        hud.alert_writer.assert_not_called()
+        assert alert_request({"action":"ack","alertId":"alert"})[1]["ok"]
+        assert hud.alert_writer.call_args.args[1:4]==(["alert"],"Synthetic",authority)
+        assert authority not in json.dumps(hud_request()[1])
+        hud.invalidate_route_authority()
+        assert alert_request({"action":"ack","alertId":"alert"})[0]==501
+        hud.publish(sample)
+        assert not hud_request()[1]["missionSyncStatus"]["writeEnabled"]
     hud.publish({**sample,"hudCompatibilityReady":False})
     assert hud_request()[0]==503
 finally:
     hud.close()
 print("Standalone website feed owner isolation, compatible projections, pacing and local integration passed")
+
+# Alert acknowledgements use only the current owner's freshly authenticated
+# feed, one fixed endpoint, and a confirmed receipt. No live network.
+from hud_alerts import acknowledge,normalize
+assert normalize({"action":"ack-all","alertIds":["alert","alert"]})==["alert"]
+assert normalize({"action":"ack","alertId":"alert","token":"bad"}) is None
+assert normalize({"action":"ack","alertId":"x"*501}) is None
+token="mscout_"+"x"*43
+store.return_value.load.return_value=(token,"loaded")
+factory=Mock()
+conn=factory.return_value
+reply=conn.getresponse.return_value
+reply.status=200
+reply.getheader.return_value="application/json"
+reply.read.return_value=json.dumps({"ok":True,"acknowledged":["alert"],"acknowledgedAt":now.isoformat()}).encode()
+auth=({"status":"ok"},{"ownerId":"owner","commander":"Synthetic"})
+with patch("hud_alerts._get",side_effect=[auth,({"status":"ok"},data)]):
+    assert acknowledge(Path("."),["alert"],"Synthetic",authority,guard=lambda:True,
+        store_factory=store,connection_factory=factory)["error"]=="alert_reporting_handoff_required"
+    factory.assert_not_called()
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+        assert acknowledge(Path("."),["alert"],"Synthetic",authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["ok"]
+        assert conn.request.call_args.args==("POST",FEED)
+        assert json.loads(conn.request.call_args.kwargs["body"])=={"action":"ack","alertId":"alert"}
+with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
+    with patch("hud_alerts._get",side_effect=[auth,({"status":"ok"},data)]):
+        assert acknowledge(Path("."),["not-current"],"Synthetic",authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="alert_not_current"
+    with patch("hud_alerts._get",side_effect=[auth,({"status":"ok"},data)]):
+        reply.read.side_effect=OSError("receipt lost")
+        assert acknowledge(Path("."),["alert"],"Synthetic",authority,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="alert_outcome_unknown"
+    assert conn.request.call_count==2
+print("Standalone alert acknowledgement explicit ownership and no automatic retry passed")
 
 
 # Independent missions, read-only cross-PC restore and exact local cargo allocation.
