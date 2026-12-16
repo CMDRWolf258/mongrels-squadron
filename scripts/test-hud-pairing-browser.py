@@ -392,6 +392,21 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return document.readyState==='complete' && document.querySelectorAll('svg.mark use').length>0")
             assert execute("return [...document.querySelectorAll('svg.mark use,svg.category-icon use,svg.signal use')].every(u=>{const href=u.getAttribute('href'); const b=u.getBBox();return href.startsWith('#mongrel-')&&document.getElementById(href.slice(1))?.tagName.toLowerCase()==='symbol'&&b.width>0&&b.height>0})")
         print("Eight showcase templates: shared local vector symbols resolve to nonempty geometry")
+        # Paint-only presets must not obscure content or change panel geometry.
+        for filename in ("flagship-showcase.html","ship-combat-showcase.html","carrier-showcase.html",
+                         "logistics-showcase.html","cargo-mining-showcase.html","operations-showcase.html",
+                         "scout-intel-showcase.html","alerts-showcase.html"):
+            call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer"/filename).as_uri()})
+            wait("return document.readyState==='complete' && !!document.querySelector('.panel')")
+            base=execute("const p=document.querySelector('.panel');const s=getComputedStyle(p);return {bg:s.backgroundImage,rect:[p.offsetWidth,p.offsetHeight],ink:s.color}")
+            for appearance in ("glass","contrast"):
+                execute("document.documentElement.dataset.appearance="+repr(appearance))
+                observed=execute("const p=document.querySelector('.panel');const s=getComputedStyle(p);return {bg:s.backgroundImage,rect:[p.offsetWidth,p.offsetHeight],ink:s.color}")
+                assert observed["bg"]!=base["bg"] and observed["rect"]==base["rect"] and observed["ink"]==base["ink"]
+                assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+            execute("document.documentElement.dataset.motion='off'")
+            assert execute("return getComputedStyle(document.querySelector('.panel')).transitionDuration==='0s'")
+        print("Shared cockpit styles: paint-only appearance presets and reduced-motion controls passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
