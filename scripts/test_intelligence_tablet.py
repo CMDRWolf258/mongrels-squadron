@@ -46,10 +46,16 @@ def check():
         page.wait_for_selector("#intelCheck11")
         for width, height in SIZES:
             page.set_viewport_size({"width": width, "height": height})
-            assert page.evaluate("""() => document.documentElement.scrollWidth <= innerWidth &&
-                document.documentElement.scrollHeight <= innerHeight &&
-                [...document.querySelectorAll('#intelTab button, #intelTab summary')].every(
-                    e => !e.getClientRects().length || e.getBoundingClientRect().height >= 44)"""), (width, height)
+            metrics = page.evaluate("""() => ({
+                viewport:[innerWidth,innerHeight],
+                document:[document.documentElement.scrollWidth,document.documentElement.scrollHeight],
+                outside:[...document.querySelectorAll('#intelTab button, #intelTab summary')].filter(e=>{
+                    if (!e.getClientRects().length) return false;
+                    const r=e.getBoundingClientRect();
+                    return r.height<44 || r.left<0 || r.right>innerWidth+.5;
+                }).map(e=>e.id||e.textContent)
+            })""")
+            assert metrics["document"][0]<=width and metrics["document"][1]<=height and not metrics["outside"], metrics
         page.tap("#intelCheck9 summary")
         page.tap("#intelResearch summary")
         page.tap("#intelRefresh")
