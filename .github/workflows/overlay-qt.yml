@@ -16,6 +16,7 @@ on:
       - 'scripts/test-overlay-carrier-frame.py'
       - 'scripts/test-overlay-carrier-preview.py'
       - 'scripts/test-overlay-logistics-frame.py'
+      - 'scripts/test-overlay-cargo-mining-frame.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -29,6 +30,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify cargo and mining session display projections
+        run: python scripts/test-overlay-cargo-mining-frame.py
       - name: Verify Raven logistics display projection
         run: python scripts/test-overlay-logistics-frame.py
       - name: Verify carrier director display projection
