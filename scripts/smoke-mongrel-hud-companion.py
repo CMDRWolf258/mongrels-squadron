@@ -759,7 +759,7 @@ with tempfile.TemporaryDirectory() as td:
     combat="\n".join(app.combat_lines())
     assert "GLOBAL BOUNTY  10,000 CR" in combat and "UNCONF. POWER FINE  500 CR" in combat
     assert app.bounty_ledger()["unclaimed"]==500000
-    assert "HONEY BADGER" in combat and "CURRENT 31.60 LY" in combat and "UNLADEN 31.13 LY" in combat and "MASS 1040.3 t" in combat and "SYS 2.0" in combat
+    assert "HONEY BADGER" in combat and "CURRENT 31.60 LY" in combat and "UNLADEN 31.13 LY" in combat and "MASS 1,040.3 t" in combat and "SYS 2.0" in combat
     assert "TARGET LOADOUT" in combat
     assert "CRITICAL SYSTEMS" not in combat
     assert hud.MongrelHudApp.module_category("Power Plant")=="core"
@@ -1444,3 +1444,15 @@ assert "DISCONNECTED" in hud.MongrelHudApp.mining_session_lines({},False)[0]
 mining_lines=hud.MongrelHudApp.mining_session_lines({"miningSession":{"status":"active","elapsedSeconds":120,"refinedTons":2,"refinedPerHour":60,"refined":[{"name":"Platinum","count":2}],"hold":{"used":5,"capacity":10,"limpets":3}}},True)
 assert any("Platinum" in line for line in mining_lines)
 assert any("Unknown" in line for line in mining_lines)
+
+# Cross-display flight instrument presentation: fixed decimals, grouping and unknown reserve.
+assert hud._instrument_value(1040.3,"t",1)=="1,040.3 t"
+assert hud._instrument_value(25,"LY",2)=="25.00 LY"
+assert hud._instrument_value(0,"t",0)=="0 t"
+assert hud._instrument_value(1234,"t",0)=="1,234 t"
+assert hud._instrument_fuel(10,None)=="10.0 t (main only)"
+assert hud._instrument_fuel(10,.5)=="10.5 t"
+assert hud._instrument_fuel(0,0)=="0.0 t"
+for invalid in (None,True,float("nan"),float("inf"),-1):
+    assert hud._instrument_value(invalid,"t",1)=="—"
+assert hud._instrument_value(1.5,"t",0)=="—"

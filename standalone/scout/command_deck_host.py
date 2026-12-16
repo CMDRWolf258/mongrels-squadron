@@ -122,9 +122,9 @@ def main(argv=None):
                 data["settings"]={"theme":"imperial","animations":True,"compact":False}
                 data["connections"]={"websiteSaved":True,"ravenSaved":False}
                 data["location"]={"name":"Synthetic System","coordinates":[-20.5,40,0],"target":"Synthetic Target","starClass":"K","remainingJumps":4}
-                data["telemetry"]={"pips":[1,4,1],"shieldsUp":True}
+                data["telemetry"]={"pips":[1,4,1],"shieldsUp":True,"fuelMain":10,"cargo":0,"currentMass":1040.3,"currentJumpRange":25}
                 window.run_js(script_for(data))
-                window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' ? document.getElementById('commander').textContent : 'Instrument render failed')")
+                window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' && document.getElementById('telemetry').textContent.includes('10.0 t (main only)') && document.getElementById('telemetry').textContent.includes('1,040.3 t') && document.getElementById('telemetry').textContent.includes('25.00 LY') && document.getElementById('telemetry').textContent.includes('0 t') ? document.getElementById('commander').textContent : 'Instrument render failed')")
                 window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelectorAll('#page-actions button')[1].click()")
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
                 if first:

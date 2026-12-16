@@ -268,6 +268,8 @@ function syncPreferences(){
  $("preferences").classList.toggle("hidden",current!=="Settings");
 }
 const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString(undefined,{maximumFractionDigits:2})+u:"—";
+const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
+const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
 function draw(){
  const m=model||{}, t=m.telemetry||{}, services=m.services||[];
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
@@ -275,8 +277,9 @@ function draw(){
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");
  $("health").style.color=m.tone==="good"?"var(--good)":m.tone==="warn"?"var(--warn)":"var(--muted)";
- let fuel=Number.isFinite(t.fuelMain)&&Number.isFinite(t.fuelReserve)?t.fuelMain+t.fuelReserve:null, cap=Number.isFinite(t.fuelCapacity)&&Number.isFinite(t.fuelReserveCapacity)?t.fuelCapacity+t.fuelReserveCapacity:null;
- cards($("telemetry"),[["Fuel",fmt(fuel," t"),cap!==null?fmt(cap," t capacity"):"",cap>0&&fuel!==null?fuel/cap:null],["Cargo",fmt(t.cargo," t"),fmt(t.cargoCapacity," t capacity"),t.cargoCapacity>0&&Number.isFinite(t.cargo)?t.cargo/t.cargoCapacity:null],["Current mass",fmt(t.currentMass," t")],["Current jump",fmt(t.currentJumpRange," LY"),"Unladen "+fmt(t.maxJumpRange," LY")],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",Array.isArray(t.pips)?t.pips.join(" / "):"—","SYS / ENG / WEP"]]);
+ let fuel=validInstrument(t.fuelMain)&&validInstrument(t.fuelReserve)?t.fuelMain+t.fuelReserve:null, cap=validInstrument(t.fuelCapacity)&&validInstrument(t.fuelReserveCapacity)?t.fuelCapacity+t.fuelReserveCapacity:null;
+ let fuelText=validInstrument(fuel)?instrument(fuel," t",1):validInstrument(t.fuelMain)?instrument(t.fuelMain," t",1)+" (main only)":"—";
+ cards($("telemetry"),[["Fuel",fuelText,cap!==null?instrument(cap," t capacity",1):"",cap>0&&validInstrument(fuel)&&fuel<=cap?fuel/cap:null],["Cargo",instrument(t.cargo," t",0),instrument(t.cargoCapacity," t capacity",0),Number.isSafeInteger(t.cargoCapacity)&&t.cargoCapacity>0&&Number.isSafeInteger(t.cargo)&&t.cargo>=0&&t.cargo<=t.cargoCapacity?t.cargo/t.cargoCapacity:null],["Current mass",instrument(t.currentMass," t",1)],["Current jump",instrument(t.currentJumpRange," LY",2),"Unladen "+instrument(t.maxJumpRange," LY",2)],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",Array.isArray(t.pips)?t.pips.join(" / "):"—","SYS / ENG / WEP"]]);
  const serviceRows=services.map(s=>[s.label,s.state,s.detail,null,s.tone]);
  cards($("services"),serviceRows);
  const rows=current==="Connections"?serviceRows:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Destination","Next waypoint","Remaining","Completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];

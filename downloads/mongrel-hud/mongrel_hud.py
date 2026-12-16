@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.73"
+APP_VERSION = "0.18.74"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1516,6 +1516,23 @@ def tactical_module_groups(
         ]
     return groups
 
+
+
+def _instrument_value(value: Any, unit: str, decimals: int) -> str:
+    if type(value) not in (int, float) or not 0 <= value <= 2**53-1 or not math.isfinite(value):
+        return "—"
+    if decimals == 0 and int(value) != value:
+        return "—"
+    return f"{value:,.{decimals}f} {unit}"
+
+
+def _instrument_fuel(main: Any, reserve: Any) -> str:
+    main_text = _instrument_value(main, "t", 1)
+    if main_text == "—":
+        return main_text
+    if _instrument_value(reserve, "t", 1) == "—":
+        return main_text + " (main only)"
+    return _instrument_value(main + reserve, "t", 1)
 
 
 def _carrier_cooldown(completed_at: str, *, now: datetime | None = None) -> dict[str, Any]:
@@ -7965,19 +7982,16 @@ class MongrelHudApp:
         hull_text = f"{own_hull:.0f}%" if isinstance(own_hull, (int, float)) else "—"
         ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").strip()
         current_jump = own.get("currentJumpRange")
-        current_jump_text = f"{current_jump:.2f} LY" if isinstance(current_jump, (int, float)) else "—"
+        current_jump_text = _instrument_value(current_jump, "LY", 2)
         unladen_jump = own.get("maxJumpRange")
-        unladen_jump_text = f"{unladen_jump:.2f} LY" if isinstance(unladen_jump, (int, float)) else "—"
+        unladen_jump_text = _instrument_value(unladen_jump, "LY", 2)
         fuel_main = status.get("fuelMain")
         fuel_reserve = status.get("fuelReserve")
-        total_fuel = None
-        if isinstance(fuel_main, (int, float)):
-            total_fuel = float(fuel_main) + (float(fuel_reserve) if isinstance(fuel_reserve, (int, float)) else 0.0)
-        fuel_text = f"{total_fuel:.1f} t" if isinstance(total_fuel, (int, float)) else "—"
+        fuel_text = _instrument_fuel(fuel_main, fuel_reserve)
         cargo = status.get("cargo")
-        cargo_text = f"{int(cargo)} t" if isinstance(cargo, (int, float)) else "—"
+        cargo_text = _instrument_value(cargo, "t", 0)
         current_mass = own.get("currentMass")
-        mass_text = f"{current_mass:.1f} t" if isinstance(current_mass, (int, float)) else "—"
+        mass_text = _instrument_value(current_mass, "t", 1)
         pips = status.get("pips")
         pip_text = "—"
         if isinstance(pips, list) and len(pips) >= 3:
@@ -8052,17 +8066,16 @@ class MongrelHudApp:
         hull_text = f"{own_hull:.0f}%" if isinstance(own_hull, (int, float)) else "—"
         ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").strip()
         current_jump = own.get("currentJumpRange")
-        current_jump_text = f"{current_jump:.2f} LY" if isinstance(current_jump, (int, float)) else "—"
+        current_jump_text = _instrument_value(current_jump, "LY", 2)
         unladen_jump = own.get("maxJumpRange")
-        unladen_jump_text = f"{unladen_jump:.2f} LY" if isinstance(unladen_jump, (int, float)) else "—"
+        unladen_jump_text = _instrument_value(unladen_jump, "LY", 2)
         fuel_main = status.get("fuelMain")
         fuel_reserve = status.get("fuelReserve")
-        total_fuel = float(fuel_main) + (float(fuel_reserve) if isinstance(fuel_reserve, (int, float)) else 0.0) if isinstance(fuel_main, (int, float)) else None
-        fuel_text = f"{total_fuel:.1f} t" if isinstance(total_fuel, (int, float)) else "—"
+        fuel_text = _instrument_fuel(fuel_main, fuel_reserve)
         cargo = status.get("cargo")
-        cargo_text = f"{int(cargo)} t" if isinstance(cargo, (int, float)) else "—"
+        cargo_text = _instrument_value(cargo, "t", 0)
         current_mass = own.get("currentMass")
-        mass_text = f"{current_mass:.1f} t" if isinstance(current_mass, (int, float)) else "—"
+        mass_text = _instrument_value(current_mass, "t", 1)
         pips = status.get("pips")
         pip_text = "—"
         if isinstance(pips, list) and len(pips) >= 3:
@@ -8645,16 +8658,15 @@ class MongrelHudApp:
         ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").upper()
         self._draw_text(canvas, 8 * scale, y, ship_name, scale, 17, HUD_WHITE, True); y += 27 * scale
         current = own.get("currentJumpRange")
-        current_text = f"{current:.2f} LY" if isinstance(current, (int, float)) else "—"
+        current_text = _instrument_value(current, "LY", 2)
         unladen = own.get("maxJumpRange")
         fuel_main, fuel_reserve = status.get("fuelMain"), status.get("fuelReserve")
-        total_fuel = float(fuel_main) + (float(fuel_reserve) if isinstance(fuel_reserve, (int, float)) else 0.0) if isinstance(fuel_main, (int, float)) else None
         rows = [
             ("CURRENT JUMP", current_text),
-            ("UNLADEN", f"{unladen:.2f} LY" if isinstance(unladen, (int, float)) else "—"),
-            ("FUEL", f"{total_fuel:.1f} t" if isinstance(total_fuel, (int, float)) else "—"),
-            ("CARGO", f"{int(status.get('cargo'))} t" if isinstance(status.get("cargo"), (int, float)) else "—"),
-            ("MASS", f"{own.get('currentMass'):.1f} t" if isinstance(own.get("currentMass"), (int, float)) else "—"),
+            ("UNLADEN", _instrument_value(unladen, "LY", 2)),
+            ("FUEL", _instrument_fuel(fuel_main, fuel_reserve)),
+            ("CARGO", _instrument_value(status.get("cargo"), "t", 0)),
+            ("MASS", _instrument_value(own.get("currentMass"), "t", 1)),
         ]
         observed = hud_journal_system(state)
         if observed.get("securityLabel"):
@@ -10137,8 +10149,8 @@ class MongrelHudApp:
             status = state.get("status") or {}
             main = status.get("fuelMain")
             reserve = status.get("fuelReserve")
-            total = float(main) + (float(reserve) if isinstance(reserve, (int, float)) else 0) if isinstance(main, (int, float)) else None
-            self._draw_text(canvas, 8 * scale, y, f"FUEL ON BOARD  {total:.1f} t" if total is not None else "FUEL QUANTITY UNAVAILABLE", scale, 12, HUD_WHITE, True)
+            fuel_text = _instrument_fuel(main, reserve)
+            self._draw_text(canvas, 8 * scale, y, f"FUEL ON BOARD  {fuel_text}" if fuel_text != "—" else "FUEL QUANTITY UNAVAILABLE", scale, 12, HUD_WHITE, True)
             y += 27 * scale
             rng = ship.get("currentJumpRange")
             self._draw_text(canvas, 8 * scale, y, f"CURRENT RANGE  {rng:.2f} LY" if isinstance(rng, (int, float)) else "CURRENT RANGE UNAVAILABLE", scale, 10, HUD_CYAN, True)

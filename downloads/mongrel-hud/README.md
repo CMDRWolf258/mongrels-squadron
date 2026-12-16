@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.74 — Flight instrument formatting
+
+Consistent grouped numbers, fixed units and decimal precision, unknown values, and explicit main-only fuel across the own-ship presentation and Command Deck.
+
 ## Mongrel HUD 0.18.73 — Carrier manifest validation
 
 Reject incomplete or implausible carrier leg fuel and distance measurements when saving or starting a journey rather than treating missing evidence as zero.
