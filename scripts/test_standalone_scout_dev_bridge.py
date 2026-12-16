@@ -703,6 +703,16 @@ state={"commander":"Synthetic","ship":{"shipId":42,"name":"Test","fuelCapacity":
 snap={"navigationObservation":{"system":{"observedAt":t0,"source":"Location"}}}
 assert nav.publish(state,snap)["nextSystem"]=="Fuel Stop"
 assert nav.publish(state,snap)["autoCopyEnabled"] is False
+future=(now+timedelta(days=1)).isoformat()
+state["system"]["name"]="Fuel Stop"
+snap["navigationObservation"]["system"]={"observedAt":future,"source":"FSDJump"}
+assert not nav.publish(state,snap)["active"] and nav.index==0
+state["system"]["name"]="Diaba"
+snap["navigationObservation"]["system"]={"observedAt":t0,"source":"Location"}
+state["siteFeed"]["navigationRoute"]={**route,"activatedAt":future}
+assert not nav.publish(state,snap)["active"]
+state["siteFeed"]["navigationRoute"]=route
+assert nav.publish(state,snap)["nextSystem"]=="Fuel Stop"
 state["system"]["name"]="Destination"
 snap["navigationObservation"]["system"]={"observedAt":t1,"source":"FSDJump"}
 assert nav.publish(state,snap)["reason"]=="off_route_replot_required"
@@ -712,6 +722,16 @@ assert nav.publish(state,snap)["refuelPending"]
 state["status"]={"fuelMain":32,"timestamp":t0}
 assert nav.publish(state,snap)["refuelPending"]
 state["status"]["timestamp"]=t2
+assert not nav.publish(state,snap)["refuelPending"]
+state["status"]["timestamp"]=future
+assert nav.publish(state,snap)["refuelPending"]
+state["status"]["timestamp"]=t2
+state["status"]["fuelMain"]=33
+assert nav.publish(state,snap)["refuelPending"]
+state["status"]["fuelMain"]=32
+state["ship"]["fuelCapacity"]=0
+assert nav.publish(state,snap)["refuelPending"]
+state["ship"]["fuelCapacity"]=32
 assert not nav.publish(state,snap)["refuelPending"]
 state["system"]["name"]="Destination"
 snap["navigationObservation"]["system"]["observedAt"]=t2
