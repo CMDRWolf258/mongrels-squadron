@@ -5,6 +5,7 @@ from threading import RLock
 import ctypes
 from ctypes import wintypes
 import sys,time,tempfile
+from datetime import datetime, timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
 from installed_preview import installed_supervisor
 from studio_layout import defaults,replace_panel,save
@@ -44,7 +45,7 @@ def main():
         save(path,config)
         layout={"masterVisible":True,"locked":True,"panels":{"navcourse":{"visible":True,"profiles":["combat","navigation"]}}}
         kind="neutron_replot_waypoints"
-        state={"system":{"name":"Synthetic system"},
+        state={"system":{"name":"Synthetic system"},"updatedAt":datetime.now(timezone.utc).isoformat(),
             "navigation":{"routeId":"fixture","waypointIndex":0,"routeType":kind,"active":True,"completed":False,
                 "currentSystem":"Synthetic system","nextSystem":"Synthetic waypoint","destination":"Synthetic destination",
                 "navigationTargetCount":2,"completedTargets":0,"remainingTargets":2,"estimatedRemainingJumps":3},
