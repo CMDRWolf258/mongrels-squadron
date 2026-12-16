@@ -18,9 +18,12 @@ from hud_candidate_controls import CandidateControls,CandidateSupervisor
 from studio_layout import defaults,replace_panel,save
 
 class CandidateHud(hud.MongrelHudApp):
-    def __init__(self,store,controller,sidecar,layout,takeover=False):
+    def __init__(self,store,controller,sidecar,layout,takeover=False,*,user_runtime=None):
         super().__init__(store,controller)
-        self.candidate_supervisor=CandidateSupervisor(self,layout,sidecar)
+        if user_runtime is not None and takeover:
+            raise ValueError("User-managed runtime cannot suppress legacy instruments")
+        self.candidate_supervisor=CandidateSupervisor(self,layout,sidecar,user_runtime=user_runtime)
+        self.user_runtime=user_runtime
         self.candidate_sidecar=sidecar
         self.candidate_layout=layout
         self.candidate_controls=None
@@ -46,7 +49,7 @@ class CandidateHud(hud.MongrelHudApp):
             self.root.title("Mongrel HUD · Internal Advanced Candidate")
             self.root.geometry("540x590")
             self.candidate_controls=CandidateControls(self.root,self.candidate_supervisor,
-                self.candidate_sidecar,self.candidate_layout)
+                self.candidate_sidecar,self.candidate_layout,user_runtime=self.user_runtime)
         super()._create_panel_window(panel_id)
 
     def start_gui(self):
@@ -59,7 +62,7 @@ class CandidateHud(hud.MongrelHudApp):
             finally:
                 self.candidate_supervisor.stop()
 
-def run_live(sidecar,layout,takeover):
+def run_live(sidecar,layout,takeover,*,user_runtime=None):
     # Reserve the existing controller port BEFORE creating a HUD instance,
     # which starts background workers. Never run alongside the stable HUD.
     server=hud.ThreadingHTTPServer((hud.CONTROLLER_HOST,hud.CONTROLLER_PORT),hud.BaseHTTPRequestHandler)
@@ -68,7 +71,7 @@ def run_live(sidecar,layout,takeover):
     try:
         data=Path(os.environ.get("LOCALAPPDATA") or Path.home())/"MongrelHUD-Candidate"
         controller=hud.resource_path("controller.html").read_text(encoding="utf-8")
-        app=CandidateHud(hud.LocalStore(data/"state.json"),controller,sidecar,layout,takeover)
+        app=CandidateHud(hud.LocalStore(data/"state.json"),controller,sidecar,layout,takeover,user_runtime=user_runtime)
         server.RequestHandlerClass=hud.make_handler(app)
         threading.Thread(target=app.poll_scout,name="CandidateHudScoutPoll",daemon=True).start()
         threading.Thread(target=server.serve_forever,name="CandidateHudController",daemon=True).start()
@@ -80,7 +83,7 @@ def run_live(sidecar,layout,takeover):
         if serving: server.shutdown()
         server.server_close()
 
-def qualify(report,sidecar):
+def qualify(report,sidecar,*,user_runtime=None):
     result={"ok":False,"packaged":bool(getattr(sys,"frozen",False))}
     try:
         assert result["packaged"]
@@ -94,10 +97,10 @@ def qualify(report,sidecar):
                 layout_snapshot=lambda:{"masterVisible":True},
                 snapshot=SimpleNamespace(data={"system":{"name":"Synthetic system"}},connected=True),
                 last_scout_success_monotonic=time.monotonic(),target_scan_status={})
-            supervisor=CandidateSupervisor(app,layout,sidecar)
+            supervisor=CandidateSupervisor(app,layout,sidecar,user_runtime=user_runtime)
             root=tk.Tk()
             root.title("Mongrel HUD candidate qualification")
-            controls=CandidateControls(root,supervisor,sidecar,layout)
+            controls=CandidateControls(root,supervisor,sidecar,layout,user_runtime=user_runtime)
             def wait(predicate,timeout=40):
                 deadline=time.monotonic()+timeout
                 while time.monotonic()<deadline:
@@ -114,6 +117,7 @@ def qualify(report,sidecar):
                 root.update()
                 assert not supervisor.enabled.is_set()
                 assert controls.status.cget("text")=="Legacy renderer active"
+                assert ("USER-MANAGED RUNTIME" in controls.note.cget("text"))==(user_runtime is not None)
                 controls.toggle.invoke()
                 wait(ready)
                 first=supervisor.child
@@ -132,7 +136,8 @@ def qualify(report,sidecar):
                 controls.editor.invoke()
                 assert controls.studio is editor
                 result.update(ok=True,legacyDefault=True,enabled=True,retry=True,disabled=True,
-                    studioLaunch=True,duplicateStudioPrevented=True,stableVersion=hud.APP_VERSION)
+                    studioLaunch=True,duplicateStudioPrevented=True,stableVersion=hud.APP_VERSION,
+                    userManagedRuntime=user_runtime is not None)
             finally:
                 controls.close()
                 try: supervisor.stop()
@@ -155,13 +160,20 @@ def main():
     modes.add_argument("--qualify",type=Path)
     parser.add_argument("--sidecar-root",required=True,type=Path)
     parser.add_argument("--layout",type=Path)
+    parser.add_argument("--user-runtime",type=Path,help="Explicit user-managed executable directory; no official integrity or update status")
     parser.add_argument("--route-director-takeover",action="store_true")
     args=parser.parse_args()
+    runtime=args.user_runtime
+    if runtime is not None:
+        if args.route_director_takeover: parser.error("user runtime cannot suppress legacy overlays")
+        from installed_preview import user_runtime_executable
+        try: runtime=user_runtime_executable(args.sidecar_root,runtime).parent
+        except (OSError,ValueError): parser.error("user runtime must be a separate local executable directory")
     if args.qualify is not None:
         if args.layout or args.route_director_takeover: parser.error("qualification is isolated")
-        return qualify(args.qualify,args.sidecar_root)
+        return qualify(args.qualify,args.sidecar_root,user_runtime=runtime)
     if args.layout is None: parser.error("explicit candidate layout required")
-    run_live(args.sidecar_root.resolve(),args.layout.resolve(),args.route_director_takeover)
+    run_live(args.sidecar_root.resolve(),args.layout.resolve(),args.route_director_takeover,user_runtime=runtime)
     return 0
 
 if __name__=="__main__": raise SystemExit(main())

@@ -85,6 +85,25 @@ def main():
             assert result.returncode==0 and proof.get("ok") is True and proof.get("packaged") is True
             for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented"):
                 assert proof.get(key) is True
+            assert proof.get("userManagedRuntime") is False
+            # Exercise real user-managed parent/child launch from an independent
+            # copy with a changed notice file. This proves separation/launch,
+            # not compatibility with any arbitrary rebuilt Qt binary.
+            custom=work/"user-managed"
+            shutil.copytree(path,custom)
+            notice=custom/"notices"/"READ-ME.txt"
+            notice.write_text("Synthetic user-managed runtime marker",encoding="utf-8")
+            try: verify(custom,commit)
+            except ValueError: pass
+            else: raise AssertionError("modified package passed official verification")
+            custom_report=work/"hud-user-runtime.json"
+            result=subprocess.run([str(candidate),"--qualify",str(custom_report),"--sidecar-root",str(root),
+                "--user-runtime",str(custom)],cwd=work,env=env,timeout=180,check=False)
+            proof=json.loads(custom_report.read_text(encoding="utf-8"))
+            print(json.dumps(proof),flush=True)
+            assert result.returncode==0 and proof.get("ok") is True and proof.get("userManagedRuntime") is True
+            assert proof.get("studioLaunch") is True and proof.get("disabled") is True
+            assert pointer(root)["active"]==commit
         assert verify(path,commit)==manifest
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 

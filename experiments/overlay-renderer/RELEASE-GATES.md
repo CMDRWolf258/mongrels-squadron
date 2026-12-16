@@ -32,3 +32,9 @@ Reference: https://doc.qt.io/qt-6.8/qtwebengine-overview.html and https://doc.qt
 - Instrument replacement only for independently qualified parity; retain remaining legacy instruments.
 
 The standalone Scout completion and wider ecosystem audit can proceed independently of the remaining advanced renderer release gates. Do not make production Scout cutover contingent on further HUD visual features.
+
+## Separate user-managed runtime experiment (Phase 11E)
+
+The internal HUD candidate now accepts an explicit `--user-runtime` directory outside the official sidecar storage. This path launches user-selected code for the current session only, is labeled unverified in the UI, does not change the official pointer or update channel, and cannot enable legacy Route Director suppression. Use a separate copy of the entire one-directory package and a separate test layout; never edit an official version directory or run alongside stable HUD. Both renderer and Studio use the selected copy. No executable is distributed by this workflow. The qualification exercises actual frozen parent/child launch with a harmless changed notice file and confirms official verification rejects that changed copy. This does **not** establish actual modified Qt library ABI compatibility or legal compliance. A genuine rebuilt-library replacement test and exact corresponding source/license review remain release gates.
+
+The candidate workflow now inventories both renderer and HUD package dependency metadata, available notices, notice digests, exact build identity and executable inventory. Source URLs are discovery hints only. Python/native hook contents, complete Chromium/Qt third-party source and notices, applicable licensing terms and source offer remain subject to review. Evidence artifacts contain inventory metadata only, not redistributable application binaries.
