@@ -13,7 +13,9 @@ from frame_transport import encode
 from resource_profile import ResourceProfile
 
 report=Path(sys.argv[1]).resolve()
-proc=subprocess.Popen([sys.executable,str(LAB/"qt_host.py"),"--self-test",str(report),"--stream-test"],
+panels=int(sys.argv[2]) if len(sys.argv)>2 else 1
+assert panels in (1,3)
+proc=subprocess.Popen([sys.executable,str(LAB/"qt_host.py"),"--self-test",str(report),"--stream-test","--panels",str(panels)],
     stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=None)
 profile=ResourceProfile(proc.pid)
 profile.start()
@@ -48,6 +50,10 @@ try:
     assert result["ok"] is True
     evidence=result["stream"]
     assert evidence["updates"]>=20
+    assert evidence["panelCount"]==panels
+    assert evidence["verifiedPanelUpdates"]==panels*evidence["updates"]
+    if panels==3:
+        assert all(result["multiPanel"][k] for k in ("sharedProfile","distinctPositions","allVisible"))
     assert all(evidence[k] for k in ("expiredWhileOpen","recoveredAfterTimeout","offlineAfterEOF"))
     profile.stop()
     resources=profile.summary()

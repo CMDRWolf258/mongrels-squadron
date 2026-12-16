@@ -15,7 +15,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test",required=True,type=Path)
     parser.add_argument("--stream-test",action="store_true",help="Synthetic inherited pipe qualification only.")
+    parser.add_argument("--panels",type=int,choices=(1,3),default=1)
     args=parser.parse_args()
+    if args.panels!=1 and not args.stream_test:
+        parser.error("Multiple panels are available only in synthetic stream qualification.")
     if os.name!="nt":
         parser.error("Windows qualification only")
     from PySide6.QtCore import Qt, QTimer
@@ -56,6 +59,7 @@ def main():
     page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page)
     layout.addWidget(view)
+    panels=[(overlay,view,page)]
     user=ctypes.WinDLL("user32",use_last_error=True)
     user.GetForegroundWindow.restype=wintypes.HWND
     user.WindowFromPoint.argtypes=[wintypes.POINT]
@@ -76,7 +80,8 @@ def main():
         report["elapsedSeconds"]=round(time.monotonic()-started,2)
         args.self_test.write_text(json.dumps(report,indent=2),encoding="utf-8")
         finished.set()
-        overlay.close()
+        for widget,_,_ in reversed(panels):
+            widget.close()
         witness.close()
         app.quit()
     def watchdog():
@@ -120,10 +125,67 @@ def main():
             report["clickThroughVerified"]=False
             report["ok"]=len(report["states"])==len(fixtures()) and all(s["matches"] for s in report["states"])
             if args.stream_test and report["ok"]:
-                begin_stream()
+                prepare_stream_panels()
             else:
                 finish()
         except Exception as exc: finish(type(exc).__name__)
+    def prepare_stream_panels():
+        if args.panels==1:
+            begin_stream()
+            return
+        # Three independently positioned native windows, one Qt application
+        # and one off-the-record WebEngine profile. The identical templates
+        # make the single/three-panel workload comparison reproducible.
+        geometry=witness.screen().availableGeometry()
+        width=min(460,geometry.width()//3)
+        if width<280 or geometry.height()<440:
+            report["ok"]=False
+            finish("insufficient_test_desktop")
+            return
+        height=420
+        overlay.setGeometry(geometry.x(),geometry.y()+40,width,height)
+        remaining=set(range(1,args.panels))
+        def loaded(index,ok):
+            if finished.is_set(): return
+            if not ok:
+                report["ok"]=False
+                finish("multi_panel_load_failed")
+                return
+            remaining.discard(index)
+            if not remaining:
+                QTimer.singleShot(150,verify_panels)
+        def verify_panels():
+            report["multiPanel"]={"panelCount":len(panels),"sharedProfile":all(p.profile()==profile for _,_,p in panels),
+                "distinctPositions":len({(w.x(),w.y()) for w,_,_ in panels})==len(panels),
+                "allVisible":all(w.isVisible() for w,_,_ in panels),
+                "witnessForegroundAfterShow":user.GetForegroundWindow()==witness_id}
+            report["ok"]=report["ok"] and all(report["multiPanel"][k] for k in ("sharedProfile","distinctPositions","allVisible"))
+            if report["ok"]:
+                begin_stream()
+            else:
+                finish("multi_panel_geometry_failed")
+        for index in range(1,args.panels):
+            widget=QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
+                Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
+                Qt.WindowType.WindowDoesNotAcceptFocus)
+            widget.setWindowTitle(TITLE+" | "+str(index+1))
+            widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            widget.setGeometry(geometry.x()+width*index,geometry.y()+40,width,height)
+            stack=QVBoxLayout(widget)
+            stack.setContentsMargins(0,0,0,0)
+            browser=QWebEngineView(widget)
+            browser.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            browser.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            panel_page=QWebEnginePage(profile,browser)
+            panel_page.setBackgroundColor(QColor(0,0,0,0))
+            browser.setPage(panel_page)
+            stack.addWidget(browser)
+            panels.append((widget,browser,panel_page))
+            browser.loadFinished.connect(lambda ok,index=index:loaded(index,ok))
+            widget.show()
+            browser.setHtml(html)
     def begin_stream():
         # Independent receiver thread. Only the latest frame can wait for Qt.
         box=LatestFrame()
@@ -138,7 +200,8 @@ def main():
             timer.stop()
             latencies=sorted(state["latencies"])
             elapsed=max(.001,time.monotonic()-stream_start)
-            report["stream"]={"updates":state["updates"],"expiredWhileOpen":state["expiredSeen"],
+            report["stream"]={"updates":state["updates"],"panelCount":len(panels),
+                "verifiedPanelUpdates":state["updates"]*len(panels),"expiredWhileOpen":state["expiredSeen"],
                 "recoveredAfterTimeout":state["recovered"],"offlineAfterEOF":state["offlineAfterEOF"],
                 "elapsedSeconds":round(elapsed,2),
                 "callbackP95Ms":round(latencies[min(len(latencies)-1,int(.95*len(latencies)))],1) if latencies else None,
@@ -161,13 +224,17 @@ def main():
             connected=frame["connected"]
             expected="ROUTE ACTIVE" if connected else "OFFLINE"
             expected_next=frame.get("navigation",{}).get("nextSystem","—")
-            def received(raw):
-                state["pending"]=False
+            outstanding=set(range(len(panels)))
+            def received(index,raw):
                 if finished.is_set(): return
                 try:
                     observed=json.loads(raw)
-                    if observed!={"state":expected,"next":expected_next}:
+                    if observed!={"state":expected,"next":expected_next,"fits":True} or index not in outstanding:
                         raise ValueError("stream_render_mismatch")
+                    outstanding.remove(index)
+                    if outstanding:
+                        return
+                    state["pending"]=False
                     state["last"]=signature
                     state["updates"]+=1
                     state["latencies"].append((time.monotonic()-before)*1000)
@@ -182,10 +249,14 @@ def main():
                 except Exception:
                     report["ok"]=False
                     finish("stream_render_mismatch")
-            page.runJavaScript(script_for(frame)+"""; JSON.stringify({
+            js=script_for(frame)+"""; JSON.stringify({
                 state:document.getElementById('state').textContent,
-                next:document.getElementById('next').textContent
-            })""",0,received)
+                next:document.getElementById('next').textContent,
+                fits:document.documentElement.scrollWidth<=innerWidth+1 &&
+                    document.querySelector('.shell').getBoundingClientRect().bottom<=innerHeight+1
+            })"""
+            for index,(_,_,panel_page) in enumerate(panels):
+                panel_page.runJavaScript(js,0,lambda raw,index=index:received(index,raw))
         timer.timeout.connect(tick)
         timer.start()
         print("OVERLAY_STREAM_READY",flush=True)
