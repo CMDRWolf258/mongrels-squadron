@@ -119,7 +119,18 @@ with tempfile.TemporaryDirectory() as tmp:
             assert execute("return window.stateCheck.status")==500
             assert execute("return window.stateCheck.state.error")=="controller_state_failed"
             assert "private fixture" not in json.dumps(execute("return window.stateCheck.state"))
-        print("Real Chromium pairing, actual state builder, Scout reconnect and structured HTTP errors passed")
+        # Real browser layout checks at representative narrow and tablet widths.
+        # Only local synthetic labels are injected; no gameplay or provider requests.
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("""return [...document.querySelectorAll('.controller-tabs button')].every(b=>{
+                const r=b.getBoundingClientRect();return r.width>0 && r.height>=44 && r.left>=0 && r.right<=innerWidth+1;
+            })""")
+            if width==390:
+                assert execute("return getComputedStyle(document.querySelector('.controller-tabs')).gridTemplateColumns.split(' ').length===3")
+        call(prefix+"/window/rect",{"width":1280,"height":900})
+        print("Real Chromium pairing, actual state builder, Scout reconnect, structured HTTP errors and responsive tab geometry passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
