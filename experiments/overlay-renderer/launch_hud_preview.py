@@ -9,17 +9,18 @@ import sys
 def main():
     if sys.platform!="win32" or getattr(sys,"frozen",False):
         raise SystemExit("Advanced HUD preview requires Windows source checkout.")
-    if sys.argv[1:] not in ([],["--combat"],["--carrier"],["--logistics"],["--inventory"]):
-        raise SystemExit("Usage: launch_hud_preview.py [--combat | --carrier | --logistics | --inventory]")
+    if sys.argv[1:] not in ([],["--combat"],["--carrier"],["--logistics"],["--inventory"],["--operations"]):
+        raise SystemExit("Usage: launch_hud_preview.py [--combat | --carrier | --logistics | --inventory | --operations]")
     combat="--combat" in sys.argv[1:]
     carrier="--carrier" in sys.argv[1:]
     logistics="--logistics" in sys.argv[1:]
     inventory="--inventory" in sys.argv[1:]
+    operations="--operations" in sys.argv[1:]
     root=Path(__file__).resolve().parents[2]
     sys.path.insert(0,str(root/"downloads/mongrel-hud"))
     from mongrel_hud import main as hud_main
     from live_navigation_bridge import NavigationPreview
-    hud_main(preview_factory=lambda app:NavigationPreview(app,combat=combat,carrier=carrier,logistics=logistics,inventory=inventory))
+    hud_main(preview_factory=lambda app:NavigationPreview(app,combat=combat,carrier=carrier,logistics=logistics,inventory=inventory,operations=operations))
 
 if __name__=="__main__":
     main()
