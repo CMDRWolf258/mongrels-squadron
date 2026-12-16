@@ -28,6 +28,11 @@ assert w.status()=="health_timeout"
 beat(w,3,hidden)
 assert w.status()=="health_timeout"
 clock[0]=0
+w=make();clock[0]=31;beat(w,1,hidden);assert w.status()=="health_startup_timeout"
+clock[0]=0
+w=make();beat(w,1,hidden);assert w.status()=="running"
+beat(w,2,loading);assert w.status()=="health_readiness_lost"
+clock[0]=0
 w=make();beat(w,1,hidden);assert w.status()=="running"
 w.lease.close();assert w.status()=="health_closed"
 clock[0]=0
