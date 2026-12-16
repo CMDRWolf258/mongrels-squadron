@@ -86,6 +86,38 @@ with tempfile.TemporaryDirectory() as directory:
     assert studio.panel()["visible"] and not studio.save_button.isEnabled()
     studio.profile.setCurrentIndex(studio.profile.findData("navigation"))
     studio.instrument.setCurrentIndex(studio.instrument.findData("navigation"))
+    from PySide6.QtCore import Qt,QPointF
+    from PySide6.QtTest import QTest
+    from studio_geometry import screen_at,move_panel,resize_panel
+    from studio_layout import rectangle
+    assert screen_at(-500,0,screens)=="vertical"
+    assert screen_at(-500,-500,screens) is None
+    p=studio.panel()
+    move=move_panel(p,screens,"wide",5000,1300,"wide")
+    assert rectangle({**p,**move},screens,"wide")["rect"]==(3072,420,2048,980)
+    assert move_panel(p,screens,"wide",0,0,"missing") is None
+    # Real mouse gesture moves the selected instrument onto the other display.
+    app.processEvents()
+    viewport=studio.map.viewport()
+    source=studio.map.mapFromScene(studio.map.selected_rect.center())
+    dest=studio.map.mapFromScene(QPointF(2300,500))
+    QTest.mousePress(viewport,Qt.MouseButton.LeftButton,pos=source)
+    QTest.mouseMove(viewport,dest)
+    QTest.mouseRelease(viewport,Qt.MouseButton.LeftButton,pos=dest)
+    assert studio.panel()["screen"]=="wide" and studio.save_button.isEnabled()
+    assert studio.panel()["scale"]==1.25 and load(path)==saved
+    # Resize at the bottom-right handle; existing numeric controls follow.
+    rect=studio.map.selected_rect
+    source=studio.map.mapFromScene(rect.bottomRight()-QPointF(15,15))
+    dest=studio.map.mapFromScene(rect.bottomRight()-QPointF(700,350))
+    old_width=studio.panel()["width"]
+    QTest.mousePress(viewport,Qt.MouseButton.LeftButton,pos=source)
+    QTest.mouseMove(viewport,dest)
+    QTest.mouseRelease(viewport,Qt.MouseButton.LeftButton,pos=dest)
+    assert studio.panel()["width"]<old_width
+    assert studio.numbers["width"].value()==round(studio.panel()["width"]*100)
+    studio.revert()
+    assert studio.draft==saved and studio.panel()["screen"]=="vertical"
     screens.pop("vertical")
     studio.refresh_screens()
     assert "primary fallback" in studio.geometry_note.text()
