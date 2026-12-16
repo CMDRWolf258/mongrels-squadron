@@ -549,10 +549,6 @@ with TemporaryDirectory() as tmp:
         assert hud_request()[1]["cargo"]["priorityFaction"]=="Other"
         assert priority_request("auto")[1]["cargo"]["priorityMode"]=="auto"
         assert priority_request("Other")[0]==200
-        hud.publish(None)
-        assert priority_request("Other")[0]==409
-        hud.publish(sample)
-        assert hud_request()[1]["cargo"]["priorityMode"]=="auto"
         assert state["missionSyncStatus"]["ok"] and not state["missionSyncStatus"]["writeEnabled"]
         assert "ownerKey" not in json.dumps(state)
         assert state["missionIntelligence"]["fullBoard"]
@@ -560,6 +556,10 @@ with TemporaryDirectory() as tmp:
         assert restored["epoch"]==sample["hudObservation"]["epoch"]
         assert restored["commander"]=="Synthetic"
         assert restored["missions"][0]["missionId"]==2
+        hud.publish(None)
+        assert priority_request("Other")[0]==409
+        hud.publish(sample)
+        assert hud_request()[1]["cargo"]["priorityMode"]=="auto"
     finally:
         hud.close()
 print("Standalone mission ledger, active-ID restore, cargo allocation, gated write contract and HUD integration passed")
