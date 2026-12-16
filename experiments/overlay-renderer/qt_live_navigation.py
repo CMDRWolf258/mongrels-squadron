@@ -19,6 +19,9 @@ def main():
     from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
     from PySide6.QtWebEngineWidgets import QWebEngineView
     app=QApplication([])
+    # The preview can remain hidden indefinitely; closing/hiding its only
+    # window must not stop the application event loop.
+    app.setQuitOnLastWindowClosed(False)
     root=Path(__file__).resolve().parents[2]
     html=(root/"experiments/overlay-renderer/navigation.html").read_text(encoding="utf-8")
     sprite=(root/"shared/icons/mongrel.svg").read_text(encoding="utf-8")
@@ -49,6 +52,11 @@ def main():
     profile=QWebEngineProfile(widget)
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
+    layout.activate()
+    view.resize(widget.size())
+    # Keep the document active while its native window is hidden. Qt
+    # otherwise marks the WebEngine page invisible and may defer rendering.
+    page.setVisible(True)
     box=LatestFrame()
     Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
     timer=QTimer(widget);timer.setInterval(100)
@@ -66,13 +74,15 @@ def main():
         if not state["loaded"]: return
         frame=box.current()
         signature=json.dumps(frame,sort_keys=True)
-        if not frame["connected"]:
+        if not frame["connected"] and widget.isVisible():
             widget.hide()
+            page.setVisible(True)
         if state["pending"]:
             if time.monotonic()-state["started"]>2:
                 shutdown("render_timeout",True)
             return
         if signature==state["last"]: return
+        page.setVisible(True)
         state.update(pending=True,started=time.monotonic())
         def done(raw):
             state["pending"]=False
@@ -96,6 +106,7 @@ def main():
                 widget.show()
             else:
                 widget.hide()
+                page.setVisible(True)
             report(event="frame",state=observed["state"],visible=widget.isVisible())
         page.runJavaScript(script_for(frame)+"""; JSON.stringify({
             state:document.getElementById('state').textContent,
@@ -107,7 +118,9 @@ def main():
             shutdown("page_load_failed",True)
             return
         state["loaded"]=True
+        page.setVisible(True)
         report(event="ready",visible=widget.isVisible())
+        QTimer.singleShot(0,tick)
     view.loadFinished.connect(loaded)
     timer.start()
     QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] else None)
