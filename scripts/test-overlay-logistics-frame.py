@@ -39,6 +39,11 @@ assert empty["remaining"]==0 and empty["deliveryTrips"]==0
 nav=fixtures()[0][0]
 combined={**nav,"logistics":result}
 assert decode(encode(combined))==combined
+mining={"verifiedBody":True,"body":nav["currentSystem"]+" 3 A","localOnly":False,
+        "signal":2,"center":{"nav":{"distance":0,"bearing":0,"relative":0}}}
+mixed={**combined,"mining":mining}
+assert decode(encode(mixed))==mixed
+assert decode(encode({**nav,"mining":mining}))=={**nav,"mining":mining}
 assert "logistics" not in decode(encode({**combined,"connected":False}))
 assert decode(encode({"schema":1,"connected":False,"logistics":saved}))["logistics"]==saved
 assert decode(encode({**combined,"logistics":{**result,"private":"not sent"}}))==combined
