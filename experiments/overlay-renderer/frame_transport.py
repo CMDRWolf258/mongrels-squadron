@@ -8,7 +8,8 @@ import json
 import math
 from threading import Lock
 import time
-from frame_contract import navigation_frame
+from frame_contract import navigation_frame, mapping, label
+from mining_frame import number, CENTRAL_SYSTEM
 
 MAX_BYTES=16384
 MAX_AGE=5.0
@@ -24,7 +25,53 @@ def sanitize(frame):
         nav={**nav,"currentSystem":frame.get("currentSystem")}
     state={"system":{"name":frame.get("currentSystem")},"navigation":nav,
            "savedNavigation":frame.get("savedNavigation")}
-    return navigation_frame(state,connected=frame["connected"],age=0)
+    result = navigation_frame(state,connected=frame["connected"],age=0)
+    mining = sanitize_mining(frame.get("mining"), result)
+    if mining is not None:
+        result["mining"] = mining
+    return result
+
+def sanitize_mining(value, frame):
+    """Receiver-side display allowlist; source must verify actual body IDs.
+    
+    Reject contradictory system/body and mode, never expose source records.
+    Missing mining does not invalidate a legitimate navigation frame.
+    """
+    value = mapping(value)
+    system = label(frame.get("currentSystem"))
+    body = label(value.get("body"))
+    if (frame.get("connected") is not True or value.get("verifiedBody") is not True
+            or not system or not body or not body.casefold().startswith((system+" ").casefold())
+            or type(value.get("localOnly")) is not bool
+            or value["localOnly"] != (system.casefold() != CENTRAL_SYSTEM.casefold())):
+        return None
+    result = {"verifiedBody":True,"body":body,"localOnly":value["localOnly"]}
+    signal = value.get("signal")
+    if type(signal) is not int or not 1 <= signal <= 1000000:
+        return result
+    result["signal"] = signal
+    for kind in ("center","deposit"):
+        target = value.get(kind)
+        if not isinstance(target,dict):
+            continue
+        clean = {}
+        if kind == "deposit" and label(target.get("commodity")):
+            clean["commodity"] = label(target["commodity"])
+        nav = mapping(target.get("nav"))
+        values = {}
+        distance = number(nav.get("distance"),0,1e10)
+        bearing = number(nav.get("bearing"),0,360)
+        relative = number(nav.get("relative"),-180,180)
+        if distance is not None:
+            values["distance"] = distance
+        if bearing is not None and bearing < 360:
+            values["bearing"] = bearing
+            if relative is not None:
+                values["relative"] = relative
+        if values:
+            clean["nav"] = values
+        result[kind] = clean
+    return result
 
 def encode(frame):
     raw=json.dumps(sanitize(frame),ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
