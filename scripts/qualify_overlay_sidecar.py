@@ -1,0 +1,74 @@
+"""Internal CI only: create, install and qualify an actual frozen sidecar.
+
+The inert alternate version is never executed; it exercises pointer rollback
+to the real package. No installed user files or network endpoints are touched.
+"""
+from pathlib import Path
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+from sidecar_install import (CHANNEL,EXE,MANIFEST,MAX_ARCHIVE,MAX_MANIFEST,
+    REV,activate,active_executable,pointer,rollback,sha,stage,validate_manifest,verify)
+
+def archive_bundle(bundle,archive,commit):
+    files={}
+    for path in sorted(bundle.rglob("*")):
+        if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
+            raise ValueError("Unexpected link in build")
+        if path.is_file():
+            files[path.relative_to(bundle).as_posix()]={"size":path.stat().st_size,"sha256":sha(path)}
+    manifest=validate_manifest({"schema":1,"channel":CHANNEL,"commit":commit,"files":files})
+    raw=json.dumps(manifest,sort_keys=True,separators=(",",":")).encode("utf-8")
+    if len(raw)>MAX_MANIFEST: raise ValueError("Manifest exceeds limit")
+    with zipfile.ZipFile(archive,"x",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+        for name in files:
+            z.write(bundle/name,name)
+        z.writestr(MANIFEST,raw)
+    if archive.stat().st_size>MAX_ARCHIVE: raise ValueError("Archive exceeds limit")
+    return manifest
+
+def main():
+    bundle=Path(sys.argv[1]).resolve()
+    commit=os.environ.get("GITHUB_SHA","")
+    if not REV.fullmatch(commit): raise ValueError("Exact CI source revision required")
+    with tempfile.TemporaryDirectory(prefix="mongrel-sidecar-ci-") as temp:
+        work=Path(temp)
+        root=work/"installed"
+        archive=work/"candidate.zip"
+        manifest=archive_bundle(bundle,archive,commit)
+        digest=sha(archive)
+        print(json.dumps({"commit":commit,"archiveBytes":archive.stat().st_size,
+            "sha256":digest,"fileCount":len(manifest["files"])}),flush=True)
+        path=stage(archive,root,digest,commit)
+        assert active_executable(root) is None
+        activate(root,commit)
+        assert active_executable(root)==path/EXE
+        # Simulate a different staged version with inert bytes only.
+        alternate="0"*40 if commit!="0"*40 else "1"*40
+        fixture=work/"inert.zip"
+        content=b"Inert rollback fixture. Never execute."
+        with zipfile.ZipFile(fixture,"x") as z:
+            z.writestr(EXE,content)
+            z.writestr(MANIFEST,json.dumps({"schema":1,"channel":CHANNEL,
+                "commit":alternate,"files":{EXE:{"size":len(content),
+                "sha256":hashlib.sha256(content).hexdigest()}}}))
+        stage(fixture,root,sha(fixture),alternate)
+        activate(root,alternate)
+        assert pointer(root)["previous"]==commit
+        rollback(root)
+        exe=active_executable(root)
+        assert exe==path/EXE
+        # Run the exact installed executable, not a second copied bundle.
+        subprocess.run([sys.executable,str(ROOT/"scripts/test-overlay-unified-preview.py"),
+            "--installed-package",str(exe)],check=True,timeout=180,cwd=work)
+        assert verify(path,commit)==manifest
+        print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
+
+if __name__=="__main__": main()
