@@ -3019,12 +3019,13 @@ function renderOwnShipDisplay(display){
   el("ownShipName").textContent=own.name||own.type||"YOUR SHIP";
   el("ownShields").textContent=own.shieldsUp===true?"UP":own.shieldsUp===false?"DOWN":"—";
   el("ownHull").textContent=pct(own.hullHealth);
-  el("ownCurrentJump").textContent=valid(own.currentJumpRange)?own.currentJumpRange.toFixed(2)+" LY":"—";
-  el("ownUnladenJump").textContent=valid(own.maxJumpRange)?own.maxJumpRange.toFixed(2)+" LY":"—";
+  var format=(v,u,d)=>valid(v)&&(d!==0||Number.isSafeInteger(v))?v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
+  el("ownCurrentJump").textContent=format(own.currentJumpRange," LY",2);
+  el("ownUnladenJump").textContent=format(own.maxJumpRange," LY",2);
   var total=valid(status.fuelMain)&&valid(status.fuelReserve)?status.fuelMain+status.fuelReserve:null;
-  el("ownFuel").textContent=total!==null?total.toFixed(1)+" t":valid(status.fuelMain)?status.fuelMain.toFixed(1)+" t (main only)":"—";
-  el("ownCargo").textContent=Number.isInteger(status.cargo)&&status.cargo>=0?status.cargo.toLocaleString()+" t":"—";
-  el("ownMass").textContent=valid(own.currentMass)?own.currentMass.toFixed(1)+" t":"—";
+  el("ownFuel").textContent=valid(total)?format(total," t",1):valid(status.fuelMain)?format(status.fuelMain," t",1)+" (main only)":"—";
+  el("ownCargo").textContent=format(status.cargo," t",0);
+  el("ownMass").textContent=format(own.currentMass," t",1);
   var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4)?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
 }
 function render(){
