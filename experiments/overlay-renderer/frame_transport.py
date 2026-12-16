@@ -45,6 +45,9 @@ def sanitize(frame):
     carrier = sanitize_carrier(frame.get("carrier"),result["connected"])
     if carrier is not None:
         result["carrier"] = carrier
+    logistics = sanitize_logistics(frame.get("logistics"),result["connected"])
+    if logistics is not None:
+        result["logistics"] = logistics
     return result
 
 def sanitize_mining(value, frame):
