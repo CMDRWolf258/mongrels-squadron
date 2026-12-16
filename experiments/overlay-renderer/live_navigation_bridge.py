@@ -200,12 +200,17 @@ class NavigationPreview:
             return (self.app.store.data.get("profile","combat")==self.studio_profile and
                     self.app.layout_snapshot().get("masterVisible") is True)
 
-    def start(self):
-        if self.proc is not None:
-            raise RuntimeError("preview_already_started")
+    def launch_spec(self):
+        """Source-only preview by default; installed adapter supplies its own verified command."""
         if getattr(sys,"frozen",False) or sys.platform!="win32" or importlib.util.find_spec("PySide6") is None:
             raise RuntimeError("preview_requires_source_windows_qt")
         child=Path(__file__).with_name("qt_live_navigation.py")
+        return [sys.executable,str(child)],{}
+
+    def start(self):
+        if self.proc is not None:
+            raise RuntimeError("preview_already_started")
+        command,options=self.launch_spec()
         studio_options=[]
         if self.studio_path is not None:
             from studio_layout import load,PROFILES
@@ -218,8 +223,8 @@ class NavigationPreview:
             studio_options=["--studio-layout",str(self.studio_path),"--studio-profile",self.studio_profile]
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
-        self.proc=subprocess.Popen([sys.executable,str(child),*(["--unified"] if self.unified else ["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"]),*studio_options],stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self.proc=subprocess.Popen([*command,*(["--unified"] if self.unified else ["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"]),*studio_options],stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)
         if (self.unified and "miningCompass" in self.selected) or (not self.unified and not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts)):
             self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
