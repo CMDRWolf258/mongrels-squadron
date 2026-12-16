@@ -10,6 +10,7 @@ from threading import Lock
 import time
 from frame_contract import navigation_frame, mapping, label
 from mining_frame import number, CENTRAL_SYSTEM
+from survey_frame import sanitize_survey
 
 MAX_BYTES=16384
 MAX_AGE=5.0
@@ -29,6 +30,9 @@ def sanitize(frame):
     mining = sanitize_mining(frame.get("mining"), result)
     if mining is not None:
         result["mining"] = mining
+    survey = sanitize_survey(frame.get("survey"),result)
+    if survey is not None:
+        result["survey"] = survey
     return result
 
 def sanitize_mining(value, frame):
