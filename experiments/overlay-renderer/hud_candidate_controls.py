@@ -7,9 +7,9 @@ from installed_preview import InstalledPreview,open_studio
 from studio_supervisor import StudioSupervisor
 
 class CandidateSupervisor(StudioSupervisor):
-    def __init__(self,app,layout,sidecar,**kwargs):
+    def __init__(self,app,layout,sidecar,*,user_runtime=None,**kwargs):
         super().__init__(app,layout,mode="unified",
-            factory=partial(InstalledPreview,sidecar_root=sidecar),**kwargs)
+            factory=partial(InstalledPreview,sidecar_root=sidecar,user_runtime=user_runtime),**kwargs)
         self.enabled=Event()
         self.retry_requested=Event()
 
@@ -25,10 +25,11 @@ class CandidateSupervisor(StudioSupervisor):
 
 class CandidateControls:
     """Tk-thread-only controls; expensive verification/launch on worker threads."""
-    def __init__(self,root,supervisor,sidecar,layout,studio_launcher=open_studio):
+    def __init__(self,root,supervisor,sidecar,layout,studio_launcher=open_studio,*,user_runtime=None):
         self.root,self.supervisor=root,supervisor
         self.sidecar,self.layout=Path(sidecar),Path(layout)
-        self.studio_launcher=studio_launcher
+        self.studio_launcher=studio_launcher if user_runtime is None else partial(studio_launcher,user_runtime=user_runtime)
+        self.runtime_note=("USER-MANAGED RUNTIME — not verified by Mongrel. " if user_runtime is not None else "")
         self.lock=Lock()
         self.studio=None
         self.editor_worker=None
@@ -87,7 +88,7 @@ class CandidateControls:
         self.retry.config(state="normal" if enabled else "disabled")
         self.status.config(text=("Advanced: "+status.replace("_"," ") if enabled else "Legacy renderer active"))
         with self.lock: note=self.editor_status
-        self.note.config(text=(note+" · " if note else "")+"Legacy overlays remain available. Preview is session-only.")
+        self.note.config(text=self.runtime_note+(note+" · " if note else "")+"Legacy overlays remain available. Preview is session-only.")
 
     def refresh(self):
         if self.closed: return

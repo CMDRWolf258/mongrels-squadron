@@ -41,3 +41,26 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError: pass
         else: raise AssertionError("unverified executable accepted")
 print("Installed bridge: verified command, isolated environment, unified supervisor and explicit Studio launch passed")
+
+# User-managed launch is separate and does not pass through official verification.
+from installed_preview import user_runtime_executable
+with tempfile.TemporaryDirectory() as tmp:
+    base=Path(tmp)
+    official=base/"official";official.mkdir()
+    custom=base/"custom";custom.mkdir()
+    exe=custom/"MongrelOverlayCandidate.exe";exe.write_bytes(b"explicit user-selected runtime")
+    nested=official/"modified";nested.mkdir()
+    (nested/exe.name).write_bytes(b"inert")
+    for path in (official,nested,base):
+        try: user_runtime_executable(official,path)
+        except ValueError: pass
+        else: raise AssertionError("overlapping official and custom storage accepted")
+    with patch("installed_preview.sys.platform","win32"),patch("installed_preview.active_executable") as verified:
+        command,options=sidecar_command(official,"--renderer",user_runtime=custom)
+        assert command==[str(exe.resolve()),"--renderer"]
+        assert Path(options["cwd"])==custom.resolve()
+        with patch("installed_preview.subprocess.Popen") as launch:
+            open_studio(official,base/"layout.json",user_runtime=custom)
+            assert launch.call_args.args[0][:2]==[str(exe.resolve()),"--studio"]
+        verified.assert_not_called()
+print("Explicit user-managed renderer and Studio paths are separate from official integrity and update selection")
