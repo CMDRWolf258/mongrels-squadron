@@ -39,6 +39,10 @@ assert fallback["scoutNearby"]["origin"]=="Website origin"
 assert f["localIntel"]["population"]==0 and f["localIntel"]["security"]=="High"
 assert f["localIntel"]["factions"][1]["influence"]==0
 assert "localIntel" not in project({**snapshot,"journalSystem":{**obs,"address":"124"}})
+assert "factions" not in project({**snapshot,"journalSystem":{k:v for k,v in obs.items() if k!="factions"}})["localIntel"]
+long_name="𐐀"*179+"A"
+long_other="𐐀"*179+"B"
+assert "localIntel" not in project({**snapshot,"system":{**system,"name":long_name},"journalSystem":{**obs,"system":long_other}})
 assert "localIntel" not in project({**snapshot,"journalSystem":{**obs,"timestamp":stamp(-1)}})
 for stale in (project(age=6),project(connected=False),project({**snapshot,"siteFeedStatus":{"ok":False}}),
               project({**snapshot,"siteFeed":{**feed,"generatedAt":stamp(301)}})):
@@ -56,7 +60,7 @@ stale=project(connected=False)
 assert decode(encode(stale))["scoutBoard"]==stale["scoutBoard"]
 long="𐐀"*180
 big=project({**snapshot,"siteFeed":{**feed,"scout":{**feed["scout"],"jobs":[
-    {"system":long+str(i),"coords":[i+1,0,0],"status":long,"bonusReason":long,
+    {"system":long[:179]+str(i),"coords":[i+1,0,0],"status":long,"bonusReason":long,
      "coordinateSource":long,"observedAt":long,"latestScoutAt":long,"claimExpiresAt":long} for i in range(10)]}},
     "journalSystem":{**obs,"factions":[{"name":long,"state":long,"government":long,"allegiance":long} for _ in range(10)]}})
 assert big["scoutBoard"]["omitted"]==2 and big["scoutNearby"]["omitted"]==2 and big["localIntel"]["omitted"]==2
