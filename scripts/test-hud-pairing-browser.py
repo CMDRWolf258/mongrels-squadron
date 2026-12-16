@@ -164,6 +164,38 @@ with tempfile.TemporaryDirectory() as tmp:
         execute("window.renderOverlay(null)")
         assert execute("return document.getElementById('state').textContent")=="OFFLINE"
         print("Overlay Lab: browser geometry, long names, progress, refueling, unknown, saved, arrival and disconnect states passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/flagship-showcase.html").as_uri()})
+        wait("return typeof window.renderShowcase==='function'")
+        assert execute("return document.querySelector('#center .range').textContent")=="1.24 km"
+        assert execute("return document.querySelector('#center .turn').textContent")=="24° LEFT"
+        assert execute("return document.querySelector('#deposit .turn').textContent")=="22° RIGHT"
+        assert execute("return document.querySelector('#center .arrow').style.transform")=="rotate(-24deg)"
+        assert execute("return document.querySelectorAll('#targets .priority').length")==3
+        assert execute("return document.querySelector('#targets .gain').textContent")=="+610,000–920,000 Cr"
+        assert execute("return document.getElementById('more').textContent")=="+ 1 FURTHER CANDIDATES"
+        execute("""window.renderShowcase({...showcaseFixture,mining:{...showcaseFixture.mining,
+          center:{nav:{distance:0,bearing:90,relative:null}},
+          deposit:{nav:{distance:null,bearing:null,relative:null}}},survey:{...showcaseFixture.survey,historicalOnly:true}})""")
+        assert execute("return document.querySelector('#center .range').textContent")=="0 m"
+        assert execute("return document.querySelector('#center .mode').textContent")=="NORTH-UP"
+        assert execute("return document.querySelector('#center .top').textContent")=="N"
+        assert execute("return document.querySelector('#center .arrow').style.transform")=="rotate(90deg)"
+        assert execute("return document.querySelector('#center .turn').textContent")=="—"
+        assert execute("return document.querySelector('#deposit .arrow').style.display")=="none"
+        assert execute("return document.getElementById('surveyStatus').textContent")=="HISTORICAL"
+        execute("window.renderShowcase({...showcaseFixture,connected:false})")
+        assert execute("return document.querySelector('#center .arrow').style.display")=="none"
+        assert execute("return document.querySelectorAll('#targets .priority').length")==0
+        assert execute("return document.getElementById('surveyStatus').textContent")=="OFFLINE"
+        execute("window.renderShowcase({...showcaseFixture,mining:{...showcaseFixture.mining,verifiedBody:false},survey:{...showcaseFixture.survey,verifiedSystem:false}})")
+        assert execute("return document.querySelector('#deposit .arrow').style.display")=="none"
+        assert execute("return document.querySelectorAll('#targets .priority').length")==0
+        execute("window.renderShowcase({...showcaseFixture,mining:{...showcaseFixture.mining,body:'X'.repeat(180)},survey:{...showcaseFixture.survey,system:'Y'.repeat(180)}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Flagship showcase: compass direction, missing heading/target, scope, estimated gains, historical, offline and narrow layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
