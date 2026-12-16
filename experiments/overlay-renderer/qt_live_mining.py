@@ -65,6 +65,7 @@ class MiningPanel:
             from appearance import appearance_html
             html=appearance_html(html,placement["appearance"],placement["motion"])
             self.view.setZoomFactor(placement["scale"])
+            self.report(event="studio_window",title=self.title,rect=self.widget.geometry().getRect(),scale=self.view.zoomFactor(),visible=self.widget.isVisible())
         self.view.setHtml(html)
 
     def on_load(self, ok):
