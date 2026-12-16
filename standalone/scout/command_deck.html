@@ -79,6 +79,25 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 @media(max-width:1000px){.command-layout{grid-template-columns:1fr}.status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.identity{gap:18px}}
 @media(max-height:650px){aside{gap:8px;padding-top:12px}nav button{padding-top:7px;padding-bottom:7px}.foot{margin-top:8px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+/* Keep long observed identities and action labels inside their cards. */
+.identity>div,header>div,.pref-row>div,.tactical-info div>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.service .muted,.action,.chip,.pref-row strong,.squadron-field>span{overflow-wrap:anywhere;min-width:0}
+.squadron-records{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+.dial{max-width:100%;aspect-ratio:1;height:auto}
+@media(max-width:700px){
+  header{flex-wrap:wrap}
+  .status-grid{grid-template-columns:1fr}
+  .identity{gap:14px}
+  .pref-row{gap:10px;flex-wrap:wrap}
+}
+@media(max-width:480px){
+  main{padding:10px}
+  .instrument-panel,.tactical,.hero{padding:10px}
+  .timeline-row{grid-template-columns:minmax(0,1fr)}
+  .timeline-row .amount{grid-column:auto}
+  .tactical-info div{flex-wrap:wrap;gap:5px}
+  .tactical-info strong{max-width:100%;text-align:left}
+}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Development · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
