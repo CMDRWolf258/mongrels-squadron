@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.36"
+PLUGIN_VERSION = "1.14.37"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -3494,13 +3494,13 @@ class MiningSession:
         if s and s["active"]:
             changed_system = bool(address and s["address"] and str(address) != s["address"])
             changed_ship = bool(ship and s["ship"] and str(ship) != s["ship"])
-            if changed_system or changed_ship or kind in {"Docked","FSDJump","CarrierJump","SupercruiseEntry","LoadGame","Shutdown","Died","ShipyardSwap"}:
+            if changed_system or changed_ship or kind in {"Docked","FSDJump","CarrierJump","SupercruiseEntry","LoadGame","Shutdown","Died","ShipyardSwap","ShipyardNew","ShipyardBuy"}:
                 s["active"] = False
                 s["ended"] = at
                 s["reason"] = "Scope changed" if changed_system or changed_ship else str(kind)
         refined = kind == "MiningRefined" and not in_srv
         pickup = kind == "CollectCargo" and in_srv
-        if not (refined or pickup):
+        if not (refined or pickup) or not owner or not system or not address or not ship:
             return
         raw = entry.get("Type")
         key = _commodity_key(raw)
@@ -3515,6 +3515,11 @@ class MiningSession:
             return
         item = group.setdefault(key, {"key":key,"name":_commodity_display(raw,entry.get("Type_Localised"))[:100],"count":0})
         # Identical timestamp/type/count can be distinct legitimate journal events.
+        if item["count"]+qty>2**31-1:
+            s["active"]=False
+            s["ended"]=at
+            s["reason"]="Observation limit reached"
+            return
         item["count"] += qty
         s["last"], s["lastAt"] = at, entry["timestamp"]
 
@@ -3530,7 +3535,7 @@ class MiningSession:
         result = {"status":"active" if s["active"] else "ended","startedAt":s["startedAt"],"lastAt":s["lastAt"],"endReason":s["reason"],"system":s["system"],"elapsedSeconds":elapsed,"refined":rows,"surfacePickups":surface,"refinedTons":total,"refinedPerHour":rate,"hold":None,"fillSeconds":None,"holdValue":None,"outputValue":None,"revenuePerHour":None,"priceSource":None}
         # Current ship inventory is not the session's mined output.
         cargo_at = self.stamp(cargo.get("updatedAt")) if isinstance(cargo, Mapping) else None
-        if cargo_at is not None and cargo_at >= s["last"] and s["active"] and cargo.get("vessel") == "Ship":
+        if cargo_at is not None and s["last"] <= cargo_at <= now and s["active"] and cargo.get("vessel") == "Ship":
             used, capacity, free, limpets = (cargo.get(k) for k in ("used","capacity","free","limpets"))
             if all(type(v) is int and v >= 0 for v in (used,capacity,free,limpets)) and used <= capacity and free == capacity-used and limpets <= used:
                 result["hold"] = {"used":used,"capacity":capacity,"free":free,"limpets":limpets,"at":cargo["updatedAt"]}
