@@ -30,9 +30,21 @@ jobs:
           if ($exitCode -ne 0 -or -not (Test-Path overlay-report.json)) { throw "Overlay host failed" }
           $result = Get-Content overlay-report.json -Raw | ConvertFrom-Json
           if (-not $result.ok -or $result.renderer -ne 'edgechromium' -or $result.states.Count -ne 5) { throw "Overlay host did not qualify synthetic rendering" }
+      - name: Probe hidden startup and native input routing
+        shell: pwsh
+        run: |
+          python experiments/overlay-renderer/host.py --native-probe --self-test overlay-native-report.json
+          $exitCode = $LASTEXITCODE
+          if (-not (Test-Path overlay-native-report.json)) { throw "Native probe produced no report" }
+          Get-Content overlay-native-report.json
+          # The experiment may disprove the host approach. Preserve the
+          # negative evidence without weakening the baseline renderer check.
+          if ($exitCode -ne 0) { Write-Warning "Native overlay candidate did not qualify; review the report before further integration." }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: overlay-host-report
-          path: overlay-report.json
+          path: |
+            overlay-report.json
+            overlay-native-report.json
           if-no-files-found: ignore
