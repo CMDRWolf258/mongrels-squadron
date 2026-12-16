@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.35"
+PLUGIN_VERSION = "1.14.36"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -306,6 +306,8 @@ _hud_srv_cargo_ghosts: dict[str, dict[str, int]] = {}
 _hud_srv_vehicle: dict[str, bool] = {}
 # Ship inventory reconstructed from confirmed CargoTransfer events, until Ship Cargo refresh.
 _hud_ship_transfer_rows: dict[str, list[dict[str, Any]]] = {}
+# A new hull/session cannot inherit cargo from the preceding one.
+_hud_cargo_waiting: set[str] = set()
 
 
 _surveyor_instance: Any = None
@@ -4915,6 +4917,10 @@ def _build_local_cargo_state(cmdr: Any, state: Mapping[str, Any], timestamp: Any
                              *, srv_ghosts: Optional[Mapping[str, int]] = None) -> Optional[dict[str, Any]]:
     if not isinstance(state, Mapping):
         return None
+    raw = state.get("CargoJSON")
+    if not (isinstance(raw, Mapping) and isinstance(raw.get("Inventory"), list)
+            or isinstance(state.get("Cargo"), Mapping)):
+        return None
     vessel, rows = _cargo_inventory_from_edmc_state(state, srv_ghosts=srv_ghosts)
     # The feature is specifically ship cargo. Keep the most recent ship snapshot
     # while the commander is driving an SRV instead of replacing it with SRV cargo.
@@ -5162,6 +5168,32 @@ def _update_hud_cargo_from_edmc_state(cmdr: Any, state: Mapping[str, Any], times
                                       entry: Optional[Mapping[str, Any]] = None) -> None:
     event = entry if isinstance(entry, Mapping) else {}
     corrections = _hud_cargo_ghost_adjustments(cmdr, event)
+    commander = _cmdr_cache_key(cmdr)
+    kind = event.get("event")
+    if kind in {"LoadGame", "ShipyardSwap", "ShipyardNew", "ShipyardBuy"}:
+        with _hud_condition:
+            _hud_cargo_waiting.add(commander)
+            _hud_ship_transfer_rows.pop(commander, None)
+            _mission_sync_cargo_source.pop(commander, None)
+            _hud_state["cargo"] = None
+            _hud_condition.notify_all()
+        return
+    with _hud_condition:
+        waiting = commander in _hud_cargo_waiting
+    if waiting:
+        # EDMC may retain the previous ship's inventory on unrelated callbacks.
+        # Only an explicit Ship Cargo event (or its matching sidecar) releases it.
+        raw = state.get("CargoJSON")
+        ship_event = kind == "Cargo" and str(event.get("Vessel") or "").casefold() == "ship"
+        matched_sidecar = (isinstance(raw, Mapping)
+                           and str(raw.get("Vessel") or "").casefold() == "ship"
+                           and isinstance(raw.get("Inventory"), list)
+                           and bool(event.get("timestamp"))
+                           and raw.get("timestamp") == event.get("timestamp"))
+        if not ship_event or not (isinstance(event.get("Inventory"), list)
+                                   or _optional_int(event.get("Count")) == 0
+                                   or matched_sidecar):
+            return
     transferred = _hud_ship_transfer_inventory(cmdr, state, event)
     source_state = state
     if transferred is not None:
@@ -5180,7 +5212,8 @@ def _update_hud_cargo_from_edmc_state(cmdr: Any, state: Mapping[str, Any], times
     # cargo, stale EDMC CargoJSON, or lose MissionID reservations.
     _, local_rows = _cargo_inventory_from_edmc_state(source_state, srv_ghosts=corrections)
     with _hud_condition:
-        _mission_sync_cargo_source[_cmdr_cache_key(cmdr)] = {
+        _hud_cargo_waiting.discard(commander)
+        _mission_sync_cargo_source[commander] = {
             "CargoJSON": _hud_cargo_rows_as_ship_json(local_rows),
             "CargoCapacity": source_state.get("CargoCapacity"),
         }
