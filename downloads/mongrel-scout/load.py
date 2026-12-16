@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.38"
+PLUGIN_VERSION = "1.14.39"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -6535,11 +6535,19 @@ def _build_realtime_activity_payload(
             return None
         if count <= 0 or not (avg_price > 0 and total > 0 and profit > 0):
             return None
+        if not all(n.is_integer() for n in (total,avg_price,sell_price)) or sell_price*count!=total:
+            return None
+        raw=str(entry.get("Type") or "").strip()
+        if len(raw)>128 or not re.fullmatch(r"(?:\$[a-z0-9_-]+_name;|[a-z0-9_-]+)",raw,re.I):
+            return None
+        code=_commodity_key(raw)
+        code={"limpets":"drones","lowtemperaturediamonds":"lowtemperaturediamond"}.get(code,code)
         return {
             **base,
             "stationFaction": str(trade_sale["stationFaction"])[:120],
             "stationType": str(trade_sale["stationType"])[:80],
             "commodity": _commodity_display(entry.get("Type"), entry.get("Type_Localised")),
+            "commodityCode": code,
             "count": count,
             "sellPrice": sell_price,
             "total": total,
@@ -6720,7 +6728,7 @@ def _next_trade_sale_ordinal(cmdr: str, sale: Mapping[str, Any]) -> int:
     fingerprint = json.dumps([
         _cmdr_cache_key(cmdr), str(sale.get("timestamp") or ""),
         str(sale.get("systemAddress") or ""), str(sale.get("station") or "").casefold(),
-        str(sale.get("commodity") or "").casefold(), sale.get("count"),
+        str(sale.get("commodityCode") or sale.get("commodity") or "").casefold(), sale.get("count"),
         sale.get("total"), sale.get("sellPrice"),
     ], separators=(",", ":"), ensure_ascii=False)
     with _activity_lock:
