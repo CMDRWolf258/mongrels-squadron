@@ -1,6 +1,6 @@
 ## Scout 1.14.37 — Mining session reliability
 
-Align mining-session context requirements with standalone Scout, end sessions on additional shipyard changes, bound legacy output totals, and withhold cargo/fill estimates if a cargo timestamp is in the future.
+Align mining-session context requirements with standalone Scout, end sessions on additional shipyard changes, bound legacy output totals, and withhold cargo/fill estimates if a cargo timestamp is in the future. Hold valuation excludes mission-reserved cargo; newer empty market observations invalidate older standalone quotes.
 
 ## Scout 1.14.36 — Ship cargo context
 
