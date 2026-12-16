@@ -6,6 +6,7 @@ on:
       - 'shared/icons/**'
       - 'scripts/test-overlay-qt-stream.py'
       - 'scripts/test-overlay-preview-child.py'
+      - 'scripts/test-overlay-mining-frame.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -19,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify mining display projection
+        run: python scripts/test-overlay-mining-frame.py
       - run: python -m pip install -r experiments/overlay-renderer/requirements-qt.txt psutil==6.1.1
       - name: Run isolated Qt compositor and input probe
         shell: pwsh
