@@ -11,6 +11,7 @@ from threading import Event, Thread
 import time
 from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE
+from surface_observation import SurfaceObservation
 
 def capture_navigation(app,clock=None):
     # Capture connection, timestamp, and route projection under the SAME
@@ -69,21 +70,25 @@ class NavigationPreview:
         self.stop_event=Event()
         self.proc=None
         self.worker=None
+        self.surface=SurfaceObservation(app)
     def start(self):
         if self.proc is not None:
             raise RuntimeError("preview_already_started")
         if getattr(sys,"frozen",False) or sys.platform!="win32" or importlib.util.find_spec("PySide6") is None:
             raise RuntimeError("preview_requires_source_windows_qt")
         child=Path(__file__).with_name("qt_live_navigation.py")
-        self.proc=subprocess.Popen([sys.executable,str(child)],stdin=subprocess.PIPE,
+        if getattr(self.app,"surface_preview_observer",None) is not None:
+            raise RuntimeError("surface_preview_already_installed")
+        self.proc=subprocess.Popen([sys.executable,str(child),"--mining"],stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
         self.worker.start()
     def _produce(self):
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_navigation(self.app)
+                    frame=capture_panels(self.app,self.surface)
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                 self.proc.stdin.write(encode(frame))
@@ -96,6 +101,9 @@ class NavigationPreview:
             except OSError: pass
     def stop(self):
         self.stop_event.set()
+        if getattr(self.app,"surface_preview_observer",None) is self.surface:
+            self.app.surface_preview_observer=None
+            self.surface()
         if self.proc is None: return
         # A dead or hung consumer cannot block HUD shutdown.
         try:
