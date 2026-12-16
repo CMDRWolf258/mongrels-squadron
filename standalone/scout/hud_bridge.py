@@ -31,6 +31,7 @@ from hud_navigation import NavigationRuntime
 from hud_exploration import exploration_state
 from mining_archive import read_archive,write_archive,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
 from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
+from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 
 PORT=43857
 MAX_AGE=5
@@ -175,6 +176,7 @@ class HudBridge:
         self.latest_seq=0
         self.preferences_root=preferences_root
         self.intelligence=None
+        self.community=CommunityLookup()
         self.mining_reader=read_archive
         self.mining_writer=write_archive
         self.alert_writer=acknowledge
@@ -346,6 +348,8 @@ class HudBridge:
                     persistent=state["exploration"].get("persistentLedger") is True
                     if persistent and self.surveyor_enabled:
                         state["supportedCapabilities"].append("explorationControl")
+                        state["supportedCapabilities"].append("communityExploration")
+                        state["explorationCommunityEnabled"]=bool(snapshot.get("explorationCommunityEnabled"))
                         state["unsupportedCapabilities"].remove("explorationControl")
                     state["explorationStatus"]={"ok":True,"historicalOnly":not persistent,
                         "coverage":"migrated_and_observed_journal" if persistent else "bounded_replay"}
@@ -396,7 +400,7 @@ class HudBridge:
 
     def surveyor_command(self,body):
         from persistent_surveyor import ACTIONS
-        if not isinstance(body,dict) or body.get("action") not in ACTIONS:
+        if not isinstance(body,dict) or body.get("action") not in ACTIONS+COMMUNITY_ACTIONS:
             return fail("invalid_expedition_action")
         action,value=body["action"],body.get("value")
         if action=="include_previous":
@@ -883,6 +887,7 @@ class HudBridge:
 
     def close(self):
         self.configure_intelligence(None,False,None)
+        self.community.close()
         with self.lock:
             self.mining_closed=True
         with self.mining_lock:

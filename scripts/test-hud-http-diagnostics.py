@@ -236,7 +236,7 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.assertEqual(components["Evidence"], "disabled")
             self.assertEqual(components["Ardent Insight"], "not configured")
             self.assertNotIn("secret", json.dumps(result))
-            local.assert_called_once_with("status")
+            local.assert_called_once_with("status", None)
             local.reset_mock()
             self.app.snapshot.data["pluginVersion"] = "1.14.17"
             self.assertEqual(hud.intelligence_snapshot(self.app, "export")["problem"], "incompatible")

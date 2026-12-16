@@ -2833,16 +2833,17 @@ function renderSurveyorControls(){
   el("surveyorIncludePrevious").disabled=readOnly||!active||excluded||!candidates.length;
   renderSurveyorDiscovery(survey);
   renderBioSurvey(survey);
+  var standalone=state.scout&&state.scout.source==="standalone-scout-hud-compatibility";
   var eddEnabled=state.scout&&state.scout.explorationEDDiscoveryEnabled===true;
   var eddHistory=survey.eddiscoveryHistory||{};
   var eddPort=Number(state.scout&&state.scout.explorationEDDiscoveryPort||0);
   if(eddPort>0&&document.activeElement!==el("surveyorEDDPort")&&!el("surveyorEDDPort").value)
     el("surveyorEDDPort").value=String(eddPort);
-  el("surveyorEDDConnect").disabled=eddEnabled;
+  el("surveyorEDDConnect").disabled=standalone||eddEnabled;
   el("surveyorEDDRefresh").disabled=!eddEnabled;
   el("surveyorEDDDisconnect").disabled=!eddEnabled;
   var eddConnection=String(state.scout&&state.scout.explorationEDDiscoveryStatus||"");
-  setText(el("surveyorEDDStatus"),!eddEnabled?
+  setText(el("surveyorEDDStatus"),standalone?"OPTIONAL EDD LINK NOT AVAILABLE IN STANDALONE · local journal scanning still functions":!eddEnabled?
     "NOT LINKED · journal scanning still functions normally":
     eddConnection==="server_unavailable"?
       "EDD SERVER UNAVAILABLE · confirm local Web Server is on and port matches":
@@ -2864,7 +2865,12 @@ function renderSurveyorControls(){
       " · PREVIOUS MAPPING CLAIMS UNVERIFIED":
     "LOOKUP QUEUED · WAIT FOR PROVIDER RESPONSE");
   setText(el("surveyorCommunityStatus"),report);
-  el("surveyorCommunityRefresh").disabled=!enabled;
+  var communityAvailable=!standalone||(!readOnly&&Array.isArray(state.scout.supportedCapabilities)&&state.scout.supportedCapabilities.includes("communityExploration"));
+  el("surveyorCommunityToggle").disabled=!communityAvailable;
+  el("surveyorCommunityRefresh").disabled=!communityAvailable||!enabled;
+  if(!communityAvailable)setText(el("surveyorCommunityStatus"),"Enable persistent Surveyor in Scout to use community charts");
+  el("surveyorQuoteSystem").placeholder=standalone?"Current system only":"Current or previous system";
+  el("surveyorRecordQuote").disabled=readOnly;
   var comparison=survey.cartographicsComparison||{};
   setText(el("surveyorCalibrationStatus"),Number(comparison.references||0)+
     " distinct system quote comparisons · reference only (no blanket multiplier)");

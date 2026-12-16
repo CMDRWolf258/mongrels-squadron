@@ -443,7 +443,7 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -468,13 +468,32 @@ class Desktop:
                         current=(reader.hud.epoch,reader.observation.commander,nav.get("name"),nav.get("address"))
                         if current!=context or reader.persistent_surveyor is None:
                             raise PermissionError("Surveyor context changed")
-                        view=reader.persistent_surveyor.control(reader,snapshot,action,value)
-                        snapshot["persistentSurveyor"]=view
-                        response.set_result({"ok":True,"exploration":view["data"]})
+                        runtime=reader.persistent_surveyor
+                        if action in ("intel_on","intel_off","intel_refresh"):
+                            if community is None or runtime.community_context(reader,snapshot)!=current:
+                                raise PermissionError("Community context unavailable")
+                            enabled=community.command(action,current)
+                            response.set_result({"ok":True,"communityEnabled":enabled,"queued":enabled})
+                        else:
+                            view=runtime.control(reader,snapshot,action,value)
+                            snapshot["persistentSurveyor"]=view
+                            response.set_result({"ok":True,"exploration":view["data"]})
                     except (ValueError,PermissionError):
                         response.set_result({"ok":False,"error":"surveyor_action_unavailable"})
                     except Exception:
                         response.set_result({"ok":False,"error":"surveyor_outcome_unknown"})
+            if community is not None:
+                runtime=reader.persistent_surveyor
+                try:
+                    if runtime is not None:
+                        scope=runtime.community_context(reader,snapshot)
+                        snapshot["persistentSurveyor"]=runtime.community_tick(reader,snapshot,community)
+                        snapshot["explorationCommunityEnabled"]=community.enabled(scope)
+                    else:
+                        community.tick(None,None)
+                except Exception:
+                    # Catalogue/cache failures must not stop journal reading or reporting.
+                    snapshot["explorationCommunityEnabled"]=False
             # Separate qualification from historical diagnostic and upload flags.
             snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
@@ -580,8 +599,9 @@ class Desktop:
             restore=bridge.mission_restore() if bridge is not None else None
             command=bridge.take_surveyor_command() if bridge is not None else None
             intelligence=getattr(bridge,"intelligence",None)
-            if intelligence is not None:
-                self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence)
+            community=getattr(bridge,"community",None)
+            if intelligence is not None or community is not None:
+                self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community)
             elif command is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command)
             elif reporting is not None:

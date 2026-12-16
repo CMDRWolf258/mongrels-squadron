@@ -344,13 +344,29 @@ with TemporaryDirectory() as tmp:
                 assert pending is not None
                 if move:
                     append_event("FSDJump",StarSystem="Other",SystemAddress=456)
-                _,snap=Desktop.read(reader,directory,surveyor_command=pending)
+                _,snap=Desktop.read(reader,directory,surveyor_command=pending,community=bridge.community)
                 bridge.publish(snap)
                 return result.result(timeout=6)[1]
         assert not post({"action":"record_quote","system":"Diaba","value":True})[1]["ok"]
         assert not post({"action":"record_quote","system":"Other","value":1000})[1]["ok"]
         quote=dispatch({"action":"record_quote","system":"Diaba","value":1000})
         assert quote["ok"],quote
+        provider_calls=[]
+        def catalogue(name,address):
+            provider_calls.append((name,address))
+            return {"status":"community_cataloged","providers":["Spansh"],"catalogedBodies":1,"claimEvidence":False},False
+        bridge.community.fetch=catalogue
+        assert not provider_calls
+        assert dispatch({"action":"intel_on"})["communityEnabled"]
+        for _ in range(100):
+            _,snap=Desktop.read(reader,directory,community=bridge.community)
+            bridge.publish(snap)
+            cached=runtime.ledger.cached_intelligence("Pilot","123")
+            if cached and cached.get("catalogedBodies")==1: break
+            sleep(.02)
+        assert cached and cached["claimEvidence"] is False and provider_calls==[("Diaba","123")]
+        assert snap["explorationCommunityEnabled"] is True
+        assert not dispatch({"action":"intel_off"})["communityEnabled"]
         assert dispatch({"action":"start","system":"Diaba"})["ok"]
         assert dispatch({"action":"mark_existing","system":"Diaba"})["ok"]
         assert dispatch({"action":"undo_existing","system":"Diaba"})["ok"]

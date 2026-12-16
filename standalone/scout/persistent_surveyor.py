@@ -198,6 +198,27 @@ class PersistentSurveyor:
         self.dirty=True
         return self.view()
 
+    def community_context(self,reader,snapshot):
+        if (self.status!="active" or self.context(reader)!=self.scope or self.pending
+                or not reader.reporting_evidence(snapshot,require_recent=False)):
+            return None
+        nav=reader.navigation.system or {}
+        if self.current!=(nav.get("name"),nav.get("address")):
+            return None
+        return (reader.hud.epoch,self.scope[2],self.current[0],self.current[1])
+
+    def community_tick(self,reader,snapshot,community):
+        scope=self.community_context(reader,snapshot)
+        view=self.view()
+        cached=(view.get("data") or {}).get("intelligence")
+        result=community.tick(scope,cached)
+        if result is not None and community.enabled(scope) and self.community_context(reader,snapshot)==scope:
+            details,ttl=result
+            self.ledger.set_intelligence(self.scope[2],scope[3],details,ttl_seconds=ttl)
+            self.dirty=True
+            view=self.view()
+        return view
+
     def view(self):
         if self.status!="active":
             return {"status":self.status,"data":None}
@@ -217,7 +238,7 @@ class PersistentSurveyor:
                     "confirmedSalesBasis","unsoldEstimate","unsoldValueCoverage","unsoldEstimateStatus",
                     "cartographicEstimateExcludes","valueModel","valuesAreEstimates","bodies",
                     "bodyCountTruncated","exobiology","explorationAlerts","explorationAlertCounts",
-                    "cartographicsComparison")
+                    "cartographicsComparison","intelligence")
                 data={k:data[k] for k in keys if k in data}
                 data["system"]={k:system[k] for k in ("name","address","bodyCount","honked","fssComplete","lastObservedAt") if k in system}
                 data["persistentLedger"]=True
