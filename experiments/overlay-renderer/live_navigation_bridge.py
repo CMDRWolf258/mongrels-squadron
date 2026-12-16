@@ -14,6 +14,7 @@ from frame_transport import encode, OFFLINE
 from surface_observation import SurfaceObservation
 from survey_frame import survey_frame
 from combat_frame import combat_frame
+from carrier_frame import carrier_frame
 
 def capture_navigation(app,clock=None):
     # Capture connection, timestamp, and route projection under the SAME
@@ -65,15 +66,37 @@ def panel_enabled(app,panel_id):
 def dss_enabled(app):
     return panel_enabled(app,"surveyor_dss")
 
-def capture_panels(app, surface, *, combat=False):
+def capture_carrier(app):
+    """Read existing carrier state without nesting HUD and store locks."""
+    if not panel_enabled(app,"navcarrier"):
+        return {}
+    with app.lock:
+        source=app.snapshot
+        owner=mapping(mapping(source.data).get("ownerCarrier"))
+        owner_id=str(owner.get("carrierId") or "")
+        if not owner_id or source.connected is not True or mapping(app.target_scan_status).get("phase")=="capturing":
+            return {}
+    observed=app.carrier_preview_observation(owner_id)
+    if not panel_enabled(app,"navcarrier"):
+        return {}
+    with app.lock:
+        if app.snapshot is not source or mapping(app.target_scan_status).get("phase")=="capturing":
+            return {}
+        stamp=getattr(app,"last_scout_success_monotonic",None)
+        age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+        return carrier_frame(connected=source.connected,age=age,owner_id=owner_id,**observed)
+
+def capture_panels(app, surface, *, combat=False, carrier=False):
     """Capture projected panels against the same Scout observation."""
-    show_survey=dss_enabled(app) if not combat else False
+    carrier_source=app.snapshot if carrier else None
+    carrier_observation=capture_carrier(app) if carrier else {}
+    show_survey=dss_enabled(app) if not (combat or carrier) else False
     show_own=panel_enabled(app,"own") if combat else False
     show_target=panel_enabled(app,"target") if combat else False
     with app.lock:
         frame = capture_navigation(app)
         if frame["connected"]:
-            mining = surface.current() if not combat else {}
+            mining = surface.current() if not (combat or carrier) else {}
             if mining.get("connected") is True and "mining" in mining:
                 frame["mining"] = mining["mining"]
             stamp=getattr(app,"last_scout_success_monotonic",None)
@@ -88,12 +111,16 @@ def capture_panels(app, surface, *, combat=False):
                 for key,enabled in (("own",show_own),("target",show_target)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
+            if carrier and app.snapshot is carrier_source and "carrier" in carrier_observation:
+                frame["carrier"]=carrier_observation["carrier"]
         return frame
 
 class NavigationPreview:
-    def __init__(self,app,interval=.25,*,combat=False):
+    def __init__(self,app,interval=.25,*,combat=False,carrier=False):
         self.app=app
         self.combat=bool(combat)
+        self.carrier=bool(carrier)
+        if self.combat and self.carrier: raise ValueError("conflicting_preview_modes")
         if not .1<=interval<=1:
             raise ValueError("preview_interval_out_of_range")
         self.interval=interval
@@ -109,9 +136,9 @@ class NavigationPreview:
         child=Path(__file__).with_name("qt_live_navigation.py")
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
-        self.proc=subprocess.Popen([sys.executable,str(child),*(["--combat"] if self.combat else ["--mining","--survey"])],stdin=subprocess.PIPE,
+        self.proc=subprocess.Popen([sys.executable,str(child),*(["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"])],stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        if not self.combat:
+        if not (self.combat or self.carrier):
             self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
         self.worker.start()
@@ -119,7 +146,7 @@ class NavigationPreview:
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface,combat=self.combat)
+                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier)
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                 self.proc.stdin.write(encode(frame))

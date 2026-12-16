@@ -14,6 +14,7 @@ on:
       - 'scripts/test-overlay-combat-frame.py'
       - 'scripts/test-overlay-combat-preview.py'
       - 'scripts/test-overlay-carrier-frame.py'
+      - 'scripts/test-overlay-carrier-preview.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -76,6 +77,11 @@ jobs:
         run: |
           python scripts/test-overlay-combat-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Combat preview qualification failed" }
+      - name: Qualify shared carrier preview window
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-carrier-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Carrier preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

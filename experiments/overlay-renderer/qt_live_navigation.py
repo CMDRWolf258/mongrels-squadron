@@ -10,13 +10,15 @@ from frame_transport import LatestFrame,read_stream,OFFLINE
 def main():
     if os.name!="nt": return 2
     args=sys.argv[1:]
-    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat") for arg in args): return 2
+    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat","--carrier") for arg in args): return 2
     diagnostic="--diagnostic" in args
     mixed="--mining" in args
     survey_enabled="--survey" in args
     combat_enabled="--combat" in args
     if survey_enabled and not mixed or combat_enabled and (mixed or survey_enabled): return 2
-    slots=3 if survey_enabled or combat_enabled else 2 if mixed else 1
+    carrier_enabled="--carrier" in args
+    if carrier_enabled and (mixed or survey_enabled or combat_enabled): return 2
+    slots=3 if survey_enabled or combat_enabled else 2 if mixed or carrier_enabled else 1
     def report(**values):
         if diagnostic: print(json.dumps(values),flush=True)
     from PySide6.QtCore import Qt,QTimer
@@ -49,7 +51,7 @@ def main():
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     area=app.primaryScreen().availableGeometry()
-    if area.width()<(980 if slots==3 else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled else 480): return 2
+    if area.width()<(980 if slots==3 else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled or carrier_enabled else 480): return 2
     width=min(460,(area.width()-20*(slots+1))//slots) if slots>1 else min(460,area.width()-20)
     widget.setGeometry(area.x()+20,area.y()+60,width,min(600,area.height()-60))
     layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
@@ -72,11 +74,13 @@ def main():
     mining=None
     survey=None
     combat=[]
+    carrier=None
     def shutdown(reason,error=False):
         widget.hide()
         if mining is not None: mining.hide()
         if survey is not None: survey.hide()
         for panel in combat: panel.hide()
+        if carrier is not None: carrier.hide()
         state["exit"]=int(error)
         report(event="exit",reason=reason,visible=widget.isVisible())
         app.quit()
@@ -90,8 +94,11 @@ def main():
         from qt_live_combat import OwnShipPanel,TargetPanel
         combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i)
                 for i,cls in enumerate((OwnShipPanel,TargetPanel),1)]
+    if carrier_enabled:
+        from qt_live_carrier import CarrierPanel
+        carrier=CarrierPanel(root,profile,area,box,report,shutdown,slots=2,slot=1)
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target")}
+        return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target","carrier")}
     def tick():
         if box.closed:
             shutdown("stream_closed")
@@ -100,6 +107,7 @@ def main():
         if mining is not None: mining.tick(full)
         if survey is not None: survey.tick(full)
         for panel in combat: panel.tick(full)
+        if carrier is not None: carrier.tick(full)
         if not state["loaded"]: return
         frame=nav_only(full)
         signature=json.dumps(frame,sort_keys=True)
@@ -153,7 +161,7 @@ def main():
     view.loadFinished.connect(loaded)
     timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) else None)
+    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) else None)
     view.setHtml(html)
     app.exec()
     return state["exit"]
