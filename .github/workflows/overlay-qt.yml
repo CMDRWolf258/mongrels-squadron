@@ -19,6 +19,7 @@ on:
       - 'scripts/test-overlay-cargo-mining-frame.py'
       - 'scripts/test-overlay-operations-frame.py'
       - 'scripts/test-overlay-scout-intel-frame.py'
+      - 'scripts/test-overlay-alerts-frame.py'
       - 'scripts/test-overlay-scout-intel-preview.py'
       - 'scripts/test-overlay-operations-preview.py'
       - 'scripts/test-overlay-cargo-mining-preview.py'
@@ -36,6 +37,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify faction and order alert display projections
+        run: python scripts/test-overlay-alerts-frame.py
       - name: Verify Scout Intelligence display projections
         run: python scripts/test-overlay-scout-intel-frame.py
       - name: Verify mission and trade display projections

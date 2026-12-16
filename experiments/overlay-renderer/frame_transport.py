@@ -17,6 +17,7 @@ from logistics_frame import sanitize_logistics
 from cargo_mining_frame import sanitize_cargo, sanitize_session
 from operations_frame import sanitize_mission, sanitize_trade
 from scout_intel_frame import sanitize_board, sanitize_local
+from alerts_frame import sanitize_alerts
 
 MAX_BYTES=16384
 MAX_AGE=5.0
@@ -67,6 +68,9 @@ def sanitize(frame):
     nearby = sanitize_board(frame.get("scoutNearby"),result["connected"],True)
     intel = sanitize_local(frame.get("localIntel"),result)
     for key,value in (("scoutBoard",board),("scoutNearby",nearby),("localIntel",intel)):
+        if value is not None: result[key]=value
+    for kind,key in (("faction","factionAlerts"),("orders","orderAlerts")):
+        value=sanitize_alerts(frame.get(key),result["connected"],kind)
         if value is not None: result[key]=value
     return result
 
