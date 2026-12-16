@@ -4,6 +4,7 @@ No polling, API, input or game commands. The caller owns the HUD instance
 and explicitly starts/stops this preview. Not wired into shipped startup.
 """
 import importlib.util
+from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -40,6 +41,21 @@ def capture_navigation(app,clock=None):
         saved=state.get("savedNavigation")
         # The legacy HUD freezes a saved manifest before showing live guidance.
         # Otherwise require the existing route ID and a matching waypoint.
+        # Transport health alone is not evidence of current navigation.
+        # Match the legacy HUD's journal-age/feed-health rule. Keep the
+        # frame's transport bit independent for other selected instruments.
+        try:
+            observed=datetime.fromisoformat(state.get("updatedAt","").replace("Z","+00:00"))
+            if observed.tzinfo is None: observed=observed.replace(tzinfo=timezone.utc)
+            wall_now=time.time() if clock is None else now
+            observation_fresh=-5<=wall_now-observed.timestamp()<=300
+        except (AttributeError,TypeError,ValueError,OverflowError,OSError):
+            observation_fresh=False
+        observation_fresh=observation_fresh and mapping(state.get("siteFeedStatus")).get("ok") is not False
+        if not observation_fresh:
+            if not isinstance(saved,dict) and nav.get("active") is True:
+                saved={"destination":nav.get("destination"),"nextSystem":nav.get("nextSystem")}
+            nav={}
         if isinstance(saved,dict):
             nav={}
         else:
