@@ -1,0 +1,127 @@
+"""Output-only surface preview panel using the shared Qt profile and stream."""
+import json
+import time
+from pathlib import Path
+
+def mining_html(root):
+    """Reuse the flagship template, remove all survey and synthetic content."""
+    html = (root/"experiments/overlay-renderer/flagship-showcase.html").read_text(encoding="utf-8")
+    start = html.index('<section class="panel" aria-label="Exploration target director preview">')
+    end = html.index("</section>", start) + len("</section>")
+    html = html[:start] + html[end:]
+    start = html.index("  const s=live&&f.survey")
+    end = html.index("\n}\nwindow.renderShowcase", start)
+    html = html[:start] + html[end:]
+    start = html.index("window.showcaseFixture=")
+    end = html.index("</script>", start)
+    html = html[:start] + "renderShowcase({schema:1,connected:false});\n" + html[end:]
+    return html.replace("OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS",
+                        "ADVANCED PREVIEW · READ-ONLY")
+
+def projection(frame):
+    mining = frame.get("mining")
+    if frame.get("connected") is True and isinstance(mining,dict):
+        return {"schema":1,"connected":True,"mining":mining}
+    return {"schema":1,"connected":False}
+
+class MiningPanel:
+    def __init__(self, root, profile, area, box, report, shutdown):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QWidget,QVBoxLayout
+        from PySide6.QtWebEngineCore import QWebEnginePage
+        from PySide6.QtWebEngineWidgets import QWebEngineView
+        self.box, self.report, self.shutdown = box, report, shutdown
+        self.loaded, self.pending, self.last, self.started = False, False, None, 0
+        self.body = None
+        self.widget = QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
+            Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
+            Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.widget.setWindowTitle("Mongrel HUD | Advanced Mining Preview")
+        self.widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        width = min(460, (area.width()-60)//2)
+        self.widget.setGeometry(area.right()-width-19,area.y()+60,width,min(600,area.height()-60))
+        layout = QVBoxLayout(self.widget)
+        layout.setContentsMargins(0,0,0,0)
+        self.view = QWebEngineView(self.widget)
+        self.view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.page = QWebEnginePage(profile,self.view)
+        self.page.setBackgroundColor(QColor(0,0,0,0))
+        self.view.setPage(self.page)
+        layout.addWidget(self.view)
+        layout.activate()
+        self.view.resize(self.widget.size())
+        self.page.setVisible(True)
+        self.view.loadFinished.connect(self.on_load)
+        self.view.setHtml(mining_html(root))
+
+    def on_load(self, ok):
+        if not ok:
+            self.shutdown("mining_page_load_failed",True)
+            return
+        self.loaded = True
+        self.page.setVisible(True)
+        self.report(event="mining_ready",visible=self.widget.isVisible())
+
+    def hide(self):
+        self.widget.hide()
+        self.page.setVisible(True)
+        self.body = None
+
+    def tick(self, frame):
+        if not self.loaded:
+            return
+        projected = projection(frame)
+        body = projected.get("mining",{}).get("body")
+        if self.widget.isVisible() and body != self.body:
+            self.hide()
+        if self.pending:
+            if time.monotonic()-self.started > 2:
+                self.shutdown("mining_render_timeout",True)
+            return
+        if projected == self.last:
+            return
+        self.page.setVisible(True)
+        self.pending, self.started = True, time.monotonic()
+        raw = json.dumps(projected, ensure_ascii=True,allow_nan=False)
+        script = "window.renderShowcase(JSON.parse("+json.dumps(raw)+"))"
+        script += """; JSON.stringify({
+            state:document.getElementById('miningStatus').textContent,
+            body:document.getElementById('miningBody').textContent,
+            fits:document.documentElement.scrollWidth<=innerWidth+1 &&
+                document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1,
+            centerMode:document.querySelector('#center .mode').textContent,
+            depositMode:document.querySelector('#deposit .mode').textContent
+        })"""
+        def done(raw):
+            self.pending = False
+            if self.box.closed:
+                self.hide()
+                return
+            try:
+                observed = json.loads(raw)
+                expected = "BODY VERIFIED" if body else "OFFLINE"
+                if (observed.get("state") != expected or observed.get("body") != (body or "—")
+                        or observed.get("fits") is not True):
+                    raise ValueError("mining_render_mismatch")
+                for field,kind in (("centerMode","center"),("depositMode","deposit")):
+                    nav = projected.get("mining",{}).get(kind,{}).get("nav",{})
+                    mode = "RELATIVE" if "relative" in nav else "NORTH-UP" if "bearing" in nav else "NO FIX"
+                    if observed.get(field) != mode:
+                        raise ValueError("mining_mode_mismatch")
+            except (ValueError,TypeError,AttributeError):
+                self.shutdown("mining_invalid_render",True)
+                return
+            same = projection(self.box.current()) == projected
+            self.last = projected if same else None
+            if same and body:
+                self.body = body
+                self.widget.show()
+            else:
+                self.hide()
+            self.report(event="mining_frame",state=observed["state"],visible=self.widget.isVisible(),
+                        centerMode=observed["centerMode"],depositMode=observed["depositMode"])
+        self.page.runJavaScript(script,0,done)
