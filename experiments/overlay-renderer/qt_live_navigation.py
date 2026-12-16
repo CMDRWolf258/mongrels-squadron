@@ -9,7 +9,9 @@ from frame_transport import LatestFrame,read_stream,OFFLINE
 
 def main():
     if os.name!="nt": return 2
-    args=sys.argv[1:]
+    from studio_runtime import studio_args,placements,screen_snapshot
+    try: args,studio_path,studio_profile=studio_args(sys.argv[1:])
+    except ValueError: return 2
     if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat","--carrier","--logistics","--inventory","--operations","--intel","--local-intel","--alerts") for arg in args): return 2
     diagnostic="--diagnostic" in args
     mixed="--mining" in args
@@ -62,9 +64,37 @@ def main():
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     area=app.primaryScreen().availableGeometry()
-    if area.width()<(980 if slots==3 or logistics_enabled else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled or carrier_enabled or logistics_enabled or inventory_enabled or operations_enabled or intel_enabled or local_intel_enabled or alerts_enabled else 480): return 2
+    configured=None
+    initial_screens=None
+    if studio_path:
+        keys=["navigation"]
+        if mixed: keys.append("miningCompass")
+        if survey_enabled: keys.append("dss")
+        if combat_enabled: keys.extend(("own","target"))
+        if carrier_enabled: keys.append("carrier")
+        if logistics_enabled: keys.append("logistics")
+        if inventory_enabled: keys.extend(("cargo","miningSession"))
+        if operations_enabled: keys.extend(("mission","trade"))
+        if intel_enabled: keys.extend(("scoutBoard","scoutNearby"))
+        if local_intel_enabled: keys.append("localIntel")
+        if alerts_enabled: keys.extend(("factionAlerts","orderAlerts"))
+        try:
+            initial_screens=screen_snapshot(app)
+            configured=placements(studio_path,studio_profile,keys,*initial_screens)
+        except (OSError,ValueError,TypeError,KeyError):
+            report(event="exit",reason="invalid_studio_layout",visible=False)
+            return 2
+    def enabled(key):
+        return configured is None or key in configured
+    def placement(key):
+        return configured.get(key) if configured is not None else None
+    if configured is None and (area.width()<(980 if slots==3 or logistics_enabled else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled or carrier_enabled or logistics_enabled or inventory_enabled or operations_enabled or intel_enabled or local_intel_enabled or alerts_enabled else 480)): return 2
     width=min(460,(area.width()-20*(slots+1))//slots) if slots>1 else min(460,area.width()-20)
-    widget.setGeometry(area.x()+20,area.y()+60,width,min(600,area.height()-60))
+    nav_place=placement("navigation")
+    widget.setGeometry(*(nav_place["rect"] if nav_place else (area.x()+20,area.y()+60,width,min(600,area.height()-60))))
+    if nav_place:
+        from appearance import appearance_html
+        html=appearance_html(html,nav_place["appearance"],nav_place["motion"])
     layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
     view=QWebEngineView(widget)
     view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -72,6 +102,9 @@ def main():
     profile=QWebEngineProfile(app)
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
+    if nav_place:
+        view.setZoomFactor(nav_place["scale"])
+        report(event="studio_window",title=widget.windowTitle(),rect=widget.geometry().getRect(),scale=view.zoomFactor(),visible=widget.isVisible())
     layout.activate()
     view.resize(widget.size())
     # Keep the document active while its native window is hidden. Qt
@@ -105,44 +138,50 @@ def main():
         state["exit"]=int(error)
         report(event="exit",reason=reason,visible=widget.isVisible())
         app.quit()
-    if mixed:
+    if mixed and enabled('miningCompass'):
         from qt_live_mining import MiningPanel
-        mining=MiningPanel(root,profile,area,box,report,shutdown,slots=slots,slot=1)
-    if survey_enabled:
+        mining=MiningPanel(root,profile,area,box,report,shutdown,slots=slots,slot=1,placement=placement('miningCompass'))
+    if survey_enabled and enabled('dss'):
         from qt_live_survey import SurveyPanel
-        survey=SurveyPanel(root,profile,area,box,report,shutdown,slots=slots,slot=2)
+        survey=SurveyPanel(root,profile,area,box,report,shutdown,slots=slots,slot=2,placement=placement('dss'))
     if combat_enabled:
         from qt_live_combat import OwnShipPanel,TargetPanel
-        combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i)
-                for i,cls in enumerate((OwnShipPanel,TargetPanel),1)]
-    if carrier_enabled:
+        combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
+                for i,(key,cls) in enumerate((('own',OwnShipPanel),('target',TargetPanel)),1) if enabled(key)]
+    if carrier_enabled and enabled("carrier"):
         from qt_live_carrier import CarrierPanel
-        carrier=CarrierPanel(root,profile,area,box,report,shutdown,slots=2,slot=1)
-    if logistics_enabled:
+        carrier=CarrierPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement("carrier"))
+    if logistics_enabled and enabled("logistics"):
         from qt_live_logistics import LogisticsPanel
-        logistics=LogisticsPanel(root,profile,area,box,report,shutdown,slots=2,slot=1)
+        logistics=LogisticsPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement("logistics"))
     if inventory_enabled:
         from qt_live_cargo_mining import CargoPanel,MiningSessionPanel
-        inventory=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i)
-                   for i,cls in enumerate((CargoPanel,MiningSessionPanel),1)]
+        inventory=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
+                   for i,(key,cls) in enumerate((("cargo",CargoPanel),("miningSession",MiningSessionPanel)),1) if enabled(key)]
     if operations_enabled:
         from qt_live_operations import MissionPanel,TradePanel
-        operations=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i)
-                    for i,cls in enumerate((MissionPanel,TradePanel),1)]
+        operations=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
+                    for i,(key,cls) in enumerate((("mission",MissionPanel),("trade",TradePanel)),1) if enabled(key)]
     if intel_enabled:
         from qt_live_scout_intel import ScoutBoardPanel,ScoutNearbyPanel
-        intel=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i)
-               for i,cls in enumerate((ScoutBoardPanel,ScoutNearbyPanel),1)]
-    if local_intel_enabled:
+        intel=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
+               for i,(key,cls) in enumerate((("scoutBoard",ScoutBoardPanel),("scoutNearby",ScoutNearbyPanel)),1) if enabled(key)]
+    if local_intel_enabled and enabled('localIntel'):
         from qt_live_scout_intel import LocalIntelPanel
-        intel=[LocalIntelPanel(root,profile,area,box,report,shutdown,slots=2,slot=1)]
+        intel=[LocalIntelPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement('localIntel'))]
     if alerts_enabled:
         from qt_live_alerts import FactionAlertsPanel,OrderAlertsPanel
-        alerts=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i)
-                for i,cls in enumerate((FactionAlertsPanel,OrderAlertsPanel),1)]
+        alerts=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
+                for i,(key,cls) in enumerate((("factionAlerts",FactionAlertsPanel),("orderAlerts",OrderAlertsPanel)),1) if enabled(key)]
     def nav_only(frame):
         return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts")}
     def tick():
+        if initial_screens is not None:
+            try: same_screens=screen_snapshot(app)==initial_screens
+            except ValueError: same_screens=False
+            if not same_screens:
+                shutdown("studio_monitor_changed")
+                return
         if box.closed:
             shutdown("stream_closed")
             return
@@ -156,7 +195,7 @@ def main():
         for panel in operations: panel.tick(full)
         for panel in intel: panel.tick(full)
         for panel in alerts: panel.tick(full)
-        if not state["loaded"]: return
+        if not state["loaded"] or not enabled("navigation"): return
         frame=nav_only(full)
         signature=json.dumps(frame,sort_keys=True)
         if not frame["connected"] and widget.isVisible():
@@ -205,6 +244,7 @@ def main():
         state["loaded"]=True
         page.setVisible(True)
         report(event="ready",visible=widget.isVisible())
+        if configured is not None: report(event="studio_layout",profile=studio_profile,placements=configured)
         QTimer.singleShot(0,tick)
     view.loadFinished.connect(loaded)
     timer.timeout.connect(tick)

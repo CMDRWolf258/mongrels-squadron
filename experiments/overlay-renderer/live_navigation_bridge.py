@@ -164,8 +164,11 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         return frame
 
 class NavigationPreview:
-    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False):
+    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False,studio_path=None,studio_profile=None):
         self.app=app
+        self.studio_path=studio_path
+        self.studio_profile=studio_profile
+        if (studio_path is None)!=(studio_profile is None): raise ValueError('Studio path and profile required')
         self.combat=bool(combat)
         self.carrier=bool(carrier)
         self.logistics=bool(logistics)
@@ -182,15 +185,27 @@ class NavigationPreview:
         self.proc=None
         self.worker=None
         self.surface=SurfaceObservation(app)
+    def studio_visible(self):
+        if self.studio_path is None: return True
+        with self.app.store.lock:
+            return (self.app.store.data.get("profile","combat")==self.studio_profile and
+                    self.app.layout_snapshot().get("masterVisible") is True)
+
     def start(self):
         if self.proc is not None:
             raise RuntimeError("preview_already_started")
         if getattr(sys,"frozen",False) or sys.platform!="win32" or importlib.util.find_spec("PySide6") is None:
             raise RuntimeError("preview_requires_source_windows_qt")
         child=Path(__file__).with_name("qt_live_navigation.py")
+        studio_options=[]
+        if self.studio_path is not None:
+            from studio_layout import load,PROFILES
+            if self.studio_profile not in PROFILES or not load(self.studio_path)["enabled"]:
+                raise ValueError("Studio layout not enabled")
+            studio_options=["--studio-layout",str(self.studio_path),"--studio-profile",self.studio_profile]
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
-        self.proc=subprocess.Popen([sys.executable,str(child),*(["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"])],stdin=subprocess.PIPE,
+        self.proc=subprocess.Popen([sys.executable,str(child),*(["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"]),*studio_options],stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         if not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts):
             self.app.surface_preview_observer=self.surface
@@ -200,7 +215,8 @@ class NavigationPreview:
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts)
+                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts) if self.studio_visible() else OFFLINE
+                    if not self.studio_visible(): frame=OFFLINE
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                 self.proc.stdin.write(encode(frame))
