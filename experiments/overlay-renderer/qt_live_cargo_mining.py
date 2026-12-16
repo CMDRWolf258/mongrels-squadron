@@ -1,6 +1,7 @@
 """Read-only cargo and mining panels in the shared experimental Qt renderer."""
 import json
 import time
+from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
 
 LISTS={"cargo":("items","missionNeeds","stolenItems"),"miningSession":("refined","surfacePickups")}
@@ -50,7 +51,7 @@ def projection(frame,kind):
 
 def qty(value,suffix=""):
     if value is None: return "—"
-    return f"{value:,.1f}".rstrip("0").rstrip(".")+suffix
+    return format(Decimal(str(value)).quantize(Decimal("0.1"),rounding=ROUND_HALF_UP),",.1f").rstrip("0").rstrip(".")+suffix
 
 def expected(frame,kind):
     d=frame.get(kind)
