@@ -7,6 +7,7 @@ import json
 import os
 import time
 from threading import Event, Thread
+from frame_contract import navigation_frame
 
 TITLE = "Mongrel Overlay Lab | Navigation"
 MAX_FRAME = 16384
@@ -18,20 +19,23 @@ def script_for(frame):
     return "window.renderOverlay(JSON.parse(" + json.dumps(raw, ensure_ascii=True) + "))"
 
 def fixtures():
-    nav = {"active": True, "completed": False, "nextSystem": "Synuefe EN-H d11-96",
-           "destination": "Diaba", "navigationTargetCount": 8, "completedTargets": 3,
+    system = "NGC 2546 Sector UZ-G d10-16"
+    nav = {"active": True, "completed": False, "currentSystem": system,
+           "nextSystem": "Synuefe EN-H d11-96", "destination": "Diaba",
+           "navigationTargetCount": 8, "completedTargets": 3,
            "remainingTargets": 5, "estimatedRemainingJumps": 9,
            "routeType": "neutron_replot_waypoints"}
-    base = {"schema": 1, "connected": True, "currentSystem": "NGC 2546 Sector UZ-G d10-16",
-            "navigation": nav}
+    snapshot = {"system": {"name": system}, "navigation": nav}
+    def project(value, connected=True):
+        return navigation_frame(value, connected=connected, age=0)
     return [
-        (base, "ROUTE ACTIVE", "38%"),
-        ({**base, "navigation": {**nav, "refuelPending": True}}, "REFUEL REQUIRED", "38%"),
-        ({**base, "connected": False, "savedNavigation": {"nextSystem": nav["nextSystem"],
-            "destination": nav["destination"]}}, "SAVED · UNVERIFIED", "—"),
-        ({"schema": 1, "connected": False}, "OFFLINE", "—"),
-        ({"schema": 1, "connected": True, "navigation": {**nav, "active": False,
-            "completed": True, "completedTargets": 8, "remainingTargets": 0}}, "ARRIVED", "100%"),
+        (project(snapshot), "ROUTE ACTIVE", "38%"),
+        (project({**snapshot, "navigation": {**nav, "refuelPending": True}}), "REFUEL REQUIRED", "38%"),
+        (project({**snapshot, "savedNavigation": {"nextSystem": nav["nextSystem"],
+            "destination": nav["destination"]}}, False), "SAVED · UNVERIFIED", "—"),
+        (project({}, False), "OFFLINE", "—"),
+        (project({"system": {"name": "Diaba"}, "navigation": {**nav, "active": False,
+            "currentSystem": "Diaba", "completed": True, "completedTargets": 8, "remainingTargets": 0}}), "ARRIVED", "100%"),
     ]
 
 def native_observation():
