@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.71 — Exploration earnings coverage
+
+Distinguish bounded historical sales from lifetime ledger totals, and display unknown Vista sales and biological estimates separately from confirmed zero.
+
 ## Mongrel HUD 0.18.70 — Expedition display consistency
 
 Historical expedition observations now display correct scan/map counts and exclusion status with read-only controls. Live Surveyor retains its normal expedition actions.
