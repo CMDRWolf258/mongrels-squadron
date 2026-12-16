@@ -1,0 +1,7 @@
+# Internal takeover evidence (Route Director only)
+
+The first candidate is legacy navcourse, corresponding to advanced navigation. It is not a general mapping for all sixteen instruments. A responding renderer, loaded page or visible window is insufficient. The private health pipe includes a SHA-256 correspondence token only when a successful navigation render signature matches the latest sanitized display frame and the instrument is visible and not pending. This is local frame correspondence, not a signature, authentication, or pixel proof.
+
+The pure eligibility policy requires explicit opt-in, locked layout, matching active profile, legacy visibility, no capture in progress, healthy fresh lease, and exact current navigation frame correspondence. Only active routes with known current/next/destination are eligible. Standby, arrival, saved plans, refuel, changed frames, invalid or missing proof and expired leases retain legacy. No other legacy ID may be returned. Tests cover these boundaries and actual native heartbeat proof.
+
+This change does not wire the policy to legacy visibility or enable takeover. Remaining work includes current HUD frame comparison, source-side controlled activation/fallback, verification of legacy information parity and actual game compositor/input behavior. The legacy surface renderer must continue its observation feed; do not infer equivalence merely from the Studio mapping. No production startup or release changes.
