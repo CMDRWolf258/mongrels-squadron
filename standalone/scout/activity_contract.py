@@ -54,11 +54,16 @@ def build(row,event,station):
         n=safe_int(row.get("count"),25000)
         total,paid,price=(safe_int(event.get(k)) for k in ("TotalSale","AvgPricePaid","SellPrice"))
         commodity=commodity_display(event.get("Type"),event.get("Type_Localised"))
+        raw=text(event.get("Type"),128)
+        if not re.fullmatch(r"(?:\$[a-z0-9_-]+_name;|[a-z0-9_-]+)",raw,re.I):
+            return None
+        code=re.sub(r"[^a-z0-9]+","",re.sub(r"_name;?$","",raw,flags=re.I).casefold())
+        code={"limpets":"drones","lowtemperaturediamonds":"lowtemperaturediamond"}.get(code,code)
         if not all((n,total,paid,price,commodity,base["station"],base["stationFaction"],base["stationType"])):
             return None
         if total!=price*n or total<=paid*n or row.get("tradeSource")!="station_market":
             return None
-        return {**base,"commodity":commodity[:100],"count":n,"sellPrice":price,"total":total,
+        return {**base,"commodity":commodity[:100],"commodityCode":code,"count":n,"sellPrice":price,"total":total,
                 "avgPricePaid":paid,"tradeSource":"station_market","tradeSourceVerified":True,
                 "blackMarket":False,"stolenGoods":False}
     if kind in ("SellExplorationData","MultiSellExplorationData"):
@@ -147,7 +152,7 @@ class SaleOrdinals:
             self.time=timestamp
             self.counts={}
         key=(event,payload["systemAddress"],payload["station"].casefold(),
-             payload.get("commodity","").casefold(),payload.get("count"),payload.get("total"),
+             (payload.get("commodityCode") or payload.get("commodity","")).casefold(),payload.get("count"),payload.get("total"),
              payload.get("sellPrice"),payload.get("amount"))
         if event=="ColonisationContribution":
             key=(event,payload["systemAddress"],payload["station"].casefold(),payload["marketId"],

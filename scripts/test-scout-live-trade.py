@@ -120,6 +120,14 @@ payload=build(sale,state(0),"Diaba","Niijima Station",result)
 assert payload is not None and payload["total"]-payload["avgPricePaid"]*payload["count"]==7_000_000,payload
 assert payload["stationFaction"]=="Regiment of Imperial Mongrels"
 assert "cmdr" not in payload and "cargo" not in payload
+assert payload["commodityCode"]=="gold"
+localized=build({**sale,"Type_Localised":"Or"},state(0),"Diaba","Niijima Station",result)
+assert localized["commodityCode"]=="gold" and localized["commodity"]=="Or"
+assert build({**sale,"TotalSale":33_000_000},state(0),"Diaba","Niijima Station",result) is None
+ordinal=scope["_next_trade_sale_ordinal"]
+assert ordinal("Wolf258",payload)==1
+assert ordinal("Wolf258",localized)==2
+scope["_activity_trade_sale_ordinals"].clear()
 
 # Unknown cargo loaded before Scout observed the buy remains unknown, FIFO.
 reset()

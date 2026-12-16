@@ -420,3 +420,23 @@ assert.deepEqual(parseJournal(personalEvents.join('\n'),[bountySystem]).events,[
   assert.equal(parseJournal(zeroCost.map(JSON.stringify).join('\n'),['Diaba']).events[0].bgsTradeEligible,false);
 }
 console.log('Post-audit token identity, both source orders, historical repair, distinct sales and gross arithmetic checks passed');
+
+// QA-A: raw identity is independent of presentation language. A distinct
+// commodity with the same amount, timestamp and ordinal still survives.
+{
+  const localized=rows({...exact,commodity:'Or',commodityCode:'$Gold_Name;',saleOrdinal:1})[0];
+  const localized2=rows({...exact,commodity:'Or',commodityCode:'gold',saleOrdinal:2})[0];
+  const french=parseJournal(raw.map(r=>JSON.stringify({...r,Type_Localised:r.event==='MarketSell'?'Or':r.Type_Localised})).join('\n'),['Diaba']).events;
+  assert.deepEqual(french.map(x=>[x.commodityCode,x.saleOrdinal]),[['gold',1],['gold',2]]);
+  for(const [i,sequence] of [[0,[[localized,localized2],frontierRows]],[1,[french,ordinalRows]],[2,[frontierRows,[localized,localized2]]]]){
+    const owner='qa-localization-'+i;
+    for(const batch of sequence)await mergeEventsWithResult(e,owner,batch);
+    const result=await mergeEventsWithResult(e,owner,[]);
+    assert.equal(result.events.length,2);
+    assert.equal(summarizeEvents(result.events).tradeEligibleProfit,14000000);
+    const silver=rows({...exact,commodity:'Argent',commodityCode:'silver',saleOrdinal:1})[0];
+    assert.equal((await mergeEventsWithResult(e,owner,[silver])).events.length,3);
+  }
+  for(const code of ['',false,'bad code!','a'.repeat(129)])assert.equal(rows({...exact,commodityCode:code}).length,0);
+}
+console.log('Raw journal commodity code survives localized display changes and preserves distinct same-second sales');
