@@ -863,6 +863,23 @@ async function drain(h, expected) {
   assert.match(h.node('surveyorExpeditionNotice').textContent,/previous scans added/i);
   assert.equal(h.controller.getState().scout.exploration.expedition.estimate,3000000);
 }
+// Historical fallback must display exclusion and scan counts without live controls.
+{
+  const h=harness();
+  const scan={historicalOnly:true,system:{name:'Diaba',address:'987'},expedition:{
+    historicalOnly:true,active:true,existingDataExcluded:true,estimate:500,countedScans:2,countedMaps:1
+  }};
+  h.controller.setState({scout:{exploration:scan}});
+  h.controller.renderSurveyorControls();
+  assert.match(h.node('surveyorExpeditionStatus').textContent,/READ ONLY.*PRIOR DATA EXCLUDED.*2 scans \/ 1 maps/);
+  for(const id of ['surveyorStart','surveyorEnd','surveyorMark','surveyorUndo','surveyorIncludePrevious'])assert.equal(h.node(id).disabled,true);
+  h.node('surveyorUndo').onclick();
+  await tick();
+  assert.equal(h.requests.length,0);
+  h.controller.setState({scout:{exploration:{...scan,historicalOnly:false,expedition:{...scan.expedition,historicalOnly:false}}}});
+  h.controller.renderSurveyorControls();
+  assert.equal(h.node('surveyorUndo').disabled,false);
+}
 
 console.log('✓ Shipped HUD controller serializes controls, preserves assignments, recovers after errors and displays HTTP/cache/renderer diagnostics');
 
