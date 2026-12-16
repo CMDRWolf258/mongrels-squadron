@@ -1,3 +1,7 @@
+## Scout 1.14.35 — Construction facility identity
+
+A Raven project market ID alone no longer establishes construction context. Both adapters require a unique active project matching the observed system and market when inferring the construction display. Explicit EDMC journal construction evidence remains valid.
+
 ## Scout 1.14.34 — Construction market freshness
 
 Construction market availability in EDMC now expires after 15 minutes, matching standalone Scout. A new dock observation, including a carrier jump, invalidates the prior market snapshot until newer matching evidence is observed.

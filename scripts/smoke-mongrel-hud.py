@@ -861,6 +861,13 @@ cargo = {"updatedAt": "2026-01-01T00:00:00Z", "capacity": 100,
          "items": [{"key": "steel", "count": 50, "missionCount": 20}]}
 view = raven.cart_view(snapshot, cargo, {"steel": {"name": "Steel", "category": "Metals", "supply": 10, "order": 0}})
 assert view["remaining"] == 220 and view["toCollect"] == 70
+assert raven.matches_construction_dock(snapshot["projects"],100,"diaba")
+assert not raven.matches_construction_dock(snapshot["projects"],100,"Other")
+assert not raven.matches_construction_dock(snapshot["projects"],100,None)
+assert not raven.matches_construction_dock(snapshot["projects"],999,"Diaba")
+assert not raven.matches_construction_dock(snapshot["projects"]*2,100,"Diaba")
+assert not raven.matches_construction_dock([{**snapshot["projects"][0],"complete":True}],100,"Diaba")
+assert not raven.matches_construction_dock([{**snapshot["projects"][0],"system":""}],100,"Diaba")
 assert view["collectionTrips"] == 1 and view["deliveryTrips"] == 3
 # A stolen portion of mission-tagged cargo is excluded only once.
 mixed_hold = plugin._build_local_cargo_state("Wolf258", {"CargoCapacity":100,"CargoJSON":{"Vessel":"Ship","Inventory":[{"Name":"steel","Count":30,"Stolen":10,"MissionID":7001},{"Name":"steel","Count":40,"Stolen":5}]}}, "2026-01-01T00:00:00Z")
