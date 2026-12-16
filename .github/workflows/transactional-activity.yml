@@ -1,0 +1,28 @@
+name: Transactional activity storage
+on:
+  pull_request:
+    paths:
+      - 'workers/activity-store/**'
+      - 'lib/frontier.js'
+      - 'lib/activity-storage.js'
+      - 'lib/trade-sale-integrity.js'
+      - 'functions/api/frontier/**'
+      - 'functions/api/operations/scout-activity.js'
+      - 'scripts/test-transactional-activity.mjs'
+      - '.github/workflows/transactional-activity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transactional-activity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local runtime
+        run: npm install --no-save --no-package-lock miniflare@4.20260430.0 esbuild@0.25.12
+      - name: Run real local Durable Object integration
+        run: node --experimental-default-type=module scripts/test-transactional-activity.mjs
