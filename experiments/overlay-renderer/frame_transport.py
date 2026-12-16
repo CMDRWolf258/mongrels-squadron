@@ -90,9 +90,6 @@ def sanitize_mining(value, frame):
         if values:
             clean["nav"] = values
         result[kind] = clean
-    logistics = sanitize_logistics(frame.get("logistics"),result["connected"])
-    if logistics is not None:
-        result["logistics"] = logistics
     return result
 
 def encode(frame):
