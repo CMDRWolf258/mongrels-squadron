@@ -1,3 +1,7 @@
+## Scout 1.14.33 — Construction delivery verification
+
+Local delivery estimates now require the same positive Raven evidence as report warnings. A missing project or commodity no longer silently confirms a delivery. Existing bounded preview and reconciliation-warning behavior remains in place.
+
 ## Scout 1.14.32 — Incomplete construction cargo manifests
 
 The shared Raven cart now distinguishes a confirmed empty ship hold from missing or malformed inventory. Collection estimates remain unknown until usable cargo data is available.

@@ -1011,7 +1011,16 @@ assert p3["projects"][0]["need"]["steel"]==0
 assert raven.preview_live_event(p3,"Wolf258","100","Diaba",second) is p3
 assert not raven.delivery_preview_reconciled(p2,p3)
 assert raven.delivery_preview_reconciled(p3,p3)
-assert raven.delivery_preview_reconciled({"projects":[]},p3)
+# Missing projects, omitted commodities and ambiguous project identities are
+# not positive evidence of delivery. Explicit zero or verified completion is.
+assert not raven.delivery_preview_reconciled({"projects":[]},p3)
+project_id=base["projects"][0]["id"]
+assert not raven.delivery_preview_reconciled({"projects":[{"id":project_id,"need":{}}]},p3)
+assert not raven.delivery_preview_reconciled({"projects":[{"id":project_id,"need":{"steel":0}},{"id":project_id,"need":{"steel":0}}]},p3)
+assert not raven.delivery_preview_reconciled({"projects":[],"_verifiedCompletions":[("completion","other",{"marketId":"100","system":"Diaba"})]},p3)
+assert raven.delivery_preview_reconciled({"projects":[{"id":project_id,"need":{"steel":0}}]},p3)
+assert raven.delivery_preview_reconciled({"projects":[],"_verifiedCompletions":[("completion",project_id,{"marketId":"100","system":"Diaba"})]},p3)
+assert raven.delivery_preview_reconciled({"projects":[]},base)
 # Uncertain warnings resolve only against the relevant build or exact carrier stock.
 target1=raven.report_verification_target(base,p1,"Wolf258","100","Diaba",first)
 assert target1==("project",base["projects"][0]["id"],{"steel":70})

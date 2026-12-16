@@ -864,15 +864,13 @@ def preview_live_event(snapshot, commander, dock_market, system, entry):
 
 
 def delivery_preview_reconciled(authoritative, preview):
-    """A newer contribution from another commander may reduce need further."""
-    projects = {p["id"]: p for p in authoritative.get("projects", [])}
-    for project_id, expected in preview.get("_deliveryPending", {}).items():
-        project = projects.get(project_id)
-        if project is None or project.get("complete"):
-            continue
-        if any(project["need"].get(key, 0) > value for key, value in expected.items()):
-            return False
-    return True
+    """Require the same positive evidence as delivery reporting verification.
+
+    A newer contribution from another commander may reduce need further.
+    A missing project or commodity is not proof that our estimate is correct.
+    """
+    return all(report_target_verified(authoritative, ("project", project_id, expected))
+               for project_id, expected in preview.get("_deliveryPending", {}).items())
 
 
 def report_verification_target(before, after, commander, dock_market, system, entry):
