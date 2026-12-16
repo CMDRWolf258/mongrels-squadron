@@ -8,11 +8,11 @@ from PySide6.QtCore import Qt,QTimer,QRectF,Signal
 from PySide6.QtGui import QColor,QBrush,QPen
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
     QComboBox,QCheckBox,QSpinBox,QLabel,QPushButton,QMessageBox,QGraphicsScene,QGraphicsView,
-    QSplitter)
+    QSplitter,QScrollArea)
 from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,
-    load,save,replace_panel,rectangle)
+    load,save,replace_panel,rectangle,validate_runtime_profiles)
 from studio_preview import preview_html
 from studio_geometry import screen_at,move_panel,resize_panel
 
@@ -150,7 +150,10 @@ class Studio(QWidget):
         self.draft=load(path)
         self.loading=False
         self.setWindowTitle("Mongrel Overlay Studio | Development preview")
-        self.resize(1050,760)
+        screen=QApplication.primaryScreen()
+        available=screen.availableGeometry() if screen else None
+        self.resize(min(1050,max(360,available.width()-24)) if available else 1050,
+                    min(760,max(280,available.height()-48)) if available else 760)
         self.setStyleSheet("QWidget{background:#101e2b;color:#e9f1f8;font:13px 'Segoe UI';}"
             "QComboBox,QSpinBox,QPushButton{background:#20374a;border:1px solid #48657a;padding:5px;}"
             "QPushButton:hover{border-color:#7bdcff;}QLabel#heading{font-size:23px;color:#7bdcff;}")
@@ -190,7 +193,13 @@ class Studio(QWidget):
         self.map.edited.connect(self.map_edited)
         reset=QPushButton("Reset selected instrument")
         reset.clicked.connect(self.reset_selected);controls.addWidget(reset)
-        split.addWidget(left)
+        # Scroll only the editor controls. The preview and save/revert footer
+        # stay outside the scroll area, including on 768px work areas.
+        self.controls_scroll=QScrollArea()
+        self.controls_scroll.setWidgetResizable(True)
+        self.controls_scroll.setMinimumWidth(360)
+        self.controls_scroll.setWidget(left)
+        split.addWidget(self.controls_scroll)
         right=QWidget();preview=QVBoxLayout(right)
         preview.addWidget(QLabel("INSTRUMENT PREVIEW • Synthetic observations"))
         self.view=QWebEngineView()
@@ -203,7 +212,7 @@ class Studio(QWidget):
         preview.addWidget(self.view,1);split.addWidget(right)
         split.setSizes([430,620])
         buttons=QHBoxLayout();outer.addLayout(buttons)
-        self.status=QLabel();buttons.addWidget(self.status,1)
+        self.status=QLabel();self.status.setWordWrap(True);buttons.addWidget(self.status,1)
         self.revert_button=QPushButton("Revert unsaved")
         self.save_button=QPushButton("Save development layout")
         buttons.addWidget(self.revert_button);buttons.addWidget(self.save_button)
@@ -281,8 +290,13 @@ class Studio(QWidget):
             f"{resolved['screen']} • {w} × {h} logical px at ({x}, {y})")
         self.map.draw(screens,primary,self.draft["profiles"][profile],key)
         dirty=self.draft!=self.baseline
-        self.status.setText("Unsaved layout changes" if dirty else "Saved / unchanged development layout")
-        self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty)
+        error=None
+        try: validate_runtime_profiles(self.draft)
+        except ValueError as exc: error=str(exc)
+        self.status.setText(error+" • Hide an instrument to save" if error else
+                            "Unsaved layout changes" if dirty else "Saved / unchanged development layout")
+        self.status.setToolTip(error or "")
+        self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty and error is None)
         self.preview_timer.start()
 
     def render_preview(self):
