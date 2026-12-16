@@ -1,3 +1,7 @@
+## Scout 1.14.31 — Construction cargo accuracy
+
+Mission-tagged stolen cargo is no longer subtracted twice from usable construction inventory. Collection quantities stay unknown when relevant ship or linked-carrier inventory is unavailable; confirmed material requirements and delivery estimates are unchanged.
+
 ## Scout 1.14.30 — Cross-PC mission restore consistency
 
 Restored mission requirements preserve established delivery progress, reject contradictory cargo quantities and compare actual timestamp instants. Current ship cargo remains local to Elite.

@@ -862,6 +862,20 @@ cargo = {"updatedAt": "2026-01-01T00:00:00Z", "capacity": 100,
 view = raven.cart_view(snapshot, cargo, {"steel": {"name": "Steel", "category": "Metals", "supply": 10, "order": 0}})
 assert view["remaining"] == 220 and view["toCollect"] == 70
 assert view["collectionTrips"] == 1 and view["deliveryTrips"] == 3
+# A stolen portion of mission-tagged cargo is excluded only once.
+mixed_hold = plugin._build_local_cargo_state("Wolf258", {"CargoCapacity":100,"CargoJSON":{"Vessel":"Ship","Inventory":[{"Name":"steel","Count":30,"Stolen":10,"MissionID":7001},{"Name":"steel","Count":40,"Stolen":5}]}}, "2026-01-01T00:00:00Z")
+steel = next(row for row in mixed_hold["items"] if row["key"]=="steel")
+assert steel["count"]==55 and steel["missionCount"]==20
+mixed_cart = raven.cart_view(snapshot,mixed_hold)
+assert next(row for row in mixed_cart["rows"] if row["key"]=="steel")["ship"]==35
+assert mixed_cart["toCollect"]==65
+unknown_stock = raven.cart_view({**snapshot,"stocks":{"123":None}},mixed_hold)
+assert unknown_stock["toCollect"] is None and unknown_stock["collectionTrips"] is None
+assert all(row["toCollect"] is None for row in unknown_stock["rows"])
+unknown_hold = raven.cart_view(snapshot,None)
+assert unknown_hold["toCollect"] is None and all(row["toCollect"] is None for row in unknown_hold["rows"])
+assert unknown_hold["remaining"]==220
+print("Raven cargo QA: legal mission reservation, shared carrier stock and unknown inventories passed")
 assert view["showShip"] and view["showCarrier"]
 assert {r["key"] for r in view["rows"]} == {"steel", "aluminium"}
 assert [r["available"] for r in view["rows"] if r["key"] == "aluminium"] == [False]
