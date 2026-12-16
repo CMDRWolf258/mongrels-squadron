@@ -292,6 +292,33 @@ with tempfile.TemporaryDirectory() as tmp:
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         assert execute("return document.getElementById('notice').textContent.includes('3 additional material rows not shown')")
         print("Logistics showcase: conditional columns, unknowns, pending, saved, omissions and narrow layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/cargo-mining-showcase.html").as_uri()})
+        wait("return typeof window.renderCargoMining==='function'")
+        assert execute("return document.getElementById('hold').textContent")=="284 / 395 t"
+        assert execute("return document.getElementById('free').textContent")=="111 t"
+        assert execute("return document.getElementById('limpets').textContent")=="48 t"
+        assert execute("return document.getElementById('elapsed').textContent")=="01:30:00"
+        assert execute("return document.getElementById('refined').textContent")=="220 t"
+        assert execute("return document.getElementById('rate').textContent")=="146.7 t/h"
+        assert execute("return document.getElementById('output').textContent")=="55,000,000 Cr"
+        assert execute("return document.getElementById('cargoRows').textContent.includes('4 t mission-reserved')")
+        execute("window.renderCargoMining({...cargoMiningFixture,cargo:{...cargoMiningFixture.cargo,free:null,items:[{name:'Gold',count:0,missionCount:null}]},miningSession:{...cargoMiningFixture.miningSession,status:'ended',surfacePickups:[{name:'Gold',count:5}],priceSource:null}})")
+        assert execute("return document.getElementById('free').textContent")=="—"
+        assert execute("return document.getElementById('cargoRows').textContent.includes('Mission reservation unknown')")
+        assert execute("return document.getElementById('miningState').textContent")=="LAST SESSION"
+        assert execute("return document.getElementById('miningRows').textContent.includes('SRV PICKUPS · ORIGIN UNKNOWN')")
+        assert execute("return document.getElementById('refined').textContent")=="220 t"
+        assert execute("return document.getElementById('output').textContent")=="—"
+        execute("window.renderCargoMining({...cargoMiningFixture,connected:false})")
+        assert execute("return document.getElementById('cargoState').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('miningState').textContent")=="OFFLINE"
+        assert execute("return document.querySelectorAll('#cargoRows .row,#miningRows .row').length")==0
+        execute("window.renderCargoMining({...cargoMiningFixture,cargo:{...cargoMiningFixture.cargo,items:[{name:'X'.repeat(180),count:1,missionCount:0}]},miningSession:{...cargoMiningFixture.miningSession,system:'Y'.repeat(180)}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Cargo/mining showcase: observed hold, mission reservation, productivity, quote expiry, SRV separation and narrow layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
