@@ -1,0 +1,126 @@
+"""Development-only layout model. No legacy settings or telemetry mutations."""
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+
+SCHEMA=1
+PROFILES=("combat","surface","navigation","exploration")
+APPEARANCES=("standard","glass","contrast")
+MOTION=("system","off")
+# Stable advanced IDs, with legacy visibility mapping where one exists.
+PANELS={
+    "navigation":"navcourse","miningCompass":"surface","dss":"surveyor_dss",
+    "own":"own","target":"target","carrier":"navcarrier",
+    "logistics":"colonization","cargo":"cargo","miningSession":"miningsession",
+    "mission":"mission","trade":"trade","scoutBoard":"scoutboard",
+    "scoutNearby":"scoutnearby","localIntel":None,
+    "factionAlerts":"alerts","orderAlerts":"orderalerts",
+}
+MAX_BYTES=65536
+
+def finite(value,lo,hi):
+    if type(value) not in (int,float) or not math.isfinite(value) or not lo<=value<=hi:
+        raise ValueError("invalid layout number")
+    return value
+
+def checked_text(value):
+    if not isinstance(value,str) or not 1<=len(value)<=128 or any(ord(c)<32 for c in value):
+        raise ValueError("invalid screen key")
+    return value
+
+def choice(value,choices):
+    if value not in choices: raise ValueError("unsupported layout option")
+    return value
+
+def strict(row,keys):
+    if not isinstance(row,dict) or set(row)!=set(keys):
+        raise ValueError("invalid layout fields")
+
+def default_panel():
+    return {"visible":False,"screen":"primary","x":0.02,"y":0.08,
+            "width":0.30,"height":0.70,"scale":1.0,
+            "appearance":"standard","motion":"system"}
+
+def defaults():
+    # New renderer is always opt-in. No surprise windows after reset.
+    return {"schema":SCHEMA,"enabled":False,
+        "profiles":{p:{k:default_panel() for k in PANELS} for p in PROFILES}}
+
+def validate(value):
+    strict(value,("schema","enabled","profiles"))
+    if type(value["schema"]) is not int or value["schema"]!=SCHEMA:
+        raise ValueError("unsupported layout schema")
+    if type(value["enabled"]) is not bool: raise ValueError("invalid enable flag")
+    strict(value["profiles"],PROFILES)
+    result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
+    for profile,panels in value["profiles"].items():
+        strict(panels,PANELS)
+        cleaned={}
+        for key,p in panels.items():
+            strict(p,default_panel())
+            if type(p["visible"]) is not bool: raise ValueError("invalid visibility")
+            cleaned[key]={"visible":p["visible"],"screen":checked_text(p["screen"]),
+                "x":finite(p["x"],0,1),"y":finite(p["y"],0,1),
+                "width":finite(p["width"],.10,1),"height":finite(p["height"],.10,1),
+                "scale":finite(p["scale"],.75,1.5),
+                "appearance":choice(p["appearance"],APPEARANCES),
+                "motion":choice(p["motion"],MOTION)}
+        result["profiles"][profile]=cleaned
+    return result
+
+def replace_panel(layout,profile,panel,changes):
+    """Copy and validate, leaving the original layout untouched on failure."""
+    out=validate(layout)
+    choice(profile,PROFILES)
+    choice(panel,PANELS)
+    if not isinstance(changes,dict) or not set(changes)<=set(default_panel()):
+        raise ValueError("invalid layout changes")
+    out["profiles"][profile][panel].update(changes)
+    return validate(out)
+
+def rectangle(panel,screens,primary,minimum=(300,240)):
+    """Resolve normalized logical coordinates to an available screen rectangle.
+    Missing monitor falls back to the primary screen, with explicit indication.
+    Never place a window partly outside the current available desktop.
+    """
+    if primary not in screens: raise ValueError("missing primary screen")
+    key=panel["screen"]
+    fallback=key!="primary" and key not in screens
+    selected=primary if key=="primary" or fallback else key
+    sx,sy,sw,sh=screens[selected]
+    if any(type(v) is not int for v in (sx,sy,sw,sh)) or sw<=0 or sh<=0:
+        raise ValueError("invalid screen geometry")
+    w=min(sw,max(minimum[0],round(sw*panel["width"])))
+    h=min(sh,max(minimum[1],round(sh*panel["height"])))
+    x=sx+min(max(0,round(sw*panel["x"])),sw-w)
+    y=sy+min(max(0,round(sh*panel["y"])),sh-h)
+    return {"screen":selected,"fallback":fallback,"rect":(x,y,w,h)}
+
+def load(path):
+    """Missing file is a clean start; corrupt/future settings are not overwritten."""
+    path=Path(path)
+    try:
+        with path.open("rb") as stream: raw=stream.read(MAX_BYTES+1)
+    except FileNotFoundError: return defaults()
+    if len(raw)>MAX_BYTES: raise ValueError("layout too large")
+    return validate(json.loads(raw.decode("utf-8")))
+
+def save(path,layout):
+    """Atomic replacement in a caller-selected separate development directory."""
+    path=Path(path)
+    clean=validate(layout)
+    raw=(json.dumps(clean,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
+    if len(raw)>MAX_BYTES: raise ValueError("layout too large")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix=".overlay-studio-",suffix=".tmp",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name,path)
+    finally:
+        if os.path.exists(name): os.unlink(name)
+    return clean
