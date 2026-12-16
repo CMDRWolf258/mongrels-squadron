@@ -65,6 +65,12 @@ def main(argv=None):
         parser.error("This Windows-only overlay experiment requires WebView2.")
     import webview
     html = Path(__file__).with_name("navigation.html").read_text(encoding="utf-8")
+    # Trusted checked-in static symbol definitions, no runtime downloads.
+    sprite = (Path(__file__).resolve().parents[2] / "shared/icons/mongrel.svg").read_text(encoding="utf-8")
+    if html.count("<!-- MONGREL_SHARED_ICON_SPRITE -->") != 1 or not sprite.startswith('<svg xmlns="http://www.w3.org/2000/svg">'):
+        raise ValueError("shared_icon_asset_invalid")
+    sprite = sprite.replace('<svg xmlns="http://www.w3.org/2000/svg">','<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">',1)
+    html = html.replace("<!-- MONGREL_SHARED_ICON_SPRITE -->",sprite,1)
     # No external URL, exposed application API, command pipe, or live source.
     # Nonfocusable and transparent are requested host options, not evidence
     # of native click-through or correct desktop compositing.
@@ -90,7 +96,9 @@ def main(argv=None):
                     percent:document.getElementById('percent').textContent,
                     fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                          document.querySelector('.shell').getBoundingClientRect().bottom<=innerHeight+1,
-                    transparentBody:getComputedStyle(document.body).backgroundColor==='rgba(0, 0, 0, 0)'
+                    transparentBody:getComputedStyle(document.body).backgroundColor==='rgba(0, 0, 0, 0)',
+                    sharedIcon:!!document.getElementById('mongrel-route-director') &&
+                        getComputedStyle(document.getElementById('icon-shared')).display!=='none'
                 })""")
                 if isinstance(observed, str):
                     observed = json.loads(observed)
@@ -98,7 +106,8 @@ def main(argv=None):
                     raise RuntimeError("invalid_renderer_observation")
                 report["states"].append({**observed, "elapsedMs": round((time.monotonic()-before)*1000, 1)})
                 if (observed.get("state") != expected_state or observed.get("percent") != expected_percent
-                        or observed.get("fits") is not True or observed.get("transparentBody") is not True):
+                        or observed.get("fits") is not True or observed.get("transparentBody") is not True
+                        or observed.get("sharedIcon") is not True):
                     raise RuntimeError("synthetic_state_mismatch")
                 if not args.self_test:
                     time.sleep(args.seconds / len(fixtures()))
