@@ -87,6 +87,8 @@ def project(kind,data,ident):
                 if type(n) is int and 0<=n<=10**7:
                     clean[key]=n
             result.append({**clean,"systemAddress":aid})
+        if rows and not result:
+            return fail("invalid_mining_directory")
         return {"ok":True,"systems":result}
     if not isinstance(data,list) or len(data)>5000:
         return fail("invalid_mining_payload")
@@ -114,7 +116,14 @@ def project(kind,data,ident):
         rigs=row.get("rigs")
         if type(rigs) is int and 0<=rigs<=100:
             clean["rigs"]=rigs
+        # Preserve the existing HUD's explicit preferred-site flag.
+        if type(row.get("preferred")) is bool:
+            clean["preferred"]=row["preferred"]
         result.append(clean)
+    # A successful empty list is authoritative, but a nonempty response
+    # with no usable observations is not evidence of an empty archive.
+    if data and not result:
+        return fail("invalid_mining_payload")
     return {"ok":True,"data":result}
 
 def read_archive(root,value,commander=None,*,guard=lambda:True,store_factory=CredentialStore,

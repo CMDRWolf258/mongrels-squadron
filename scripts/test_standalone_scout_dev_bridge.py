@@ -1060,7 +1060,16 @@ data=mining_project("/v1/mining/data",[row,{**row,"systemAddress":"456"},{**row,
 assert data["ok"] and len(data["data"])==1 and data["data"][0]["notes"]=="Ridge"
 assert "DO NOT SEND" not in json.dumps(data)
 legacy={k:v for k,v in row.items() if k!="systemAddress"}
-assert mining_project("/v1/mining/data",[legacy],"123")["data"]==[]
+assert mining_project("/v1/mining/data",[legacy],"123")=={"ok":False,"error":"invalid_mining_payload"}
+assert mining_project("/v1/mining/data",[],"123")=={"ok":True,"data":[]}
+assert mining_project("/v1/mining/data",[None,{"id":1}],"123")=={"ok":False,"error":"invalid_mining_payload"}
+assert mining_project("/v1/mining/centers",[{**row,"systemAddress":"456"}],"123")=={"ok":False,"error":"invalid_mining_payload"}
+assert mining_project("/v1/mining/centers",[],"123")=={"ok":True,"data":[]}
+assert mining_project("/v1/mining/systems",{"ok":True,"systems":[{"systemAddress":"bad"}]},TEN16)=={"ok":False,"error":"invalid_mining_directory"}
+assert mining_project("/v1/mining/systems",{"ok":True,"systems":[]},TEN16)=={"ok":True,"systems":[]}
+assert mining_project("/v1/mining/data",[{**row,"preferred":True}],"123")["data"][0]["preferred"] is True
+assert mining_project("/v1/mining/data",[{**row,"preferred":False}],"123")["data"][0]["preferred"] is False
+assert "preferred" not in mining_project("/v1/mining/data",[{**row,"preferred":"false"}],"123")["data"][0]
 assert mining_project("/v1/mining/data",[legacy],TEN16)["data"][0]["systemAddress"]==TEN16
 factory=Mock()
 conn=factory.return_value
@@ -1076,6 +1085,10 @@ store.assert_not_called()
 assert factory.call_args.args[:2]==(ARCHIVE_HOST,443)
 assert conn.request.call_args.args==("GET","/api/mining?systemAddress=123")
 assert "Authorization" not in conn.request.call_args.kwargs["headers"]
+response.read.return_value=json.dumps([{**row,"systemAddress":"456"}]).encode()
+assert read_archive(Path("."),"/v1/mining/data?systemAddress=123",connection_factory=factory)=={"ok":False,"error":"invalid_mining_payload"}
+response.read.return_value=b"[]"
+assert read_archive(Path("."),"/v1/mining/data?systemAddress=123",connection_factory=factory)=={"ok":True,"data":[]}
 before=conn.request.call_count
 assert not read_archive(Path("."),"/v1/mining/data?systemAddress=123",guard=lambda:False,
                         connection_factory=factory)["ok"]
