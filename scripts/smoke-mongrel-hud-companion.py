@@ -1456,3 +1456,18 @@ assert hud._instrument_fuel(0,0)=="0.0 t"
 for invalid in (None,True,float("nan"),float("inf"),-1):
     assert hud._instrument_value(invalid,"t",1)=="—"
 assert hud._instrument_value(1.5,"t",0)=="—"
+
+# Capability is negotiated, not a fabricated plugin version. Preserve the
+# legacy key path for EDMC and the separate standalone store for standalone.
+from unittest.mock import patch
+assert hud.intelligence_compatible({"pluginVersion":"1.14.31"},(1,14,21))
+source={"source":"standalone-scout-hud-compatibility","pluginVersion":"","supportedCapabilities":["localIntelligence"]}
+assert hud.intelligence_compatible(source,(1,14,21))
+assert not hud.intelligence_compatible({**source,"supportedCapabilities":[]},(1,14,21))
+with patch.object(hud,"local_intelligence",return_value={"ok":True}) as call:
+    hud.intelligence_for(source,"status")
+    call.assert_called_once_with("status",None,standalone=True)
+    call.reset_mock()
+    hud.intelligence_for({"pluginVersion":"1.14.31"},"status")
+    call.assert_called_once_with("status",None)
+print("HUD source-aware local intelligence compatibility passed")

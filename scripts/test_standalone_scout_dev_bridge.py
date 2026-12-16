@@ -1375,3 +1375,56 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Standalone explicit shared mining submission, scope checks and uncertain-response fixtures passed")
+
+# Actual standalone local collector, explicit opt-in and authenticated local
+# endpoint. No EDMC key/database, network provider or production reports.
+from tempfile import TemporaryDirectory
+import time as _time
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    journals=root/"journals";journals.mkdir()
+    journal=journals/"Journal.2026-12-16T120000.01.log"
+    at=datetime.now(timezone.utc).isoformat()
+    entries=[{"event":"Fileheader","gameversion":"4.0","part":1},
+             {"event":"LoadGame","Commander":"PrivateSynthetic","GameMode":"Solo"},
+             {"event":"Location","StarSystem":"Diaba","SystemAddress":123},
+             {"event":"MarketSell","Type":"Gold","Count":3,"TotalSale":300}]
+    journal.write_text("".join(json.dumps({"timestamp":at,**e})+"\n" for e in entries),encoding="utf-8")
+    prefs=root/"standalone"
+    hud=HudBridge(port=0,preferences_root=prefs)
+    address=hud.start()
+    try:
+        assert hud.intelligence is None
+        assert hud.configure_intelligence(journals,True,"0.1.0")
+        collector=hud.intelligence.collector
+        deadline=_time.monotonic()+12
+        while not (collector.ready.is_set() and collector.status().get("scan",{}).get("state")=="complete" and collector.status().get("count",0)>=2):
+            assert _time.monotonic()<deadline,collector.status()
+            _time.sleep(.05)
+        key=(prefs/"intelligence-live"/"intelligence.key").read_text()
+        def intelligence_request(action,value=None,*,secret=key,extra=None):
+            req=Request(address+"/v1/intelligence",data=json.dumps({"action":action,"value":value}).encode(),
+                headers={"Content-Type":"application/json","X-Mongrel-Intelligence":secret,**(extra or {})},method="POST")
+            try:
+                with opener.open(req,timeout=4) as response:
+                    return response.status,json.load(response)
+            except HTTPError as exc:
+                with exc: return exc.code,json.load(exc)
+        assert intelligence_request("status",secret="0"*64)[0]==403
+        assert intelligence_request("status",extra={"Origin":"https://example.invalid"})[0]==403
+        assert intelligence_request("status")[1]["result"]["ready"]
+        activity=intelligence_request("activity",{"category":"trade","query":"gold"})[1]["result"]
+        assert activity["rows"][0]["details"]["TotalSale"]==300
+        assert "PrivateSynthetic" not in json.dumps(activity)
+        item={"address":"123","name":"Diaba","fetchedAt":_time.time(),"data":{"address":"123","name":"Diaba","population":0}}
+        assert intelligence_request("remember",item)[0]==200
+        assert intelligence_request("recall",{"address":"123","name":"Diaba"})[1]["result"]["data"]["population"]==0
+        assert intelligence_request("remember",{**item,"address":"456"})[0]==400
+        assert intelligence_request("local_market",{})[0]==400
+        assert intelligence_request("export","0.18.76")[0]==200
+        assert not (root/"MongrelScout").exists()
+        assert hud.configure_intelligence(journals,False,"0.1.0")
+        assert intelligence_request("status")[0]==403
+    finally:
+        hud.close()
+print("Standalone opt-in local intelligence, redacted history, authenticated directory cache and separate storage passed")

@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.76 — Standalone intelligence compatibility
+
+Select the local intelligence key and capability from the actual Scout source. Restore standalone diagnostics, retained activity and system directory caching when explicitly enabled in Scout. EDMC behavior remains supported; standalone historical market fallback is not yet available.
+
 ## Mongrel HUD 0.18.75 — Responsive controller layout
 
 Improve narrow-window tabs, long labels, data panel readability and carrier waypoint touch controls while preserving the wider tablet layout.

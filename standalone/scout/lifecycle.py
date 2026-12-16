@@ -30,7 +30,7 @@ def _read_preferences(root: Path) -> tuple[dict, str]:
         if folder is not None and (not isinstance(folder, str) or not folder or "\0" in folder
                                    or len(folder) > 4096 or not Path(folder).is_absolute()):
             return {}, "invalid"
-        for key in ("closeToTray", "launchMinimized"):
+        for key in ("closeToTray", "launchMinimized", "localIntelligence"):
             if key in value and type(value[key]) is not bool:
                 return {}, "invalid"
         if "integrationRestore" in value and not valid_integration_restore(value["integrationRestore"]):
@@ -74,6 +74,20 @@ def save_background_preferences(root: Path, close_to_tray: bool, launch_minimize
         raise OSError("Existing settings unavailable or unsupported; not overwritten")
     value.update(schema=1, closeToTray=close_to_tray, launchMinimized=launch_minimized)
     _save(root, value)
+
+
+def load_intelligence_preference(root):
+    value,_=_read_preferences(root)
+    return value.get("localIntelligence") is True
+
+def save_intelligence_preference(root,enabled):
+    if type(enabled) is not bool:
+        raise ValueError("Invalid intelligence preference")
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1,localIntelligence=enabled)
+    _save(root,value)
 
 
 def load_deck_preferences(root):

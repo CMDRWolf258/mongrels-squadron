@@ -174,6 +174,7 @@ class HudBridge:
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
         self.preferences_root=preferences_root
+        self.intelligence=None
         self.mining_reader=read_archive
         self.mining_writer=write_archive
         self.alert_writer=acknowledge
@@ -208,6 +209,26 @@ class HudBridge:
             self.mission_worker=HudFeedWorker(preferences_root,fetcher=fetch_mission_requirements,
                 refresh_seconds=MISSION_REFRESH_SECONDS,expiry_seconds=600)
 
+    def configure_intelligence(self,directory,enabled,version):
+        # GUI-owned lifecycle; swap before closing so HTTP never accesses a
+        # newly closed service through the bridge.
+        with self.lock:
+            old,self.intelligence=self.intelligence,None
+        if old is not None:
+            old.close()
+        if not enabled:
+            return True
+        if self.preferences_root is None or self.server is None:
+            return False
+        try:
+            from local_intelligence import LocalIntelligence
+            service=LocalIntelligence(self.preferences_root,directory,version)
+        except (OSError,RuntimeError,ValueError,ImportError):
+            return False
+        with self.lock:
+            self.intelligence=service
+        return True
+
     def publish(self,snapshot,*,route_authority=None,mining_authority=None):
         try:
             state=project_state(snapshot,self.session)
@@ -238,6 +259,8 @@ class HudBridge:
                     self.reader_cursor=latest
             if state is not None:
                 state["sessionId"]=self.session
+                if self.intelligence is not None:
+                    state["supportedCapabilities"].append("localIntelligence")
                 state["seq"]=self.latest_seq
                 if self.events:
                     last=self.events[-1]
@@ -755,7 +778,34 @@ class HudBridge:
 
             def reject(self):
                 self.reply(501,{"ok":False,"error":"standalone_capability_unavailable"})
+            def intelligence_post(self):
+                from local_intelligence import MAX_REQUEST
+                with owner.lock:
+                    service=owner.intelligence
+                keys=self.headers.get_all("X-Mongrel-Intelligence") or []
+                if not self.local_client() or service is None or len(keys)!=1 or not service.authorized(keys[0]):
+                    return self.reply(403,fail("local_access_required"))
+                try:
+                    lengths=self.headers.get_all("Content-Length")
+                    if (not lengths or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,7}",lengths[0])
+                            or self.headers.get("Transfer-Encoding") is not None
+                            or self.headers.get("Content-Type","").split(";")[0].strip().lower()!="application/json"):
+                        raise ValueError("invalid request")
+                    length=int(lengths[0])
+                    if not 0<length<=MAX_REQUEST: raise ValueError("invalid size")
+                    self.connection.settimeout(2)
+                    raw=self.rfile.read(length)
+                    if len(raw)!=length: raise ValueError("incomplete request")
+                    result=service.request(json.loads(raw))
+                    return self.reply(200,{"ok":True,"result":result})
+                except (ValueError,TypeError,UnicodeError,RecursionError):
+                    return self.reply(400,fail("invalid_request"))
+                except Exception:
+                    return self.reply(503,fail("local_store_busy"))
+
             def do_POST(self):
+                if self.path=="/v1/intelligence":
+                    return self.intelligence_post()
                 route=self.path=="/v1/route"
                 surveyor=self.path=="/v1/exploration/control"
                 mining=self.path in MINING_WRITE_PATHS
@@ -829,6 +879,7 @@ class HudBridge:
         return "http://127.0.0.1:"+str(self.server.server_port)
 
     def close(self):
+        self.configure_intelligence(None,False,None)
         with self.lock:
             self.mining_closed=True
         with self.mining_lock:
