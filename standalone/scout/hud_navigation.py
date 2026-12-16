@@ -90,10 +90,13 @@ class NavigationRuntime:
         current=(state.get("system") or {}).get("name")
         nav=(snapshot.get("navigationObservation") or {}).get("system") or {}
         arrived=stamp(nav.get("observedAt"))
+        now=datetime.now(timezone.utc)
         if (not current or ship.get("shipId") is None or not ship.get("name")
                 or ship["name"].casefold()!=route["ship"].casefold()
-                or arrived is None or nav.get("source") not in ("Location","FSDJump","CarrierJump")):
+                or arrived is None or arrived>now or stamp(route["activatedAt"])>now
+                or nav.get("source") not in ("Location","FSDJump","CarrierJump")):
             self.last=None
+            self.completion_candidate=None
             return {"active":False,"reason":"ship_or_location_unavailable"}
         names=[w["system"] for w in route["waypoints"]]
         scope=(state["commander"].casefold(),ship["shipId"],route["id"],route["activatedAt"],tuple(names))
@@ -161,7 +164,8 @@ class NavigationRuntime:
             fuel=number(status.get("fuelMain"))
             cap=number(ship.get("fuelCapacity"))
             sample=stamp(status.get("timestamp"))
-            fuel_pending=(fuel is None or cap is None or fuel<cap-.05 or sample is None or sample<=self.arrived)
+            fuel_pending=(fuel is None or cap is None or cap<=0 or not cap-.05<=fuel<=cap+.05
+                          or sample is None or not self.arrived<sample<=now)
         remaining=route["waypoints"][index+1:]
         jumps=[w.get("estimatedJumpsFromPrevious") for w in remaining]
         active=bool(next_system) and (on_waypoint or (not exact and not matches))
