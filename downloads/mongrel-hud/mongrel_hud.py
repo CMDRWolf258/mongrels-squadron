@@ -8459,7 +8459,24 @@ class MongrelHudApp:
         canvas.create_oval(cx - 3 * scale, cy - 3 * scale, cx + 3 * scale, cy + 3 * scale, fill=HUD_WHITE, outline=HUD_SHADOW)
         self._draw_text(canvas, cx, cy + radius + 5 * scale, mode, scale, 7, HUD_MUTED, True, "n")
 
+    def _notify_surface_preview(self, *args) -> None:
+        # Only a developer source launcher installs this observer. Never let
+        # a preview failure alter the existing canvas or selection behavior.
+        observer = getattr(self, "surface_preview_observer", None)
+        if observer is not None:
+            try:
+                observer(*args)
+            except Exception:
+                try:
+                    observer()
+                except Exception:
+                    pass
+
     def _render_surface_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
+        source = None
+        if getattr(self, "surface_preview_observer", None) is not None:
+            with self.lock:
+                source = self.snapshot
         state = self.scout_state()
         status = state.get("status") or {}
         system = state.get("system") or {}
@@ -8473,6 +8490,7 @@ class MongrelHudApp:
 
         if not self._in_ten16(state) and local_mining_scope(state) is None:
             self._draw_text(canvas, 8 * scale, y, "WAITING FOR VERIFIED SURFACE BODY IDENTITY", scale, 10, HUD_MUTED, True)
+            self._notify_surface_preview()
             return width, round(y + 30 * scale)
         if not self._in_ten16(state):
             self._draw_text(canvas, 8 * scale, y, "LOCAL RECORDS · NOT SQUAD SYNCED", scale, 9, HUD_AMBER, True)
@@ -8483,6 +8501,8 @@ class MongrelHudApp:
             locations = self.mining_locations_for_current_body()
             message = f"SELECT A MINING LOCATION · {len(locations)} KNOWN" if locations else "SELECT OR CREATE A MINING LOCATION"
             self._draw_text(canvas, 8 * scale, y, message, scale, 10, HUD_AMBER, True)
+            if source is not None:
+                self._notify_surface_preview(source, state)
             return width, round(y + 30 * scale)
 
         location_nav = self.location_nav()
@@ -8545,6 +8565,14 @@ class MongrelHudApp:
         if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
             self._draw_text(canvas, width - 8 * scale, y, f"CURRENT  {float(lat):.6f}, {float(lon):.6f}", scale, 8, HUD_MUTED, True, "ne")
         y += 17 * scale
+        if source is not None:
+            # Reuse exactly the observations displayed by this pass, not a
+            # second selection lookup. Reject selection changes mid-render.
+            self._notify_surface_preview(
+                source, state, signal,
+                location_nav if location_nav and center and location_nav.get("target") == center else None,
+                deposit_nav if deposit_nav and deposit and deposit_nav.get("target") == deposit else None,
+            )
         return width, round(y + 6 * scale)
 
 
@@ -10392,6 +10420,8 @@ class MongrelHudApp:
                             for row in events))
                 window = info["window"]
                 if not should_show:
+                    if panel_id == "surface":
+                        self._notify_surface_preview()
                     try:
                         window.withdraw()
                     except Exception:
@@ -10401,6 +10431,8 @@ class MongrelHudApp:
                 try:
                     window.deiconify()
                 except Exception:
+                    if panel_id == "surface":
+                        self._notify_surface_preview()
                     continue
 
                 scale = float(panel_cfg.get("scale") or 1.0) * HUD_RENDER_SCALE
@@ -10417,6 +10449,8 @@ class MongrelHudApp:
                     # kill the global 200 ms HUD refresh loop or freeze controls.
                     info["renderError"] = str(exc)[:160]
                     info["renderErrorType"] = type(exc).__name__
+                    if panel_id == "surface":
+                        self._notify_surface_preview()
 
                 if info.get("appliedLocked") != locked:
                     try:
