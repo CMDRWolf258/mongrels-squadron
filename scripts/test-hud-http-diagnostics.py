@@ -417,7 +417,10 @@ class HudDiagnosticsTests(unittest.TestCase):
         now=datetime.now(timezone.utc)
         route={"id":"12345678-1234-1234-1234-123456789abc","routeType":"fleet_carrier",
                "status":"ready","source":"Sol","destination":"Diaba",
-               "waypoints":[{"system":"Sol"},{"system":"Diaba"},{"system":"Sol"},{"system":"Diaba"}]}
+               "waypoints":[{"system":"Sol","distance":0,"fuelUsed":0,"fuelInTank":1000},
+                            {"system":"Diaba","distance":120,"fuelUsed":30,"fuelInTank":970},
+                            {"system":"Sol","distance":120,"fuelUsed":30,"fuelInTank":940},
+                            {"system":"Diaba","distance":120,"fuelUsed":30,"fuelInTank":910}]}
         journey=hud._carrier_journey_create(route,"12345",now-timedelta(minutes=10))
         self.app.store.data["carrierJourney"]=journey
         def arrival(name,stamp):

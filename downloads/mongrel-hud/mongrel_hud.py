@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.72"
+APP_VERSION = "0.18.73"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -1675,26 +1675,31 @@ def _carrier_journey_create(route: Any, carrier_id: str, now: datetime) -> dict[
     waypoints = route.get("waypoints")
     if not isinstance(waypoints, list) or not 2 <= len(waypoints) <= 512:
         raise ValueError("carrier_route_invalid_waypoints")
+    def measured(value: Any, upper: float) -> float:
+        if type(value) not in (int, float) or not 0 <= value <= upper or not math.isfinite(value):
+            raise ValueError("carrier_route_invalid_waypoints")
+        return float(value)
     normalized = []
     for row in waypoints:
         if not isinstance(row, dict):
             raise ValueError("carrier_route_invalid_waypoints")
+        restock = row.get("restockAmount")
+        must_restock = row.get("mustRestock") is True
         normalized.append({
             "system": _carrier_route_identity(row.get("system")),
-            "distance": float(row.get("distance") or 0),
-            "fuelUsed": float(row.get("fuelUsed") or 0),
-            "fuelInTank": float(row.get("fuelInTank") or 0),
-            "mustRestock": row.get("mustRestock") is True,
-            "restockAmount": float(row.get("restockAmount") or 0),
+            "distance": measured(row.get("distance"), 500.01),
+            "fuelUsed": measured(row.get("fuelUsed"), 1000),
+            "fuelInTank": measured(row.get("fuelInTank"), 1000),
+            "mustRestock": must_restock,
+            "restockAmount": measured(0 if restock is None and not must_restock else restock, 5000),
             "hasIcyRing": row.get("hasIcyRing") is True,
             "pristine": row.get("pristine") is True,
         })
     source, destination = _carrier_route_identity(route.get("source")), _carrier_route_identity(route.get("destination"))
     if normalized[0]["system"].casefold() != source.casefold() or normalized[-1]["system"].casefold() != destination.casefold():
         raise ValueError("carrier_route_mismatched_endpoints")
-    for row in normalized:
-        if not all(math.isfinite(row[k]) and 0 <= row[k] <= 5000 for k in ("distance", "fuelUsed", "fuelInTank", "restockAmount")):
-            raise ValueError("carrier_route_invalid_waypoints")
+    if normalized[0]["distance"] != 0 or normalized[0]["fuelUsed"] != 0:
+        raise ValueError("carrier_route_invalid_waypoints")
     route_id = str(route.get("id") or "")
     if not re.fullmatch(r"[0-9a-fA-F-]{24,64}", route_id):
         raise ValueError("carrier_route_invalid_id")
