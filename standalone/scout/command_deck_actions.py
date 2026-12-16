@@ -23,6 +23,7 @@ ACTIONS={
     "diagnostics":None,
     "journal_dialog":None,
     "hud_control":None,
+    "hud_application":None,
     "legacy_window":None,
     "return_to_deck":None,
     "exit_scout":None,
@@ -75,6 +76,9 @@ def dispatch(app,action):
         return app.refresh_deck_squadron()
     if action=="verify_saved_website":
         return app.check_deck_website()
+    if action=="hud_application":
+        from hud_application import request_launch
+        return request_launch(app)
     if action=="legacy_window":
         app.show_window()
         return True

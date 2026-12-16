@@ -3,7 +3,9 @@
 param(
     [string]$ScoutExe = (Join-Path $env:LOCALAPPDATA 'MongrelScoutStandaloneDevApp\MongrelScout.exe'),
     [Parameter(Mandatory=$true)][string]$HudExe,
-    [switch]$PlanOnly
+    [switch]$PlanOnly,
+    [switch]$HudOnly,
+    [int]$ScoutPid = 0
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -30,7 +32,13 @@ function Get-SuiteObservation {
     return [pscustomobject]@{ Processes=$processes; Listeners=$listeners }
 }
 
-function Get-SuitePlan([string]$Scout,[string]$Hud,$Observation) {
+function Get-SuitePlan([string]$Scout,[string]$Hud,$Observation,[int]$RequiredScoutPid=0) {
+    if ($RequiredScoutPid -gt 0 -and -not @($Observation.Processes | Where-Object {
+        $_.Id -eq $RequiredScoutPid -and $_.Name -ieq 'MongrelScout.exe' -and $_.Path -ieq $Scout
+    }).Count) { throw 'The requesting Scout is no longer verified. No application will be started.' }
+    if (@($Observation.Processes | Where-Object { $_.Name -ieq 'MongrelHUDCandidate.exe' }).Count) {
+        throw 'An advanced HUD candidate is running. Exit it before launching stable HUD.'
+    }
     $apps = @(
         [pscustomobject]@{ Name='MongrelScout.exe'; Path=$Scout; Port=43857 },
         [pscustomobject]@{ Name='MongrelHUD.exe'; Path=$Hud; Port=43858 }
@@ -56,7 +64,9 @@ function Get-SuitePlan([string]$Scout,[string]$Hud,$Observation) {
     return $result
 }
 
-function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan) {
+function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan,[bool]$OnlyHud=$false,[int]$RequiredScoutPid=0) {
+    if ($OnlyHud -and $RequiredScoutPid -le 0) { throw 'HUD-only launch requires the running Scout process.' }
+    if (-not $OnlyHud -and $RequiredScoutPid -ne 0) { throw 'Scout process constraint requires HUD-only mode.' }
     $scoutPath = Resolve-App $Scout 'MongrelScout.exe'
     $hudPath = Resolve-App $Hud 'MongrelHUD.exe'
     # Serialize this launcher's own invocations for the current Windows user.
@@ -67,11 +77,12 @@ function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan) {
         try { $held = $mutex.WaitOne(0) }
         catch [Threading.AbandonedMutexException] { $held = $true }
         if (-not $held) { throw 'Another Mongrel launcher is already running.' }
-        $plan = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation))
+        $plan = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation) $RequiredScoutPid)
+        if ($OnlyHud) { $plan = @($plan | Where-Object { $_.Name -eq 'MongrelHUD.exe' }) }
         if ($OnlyPlan) { return $plan }
         foreach ($item in $plan) {
             # Reobserve before each launch; do not trust a stale port snapshot.
-            $current = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation) |
+            $current = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation) $RequiredScoutPid |
                 Where-Object { $_.Name -eq $item.Name })[0]
             if ($current.Action -eq 'launch') {
                 Start-Process -FilePath $current.Path -WorkingDirectory (Split-Path -Parent $current.Path) -ErrorAction Stop
@@ -87,5 +98,5 @@ function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan) {
 
 # Dot-sourcing permits synthetic plan tests without executing applications.
 if ($MyInvocation.InvocationName -ne '.') {
-    Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly)
+    Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly) ([bool]$HudOnly) $ScoutPid
 }

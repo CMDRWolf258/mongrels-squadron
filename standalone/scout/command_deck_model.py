@@ -93,6 +93,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
     setup=mapping(connections)
     connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
+    from hud_application import STATUS_MESSAGES
+    hud_application=setup.get("hudApplication")
+    if isinstance(hud_application,str) and hud_application in STATUS_MESSAGES:
+        connection_state["hudApplication"]=hud_application
+        connection_state["hudApplicationMessage"]=STATUS_MESSAGES[hud_application]
     from command_deck_credentials import MESSAGES,FEED_MESSAGES,bounded_feed
     status=setup.get("websiteStatus")
     if isinstance(status,str) and status in MESSAGES:

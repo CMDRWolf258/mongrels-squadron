@@ -280,3 +280,25 @@ with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAN
 with patch("release_policy.REPORTING_CAPABLE",False),patch("release_policy.COMMAND_DECK_CAPABLE",False):
     assert command_deck_available()
 print("Independent candidate presentation capability and native reporting boundaries passed")
+
+# Application control is an allowlisted request, never a renderer-supplied path.
+from hud_application import STATUS_MESSAGES, command_for
+from pathlib import Path
+app=Mock(); app.closed=False
+with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True),patch("hud_application.request_launch",return_value=True) as request:
+    assert dispatch(app,"hud_application")
+    request.assert_called_once_with(app)
+    app.toggle_hud_bridge.assert_not_called()
+    app.start_reporting.assert_not_called()
+with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",False),patch("hud_application.request_launch") as request:
+    assert not dispatch(app,"hud_application")
+    request.assert_not_called()
+model=frame(None,None,age=None,connections={"hudApplication":"requested","hudApplicationMessage":"PRIVATE","hudPath":"PRIVATE"})
+assert model["connections"]["hudApplicationMessage"]==STATUS_MESSAGES["requested"]
+assert b"PRIVATE" not in encode(model)
+assert "hudApplication" not in frame(None,None,age=None,connections={"hudApplication":"PRIVATE"})["connections"]
+args,env=command_for(Path("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"),"param()\n",Path("C:/Scout/MongrelScout.exe"),Path("C:/HUD/it's safe/MongrelHUD.exe"),123)
+assert "-HudOnly" in args[-1] and "it's safe" not in args[-1]
+assert env["MONGREL_SUITE_HUD_EXE"].endswith("MongrelHUD.exe") and env["MONGREL_SUITE_SCOUT_PID"]=="123"
+assert env["PYINSTALLER_RESET_ENVIRONMENT"]=="1"
+print("Native HUD application request, fixed command and redacted result passed")

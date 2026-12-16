@@ -1,0 +1,17 @@
+# Phase 11 — consolidated qualification and independent audit
+
+Status: candidate development. No live qualification or distribution clearance is implied by this document.
+
+## Independent Codex audit prompt
+
+Audit the current main branch of CMDRWolf258/mongrels-squadron as an independent reviewer. Start with the latest merged Phase 11 changes and record the exact commit, Scout/HUD versions and release channels. Read the relevant handoff, standalone migration and overlay modernization documents. Trace the actual journal → Scout → website/Raven/HUD → iPad/advanced-renderer paths; inspect schemas, unit/credit formatting, timestamps, stale/unknown/zero handling, identity and source precedence. Inventory remaining EDMC dependencies, distinguishing true runtime dependency from compatibility naming and safe fallback. Check queue ownership, idempotency, ambiguous delivery recovery, token storage/redaction, explicit activation/route approval, local endpoints, process singleton/port conflicts, updater rollback, package integrity and candidate/stable separation. Review actual native/HTML layouts at representative narrow and wide sizes, long labels, focus recovery, keyboard accessibility and contrast; label simulated rendering separately from real compositor/gameplay. Review the advanced Qt/WebEngine redistribution gates, exact dependency versions, notices, corresponding source availability, replaceability, Chromium third-party obligations and original artwork provenance; do not treat this as legal clearance. Run existing relevant tests and add targeted regression tests for any defects; report exact commands, pass/fail and untested assumptions. Prioritize P0/P1 defects and completion blockers; avoid speculative features, new Cloudflare resources, credential exposure, automatic reporting activation or retirement of EDMC. Provide a concise evidence table and recommended fixes; keep release promotion and actual gameplay acceptance explicitly separate. Do not overwrite production state or publish unqualified binaries.
+
+## Representative PC gameplay qualification
+
+- Install only the intended, checksum-verified candidate; record build/commit, confirm preferences and rollback. Leave EDMC installed, reporting off.
+- Start Scout once; Command Deck → Connections → launch/reuse stable HUD. Repeat launch request and check one logical instance; verify an occupied port or running EDMC blocks launch. Connect HUD separately; check iPad pairing and recovery.
+- In normal gameplay, verify commander, system, ship, fuel and cargo through one jump and docking; confirm website identity and live/stale behavior. Compare a representative mining, exploration or logistics overlay when naturally available, with legacy fallback, resize/DPI and input focus.
+- Only after explicit writer handoff, perform one normal reportable action and compare actual website receipt/progress against local queue. If Raven is relevant, verify one normal delivery against authoritative requirements. Stop on duplicate, uncertain or incorrect reporting; do not resend blindly.
+- Restart, verify settings and channel persistence; if needed follow documented rollback and writer handoff. Record only build, test, outcome and symptom. Do not include tokens. No need to exercise every specialized activity before initial qualification.
+
+Advanced renderer packaging is a separate gate: no general redistribution until the dependency/source/notices and replaceability requirements are resolved, and no legacy removal until live parity is confirmed.

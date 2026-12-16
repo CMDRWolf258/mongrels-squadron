@@ -37,6 +37,16 @@ Reject @((App 9 'MongrelHUD.exe' 'C:\Other\MongrelHUD.exe')) @() 'unverified Mon
 Reject @((App 9 'MongrelScout.exe' '')) @() 'unverified MongrelScout.exe'
 Reject @((App 7 'EDMarketConnector.exe' 'C:\EDMC\EDMarketConnector.exe')) @() 'EDMC is running'
 Reject @($s,$h) @((Listener 43857 200)) 'unverified owner'
+Reject @($s,(App 8 'MongrelHUDCandidate.exe' 'C:\Candidate\MongrelHUDCandidate.exe')) @() 'advanced HUD candidate'
+$obs=[pscustomobject]@{Processes=@($s);Listeners=@()}
+$p=@(Get-SuitePlan $scout $hud $obs 100)
+Assert-That ($p[0].Action -eq 'reuse' -and $p[1].Action -eq 'launch') 'Verified requesting Scout'
+$caught=$false
+try { $null=Get-SuitePlan $scout $hud $obs 999 } catch {
+    if ($_.Exception.Message -notlike '*requesting Scout*') { throw }
+    $caught=$true
+}
+Assert-That $caught 'Missing requesting Scout must block'
 # Check actual Windows inspection without starting any application.
 $observation=Get-SuiteObservation
 Assert-That ($null -ne $observation.Processes -and $observation.Processes.Count -gt 0) 'Process inventory unavailable'
