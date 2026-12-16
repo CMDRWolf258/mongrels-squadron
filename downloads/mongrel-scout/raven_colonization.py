@@ -683,6 +683,18 @@ def cart_view(snapshot, cargo, market=None, *, source="raven", selected=(), cons
             "holdKnown": hold_known, "updatedAt": snapshot.get("updatedAt")}
 
 
+def matches_construction_dock(projects, dock_market, system):
+    """Infer a construction dock only from a unique active site and system."""
+    market = str(dock_market or "")
+    if not re.fullmatch(r"[0-9]{1,20}", market) or not isinstance(system, str) or not system.strip():
+        return False
+    matches = [p for p in projects if p.get("marketId") == market
+               and p.get("complete") is False
+               and isinstance(p.get("system"), str)
+               and p["system"].casefold() == system.casefold()]
+    return len(matches) == 1
+
+
 def completion_target(projects, dock_market, system, entry):
     """Only a live game-confirmed completion with a unique exact site identity."""
     market = str(dock_market or "")
