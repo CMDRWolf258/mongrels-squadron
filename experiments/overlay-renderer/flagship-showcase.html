@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel Overlay Lab | Surface & Survey</title>
+<style>
+:root{color-scheme:dark;--cyan:#7bdcff;--ink:#e9f1f8;--muted:#a6b6c6;--amber:#f0c77d;--green:#88e2c0;--line:#48657a}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:14px "Segoe UI",system-ui,sans-serif;pointer-events:none}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;max-width:960px;padding:8px}
+.panel{min-width:0;position:relative;background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.91) 48%);border:1px solid var(--line);border-radius:12px 3px 12px 3px;padding:14px}
+.panel::before,.panel::after{content:"";position:absolute;width:24px;height:12px;border:solid var(--cyan)}
+.panel::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-radius:12px 0 0 0}
+.panel::after{bottom:-1px;right:-1px;border-width:0 2px 2px 0;border-radius:0 0 12px 0}
+header{display:flex;gap:10px;align-items:center;border-bottom:1px solid #48657a88;padding-bottom:10px;flex-wrap:wrap}
+.mark{width:28px;height:28px;color:var(--cyan);flex:none}
+.kicker,.label{font-size:10px;font-weight:700;letter-spacing:.12em;color:var(--muted)}
+h1{font-size:14px;letter-spacing:.1em;margin:2px 0 0}
+.status{margin-left:auto;font-size:10px;color:var(--cyan);font-weight:700;letter-spacing:.08em}
+.scope{font-size:14px;overflow-wrap:anywhere;margin:12px 0;color:var(--ink);font-weight:600}
+.target{display:grid;grid-template-columns:126px minmax(0,1fr);gap:12px;align-items:center;padding:10px 0;border-top:1px solid #48657a66}
+.compass{width:126px;max-width:100%;height:auto;color:var(--cyan)}
+.compass .arrow{transition:transform .15s linear;transform-origin:63px 63px}
+.name{color:var(--cyan);font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.range{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;margin:4px 0}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.details strong{display:block;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mode{font-size:10px;color:var(--muted);text-align:center}
+.notice{font-size:11px;color:var(--muted);padding-top:8px;border-top:1px solid #48657a66;line-height:1.4}
+.priority{display:grid;grid-template-columns:34px minmax(0,1fr);gap:9px;border-top:1px solid #48657a66;padding:12px 0;align-items:start}
+.rank{font-size:23px;color:var(--cyan);font-weight:650;font-variant-numeric:tabular-nums}
+.world{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.gain{font-size:15px;color:var(--green);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:4px 0}
+.meta{font-size:11px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+#more{font-size:11px;color:var(--cyan);margin:10px 0}
+.empty{color:var(--amber);padding:16px 0;font-size:12px}
+[hidden]{display:none!important}
+.preview{grid-column:1/-1;font-size:10px;letter-spacing:.12em;color:var(--muted)}
+@media(max-width:320px){.panel{padding:10px}.target{grid-template-columns:94px minmax(0,1fr);gap:6px}.range{font-size:21px}.details{grid-template-columns:1fr}.status{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main>
+<section class="panel" aria-label="Surface navigation preview">
+<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="m4 23 7-13 6 7 5-11 6 17-12 5zM11 10l5 18 6-22M4 23h24"/></svg><div><div class="kicker">MONGREL // SURFACE</div><h1>MINING COMPASS</h1></div><span class="status" id="miningStatus">STANDBY</span></header>
+<div class="scope" id="miningBody">—</div>
+<div id="center" class="target"></div><div id="deposit" class="target"></div>
+<div class="notice" id="miningNotice">Waiting for verified surface target data.</div></section>
+<section class="panel" aria-label="Exploration target director preview">
+<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M3 16h26M16 3v26"/><circle cx="16" cy="16" r="10"/><path d="M7 11q9 11 18 0M7 21q9-11 18 0"/><circle cx="16" cy="16" r="2"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>DSS TARGET DIRECTOR</h1></div><span class="status" id="surveyStatus">STANDBY</span></header>
+<div class="scope" id="surveySystem">—</div><div class="label">ESTIMATED MAPPING GAIN / ARRIVAL DISTANCE</div>
+<div id="targets"></div><div id="more"></div><div class="notice" id="surveyNotice">Waiting for local scan observations.</div>
+</section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),put=(id,v)=>{$(id).textContent=v};
+const num=(v,min,max)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;
+const integer=(v,min,max)=>Number.isSafeInteger(v)&&num(v,min,max);
+const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
+const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const distance=v=>num(v,0,1e10)?v<1000?fmt(v)+" m":fmt(v/1000,v<100000?2:1)+" km":"—";
+const compass='<div><svg class="compass" viewBox="0 0 126 126" aria-hidden="true"><circle cx="63" cy="63" r="50" fill="#091522" stroke="#48657a"/><circle cx="63" cy="63" r="39" fill="none" stroke="#48657a" stroke-dasharray="2 5"/><circle cx="63" cy="63" r="46" fill="none" stroke="#7bdcff" opacity=".35" stroke-dasharray="1 8"/><path d="M63 13v8M113 63h-8M63 113v-8M13 63h8M28 28l6 6M98 28l-6 6M28 98l6-6M98 98l-6-6" stroke="#a6b6c6" fill="none"/><text class="top" x="63" y="10" font-size="8" text-anchor="middle" fill="#a6b6c6">—</text><g class="arrow" style="display:none"><path d="M63 24L77 79 63 70 49 79Z" fill="currentColor" stroke="#091522" stroke-width="1.5"/><path d="M63 28v42" stroke="#d8f2ff" opacity=".7"/></g><circle cx="63" cy="63" r="2" fill="#e9f1f8"/></svg><div class="mode">—</div></div><div><div class="name"></div><div class="range">—</div><div class="details"><div><span class="label">BEARING</span><strong class="bearing">—</strong></div><div><span class="label">TURN</span><strong class="turn">—</strong></div></div></div>';
+for(const id of ["center","deposit"]) $(id).innerHTML=compass; // fixed local template, no data interpolation
+function renderTarget(id,title,nav){
+  const el=$(id),get=s=>el.querySelector(s);
+  const bearing=num(nav?.bearing,0,360)&&nav.bearing<360?nav.bearing:null;
+  const relative=num(nav?.relative,-180,180)?nav.relative:null;
+  const angle=relative??bearing;
+  get(".name").textContent=title;
+  get(".range").textContent=distance(nav?.distance);
+  get(".bearing").textContent=bearing===null?"—":(Math.round(bearing)%360).toString().padStart(3,"0")+"°";
+  get(".turn").textContent=relative===null?"—":Math.abs(relative)<=5?"AHEAD":Math.round(Math.abs(relative))+"° "+(relative>0?"RIGHT":"LEFT");
+  get(".arrow").style.display=angle===null?"none":"";
+  get(".arrow").style.transform=angle===null?"none":"rotate("+angle+"deg)";
+  get(".top").textContent=relative!==null?"AHEAD":bearing!==null?"N":"—";
+  get(".mode").textContent=relative!==null?"RELATIVE":bearing!==null?"NORTH-UP":"NO FIX";
+}
+function renderShowcase(frame){
+  const f=frame?.schema===1?frame:{},live=f.connected===true;
+  const m=live&&f.mining?.verifiedBody===true?f.mining:null;
+  const center=m?.center?.nav,deposit=m?.deposit?.nav;
+  put("miningStatus",!live?"OFFLINE":m?"BODY VERIFIED":"STANDBY");
+  put("miningBody",label(m?.body));
+  renderTarget("center",m&&integer(m.signal,1,1000000)?"LOCATION CENTER · #"+m.signal:"LOCATION CENTER",center);
+  renderTarget("deposit",label(m?.deposit?.commodity)!=="—"?"DEPOSIT · "+label(m.deposit.commodity).toUpperCase():"SELECTED DEPOSIT",deposit);
+  put("miningNotice",!live?"Live surface guidance unavailable.":!m?"Waiting for verified surface body.":m.localOnly===true?"LOCAL RECORDS · NOT SQUAD SYNCED":"Relative arrow uses heading; north-up arrow uses absolute bearing.");
+  const s=live&&f.survey?.verifiedSystem===true?f.survey:null;
+  put("surveyStatus",!live?"OFFLINE":s?.historicalOnly===true?"HISTORICAL":s?"LOCAL SCAN":"STANDBY");
+  put("surveySystem",label(s?.system));
+  $("targets").replaceChildren();
+  const rows=Array.isArray(s?.targets)?s.targets.filter(r=>r&&integer(r.rank,1,1000000)&&label(r.name)!=="—").slice(0,3):[];
+  for(const row of rows){
+    const el=document.createElement("div");el.className="priority";
+    const rank=document.createElement("div");rank.className="rank";rank.textContent=String(row.rank).padStart(2,"0");el.append(rank);
+    const info=document.createElement("div");
+    const gain=integer(row.dssGainMin,0,Number.MAX_SAFE_INTEGER)&&integer(row.dssGainMax,row.dssGainMin,Number.MAX_SAFE_INTEGER)?"+"+fmt(row.dssGainMin)+"–"+fmt(row.dssGainMax)+" Cr":"GAIN UNKNOWN";
+    const dist=num(row.distanceLs,0,1e12)?fmt(row.distanceLs)+" ls":"DISTANCE UNKNOWN";
+    for(const [cls,value] of [["world",label(row.name)],["gain",gain],["meta",label(row.planetClass)+" · "+dist]]){
+      const e=document.createElement("div");e.className=cls;e.textContent=value;info.append(e);
+    }
+    el.append(info);$("targets").append(el);
+  }
+  if(!rows.length){const el=document.createElement("div");el.className="empty";el.textContent=!live?"Live scan unavailable":!s?"Waiting for verified system":"No displayed mapping targets";$("targets").append(el)}
+  put("more",rows.length===3&&integer(s?.eligibleCount,3,1000000)&&s.eligibleCount>3?"+ "+(s.eligibleCount-3)+" FURTHER CANDIDATES":"");
+  put("surveyNotice",!live?"No live guidance.":s?.historicalOnly===true?"HISTORICAL REPLAY · ESTIMATES ONLY": "Estimated incremental DSS gains · not confirmed credits.");
+}
+window.renderShowcase=renderShowcase;
+window.showcaseFixture={schema:1,connected:true,mining:{verifiedBody:true,body:"NGC 2546 Sector UZ-G d10-16 3 A",signal:2,center:{nav:{distance:1240,bearing:72,relative:-24}},deposit:{commodity:"Platinum",nav:{distance:380,bearing:118,relative:22}}},survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",eligibleCount:4,targets:[{rank:1,name:"Synuefe EN-H d11-96 4",planetClass:"Water world",distanceLs:420,dssGainMin:610000,dssGainMax:920000},{rank:2,name:"Synuefe EN-H d11-96 7",planetClass:"High metal content world",distanceLs:860,dssGainMin:180000,dssGainMax:260000},{rank:3,name:"Synuefe EN-H d11-96 8",planetClass:"Rocky body",distanceLs:null,dssGainMin:null,dssGainMax:null}]}};
+renderShowcase(window.showcaseFixture);
+</script></body></html>
