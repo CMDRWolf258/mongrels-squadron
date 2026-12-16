@@ -252,6 +252,8 @@ with TemporaryDirectory() as tmp:
         with project_patch("hud_exploration.project_session",return_value=marker), project_patch("hud_exploration.project_credits",return_value=credits):
             historical=exploration_state(bad,matching)
             assert historical is not None and historical["historicalOnly"] is True
+            if historical["exobiology"] is not None:
+                assert "confirmedSalesLifetime" in historical["exobiology"]
             exp=historical["expedition"]
             assert exp["currentSystemGain"]==300 and exp["existingDataExcluded"] is True
             assert exp["countedScans"]==2 and exp["countedMaps"]==1 and exp["historicalOnly"] is True
