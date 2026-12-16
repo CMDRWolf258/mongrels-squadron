@@ -1,5 +1,14 @@
 """Read-only, launch-time Studio layout adapter for qualified preview modes."""
-from studio_layout import load,rectangle,PROFILES
+from studio_layout import load,rectangle,PROFILES,PANELS
+
+UNIFIED_LIMIT=6
+
+def selected_keys(layout,profile):
+    if profile not in PROFILES or not layout['enabled']: return ()
+    keys=tuple(key for key in PANELS if layout['profiles'][profile][key]['visible'])
+    if len(keys)>UNIFIED_LIMIT: raise ValueError('unified_window_limit')
+    return keys
+
 
 def screen_snapshot(app):
     screens={}

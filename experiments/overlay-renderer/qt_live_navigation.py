@@ -5,14 +5,16 @@ import os
 import sys
 from threading import Thread
 from host import script_for
-from frame_transport import LatestFrame,read_stream,OFFLINE
+from frame_transport import LatestFrame,read_stream,OFFLINE,UNIFIED_MAX_BYTES
 
 def main():
     if os.name!="nt": return 2
     from studio_runtime import studio_args,placements,screen_snapshot
     try: args,studio_path,studio_profile=studio_args(sys.argv[1:])
     except ValueError: return 2
-    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat","--carrier","--logistics","--inventory","--operations","--intel","--local-intel","--alerts") for arg in args): return 2
+    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat","--carrier","--logistics","--inventory","--operations","--intel","--local-intel","--alerts","--unified") for arg in args): return 2
+    unified="--unified" in args
+    if unified and (not studio_path or any(a not in ('--diagnostic','--unified') for a in args)): return 2
     diagnostic="--diagnostic" in args
     mixed="--mining" in args
     survey_enabled="--survey" in args
@@ -31,6 +33,8 @@ def main():
     if (intel_enabled or local_intel_enabled) and (mixed or survey_enabled or combat_enabled or carrier_enabled or logistics_enabled or inventory_enabled or operations_enabled or intel_enabled and local_intel_enabled): return 2
     alerts_enabled="--alerts" in args
     if alerts_enabled and (mixed or survey_enabled or combat_enabled or carrier_enabled or logistics_enabled or inventory_enabled or operations_enabled or intel_enabled or local_intel_enabled): return 2
+    if unified:
+        mixed=survey_enabled=combat_enabled=carrier_enabled=logistics_enabled=inventory_enabled=operations_enabled=intel_enabled=local_intel_enabled=alerts_enabled=True
     slots=3 if survey_enabled or combat_enabled or inventory_enabled or operations_enabled or intel_enabled or alerts_enabled else 2 if mixed or carrier_enabled or logistics_enabled or local_intel_enabled else 1
     def report(**values):
         if diagnostic: print(json.dumps(values),flush=True)
@@ -80,6 +84,10 @@ def main():
         if alerts_enabled: keys.extend(("factionAlerts","orderAlerts"))
         try:
             initial_screens=screen_snapshot(app)
+            if unified:
+                from studio_layout import load
+                from studio_runtime import selected_keys
+                keys=selected_keys(load(studio_path),studio_profile)
             configured=placements(studio_path,studio_profile,keys,*initial_screens)
         except (OSError,ValueError,TypeError,KeyError):
             report(event="exit",reason="invalid_studio_layout",visible=False)
@@ -110,7 +118,7 @@ def main():
     # Keep the document active while its native window is hidden. Qt
     # otherwise marks the WebEngine page invisible and may defer rendering.
     page.setVisible(True)
-    box=LatestFrame()
+    box=LatestFrame(limit=UNIFIED_MAX_BYTES) if unified else LatestFrame()
     Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
     timer=QTimer(widget);timer.setInterval(100)
     state={"pending":False,"last":None,"started":0,"loaded":False,"exit":0}
@@ -168,7 +176,7 @@ def main():
                for i,(key,cls) in enumerate((("scoutBoard",ScoutBoardPanel),("scoutNearby",ScoutNearbyPanel)),1) if enabled(key)]
     if local_intel_enabled and enabled('localIntel'):
         from qt_live_scout_intel import LocalIntelPanel
-        intel=[LocalIntelPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement('localIntel'))]
+        intel.append(LocalIntelPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement('localIntel')))
     if alerts_enabled:
         from qt_live_alerts import FactionAlertsPanel,OrderAlertsPanel
         alerts=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
@@ -249,7 +257,7 @@ def main():
     view.loadFinished.connect(loaded)
     timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts) else None)
+    QTimer.singleShot(25000 if unified else 15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts) else None)
     view.setHtml(html)
     app.exec()
     return state["exit"]

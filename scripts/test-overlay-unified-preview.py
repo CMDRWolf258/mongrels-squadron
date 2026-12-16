@@ -1,0 +1,145 @@
+"""Single-source cross-mode preview: selected panels, bounded transport and actual windows."""
+from datetime import datetime,timezone,timedelta
+from pathlib import Path
+from queue import Queue,Empty
+from threading import Thread,RLock
+from types import SimpleNamespace
+import json,subprocess,sys,time,tempfile,io
+root=Path(__file__).resolve().parents[1]
+lab=root/"experiments/overlay-renderer"
+sys.path.insert(0,str(lab))
+from frame_transport import encode,decode,OFFLINE,LatestFrame,read_stream,UNIFIED_MAX_BYTES,MAX_BYTES
+from host import fixtures
+from live_navigation_bridge import capture_panels
+from studio_layout import defaults,replace_panel,save,PANELS
+from studio_runtime import selected_keys
+from studio_supervisor import StudioSupervisor
+
+nav=fixtures()[0][0]
+name=nav["currentSystem"]
+now=datetime.now(timezone.utc)
+stamp=(now-timedelta(seconds=1)).isoformat()
+state={"system":{"name":name,"address":"123","starPos":[0,0,0]},
+       "siteFeedStatus":{"ok":True},"siteFeed":{"generatedAt":stamp,"scout":{
+       "summary":{"available":2,"claimed":1,"priority":1},"jobs":[
+       {"system":"Near","coords":[3,4,0],"rewardMillions":4,"status":"open"},
+       {"system":"Far","coords":[10,0,0],"rewardMillions":8,"status":"priority","claimMine":True}]},
+       "alerts":[{"type":"faction","title":"Critical warning","severity":"critical","acknowledged":False},
+                 {"type":"orders","title":"Order revised","severity":"info","acknowledged":False}]},
+       "journalSystem":{"system":name,"address":"123","timestamp":stamp,"securityLocalized":"High",
+       "governmentLocalized":"Democracy","population":0,"factions":[{"name":"Faction","influence":42.5}]}}
+keys=("navigation","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts")
+layout={"masterVisible":True,"panels":{k:{"visible":True,"profiles":["combat"]} for k in ("scoutboard","scoutnearby","alerts","orderalerts")}}
+app=SimpleNamespace(lock=RLock(),store=SimpleNamespace(lock=RLock(),data={"profile":"combat"}),
+    layout_snapshot=lambda:layout,snapshot=SimpleNamespace(data=state,connected=True),
+    last_scout_success_monotonic=time.monotonic(),target_scan_status={})
+frame=capture_panels(app,None,selected=keys)
+assert all(k in frame for k in keys[1:])
+assert not any(k in frame for k in ("own","carrier","mining","survey","cargo","mission","trade"))
+assert decode(encode(frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==frame
+layout["panels"]["alerts"]["visible"]=False
+assert "factionAlerts" not in capture_panels(app,None,selected=keys)
+layout["panels"]["alerts"]["visible"]=True
+app.target_scan_status={"phase":"capturing"}
+assert not any(k in capture_panels(app,None,selected=keys) for k in keys[1:])
+app.target_scan_status={}
+# Wider transport must be explicit and still fail closed.
+box=LatestFrame(limit=UNIFIED_MAX_BYTES)
+assert box.push(encode(frame,UNIFIED_MAX_BYTES))
+assert not box.push(b"x"*(UNIFIED_MAX_BYTES+2)) and box.current()==OFFLINE
+read_stream(io.BytesIO(encode(frame,UNIFIED_MAX_BYTES)),box)
+assert box.closed
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"layout.json"
+    config=defaults();config["enabled"]=True
+    for i,key in enumerate(keys):
+        config=replace_panel(config,"combat",key,{"visible":True,"x":(i%3)/3,"y":(i//3)*.5,
+            "width":.32,"height":.49,"scale":.75})
+    assert selected_keys(config,"combat")==keys
+    too_many=replace_panel(config,"combat","own",{"visible":True})
+    try: selected_keys(too_many,"combat")
+    except ValueError: pass
+    else: raise AssertionError("window budget ignored")
+    save(path,config)
+    supervisor=StudioSupervisor(app,path,mode="unified")
+    assert supervisor.desired()[0][0]=="combat"
+    save(path,too_many)
+    try: supervisor.desired()
+    except ValueError: pass
+    else: raise AssertionError("supervisor budget ignored")
+    save(path,config)
+    if "--offline" in sys.argv: raise SystemExit(0)
+    import psutil
+    proc=subprocess.Popen([sys.executable,str(lab/"qt_live_navigation.py"),"--diagnostic","--unified",
+        "--studio-layout",str(path),"--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+    events=Queue()
+    def read():
+        for raw in proc.stdout:
+            try: events.put(json.loads(raw))
+            except (ValueError,UnicodeError): pass
+    Thread(target=read,daemon=True).start()
+    backlog=[]
+    def wait(event,timeout=25,**fields):
+        def match(row): return row.get("event")==event and all(row.get(k)==v for k,v in fields.items())
+        for i,row in enumerate(backlog):
+            if match(row): return backlog.pop(i)
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            try: row=events.get(timeout=max(.01,deadline-time.monotonic()))
+            except Empty: break
+            print(json.dumps(row),flush=True)
+            if match(row): return row
+            if row.get("event")=="exit": raise AssertionError("unexpected exit "+str(row))
+            backlog.append(row)
+        raise AssertionError("missing "+str((event,fields)))
+    def send(f):
+        proc.stdin.write(encode(f,UNIFIED_MAX_BYTES));proc.stdin.flush()
+    try:
+        applied=wait("studio_layout",profile="combat")["placements"]
+        assert set(applied)==set(keys)
+        assert len({tuple(v["rect"]) for v in applied.values()})==6
+        for k in keys[1:]: wait(k+"_ready",visible=False)
+        wait("frame",state="OFFLINE",visible=False)
+        for k in keys[1:]: wait(k+"_frame",state="OFFLINE",visible=False)
+        send({**nav,**{k:frame[k] for k in keys[1:]}})
+        wait("frame",visible=True)
+        for k in keys[1:]:
+            wait(k+"_frame",state="JOURNAL OBSERVED" if k=="localIntel" else "CURRENT",visible=True)
+        # Sample actual child tree during active frames, not an estimate of game FPS.
+        rootproc=psutil.Process(proc.pid)
+        samples=[]
+        prior={}
+        started=time.monotonic()
+        for i in range(12):
+            changing={**frame['factionAlerts'],'alerts':[ {**frame['factionAlerts']['alerts'][0], 'title':'Critical warning '+str(i)} ]}
+            send({**nav,**{k:frame[k] for k in keys[1:]},'factionAlerts':changing})
+            processes=[rootproc]+rootproc.children(recursive=True)
+            rss=0;cpu=0;current={}
+            for p in processes:
+                try:
+                    with p.oneshot():
+                        rss+=p.memory_info().rss
+                        t=p.cpu_times()
+                        current[(p.pid,p.create_time())]=t.user+t.system
+                except (psutil.NoSuchProcess,psutil.AccessDenied): continue
+            for pid,value in current.items():
+                if pid in prior: cpu+=max(0,value-prior[pid])
+            prior=current
+            samples.append((rss,cpu,len(current)))
+            time.sleep(.25)
+        elapsed=time.monotonic()-started
+        assert max(s[2] for s in samples)>1 and max(s[0] for s in samples)>0
+        print(json.dumps({"event":"unified_resource_sample","windows":6,"samples":len(samples),
+            "peak_summed_rss_mib":round(max(s[0] for s in samples)/1048576,1),
+            "observed_cpu_core_equivalents":round(sum(s[1] for s in samples)/elapsed,3),
+            "peak_processes":max(s[2] for s in samples)}),flush=True)
+        send(OFFLINE)
+        wait("frame",state="OFFLINE",visible=False)
+        for k in keys[1:]: wait(k+"_frame",state="OFFLINE",visible=False)
+        proc.stdin.close()
+        wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None: proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed: proc.stdin.close()
+print("Unified preview: six cross-mode windows, shared frame, profile budget, resource sample and EOF passed")
