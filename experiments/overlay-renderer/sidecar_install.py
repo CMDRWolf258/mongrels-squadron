@@ -62,8 +62,12 @@ def validate_manifest(m):
 
 def verify(directory,expected_commit=None):
     directory=Path(directory)
-    if directory.is_symlink(): raise ValueError("unsafe version directory")
-    manifest=validate_manifest(read_json(directory/MANIFEST,MAX_MANIFEST))
+    info=directory.lstat()
+    if directory.is_symlink() or getattr(info,"st_file_attributes",0)&0x400: raise ValueError("unsafe version directory")
+    manifest_path=directory/MANIFEST
+    info=manifest_path.lstat()
+    if manifest_path.is_symlink() or getattr(info,"st_file_attributes",0)&0x400: raise ValueError("unsafe manifest")
+    manifest=validate_manifest(read_json(manifest_path,MAX_MANIFEST))
     if expected_commit is not None and manifest["commit"]!=expected_commit:
         raise ValueError("candidate revision mismatch")
     actual=set()
@@ -92,7 +96,7 @@ def stage(archive,root,expected_sha256,expected_commit):
     versions=root/"versions"
     versions.mkdir(parents=True,exist_ok=True)
     target=versions/expected_commit
-    if target.exists(): raise FileExistsError("candidate already staged")
+    if target.exists() or target.is_symlink(): raise FileExistsError("candidate already staged")
     temp=Path(tempfile.mkdtemp(prefix=".stage-",dir=versions))
     try:
         # Work from a private copy so an archive changed during extraction cannot
