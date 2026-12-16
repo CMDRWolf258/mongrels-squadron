@@ -1,0 +1,90 @@
+"""Development-only bridge from the existing HUD snapshot to an inherited pipe.
+
+No polling, API, input or game commands. The caller owns the HUD instance
+and explicitly starts/stops this preview. Not wired into shipped startup.
+"""
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+from threading import Event, Thread
+import time
+from frame_contract import navigation_frame, mapping
+from frame_transport import encode, OFFLINE
+
+def capture_navigation(app,clock=time.time):
+    # Capture connection, timestamp, and route projection under the SAME
+    # HUD lock. Never copy or serialize the full private snapshot.
+    with app.lock:
+        state=mapping(app.snapshot.data)
+        connected=app.snapshot.connected is True
+        stamp=getattr(app,"last_scout_success",None)
+        now=clock()
+        age=now-stamp if type(stamp) in (int,float) else None
+        nav=mapping(state.get("navigation"))
+        route=mapping(mapping(state.get("siteFeed")).get("navigationRoute"))
+        saved=state.get("savedNavigation")
+        # The legacy HUD freezes a saved manifest before showing live guidance.
+        # Otherwise require the existing route ID and a matching waypoint.
+        if isinstance(saved,dict):
+            nav={}
+        else:
+            waypoints=route.get("waypoints")
+            index=nav.get("waypointIndex")
+            route_id=route.get("id")
+            matched=(isinstance(route_id,str) and bool(route_id) and nav.get("routeId")==route_id
+                     and isinstance(waypoints,list) and type(index) is int
+                     and 0<=index<len(waypoints) and route.get("destination")==nav.get("destination")
+                     and route.get("routeType")==nav.get("routeType"))
+            if matched and nav.get("active") is True:
+                matched=index+1<len(waypoints) and mapping(waypoints[index+1]).get("system")==nav.get("nextSystem")
+            elif matched and nav.get("completed") is True:
+                matched=index==len(waypoints)-1 and mapping(waypoints[index]).get("system")==nav.get("destination")
+            if not matched:
+                nav={}
+        return navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
+                                connected=connected,age=age)
+
+class NavigationPreview:
+    def __init__(self,app,interval=.25):
+        self.app=app
+        self.interval=interval
+        self.stop_event=Event()
+        self.proc=None
+        self.worker=None
+    def start(self):
+        if self.proc is not None:
+            raise RuntimeError("preview_already_started")
+        if getattr(sys,"frozen",False) or sys.platform!="win32" or importlib.util.find_spec("PySide6") is None:
+            raise RuntimeError("preview_requires_source_windows_qt")
+        child=Path(__file__).with_name("qt_live_navigation.py")
+        self.proc=subprocess.Popen([sys.executable,str(child)],stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
+        self.worker.start()
+    def _produce(self):
+        try:
+            while not self.stop_event.is_set() and self.proc.poll() is None:
+                try:
+                    frame=capture_navigation(self.app)
+                except (AttributeError,TypeError,ValueError,OverflowError):
+                    frame=OFFLINE
+                self.proc.stdin.write(encode(frame))
+                self.proc.stdin.flush()
+                self.stop_event.wait(self.interval)
+        except (OSError,ValueError):
+            pass
+        finally:
+            try: self.proc.stdin.close()
+            except OSError: pass
+    def stop(self):
+        self.stop_event.set()
+        if self.proc is None: return
+        # A dead or hung consumer cannot block HUD shutdown.
+        try:
+            self.proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait(timeout=2)
+        finally:
+            if self.worker: self.worker.join(timeout=1)
