@@ -11,6 +11,7 @@ on:
       - 'scripts/test-overlay-mixed-preview.py'
       - 'scripts/test-overlay-survey-frame.py'
       - 'scripts/test-overlay-three-preview.py'
+      - 'scripts/test-overlay-combat-frame.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -24,6 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify ship and combat display projection
+        run: python scripts/test-overlay-combat-frame.py
       - name: Verify DSS display projection and shared frame
         run: python scripts/test-overlay-survey-frame.py
       - name: Verify mining display projection
