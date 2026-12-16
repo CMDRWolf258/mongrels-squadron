@@ -15,8 +15,8 @@ def dock(typ="Coriolis"):
 dock()
 event("Cargo",Count=0)
 event("MarketBuy",Type="gold",Count=4)
-for _ in range(2):
-    event("MarketSell",Type="$Gold_Name;",Type_Localised="Gold",Count=2,TotalSale=200,
+for label in ("Gold","Or"):
+    event("MarketSell",Type="$Gold_Name;",Type_Localised=label,Count=2,TotalSale=200,
           AvgPricePaid=50,SellPrice=100)
 event("MiningRefined",Type="gold")
 event("MarketSell",Type="gold",Count=1,TotalSale=100,AvgPricePaid=50,SellPrice=100)
