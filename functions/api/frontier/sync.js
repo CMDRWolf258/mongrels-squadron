@@ -1,4 +1,4 @@
-import { ensureAccessToken, fetchJournal, getAccount, mergeDiagnosticEvents, mergeEvents, parseJournal, privateHeaders, publicAccount, requireMember, sameOrigin, saveAccount, summarizeEvents, syncCooldown } from '../../../lib/frontier.js';
+import { ensureAccessToken, fetchJournal, getAccount, getEvents, mergeDiagnosticEvents, mergeEvents, parseJournal, privateHeaders, publicAccount, requireMember, sameOrigin, saveAccount, summarizeEvents, syncCooldown } from '../../../lib/frontier.js';
 import { json } from '../../../lib/auth.js';
 import { activeOrderSystems, matchVerifiedActivity, readCurrentOrderCycle } from '../../../lib/order-activity.js';
 import { buildRewardPreview, readRewardSettings } from '../../../lib/reward-rules.js';
@@ -466,6 +466,5 @@ function formatUtcDay(value) {
 }
 
 async function readStoredEvents(env,userId) {
-  const stored=await env.DAILY_ORDERS.get('frontier-bgs-events:'+userId,{type:'json'});
-  return Array.isArray(stored?.events)?stored.events:[];
+  return getEvents(env,userId);
 }
