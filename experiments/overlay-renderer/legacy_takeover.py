@@ -30,12 +30,14 @@ def route_eligible(app,supervisor):
         eligible=eligible_navigation(opt_in=True,locked=layout.get("locked"),
             legacy_visible=visible,profile_matches=profile==child.studio_profile,
             capturing=capture,healthy=True,row=row,frame=frame)
-        # Recheck generation and lease immediately before making the decision.
+        # Recheck generation, profile and lease immediately before making the decision.
+        with app.store.lock:
+            if app.store.data.get("profile","combat")!=profile or app.layout_snapshot()!=layout:
+                return False
         return ("navcourse" in eligible and supervisor.child is child
                 and supervisor.generation==generation and not supervisor.stop_event.is_set()
                 and child.proc.poll() is None
                 and child.watchdog.lease.snapshot().get("navigation")==row
-                and app.layout_snapshot()==layout
                 and app.scan_status_snapshot().get("phase")!="capturing")
     except Exception:
         return False
