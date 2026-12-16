@@ -11,6 +11,7 @@ import time
 from frame_contract import navigation_frame, mapping, label
 from mining_frame import number, CENTRAL_SYSTEM
 from survey_frame import sanitize_survey
+from combat_frame import sanitize_own, sanitize_target
 
 MAX_BYTES=16384
 MAX_AGE=5.0
@@ -33,6 +34,12 @@ def sanitize(frame):
     survey = sanitize_survey(frame.get("survey"),result)
     if survey is not None:
         result["survey"] = survey
+    own = sanitize_own(frame.get("own"),result["connected"])
+    target = sanitize_target(frame.get("target"),result["connected"])
+    if own is not None:
+        result["own"] = own
+    if target is not None:
+        result["target"] = target
     return result
 
 def sanitize_mining(value, frame):
