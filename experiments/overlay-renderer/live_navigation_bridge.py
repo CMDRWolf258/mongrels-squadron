@@ -13,6 +13,7 @@ from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE
 from surface_observation import SurfaceObservation
 from survey_frame import survey_frame
+from combat_frame import combat_frame
 
 def capture_navigation(app,clock=None):
     # Capture connection, timestamp, and route projection under the SAME
@@ -52,22 +53,27 @@ def capture_navigation(app,clock=None):
         return navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
                                 connected=connected,age=age)
 
-def dss_enabled(app):
-    """Mirror the existing DSS panel profile and visibility gates."""
+def panel_enabled(app,panel_id):
+    """Mirror the existing HUD panel profile and visibility gates."""
     with app.store.lock:
         layout=app.layout_snapshot()
         profile=str(app.store.data.get("profile","combat"))
-    panel=mapping(mapping(layout.get("panels")).get("surveyor_dss"))
+    panel=mapping(mapping(layout.get("panels")).get(panel_id))
     return (layout.get("masterVisible") is True and panel.get("visible",True) is True
             and profile in (panel.get("profiles") or []))
 
-def capture_panels(app, surface):
+def dss_enabled(app):
+    return panel_enabled(app,"surveyor_dss")
+
+def capture_panels(app, surface, *, combat=False):
     """Capture projected panels against the same Scout observation."""
-    show_survey=dss_enabled(app)
+    show_survey=dss_enabled(app) if not combat else False
+    show_own=panel_enabled(app,"own") if combat else False
+    show_target=panel_enabled(app,"target") if combat else False
     with app.lock:
         frame = capture_navigation(app)
         if frame["connected"]:
-            mining = surface.current()
+            mining = surface.current() if not combat else {}
             if mining.get("connected") is True and "mining" in mining:
                 frame["mining"] = mining["mining"]
             stamp=getattr(app,"last_scout_success_monotonic",None)
@@ -76,11 +82,18 @@ def capture_panels(app, surface):
                 survey=survey_frame(app.snapshot.data,connected=True,age=age)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
+            if combat and (show_own or show_target) and mapping(app.target_scan_status).get("phase")!="capturing":
+                own,status,_=app.own_ship_display(app.snapshot.data) if show_own else ({},{},"")
+                observed=combat_frame(app.snapshot.data,connected=True,age=age,own=own,status=status)
+                for key,enabled in (("own",show_own),("target",show_target)):
+                    if enabled and key in observed:
+                        frame[key]=observed[key]
         return frame
 
 class NavigationPreview:
-    def __init__(self,app,interval=.25):
+    def __init__(self,app,interval=.25,*,combat=False):
         self.app=app
+        self.combat=bool(combat)
         if not .1<=interval<=1:
             raise ValueError("preview_interval_out_of_range")
         self.interval=interval
@@ -96,16 +109,17 @@ class NavigationPreview:
         child=Path(__file__).with_name("qt_live_navigation.py")
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
-        self.proc=subprocess.Popen([sys.executable,str(child),"--mining","--survey"],stdin=subprocess.PIPE,
+        self.proc=subprocess.Popen([sys.executable,str(child),*(["--combat"] if self.combat else ["--mining","--survey"])],stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        self.app.surface_preview_observer=self.surface
+        if not self.combat:
+            self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
         self.worker.start()
     def _produce(self):
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface)
+                    frame=capture_panels(self.app,self.surface,combat=self.combat)
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                 self.proc.stdin.write(encode(frame))
