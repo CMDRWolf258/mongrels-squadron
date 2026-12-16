@@ -1,0 +1,43 @@
+# QA-B: transactional activity storage
+
+The existing activity history is owner-scoped in DAILY_ORDERS KV. Its
+read/modify/write operation is not atomic. The new namespace is SQLite-backed
+and uses one Durable Object per owner. The transaction includes reconciliation
+and all changed snapshot chunks; the existing 1000-event rolling retention
+policy and reward semantics are unchanged. This is not an expansion of history.
+
+## Deployment and migration (not automatic)
+- Default ACTIVITY_STORE_MODE is legacy; the new worker is namespace-only,
+  with workers.dev and previews disabled. No secrets are required by it.
+- Deploy workers/activity-store/wrangler.toml using a properly scoped account
+  credential. Bind MemberActivityStore to the Pages project as ACTIVITY_STORE.
+  Keep the current legacy mode until local and remote staging qualification.
+- Enumerate every frontier-bgs-events: key (including Scout-only owners).
+  Back up the exact JSON records and key inventory securely, not in Git.
+- Stop activity ingestion and scheduled Frontier sync, set mode freeze,
+  redeploy, drain old in-flight requests, and verify that the KV inventory
+  and contents are stable after KV propagation. Reads still use KV; writes
+  fail closed. Do not use a stale preview deployment for ingestion.
+- In the freeze deployment, use the site-admin migration endpoint to seed
+  each owner and verify exact equality (including metadata). Repeated seeds
+  never overwrite an initialized object. Investigate any mismatch before
+  proceeding. Confirm the entire inventory is verified; do not proceed on
+  partial migration. Do not delete the old KV records.
+- Set mode durable and redeploy only after verification. All activity reads
+  and writes then use the binding. Missing bindings or unmigrated existing
+  owners fail closed. New owners with no legacy record bootstrap empty.
+  Resume normal ingestion after checking both sources and reconciled totals.
+  Do not enable standalone reporting or change settled rewards as part of
+  this migration.
+- If rollback is required AFTER writes occur, set durable-readonly, stop
+  ingestion, drain requests and export every authoritative object (including
+  newly created owners). Reconcile and restore those exact snapshots to KV
+  under a write freeze; verify parity before re-enabling legacy mode. Never
+  simply flip the mode back to legacy after new activity has committed.
+  Keep backups and the Durable Object namespace until independent acceptance.
+
+The shared HUD signal remains best-effort and outside the transaction.
+The storage operation does not acknowledge until its transaction completes.
+A retry after a lost response uses the existing deterministic identity rules.
+Actual Cloudflare account bindings, migration, monitoring, and production
+reconciliation require deployment access; GitHub CI cannot establish these.
