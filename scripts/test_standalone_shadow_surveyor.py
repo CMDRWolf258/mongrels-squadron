@@ -43,6 +43,8 @@ with TemporaryDirectory() as directory:
             advisor = detail["mappingAdvisor"]
             assert advisor["eligibleCount"] == 1 and advisor["targets"][0]["dssGainMin"] > 0
             assert advisor["targets"][0]["firstMappingCandidate"] is True
+            assert "Potential first mapping" in advisor["targets"][0]["reasons"]
+            assert advisor["targets"][0]["distanceStatus"]=="unknown"
             detail["bodies"][0]["name"] = "tampered"
             assert shadow.snapshot()["systemDetail"]["bodies"][0]["name"] == "Diaba 2"
             assert shadow.ledger.path != production
