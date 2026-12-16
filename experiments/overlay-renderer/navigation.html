@@ -40,8 +40,9 @@
 @media(max-width:280px){.instrument{padding:10px}.progress{grid-template-columns:54px minmax(0,1fr);gap:8px}.dial{width:54px;height:54px}.metrics{gap:6px}.metric strong{font-size:17px}.destination{grid-template-columns:1fr}.head{gap:5px}#state{margin-left:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
+<!-- MONGREL_SHARED_ICON_SPRITE -->
 <main class="shell"><section class="instrument" id="panel" data-state="standby" aria-label="Navigation overlay preview">
-<header class="head"><svg class="emblem" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor"><path d="M16 3L29 16 16 29 3 16Z" opacity=".5"/><path d="M16 7L24 24 16 20 8 24Z" stroke-width="1.8"/><path d="M16 7V20" opacity=".6"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><strong>ROUTE DIRECTOR</strong></div><span id="state">STANDBY</span></header>
+<header class="head"><svg class="emblem" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor"><g id="icon-fallback"><path d="M16 3L29 16 16 29 3 16Z" opacity=".5"/><path d="M16 7L24 24 16 20 8 24Z" stroke-width="1.8"/><path d="M16 7V20" opacity=".6"/></g><use id="icon-shared" href="#mongrel-route-director" style="display:none"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><strong>ROUTE DIRECTOR</strong></div><span id="state">STANDBY</span></header>
 <div class="primary"><div class="label" id="nextLabel">NEXT WAYPOINT</div><div id="next">—</div><div class="destination"><span class="label">DESTINATION</span><strong id="destination">—</strong><span class="label">CURRENT</span><strong id="current">—</strong></div></div>
 <div class="progress"><div class="dial"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="30" stroke="#345163" stroke-width="5" fill="none"/><circle id="arc" cx="36" cy="36" r="30" pathLength="100" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 100" fill="none"/></svg><strong id="percent">—</strong></div><div class="metrics"><div class="metric"><strong id="remaining">—</strong><span class="label">TARGETS LEFT</span></div><div class="metric"><strong id="jumps">—</strong><span class="label" id="jumpLabel">EST. JUMPS</span></div></div></div>
 <div id="notice">Waiting for route observations.</div></section><div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div></main>
@@ -78,6 +79,10 @@ function renderOverlay(frame){
   put("jumps",jumps===null?"—":(nav.routeType==="galaxy_exact_jumps"?"":"~")+jumps);
   put("jumpLabel",nav.routeType==="galaxy_exact_jumps"&&active?"PLANNED JUMPS":"EST. JUMPS");
   put("notice",{active:"Route waypoint · verify in-game course.",refuel:"Hold route · verify refueling before the next jump.",arrived:"Destination observed · no automatic action.",saved:"Progress frozen · verify active route when online.",standby:"No active route reported.",offline:"Live route unavailable · no guidance."}[mode]);
+}
+if(document.getElementById("mongrel-route-director")){
+  $("icon-fallback").style.display="none";
+  $("icon-shared").style.display="";
 }
 window.renderOverlay=renderOverlay;
 renderOverlay({schema:1,connected:true,currentSystem:"NGC 2546 Sector UZ-G d10-16",navigation:{active:true,nextSystem:"Synuefe EN-H d11-96",destination:"Diaba",navigationTargetCount:8,completedTargets:3,remainingTargets:5,estimatedRemainingJumps:9,routeType:"neutron_replot_waypoints"}});
