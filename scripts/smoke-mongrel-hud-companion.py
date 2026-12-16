@@ -251,6 +251,26 @@ with tempfile.TemporaryDirectory() as carrier_td:
         except ValueError:
             pass
 
+# Required leg evidence must never turn into invented zero fuel/distance.
+for key,value in (("distance",None),("distance",501),("fuelUsed",None),
+                  ("fuelUsed",True),("fuelUsed",-1),("fuelInTank",None),
+                  ("fuelInTank",1001),("fuelInTank",float("nan"))):
+    invalid={**route,"waypoints":[route["waypoints"][0],{**route["waypoints"][1],key:value},route["waypoints"][2]]}
+    for validate in (hud._normalize_saved_carrier_plan,lambda r:hud._carrier_journey_create(r,"",datetime.now(timezone.utc))):
+        try:
+            validate(invalid)
+            raise AssertionError("Invalid carrier leg accepted")
+        except ValueError:
+            pass
+for key in ("distance","fuelUsed"):
+    invalid={**route,"waypoints":[{**route["waypoints"][0],key:1},*route["waypoints"][1:]]}
+    try:
+        hud._normalize_saved_carrier_plan(invalid)
+        raise AssertionError("Nonzero departure leg accepted")
+    except ValueError:
+        pass
+assert hud._normalize_saved_carrier_plan(route)["totalTritiumUsed"]==184
+
 saved=types.SimpleNamespace(lock=threading.RLock(),data={},save=lambda:None)
 tracker=object.__new__(hud.MongrelHudApp)
 tracker.store=saved
