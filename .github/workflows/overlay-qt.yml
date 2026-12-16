@@ -22,6 +22,7 @@ on:
       - 'scripts/test-overlay-alerts-frame.py'
       - 'scripts/test-overlay-alerts-preview.py'
       - 'scripts/test-overlay-studio-editor.py'
+      - 'scripts/test-overlay-studio-runtime.py'
       - 'scripts/test-overlay-scout-intel-preview.py'
       - 'scripts/test-overlay-operations-preview.py'
       - 'scripts/test-overlay-cargo-mining-preview.py'
@@ -133,6 +134,11 @@ jobs:
         run: |
           python scripts/test-overlay-studio-editor.py
           if ($LASTEXITCODE -ne 0) { throw "Overlay Studio editor qualification failed" }
+      - name: Qualify configured native preview placement and visibility
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-studio-runtime.py
+          if ($LASTEXITCODE -ne 0) { throw "Overlay Studio runtime qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
