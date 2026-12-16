@@ -384,6 +384,14 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Alerts showcase: severity, acknowledgment, historical status, empty feed and responsive layout passed")
+        # Every shared mark must resolve to local nonempty SVG geometry.
+        for filename in ("flagship-showcase.html","ship-combat-showcase.html","carrier-showcase.html",
+                         "logistics-showcase.html","cargo-mining-showcase.html","operations-showcase.html",
+                         "scout-intel-showcase.html","alerts-showcase.html"):
+            call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer"/filename).as_uri()})
+            wait("return document.readyState==='complete' && document.querySelectorAll('svg.mark use').length>0")
+            assert execute("return [...document.querySelectorAll('svg.mark use,svg.category-icon use,svg.signal use')].every(u=>{const href=u.getAttribute('href'); const b=u.getBBox();return href.startsWith('#mongrel-')&&document.getElementById(href.slice(1))?.tagName.toLowerCase()==='symbol'&&b.width>0&&b.height>0})")
+        print("Eight showcase templates: shared local vector symbols resolve to nonempty geometry")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
