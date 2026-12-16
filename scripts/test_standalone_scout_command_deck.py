@@ -251,3 +251,32 @@ assert "Local outbox" in view["reportDetail"]
 assert all("recovery" in s and "evidence" in s for s in view["services"])
 assert b"PRIVATE" not in encode(view)
 print("Explicit Surveyor state, operational recovery and candidate channel gate passed")
+
+# Candidate presentation is independently stamped. The old blocked candidate
+# remains blocked by default; a qualified candidate can access the same
+# fixed native-dialog actions without receiving any reporting authority.
+from release_policy import command_deck_available
+app=Mock()
+app.closed=False
+with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",False):
+    assert not command_deck_available()
+    assert not dispatch(app,"website_dialog")
+with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
+    assert command_deck_available()
+    assert dispatch(app,"website_dialog")
+    assert dispatch(app,"raven_dialog")
+    assert dispatch(app,"report_review")
+    app.show_website.assert_called_once_with()
+    app.show_raven_connection.assert_called_once_with()
+    app.show_report_review.assert_called_once_with()
+    for command in ("start_reporting","start_raven","submit_report","activate_route","set_token","acknowledge_report"):
+        try: dispatch(app,command)
+        except ValueError: pass
+        else: raise AssertionError("Unexpected direct reporting command accepted")
+    app.start_reporting.assert_not_called()
+    app.toggle_hud_bridge.assert_not_called()
+    app.closed=True
+    assert not dispatch(app,"website_dialog")
+with patch("release_policy.REPORTING_CAPABLE",False),patch("release_policy.COMMAND_DECK_CAPABLE",False):
+    assert command_deck_available()
+print("Independent candidate presentation capability and native reporting boundaries passed")

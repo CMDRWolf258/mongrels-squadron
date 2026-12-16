@@ -64,9 +64,9 @@ class ActionGate:
         return True
 
 def dispatch(app,action):
-    """Engine-thread dispatcher, development only. Opening UI is not approval."""
-    from release_policy import REPORTING_CAPABLE
-    if REPORTING_CAPABLE or app.closed:
+    """Engine-thread dispatcher. Opening native UI is not reporting approval."""
+    from release_policy import command_deck_available
+    if not command_deck_available() or app.closed:
         return False
     encode_action(action)
     if action in ("surveyor_enable","surveyor_pause"):

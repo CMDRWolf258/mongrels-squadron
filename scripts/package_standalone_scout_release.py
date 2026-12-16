@@ -10,7 +10,7 @@ import zipfile
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/"standalone"/"scout"))
 from app_support import APP_VERSION
-from release_policy import CHANNEL,REPORTING_CAPABLE
+from release_policy import CHANNEL,REPORTING_CAPABLE,command_deck_available
 
 def sha(path):
     with path.open("rb") as stream:
@@ -40,7 +40,8 @@ def main():
            "Apache-2.0.txt":root/"downloads/mongrel-scout/licenses/Apache-2.0.txt",
            "qualification.json":report}
     notices=root/"dist-deck-notices/COMMAND-DECK-NOTICES.txt"
-    if not REPORTING_CAPABLE and notices.is_file():
+    if command_deck_available():
+        if not notices.is_file(): raise ValueError("Command Deck notices required for qualified package")
         files["COMMAND-DECK-NOTICES.txt"]=notices
     for name,path in files.items():
         shutil.copyfile(path,dest/name)
