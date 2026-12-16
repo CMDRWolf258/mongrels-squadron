@@ -1,0 +1,14 @@
+# Mongrel Overlay Lab (development only)
+
+This isolated experiment uses the same pinned pywebview dependency as the Scout Command Deck, not a new production dependency. It opens a frameless Windows WebView2 window with requested transparency, topmost and nonfocusable settings and five synthetic navigation states. It closes automatically. No live HUD connection, API exposure, clipboard actions, game input, route activation, credentials, or website polling.
+
+On a development Windows machine with WebView2 installed:
+
+```powershell
+python -m pip install -r standalone/scout/requirements-command-deck-preview.txt
+python experiments/overlay-renderer/host.py --seconds 25
+```
+
+The normal preview is time-limited to 5–60 seconds and has an independent hard timeout. For automated evidence use `--self-test overlay-report.json`. This checks real renderer state, viewport fit, transparent CSS background and observes native window style flags. Style flags alone do not demonstrate click-through, focus retention or per-pixel transparency on the desktop. The report explicitly leaves those and game compatibility unverified. This does not install or start anything on a user's PC automatically.
+
+Manual qualification: compare bright and dark backgrounds, transparent margins and alpha edges, click through to an expendable window, verify keyboard focus stays in that window, inspect borderless gameplay and mixed-DPI monitors, and compare CPU/GPU/RAM to the native HUD. Do not run over gameplay until input pass-through has been verified. No production integration until recovery, lifecycle and performance gates are met. If pywebview cannot meet them, evaluate a dedicated native WebView2 composition host before selecting a heavier framework.
