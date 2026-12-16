@@ -131,6 +131,39 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert execute("return getComputedStyle(document.querySelector('.controller-tabs')).gridTemplateColumns.split(' ').length===3")
         call(prefix+"/window/rect",{"width":1280,"height":900})
         print("Real Chromium pairing, actual state builder, Scout reconnect, structured HTTP errors and responsive tab geometry passed")
+        # Independent read-only overlay lab; no local server or credentials needed.
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/navigation.html").as_uri()})
+        wait("return typeof window.renderOverlay==='function'")
+        assert execute("return document.getElementById('state').textContent")=="ROUTE ACTIVE"
+        assert execute("return document.getElementById('percent').textContent")=="38%"
+        assert execute("return document.getElementById('jumps').textContent")=="~9"
+        execute("""window.overlayFixture={schema:1,connected:true,currentSystem:"Current",navigation:{
+          active:true,nextSystem:"A".repeat(140),destination:"B".repeat(140),
+          navigationTargetCount:8,completedTargets:3,remainingTargets:5,
+          estimatedRemainingJumps:5,routeType:"galaxy_exact_jumps",refuelPending:true}};
+          window.renderOverlay(window.overlayFixture);""")
+        assert execute("return document.getElementById('state').textContent")=="REFUEL REQUIRED"
+        assert execute("return document.getElementById('next').textContent")=="A"*140
+        assert execute("return document.getElementById('jumps').textContent")=="5"
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        execute("window.renderOverlay({...window.overlayFixture,navigation:{...window.overlayFixture.navigation,remainingTargets:99}})")
+        assert execute("return document.getElementById('percent').textContent")=="—"
+        assert execute("return document.getElementById('remaining').textContent")=="—"
+        execute("window.renderOverlay({...window.overlayFixture,connected:false})")
+        assert execute("return document.getElementById('state').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('next').textContent")=="—"
+        execute("window.renderOverlay({...window.overlayFixture,connected:false,savedNavigation:{nextSystem:'Saved',destination:'Destination'}})")
+        assert execute("return document.getElementById('state').textContent")=="SAVED · UNVERIFIED"
+        assert execute("return document.getElementById('percent').textContent")=="—"
+        execute("window.renderOverlay({schema:1,connected:true,navigation:{completed:true,destination:'Diaba',navigationTargetCount:8,completedTargets:8,remainingTargets:0}})")
+        assert execute("return document.getElementById('state').textContent")=="ARRIVED"
+        assert execute("return document.getElementById('percent').textContent")=="100%"
+        execute("window.renderOverlay(null)")
+        assert execute("return document.getElementById('state').textContent")=="OFFLINE"
+        print("Overlay Lab: browser geometry, long names, progress, refueling, unknown, saved, arrival and disconnect states passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
