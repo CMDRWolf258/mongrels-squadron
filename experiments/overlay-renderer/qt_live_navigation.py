@@ -1,5 +1,6 @@
 """Experimental output-only navigation window. Receives projected frames only."""
 from pathlib import Path
+from asset_root import asset_root
 import json
 import os
 import sys
@@ -47,7 +48,7 @@ def main():
     # The preview can remain hidden indefinitely; closing/hiding its only
     # window must not stop the application event loop.
     app.setQuitOnLastWindowClosed(False)
-    root=Path(__file__).resolve().parents[2]
+    root=asset_root()
     html=(root/"experiments/overlay-renderer/navigation.html").read_text(encoding="utf-8")
     sprite=(root/"shared/icons/mongrel.svg").read_text(encoding="utf-8")
     marker="<!-- MONGREL_SHARED_ICON_SPRITE -->"
