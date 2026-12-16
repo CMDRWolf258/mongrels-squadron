@@ -63,7 +63,11 @@ with tempfile.TemporaryDirectory() as directory:
     save(path,config)
     supervisor=StudioSupervisor(app,path,mode="unified")
     assert supervisor.desired()[0][0]=="combat"
-    save(path,too_many)
+    try: save(path,too_many)
+    except ValueError: pass
+    else: raise AssertionError("editor save accepted over-budget profile")
+    # Simulate an already-saved legacy invalid file without the corrected API.
+    path.write_text(json.dumps(too_many),encoding="utf-8")
     try: supervisor.desired()
     except ValueError: pass
     else: raise AssertionError("supervisor budget ignored")
