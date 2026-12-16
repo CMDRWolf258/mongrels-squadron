@@ -1,0 +1,135 @@
+"""Read-only cargo and mining panels in the shared experimental Qt renderer."""
+import json
+import time
+from qt_live_mining import MiningPanel
+
+LISTS={"cargo":("items","missionNeeds","stolenItems"),"miningSession":("refined","surfacePickups")}
+FIELDS={"cargo":("cargoState","hold","free","limpets"),"miningSession":("miningState","elapsed","refined","rate","output","revenue")}
+
+def instrument_html(root,kind):
+    if kind not in LISTS: raise ValueError("invalid_instrument")
+    html=(root/"experiments/overlay-renderer/cargo-mining-showcase.html").read_text(encoding="utf-8")
+    other="Mining session preview" if kind=="cargo" else "Cargo hold preview"
+    marker='<section class="panel" aria-label="'+other+'">'
+    if html.count(marker)!=1: raise ValueError("missing_section")
+    html=html.replace(marker,marker[:-1]+' hidden>')
+    start=html.index("window.cargoMiningFixture=")
+    end=html.index("</script>",start)
+    replacement="""window.renderFittedInstrument=function(frame){
+      const kind=KIND, keys=KEYS, fields=FIELDS, d=frame[kind];
+      const counts=Object.fromEntries(keys.map(k=>[k,d?.[k]?.length||0]));
+      const fits=()=>document.documentElement.scrollWidth<=innerWidth+1 &&
+          document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1;
+      while(true){
+        const data=d?{...d}:null;
+        if(data)for(const k of keys)if(Array.isArray(d[k])){
+          data[k]=d[k].slice(0,counts[k]);
+          data[k+"Omitted"]=(d[k+"Omitted"]||0)+d[k].length-counts[k];
+        }
+        window.renderCargoMining(data?{...frame,[kind]:data}:frame);
+        if(fits()||!d)break;
+        // Reduce the longest list first; retain source order and explicit counts.
+        const key=keys.reduce((a,b)=>counts[b]>counts[a]?b:a,keys[0]);
+        if(!counts[key])break;
+        counts[key]--;
+      }
+      const groupText=document.getElementById(kind==="cargo"?"cargoRows":"miningRows");
+      return JSON.stringify({...Object.fromEntries(fields.map(k=>[k,document.getElementById(k).textContent])),
+          fits:fits(),counts,omissions:[...groupText.querySelectorAll(":scope > .detail")].map(e=>e.textContent)});
+    };
+    window.renderFittedInstrument({schema:1,connected:false});
+"""
+    replacement=replacement.replace("KIND",json.dumps(kind)).replace("KEYS",json.dumps(LISTS[kind])).replace("FIELDS",json.dumps(FIELDS[kind]))
+    return (html[:start]+replacement+html[end:]).replace(
+        "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY").replace(
+        "</style>","[hidden]{display:none!important}.row strong{max-width:100%;overflow-wrap:anywhere}.row{grid-template-columns:minmax(0,1fr) minmax(0,45%)}\n</style>")
+
+def projection(frame,kind):
+    d=frame.get(kind)
+    return {"schema":1,"connected":True,kind:d} if frame.get("connected") is True and isinstance(d,dict) else {"schema":1,"connected":False}
+
+def qty(value,suffix=""):
+    if value is None: return "—"
+    return f"{value:,.1f}".rstrip("0").rstrip(".")+suffix
+
+def expected(frame,kind):
+    d=frame.get(kind)
+    if kind=="cargo":
+        if not d: return dict.fromkeys(FIELDS[kind],"—")|{"cargoState":"OFFLINE"}
+        used,capacity=d["used"],d.get("capacity")
+        hold=qty(used)+(" / "+qty(capacity," t") if capacity is not None else " t")
+        return {"cargoState":"OBSERVED HOLD","hold":hold,"free":qty(d.get("free")," t"),"limpets":qty(d.get("limpets")," t")}
+    if not d: return dict.fromkeys(FIELDS[kind],"—")|{"miningState":"OFFLINE"}
+    h,rem=divmod(d["elapsedSeconds"],3600)
+    m,s=divmod(rem,60)
+    revenue=d.get("revenuePerHour")
+    return {"miningState":"ACTIVE" if d["status"]=="active" else "LAST SESSION",
+        "elapsed":f"{h:02d}:{m:02d}:{s:02d}","refined":qty(d["refinedTons"]," t"),
+        "rate":qty(d.get("refinedPerHour")," t/h"),
+        "output":qty(d.get("outputValue")," Cr") if d.get("priceSource") else "—",
+        "revenue":qty(revenue," Cr/h")+" · estimated" if d.get("priceSource") and revenue is not None else "—"}
+
+class InstrumentPanel(MiningPanel):
+    def on_load(self,ok):
+        if not ok:
+            self.shutdown(self.kind+"_page_load_failed",True)
+            return
+        self.loaded=True
+        self.page.setVisible(True)
+        self.report(event=self.kind+"_ready",visible=self.widget.isVisible())
+
+    def tick(self,frame):
+        if not self.loaded: return
+        projected=projection(frame,self.kind)
+        d=projected.get(self.kind)
+        scope=(frame.get("currentSystem"),d.get("status"),d.get("system")) if d else None
+        if self.widget.isVisible() and scope!=self.body: self.hide()
+        if self.pending:
+            if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
+            return
+        signature=(projected,scope)
+        if signature==self.last: return
+        self.pending,self.started=True,time.monotonic()
+        self.page.setVisible(True)
+        raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
+        script="window.renderFittedInstrument(JSON.parse("+json.dumps(raw)+"))"
+        def done(raw):
+            self.pending=False
+            if self.box.closed:
+                self.hide()
+                return
+            try:
+                observed=json.loads(raw)
+                if observed.get("fits") is not True or any(observed.get(k)!=v for k,v in expected(projected,self.kind).items()):
+                    raise ValueError("instrument_render_mismatch")
+                counts=observed["counts"]
+                omissions=[]
+                for k in LISTS[self.kind]:
+                    n=counts[k]
+                    rows=(d or {}).get(k,[])
+                    if type(n) is not int or not 0<=n<=len(rows): raise ValueError("invalid_count")
+                    omitted=(d or {}).get(k+"Omitted",0)+len(rows)-n
+                    if omitted: omissions.append(f"{omitted} additional rows not shown")
+                if sorted(omissions)!=sorted(observed["omissions"]): raise ValueError("unreported_rows")
+            except (ValueError,TypeError,AttributeError,KeyError):
+                self.shutdown(self.kind+"_invalid_render",True)
+                return
+            latest=self.box.current()
+            same=projection(latest,self.kind)==projected and latest.get("currentSystem")==frame.get("currentSystem")
+            self.last=signature if same else None
+            if same and scope:
+                self.body=scope
+                self.widget.show()
+            else: self.hide()
+            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),counts=counts,**expected(projected,self.kind))
+        self.page.runJavaScript(script,0,done)
+
+class CargoPanel(InstrumentPanel):
+    kind="cargo"
+    title="Mongrel HUD | Advanced Cargo Preview"
+    template=staticmethod(lambda root:instrument_html(root,"cargo"))
+
+class MiningSessionPanel(InstrumentPanel):
+    kind="miningSession"
+    title="Mongrel HUD | Advanced Mining Session Preview"
+    template=staticmethod(lambda root:instrument_html(root,"miningSession"))
