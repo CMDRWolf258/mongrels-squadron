@@ -593,5 +593,55 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("private", json.dumps(errors))
 
 
+class HudStartupOwnershipTests(unittest.TestCase):
+    def test_occupied_port_rejects_before_any_application_initialization(self):
+        import socket
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"MongrelHUD"/"state.json"
+            path.parent.mkdir()
+            path.write_bytes(b'{"untouched":true}')
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as occupied:
+                occupied.bind(("127.0.0.1",0))
+                occupied.listen()
+                port=occupied.getsockname()[1]
+                with patch.object(hud,"CONTROLLER_HOST","127.0.0.1"),patch.object(hud,"CONTROLLER_PORT",port), \
+                     patch.dict(hud.os.environ,{"LOCALAPPDATA":tmp}),patch.object(hud,"LocalStore") as store, \
+                     patch.object(hud,"MongrelHudApp") as app,patch.object(hud,"resource_path") as resource, \
+                     patch.object(hud.threading,"Thread") as worker,patch.object(hud,"_start_mdns_service") as mdns:
+                    preview=Mock()
+                    with self.assertRaisesRegex(SystemExit,"Could not open controller port"):
+                        hud.main(preview_factory=preview)
+                    for target in (store,app,resource,worker,mdns,preview):
+                        target.assert_not_called()
+                    self.assertEqual(path.read_bytes(),b'{"untouched":true}')
+
+    def test_initialization_failure_releases_reserved_port(self):
+        from unittest.mock import Mock
+        with hud.HudControllerServer(("127.0.0.1",0),hud.BaseHTTPRequestHandler) as listener:
+            port=listener.server_address[1]
+        with patch.object(hud,"CONTROLLER_HOST","127.0.0.1"),patch.object(hud,"CONTROLLER_PORT",port), \
+             patch.object(hud,"resource_path",return_value=Mock(**{"read_text.side_effect":RuntimeError("fixture startup failure")})):
+            with self.assertRaisesRegex(RuntimeError,"fixture startup failure"):
+                hud.main()
+        with hud.HudControllerServer(("127.0.0.1",port),hud.BaseHTTPRequestHandler):
+            pass
+
+    def test_normal_start_and_clean_shutdown_release_controller(self):
+        from unittest.mock import Mock
+        with hud.HudControllerServer(("127.0.0.1",0),hud.BaseHTTPRequestHandler) as listener:
+            port=listener.server_address[1]
+        app=Mock()
+        with patch.object(hud,"CONTROLLER_HOST","127.0.0.1"),patch.object(hud,"CONTROLLER_PORT",port), \
+             patch.object(hud,"resource_path",return_value=Mock(**{"read_text.return_value":"<html>fixture</html>"})), \
+             patch.object(hud,"LocalStore"),patch.object(hud,"MongrelHudApp",return_value=app), \
+             patch.object(hud,"make_handler",return_value=hud.BaseHTTPRequestHandler), \
+             patch.object(hud,"_start_mdns_service",return_value=None):
+            hud.main()
+        app.start_gui.assert_called_once()
+        with hud.HudControllerServer(("127.0.0.1",port),hud.BaseHTTPRequestHandler):
+            pass
+
+
 if __name__ == "__main__":
     unittest.main()
