@@ -5,6 +5,7 @@ on:
       - 'experiments/overlay-renderer/**'
       - 'shared/icons/**'
       - 'scripts/test-overlay-qt-stream.py'
+      - 'scripts/test-overlay-preview-child.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -37,6 +38,11 @@ jobs:
         run: |
           python scripts/test-overlay-qt-stream.py overlay-qt-three-panel-report.json 3
           if ($LASTEXITCODE -ne 0) { throw "Qt multi-panel qualification failed" }
+      - name: Qualify actual navigation preview child visibility and shutdown
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-preview-child.py
+          if ($LASTEXITCODE -ne 0) { throw "Navigation preview child qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -9,12 +9,19 @@ from frame_transport import LatestFrame,read_stream,OFFLINE
 
 def main():
     if os.name!="nt": return 2
+    diagnostic=sys.argv[1:]==["--diagnostic"]
+    if sys.argv[1:] and not diagnostic: return 2
+    def report(**values):
+        if diagnostic: print(json.dumps(values),flush=True)
     from PySide6.QtCore import Qt,QTimer
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout
     from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
     from PySide6.QtWebEngineWidgets import QWebEngineView
     app=QApplication([])
+    # The preview can remain hidden indefinitely; closing/hiding its only
+    # window must not stop the application event loop.
+    app.setQuitOnLastWindowClosed(False)
     root=Path(__file__).resolve().parents[2]
     html=(root/"experiments/overlay-renderer/navigation.html").read_text(encoding="utf-8")
     sprite=(root/"shared/icons/mongrel.svg").read_text(encoding="utf-8")
@@ -36,7 +43,8 @@ def main():
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     area=app.primaryScreen().availableGeometry()
-    widget.setGeometry(area.x()+20,area.y()+60,min(460,area.width()),min(600,area.height()-60))
+    if area.width()<300 or area.height()<480: return 2
+    widget.setGeometry(area.x()+20,area.y()+60,min(460,area.width()-20),min(600,area.height()-60))
     layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
     view=QWebEngineView(widget)
     view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -44,48 +52,82 @@ def main():
     profile=QWebEngineProfile(widget)
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
+    layout.activate()
+    view.resize(widget.size())
+    # Keep the document active while its native window is hidden. Qt
+    # otherwise marks the WebEngine page invisible and may defer rendering.
+    page.setVisible(True)
     box=LatestFrame()
     Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
     timer=QTimer(widget);timer.setInterval(100)
-    state={"pending":False,"last":None,"started":0,"loaded":False}
+    state={"pending":False,"last":None,"started":0,"loaded":False,"exit":0}
     import time
+    def shutdown(reason,error=False):
+        widget.hide()
+        state["exit"]=int(error)
+        report(event="exit",reason=reason,visible=widget.isVisible())
+        app.quit()
     def tick():
         if box.closed:
-            widget.hide()
-            app.quit()
+            shutdown("stream_closed")
             return
         if not state["loaded"]: return
-        if state["pending"]:
-            # A stuck browser must never leave active stale guidance visible.
-            if time.monotonic()-state["started"]>2:
-                widget.hide()
-                app.quit()
-            return
         frame=box.current()
         signature=json.dumps(frame,sort_keys=True)
+        if not frame["connected"] and widget.isVisible():
+            widget.hide()
+            page.setVisible(True)
+        if state["pending"]:
+            if time.monotonic()-state["started"]>2:
+                shutdown("render_timeout",True)
+            return
         if signature==state["last"]: return
-        widget.hide() if not frame["connected"] else None
+        page.setVisible(True)
         state.update(pending=True,started=time.monotonic())
         def done(raw):
             state["pending"]=False
-            state["last"]=signature
-            # A callback from an old frame cannot re-show stale guidance.
-            if box.closed: app.quit();return
+            if box.closed:
+                shutdown("stream_closed")
+                return
+            try:
+                observed=json.loads(raw)
+                nav=frame.get("navigation",{})
+                saved=frame.get("savedNavigation")
+                expected=("REFUEL REQUIRED" if nav.get("refuelPending") else "ROUTE ACTIVE") if nav.get("active") else "ARRIVED" if nav.get("completed") else "SAVED · UNVERIFIED" if saved else "STANDBY" if frame["connected"] else "OFFLINE"
+                if observed.get("state")!=expected or observed.get("fits") is not True:
+                    raise ValueError("invalid_render")
+            except (ValueError,TypeError,AttributeError):
+                shutdown("invalid_render",True)
+                return
             latest=box.current()
-            if latest["connected"] and json.dumps(latest,sort_keys=True)==signature:
+            same=json.dumps(latest,sort_keys=True)==signature
+            state["last"]=signature if same else None
+            if latest["connected"] and same:
                 widget.show()
             else:
                 widget.hide()
-        page.runJavaScript(script_for(frame),0,done)
+                page.setVisible(True)
+            report(event="frame",state=observed["state"],visible=widget.isVisible())
+        page.runJavaScript(script_for(frame)+"""; JSON.stringify({
+            state:document.getElementById('state').textContent,
+            fits:document.documentElement.scrollWidth<=innerWidth+1 &&
+                document.querySelector('.shell').getBoundingClientRect().bottom<=innerHeight+1
+        })""",0,done)
     def loaded(ok):
-        if not ok: app.quit();return
+        if not ok:
+            shutdown("page_load_failed",True)
+            return
         state["loaded"]=True
+        page.setVisible(True)
+        report(event="ready",visible=widget.isVisible())
+        QTimer.singleShot(0,tick)
     view.loadFinished.connect(loaded)
+    timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(15000,lambda:app.quit() if not state["loaded"] else None)
+    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] else None)
     view.setHtml(html)
     app.exec()
-    return 0
+    return state["exit"]
 
 if __name__=="__main__":
     raise SystemExit(main())

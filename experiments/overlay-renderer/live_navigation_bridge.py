@@ -12,14 +12,19 @@ import time
 from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE
 
-def capture_navigation(app,clock=time.time):
+def capture_navigation(app,clock=None):
     # Capture connection, timestamp, and route projection under the SAME
     # HUD lock. Never copy or serialize the full private snapshot.
     with app.lock:
         state=mapping(app.snapshot.data)
         connected=app.snapshot.connected is True
-        stamp=getattr(app,"last_scout_success",None)
-        now=clock()
+        if clock is None:
+            stamp=getattr(app,"last_scout_success_monotonic",None)
+            now=time.monotonic()
+        else:
+            # Explicit injected wall clock for legacy-shaped offline fixtures.
+            stamp=getattr(app,"last_scout_success",None)
+            now=clock()
         age=now-stamp if type(stamp) in (int,float) else None
         nav=mapping(state.get("navigation"))
         route=mapping(mapping(state.get("siteFeed")).get("navigationRoute"))
@@ -48,6 +53,8 @@ def capture_navigation(app,clock=time.time):
 class NavigationPreview:
     def __init__(self,app,interval=.25):
         self.app=app
+        if not .1<=interval<=1:
+            raise ValueError("preview_interval_out_of_range")
         self.interval=interval
         self.stop_event=Event()
         self.proc=None

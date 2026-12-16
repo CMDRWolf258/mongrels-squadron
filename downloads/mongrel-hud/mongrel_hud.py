@@ -3469,6 +3469,7 @@ class MongrelHudApp:
                     self._observe_navigation_arrival(previous, data)
                     self.snapshot = ScoutSnapshot(data, True, "")
                     self.last_scout_success = time.time()
+                    self.last_scout_success_monotonic = time.monotonic()
                 failures = 0
                 try:
                     self.poll_scout_events(data)
@@ -11312,7 +11313,7 @@ def make_handler(app: MongrelHudApp):
     return Handler
 
 
-def main() -> None:
+def main(*, preview_factory=None) -> None:
     controller = resource_path("controller.html").read_text(encoding="utf-8")
     data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MongrelHUD"
     app = MongrelHudApp(LocalStore(data_dir / "state.json"), controller)
@@ -11323,9 +11324,22 @@ def main() -> None:
         raise SystemExit(f"Could not open controller port {CONTROLLER_PORT}: {exc}")
     threading.Thread(target=server.serve_forever, name="MongrelHudController", daemon=True).start()
     mdns_handle = _start_mdns_service()
+    preview = None
     try:
+        # Development launcher only; the shipped entrypoint supplies no factory.
+        if preview_factory is not None and not getattr(sys, "frozen", False):
+            try:
+                preview = preview_factory(app)
+                preview.start()
+            except Exception as exc:
+                print("Advanced overlay preview unavailable:", type(exc).__name__, file=sys.stderr)
         app.start_gui()
     finally:
+        if preview is not None:
+            try:
+                preview.stop()
+            except Exception as exc:
+                print("Advanced overlay preview shutdown:", type(exc).__name__, file=sys.stderr)
         _stop_mdns_service(mdns_handle)
         server.shutdown()
         server.server_close()
