@@ -340,6 +340,28 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
         print("Operations showcase: order progress, separate profit units, route legs, historical and narrow layout passed")
+        call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/scout-intel-showcase.html").as_uri()})
+        wait("return typeof window.renderScoutIntel==='function'")
+        assert execute("return document.getElementById('available').textContent")=="12"
+        assert execute("return document.getElementById('jobs').textContent.includes('YOUR CLAIM')")
+        assert execute("return document.querySelector('#nearby .distance').textContent")=="4.27 LY"
+        assert execute("return document.getElementById('origin').textContent")=="FROM Diaba · LOCAL SYSTEM"
+        assert execute("return document.getElementById('security').textContent")=="High"
+        assert execute("return document.querySelector('#factions .track i').style.width")=="42.5%"
+        execute("window.renderScoutIntel({...scoutIntelFixture,scoutBoard:{...scoutIntelFixture.scoutBoard,state:'STALE / UNVERIFIED'},scoutNearby:null})")
+        assert execute("return document.getElementById('available').textContent")=="—"
+        assert execute("return !document.getElementById('jobs').textContent.includes('YOUR CLAIM')")
+        assert execute("return document.getElementById('boardNote').textContent.includes('availability and rewards unverified')")
+        assert execute("return document.getElementById('nearState').textContent")=="OFFLINE"
+        assert execute("return document.getElementById('localState').textContent")=="JOURNAL OBSERVED"
+        execute("window.renderScoutIntel({schema:1,connected:false})")
+        assert execute("return document.querySelectorAll('#jobs .entry,#nearby .entry,#factions .entry').length")==0
+        execute("window.renderScoutIntel({...scoutIntelFixture,localIntel:{...scoutIntelFixture.localIntel,factions:[{name:'X'.repeat(180),influence:0}]}})")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        print("Scout Intelligence showcase: job status, distance provenance, local journal, historical restrictions and responsive layout passed")
     finally:
         if session:
             try:call("/session/"+session,method="DELETE")
