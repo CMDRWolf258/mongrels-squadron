@@ -3,6 +3,9 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from threading import Thread
 from PySide6.QtCore import QEventLoop,QTimer
 from PySide6.QtWidgets import QApplication
 from overlay_studio import Studio
@@ -74,6 +77,46 @@ def main():
                 timer.stop()
                 assert values and json.loads(values[0])=={"appearance":"standard","sections":[TEMPLATES[key][1]],"synthetic":True}
                 result["rendered"].append(key)
+            # Actual browser resource request against an isolated loopback witness.
+            # Never contact an external website or production service.
+            hits=[]
+            class Witness(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    hits.append(self.path)
+                    self.send_response(204)
+                    self.end_headers()
+                def log_message(self,*args): pass
+            server=ThreadingHTTPServer(("127.0.0.1",0),Witness)
+            thread=Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                probe="http://127.0.0.1:"+str(server.server_port)+"/offline-probe"
+                studio.page.runJavaScript("""window.offlineProbe='pending';
+                    const probeImage=new Image();
+                    probeImage.onload=()=>window.offlineProbe='loaded';
+                    probeImage.onerror=()=>window.offlineProbe='blocked';
+                    probeImage.src="""+json.dumps(probe)+""";
+                    document.body.appendChild(probeImage);""")
+                deadline=time.monotonic()+5
+                status=None
+                while time.monotonic()<deadline:
+                    values=[]
+                    loop=QEventLoop()
+                    def observed(value):
+                        values.append(value)
+                        loop.quit()
+                    studio.page.runJavaScript("window.offlineProbe",0,observed)
+                    QTimer.singleShot(200,loop.quit)
+                    if not values: loop.exec()
+                    if values and values[-1] in ("blocked","loaded"):
+                        status=values[-1]
+                        break
+                assert status=="blocked" and not hits
+                result["loopbackResourceBlocked"]=True
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
             studio.preview_timer.stop()
             studio.close()
             app.processEvents()
