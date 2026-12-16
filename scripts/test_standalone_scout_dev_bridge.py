@@ -544,6 +544,15 @@ with TemporaryDirectory() as tmp:
         assert raven["remaining"]==150 and raven["toCollect"]==90
         assert raven["rows"][0]["ship"]==20 and raven["rows"][0]["carrier"]==40
         assert raven["construction"] and raven["autoVisible"]
+        # Verify the real runtime with the same market ID but a different
+        # system observation; the site match alone must not auto-show the cart.
+        saved_system=hud.raven.state["system"]
+        hud.raven.state["system"]={**saved_system,"name":"Other system"}
+        try:
+            mismatched=hud.raven.publish(hud.raven.scope,hud.raven.snapshot,hud.raven.state)
+            assert not mismatched["construction"] and not mismatched["autoVisible"]
+        finally:
+            hud.raven.state["system"]=saved_system
         def control(body,headers=None):
             req=Request(url+"/v1/colonization/control",data=json.dumps(body).encode(),
                 headers={"Content-Type":"application/json",**(headers or {})},method="POST")
