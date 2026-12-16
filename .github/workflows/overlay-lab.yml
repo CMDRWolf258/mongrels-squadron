@@ -6,6 +6,7 @@ on:
       - 'shared/icons/**'
       - 'scripts/test-shared-icons.py'
       - 'scripts/test-overlay-frame-contract.py'
+      - 'scripts/test-overlay-frame-transport.py'
       - 'standalone/scout/requirements-command-deck-preview.txt'
       - '.github/workflows/overlay-lab.yml'
   workflow_dispatch:
@@ -22,6 +23,7 @@ jobs:
           python-version: '3.12'
       - run: python scripts/test-shared-icons.py
       - run: python scripts/test-overlay-frame-contract.py
+      - run: python scripts/test-overlay-frame-transport.py
       - run: python -m pip install -r standalone/scout/requirements-command-deck-preview.txt
       - name: Qualify synthetic navigation window
         shell: pwsh
