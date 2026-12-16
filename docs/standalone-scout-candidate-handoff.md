@@ -36,3 +36,11 @@ Use one normal gameplay session rather than testing every intermediate commit. B
 - Record only the build identity, pass/fail, affected page or service and the symptom. Do not copy tokens or raw credentials. Keep EDMC installed until the actual standalone workflow is satisfactory.
 
 Automated qualification covers synthetic behavior and packaging; it does not demonstrate live gameplay, visual appearance at every Windows DPI or actual server acceptance. No need to perform every specialized gameplay activity in one session.
+
+## Remaining EDMC compatibility audit (Phase 11D)
+
+The standalone journal reader, website/Raven writer handoff, route controls and persistent Surveyor use standalone lifecycle code. The shared intelligence, Surveyor and Raven Python modules live in the legacy download directory but do not import EDMC; the existing local port and endpoint names are compatibility contracts, not a dependency on running EDMC. The original EDMC ledger is an optional migration source, not a new writer authority. Retain it for fallback.
+
+The legacy HUD cargo-priority action now has a standalone local implementation. It redistributes only interchangeable non-stolen cargo among current mission requirements; tagged cargo remains reserved to its own mission. Selection is scoped to the current observed commander/reader session, clears when observation disappears or the faction is no longer present, and does not write to the website, report progress, import EDMC preferences or persist across Scout restarts. Verify the existing paired HUD/iPad priority control during an ordinary cargo mission if convenient.
+
+Still review site-feed acknowledgement (currently rejected by standalone), mission requirement sync write lifecycle and specialized intelligence/controls against actual candidate evidence. Do not enable additional write authority merely for parity; distinguish implemented contracts, release policy, and live receipts. No claim of complete EDMC retirement until gameplay qualification.

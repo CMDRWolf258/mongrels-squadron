@@ -335,7 +335,7 @@ def merged_requirements(local,remote):
             rows[mid]=merge_requirement(row,{**row,**progress})
     return sorted(rows.values(),key=lambda row:(stamp(row["acceptedAt"]),row["missionId"]))
 
-def cargo_needs(requirements,inventory):
+def cargo_needs(requirements,inventory,priority=""):
     """Allocate tagged cargo only to its mission; shared legal cargo once, oldest first."""
     shared,tagged={},{}
     for row in inventory:
@@ -351,7 +351,13 @@ def cargo_needs(requirements,inventory):
         else:
             shared[key]=shared.get(key,0)+n
     groups={}
-    for m in requirements:
+    # Priority affects only interchangeable legal cargo. Mission-specific
+    # inventory is still reserved to its own mission, regardless of priority.
+    selected=priority.casefold()
+    ordered=sorted(requirements,key=lambda m:(
+        0 if selected and m["faction"].casefold()==selected else 1,
+        stamp(m["acceptedAt"]),m["missionId"]))
+    for m in ordered:
         key=m["commodity"]
         remaining=m["count"]-m["delivered"]
         if remaining<=0:
@@ -360,7 +366,8 @@ def cargo_needs(requirements,inventory):
         k=(faction.casefold(),key)
         group=groups.setdefault(k,{"key":key,"name":m["commodityName"] or commodity_display(key),
               "faction":faction,"required":0,"delivered":0,"remaining":0,"inHold":0,"stillNeeded":0,
-              "missionCount":0,"missions":[]})
+              "missionCount":0,"missions":[],"missionReservedInHold":0,"sharedInHold":0,
+              "firstAcceptedAt":m["acceptedAt"]})
         assigned=min(remaining,tagged.get((str(m["missionId"]),key),0))
         extra=min(remaining-assigned,shared.get(key,0))
         shared[key]=shared.get(key,0)-extra
@@ -368,8 +375,25 @@ def cargo_needs(requirements,inventory):
         for field,value in (("required",m["count"]),("delivered",m["delivered"]),("remaining",remaining),
                             ("inHold",held),("stillNeeded",remaining-held),("missionCount",1)):
             group[field]+=value
+        group["missionReservedInHold"]+=assigned
+        group["sharedInHold"]+=extra
         group["missions"].append({"missionId":m["missionId"],"required":m["count"],
             "delivered":m["delivered"],"remaining":remaining,"inHold":held,"stillNeeded":remaining-held,
             "wing":m["wing"],"faction":faction,"destinationSystem":m["destinationSystem"],
             "destinationStation":m["destinationStation"],"name":m["localisedName"] or m["name"]})
-    return sorted(groups.values(),key=lambda row:(row["faction"].casefold(),row["name"].casefold()))
+    for row in groups.values():
+        row["ready"]=row["stillNeeded"]==0
+        row["nextRun"]=bool(selected and row["faction"].casefold()==selected)
+    return sorted(groups.values(),key=lambda row:(not row["nextRun"],row["faction"].casefold(),row["name"].casefold()))
+
+def cargo_priority_view(requirements,inventory,requested=""):
+    """Derive current choices from outstanding requirements, never stale UI input."""
+    choices={}
+    for m in requirements:
+        faction=m["faction"]
+        if faction and faction.casefold() not in ("faction unknown","auto") and m["count"]>m["delivered"]:
+            choices.setdefault(faction.casefold(),faction)
+    selected=choices.get(requested.casefold(),"")
+    return {"missionNeeds":cargo_needs(requirements,inventory,selected),
+            "availableFactions":sorted(choices.values(),key=str.casefold),
+            "priorityFaction":selected,"priorityMode":"faction" if selected else "auto"}

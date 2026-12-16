@@ -466,6 +466,11 @@ allocation=cargo_needs(requirements,[{"name":"gold","count":60,"missionId":1},
     {"name":"gold","count":50},{"name":"gold","count":20,"stolen":20},
     {"name":"gold","count":20,"missionId":3}])
 assert [(r["faction"],r["inHold"],r["stillNeeded"]) for r in allocation]==[("Mongrels",100,0),("Other",10,40)]
+priority=cargo_needs(requirements,[{"name":"gold","count":60,"missionId":1},
+    {"name":"gold","count":50},{"name":"gold","count":20,"stolen":20},
+    {"name":"gold","count":20,"missionId":3}],"Other")
+assert [(r["faction"],r["inHold"],r["stillNeeded"]) for r in priority]==[("Other",50,0),("Mongrels",60,40)]
+assert priority[0]["nextRun"] and priority[1]["missionReservedInHold"]==60
 m.restore([other,unrelated])
 assert set(m.rows)=={"1","2"}
 e=mission_event("CargoDepot",MissionID=2,TotalItemsToDeliver=50,ItemsDelivered=25)
@@ -526,6 +531,28 @@ with TemporaryDirectory() as tmp:
         state=hud_request()[1]
         assert state["cargo"]["used"]==20
         assert len(state["cargo"]["missionNeeds"])==2
+        assert "cargoPriority" in state["supportedCapabilities"]
+        assert state["cargo"]["availableFactions"]==["Mongrels","Other"]
+        def priority_request(faction,headers=None):
+            request=Request(url+"/v1/cargo-priority",data=json.dumps({"faction":faction}).encode(),
+                headers={"Content-Type":"application/json",**(headers or {})},method="POST")
+            try:
+                with opener.open(request,timeout=5) as response:
+                    return response.status,json.load(response)
+            except HTTPError as exc:
+                return exc.code,json.load(exc)
+        assert priority_request("Missing")[0]==409
+        assert priority_request("Other",{"Origin":"https://example.com"})[0]==403
+        code,result=priority_request("other")
+        assert code==200 and result["cargo"]["priorityFaction"]=="Other"
+        hud.publish(sample)
+        assert hud_request()[1]["cargo"]["priorityFaction"]=="Other"
+        assert priority_request("auto")[1]["cargo"]["priorityMode"]=="auto"
+        assert priority_request("Other")[0]==200
+        hud.publish(None)
+        assert priority_request("Other")[0]==409
+        hud.publish(sample)
+        assert hud_request()[1]["cargo"]["priorityMode"]=="auto"
         assert state["missionSyncStatus"]["ok"] and not state["missionSyncStatus"]["writeEnabled"]
         assert "ownerKey" not in json.dumps(state)
         assert state["missionIntelligence"]["fullBoard"]
