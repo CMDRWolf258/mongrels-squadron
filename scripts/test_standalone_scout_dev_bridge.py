@@ -975,6 +975,17 @@ with TemporaryDirectory() as tmp:
                     with e:
                         return e.code,json.load(e)
             assert post_route({"action":"copy"},False)[0]==403
+            assert post_route({"action":"copy","routeId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})[1]["error"]=="route_context_changed"
+            assert hud.route_pending is None
+            assert copied.call_count==1
+            # A cached navigation view from a different active route must not copy.
+            with hud.lock:
+                original_route_id=hud.state["navigation"]["routeId"]
+                hud.state["navigation"]["routeId"]="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            hud.process_clipboard(copied)
+            assert copied.call_count==1
+            with hud.lock:
+                hud.state["navigation"]["routeId"]=original_route_id
             with ThreadPoolExecutor(max_workers=1) as worker:
                 future=worker.submit(post_route,{"action":"copy"})
                 for _ in range(100):
@@ -985,6 +996,19 @@ with TemporaryDirectory() as tmp:
                 hud.process_clipboard(copied)
                 assert future.result(timeout=5)[1]["ok"]
             assert copied.call_count==2
+            # The automatic marker includes identity without copying again for
+            # each intermediate system on a single neutron waypoint leg.
+            original=hud._copy_context()
+            assert original is not None
+            from unittest.mock import patch as copy_patch
+            with copy_patch.object(hud,"_copy_context",return_value=(((*original[0][:3],"Intermediate")),*original[1:])):
+                hud.process_clipboard(copied)
+            assert copied.call_count==2
+            with copy_patch.object(hud,"_copy_context",return_value=((original[0][0],original[0][1],999,original[0][3]),*original[1:])):
+                hud.process_clipboard(copied)
+            assert copied.call_count==3
+            hud.process_clipboard(copied)
+            assert copied.call_count==4
             stale={**auth,"telemetry":{**telemetry,"system":"Other"}}
             hud.publish(sample,route_authority=stale)
             assert not hud.route_ship_ready
@@ -992,7 +1016,7 @@ with TemporaryDirectory() as tmp:
             hud.publish(sample,route_authority=auth)
             assert post_route({"action":"stop"})[1]["ok"]
             hud.process_clipboard(copied)
-            assert copied.call_count==2 and hud.route_hold is not None
+            assert copied.call_count==4 and hud.route_hold is not None
             hud.invalidate_route_authority()
             assert post_route({"action":"copy"})[0]==501
         assert authority not in json.dumps(hud_request()[1])

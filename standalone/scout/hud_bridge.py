@@ -511,6 +511,8 @@ class HudBridge:
                 copy_context=self._copy_context()
                 if copy_context is None:
                     return fail("route_or_fuel_unavailable")
+                if command["routeId"] and command["routeId"]!=copy_context[1]:
+                    return fail("route_context_changed")
                 future=Future()
                 self.route_pending=(copy_context,future)
             else:
@@ -553,7 +555,9 @@ class HudBridge:
         route=((self.state or {}).get("siteFeed") or {}).get("navigationRoute") or {}
         if (not self.route_authority or self.route_hold is not None or self._route_context() is None
                 or self.route_controls is None or self.route_busy
-                or not nav.get("active") or nav.get("refuelPending") or not nav.get("nextSystem")):
+                or not nav.get("active") or nav.get("refuelPending") or not nav.get("nextSystem")
+                or not route.get("id") or nav.get("routeId")!=route["id"]
+                or stamp(route.get("activatedAt")) is None):
             return None
         return (self._route_context(),route.get("id"),route.get("activatedAt"),nav.get("waypointIndex"),nav["nextSystem"])
 
@@ -568,7 +572,9 @@ class HudBridge:
             if explicit and (context is None or pending[0]!=context):
                 future.set_result(fail("route_context_changed"))
                 return
-            marker=context[1:] if context else None
+            # Scope deduplication to the current commander/ship/session, but
+            # not intermediate systems on the same neutron replot leg.
+            marker=(context[0][:3],*context[1:]) if context else None
             if context is None or (not explicit and marker==self.route_copied):
                 return
             try:
