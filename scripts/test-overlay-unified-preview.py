@@ -110,8 +110,9 @@ with tempfile.TemporaryDirectory() as directory:
         samples=[]
         prior={}
         started=time.monotonic()
-        for _ in range(12):
-            send({**nav,**{k:frame[k] for k in keys[1:]}})
+        for i in range(12):
+            changing={**frame['factionAlerts'],'alerts':[ {**frame['factionAlerts']['alerts'][0], 'title':'Critical warning '+str(i)} ]}
+            send({**nav,**{k:frame[k] for k in keys[1:]},'factionAlerts':changing})
             processes=[rootproc]+rootproc.children(recursive=True)
             rss=0;cpu=0;current={}
             for p in processes:
