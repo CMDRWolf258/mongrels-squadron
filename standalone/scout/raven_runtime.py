@@ -363,7 +363,8 @@ class RavenRuntime:
             else:
                 market=market_view(self.snapshot,self.state)
                 dock=(self.state.get("station") or {}).get("marketId")
-                construction=bool(dock and any(p.get("marketId")==str(dock) for p in data["projects"]))
+                system=(self.state.get("system") or {}).get("name")
+                construction=self.module.matches_construction_dock(data["projects"],dock,system)
                 result.update(self.module.cart_view(data,cargo,market,construction=construction,**args))
                 focus=(self.state.get("status") or {}).get("guiFocus")
                 result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)),
