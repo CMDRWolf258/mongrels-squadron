@@ -9,8 +9,10 @@ from frame_transport import LatestFrame,read_stream,OFFLINE
 
 def main():
     if os.name!="nt": return 2
-    diagnostic=sys.argv[1:]==["--diagnostic"]
-    if sys.argv[1:] and not diagnostic: return 2
+    args=sys.argv[1:]
+    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining") for arg in args): return 2
+    diagnostic="--diagnostic" in args
+    mixed="--mining" in args
     def report(**values):
         if diagnostic: print(json.dumps(values),flush=True)
     from PySide6.QtCore import Qt,QTimer
@@ -43,13 +45,14 @@ def main():
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     area=app.primaryScreen().availableGeometry()
-    if area.width()<300 or area.height()<480: return 2
-    widget.setGeometry(area.x()+20,area.y()+60,min(460,area.width()-20),min(600,area.height()-60))
+    if area.width()<(620 if mixed else 300) or area.height()<480: return 2
+    width=min(460,(area.width()-60)//2) if mixed else min(460,area.width()-20)
+    widget.setGeometry(area.x()+20,area.y()+60,width,min(600,area.height()-60))
     layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
     view=QWebEngineView(widget)
     view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-    profile=QWebEngineProfile(widget)
+    profile=QWebEngineProfile(app)
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
     layout.activate()
@@ -62,17 +65,26 @@ def main():
     timer=QTimer(widget);timer.setInterval(100)
     state={"pending":False,"last":None,"started":0,"loaded":False,"exit":0}
     import time
+    mining=None
     def shutdown(reason,error=False):
         widget.hide()
+        if mining is not None: mining.hide()
         state["exit"]=int(error)
         report(event="exit",reason=reason,visible=widget.isVisible())
         app.quit()
+    if mixed:
+        from qt_live_mining import MiningPanel
+        mining=MiningPanel(root,profile,area,box,report,shutdown)
+    def nav_only(frame):
+        return {k:v for k,v in frame.items() if k!="mining"}
     def tick():
         if box.closed:
             shutdown("stream_closed")
             return
+        full=box.current()
+        if mining is not None: mining.tick(full)
         if not state["loaded"]: return
-        frame=box.current()
+        frame=nav_only(full)
         signature=json.dumps(frame,sort_keys=True)
         if not frame["connected"] and widget.isVisible():
             widget.hide()
@@ -99,7 +111,7 @@ def main():
             except (ValueError,TypeError,AttributeError):
                 shutdown("invalid_render",True)
                 return
-            latest=box.current()
+            latest=nav_only(box.current())
             same=json.dumps(latest,sort_keys=True)==signature
             state["last"]=signature if same else None
             if latest["connected"] and same:
@@ -124,7 +136,7 @@ def main():
     view.loadFinished.connect(loaded)
     timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] else None)
+    QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) else None)
     view.setHtml(html)
     app.exec()
     return state["exit"]
