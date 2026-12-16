@@ -122,6 +122,7 @@ def main():
         report(event="ready",visible=widget.isVisible())
         QTimer.singleShot(0,tick)
     view.loadFinished.connect(loaded)
+    timer.timeout.connect(tick)
     timer.start()
     QTimer.singleShot(15000,lambda:shutdown("load_timeout",True) if not state["loaded"] else None)
     view.setHtml(html)
