@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'standalone/scout/**'
+      - 'scripts/Start-Mongrel.ps1'
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
       - 'downloads/mongrel-scout/raven_colonization.py'
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - 'standalone/scout/**'
+      - 'scripts/Start-Mongrel.ps1'
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
       - 'downloads/mongrel-scout/raven_colonization.py'

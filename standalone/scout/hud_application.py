@@ -1,5 +1,6 @@
 """Native, explicitly requested stable HUD launch; no reporting or bridge authority."""
 from pathlib import Path
+import base64
 import os
 import subprocess
 import sys
@@ -30,7 +31,8 @@ def command_for(powershell,script,scout,hud,pid):
     command=("$ErrorActionPreference='Stop'; try { & {\n"+script+
              "\n} -ScoutExe $env:MONGREL_SUITE_SCOUT_EXE -HudExe $env:MONGREL_SUITE_HUD_EXE"
              " -HudOnly -ScoutPid ([int]$env:MONGREL_SUITE_SCOUT_PID); exit 0 } catch { exit 1 }")
-    return [str(powershell),"-NoProfile","-NonInteractive","-Command",command],env
+    encoded=base64.b64encode(command.encode("utf-16-le")).decode("ascii")
+    return [str(powershell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],env
 
 def request_launch(app):
     from tkinter import filedialog,messagebox

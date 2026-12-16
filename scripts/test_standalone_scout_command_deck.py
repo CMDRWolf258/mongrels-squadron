@@ -298,7 +298,23 @@ assert model["connections"]["hudApplicationMessage"]==STATUS_MESSAGES["requested
 assert b"PRIVATE" not in encode(model)
 assert "hudApplication" not in frame(None,None,age=None,connections={"hudApplication":"PRIVATE"})["connections"]
 args,env=command_for(Path("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"),"param()\n",Path("C:/Scout/MongrelScout.exe"),Path("C:/HUD/it's safe/MongrelHUD.exe"),123)
-assert "-HudOnly" in args[-1] and "it's safe" not in args[-1]
+import base64
+command=base64.b64decode(args[-1]).decode("utf-16-le")
+assert args[-2]=="-EncodedCommand" and "-HudOnly" in command and "it's safe" not in command
 assert env["MONGREL_SUITE_HUD_EXE"].endswith("MongrelHUD.exe") and env["MONGREL_SUITE_SCOUT_PID"]=="123"
 assert env["PYINSTALLER_RESET_ENVIRONMENT"]=="1"
 print("Native HUD application request, fixed command and redacted result passed")
+
+# Exercise actual Windows PowerShell argument transport with an inert fixture,
+# not the real launcher. No application or writer is started.
+if sys.platform=="win32":
+    import os,subprocess
+    ps=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    fixture=r"""param([string]$ScoutExe,[string]$HudExe,[switch]$HudOnly,[int]$ScoutPid)
+if (-not $HudOnly -or $ScoutPid -ne 123 -or $ScoutExe -ne 'C:\Fixture Folder\MongrelScout.exe' -or $HudExe -ne "C:\HUD's Folder\MongrelHUD.exe") { throw 'bad arguments' }
+"""
+    args,env=command_for(ps,fixture,r"C:\Fixture Folder\MongrelScout.exe",r"C:\HUD's Folder\MongrelHUD.exe",123)
+    assert subprocess.run(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20).returncode==0
+    args,env=command_for(ps,fixture,"wrong","wrong",123)
+    assert subprocess.run(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20).returncode!=0
+    print("Native PowerShell invocation transported paths and returned failure safely")
