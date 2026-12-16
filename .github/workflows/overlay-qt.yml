@@ -25,6 +25,7 @@ on:
       - 'scripts/test-overlay-studio-runtime.py'
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/test-overlay-renderer-health.py'
+      - 'scripts/test-overlay-takeover-evidence.py'
       - 'scripts/test-overlay-scout-intel-preview.py'
       - 'scripts/test-overlay-operations-preview.py'
       - 'scripts/test-overlay-cargo-mining-preview.py'
@@ -146,6 +147,8 @@ jobs:
         run: |
           python scripts/test-overlay-unified-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Unified preview qualification failed" }
+      - name: Verify exact navigation takeover evidence policy
+        run: python scripts/test-overlay-takeover-evidence.py
       - name: Qualify native renderer heartbeat, expiry and EOF
         shell: pwsh
         run: |
