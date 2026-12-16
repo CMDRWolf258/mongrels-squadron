@@ -1,0 +1,61 @@
+"""Pure Overlay Studio configuration regression tests."""
+import copy
+from pathlib import Path
+import sys
+import tempfile
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
+from studio_layout import *
+
+def rejects(fn):
+    try: fn()
+    except (ValueError,TypeError): return
+    raise AssertionError("invalid layout accepted")
+
+base=defaults()
+assert validate(base)==base and base["enabled"] is False
+assert len(PANELS)==16 and PANELS["localIntel"] is None
+assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
+changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
+    "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
+assert not base["profiles"]["navigation"]["navigation"]["visible"]
+assert not changed["profiles"]["combat"]["navigation"]["visible"]
+assert changed["profiles"]["navigation"]["navigation"]["visible"]
+screens={"wide":(0,0,5120,1400),"vertical":(-1080,-400,1080,1880)}
+panel=changed["profiles"]["navigation"]["navigation"]
+result=rectangle(panel,screens,"wide")
+assert result=={"screen":"vertical","fallback":False,"rect":(-432,352,432,1128)}
+fallback=rectangle(panel,{"wide":screens["wide"]},"wide")
+assert fallback["fallback"] and fallback["screen"]=="wide"
+x,y,w,h=fallback["rect"]
+assert x>=0 and y>=0 and x+w<=5120 and y+h<=1400
+small=rectangle(panel,{"tiny":(0,0,200,150)},"tiny")
+assert small["rect"]==(0,0,200,150)
+for changes in ({"scale":True},{"x":float("nan")},{"y":float("inf")},{"width":0},
+    {"scale":2},{"appearance":"<script>"},{"motion":"fast"},{"screen":""},{"extra":1},
+    {"visible":1}):
+    rejects(lambda:replace_panel(base,"navigation","navigation",changes))
+rejects(lambda:replace_panel(base,"unknown","navigation",{}))
+rejects(lambda:validate({**base,"schema":True}))
+rejects(lambda:validate({**base,"schema":2}))
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio"/"layout.json"
+    assert load(path)==base
+    assert save(path,changed)==changed and load(path)==changed
+    before=path.read_bytes()
+    rejects(lambda:save(path,{**changed,"enabled":1}))
+    assert path.read_bytes()==before
+    with patch("studio_layout.os.replace",side_effect=OSError("simulated failure")):
+        try: save(path,base)
+        except OSError: pass
+        else: raise AssertionError("expected save failure")
+    assert path.read_bytes()==before
+    assert not list(path.parent.glob("*.tmp"))
+    path.write_text('{"schema":2}',encoding="utf-8")
+    before=path.read_bytes()
+    rejects(lambda:load(path))
+    assert path.read_bytes()==before
+    path.write_bytes(b"x"*(MAX_BYTES+1))
+    rejects(lambda:load(path))
+print("Studio layout: 16 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
