@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.68"
+APP_VERSION = "0.18.69"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -6505,6 +6505,9 @@ class MongrelHudApp:
         """One small local reference per observed system, only after a successful read."""
         now = time.time()
         validated = _mining_reference_rows(rows,address,name)
+        # An unusable response is not a verified empty archive.
+        if not isinstance(rows,list) or (rows and not validated):
+            return
         try:
             with self.store.lock:
                 entries = _mining_reference_entries(self.store.data.get("sharedMiningReference"),now)
@@ -6514,7 +6517,7 @@ class MongrelHudApp:
                         return
                     entries[address]={"systemName":name,"retrievedAt":now,"rows":validated}
                 else:
-                    # A successful empty or unusable report supersedes older data.
+                    # Only a successful, explicitly empty report supersedes older data.
                     entries.pop(address,None)
                 entries = dict(sorted(entries.items(),key=lambda item:item[1]["retrievedAt"],reverse=True)[:MINING_REFERENCE_SYSTEMS])
                 while entries and len(json.dumps(entries,ensure_ascii=False).encode())>MINING_REFERENCE_BYTES:
@@ -6553,10 +6556,14 @@ class MongrelHudApp:
                         continue
                     lat = raw.get("latitude")
                     lon = raw.get("longitude")
-                    rows.append({
+                    address = str(raw.get("systemAddress") or "").strip()
+                    name = str(raw.get("systemName") or TEN16_SYSTEM).strip()
+                    if address and address != TEN16_ID64 or not address and name.casefold() != TEN16_SYSTEM.casefold():
+                        continue
+                    candidate = {
                         "id": site_id,
-                        "systemName": str(raw.get("systemName") or TEN16_SYSTEM).strip(),
-                        "systemAddress": str(raw.get("systemAddress") or "").strip(),
+                        "systemName": TEN16_SYSTEM,
+                        "systemAddress": TEN16_ID64,
                         "commodity": str(raw.get("commodity") or "").strip(),
                         "body": str(raw.get("body") or "").strip().lower(),
                         "bodyType": str(raw.get("bodyType") or "").strip().lower(),
@@ -6564,9 +6571,13 @@ class MongrelHudApp:
                         "latitude": float(lat) if isinstance(lat, (int, float)) else None,
                         "longitude": float(lon) if isinstance(lon, (int, float)) else None,
                         "rigs": int(raw.get("rigs")) if isinstance(raw.get("rigs"), (int, float)) else None,
-                        "preferred": bool(raw.get("preferred")),
+                        "preferred": raw.get("preferred") is True,
                         "notes": str(raw.get("notes") or "").strip(),
-                    })
+                    }
+                    if _mining_reference_rows([candidate],TEN16_ID64,TEN16_SYSTEM):
+                        rows.append(candidate)
+                if payload and not rows:
+                    raise ValueError("invalid_mining_payload")
                 with self.mining_lock:
                     self.mining_sites = rows
                 self._remember_mining_reference(TEN16_ID64,TEN16_SYSTEM,rows)
@@ -6794,13 +6805,15 @@ class MongrelHudApp:
                         raise ValueError("invalid_system_address")
                     suffix = "?systemAddress=" + addr
                     raw_sites = self._load_mining_bridge_payload(MINING_DATA_URL + suffix, "mining_browser_unavailable")
-                    self._remember_mining_reference(addr,record["systemName"],raw_sites)
-                    raw_centers = self._load_mining_bridge_payload(MINING_CENTERS_URL + suffix, "mining_browser_unavailable")
                     shared_sites = [
                         {**row, "storage": "shared"}
-                        for row in raw_sites if isinstance(row, dict)
-                        and str(row.get("systemAddress") or "") == addr
+                        for row in raw_sites
+                        if _mining_reference_rows([row],addr,record["systemName"])
                     ]
+                    if raw_sites and not shared_sites:
+                        raise ValueError("invalid_mining_payload")
+                    self._remember_mining_reference(addr,record["systemName"],raw_sites)
+                    raw_centers = self._load_mining_bridge_payload(MINING_CENTERS_URL + suffix, "mining_browser_unavailable")
                     shared_centers = [
                         {**row, "storage": "shared"}
                         for row in raw_centers if isinstance(row, dict)
