@@ -4,7 +4,7 @@ from pathlib import Path
 from queue import Queue,Empty
 from threading import Thread,RLock
 from types import SimpleNamespace
-import json,subprocess,sys,time,tempfile,io
+import json,subprocess,sys,time,tempfile,io,os,shutil
 root=Path(__file__).resolve().parents[1]
 lab=root/"experiments/overlay-renderer"
 sys.path.insert(0,str(lab))
@@ -70,8 +70,29 @@ with tempfile.TemporaryDirectory() as directory:
     save(path,config)
     if "--offline" in sys.argv: raise SystemExit(0)
     import psutil
-    proc=subprocess.Popen([sys.executable,str(lab/"qt_live_navigation.py"),"--diagnostic","--unified",
-        "--studio-layout",str(path),"--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+    command=[sys.executable,str(lab/"qt_live_navigation.py")]
+    cwd=root
+    env=os.environ.copy()
+    if "--package" in sys.argv:
+        package=Path(sys.argv[sys.argv.index("--package")+1]).resolve()
+        # Copy the entire self-contained bundle outside checkout; no source assets
+        # or inherited Python module paths are allowed to satisfy this test.
+        cwd=Path(directory)/"standalone"
+        shutil.copytree(package.parent,cwd)
+        exe=cwd/package.name
+        command=[str(exe),"--renderer"]
+        env.pop("PYTHONPATH",None)
+        env.pop("PYTHONHOME",None)
+        env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+        report=cwd/"qualification.json"
+        check=subprocess.run([str(exe),"--qualify-package",str(report)],cwd=cwd,env=env,timeout=90)
+        result=json.loads(report.read_text(encoding="utf-8"))
+        assert check.returncode==0 and result["ok"] and result["packaged"]
+        assert set(result["templates"])==set(PANELS)
+        assert result["rendered"]==["navigation","factionAlerts"]
+        print(json.dumps(result),flush=True)
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),
+        "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
     events=Queue()
     def read():
         for raw in proc.stdout:
