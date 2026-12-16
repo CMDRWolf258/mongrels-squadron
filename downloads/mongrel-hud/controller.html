@@ -475,6 +475,28 @@ main.data-wide>.controller-tabs button{min-height:39px}
   .intel-stack{gap:8px}
   #intelChecks+.intel-sub{margin:2px 0}
 }
+/* Intelligence uses the available content width, not intrinsic flex widths.
+   At tablet sizes preserve touch heights while letting labels and notices wrap. */
+main.intel-wide{width:100%;min-width:0}
+#intelTab,.intel-grid,.intel-stack,.intel-card,.intel-content{min-width:0;max-width:100%}
+.intel-head>*,.intel-line>*,.intel-card summary>*,.intel-buttons>button{min-width:0;overflow-wrap:anywhere}
+.intel-head>div:first-child{flex:0 1 auto}
+#intelNotice{min-width:0;overflow-wrap:anywhere}
+.intel-card summary{overflow-wrap:anywhere}
+.intel-card summary:after{flex:none}
+.intel-buttons{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:900px){
+  .intel-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .intel-card summary span{max-width:48%}
+}
+@media(min-width:701px) and (max-width:919px) and (max-height:1100px){
+  main.intel-wide{padding:10px 12px}
+  main.intel-wide .controller-tabs{margin:8px 0}
+  .intel-head{padding:2px 0 8px}
+  .intel-content{padding:6px 10px}
+  .intel-sub,.intel-line,.intel-scan{margin:4px 0}
+  .intel-stack{gap:8px}
+}
 /* Narrow controller layouts retain usable controls instead of tiny labels. */
 .controller-tabs>button,.row>*,.data-row>*,.data-module-summary strong,.carrier-summary-stat strong,.big{min-width:0;overflow-wrap:anywhere}
 .row>strong,.data-row>strong{text-align:right}
