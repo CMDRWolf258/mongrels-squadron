@@ -16,6 +16,7 @@ on:
       - 'scripts/test-overlay-carrier-frame.py'
       - 'scripts/test-overlay-carrier-preview.py'
       - 'scripts/test-overlay-logistics-frame.py'
+      - 'scripts/test-overlay-logistics-preview.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -85,6 +86,11 @@ jobs:
         run: |
           python scripts/test-overlay-carrier-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Carrier preview qualification failed" }
+      - name: Qualify shared logistics preview window
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-logistics-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Logistics preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
