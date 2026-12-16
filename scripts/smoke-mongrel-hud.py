@@ -1134,6 +1134,26 @@ plugin._raven_observe_context("Latency Test",{"event":"Docked","MarketID":123,"S
 assert plugin._raven_requires_report("MarketBuy",plugin._raven_dock_type)
 plugin._raven_observe_context("Other Commander",{"event":"LoadGame"})
 assert plugin._raven_dock_type==""
+# A docked market observation must belong to the current dock and be recent.
+pilot_market="Market Freshness Test"
+dock={"event":"Docked","MarketID":123,"StationType":"FleetCarrier","timestamp":"2026-11-27T00:00:00Z"}
+market={"event":"Market","MarketID":123,"timestamp":"2026-11-27T00:01:00Z","Items":[{"Name":"steel","Stock":25}]}
+plugin._raven_observe_context(pilot_market,dock)
+plugin._raven_observe_context(pilot_market,market)
+observed=plugin._raven_observation_time(market["timestamp"])
+assert plugin._raven_current_market(pilot_market,observed)["steel"]["supply"]==25
+assert plugin._raven_current_market(pilot_market,observed+900) is not None
+assert plugin._raven_current_market(pilot_market,observed+901) is None
+assert plugin._raven_current_market(pilot_market,observed-1) is None
+assert plugin._raven_current_market("Other Commander",observed) is None
+plugin._raven_observe_context(pilot_market,{**dock,"event":"CarrierJump","Docked":True,"timestamp":"2026-11-27T00:02:00Z"})
+assert plugin._raven_current_market(pilot_market,observed+120) is None
+plugin._raven_observe_context(pilot_market,market)
+assert plugin._raven_current_market(pilot_market,observed+120) is None
+plugin._raven_observe_context(pilot_market,{**market,"timestamp":"2026-11-27T00:02:30Z"})
+assert plugin._raven_current_market(pilot_market,observed+120) is not None
+plugin._raven_observe_context(pilot_market,{"event":"Undocked"})
+assert plugin._raven_current_market(pilot_market,observed+120) is None
 # Purchases, sales and delivery immediately use the confirmed delta, not stale CargoJSON.
 pilot="Cargo Latency Pilot"
 plugin._hud_state["commander"]=pilot

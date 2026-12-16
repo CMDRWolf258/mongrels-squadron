@@ -1,3 +1,7 @@
+## Scout 1.14.34 — Construction market freshness
+
+Construction market availability in EDMC now expires after 15 minutes, matching standalone Scout. A new dock observation, including a carrier jump, invalidates the prior market snapshot until newer matching evidence is observed.
+
 ## Scout 1.14.33 — Construction delivery verification
 
 Local delivery estimates now require the same positive Raven evidence as report warnings. A missing project or commodity no longer silently confirms a delivery. Existing bounded preview and reconciliation-warning behavior remains in place.
