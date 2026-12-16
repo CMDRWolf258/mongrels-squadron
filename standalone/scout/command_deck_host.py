@@ -50,6 +50,7 @@ def main(argv=None):
     # The synthetic test uses the same API but records the action locally.
     verified=Event()
     action_verified=Event()
+    hud_requested=Event()
     preference_verified=Event()
     identity_requested=Event()
     feed_requested=Event()
@@ -85,6 +86,8 @@ def main(argv=None):
                         output.flush()
                     if test and action=="website_dialog":
                         action_verified.set()
+                    if test and action=="hud_application":
+                        hud_requested.set()
                     if test and action=="theme_arctic":
                         preference_verified.set()
                     if test and action=="verify_saved_website":
@@ -120,17 +123,21 @@ def main(argv=None):
                     data=frame(None,None,age=None)
                     data["commander"]="Synthetic <test>"
                 data["settings"]={"theme":"imperial","animations":True,"compact":False}
-                data["connections"]={"websiteSaved":True,"ravenSaved":False}
+                data["connections"]={"websiteSaved":True,"ravenSaved":False,"hudApplication":"idle","hudApplicationMessage":"Ready for explicit launch / reuse"}
                 data["location"]={"name":"Synthetic System","coordinates":[-20.5,40,0],"target":"Synthetic Target","starClass":"K","remainingJumps":4}
                 data["telemetry"]={"pips":[1,4,1],"shieldsUp":True,"fuelMain":10,"cargo":0,"currentMass":1040.3,"currentJumpRange":25}
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' && document.getElementById('telemetry').textContent.includes('10.0 t (main only)') && document.getElementById('telemetry').textContent.includes('1,040.3 t') && document.getElementById('telemetry').textContent.includes('25.00 LY') && document.getElementById('telemetry').textContent.includes('0 t') ? document.getElementById('commander').textContent : 'Instrument render failed')")
-                window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelectorAll('#page-actions button')[1].click()")
+                window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelector('#page-actions [data-action=website_dialog]').click()")
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
                 if first:
                     time.sleep(1.1)
+                    window.run_js("if(document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse')) document.querySelector('#page-actions [data-action=hud_application]').click()")
+                hud_ok=first and hud_requested.wait(10)
+                if hud_ok:
+                    time.sleep(1.1)
                     window.run_js("document.querySelectorAll(\'#nav button\')[7].click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")
-                second=first and preference_verified.wait(10)
+                second=hud_ok and preference_verified.wait(10)
                 if second:
                     time.sleep(1.1)
                     window.run_js("document.querySelectorAll('#nav button')[1].click(); document.getElementById('verify-website').click()")

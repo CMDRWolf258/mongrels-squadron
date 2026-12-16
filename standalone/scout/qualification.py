@@ -238,8 +238,19 @@ def qualify(output: Path) -> int:
     except Exception as exc:
         checks["exception"] = type(exc).__name__
         checks["failedStage"] = stage
+    if getattr(sys,"frozen",False):
+        from hud_application import launcher_path
+        try:
+            script=launcher_path().read_text(encoding="utf-8")
+            checks["suiteLaunchResource"] = all(marker in script for marker in (
+                "[switch]$HudOnly", "[int]$ScoutPid", "function Get-SuitePlan",
+                "Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly) ([bool]$HudOnly) $ScoutPid"))
+        except OSError:
+            checks["suiteLaunchResource"] = False
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
                 "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls"}
+    if getattr(sys,"frozen",False):
+        required.add("suiteLaunchResource")
     ok = required.issubset(checks) and all(value is True for value in checks.values())
     output.write_text(json.dumps({"version": APP_VERSION, **build_identity(), "packaged": bool(getattr(sys, "frozen", False)),
                                   "ok": ok, "reportingCapable": REPORTING_CAPABLE, "checks": checks}, indent=2), encoding="utf-8")

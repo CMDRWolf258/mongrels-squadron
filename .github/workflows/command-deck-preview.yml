@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'standalone/scout/command_deck*'
+      - 'standalone/scout/hud_application.py'
       - 'standalone/scout/requirements-command-deck-preview.txt'
       - 'scripts/test_standalone_scout_command_deck.py'
       - 'scripts/test_command_deck_credentials.py'

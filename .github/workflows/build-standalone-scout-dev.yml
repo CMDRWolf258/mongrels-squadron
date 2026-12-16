@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'standalone/scout/**'
+      - 'scripts/Start-Mongrel.ps1'
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
       - 'downloads/mongrel-scout/raven_colonization.py'
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - 'standalone/scout/**'
+      - 'scripts/Start-Mongrel.ps1'
       - 'downloads/mongrel-scout/intelligence.py'
       - 'downloads/mongrel-scout/surveyor.py'
       - 'downloads/mongrel-scout/raven_colonization.py'
@@ -41,7 +43,7 @@ jobs:
         run: python scripts/collect_command_deck_notices.py
       - name: Build standalone executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." --add-data "dist-deck-notices;deck-notices" standalone/scout/desktop.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." --add-data "scripts/Start-Mongrel.ps1;." --add-data "dist-deck-notices;deck-notices" standalone/scout/desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build standalone graphical installer
         run: |
