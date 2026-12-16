@@ -14,6 +14,7 @@ from survey_frame import sanitize_survey
 from combat_frame import sanitize_own, sanitize_target
 from carrier_frame import sanitize_carrier
 from logistics_frame import sanitize_logistics
+from cargo_mining_frame import sanitize_cargo, sanitize_session
 
 MAX_BYTES=16384
 MAX_AGE=5.0
@@ -48,6 +49,12 @@ def sanitize(frame):
     logistics = sanitize_logistics(frame.get("logistics"),result["connected"])
     if logistics is not None:
         result["logistics"] = logistics
+    cargo = sanitize_cargo(frame.get("cargo"),result["connected"])
+    session = sanitize_session(frame.get("miningSession"),result["connected"])
+    if cargo is not None:
+        result["cargo"] = cargo
+    if session is not None:
+        result["miningSession"] = session
     return result
 
 def sanitize_mining(value, frame):
