@@ -97,6 +97,166 @@
       "origin": "original-mongrel",
       "status": "local-original",
       "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "ship-status",
+      "label": "Own ship status",
+      "symbol": "mongrel-ship-status",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "target-intel",
+      "label": "Target intelligence",
+      "symbol": "mongrel-target-intel",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "fleet-carrier",
+      "label": "Fleet carrier",
+      "symbol": "mongrel-fleet-carrier",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "trade-route",
+      "label": "Trade route",
+      "symbol": "mongrel-trade-route",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "nearby-scout",
+      "label": "Nearby Scout jobs",
+      "symbol": "mongrel-nearby-scout",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "system-intel",
+      "label": "System intelligence",
+      "symbol": "mongrel-system-intel",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "faction-alert",
+      "label": "Faction alert",
+      "symbol": "mongrel-faction-alert",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "order-change",
+      "label": "Order change",
+      "symbol": "mongrel-order-change",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "status-warning",
+      "label": "Warning",
+      "symbol": "mongrel-status-warning",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "status-acknowledged",
+      "label": "Acknowledged",
+      "symbol": "mongrel-status-acknowledged",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "status-information",
+      "label": "Information",
+      "symbol": "mongrel-status-information",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-metals",
+      "label": "Metals",
+      "symbol": "mongrel-commodity-metals",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-minerals",
+      "label": "Minerals",
+      "symbol": "mongrel-commodity-minerals",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-technology",
+      "label": "Technology",
+      "symbol": "mongrel-commodity-technology",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-machinery",
+      "label": "Machinery",
+      "symbol": "mongrel-commodity-machinery",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-chemicals",
+      "label": "Chemicals",
+      "symbol": "mongrel-commodity-chemicals",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-food",
+      "label": "Foods",
+      "symbol": "mongrel-commodity-food",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-medicine",
+      "label": "Medicines",
+      "symbol": "mongrel-commodity-medicine",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-textiles",
+      "label": "Textiles",
+      "symbol": "mongrel-commodity-textiles",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
+    },
+    {
+      "id": "commodity-other",
+      "label": "Other commodity",
+      "symbol": "mongrel-commodity-other",
+      "origin": "original-mongrel",
+      "status": "local-original",
+      "source": "shared/icons/mongrel.svg"
     }
   ],
   "candidates": [

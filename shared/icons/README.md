@@ -9,3 +9,7 @@ Prefer the actual in-game symbol or an accurate vector replica where redistribut
 
 ## Integration
 Use the same semantic icon in website, Scout Command Deck, controller and overlays. Keep icon provenance independent of UI state. Replacing a fallback with a reviewed authentic icon must not change action bindings or telemetry. For self-contained overlay HTML, embed the sprite deterministically at host load with no new network access. This initial library is experimental; production clients remain unchanged.
+
+## Generated overlay subsets
+
+The registry currently contains 32 original semantic symbols. Eight self-contained showcase templates (also used by the native preview) embed only their required symbols, generated from this sprite. The navigation host still embeds the canonical sprite at load time. Update the source SVG and manifest, then run `python scripts/sync-overlay-icons.py --write` and `python scripts/test-shared-icons.py`. Run `python scripts/sync-overlay-icons.py` to check for drift; CI rejects stale embedded blocks. The browser suite checks that every visible header/commodity/alert reference resolves to nonempty local vector geometry. Dynamic commodity and alert names are fixed allowlists with explicit generic fallbacks. The source is local original artwork; no external candidate has been approved or imported. No production packaging change.

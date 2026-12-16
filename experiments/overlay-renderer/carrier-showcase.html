@@ -13,9 +13,15 @@ header{display:flex;align-items:center;gap:10px;border-bottom:1px solid #48657a8
 .pad{margin-top:10px;border-left:2px solid var(--cyan);padding:7px 9px;background:#17324970;font-size:12px;overflow-wrap:anywhere}.pad[data-locked=true]{border-color:var(--amber);color:var(--amber)}
 .route{padding:14px 0 4px}.route-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.route-head strong{font-size:20px;font-variant-numeric:tabular-nums}.track{height:7px;background:#2b4355;border-radius:2px;margin:8px 0 12px;overflow:hidden}.track i{display:block;height:100%;width:0;background:var(--cyan);transition:width .25s ease}.next{font-size:16px;font-weight:600;overflow-wrap:anywhere;margin:3px 0 10px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid #48657a66;padding:12px 0}.metric strong{display:block;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.notice{color:var(--muted);font-size:11px;line-height:1.4;border-top:1px solid #48657a66;padding-top:9px}.preview{margin-top:8px;font-size:10px;letter-spacing:.1em;color:var(--muted)}[hidden]{display:none!important}
 @media(max-width:320px){.panel{padding:10px}.metrics{gap:6px}.state{margin-left:0}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body><main>
+</style></head><body>
+<!-- MONGREL_ICON_SUBSET_START -->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
+  <symbol id="mongrel-fleet-carrier" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13 9 9H24L29 13V20L24 23H9L3 20Z M10 9V5H21V9M8 16H24M10 23V27H21V23M13 13V20M18 13V20"/></g></symbol>
+</svg>
+<!-- MONGREL_ICON_SUBSET_END -->
+<main>
 <section class="panel" aria-label="Fleet carrier director">
-<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13 9 9H24L29 13V20L24 23H9L3 20Z M10 9V5H21V9M8 16H24M10 23V27H21V23M13 13V20M18 13V20"/></svg><div><div class="kicker">MONGREL // CARRIER</div><h1>FLEET CARRIER DIRECTOR</h1></div><span id="state" class="state">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-fleet-carrier"/></svg><div><div class="kicker">MONGREL // CARRIER</div><h1>FLEET CARRIER DIRECTOR</h1></div><span id="state" class="state">OFFLINE</span></header>
 <div id="phase" class="phase"><div class="phase-head"><strong id="phaseName">—</strong><span id="evidence" class="label">—</span></div>
 <div id="clock" class="clock">—</div><div id="timingDestination" class="scope">—</div><div id="pad" class="pad" hidden></div></div>
 <div id="route" class="route"><div class="route-head"><span id="routeState" class="label">NO ACTIVE ROUTE</span><strong id="progress">—</strong></div>
