@@ -3469,7 +3469,7 @@ class MiningSession:
         return value if type(value) is int and 0 < value <= 25000 else None
 
     def observe(self, cmdr, entry, system="", address="", ship="", in_srv=False, station=""):
-        owner = _cmdr_cache_key(cmdr)
+        owner = " ".join(cmdr.split()).casefold() if isinstance(cmdr, str) else ""
         if owner != self.commander:
             self.commander, self.session, self.quote = owner, None, None
         kind = entry.get("event")
