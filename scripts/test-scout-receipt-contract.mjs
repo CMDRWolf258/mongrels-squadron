@@ -76,9 +76,10 @@ assert.equal(rewards.trade.entitlementMillions,10);
 assert.equal(rewards.inf.contribution,4);
 assert.equal(rewards.inf.entitlementMillions,4);
 // Actual mission receiver, then check the terminal record cannot resurrect.
-const mission={missionId:321,name:'Mission_Collect',localisedName:'Collect Cargo',commodity:'gold',
+const mission=py("from mission_observation import normalize_requirement; print(json.dumps(normalize_requirement(json.load(sys.stdin))))",{missionId:321,name:'Mission_Collect',localisedName:'Collect Cargo',commodity:'gold',
   commodityName:'Gold',faction,count:100,delivered:0,wing:false,destinationSystem:system,
-  destinationStation:base.station,acceptedAt:ts,updatedAt:ts};
+  destinationStation:base.station,acceptedAt:ts,updatedAt:ts});
+assert.ok(mission,'Synthetic mission must satisfy the actual Scout requirement normalizer');
 const upsert={timestamp:ts,commander,operation:{kind:'upsert',missionId:321,occurredAt:ts,mission}};
 const created=await roundtrip('mission_sync',upsert);
 assert.equal(created.decision.reason,'mission_operation_accepted');
