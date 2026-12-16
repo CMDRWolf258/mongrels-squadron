@@ -268,6 +268,14 @@ def main():
                 expected=("REFUEL REQUIRED" if nav.get("refuelPending") else "ROUTE ACTIVE") if nav.get("active") else "ARRIVED" if nav.get("completed") else "SAVED · UNVERIFIED" if saved else "STANDBY" if frame["connected"] else "OFFLINE"
                 if observed.get("state")!=expected or observed.get("fits") is not True:
                     raise ValueError("invalid_render")
+                if expected=="ROUTE ACTIVE":
+                    jumps=nav.get("estimatedRemainingJumps")
+                    wanted={"next":nav["nextSystem"],"destination":nav["destination"],
+                            "current":frame["currentSystem"],
+                            "remaining":str(nav["remainingTargets"]) if "remainingTargets" in nav else "—",
+                            "jumps":("~" if nav["routeType"]!="galaxy_exact_jumps" else "")+str(jumps) if jumps is not None else "—"}
+                    if any(observed.get(k)!=v for k,v in wanted.items()):
+                        raise ValueError("navigation_content_mismatch")
             except (ValueError,TypeError,AttributeError):
                 shutdown("invalid_render",True)
                 return
@@ -282,6 +290,11 @@ def main():
             report(event="frame",state=observed["state"],visible=widget.isVisible())
         page.runJavaScript(script_for(frame)+"""; JSON.stringify({
             state:document.getElementById('state').textContent,
+            next:document.getElementById('next').textContent,
+            destination:document.getElementById('destination').textContent,
+            current:document.getElementById('current').textContent,
+            remaining:document.getElementById('remaining').textContent,
+            jumps:document.getElementById('jumps').textContent,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('.shell').getBoundingClientRect().bottom<=innerHeight+1
         })""",0,done)
