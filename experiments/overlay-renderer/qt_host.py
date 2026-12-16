@@ -7,11 +7,14 @@ import os
 from pathlib import Path
 from threading import Event, Thread
 import time
+import sys
 from host import TITLE, fixtures, script_for, native_observation
+from frame_transport import LatestFrame, read_stream
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test",required=True,type=Path)
+    parser.add_argument("--stream-test",action="store_true",help="Synthetic inherited pipe qualification only.")
     args=parser.parse_args()
     if os.name!="nt":
         parser.error("Windows qualification only")
@@ -65,6 +68,7 @@ def main():
             "desktopTransparencyVerified":False,"clickThroughVerified":False,
             "gameCompatibilityVerified":False}
     finished=Event()
+    exited=Event()
     started=time.monotonic()
     def finish(error=None):
         if finished.is_set(): return
@@ -76,7 +80,7 @@ def main():
         witness.close()
         app.quit()
     def watchdog():
-        if not finished.wait(50):
+        if not exited.wait(70 if args.stream_test else 50):
             report["ok"]=False
             report["error"]="host_timeout"
             args.self_test.write_text(json.dumps(report,indent=2),encoding="utf-8")
@@ -115,8 +119,76 @@ def main():
             report["desktopTransparencyVerified"]=False
             report["clickThroughVerified"]=False
             report["ok"]=len(report["states"])==len(fixtures()) and all(s["matches"] for s in report["states"])
-            finish()
+            if args.stream_test and report["ok"]:
+                begin_stream()
+            else:
+                finish()
         except Exception as exc: finish(type(exc).__name__)
+    def begin_stream():
+        # Independent receiver thread. Only the latest frame can wait for Qt.
+        box=LatestFrame()
+        Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
+        timer=QTimer(overlay)
+        timer.setInterval(100)
+        stream_start=time.monotonic()
+        cpu_start=time.process_time()
+        state={"pending":False,"last":None,"connectedSeen":False,"expiredSeen":False,
+               "recovered":False,"offlineAfterEOF":False,"updates":0,"latencies":[]}
+        def conclude():
+            timer.stop()
+            latencies=sorted(state["latencies"])
+            elapsed=max(.001,time.monotonic()-stream_start)
+            report["stream"]={"updates":state["updates"],"expiredWhileOpen":state["expiredSeen"],
+                "recoveredAfterTimeout":state["recovered"],"offlineAfterEOF":state["offlineAfterEOF"],
+                "elapsedSeconds":round(elapsed,2),
+                "callbackP95Ms":round(latencies[min(len(latencies)-1,int(.95*len(latencies)))],1) if latencies else None,
+                "parentCpuSeconds":round(time.process_time()-cpu_start,3)}
+            report["ok"]=report["ok"] and state["updates"]>=20 and all(
+                state[k] for k in ("expiredSeen","recovered","offlineAfterEOF"))
+            finish(None if report["ok"] else "stream_qualification_failed")
+        def tick():
+            if finished.is_set() or state["pending"]: return
+            frame=box.current()
+            signature=json.dumps(frame,sort_keys=True)
+            if signature==state["last"]:
+                if box.closed and frame["connected"] is False:
+                    # EOF must be confirmed by the renderer, even if already offline.
+                    state["offlineAfterEOF"]=True
+                    conclude()
+                return
+            state["pending"]=True
+            before=time.monotonic()
+            connected=frame["connected"]
+            expected="ROUTE ACTIVE" if connected else "OFFLINE"
+            expected_next=frame.get("navigation",{}).get("nextSystem","—")
+            def received(raw):
+                state["pending"]=False
+                if finished.is_set(): return
+                try:
+                    observed=json.loads(raw)
+                    if observed!={"state":expected,"next":expected_next}:
+                        raise ValueError("stream_render_mismatch")
+                    state["last"]=signature
+                    state["updates"]+=1
+                    state["latencies"].append((time.monotonic()-before)*1000)
+                    if connected:
+                        if state["expiredSeen"]: state["recovered"]=True
+                        state["connectedSeen"]=True
+                    elif box.closed:
+                        state["offlineAfterEOF"]=True
+                        conclude()
+                    elif state["connectedSeen"]:
+                        state["expiredSeen"]=True
+                except Exception:
+                    report["ok"]=False
+                    finish("stream_render_mismatch")
+            page.runJavaScript(script_for(frame)+"""; JSON.stringify({
+                state:document.getElementById('state').textContent,
+                next:document.getElementById('next').textContent
+            })""",0,received)
+        timer.timeout.connect(tick)
+        timer.start()
+        print("OVERLAY_STREAM_READY",flush=True)
     queue=iter(fixtures())
     def advance():
         try:
@@ -159,6 +231,7 @@ def main():
         except Exception as exc: finish(type(exc).__name__)
     QTimer.singleShot(500,start)
     app.exec()
+    exited.set()
     return 0 if report["ok"] else 1
 
 if __name__=="__main__":
