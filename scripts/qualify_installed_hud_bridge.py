@@ -48,12 +48,15 @@ def main():
             while time.monotonic()<deadline:
                 with app.lock: app.last_scout_success_monotonic=time.monotonic()
                 if child.proc.poll() is not None: raise AssertionError("renderer exited before visibility")
-                if visible_window(child.proc.pid): return
+                supervisor.step()
+                if supervisor.child is not child: raise AssertionError("supervisor retired renderer: "+supervisor.status)
+                row=child.watchdog.lease.snapshot().get("navigation",{})
+                if supervisor.status=="running" and row.get("verified") is True and visible_window(child.proc.pid): return
                 time.sleep(.1)
             raise AssertionError("installed preview did not become visible")
         try:
             supervisor.step()
-            assert supervisor.status=="running"
+            assert supervisor.status in ("starting","running")
             first=supervisor.child
             wait_visible(first)
             with app.store.lock: app.store.data["profile"]="navigation"
@@ -65,6 +68,17 @@ def main():
             supervisor.step()
             assert supervisor.child is None and second.proc.poll() is not None
             assert supervisor.status=="hidden"
+            with app.store.lock: layout["masterVisible"]=True
+            supervisor.step()
+            third=supervisor.child
+            wait_visible(third)
+            # Simulate loss of the health channel; actual child must be retired.
+            third.watchdog.lease.close()
+            supervisor.step()
+            assert supervisor.child is None and third.proc.poll() is not None
+            assert supervisor.status=="health_closed"
+            supervisor.step()
+            assert supervisor.child is None
         finally:
             supervisor.stop()
         print("Verified installed renderer: actual visible windows, profile replacement and master hide passed",flush=True)
