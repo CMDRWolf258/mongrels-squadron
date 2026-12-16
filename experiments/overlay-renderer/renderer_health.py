@@ -72,6 +72,8 @@ class HealthLease:
         with self.lock:
             age=self.clock()-self.received if self.received is not None else None
             if self.closed or age is None or not 0<=age<=HEALTH_TTL:
+                self.rows={}
+                self.received=None
                 return {}
             return {key:dict(row) for key,row in self.rows.items()}
 
