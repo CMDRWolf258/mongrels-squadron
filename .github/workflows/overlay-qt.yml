@@ -24,6 +24,7 @@ on:
       - 'scripts/test-overlay-studio-editor.py'
       - 'scripts/test-overlay-studio-runtime.py'
       - 'scripts/test-overlay-unified-preview.py'
+      - 'scripts/test-overlay-renderer-health.py'
       - 'scripts/test-overlay-scout-intel-preview.py'
       - 'scripts/test-overlay-operations-preview.py'
       - 'scripts/test-overlay-cargo-mining-preview.py'
@@ -145,6 +146,11 @@ jobs:
         run: |
           python scripts/test-overlay-unified-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Unified preview qualification failed" }
+      - name: Qualify native renderer heartbeat, expiry and EOF
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-renderer-health.py
+          if ($LASTEXITCODE -ne 0) { throw "Renderer health qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

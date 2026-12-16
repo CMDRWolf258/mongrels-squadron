@@ -13,9 +13,11 @@ def main():
     from studio_runtime import studio_args,placements,screen_snapshot
     try: args,studio_path,studio_profile=studio_args(sys.argv[1:])
     except ValueError: return 2
-    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat","--carrier","--logistics","--inventory","--operations","--intel","--local-intel","--alerts","--unified") for arg in args): return 2
+    if len(set(args))!=len(args) or any(arg not in ("--diagnostic","--mining","--survey","--combat","--carrier","--logistics","--inventory","--operations","--intel","--local-intel","--alerts","--unified","--health") for arg in args): return 2
     unified="--unified" in args
-    if unified and (not studio_path or any(a not in ('--diagnostic','--unified') for a in args)): return 2
+    health="--health" in args
+    if health and (not unified or "--diagnostic" in args): return 2
+    if unified and (not studio_path or any(a not in ("--diagnostic","--unified","--health") for a in args)): return 2
     diagnostic="--diagnostic" in args
     mixed="--mining" in args
     survey_enabled="--survey" in args
@@ -182,6 +184,38 @@ def main():
         from qt_live_alerts import FactionAlertsPanel,OrderAlertsPanel
         alerts=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                 for i,(key,cls) in enumerate((("factionAlerts",FactionAlertsPanel),("orderAlerts",OrderAlertsPanel)),1) if enabled(key)]
+    health_timer=None
+    if health:
+        from renderer_health import encode_health
+        instruments={}
+        for key,panel in (("miningCompass",mining),("dss",survey),("carrier",carrier),("logistics",logistics)):
+            if panel is not None: instruments[key]=panel
+        for panel in combat+inventory+operations+intel+alerts:
+            instruments[panel.kind]=panel
+        health_sequence=0
+        def pulse():
+            nonlocal health_sequence
+            if box.closed: return
+            rows={}
+            for key in configured:
+                if key=="navigation":
+                    loaded,pending,last,visible=state["loaded"],state["pending"],state["last"],widget.isVisible()
+                else:
+                    panel=instruments[key]
+                    loaded,pending,last,visible=panel.loaded,panel.pending,panel.last,panel.widget.isVisible()
+                rows[key]={"loaded":bool(loaded),"pending":bool(pending),"visible":bool(visible),
+                    "verified":bool(loaded and visible and not pending and last is not None)}
+            health_sequence+=1
+            try:
+                sys.stdout.buffer.write(encode_health(health_sequence,rows))
+                sys.stdout.buffer.flush()
+            except (OSError,ValueError):
+                health_timer.stop()
+                shutdown("health_pipe_closed",True)
+        health_timer=QTimer(widget)
+        health_timer.setInterval(500)
+        health_timer.timeout.connect(pulse)
+        health_timer.start()
     def nav_only(frame):
         return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts")}
     def tick():
