@@ -22,7 +22,7 @@ def sidecar_command(root,mode):
 
 class InstalledPreview(NavigationPreview):
     def __init__(self,app,*,sidecar_root,**kwargs):
-        super().__init__(app,**kwargs)
+        super().__init__(app,health=True,**kwargs)
         self.sidecar_root=Path(sidecar_root)
         if not self.unified: raise ValueError("installed candidate requires unified Studio mode")
 

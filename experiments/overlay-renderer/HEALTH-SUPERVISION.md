@@ -1,0 +1,7 @@
+# Installed renderer health supervision
+
+The verified installed sidecar is launched in explicit unified health mode. A dedicated reader validates its private bounded stdout heartbeat; the producer continues to use the existing inherited input pipe. Startup must achieve all selected pages loaded within 30 seconds, and after the first observed heartbeat its lease must remain fresh (two seconds). Healthy hidden pages are not a failure. Readiness regression, expiry, malformed health/EOF or unexpected exit retire the child through the existing bounded shutdown and kill fallback. The failed layout generation is not restarted repeatedly; a relevant layout/profile change or explicit master hide/show permits another attempt.
+
+The actual installed-package qualification checks parent-observed verified visibility, native window visibility, profile replacement, master hide and simulated health channel closure causing actual child termination. Deterministic tests cover deadline, heartbeat expiry and no-restart containment. The tests do not simulate a physically frozen game compositor.
+
+Legacy HUD remains active throughout. This is health containment, not instrument takeover. No installed startup setting, stable executable, updater, website or Scout behavior changes. Per-instrument fallback requires matching current frame evidence, confirmed legacy panel mapping, and an explicit opt-in; game focus/click-through and redistribution qualification remain open.

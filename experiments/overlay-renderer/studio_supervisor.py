@@ -64,6 +64,10 @@ class StudioSupervisor:
             self.snapshot_dir=None
         self.generation=None
 
+    def child_status(self):
+        check=getattr(self.child,"health_status",None)
+        return check() if check else "running"
+
     def step(self):
         try: snapshot=self.desired()
         except (OSError,ValueError,TypeError,KeyError):
@@ -80,11 +84,14 @@ class StudioSupervisor:
             return
         if self.child is not None:
             if self.child.proc.poll() is None:
-                self.status="running"
-                return
+                status=self.child_status()
+                if status in ("starting","running"):
+                    self.status=status
+                    return
+            else: status="child_exited"
             self.retire()
             self.failed=desired
-            self.status="child_exited"
+            self.status=status
         if self.stop_event.is_set() or desired==self.failed: return
         self.failed=None
         flags={} if self.mode=="surface" else {self.mode:True}
@@ -111,7 +118,7 @@ class StudioSupervisor:
         if not still_current or self.stop_event.is_set():
             self.retire()
             self.status="changed_during_start"
-        else: self.status="running"
+        else: self.status=self.child_status()
 
     def run(self):
         try:
