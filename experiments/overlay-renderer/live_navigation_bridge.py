@@ -10,7 +10,7 @@ import sys
 from threading import Event, Thread
 import time
 from frame_contract import navigation_frame, mapping
-from frame_transport import encode, OFFLINE
+from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
 from survey_frame import survey_frame
 from combat_frame import combat_frame
@@ -91,30 +91,36 @@ def capture_carrier(app):
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
         return carrier_frame(connected=source.connected,age=age,owner_id=owner_id,**observed)
 
-def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False):
+def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None):
     """Capture projected panels against the same Scout observation."""
+    unified=selected is not None
+    selected=frozenset(selected or ())
+    def want(key,mode):
+        return key in selected if unified else mode
+    carrier=want("carrier",carrier)
     carrier_source=app.snapshot if carrier else None
     carrier_observation=capture_carrier(app) if carrier else {}
-    show_faction_alerts=panel_enabled(app,"alerts") if alerts else False
-    show_order_alerts=panel_enabled(app,"orderalerts") if alerts else False
-    show_board=panel_enabled(app,"scoutboard") if intel else False
-    show_nearby=panel_enabled(app,"scoutnearby") if intel else False
+    show_faction_alerts=panel_enabled(app,"alerts") if want("factionAlerts",alerts) else False
+    show_order_alerts=panel_enabled(app,"orderalerts") if want("orderAlerts",alerts) else False
+    show_board=panel_enabled(app,"scoutboard") if want("scoutBoard",intel) else False
+    show_nearby=panel_enabled(app,"scoutnearby") if want("scoutNearby",intel) else False
     with app.store.lock:
-        show_local=local_intel and app.layout_snapshot().get("masterVisible") is True
-    show_logistics=panel_enabled(app,"colonization") if logistics else False
-    show_mission=panel_enabled(app,"mission") if operations else False
-    show_trade=panel_enabled(app,"trade") if operations else False
+        show_local=want("localIntel",local_intel) and app.layout_snapshot().get("masterVisible") is True
+    show_logistics=panel_enabled(app,"colonization") if want("logistics",logistics) else False
+    show_mission=panel_enabled(app,"mission") if want("mission",operations) else False
+    show_trade=panel_enabled(app,"trade") if want("trade",operations) else False
     mission_filter=app.mission_system_filter() if show_mission else "all"
     trade_selection=app.trade_route_selection() if show_trade else None
-    show_cargo=panel_enabled(app,"cargo") if inventory else False
-    show_session=panel_enabled(app,"miningsession") if inventory else False
-    show_survey=dss_enabled(app) if not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts) else False
-    show_own=panel_enabled(app,"own") if combat else False
-    show_target=panel_enabled(app,"target") if combat else False
+    show_cargo=panel_enabled(app,"cargo") if want("cargo",inventory) else False
+    show_session=panel_enabled(app,"miningsession") if want("miningSession",inventory) else False
+    surface_mode=not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts)
+    show_survey=dss_enabled(app) if want("dss",surface_mode) else False
+    show_own=panel_enabled(app,"own") if want("own",combat) else False
+    show_target=panel_enabled(app,"target") if want("target",combat) else False
     with app.lock:
         frame = capture_navigation(app)
         if frame["connected"]:
-            mining = surface.current() if not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts) else {}
+            mining = surface.current() if want("miningCompass",surface_mode) else {}
             if mining.get("connected") is True and "mining" in mining:
                 frame["mining"] = mining["mining"]
             stamp=getattr(app,"last_scout_success_monotonic",None)
@@ -123,13 +129,13 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 survey=survey_frame(app.snapshot.data,connected=True,age=age)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
-            if combat and (show_own or show_target) and mapping(app.target_scan_status).get("phase")!="capturing":
+            if (show_own or show_target) and mapping(app.target_scan_status).get("phase")!="capturing":
                 own,status,_=app.own_ship_display(app.snapshot.data) if show_own else ({},{},"")
                 observed=combat_frame(app.snapshot.data,connected=True,age=age,own=own,status=status)
                 for key,enabled in (("own",show_own),("target",show_target)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
-            if inventory and (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
+            if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
                 observed=cargo_mining_frame(app.snapshot.data,connected=True,age=age)
                 for key,enabled in (("cargo",show_cargo),("miningSession",show_session)):
                     if enabled and key in observed:
@@ -164,8 +170,11 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         return frame
 
 class NavigationPreview:
-    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False,studio_path=None,studio_profile=None):
+    def __init__(self,app,interval=.25,*,combat=False,carrier=False,logistics=False,inventory=False,operations=False,intel=False,local_intel=False,alerts=False,studio_path=None,studio_profile=None,unified=False):
         self.app=app
+        self.unified=bool(unified)
+        self.selected=None
+        if self.unified and studio_path is None: raise ValueError("unified requires Studio layout")
         self.studio_path=studio_path
         self.studio_profile=studio_profile
         if (studio_path is None)!=(studio_profile is None): raise ValueError('Studio path and profile required')
@@ -177,7 +186,7 @@ class NavigationPreview:
         self.intel=bool(intel)
         self.local_intel=bool(local_intel)
         self.alerts=bool(alerts)
-        if sum((self.combat,self.carrier,self.logistics,self.inventory,self.operations,self.intel,self.local_intel,self.alerts))>1: raise ValueError("conflicting_preview_modes")
+        if sum((self.combat,self.carrier,self.logistics,self.inventory,self.operations,self.intel,self.local_intel,self.alerts,self.unified))>1: raise ValueError("conflicting_preview_modes")
         if not .1<=interval<=1:
             raise ValueError("preview_interval_out_of_range")
         self.interval=interval
@@ -202,12 +211,16 @@ class NavigationPreview:
             from studio_layout import load,PROFILES
             if self.studio_profile not in PROFILES or not load(self.studio_path)["enabled"]:
                 raise ValueError("Studio layout not enabled")
+            if self.unified:
+                from studio_runtime import selected_keys
+                self.selected=selected_keys(load(self.studio_path),self.studio_profile)
+                if not self.selected: raise ValueError("no selected instruments")
             studio_options=["--studio-layout",str(self.studio_path),"--studio-profile",self.studio_profile]
         if getattr(self.app,"surface_preview_observer",None) is not None:
             raise RuntimeError("surface_preview_already_installed")
-        self.proc=subprocess.Popen([sys.executable,str(child),*(["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"]),*studio_options],stdin=subprocess.PIPE,
+        self.proc=subprocess.Popen([sys.executable,str(child),*(["--unified"] if self.unified else ["--alerts"] if self.alerts else ["--intel"] if self.intel else ["--local-intel"] if self.local_intel else ["--operations"] if self.operations else ["--inventory"] if self.inventory else ["--logistics"] if self.logistics else ["--carrier"] if self.carrier else ["--combat"] if self.combat else ["--mining","--survey"]),*studio_options],stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        if not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts):
+        if (self.unified and "miningCompass" in self.selected) or (not self.unified and not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts)):
             self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
         self.worker.start()
@@ -215,11 +228,15 @@ class NavigationPreview:
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts) if self.studio_visible() else OFFLINE
+                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected) if self.studio_visible() else OFFLINE
                     if not self.studio_visible(): frame=OFFLINE
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
-                self.proc.stdin.write(encode(frame))
+                try:
+                    raw=encode(frame,UNIFIED_MAX_BYTES) if self.unified else encode(frame)
+                except ValueError:
+                    raw=encode(OFFLINE)
+                self.proc.stdin.write(raw)
                 self.proc.stdin.flush()
                 self.stop_event.wait(self.interval)
         except (OSError,ValueError):
