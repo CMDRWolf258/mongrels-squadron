@@ -21,7 +21,7 @@ from ship_link import payload as current_ship_payload
 from hud_observation import dashboard_projection,ship_display,MAX_EVENTS
 from system_intelligence import project_system
 from combat_observation import project_target
-from mission_observation import merged_requirements,cargo_needs
+from mission_observation import merged_requirements,cargo_priority_view
 
 from dev_bridge import LocalServer,project
 from inventory import stamp
@@ -193,6 +193,9 @@ class HudBridge:
         self.surveyor_enabled=False
         self.feed_worker=None
         self.mission_worker=None
+        self.cargo_priority=""
+        self.cargo_priority_scope=None
+        self.cargo_priority_inputs=None
         self.raven=None
         if raven_enabled and preferences_root is not None:
             from raven_runtime import RavenRuntime
@@ -257,6 +260,13 @@ class HudBridge:
                     cached,mission_status=self.mission_worker.view()
                     if cached is not None:
                         remote=cached["missions"]
+            scope=(self.session,state["commander"],self.reader_epoch) if state is not None and self.reader_epoch else None
+            if (scope!=self.cargo_priority_scope or scope is None or state["cargo"] is None
+                    or not isinstance(local.get("activeIds"),list) or self.published is None
+                    or not 0<=self.clock()-self.published<=MAX_AGE):
+                self.cargo_priority=""
+            self.cargo_priority_scope=scope
+            self.cargo_priority_inputs=None
             if state is not None:
                 state["missionSyncStatus"]={**mission_status,"writeEnabled":False}
                 if isinstance(local,dict):
@@ -264,7 +274,14 @@ class HudBridge:
                     requirements=merged_requirements(local,remote)
                     if state["cargo"] is not None:
                         inventory=(snapshot.get("inventory") or {}).get("cargo") or {}
-                        state["cargo"]["missionNeeds"]=cargo_needs(requirements,inventory.get("items",[]))
+                        items=inventory.get("items",[])
+                        # The existing projection has already validated the manifest.
+                        view=cargo_priority_view(requirements,items,self.cargo_priority)
+                        self.cargo_priority=view["priorityFaction"]
+                        state["cargo"].update(view)
+                        if scope is not None and isinstance(local.get("activeIds"),list):
+                            self.cargo_priority_inputs=([dict(row) for row in requirements],[dict(row) for row in items])
+                            state["supportedCapabilities"].append("cargoPriority")
                 if mission_status.get("ok"):
                     state["supportedCapabilities"].append("missionSyncRead")
             self.route_authority=(route_authority or {}).get("credential") if state is not None else None
@@ -316,6 +333,25 @@ class HudBridge:
             self.state=state
             self.published=self.clock()
             self._tick_completion()
+
+    def set_cargo_priority(self,body):
+        # Called on the local HTTP thread under the same lock as publish.
+        if not isinstance(body,dict) or set(body)!={"faction"} or not isinstance(body["faction"],str) or len(body["faction"])>160:
+            return 400,{"ok":False,"error":"invalid_cargo_priority"}
+        requested=" ".join(body["faction"].split())
+        if requested.casefold()=="auto":
+            requested=""
+        with self.lock:
+            if (self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE
+                    or self.cargo_priority_inputs is None):
+                return 409,{"ok":False,"error":"cargo_not_ready"}
+            requirements,items=self.cargo_priority_inputs
+            view=cargo_priority_view(requirements,items,requested)
+            if requested and not view["priorityFaction"]:
+                return 409,{"ok":False,"error":"cargo_priority_not_current"}
+            self.cargo_priority=view["priorityFaction"]
+            self.state["cargo"].update(view)
+            return 200,{"ok":True,"cargo":json.loads(json.dumps(self.state["cargo"]))}
 
     def surveyor_context(self):
         state=self.state or {}
@@ -681,7 +717,11 @@ class HudBridge:
                 route=self.path=="/v1/route"
                 surveyor=self.path=="/v1/exploration/control"
                 mining=self.path in MINING_WRITE_PATHS
-                if mining:
+                cargo_priority=self.path=="/v1/cargo-priority"
+                if cargo_priority:
+                    # Existing trusted native HUD request, no custom header.
+                    header=None
+                elif mining:
                     if owner.mining_authority is None:
                         return self.reject()
                     # Legacy Python HUD requests use application/json without
@@ -713,6 +753,9 @@ class HudBridge:
                         raise ValueError("invalid request")
                     self.connection.settimeout(2)
                     body=json.loads(self.rfile.read(length))
+                    if cargo_priority:
+                        code,result=owner.set_cargo_priority(body)
+                        return self.reply(code,result)
                     if route:
                         return self.reply(200,owner.route_command(body))
                     if surveyor:
