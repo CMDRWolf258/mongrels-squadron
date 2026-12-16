@@ -1195,6 +1195,47 @@ assert plugin._hud_state["cargo"]["used"]==0
 assert plugin._cmdr_cache_key(pilot) not in plugin._hud_cargo_waiting
 print("✓ Alphabetical market groups, immediate local ship/carrier/depot updates, authoritative reconciliation")
 
+# Both adapters must qualify mining identity and cargo timestamps.
+from datetime import datetime as MiningDateTime, timezone as MiningTimezone, timedelta as MiningDelta
+def check_mining_context(model):
+    t=MiningDateTime(2026,12,15,12,0,tzinfo=MiningTimezone.utc)
+    entry={"event":"MiningRefined","timestamp":t.isoformat(),"Type":"platinum","Count":2}
+    for owner,system,address,ship in (("","Diaba","123",42),("Pilot","","123",42),("Pilot","Diaba","",42),("Pilot","Diaba","123",None)):
+        m=model()
+        m.observe(owner,entry,system,address,ship)
+        assert m.snapshot(None,t.timestamp())["status"]=="waiting"
+    for kind in ("ShipyardBuy","ShipyardNew","ShipyardSwap"):
+        m=model()
+        m.observe("Pilot",entry,"Diaba","123",42)
+        at=t.timestamp()+90
+        hold={"vessel":"Ship","used":12,"capacity":100,"free":88,"limpets":10,"updatedAt":t.isoformat()}
+        assert m.snapshot(hold,at)["fillSeconds"]==3960
+        future={**hold,"updatedAt":(t+MiningDelta(seconds=91)).isoformat()}
+        assert m.snapshot(future,at)["hold"] is None
+        assert m.snapshot(future,at)["fillSeconds"] is None
+        m.observe("Pilot",{"event":kind,"timestamp":(t+MiningDelta(seconds=90)).isoformat()},"Diaba","123",42)
+        assert m.snapshot(hold,at)["status"]=="ended"
+        assert m.snapshot(hold,at)["hold"] is None
+    m=model()
+    m.observe("Pilot",entry,"Diaba","123",42)
+    m.session["refined"]["platinum"]["count"]=2**31-1
+    m.observe("Pilot",entry,"Diaba","123",42)
+    assert m.snapshot(None,t.timestamp())["endReason"]=="Observation limit reached"
+    assert m.snapshot(None,t.timestamp())["refinedTons"]==2**31-1
+    # Mission-reserved cargo occupies hold space but is not available to sell.
+    m=model()
+    m.observe("Pilot",entry,"Diaba","123",42)
+    m.observe("Pilot",{"event":"Market","timestamp":t.isoformat(),"StationName":"Port One","MarketID":42,
+                       "Items":[{"Name":"platinum","SellPrice":50000,"Demand":50}]},"Diaba","123",42)
+    cargo={"vessel":"Ship","used":12,"capacity":100,"free":88,"limpets":0,"updatedAt":t.isoformat(),
+           "items":[{"key":"platinum","count":12,"missionCount":10}]}
+    view=m.snapshot(cargo,t.timestamp()+90)
+    assert view["holdValue"]==100000 and view["outputValue"]==100000
+    assert m.snapshot({**cargo,"items":[{"key":"platinum","count":12,"missionCount":12}]},t.timestamp()+90)["holdValue"] is None
+    assert m.snapshot({**cargo,"items":[{"key":"platinum","count":12,"missionCount":13}]},t.timestamp()+90)["holdValue"] is None
+
+check_mining_context(plugin.MiningSession)
+
 # Raven buildType survives both selection paths without guessing unknown types.
 facility = raven.project_view({"buildId":"typed","buildName":"Hayden Vision","buildType":"eupraxia","commodities":{"steel":5}})
 assert facility["buildType"] == "eupraxia"
