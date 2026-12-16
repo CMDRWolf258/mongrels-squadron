@@ -109,6 +109,47 @@ with tempfile.TemporaryDirectory() as tmp:
     assert fresh["completedSpecies"]==0 and fresh["estimatedBase"]==0
     assert fresh["confirmedVistaSales"]==0
 
+# Exclusions must distinguish already recorded biological completions from
+# fresh completions in the same journal second, and preserve sale records.
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"boundary.sqlite"
+    s=module.Surveyor(path)
+    initial=stamp(-10)
+    boundary=stamp(-1)
+    s._utc_now=lambda: initial
+    s.apply("Wolf",evt("FSDJump",-12,SystemAddress=ADDR,StarSystem=SYSTEM))
+    s.apply("Wolf",evt("Scan",-11,SystemAddress=ADDR,BodyID=8,BodyName=BODY,
+        PlanetClass="Rocky body",Landable=True,WasFootfalled=False))
+    s.control("Wolf","start")
+    first={**organic("Analyse",0,"Stratum","Stratum Excutitus","S1"),"timestamp":boundary}
+    s.apply("Wolf",first)
+    before=s.snapshot("Wolf")["expedition"]["exobiology"]
+    assert before["completedSpecies"]==1 and before["estimatedBase"]==2448900
+    s._utc_now=lambda: boundary
+    assert s.control("Wolf","mark_existing")["expedition"]["exobiology"]["completedSpecies"]==0
+    second={**organic("Analyse",0,"Osseus","Osseus Fractus","O1"),"timestamp":boundary}
+    s.apply("Wolf",second)
+    remaining=s.snapshot("Wolf")["expedition"]["exobiology"]
+    assert remaining["completedSpecies"]==1 and remaining["estimatedBase"]==4027800
+    assert s.control("Wolf","mark_existing")["expedition"]["exobiology"]==remaining
+    assert module.Surveyor(path).snapshot("Wolf")["expedition"]["exobiology"]==remaining
+    restored=s.control("Wolf","undo_existing")["expedition"]["exobiology"]
+    assert restored["completedSpecies"]==2 and restored["estimatedBase"]==6476700
+    assert s.control("Wolf","undo_existing")["expedition"]["exobiology"]==restored
+
+# Upgrade a pre-boundary database without rewriting historical exclusions.
+with tempfile.TemporaryDirectory() as tmp:
+    import sqlite3
+    path=Path(tmp)/"legacy-cutoff.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE expedition_exclusions (expedition_id INTEGER NOT NULL,address TEXT NOT NULL,marked_at TEXT NOT NULL,cutoff_rowid INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(expedition_id,address))")
+        conn.execute("INSERT INTO expedition_exclusions VALUES (?,?,?,?)",(17,str(ADDR),"2026-12-13T08:00:00Z",5))
+    for _ in range(2):
+        upgraded=module.Surveyor(path)
+        with upgraded._connect() as conn:
+            row=conn.execute("SELECT * FROM expedition_exclusions").fetchone()
+            assert tuple(row)==(17,str(ADDR),"2026-12-13T08:00:00Z",5,0)
+
 # Migration: older Scout databases hold 2/3 species without an explicit
 # active-specimen ID. Never make an in-progress sample vanish on upgrade.
 with tempfile.TemporaryDirectory() as legacy:

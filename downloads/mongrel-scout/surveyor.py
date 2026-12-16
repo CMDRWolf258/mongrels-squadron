@@ -1157,6 +1157,7 @@ class Surveyor:
                 CREATE TABLE IF NOT EXISTS expedition_exclusions (
                     expedition_id INTEGER NOT NULL, address TEXT NOT NULL,
                     marked_at TEXT NOT NULL, cutoff_rowid INTEGER NOT NULL DEFAULT 0,
+                    cutoff_bio_rowid INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY(expedition_id, address)
                 );
                 CREATE TABLE IF NOT EXISTS expedition_prestart_scopes (
@@ -1195,6 +1196,12 @@ class Surveyor:
                     PRIMARY KEY(commander,address)
                 );
             """)
+            # Additive upgrade only. Older exclusions retain their timestamp
+            # semantics because their original biological row boundary is unknown.
+            conn.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(expedition_exclusions)")}
+            if "cutoff_bio_rowid" not in columns:
+                conn.execute("ALTER TABLE expedition_exclusions ADD COLUMN cutoff_bio_rowid INTEGER NOT NULL DEFAULT 0")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
@@ -1385,10 +1392,15 @@ class Surveyor:
                         "WHERE expedition_id=? AND address=?",
                         (active["id"], address),
                     ).fetchone()[0]
+                    bio_cutoff = conn.execute(
+                        "SELECT COALESCE(MAX(rowid),0) FROM expedition_bio_credits "
+                        "WHERE expedition_id=? AND address=?",
+                        (active["id"], address),
+                    ).fetchone()[0]
                     conn.execute(
                         "INSERT OR IGNORE INTO expedition_exclusions "
-                        "(expedition_id,address,marked_at,cutoff_rowid) VALUES (?,?,?,?)",
-                        (active["id"], address, self._utc_now(), cutoff),
+                        "(expedition_id,address,marked_at,cutoff_rowid,cutoff_bio_rowid) VALUES (?,?,?,?,?)",
+                        (active["id"], address, self._utc_now(), cutoff, bio_cutoff),
                     )
                 else:
                     conn.execute(
@@ -1415,9 +1427,9 @@ class Surveyor:
             }
         self._capture_prestart_candidates(conn, commander, session, active_address)
         excluded = {
-            row["address"]: (row["marked_at"], row["cutoff_rowid"])
+            row["address"]: (row["marked_at"], row["cutoff_rowid"], row["cutoff_bio_rowid"])
             for row in conn.execute(
-                "SELECT address,marked_at,cutoff_rowid FROM expedition_exclusions "
+                "SELECT address,marked_at,cutoff_rowid,cutoff_bio_rowid FROM expedition_exclusions "
                 "WHERE expedition_id=?", (session["id"],),
             )
         }
@@ -1441,11 +1453,11 @@ class Surveyor:
                 maps += 1
         bio_base = bio_bonus = bio_count = unknown = 0
         for row in conn.execute(
-            "SELECT address,body_id,species_id,occurred_at,base FROM expedition_bio_credits "
+            "SELECT rowid,address,body_id,species_id,occurred_at,base FROM expedition_bio_credits "
             "WHERE expedition_id=?", (session["id"],),
         ):
             cutoff = excluded.get(row["address"])
-            if cutoff and row["occurred_at"] < cutoff[0]:
+            if cutoff and (row["rowid"] <= cutoff[2] or row["occurred_at"] < cutoff[0]):
                 continue
             bio_count += 1
             origin = self._load(conn, "bodies", commander, row["address"], row["body_id"])

@@ -1,3 +1,7 @@
+## Scout 1.14.38 — Biological expedition exclusion boundaries
+
+Record a separate biological credit row boundary when excluding existing expedition data, so same-second samples already recorded are excluded while subsequent samples still count. Undo restores estimates without changing underlying observations. An additive local SQLite column preserves existing exclusion records and their prior semantics.
+
 ## Scout 1.14.37 — Mining session reliability
 
 Align mining-session context requirements with standalone Scout, end sessions on additional shipyard changes, bound legacy output totals, and withhold cargo/fill estimates if a cargo timestamp is in the future. Hold valuation excludes mission-reserved cargo; newer empty market observations invalidate older standalone quotes.
