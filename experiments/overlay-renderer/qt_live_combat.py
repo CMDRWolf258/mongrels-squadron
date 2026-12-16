@@ -67,7 +67,8 @@ class CombatPanel(MiningPanel):
             if time.monotonic()-self.started>2:
                 self.shutdown(self.kind+"_render_timeout",True)
             return
-        if projected==self.last:
+        signature=(projected,frame.get("currentSystem"))
+        if signature==self.last:
             return
         self.page.setVisible(True)
         self.pending,self.started=True,time.monotonic()
@@ -97,7 +98,7 @@ class CombatPanel(MiningPanel):
                 return
             latest=self.box.current()
             same=project(latest,self.kind)==projected and latest.get("currentSystem")==frame.get("currentSystem")
-            self.last=projected if same else None
+            self.last=signature if same else None
             if same and scope:
                 self.body=scope
                 self.widget.show()
