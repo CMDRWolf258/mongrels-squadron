@@ -187,6 +187,7 @@ def main():
     health_timer=None
     if health:
         from renderer_health import encode_health
+        from takeover_evidence import proof_for,signature
         instruments={}
         for key,panel in (("miningCompass",mining),("dss",survey),("carrier",carrier),("logistics",logistics)):
             if panel is not None: instruments[key]=panel
@@ -197,6 +198,7 @@ def main():
             nonlocal health_sequence
             if box.closed: return
             rows={}
+            current=box.current()
             for key in configured:
                 if key=="navigation":
                     loaded,pending,last,visible=state["loaded"],state["pending"],state["last"],widget.isVisible()
@@ -205,6 +207,9 @@ def main():
                     loaded,pending,last,visible=panel.loaded,panel.pending,panel.last,panel.widget.isVisible()
                 rows[key]={"loaded":bool(loaded),"pending":bool(pending),"visible":bool(visible),
                     "verified":bool(loaded and visible and not pending and last is not None)}
+                if key=="navigation" and rows[key]["verified"] and last==signature(current):
+                    proof=proof_for(current)
+                    if proof is not None: rows[key]["proof"]=proof
             health_sequence+=1
             try:
                 sys.stdout.buffer.write(encode_health(health_sequence,rows))
