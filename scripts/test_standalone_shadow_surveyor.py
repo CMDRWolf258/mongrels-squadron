@@ -395,8 +395,26 @@ def check_mining_context(model):
     m.observe("Pilot",entry,"Diaba","123",42)
     assert m.snapshot(None,t.timestamp())["endReason"]=="Observation limit reached"
     assert m.snapshot(None,t.timestamp())["refinedTons"]==2**31-1
+    # Mission-reserved cargo occupies hold space but is not available to sell.
+    m=model()
+    m.observe("Pilot",entry,"Diaba","123",42)
+    m.observe("Pilot",{"event":"Market","timestamp":t.isoformat(),"StationName":"Port One","MarketID":42,
+                       "Items":[{"Name":"platinum","SellPrice":50000,"Demand":50}]},"Diaba","123",42)
+    cargo={"vessel":"Ship","used":12,"capacity":100,"free":88,"limpets":0,"updatedAt":t.isoformat(),
+           "items":[{"key":"platinum","count":12,"missionCount":10}]}
+    view=m.snapshot(cargo,t.timestamp()+90)
+    assert view["holdValue"]==100000 and view["outputValue"]==100000
+    assert m.snapshot({**cargo,"items":[{"key":"platinum","count":12,"missionCount":12}]},t.timestamp()+90)["holdValue"] is None
+    assert m.snapshot({**cargo,"items":[{"key":"platinum","count":12,"missionCount":13}]},t.timestamp()+90)["holdValue"] is None
 
 check_mining_context(MiningSession)
+tagged=hold_from_inventory({"ship":{"CargoCapacity":100},"cargo":{"timestamp":t.isoformat(),"count":12,
+    "items":[{"name":"platinum","count":2},{"name":"platinum","count":10,"missionId":7}]}})
+assert sum(row["missionCount"] for row in tagged["items"])==10
+assert m.snapshot(tagged,at)["holdValue"]==100000
+m.market_snapshot({"timestamp":(t+timedelta(seconds=1)).isoformat(),"system":"Diaba","station":"Port One",
+                   "commodities":[]},at)
+assert m.snapshot(tagged,at)["holdValue"] is None
 print("Standalone live mining statistics, verified cargo hold, SRV separation and quote expiry passed")
 
 
