@@ -13,6 +13,7 @@ from mining_frame import number, CENTRAL_SYSTEM
 from survey_frame import sanitize_survey
 from combat_frame import sanitize_own, sanitize_target
 from carrier_frame import sanitize_carrier
+from logistics_frame import sanitize_logistics
 
 MAX_BYTES=16384
 MAX_AGE=5.0
@@ -86,6 +87,9 @@ def sanitize_mining(value, frame):
         if values:
             clean["nav"] = values
         result[kind] = clean
+    logistics = sanitize_logistics(frame.get("logistics"),result["connected"])
+    if logistics is not None:
+        result["logistics"] = logistics
     return result
 
 def encode(frame):
