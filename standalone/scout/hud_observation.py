@@ -8,6 +8,7 @@ from navigation_observation import address,label
 from fuel_estimate import main_ship
 from ship_model import _update_current_jump_range_locked
 from combat_observation import target_event, CLEAR_EVENTS
+from system_intelligence import arrival_system, ARRIVALS
 
 EVENT_TYPES={
     "DockingRequested":"docking.requested","DockingGranted":"docking.granted",
@@ -44,6 +45,7 @@ class HudObservation:
         self.docking=None
         self.supercruise=None
         self.target=None
+        self.journal_system=None
         self.load_at=None
         self.last_dashboard_invalidation=None
 
@@ -53,6 +55,8 @@ class HudObservation:
         now=now or datetime.now(timezone.utc)
         if when is None or when>now:
             return
+        if kind in ("LoadGame","Died") or not obs.commander:
+            self.journal_system=None
         if kind=="LoadGame":
             self.load_at=when
             self.last_dashboard_invalidation=when
@@ -67,6 +71,8 @@ class HudObservation:
             self.target=None
         if not obs.commander:
             return
+        if kind in ARRIVALS:
+            self.journal_system=arrival_system(event,nav.system,now)
         if kind=="ShipTargeted":
             self.target=target_event(event,mapping(nav.system),live_append=live_append,now=now)
             return
@@ -168,7 +174,7 @@ class HudObservation:
         return {"epoch":self.epoch,"latest":self.seq,"events":list(self.events),
                 "ravenLatest":self.raven_seq,"ravenEvents":list(self.raven_events),
                 "ownerCarrier":self.owner,"station":self.station,"docking":self.docking,
-                "supercruise":self.supercruise,"target":self.target,
+                "supercruise":self.supercruise,"target":self.target,"journalSystem":self.journal_system,
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
                 "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None}
 
