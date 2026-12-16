@@ -1491,6 +1491,16 @@ console.log("✓ Personal mission display, expiry uncertainty, explicit cargo pr
  assert.doesNotMatch(c.dataBioIntel(sc,false),/Stratum/);
  assert.doesNotMatch(c.dataDiscoveryIntel({...sc,explorationStatus:{ok:false}},true),/Archived/);
  const bio=c.dataBioIntel(sc,true);assert.match(bio,/Stratum/);assert.match(bio,/2\/3 recorded/);assert.match(bio,/Conditional first-log total/);
+ const historical={...sc,exploration:{...survey,historicalOnly:true,exobiology:{...survey.exobiology,confirmedSalesLifetime:null}}};
+ assert.match(c.dataSurveyIntel(historical,true),/Confirmed journal sales \(bounded replay\)/);
+ assert.doesNotMatch(c.dataSurveyIntel(historical,true),/Confirmed journal sales \(lifetime\)/);
+ assert.match(c.dataBioIntel(historical,true),/Confirmed Vista sales \(bounded replay\)/);
+ c.setState({connected:true,scout:historical});c.renderSurveyorControls();
+ assert.match(h.node("surveyorBioSales").textContent,/VISTA SALES · BOUNDED REPLAY · UNKNOWN/);
+ assert.match(h.node("surveyorBioSales").textContent,/VISTA SOLD DURING EXPEDITION UNKNOWN/);
+ const zero={...historical,exploration:{...historical.exploration,exobiology:{...historical.exploration.exobiology,confirmedSalesLifetime:0}}};
+ c.setState({connected:true,scout:zero});c.renderSurveyorControls();
+ assert.match(h.node("surveyorBioSales").textContent,/VISTA SALES · BOUNDED REPLAY · 0 CR/);
  const history=c.dataDiscoveryIntel(sc,true);assert.match(history,/Potential first discovery at scan/);assert.match(history,/Archived/);assert.match(history,/Catalogue/);
  assert.doesNotMatch(c.dataDiscoveryIntel({...sc,exploration:{...survey,eddiscoveryHistory:{verifiedSystemIdentity:false,bodies:[{name:"Hidden archive"}]}}},true),/Hidden archive/);
  c.setState({connected:true,profile:"exploration",scout:sc});

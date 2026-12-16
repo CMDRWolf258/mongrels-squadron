@@ -46,6 +46,8 @@ def exploration_state(snapshot,system):
             "confirmedSalesLifetime":total.get("observedCartographicSales"),
             "bodies":detail["bodies"],"bodyCountTruncated":detail["bodyCountTruncated"],
             "mappingAdvisor":advisor,"exobiology":detail.get("exobiology")}
+    if isinstance(result["exobiology"],dict):
+        result["exobiology"]={**result["exobiology"],"confirmedSalesLifetime":total.get("observedBiologicalSales")}
     for key in ("knownBodies","personallyScannedBodies","personallyMappedBodies",
                 "potentialFirstBodies","currentSystemEstimate","currentSystemValueCoverage"):
         result[key]=detail[key]
