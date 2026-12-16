@@ -73,13 +73,21 @@ with tempfile.TemporaryDirectory() as directory:
     command=[sys.executable,str(lab/"qt_live_navigation.py")]
     cwd=root
     env=os.environ.copy()
-    if "--package" in sys.argv:
-        package=Path(sys.argv[sys.argv.index("--package")+1]).resolve()
+    if "--package" in sys.argv or "--installed-package" in sys.argv:
+        installed="--installed-package" in sys.argv
+        flag="--installed-package" if installed else "--package"
+        package=Path(sys.argv[sys.argv.index(flag)+1]).resolve()
         # Copy the entire self-contained bundle outside checkout; no source assets
         # or inherited Python module paths are allowed to satisfy this test.
-        cwd=Path(directory)/"standalone"
-        shutil.copytree(package.parent,cwd)
-        exe=cwd/package.name
+        if installed:
+            # Do not write into or copy the verified version directory.
+            cwd=Path(directory)/"installed-run"
+            cwd.mkdir()
+            exe=package
+        else:
+            cwd=Path(directory)/"standalone"
+            shutil.copytree(package.parent,cwd)
+            exe=cwd/package.name
         command=[str(exe),"--renderer"]
         env.pop("PYTHONPATH",None)
         env.pop("PYTHONHOME",None)
