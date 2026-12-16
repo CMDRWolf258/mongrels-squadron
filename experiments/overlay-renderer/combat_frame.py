@@ -1,0 +1,105 @@
+"""Read-only ship and target display data, independent of gameplay controls."""
+from datetime import datetime, timezone
+from frame_contract import mapping, label, fresh
+from mining_frame import number
+from survey_frame import observed_time, integer, MAX_SAFE
+
+WARNINGS=("massLocked","silentRunning","lowFuel","overheating")
+LEGAL_FIELDS=tuple(prefix+kind for prefix in
+    ("Global","LocalUnconfirmedFaction","LocalUnconfirmedPower") for kind in ("Bounty","Fine"))
+MODES=("OBSERVED","LAST OBSERVED","TELEMETRY UNAVAILABLE")
+
+def sanitize_own(value, connected):
+    value=mapping(value)
+    ship=mapping(value.get("ship"))
+    status=mapping(value.get("status"))
+    mode=value.get("telemetryMode")
+    if not connected or value.get("verifiedShip") is not True or mode not in MODES:
+        return None
+    own={key:label(ship.get(key)) for key in ("name","type")}
+    own={key:v for key,v in own.items() if v}
+    if not own:
+        return None
+    for key,bound in (("hullHealth",100),("maxJumpRange",1000000)):
+        v=number(ship.get(key),0,bound)
+        if v is not None: own[key]=v
+    clean={}
+    if mode!="TELEMETRY UNAVAILABLE":
+        for key in ("currentJumpRange","currentMass"):
+            v=number(ship.get(key),0,1000000000)
+            if v is not None: own[key]=v
+        if type(ship.get("shieldsUp")) is bool:
+            own["shieldsUp"]=ship["shieldsUp"]
+        for key in ("fuelMain","fuelReserve"):
+            v=number(status.get(key),0,1000000000)
+            if v is not None: clean[key]=v
+        cargo=integer(status.get("cargo"),0,MAX_SAFE)
+        if cargo is not None: clean["cargo"]=cargo
+        pips=status.get("pips")
+        if (isinstance(pips,list) and len(pips)==3 and
+                all(number(v,0,4) is not None and v*2==int(v*2) for v in pips)):
+            clean["pips"]=pips[:]
+    if mode=="OBSERVED":
+        for key in WARNINGS:
+            if type(status.get(key)) is bool: clean[key]=status[key]
+    return {"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":clean}
+
+def sanitize_target(value, connected):
+    value=mapping(value)
+    if not connected or value.get("verifiedTarget") is not True:
+        return None
+    target={"verifiedTarget":True}
+    for key in ("pilotName","ship","legalStatus"):
+        v=label(value.get(key))
+        if v: target[key]=v
+    if not (target.get("pilotName") or target.get("ship")):
+        return None
+    bounty=integer(value.get("bounty"),0,MAX_SAFE)
+    if bounty is not None: target["bounty"]=bounty
+    raw=mapping(value.get("legalAmounts"))
+    amounts={}
+    for key in LEGAL_FIELDS:
+        amount=integer(raw.get(key),0,MAX_SAFE)
+        if amount is not None: amounts[key]=amount
+    if amounts: target["legalAmounts"]=amounts
+    name=label(mapping(value.get("subsystem")).get("name"))
+    if name: target["subsystem"]={"name":name}
+    return target
+
+def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
+    """Use the HUD's existing own_ship_display result; never invoke it here."""
+    available=fresh(connected,age)
+    frame={"schema":1,"connected":available}
+    if not available: return frame
+    snapshot=mapping(snapshot)
+    own=mapping(own)
+    status=mapping(status)
+    now=now or datetime.now(timezone.utc)
+    standalone=snapshot.get("source")=="standalone-scout-hud-compatibility"
+    mode="OBSERVED"
+    if standalone:
+        display=mapping(snapshot.get("shipDisplay"))
+        stamp=observed_time(display.get("timestamp"))
+        elapsed=(now-stamp).total_seconds() if stamp is not None else None
+        if elapsed is None or not 0<=elapsed<=300:
+            mode="TELEMETRY UNAVAILABLE"
+        else:
+            mode="LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"
+            # Only fields explicitly qualified by the standalone display
+            # projection. Do not fall back to unqualified dashboard values.
+            own={**own,**{key:display.get(key) for key in
+                ("shieldsUp","currentMass","currentJumpRange")}}
+            status={**status,**{key:display.get(key) for key in
+                ("fuelMain","fuelReserve","cargo","pips")}}
+    projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status},True)
+    if projected is not None: frame["own"]=projected
+    target=mapping(snapshot.get("target"))
+    # Existing EDMC Scout clears this record on unlock/transition. Standalone
+    # combat target compatibility is currently unsupported; never invent it.
+    unsupported=snapshot.get("unsupportedCapabilities")
+    stamp=observed_time(target.get("timestamp"))
+    if (not standalone and not (isinstance(unsupported,list) and "combatTarget" in unsupported)
+            and target.get("locked") is True and stamp is not None and stamp<=now):
+        clean=sanitize_target({**target,"verifiedTarget":True},True)
+        if clean is not None: frame["target"]=clean
+    return frame

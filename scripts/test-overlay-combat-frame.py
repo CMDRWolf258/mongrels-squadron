@@ -1,0 +1,60 @@
+"""Combat display contract: only explicitly observed, allowlisted fields."""
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
+from combat_frame import combat_frame
+from frame_transport import encode,decode
+from host import fixtures
+
+now=datetime(2026,12,15,tzinfo=timezone.utc)
+def stamp(age): return (now-timedelta(seconds=age)).isoformat()
+own={"name":"Triad","type":"Corsair","hullHealth":87,"shieldsUp":True,
+     "currentMass":1000,"currentJumpRange":25,"maxJumpRange":29,"shipId":123}
+status={"fuelMain":10,"fuelReserve":0,"cargo":0,"pips":[2.5,1.5,2],
+        "massLocked":True,"overheating":False}
+target={"locked":True,"timestamp":stamp(2),"ship":"Chieftain","pilotName":"Contact",
+        "legalStatus":"Wanted","bounty":186000,"legalAmounts":{"GlobalBounty":180000,
+        "LocalUnconfirmedFactionFine":6000,"Other":123},"subsystem":{"name":"Power Plant","health":90},
+        "modules":{"private":1}}
+snapshot={"target":target}
+def project(state=snapshot,**kw):
+    return combat_frame(state,**{"connected":True,"age":0,"own":own,"status":status,"now":now,**kw})
+frame=project()
+assert frame["own"]["telemetryMode"]=="OBSERVED"
+assert frame["own"]["ship"]["hullHealth"]==87 and frame["own"]["status"]["cargo"]==0
+assert frame["own"]["status"]["pips"]==[2.5,1.5,2]
+assert "shipId" not in frame["own"]["ship"]
+assert frame["target"]["bounty"]==186000
+assert frame["target"]["legalAmounts"]=={"GlobalBounty":180000,"LocalUnconfirmedFactionFine":6000}
+assert frame["target"]["subsystem"]=={"name":"Power Plant"}
+assert "modules" not in frame["target"]
+assert "target" not in project({"target":{**target,"locked":False}})
+assert "target" not in project({"target":{**target,"timestamp":stamp(-1)}})
+assert "target" not in project({**snapshot,"unsupportedCapabilities":["combatTarget"]})
+assert "target" not in project({"target":{**target,"pilotName":None,"ship":None}})
+assert project(age=5.1)=={"schema":1,"connected":False}
+assert project(connected=False)=={"schema":1,"connected":False}
+assert "own" not in project(own={})
+bad=project(own={**own,"hullHealth":101,"shieldsUp":1},status={**status,"pips":[1.2,2,2],"cargo":True})
+assert "hullHealth" not in bad["own"]["ship"] and "shieldsUp" not in bad["own"]["ship"]
+assert "cargo" not in bad["own"]["status"] and "pips" not in bad["own"]["status"]
+standalone={**snapshot,"source":"standalone-scout-hud-compatibility",
+            "shipDisplay":{"timestamp":stamp(2),"shieldsUp":False,"fuelMain":0,"lastObserved":False}}
+fresh=project(standalone)
+assert "target" not in fresh and fresh["own"]["ship"]["shieldsUp"] is False
+assert fresh["own"]["status"]["fuelMain"]==0 and "cargo" not in fresh["own"]["status"]
+assert "currentJumpRange" not in fresh["own"]["ship"]
+last=project({**standalone,"shipDisplay":{**standalone["shipDisplay"],"timestamp":stamp(45)}})["own"]
+assert last["telemetryMode"]=="LAST OBSERVED" and "massLocked" not in last["status"]
+old=project({**standalone,"shipDisplay":{**standalone["shipDisplay"],"timestamp":stamp(301)}})["own"]
+assert old["telemetryMode"]=="TELEMETRY UNAVAILABLE" and not old["status"]
+assert "shieldsUp" not in old["ship"] and old["ship"]["maxJumpRange"]==29
+nav=fixtures()[0][0]
+combined={**nav,"own":frame["own"],"target":frame["target"]}
+assert decode(encode(combined))==combined
+assert "own" not in decode(encode({**combined,"connected":False}))
+assert "target" not in decode(encode({**combined,"connected":False}))
+dirty={**combined,"target":{**combined["target"],"modules":{"private":1}}}
+assert decode(encode(dirty))==combined
+print("Combat projection: known/unknown/zero, retained telemetry, unsupported target, legal fields and transport passed")
