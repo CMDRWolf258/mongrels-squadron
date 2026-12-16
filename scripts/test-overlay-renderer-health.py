@@ -9,6 +9,7 @@ from renderer_health import HealthLease,encode_health,read_health,MAX_HEALTH_BYT
 from frame_transport import encode,OFFLINE
 from host import fixtures
 from studio_layout import defaults,replace_panel,save
+from takeover_evidence import proof_for
 
 ready={"loaded":True,"pending":False,"visible":True,"verified":True}
 hidden={**ready,"visible":False,"verified":False}
@@ -45,22 +46,23 @@ with tempfile.TemporaryDirectory() as tmp:
     lease=HealthLease(["navigation"])
     reader=Thread(target=read_health,args=(proc.stdout,lease),daemon=True)
     reader.start()
-    def wait_state(expected,timeout=30):
+    def wait_state(expected,timeout=30,proof=None):
         deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:
             if proc.poll() is not None or lease.closed: raise AssertionError("health stream closed early")
-            if lease.snapshot().get("navigation")==expected: return
+            row=lease.snapshot().get("navigation",{})
+            if row==({**expected,"proof":proof} if proof is not None else expected): return
             time.sleep(.05)
         raise AssertionError("health state not observed: "+str(expected))
     try:
         wait_state(hidden)
         nav=fixtures()[0][0]
         proc.stdin.write(encode(nav));proc.stdin.flush()
-        wait_state(ready,timeout=5)
+        wait_state(ready,timeout=5,proof=proof_for(nav))
         # No further telemetry: the child must stop reporting visible verification.
         wait_state(hidden,timeout=8)
         proc.stdin.write(encode(nav));proc.stdin.flush()
-        wait_state(ready,timeout=5)
+        wait_state(ready,timeout=5,proof=proof_for(nav))
         proc.stdin.write(encode(OFFLINE));proc.stdin.flush()
         wait_state(hidden,timeout=5)
         proc.stdin.close()
