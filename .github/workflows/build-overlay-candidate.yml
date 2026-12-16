@@ -6,6 +6,7 @@ on:
       - 'shared/icons/**'
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/collect_overlay_package_notices.py'
+      - 'scripts/qualify_overlay_sidecar.py'
       - '.github/workflows/build-overlay-candidate.yml'
   workflow_dispatch:
 permissions:
@@ -38,8 +39,8 @@ jobs:
           python -m PyInstaller @options "$lab/package_entry.py"
           if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
           Copy-Item overlay-package-notices dist/MongrelOverlayCandidate/notices -Recurse
-      - name: Qualify packaged Studio and six native windows outside checkout
-        run: python scripts/test-overlay-unified-preview.py --package dist/MongrelOverlayCandidate/MongrelOverlayCandidate.exe
+      - name: Qualify actual archive installation, rollback and six native windows
+        run: python scripts/qualify_overlay_sidecar.py dist/MongrelOverlayCandidate
       - name: Report candidate bundle size and digest inventory
         shell: pwsh
         run: |
