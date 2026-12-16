@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert command==[str(exe.resolve()),"--renderer"]
         assert options["env"]["PYINSTALLER_RESET_ENVIRONMENT"]=="1"
         assert "PYTHONPATH" not in options["env"] and "PYTHONHOME" not in options["env"]
-        assert options["cwd"]==str(root)
+        assert Path(options["cwd"])==root.resolve()
         preview=InstalledPreview(app,sidecar_root=root,studio_path=layout,studio_profile="combat",unified=True)
         assert preview.launch_spec()[0]==command
         supervisor=installed_supervisor(app,layout,root)
