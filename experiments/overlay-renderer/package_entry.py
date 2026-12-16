@@ -7,6 +7,9 @@ def main():
     if mode=="--renderer":
         from qt_live_navigation import main as renderer
         return renderer()
+    if mode=="--qualify-package":
+        from package_qualification import main as qualify
+        return qualify()
     if mode=="--studio":
         from overlay_studio import main as studio
         return studio()
