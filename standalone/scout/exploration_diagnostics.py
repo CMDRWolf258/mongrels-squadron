@@ -135,16 +135,37 @@ def mapping_detail(value):
             return None
         ident = body_id(row.get("bodyId"))
         low, high = bounded_integer(row.get("dssGainMin")), bounded_integer(row.get("dssGainMax"))
-        if ident is None or low is None or high is None or not 0<low<=high or row.get("rank")!=i:
+        if ident is None or low is None or high is None or not 0<low<=high or type(row.get("rank")) is not int or row["rank"]!=i:
             return None
+        distance=amount(row.get("distanceLs"))
+        # Retain only the shared advisor's known reason vocabulary. Do not
+        # manufacture reasons or turn missing distance into a measured value.
+        reasons=row.get("reasons")
+        allowed={"Potential first mapping","Terraformable","High-value body class",
+                 "Near arrival star","Distance unconfirmed","Estimated DSS gain"}
+        reasons=list(dict.fromkeys(x for x in reasons[:3] if isinstance(x,str) and x in allowed)) if isinstance(reasons,list) else []
         targets.append({"bodyId":ident,"name":label(row.get("name")),"planetClass":label(row.get("planetClass")),
-                        "rank":i,"distanceLs":amount(row.get("distanceLs")),
+                        "rank":i,"distanceLs":distance,
+                        "distanceStatus":"journal_confirmed_from_arrival" if distance is not None and row.get("distanceStatus")=="journal_confirmed_from_arrival" else "unknown",
                         "dssGainMin":low,"dssGainMax":high,
-                        "firstMappingCandidate":boolean(row.get("firstMappingCandidate"))})
+                        "firstMappingCandidate":boolean(row.get("firstMappingCandidate")),
+                        "reasons":reasons})
     if len({x["bodyId"] for x in targets})!=len(targets):
+        return None
+    shown_lo=sum(x["dssGainMin"] for x in targets)
+    shown_hi=sum(x["dssGainMax"] for x in targets)
+    # Complete lists must reconcile exactly. Truncated lists retain aggregate
+    # estimates only when the unseen range could account for the remainder.
+    if (lo<shown_lo or hi<shown_hi or hi-shown_hi<lo-shown_lo
+            or not omitted and (lo!=shown_lo or hi!=shown_hi)
+            or omitted and lo-shown_lo<omitted):
+        return None
+    unknown=bounded_integer(value.get("distanceUnknownCount"))
+    if unknown is not None and unknown>total:
         return None
     return {"rankingBasis":value["rankingBasis"],"eligibleCount":total,
             "potentialGainMin":lo,"potentialGainMax":hi,
+            "distanceUnknownCount":unknown,
             "unvaluedScans":bounded_integer(value.get("unvaluedScans")),
             "targets":targets,"targetsTruncated":omitted}
 
