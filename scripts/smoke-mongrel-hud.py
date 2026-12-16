@@ -1176,6 +1176,23 @@ plugin._update_hud_cargo_from_edmc_state(pilot,ship,"2026-11-27T00:00:04Z",{"eve
 assert plugin._hud_state["cargo"]["used"]==0
 plugin._update_hud_cargo_from_edmc_state(pilot,ship,"2026-11-27T00:00:05Z",{"event":"Cargo","Vessel":"Ship","Inventory":[]})
 assert plugin._hud_state["cargo"]["used"]==0
+# Missing inventory cannot fabricate an empty ship; a ship change invalidates
+# the preceding hold until a confirmed Ship Cargo observation.
+assert plugin._build_local_cargo_state(pilot,{"CargoCapacity":100}) is None
+plugin._update_hud_cargo_from_edmc_state(pilot,ship,entry={"event":"Cargo","Vessel":"Ship","Inventory":ship["CargoJSON"]["Inventory"]})
+assert plugin._hud_state["cargo"]["used"]==20
+plugin._update_hud_cargo_from_edmc_state(pilot,ship,entry={"event":"ShipyardSwap"})
+assert plugin._hud_state["cargo"] is None
+assert plugin._cmdr_cache_key(pilot) not in plugin._mission_sync_cargo_source
+plugin._update_hud_cargo_from_edmc_state(pilot,ship,entry={"event":"Loadout"})
+assert plugin._hud_state["cargo"] is None
+plugin._update_hud_cargo_from_edmc_state(pilot,ship,entry={"event":"Cargo","Vessel":"Ship","Count":20,"timestamp":"2026-11-27T00:00:06Z"})
+assert plugin._hud_state["cargo"] is None
+plugin._update_hud_cargo_from_edmc_state(pilot,ship,entry={"event":"Cargo","Vessel":"SRV","Inventory":[]})
+assert plugin._hud_state["cargo"] is None
+plugin._update_hud_cargo_from_edmc_state(pilot,ship,entry={"event":"Cargo","Vessel":"Ship","Count":0})
+assert plugin._hud_state["cargo"]["used"]==0
+assert plugin._cmdr_cache_key(pilot) not in plugin._hud_cargo_waiting
 print("✓ Alphabetical market groups, immediate local ship/carrier/depot updates, authoritative reconciliation")
 
 # Raven buildType survives both selection paths without guessing unknown types.
