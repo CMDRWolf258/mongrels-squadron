@@ -27,4 +27,4 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
     print(data)
     assert data.get("ok") is True and data.get("renderer")=="edgechromium"
     assert result.stdout.splitlines().count(b"renderer_ready")==1, "Missing or duplicate readiness handshake"
-    assert [line for line in result.stdout.splitlines() if line!=b"renderer_ready"]==[b"website_dialog",b"theme_arctic",b"verify_saved_website",b"refresh_squadron",b"surveyor_enable"], "Expected exactly five allowlisted UI requests"
+    assert [line for line in result.stdout.splitlines() if line!=b"renderer_ready"]==[b"website_dialog",b"hud_application",b"theme_arctic",b"verify_saved_website",b"refresh_squadron",b"surveyor_enable"], "Expected exactly six allowlisted UI requests"
