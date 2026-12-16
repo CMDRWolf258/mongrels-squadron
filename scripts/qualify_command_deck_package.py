@@ -19,12 +19,21 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
     env=os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
     result=subprocess.run([str(exe),"--command-deck-renderer-test",str(report)],
-                          input=encode(model),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          input=encode(model),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                           cwd=work,env=env,timeout=100,check=False)
-    if result.returncode!=0 or not report.is_file():
-        raise RuntimeError("Packaged Command Deck renderer did not qualify")
+    # Only a synthetic isolated run: expose fixed stage/readiness evidence on
+    # failure, not a screenshot, arbitrary stdout or personal data.
+    expected={b"renderer_ready",b"website_dialog",b"hud_application",b"theme_arctic",
+              b"verify_saved_website",b"refresh_squadron",b"surveyor_enable"}
+    print("Renderer exit:",result.returncode,"actions:",
+          [line.decode("ascii") for line in result.stdout.splitlines() if line in expected],
+          "stderr bytes:",len(result.stderr),flush=True)
+    if not report.is_file():
+        raise RuntimeError("Packaged Command Deck renderer report missing")
     data=json.loads(report.read_text(encoding="utf-8"))
-    print(data)
+    print(data,flush=True)
+    if result.returncode!=0:
+        raise RuntimeError("Packaged Command Deck renderer exited unsuccessfully")
     assert data.get("ok") is True and data.get("renderer")=="edgechromium"
     assert result.stdout.splitlines().count(b"renderer_ready")==1, "Missing or duplicate readiness handshake"
     assert [line for line in result.stdout.splitlines() if line!=b"renderer_ready"]==[b"website_dialog",b"hud_application",b"theme_arctic",b"verify_saved_website",b"refresh_squadron",b"surveyor_enable"], "Expected exactly six allowlisted UI requests"
