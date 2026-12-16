@@ -875,6 +875,21 @@ assert all(row["toCollect"] is None for row in unknown_stock["rows"])
 unknown_hold = raven.cart_view(snapshot,None)
 assert unknown_hold["toCollect"] is None and all(row["toCollect"] is None for row in unknown_hold["rows"])
 assert unknown_hold["remaining"]==220
+# A timestamp without a complete cargo manifest is not an empty ship.
+for invalid_manifest in (
+    {"updatedAt":"now","capacity":100},
+    {"updatedAt":"now","capacity":100,"items":None},
+    {"updatedAt":"now","capacity":100,"items":[{"key":"steel","count":50},None]},
+    {"updatedAt":"now","capacity":100,"items":[{"key":"steel"}]},
+    {"updatedAt":"now","capacity":100,"items":[{"key":"steel","count":"bad"}]},
+):
+    incomplete = raven.cart_view(snapshot, invalid_manifest)
+    assert not incomplete["holdKnown"] and incomplete["toCollect"] is None
+    assert incomplete["collectionTrips"] is None and incomplete["remaining"]==220
+    assert all(row["ship"] is None and row["toCollect"] is None for row in incomplete["rows"])
+empty = raven.cart_view(snapshot, {"updatedAt":"now","capacity":100,"items":[]})
+assert empty["holdKnown"] and empty["toCollect"]==100
+assert all(row["ship"]==0 for row in empty["rows"])
 print("Raven cargo QA: legal mission reservation, shared carrier stock and unknown inventories passed")
 assert view["showShip"] and view["showCarrier"]
 assert {r["key"] for r in view["rows"]} == {"steel", "aluminium"}
