@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel Overlay Lab · Navigation</title>
+<style>
+:root{color-scheme:dark;--ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;--panel:rgba(9,18,29,.91);--amber:#f0c77d;--green:#88e2c0}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:14px "Segoe UI",system-ui,sans-serif;pointer-events:none}
+.shell{width:min(100%,440px);padding:8px;isolation:isolate}
+.instrument{position:relative;border:1px solid var(--line);border-radius:12px 3px 12px 3px;background:linear-gradient(145deg,rgba(27,49,68,.92),var(--panel) 48%);padding:14px 16px;box-shadow:0 3px 14px #0005}
+.instrument::before,.instrument::after{content:"";position:absolute;width:24px;height:12px;border-color:var(--cyan);border-style:solid;pointer-events:none}
+.instrument::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-radius:12px 0 0 0}
+.instrument::after{bottom:-1px;right:-1px;border-width:0 2px 2px 0;border-radius:0 0 12px 0}
+.head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-bottom:1px solid #49697b66;padding-bottom:10px}
+.emblem{width:27px;height:27px;flex:none;color:var(--cyan)}
+.kicker{font-size:10px;letter-spacing:.16em;font-weight:700;color:var(--muted)}
+.head strong{font-size:14px;letter-spacing:.12em}
+#state{margin-left:auto;font-size:10px;letter-spacing:.07em;color:var(--cyan);font-weight:700;max-width:100%;overflow-wrap:anywhere}
+[data-state=refuel] #state,[data-state=saved] #state{color:var(--amber)}
+[data-state=arrived] #state{color:var(--green)}
+[data-state=offline] #state,[data-state=standby] #state{color:var(--muted)}
+.primary{padding:15px 0 13px}
+.label{font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.1em}
+#next{font-size:clamp(18px,5vw,26px);font-weight:650;letter-spacing:-.025em;line-height:1.16;margin:5px 0 12px;overflow-wrap:anywhere;color:var(--cyan)}
+[data-state=refuel] #next,[data-state=saved] #next{color:var(--amber)}
+[data-state=offline] #next,[data-state=standby] #next{color:var(--muted)}
+.destination{display:grid;grid-template-columns:88px minmax(0,1fr);gap:5px 8px;align-items:baseline}
+.destination strong{font-size:13px;font-weight:600;overflow-wrap:anywhere;min-width:0}
+.progress{display:grid;grid-template-columns:72px minmax(0,1fr);gap:15px;align-items:center;border-top:1px solid #49697b66;padding:12px 0 10px}
+.dial{position:relative;width:72px;height:72px;display:grid;place-items:center}
+.dial svg{width:100%;height:100%;transform:rotate(-90deg);position:absolute}
+#arc{transition:stroke-dasharray .25s ease;stroke:var(--cyan)}
+#percent{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.metric{min-width:0}
+.metric strong{display:block;font-size:21px;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.metric .label{display:block;margin-top:3px}
+#notice{min-height:18px;padding-top:8px;border-top:1px solid #49697b66;color:var(--muted);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+[data-state=refuel] #notice,[data-state=saved] #notice{color:var(--amber)}
+.preview{color:var(--muted);font-size:9px;letter-spacing:.11em;margin:6px 4px 0}
+@media(max-width:280px){.instrument{padding:10px}.progress{grid-template-columns:54px minmax(0,1fr);gap:8px}.dial{width:54px;height:54px}.metrics{gap:6px}.metric strong{font-size:17px}.destination{grid-template-columns:1fr}.head{gap:5px}#state{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main class="shell"><section class="instrument" id="panel" data-state="standby" aria-label="Navigation overlay preview">
+<header class="head"><svg class="emblem" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor"><path d="M16 3L29 16 16 29 3 16Z" opacity=".5"/><path d="M16 7L24 24 16 20 8 24Z" stroke-width="1.8"/><path d="M16 7V20" opacity=".6"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><strong>ROUTE DIRECTOR</strong></div><span id="state">STANDBY</span></header>
+<div class="primary"><div class="label" id="nextLabel">NEXT WAYPOINT</div><div id="next">—</div><div class="destination"><span class="label">DESTINATION</span><strong id="destination">—</strong><span class="label">CURRENT</span><strong id="current">—</strong></div></div>
+<div class="progress"><div class="dial"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="30" stroke="#345163" stroke-width="5" fill="none"/><circle id="arc" cx="36" cy="36" r="30" pathLength="100" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 100" fill="none"/></svg><strong id="percent">—</strong></div><div class="metrics"><div class="metric"><strong id="remaining">—</strong><span class="label">TARGETS LEFT</span></div><div class="metric"><strong id="jumps">—</strong><span class="label" id="jumpLabel">EST. JUMPS</span></div></div></div>
+<div id="notice">Waiting for route observations.</div></section><div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
+const count=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000?v:null;
+const put=(id,v)=>{$(id).textContent=v};
+function renderOverlay(frame){
+  const f=frame&&frame.schema===1&&typeof frame==="object"?frame:{};
+  const nav=f.navigation&&typeof f.navigation==="object"?f.navigation:{};
+  const saved=f.savedNavigation&&typeof f.savedNavigation==="object"?f.savedNavigation:null;
+  const connected=f.connected===true;
+  const active=connected&&nav.active===true&&nav.completed!==true&&label(nav.nextSystem)!=="—";
+  const arrived=connected&&nav.completed===true&&nav.active!==true;
+  const frozen=!active&&!arrived&&saved!==null;
+  const mode=active?(nav.refuelPending===true?"refuel":"active"):arrived?"arrived":frozen?"saved":connected?"standby":"offline";
+  const showRoute=active||arrived;
+  const total=count(nav.navigationTargetCount),done=count(nav.completedTargets),left=count(nav.remainingTargets);
+  const coherent=showRoute&&total!==null&&total>0&&done!==null&&left!==null&&done<=total&&left===total-done&&(!arrived||left===0);
+  const ratio=coherent?100*done/total:null;
+  const jumps=active?count(nav.estimatedRemainingJumps):null;
+  $("panel").dataset.state=mode;
+  put("state",{active:"ROUTE ACTIVE",refuel:"REFUEL REQUIRED",arrived:"ARRIVED",saved:"SAVED · UNVERIFIED",standby:"STANDBY",offline:"OFFLINE"}[mode]);
+  put("nextLabel",arrived?"DESTINATION REACHED":frozen?"SAVED NEXT":"NEXT WAYPOINT");
+  put("next",active?label(nav.nextSystem):arrived?label(nav.destination):frozen?label(saved.nextSystem):"—");
+  put("destination",showRoute?label(nav.destination):frozen?label(saved.destination):"—");
+  put("current",connected?label(f.currentSystem):"—");
+  put("percent",ratio===null?"—":Math.round(ratio)+"%");
+  $("arc").setAttribute("stroke-dasharray",ratio===null?"0 100":ratio+" 100");
+  $("arc").style.visibility=ratio!==null&&ratio>0?"visible":"hidden";
+  put("remaining",coherent?String(left):"—");
+  put("jumps",jumps===null?"—":(nav.routeType==="galaxy_exact_jumps"?"":"~")+jumps);
+  put("jumpLabel",nav.routeType==="galaxy_exact_jumps"&&active?"PLANNED JUMPS":"EST. JUMPS");
+  put("notice",{active:"Route waypoint · verify in-game course.",refuel:"Hold route · verify refueling before the next jump.",arrived:"Destination observed · no automatic action.",saved:"Progress frozen · verify active route when online.",standby:"No active route reported.",offline:"Live route unavailable · no guidance."}[mode]);
+}
+window.renderOverlay=renderOverlay;
+renderOverlay({schema:1,connected:true,currentSystem:"NGC 2546 Sector UZ-G d10-16",navigation:{active:true,nextSystem:"Synuefe EN-H d11-96",destination:"Diaba",navigationTargetCount:8,completedTargets:3,remainingTargets:5,estimatedRemainingJumps:9,routeType:"neutron_replot_waypoints"}});
+</script></body></html>
