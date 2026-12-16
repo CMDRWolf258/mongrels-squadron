@@ -643,5 +643,72 @@ class HudStartupOwnershipTests(unittest.TestCase):
             pass
 
 
+class NavigationFreshnessTests(unittest.TestCase):
+    def test_route_director_and_own_ship_do_not_show_stale_guidance_or_invent_clipboard_success(self):
+        from unittest.mock import Mock
+        from datetime import datetime, timezone, timedelta
+        import time
+        import threading
+        # Use the actual legacy renderer methods, with a recording canvas
+        # boundary instead of starting the GUI or any background workers.
+        app=object.__new__(hud.MongrelHudApp)
+        app.lock=threading.RLock()
+        app.last_scout_success_monotonic=time.monotonic()
+        route={"id":"test-route","autoCopy":True,"destination":"Final","waypoints":[{"system":"Start"},{"system":"Next"},{"system":"Final"}]}
+        nav={"active":True,"routeId":"test-route","waypointIndex":0,"waypointCount":3,
+             "nextSystem":"Next","destination":"Final","autoCopyEnabled":False,"refuelPending":True}
+        state={"sessionId":"fixture","updatedAt":datetime.now(timezone.utc).isoformat(),
+               "system":{"name":"Start"},"siteFeed":{"navigationRoute":route},
+               "siteFeedStatus":{"ok":True},"navigation":nav}
+        app.snapshot=hud.ScoutSnapshot(state,True,"")
+        app.navigation_arrival={"routeId":"test-route","kind":"waypoint","system":"Start","atMonotonic":time.monotonic()}
+        app._draw_title=Mock(return_value=20)
+        app._draw_text=Mock()
+        def render(panel):
+            app._draw_text.reset_mock()
+            if panel=="own":
+                app._render_own_canvas(None,1.0)
+            else:
+                app._render_navigation_panel(None,1.0,panel,True)
+            return "\n".join(str(call.args[3]) for call in app._draw_text.call_args_list)
+        self.assertIn("ROUTE ACTIVE",render("navcourse"))
+        self.assertIn("MANUAL COPY",render("own"))
+        self.assertNotIn("AUTO COPY",render("own"))
+        self.assertNotIn("COPIED BY SCOUT",render("navsignal"))
+        nav["autoCopyEnabled"]=True
+        self.assertIn("AUTO COPY",render("own"))
+        route["autoCopy"]=False
+        self.assertNotIn("AUTO COPY",render("own"))
+        route["autoCopy"]=True
+        app.snapshot.connected=False
+        for panel in ("navcourse","navsteps","navsignal","navfuel","own"):
+            lines=render(panel)
+            self.assertIn("UNVERIFIED",lines)
+            self.assertNotIn("ROUTE ACTIVE",lines)
+            self.assertNotIn("AUTO COPY",lines)
+            self.assertNotIn("REFUEL NOW",lines)
+            self.assertNotIn("PASTE WAYPOINT",lines)
+        app.snapshot.connected=True
+        app.last_scout_success_monotonic=time.monotonic()-6
+        self.assertIn("UNVERIFIED",render("navcourse"))
+        app.last_scout_success_monotonic=time.monotonic()
+        state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=301)).isoformat()
+        self.assertIn("UNVERIFIED",render("navcourse"))
+        state["updatedAt"]=datetime.now(timezone.utc).isoformat()
+        state["siteFeedStatus"]["ok"]=False
+        self.assertIn("UNVERIFIED",render("navcourse"))
+        state["siteFeedStatus"]["ok"]=True
+        route["id"]="different"
+        self.assertIn("UNVERIFIED",render("navcourse"))
+        route["id"]="test-route"
+        self.assertIn("ROUTE ACTIVE",render("navcourse"))
+        nav.update(active=False,completed=True,nextSystem="")
+        self.assertIn("DESTINATION REACHED",render("navcourse"))
+        self.assertNotIn("PASTE WAYPOINT",render("navcourse"))
+        app.snapshot.connected=False
+        self.assertNotIn("DESTINATION REACHED",render("navcourse"))
+        self.assertIn("UNVERIFIED",render("navcourse"))
+
+
 if __name__ == "__main__":
     unittest.main()
