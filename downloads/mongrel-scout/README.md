@@ -1,3 +1,7 @@
+## Scout 1.14.36 — Ship cargo context
+
+Missing inventory no longer produces an artificial empty hold. A new ship or login waits for an explicit ship cargo observation instead of displaying the preceding ship's cached inventory.
+
 ## Scout 1.14.35 — Construction facility identity
 
 A Raven project market ID alone no longer establishes construction context. Both adapters require a unique active project matching the observed system and market when inferring the construction display. Explicit EDMC journal construction evidence remains valid.
