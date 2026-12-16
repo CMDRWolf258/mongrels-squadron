@@ -12,6 +12,7 @@ on:
       - 'scripts/test-overlay-survey-frame.py'
       - 'scripts/test-overlay-three-preview.py'
       - 'scripts/test-overlay-combat-frame.py'
+      - 'scripts/test-overlay-combat-preview.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -67,6 +68,11 @@ jobs:
         run: |
           python scripts/test-overlay-three-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Three-panel preview qualification failed" }
+      - name: Qualify shared combat preview windows
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-combat-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Combat preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
