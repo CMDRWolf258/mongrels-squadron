@@ -42,3 +42,14 @@ assert frame["navigation"]["completed"] is True
 app.last_scout_success=None
 assert capture()["connected"] is False
 print("HUD snapshot bridge: matching active route, saved precedence, stale/disconnected/invalid context, arrival and redaction passed")
+
+# Real HUD path uses a monotonic timestamp, never wall clock.
+import time
+app.snapshot=SimpleNamespace(data=state,connected=True)
+app.last_scout_success=100.
+app.last_scout_success_monotonic=time.monotonic()
+assert capture_navigation(app)["connected"] is True
+app.last_scout_success_monotonic=time.monotonic()-6
+assert capture_navigation(app)["connected"] is False
+app.last_scout_success_monotonic=time.monotonic()+10
+assert capture_navigation(app)["connected"] is False
