@@ -1,3 +1,7 @@
+## Scout 1.14.39 — Language-independent trade identity
+
+Reports the original journal commodity code alongside its display label, so new localized Scout reports reconcile with Frontier journal sales. Preserves distinct same-second sale ordinals and rejects inconsistent sale totals locally. Existing English display-only reports remain compatible. Historical translated-only records without raw identity cannot always be reconciled automatically. No reporting authority, reward policy or HUD protocol change.
+
 ## Scout 1.14.38 — Biological expedition exclusion boundaries
 
 Record a separate biological credit row boundary when excluding existing expedition data, so same-second samples already recorded are excluded while subsequent samples still count. Undo restores estimates without changing underlying observations. An additive local SQLite column preserves existing exclusion records and their prior semantics.
