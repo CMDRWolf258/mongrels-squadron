@@ -3495,6 +3495,7 @@ class MongrelHudApp:
                 failures = min(4,failures+1)
                 with self.lock:
                     self.snapshot.connected = False
+                    self.navigation_arrival = {}
                     self.snapshot.error = str(exc)
                     self.scout_event_status = "Scout disconnected; event recovery pending"
             time.sleep(min(2.0,POLL_SECONDS*2**failures))
@@ -8712,6 +8713,30 @@ class MongrelHudApp:
 
         return width, round(y + 5 * scale)
 
+    def _route_observation_fresh(self, state):
+        """A connected HTTP transport is necessary but not live journal evidence."""
+        with self.lock:
+            connected = self.snapshot.connected
+            last = getattr(self, "last_scout_success_monotonic", None)
+            session = self.snapshot.data.get("sessionId")
+        if not connected or last is None or not 0 <= time.monotonic() - last <= 5:
+            return False
+        if session and session != state.get("sessionId"):
+            return False
+        observed = display_service_time(state.get("updatedAt"))
+        if observed is None or not -5 <= (datetime.now(timezone.utc) - observed).total_seconds() <= 300:
+            return False
+        status = state.get("siteFeedStatus")
+        return not (isinstance(status, dict) and status.get("ok") is False)
+
+    def _route_copy_enabled(self, state):
+        nav = state.get("navigation") or {}
+        route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+        return bool(self._route_observation_fresh(state)
+                    and nav.get("active") is True and nav.get("autoCopyEnabled") is True
+                    and route.get("id") and route.get("id") == nav.get("routeId")
+                    and route.get("autoCopy") is True)
+
     def _render_own_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
         own, status, observation_note = self.own_ship_display(state)
@@ -8737,10 +8762,15 @@ class MongrelHudApp:
             rows.append(("JOURNAL SEC", self.clip_line(observed["securityLabel"], 18) + " · " + when))
         navigation = state.get("navigation") or {}
         if navigation.get("active"):
+            route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+            verified = self._route_observation_fresh(state) and route.get("id") and route.get("id") == navigation.get("routeId")
             next_system = str(navigation.get("nextSystem") or "")
-            if next_system:
+            if verified and next_system:
                 rows.append(("NAV NEXT", self.clip_line(next_system, 32)))
-                rows.append(("NAV ROUTE", f"{navigation.get('waypointIndex', 0) + 1}/{navigation.get('waypointCount', '?')}  ·  AUTO COPY"))
+                copy_label = "AUTO COPY" if self._route_copy_enabled(state) else "MANUAL COPY"
+                rows.append(("NAV ROUTE", f"{navigation.get('waypointIndex', 0) + 1}/{navigation.get('waypointCount', '?')}  ·  {copy_label}"))
+            elif not verified:
+                rows.append(("NAV ROUTE", "SAVED · UNVERIFIED"))
         for label, value in rows:
             self._draw_text(canvas, 8 * scale, y, label, scale, 9, HUD_MUTED, True)
             self._draw_text(canvas, 138 * scale, y, value, scale, 11, HUD_WHITE, True); y += 18 * scale
@@ -10120,14 +10150,24 @@ class MongrelHudApp:
         route = feed.get("navigationRoute") if isinstance(feed.get("navigationRoute"), dict) else {}
         waypoints = route.get("waypoints") if isinstance(route.get("waypoints"), list) else []
         current = str((state.get("system") or {}).get("name") or "UNKNOWN SYSTEM")
-        active = bool(nav.get("active")) and bool(waypoints)
+        observation_fresh = self._route_observation_fresh(state)
+        matching_route = bool(route.get("id")) and route.get("id") == nav.get("routeId")
+        active = observation_fresh and matching_route and bool(nav.get("active")) and bool(waypoints)
         next_system = str(nav.get("nextSystem") or "")
         idx = int(nav.get("waypointIndex") or 0)
         width = round((530 if panel in {"navsteps", "navscout"} else 465) * scale)
         title = PANEL_TITLES.get(panel, "NAVIGATION")
         y = self._draw_title(canvas, title, scale, width)
         saved = state.get("savedNavigation")
-        if isinstance(saved,dict) and panel in {"navcourse","navsteps","navsignal"}:
+        stale_route = (nav.get("active") or nav.get("completed") or bool(waypoints)) and (
+            not observation_fresh or (nav.get("active") and not matching_route))
+        if stale_route and not isinstance(saved,dict):
+            saved = {**nav, "waypoints":waypoints if matching_route else [],
+                     "destination":nav.get("destination") or route.get("destination")}
+        if panel in {"navcourse","navsteps","navsignal","navfuel"} and not observation_fresh and not isinstance(saved,dict):
+            self._draw_text(canvas,8*scale,y,"NAVIGATION UNVERIFIED · SCOUT DATA STALE",scale,10,HUD_AMBER,True)
+            return width,int(y+25*scale)
+        if isinstance(saved,dict) and panel in {"navcourse","navsteps","navsignal","navfuel"} and (stale_route or not active):
             self._draw_text(canvas,8*scale,y,"SAVED FLIGHT PLAN · ACTIVATION UNVERIFIED",scale,10,HUD_AMBER,True)
             y += 23*scale
             if panel == "navcourse":
@@ -10160,8 +10200,9 @@ class MongrelHudApp:
                 y += 21 * scale
             self._draw_text(canvas, 8 * scale, y, self.clip_line("CURRENT  " + current, 56), scale, 9, HUD_MUTED)
             y += 18 * scale
-            self._draw_text(canvas, 8 * scale, y, "GALAXY MAP: PASTE WAYPOINT; GAME PLOTS HOPS", scale, 8, HUD_MUTED)
-            y += 17 * scale
+            if active:
+                self._draw_text(canvas, 8 * scale, y, "GALAXY MAP: PASTE WAYPOINT; GAME PLOTS HOPS", scale, 8, HUD_MUTED)
+                y += 17 * scale
 
         elif panel == "navsteps":
             if not active:
@@ -10196,7 +10237,8 @@ class MongrelHudApp:
                 y += 31 * scale
                 self._draw_text(canvas, 8 * scale, y, self.clip_line(str(cue.get("system") or ""), 52), scale, 11, HUD_WHITE, True)
                 y += 24 * scale
-                self._draw_text(canvas, 8 * scale, y, "NEXT DESTINATION COPIED BY SCOUT" if next_system else "ROUTE COMPLETED" if nav.get("completed") else "ROUTE MILESTONE CONFIRMED", scale, 9, HUD_GREEN)
+                copy_text = ("AUTO COPY ENABLED" if self._route_copy_enabled(state) else "COPY NEXT WAYPOINT MANUALLY") if next_system else "ROUTE COMPLETED" if nav.get("completed") else "ROUTE MILESTONE CONFIRMED"
+                self._draw_text(canvas, 8 * scale, y, copy_text, scale, 9, HUD_GREEN)
                 y += 18 * scale
             else:
                 self._draw_text(canvas, 8 * scale, y, "AWAITING NEXT ROUTE WAYPOINT" if active else "NO ACTIVE ROUTE CUES", scale, 11, HUD_MUTED, True)
@@ -10217,8 +10259,8 @@ class MongrelHudApp:
             rng = ship.get("currentJumpRange")
             self._draw_text(canvas, 8 * scale, y, f"CURRENT RANGE  {rng:.2f} LY" if isinstance(rng, (int, float)) else "CURRENT RANGE UNAVAILABLE", scale, 10, HUD_CYAN, True)
             y += 23 * scale
-            next_fuel=str(nav.get("nextFuelStop") or "")
-            waiting=bool(nav.get("refuelPending"))
+            next_fuel=str(nav.get("nextFuelStop") or "") if active else ""
+            waiting=active and bool(nav.get("refuelPending"))
             self._draw_text(canvas, 8 * scale, y, "REFUEL NOW · HOLD ROUTE" if waiting else self.clip_line("NEXT FUEL STOP  "+next_fuel if next_fuel else "NEXT FUEL STOP  NOT SCHEDULED", 51), scale, 10, HUD_RED if waiting else HUD_AMBER, True)
             y += 23 * scale
             self._draw_text(canvas, 8 * scale, y, "Full tank required before the next jump." if waiting else "Fuel-stop planning requires Galaxy mode.", scale, 9, HUD_MUTED)
