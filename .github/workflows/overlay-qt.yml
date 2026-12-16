@@ -10,6 +10,7 @@ on:
       - 'scripts/test-overlay-surface-observation.py'
       - 'scripts/test-overlay-mixed-preview.py'
       - 'scripts/test-overlay-survey-frame.py'
+      - 'scripts/test-overlay-three-preview.py'
       - '.github/workflows/overlay-qt.yml'
   workflow_dispatch:
 permissions:
@@ -58,6 +59,11 @@ jobs:
         run: |
           python scripts/test-overlay-mixed-preview.py
           if ($LASTEXITCODE -ne 0) { throw "Mixed preview qualification failed" }
+      - name: Qualify three distinct advanced preview windows
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-three-preview.py
+          if ($LASTEXITCODE -ne 0) { throw "Three-panel preview qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
