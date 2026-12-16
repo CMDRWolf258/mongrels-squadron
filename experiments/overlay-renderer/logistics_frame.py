@@ -1,11 +1,18 @@
 """Read-only logistics instrument. Scout/Raven remains the quantity authority."""
+import json
 from frame_contract import mapping,label
-from mining_frame import number
 
-MAX_ROWS=40
-MAX_PROJECTS=8
+MAX_ROWS=24
+MAX_PROJECTS=4
 MAX_TONNES=10**9
 STATES=("CURRENT","DELIVERY ESTIMATE","REPORT UNCERTAIN","STALE","SAVED / UNVERIFIED","OFFLINE")
+def display_label(v):
+    text=label(v)
+    if text is None: return None
+    if len(json.dumps(text,ensure_ascii=True))<=96: return text
+    while len(json.dumps(text+"…",ensure_ascii=True))>96: text=text[:-1]
+    return text+"…"
+
 def quantity(v):
     return v if type(v) is int and 0<=v<=MAX_TONNES else None
 
@@ -19,11 +26,11 @@ def project_logistics(data,connected):
     projects=[]
     for raw in raw_projects[:MAX_PROJECTS]:
         p=mapping(raw)
-        name=label(p.get("name"))
+        name=display_label(p.get("name"))
         if not name: return None
         result={"name":name}
         for key in ("buildType","system"):
-            val=label(p.get(key))
+            val=display_label(p.get(key))
             if val: result[key]=val
         projects.append(result)
     if data.get("offlineSnapshot") is True: state="SAVED / UNVERIFIED"
@@ -40,10 +47,10 @@ def project_logistics(data,connected):
     rows=[]
     for raw in raw_rows[:MAX_ROWS]:
         row=mapping(raw)
-        name=label(row.get("name"))
+        name=display_label(row.get("name"))
         need=quantity(row.get("need"))
         if not name or need is None or need==0: return None
-        clean={"name":name,"category":label(row.get("category")) or "Other","need":need,
+        clean={"name":name,"category":display_label(row.get("category")) or "Other","need":need,
                "pending":isinstance(row.get("key"),str) and row["key"] in pending}
         if show_ship: clean["ship"]=quantity(row.get("ship"))
         if show_carrier: clean["carrier"]=quantity(row.get("carrier"))
@@ -60,7 +67,7 @@ def project_logistics(data,connected):
         result[key]=quantity(data.get(key))
     if state not in ("CURRENT","DELIVERY ESTIMATE"):
         result["collectionTrips"]=result["deliveryTrips"]=None
-    stamp=label(data.get("updatedAt"))
+    stamp=display_label(data.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     return sanitize_logistics(result,connected)
 
@@ -76,11 +83,11 @@ def sanitize_logistics(value,connected):
     clean_projects=[]
     for raw in projects:
         p=mapping(raw)
-        name=label(p.get("name"))
+        name=display_label(p.get("name"))
         if not name: return None
         item={"name":name}
         for key in ("buildType","system"):
-            val=label(p.get(key))
+            val=display_label(p.get(key))
             if val: item[key]=val
         clean_projects.append(item)
     show_ship=row.get("showShip") is True
@@ -88,10 +95,10 @@ def sanitize_logistics(value,connected):
     clean_rows=[]
     for raw in rows:
         r=mapping(raw)
-        name=label(r.get("name"))
+        name=display_label(r.get("name"))
         need=quantity(r.get("need"))
         if not name or not need: return None
-        item={"name":name,"category":label(r.get("category")) or "Other","need":need,"pending":r.get("pending") is True}
+        item={"name":name,"category":display_label(r.get("category")) or "Other","need":need,"pending":r.get("pending") is True}
         if show_ship: item["ship"]=quantity(r.get("ship"))
         if show_carrier: item["carrier"]=quantity(r.get("carrier"))
         live=state in ("CURRENT","DELIVERY ESTIMATE")
@@ -106,6 +113,6 @@ def sanitize_logistics(value,connected):
     result["remaining"]=remaining
     for key in ("collectionTrips","deliveryTrips"):
         result[key]=quantity(row.get(key)) if state in ("CURRENT","DELIVERY ESTIMATE") and remaining is not None else None
-    stamp=label(row.get("updatedAt"))
+    stamp=display_label(row.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     return result
