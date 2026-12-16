@@ -32,6 +32,11 @@ jobs:
         run: |
           python scripts/test-overlay-qt-stream.py overlay-qt-stream-report.json
           if ($LASTEXITCODE -ne 0) { throw "Qt stream qualification failed" }
+      - name: Qualify three simultaneous overlay windows
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-qt-stream.py overlay-qt-three-panel-report.json 3
+          if ($LASTEXITCODE -ne 0) { throw "Qt multi-panel qualification failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,4 +44,5 @@ jobs:
           path: |
             overlay-qt-report.json
             overlay-qt-stream-report.json
+            overlay-qt-three-panel-report.json
           if-no-files-found: ignore
