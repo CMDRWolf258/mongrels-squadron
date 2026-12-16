@@ -14,16 +14,19 @@ class HealthWatchdog:
 
     def status(self):
         if self.failure: return self.failure
+        age=self.clock()-self.started
         rows=self.lease.snapshot()
         if self.lease.closed:
             self.failure="health_closed"
+        elif not self.ready and not 0<=age<=self.startup_timeout:
+            self.failure="health_startup_timeout"
         elif rows:
             self.received=True
-            if all(row["loaded"] for row in rows.values()):
+            loaded=all(row["loaded"] for row in rows.values())
+            if self.ready and not loaded:
+                self.failure="health_readiness_lost"
+            elif loaded:
                 self.ready=True
         elif self.received:
             self.failure="health_timeout"
-        age=self.clock()-self.started
-        if not self.ready and not 0<=age<=self.startup_timeout and not self.failure:
-            self.failure="health_startup_timeout"
         return self.failure or ("running" if self.ready else "starting")
