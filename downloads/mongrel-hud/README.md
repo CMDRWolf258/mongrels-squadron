@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.72 — Fleet carrier event scope
+
+Keep saved jump schedules and cancellations tied to the correct owner carrier. Bind unassigned journeys only after validated owner jump requests.
+
 ## Mongrel HUD 0.18.71 — Exploration earnings coverage
 
 Distinguish bounded historical sales from lifetime ledger totals, and display unknown Vista sales and biological estimates separately from confirmed zero.

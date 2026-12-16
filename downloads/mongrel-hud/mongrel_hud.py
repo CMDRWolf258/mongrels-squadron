@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.71"
+APP_VERSION = "0.18.72"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -3569,8 +3569,12 @@ class MongrelHudApp:
         self.handle_voice_event(event)
 
     def carrier_live_snapshot(self) -> dict[str, Any]:
+        owner = self.scout_state().get("ownerCarrier") or {}
+        known_id = str(owner.get("carrierId") or "") if isinstance(owner, dict) else ""
         with self.store.lock:
             record = self.store.data.get("carrierLive")
+            if known_id and isinstance(record, dict) and str(record.get("carrierId") or "") != known_id:
+                return _carrier_live_status(None)
             return _carrier_live_status(record)
 
     def _observe_carrier_live_event(self, event: dict[str, Any]) -> None:
@@ -3616,6 +3620,12 @@ class MongrelHudApp:
                     return
             elif market_id != (known_id or saved_id):
                 return
+            # A different confirmed owner carrier must not inherit the old
+            # carrier's schedule, cancellation or event ordering.
+            if saved_id and saved_id != market_id:
+                if kind == "carrier.jump_cancelled":
+                    return
+                record = {}
             prior_time = str(record.get("eventAt") or "")
             try:
                 prior = datetime.fromisoformat(prior_time.replace("Z", "+00:00"))
@@ -3638,7 +3648,7 @@ class MongrelHudApp:
                 }
             elif kind == "carrier.jump_cancelled":
                 # Never erase status based on an unrelated or late cancellation.
-                if not record.get("departureAt") or not record.get("requestedAt"):
+                if not record.get("departureAt") or not record.get("requestedAt") or saved_id != market_id:
                     return
                 record.update(eventAt=at, departureAt=None, cancelledAt=at)
             else:
@@ -3732,9 +3742,8 @@ class MongrelHudApp:
                 # carrier. Bind that explicit ID only for the next route stop,
                 # even if CarrierStats has not yet populated ownerCarrier.
                 target = str(event.get("destinationSystem") or "").strip()
-                if (re.fullmatch(r"\d{4,24}", event_id)
+                if (event.get("relationship") == "owner" and re.fullmatch(r"\d{4,24}", event_id)
                         and target.casefold() == str(rows[index].get("system") or "").casefold()):
-                    journey["carrierId"] = event_id
                     carrier_id = event_id
             if not carrier_id or event_id != carrier_id:
                 return
@@ -3759,6 +3768,9 @@ class MongrelHudApp:
                 prior = self._parse_voice_time(journey.get("scheduledRequestAt"))
                 if prior and observed_time < prior:
                     return
+                if event.get("relationship") != "owner":
+                    return
+                journey["carrierId"] = carrier_id
                 journey["scheduledDepartureAt"] = departure.isoformat().replace("+00:00", "Z")
                 journey["scheduledDestination"] = target
                 journey["scheduledRequestAt"] = observed_time.isoformat().replace("+00:00", "Z")

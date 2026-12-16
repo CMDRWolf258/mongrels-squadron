@@ -283,7 +283,7 @@ clock=datetime.now(timezone.utc)
 future=clock+timedelta(minutes=90)
 iso=lambda x:x.isoformat().replace("+00:00","Z")
 request={
-    "type":"carrier.jump_request","carrierId":"3700005632",
+    "type":"carrier.jump_request","carrierId":"3700005632","relationship":"owner",
     "destinationSystem":"Test Carrier Stop","departureTime":iso(future),
     "timestamp":iso(clock),
 }
@@ -295,6 +295,11 @@ new_store=types.SimpleNamespace(lock=threading.RLock(),data={
 },save=lambda:None)
 new_tracker=object.__new__(hud.MongrelHudApp)
 new_tracker.store=new_store
+for invalid in ({**request,"relationship":"visitor"},
+                {**request,"departureTime":"invalid"},
+                {**request,"timestamp":iso(clock-timedelta(minutes=5))}):
+    new_tracker._observe_carrier_journey_event(invalid)
+    assert new_store.data["carrierJourney"]["carrierId"]==""
 new_tracker._observe_carrier_journey_event(request)
 assert new_store.data["carrierJourney"]["carrierId"]=="3700005632"
 assert new_tracker.carrier_journey_snapshot()["cooldown"]["status"]=="scheduled"
@@ -447,6 +452,20 @@ live_app._observe_carrier_live_event({
 assert live_app.carrier_live_snapshot()["status"]=="cooldown"
 assert live_app.carrier_live_snapshot()["estimated"] is False
 assert live_app.carrier_journey_snapshot()["completedIndex"]==2
+
+# Changing owner carrier hides the old countdown and never transfers its
+# departure or cancellation to the newly identified carrier.
+live_app._observe_carrier_live_event({**new_request,"timestamp":live_iso(now_for_live+timedelta(seconds=3))})
+assert live_app.carrier_live_snapshot()["status"]=="plotted"
+previous=dict(live_storage.data["carrierLive"])
+live_app.snapshot=hud.ScoutSnapshot({"ownerCarrier":{"carrierId":"3700001111"}},True,"")
+assert live_app.carrier_live_snapshot()["status"]=="unknown"
+live_app._observe_carrier_live_event({"type":"carrier.jump_cancelled","carrierId":"3700001111","timestamp":live_iso(now_for_live+timedelta(seconds=4))})
+assert live_storage.data["carrierLive"]==previous
+live_app._observe_carrier_live_event({"type":"carrier.jump","marketId":"3700001111","system":"Diaba","timestamp":live_iso(now_for_live+timedelta(seconds=4))})
+assert live_storage.data["carrierLive"]["carrierId"]=="3700001111"
+assert not live_storage.data["carrierLive"].get("requestedAt")
+assert live_app.carrier_live_snapshot()["status"]=="cooldown"
 
 
 # Overlay typography: STATUS is its own muted heading, followed by the
