@@ -37,8 +37,9 @@ def eligible_navigation(*,opt_in,locked,legacy_visible,profile_matches,
             or row.get("loaded") is not True or row.get("pending") is not False
             or row.get("visible") is not True or row.get("verified") is not True):
         return frozenset()
-    expected=proof_for(frame)
+    try: expected=proof_for(frame)
+    except (TypeError,ValueError,OverflowError,RecursionError): return frozenset()
     observed=row.get("proof")
-    if expected and isinstance(observed,str) and hmac.compare_digest(expected,observed):
+    if expected and isinstance(observed,str) and observed.isascii() and hmac.compare_digest(expected,observed):
         return frozenset(("navcourse",))
     return frozenset()
