@@ -50,6 +50,16 @@ def capture_navigation(app,clock=None):
         return navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
                                 connected=connected,age=age)
 
+def capture_panels(app, surface):
+    """Capture both projected panels against the same Scout observation."""
+    with app.lock:
+        frame = capture_navigation(app)
+        if frame["connected"]:
+            mining = surface.current()
+            if mining.get("connected") is True and "mining" in mining:
+                frame["mining"] = mining["mining"]
+        return frame
+
 class NavigationPreview:
     def __init__(self,app,interval=.25):
         self.app=app
