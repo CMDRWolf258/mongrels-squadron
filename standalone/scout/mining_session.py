@@ -91,7 +91,7 @@ class MiningSession:
         if s and s["active"]:
             changed_system = bool(address and s["address"] and str(address) != s["address"])
             changed_ship = bool(ship and s["ship"] and str(ship) != s["ship"])
-            if changed_system or changed_ship or kind in {"Docked","FSDJump","CarrierJump","SupercruiseEntry","LoadGame","Shutdown","Died","ShipyardSwap"}:
+            if changed_system or changed_ship or kind in {"Docked","FSDJump","CarrierJump","SupercruiseEntry","LoadGame","Shutdown","Died","ShipyardSwap","ShipyardNew","ShipyardBuy"}:
                 s["active"] = False
                 s["ended"] = at
                 s["reason"] = "Scope changed" if changed_system or changed_ship else str(kind)
@@ -151,7 +151,7 @@ class MiningSession:
         result = {"status":"active" if s["active"] else "ended","startedAt":s["startedAt"],"lastAt":s["lastAt"],"endReason":s["reason"],"system":s["system"],"elapsedSeconds":elapsed,"refined":rows,"surfacePickups":surface,"refinedTons":total,"refinedPerHour":rate,"hold":None,"fillSeconds":None,"holdValue":None,"outputValue":None,"revenuePerHour":None,"priceSource":None}
         # Current ship inventory is not the session's mined output.
         cargo_at = self.stamp(cargo.get("updatedAt")) if isinstance(cargo, Mapping) else None
-        if cargo_at is not None and cargo_at >= s["last"] and s["active"] and cargo.get("vessel") == "Ship":
+        if cargo_at is not None and s["last"] <= cargo_at <= now and s["active"] and cargo.get("vessel") == "Ship":
             used, capacity, free, limpets = (cargo.get(k) for k in ("used","capacity","free","limpets"))
             if all(type(v) is int and v >= 0 for v in (used,capacity,free,limpets)) and used <= capacity and free == capacity-used and limpets <= used:
                 result["hold"] = {"used":used,"capacity":capacity,"free":free,"limpets":limpets,"at":cargo["updatedAt"]}
