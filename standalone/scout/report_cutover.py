@@ -139,11 +139,17 @@ class CutoverCapture:
             if old!=(source["sha256"],ph):
                 raise ValueError("Conflicting occurrence")
             return
-        n,size=self.connection.execute("SELECT COUNT(*),COALESCE(SUM(length(payload)),0) FROM reports").fetchone()
-        if n>=MAX_ROWS or size+len(raw)>MAX_BYTES:
-            raise ValueError("Capture storage limit")
+        self._ensure_capacity(len(raw))
         self.connection.execute("INSERT INTO reports VALUES(?,?,?,?,?,?,?,?)",
             (key,self.run,kind,source["file"],source["offset"],source["sha256"],ph,raw))
+
+    def _capture_usage(self):
+        return self.connection.execute("SELECT COUNT(*),COALESCE(SUM(length(payload)),0) FROM reports").fetchone()
+
+    def _ensure_capacity(self,payload_size):
+        n,size=self._capture_usage()
+        if n>=MAX_ROWS or size+payload_size>MAX_BYTES:
+            raise ValueError("Capture storage limit")
 
     def accept(self,commander,identity,source,end,event,shapes):
         if not self.active:

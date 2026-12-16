@@ -138,6 +138,39 @@ class DeliveryCapture(CutoverCapture):
             state TEXT NOT NULL CHECK(state IN ('sending','deferred','acknowledged','review')),
             next_attempt INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL)""")
         db.execute("UPDATE receipts SET state='review',reason='interrupted_attempt' WHERE state='sending'")
+        # Additive migration: keep every report ID, source hash, payload hash,
+        # run and receipt. Only settled payloads can move into the archive.
+        db.execute("""CREATE TABLE IF NOT EXISTS archived_report_payloads (
+            report_id TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,payload TEXT NOT NULL)""")
+
+    def _settled_archive_predicate(self):
+        return """EXISTS (SELECT 1 FROM receipts r WHERE r.report_id=p.id
+                    AND r.run=p.run AND r.state='acknowledged')"""
+
+    def _archive_settled_payloads(self):
+        # Called within the same transaction as capture/cursor advancement.
+        # Never remove the deduplication record or alter the original receipt.
+        predicate=self._settled_archive_predicate()
+        db=self.connection
+        db.execute("""INSERT INTO archived_report_payloads(report_id,payload_hash,payload)
+            SELECT p.id,p.payload_hash,p.payload FROM reports p
+            WHERE p.payload<>'' AND ("""+predicate+")")
+        db.execute("""UPDATE reports AS p SET payload='' WHERE p.payload<>'' AND
+            ("""+predicate+""") AND EXISTS (SELECT 1 FROM archived_report_payloads a
+            WHERE a.report_id=p.id AND a.payload_hash=p.payload_hash AND a.payload=p.payload)""")
+
+    def _capture_usage(self):
+        return self.connection.execute("""SELECT COUNT(*),COALESCE(SUM(length(p.payload)),0)
+            FROM reports p LEFT JOIN archived_report_payloads a
+            ON a.report_id=p.id AND a.payload_hash=p.payload_hash
+            WHERE a.report_id IS NULL OR p.payload<>''""").fetchone()
+
+    def _ensure_capacity(self,payload_size):
+        try:
+            super()._ensure_capacity(payload_size)
+        except ValueError:
+            self._archive_settled_payloads()
+            super()._ensure_capacity(payload_size)
 
     def _delivery_allowed(self):
         return self.active
@@ -380,6 +413,12 @@ class LiveDeliveryCapture(DeliveryCapture):
             if (not self.resume_pending or not known_unsent or scope!=self.scope
                     or owner_key!=self.transport.owner_key):
                 raise PermissionError("Previous outbox requires reconciliation")
+
+    def _settled_archive_predicate(self):
+        # Explicit operator resolutions are final too, but only for the exact
+        # payload hash. Unresolved review/sending/deferred rows stay intact.
+        return super()._settled_archive_predicate()+""" OR EXISTS (
+            SELECT 1 FROM resolutions z WHERE z.report_id=p.id AND z.payload_hash=p.payload_hash)"""
 
     def _record_new_run(self,db):
         db.execute("INSERT INTO report_owners VALUES(?,?)",(self.run,self.transport.owner_key))
