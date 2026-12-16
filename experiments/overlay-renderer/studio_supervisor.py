@@ -7,10 +7,12 @@ master hide retire the child. Unexpected exits are not restarted in a loop.
 from pathlib import Path
 from threading import Event,Thread
 from tempfile import TemporaryDirectory
-from studio_layout import load,save,PROFILES
+from studio_layout import load,save,PROFILES,PANELS
+from studio_runtime import selected_keys
 from live_navigation_bridge import NavigationPreview
 
 MODE_KEYS={
+    "unified":tuple(PANELS),
     "surface":("navigation","miningCompass","dss"),
     "combat":("navigation","own","target"),
     "carrier":("navigation","carrier"),
@@ -43,8 +45,9 @@ class StudioSupervisor:
         layout=load(self.path)
         if not layout["enabled"]: return None
         panels=layout["profiles"][profile]
+        keys=selected_keys(layout,profile) if self.mode=="unified" else MODE_KEYS[self.mode]
         # Only changes affecting this mode/profile require a replacement.
-        active=tuple((key,tuple(sorted(panels[key].items()))) for key in MODE_KEYS[self.mode]
+        active=tuple((key,tuple(sorted(panels[key].items()))) for key in keys
                      if panels[key]["visible"])
         if not active: return None
         return (profile,active),layout
