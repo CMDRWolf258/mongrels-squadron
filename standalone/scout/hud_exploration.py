@@ -58,5 +58,8 @@ def exploration_state(snapshot,system):
             "estimate":credits["estimate"],"excludedEstimate":credits["excludedEstimate"],
             "currentSystemExcluded":credits["currentSystemExcluded"],"currentSystemEstimate":credits["currentSystemEstimate"],
             "bioBaseEstimate":credits["bioBaseEstimate"],"bioPossibleBonus":credits["bioPossibleBonus"],
+            "currentSystemGain":credits["currentSystemEstimate"],
+            "existingDataExcluded":credits["currentSystemExcluded"],
+            "countedScans":credits["scanCount"],"countedMaps":credits["mapCount"],
             "historicalOnly":True,"coverage":credits["coverage"]}
     return result
