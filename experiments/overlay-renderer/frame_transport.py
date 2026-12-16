@@ -20,6 +20,12 @@ from scout_intel_frame import sanitize_board, sanitize_local
 from alerts_frame import sanitize_alerts
 
 MAX_BYTES=16384
+UNIFIED_MAX_BYTES=65536
+
+def checked_limit(limit):
+    if limit not in (MAX_BYTES,UNIFIED_MAX_BYTES): raise ValueError('unsupported_frame_limit')
+    return limit
+
 MAX_AGE=5.0
 OFFLINE={"schema":1,"connected":False,"currentSystem":None}
 
@@ -116,19 +122,22 @@ def sanitize_mining(value, frame):
         result[kind] = clean
     return result
 
-def encode(frame):
+def encode(frame,limit=MAX_BYTES):
+    limit=checked_limit(limit)
     raw=json.dumps(sanitize(frame),ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
-    if len(raw)>MAX_BYTES:
+    if len(raw)>limit:
         raise ValueError("frame_too_large")
     return raw+b"\n"
 
-def decode(raw):
-    if not isinstance(raw,bytes) or not raw.endswith(b"\n") or len(raw)>MAX_BYTES+1:
+def decode(raw,limit=MAX_BYTES):
+    limit=checked_limit(limit)
+    if not isinstance(raw,bytes) or not raw.endswith(b"\n") or len(raw)>limit+1:
         raise ValueError("invalid_frame_length")
     return sanitize(json.loads(raw))
 
 class LatestFrame:
-    def __init__(self,clock=time.monotonic):
+    def __init__(self,clock=time.monotonic,limit=MAX_BYTES):
+        self.limit=checked_limit(limit)
         self.clock=clock
         self.lock=Lock()
         self.frame=None
@@ -136,13 +145,16 @@ class LatestFrame:
         self.closed=False
     def push(self,raw):
         try:
-            frame=decode(raw)
+            frame=decode(raw,self.limit)
+            # Store only the validated canonical display payload. Serialize once
+            # per accepted frame, not again for every instrument read.
+            canonical=json.dumps(frame,ensure_ascii=True,allow_nan=False,separators=(',',':'))
         except (ValueError,TypeError,UnicodeError,RecursionError):
             self.invalidate()
             return False
         with self.lock:
             if self.closed: return False
-            self.frame=frame
+            self.frame=canonical
             self.received=self.clock()
             return True
     def invalidate(self):
@@ -161,15 +173,17 @@ class LatestFrame:
                 self.frame=None
                 self.received=None
                 return dict(OFFLINE)
-            # Copy the tiny bounded frame; caller cannot mutate shared state.
-            return json.loads(json.dumps(self.frame))
+            # The string is immutable. Decode outside the lock so other readers
+            # and the producer do not contend over a full snapshot copy.
+            canonical=self.frame
+        return json.loads(canonical)
 
 def read_stream(stream,mailbox):
     """Read an inherited binary stream; oversized/truncated/invalid input
     terminates this receiver. EOF removes guidance immediately."""
     try:
         while True:
-            raw=stream.readline(MAX_BYTES+2)
+            raw=stream.readline(mailbox.limit+2)
             if not raw or not mailbox.push(raw):
                 return
     finally:
