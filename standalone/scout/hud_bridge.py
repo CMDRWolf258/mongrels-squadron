@@ -19,6 +19,7 @@ from concurrent.futures import Future,TimeoutError,ThreadPoolExecutor
 from route_controls import RouteControls,normalize_request,fail
 from ship_link import payload as current_ship_payload
 from hud_observation import dashboard_projection,ship_display,MAX_EVENTS
+from combat_observation import project_target
 from mission_observation import merged_requirements,cargo_needs
 
 from dev_bridge import LocalServer,project
@@ -115,12 +116,13 @@ def project_state(snapshot,session):
             "status":status,"shipDisplay":ship_display(snapshot,ship,cargo),"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
             "missionIntelligence":snapshot.get("missionIntelligence"),
             "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
+            "target":project_target(hud.get("target"),system),
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession"],
-            "unsupportedCapabilities":["combatTarget","siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget"],
+            "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
     daemon_threads=True
