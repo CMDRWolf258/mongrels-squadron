@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+from asset_root import asset_root
 import sys
 from PySide6.QtCore import Qt,QTimer,QRectF,Signal
 from PySide6.QtGui import QColor,QBrush,QPen
@@ -15,7 +16,7 @@ from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_p
 from studio_preview import preview_html
 from studio_geometry import screen_at,move_panel,resize_panel
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=asset_root()
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","DSS Target Director",
     "Own ship","Target intelligence","Fleet Carrier Director","Colonization logistics",
     "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
