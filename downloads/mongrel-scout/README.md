@@ -1,3 +1,7 @@
+## Scout 1.14.32 — Incomplete construction cargo manifests
+
+The shared Raven cart now distinguishes a confirmed empty ship hold from missing or malformed inventory. Collection estimates remain unknown until usable cargo data is available.
+
 ## Scout 1.14.31 — Construction cargo accuracy
 
 Mission-tagged stolen cargo is no longer subtracted twice from usable construction inventory. Collection quantities stay unknown when relevant ship or linked-carrier inventory is unavailable; confirmed material requirements and delivery estimates are unchanged.

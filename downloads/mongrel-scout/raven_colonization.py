@@ -626,14 +626,23 @@ def cart_view(snapshot, cargo, market=None, *, source="raven", selected=(), cons
     chosen = set(selected) if source == "manual" else ({primary} if primary else {p["id"] for p in projects} - set(snapshot.get("hidden", [])))
     projects = [p for p in projects if p["id"] in chosen]
     stocks = snapshot.get("stocks", {})
-    hold_known = isinstance(cargo, dict) and bool(cargo.get("updatedAt"))
+    hold_known = (isinstance(cargo, dict) and bool(cargo.get("updatedAt"))
+                  and isinstance(cargo.get("items"), list))
     hold = {}
     if hold_known:
-        for row in cargo.get("items", []):
-            key = commodity_key(row.get("key"))
-            # Mission-reserved commodities cannot be promised to construction.
-            amount = max(0, quantity(row.get("count", 0)) - quantity(row.get("missionCount", 0)))
-            hold[key] = hold.get(key, 0) + amount
+        try:
+            for row in cargo["items"]:
+                if not isinstance(row, dict) or not isinstance(row.get("key"), str):
+                    raise ValueError("invalid_hold_row")
+                key = commodity_key(row["key"])
+                if not key or "count" not in row:
+                    raise ValueError("invalid_hold_row")
+                # Mission-reserved commodities cannot be promised to construction.
+                amount = max(0, quantity(row["count"]) - quantity(row.get("missionCount", 0)))
+                hold[key] = hold.get(key, 0) + amount
+        except (TypeError, ValueError):
+            hold_known = False
+            hold.clear()
     need = defaultdict(int)
     for p in projects:
         for key, amount in p["need"].items():
