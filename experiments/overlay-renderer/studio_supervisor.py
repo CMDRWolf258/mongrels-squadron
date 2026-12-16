@@ -1,0 +1,131 @@
+"""Explicit development supervisor; replace only the renderer, never the HUD.
+
+A single child at a time. Changes to validated saved layouts or HUD profile
+retire the old child before starting a replacement. Invalid layouts and
+master hide retire the child. Unexpected exits are not restarted in a loop.
+"""
+from pathlib import Path
+from threading import Event,Thread
+from tempfile import TemporaryDirectory
+from studio_layout import load,save,PROFILES
+from live_navigation_bridge import NavigationPreview
+
+MODE_KEYS={
+    "surface":("navigation","miningCompass","dss"),
+    "combat":("navigation","own","target"),
+    "carrier":("navigation","carrier"),
+    "logistics":("navigation","logistics"),
+    "inventory":("navigation","cargo","miningSession"),
+    "operations":("navigation","mission","trade"),
+    "intel":("navigation","scoutBoard","scoutNearby"),
+    "local_intel":("navigation","localIntel"),
+    "alerts":("navigation","factionAlerts","orderAlerts"),
+}
+
+class StudioSupervisor:
+    def __init__(self,app,path,*,mode="surface",interval=.5,factory=NavigationPreview):
+        if mode not in MODE_KEYS or not .25<=interval<=2: raise ValueError("invalid supervisor options")
+        self.app,self.path,self.mode=app,Path(path),mode
+        self.interval,self.factory=interval,factory
+        self.stop_event=Event()
+        self.worker=None
+        self.child=None
+        self.snapshot_dir=None
+        self.generation=None
+        self.failed=None
+        self.status="idle"
+
+    def desired(self):
+        with self.app.store.lock:
+            profile=self.app.store.data.get("profile","combat")
+            master=self.app.layout_snapshot().get("masterVisible") is True
+        if not master or profile not in PROFILES: return None
+        layout=load(self.path)
+        if not layout["enabled"]: return None
+        panels=layout["profiles"][profile]
+        # Only changes affecting this mode/profile require a replacement.
+        active=tuple((key,tuple(sorted(panels[key].items()))) for key in MODE_KEYS[self.mode]
+                     if panels[key]["visible"])
+        if not active: return None
+        return (profile,active),layout
+
+    def retire(self):
+        if self.child is not None:
+            # Keep the reference if stop fails: never overlap children.
+            self.child.stop()
+            if self.child.proc is not None and self.child.proc.poll() is None:
+                raise RuntimeError("preview child did not stop")
+            self.child=None
+        if self.snapshot_dir is not None:
+            self.snapshot_dir.cleanup()
+            self.snapshot_dir=None
+        self.generation=None
+
+    def step(self):
+        try: snapshot=self.desired()
+        except (OSError,ValueError,TypeError,KeyError):
+            self.retire()
+            self.failed=None
+            self.status="invalid_layout"
+            return
+        desired=snapshot[0] if snapshot else None
+        if desired!=self.generation:
+            self.retire()
+        if desired is None:
+            self.failed=None
+            self.status="hidden"
+            return
+        if self.child is not None:
+            if self.child.proc.poll() is None:
+                self.status="running"
+                return
+            self.retire()
+            self.failed=desired
+            self.status="child_exited"
+        if self.stop_event.is_set() or desired==self.failed: return
+        self.failed=None
+        flags={} if self.mode=="surface" else {self.mode:True}
+        try:
+            # Freeze the validated generation: parent and child cannot load
+            # different versions of a file edited while startup is underway.
+            self.snapshot_dir=TemporaryDirectory(prefix="mongrel-studio-generation-")
+            snapshot_path=Path(self.snapshot_dir.name)/"layout.json"
+            save(snapshot_path,snapshot[1])
+            child=self.factory(self.app,studio_path=str(snapshot_path),studio_profile=desired[0],**flags)
+            self.child=child
+            self.generation=desired
+            child.start()
+        except (OSError,RuntimeError,ValueError):
+            self.retire()
+            self.failed=desired
+            self.status="start_failed"
+            return
+        # Configuration may have changed while the process was starting.
+        try:
+            latest=self.desired()
+            still_current=latest is not None and latest[0]==desired
+        except (OSError,ValueError,TypeError,KeyError): still_current=False
+        if not still_current or self.stop_event.is_set():
+            self.retire()
+            self.status="changed_during_start"
+        else: self.status="running"
+
+    def run(self):
+        try:
+            while not self.stop_event.is_set():
+                self.step()
+                self.stop_event.wait(self.interval)
+        finally:
+            self.retire()
+
+    def start(self):
+        if self.worker is not None: raise RuntimeError("supervisor already started")
+        self.worker=Thread(target=self.run,name="MongrelStudioSupervisor",daemon=True)
+        self.worker.start()
+
+    def stop(self):
+        self.stop_event.set()
+        if self.worker is not None:
+            self.worker.join(timeout=8)
+            if self.worker.is_alive(): raise RuntimeError("Studio supervisor did not stop")
+        else: self.retire()

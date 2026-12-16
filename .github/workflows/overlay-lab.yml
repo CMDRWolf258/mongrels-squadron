@@ -9,6 +9,7 @@ on:
       - 'scripts/sync-overlay-style.py'
       - 'scripts/test-overlay-appearance.py'
       - 'scripts/test-overlay-studio-layout.py'
+      - 'scripts/test-overlay-studio-supervisor.py'
       - 'scripts/test-overlay-frame-contract.py'
       - 'scripts/test-overlay-frame-transport.py'
       - 'scripts/test-overlay-live-bridge.py'
@@ -31,6 +32,7 @@ jobs:
       - run: python scripts/sync-overlay-style.py
       - run: python scripts/test-overlay-appearance.py
       - run: python scripts/test-overlay-studio-layout.py
+      - run: python scripts/test-overlay-studio-supervisor.py
       - run: python scripts/test-overlay-frame-contract.py
       - run: python scripts/test-overlay-frame-transport.py
       - run: python scripts/test-overlay-live-bridge.py
