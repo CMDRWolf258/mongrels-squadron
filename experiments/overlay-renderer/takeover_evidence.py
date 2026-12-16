@@ -24,7 +24,7 @@ def proof_for(frame):
     if (clean.get("connected") is not True or nav.get("active") is not True
             or nav.get("refuelPending") is True or clean.get("savedNavigation")
             or not clean.get("currentSystem") or not nav.get("nextSystem")
-            or not nav.get("destination")):
+            or not nav.get("destination") or type(nav.get("remainingTargets")) is not int):
         return None
     return hashlib.sha256(signature(clean).encode("utf-8")).hexdigest()
 
