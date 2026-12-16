@@ -44,6 +44,6 @@ def studio_args(args):
         del args[i:i+2]
         if flag=="--studio-layout": path=value
         else: profile=value
-    if (path is None)!=(profile is None) or profile is not None and profile not in PROFILES:
+    if (path is None)!=(profile is None) or path=="" or profile is not None and profile not in PROFILES:
         raise ValueError("Studio path and valid profile required")
     return args,path,profile
