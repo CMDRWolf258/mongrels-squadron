@@ -11380,19 +11380,38 @@ def make_handler(app: MongrelHudApp):
     return Handler
 
 
+class HudControllerServer(ThreadingHTTPServer):
+    # SO_REUSEADDR can allow another Windows process to bind an already used
+    # port. Keep Windows ownership exclusive while retaining POSIX restart
+    # behavior after a clean shutdown.
+    allow_reuse_address = os.name != "nt"
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main(*, preview_factory=None) -> None:
-    controller = resource_path("controller.html").read_text(encoding="utf-8")
-    data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MongrelHUD"
-    app = MongrelHudApp(LocalStore(data_dir / "state.json"), controller)
-    threading.Thread(target=app.poll_scout, name="MongrelHudScoutPoll", daemon=True).start()
+    # Acquire the actual listening socket before reading saved state or
+    # creating any HUD workers. A probe followed by bind would leave a race.
     try:
-        server = ThreadingHTTPServer((CONTROLLER_HOST, CONTROLLER_PORT), make_handler(app))
+        server = HudControllerServer((CONTROLLER_HOST, CONTROLLER_PORT), BaseHTTPRequestHandler)
     except OSError as exc:
         raise SystemExit(f"Could not open controller port {CONTROLLER_PORT}: {exc}")
-    threading.Thread(target=server.serve_forever, name="MongrelHudController", daemon=True).start()
-    mdns_handle = _start_mdns_service()
+    serving = False
+    mdns_handle = None
     preview = None
     try:
+        controller = resource_path("controller.html").read_text(encoding="utf-8")
+        data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MongrelHUD"
+        app = MongrelHudApp(LocalStore(data_dir / "state.json"), controller)
+        server.RequestHandlerClass = make_handler(app)
+        threading.Thread(target=app.poll_scout, name="MongrelHudScoutPoll", daemon=True).start()
+        threading.Thread(target=server.serve_forever, name="MongrelHudController", daemon=True).start()
+        serving = True
+        mdns_handle = _start_mdns_service()
         # Development launcher only; the shipped entrypoint supplies no factory.
         if preview_factory is not None and not getattr(sys, "frozen", False):
             try:
@@ -11402,14 +11421,20 @@ def main(*, preview_factory=None) -> None:
                 print("Advanced overlay preview unavailable:", type(exc).__name__, file=sys.stderr)
         app.start_gui()
     finally:
-        if preview is not None:
+        try:
+            if preview is not None:
+                try:
+                    preview.stop()
+                except Exception as exc:
+                    print("Advanced overlay preview shutdown:", type(exc).__name__, file=sys.stderr)
+            if mdns_handle is not None:
+                _stop_mdns_service(mdns_handle)
+        finally:
             try:
-                preview.stop()
-            except Exception as exc:
-                print("Advanced overlay preview shutdown:", type(exc).__name__, file=sys.stderr)
-        _stop_mdns_service(mdns_handle)
-        server.shutdown()
-        server.server_close()
+                if serving:
+                    server.shutdown()
+            finally:
+                server.server_close()
 
 
 if __name__ == "__main__":
