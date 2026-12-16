@@ -549,7 +549,7 @@ with TemporaryDirectory() as tmp:
         saved_system=hud.raven.state["system"]
         hud.raven.state["system"]={**saved_system,"name":"Other system"}
         try:
-            mismatched=hud.raven.publish(hud.raven.scope,hud.raven.snapshot,hud.raven.state)
+            mismatched=hud.raven.view()
             assert not mismatched["construction"] and not mismatched["autoVisible"]
         finally:
             hud.raven.state["system"]=saved_system
