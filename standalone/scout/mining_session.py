@@ -136,8 +136,7 @@ class MiningSession:
             price,demand=row.get("sellPrice"),row.get("demand")
             if key and type(price) is int and 0<price<=10**9 and type(demand) is int and demand>0:
                 prices[key]=(price,demand)
-        if prices:
-            self.quote={"at":at,"timestamp":data["timestamp"],"system":system,"station":station,"prices":prices}
+        self.quote={"at":at,"timestamp":data["timestamp"],"system":system,"station":station,"prices":prices}
 
     def snapshot(self, cargo, now):
         s = self.session
@@ -177,7 +176,12 @@ class MiningSession:
             hold = result["hold"]
             inventory = cargo.get("items") if hold else None
             if isinstance(inventory,list) and not cargo.get("stolenItems") and all(isinstance(v,Mapping) and type(v.get("count")) is int and v["count"]>0 for v in inventory) and sum(v["count"] for v in inventory)+hold["limpets"]==hold["used"]:
-                result["holdValue"] = value(inventory)
+                # Only unrestricted, legally saleable cargo contributes to
+                # the hold estimate. Mission cargo still occupies capacity.
+                if all(type(v.get("missionCount",0)) is int and 0<=v.get("missionCount",0)<=v["count"] for v in inventory):
+                    saleable=[{**v,"count":v["count"]-v.get("missionCount",0)} for v in inventory
+                              if v["count"]>v.get("missionCount",0)]
+                    result["holdValue"] = value(saleable)
             if result["outputValue"] is not None and rate:
                 result["revenuePerHour"] = round(result["outputValue"]*3600/elapsed)
             if result["outputValue"] is not None or result["holdValue"] is not None:
@@ -206,7 +210,7 @@ def hold_from_inventory(inv):
         if key=="drones":
             limpets+=clean
         elif clean:
-            items.append({"key":key,"count":clean})
+            items.append({"key":key,"count":clean,"missionCount":clean if row.get("missionId") is not None else 0})
     if sum(r["count"] for r in items+stolen)+limpets!=used:
         return None
     return {"vessel":"Ship","used":used,"capacity":capacity,"free":capacity-used,"limpets":limpets,
