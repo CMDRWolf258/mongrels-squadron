@@ -1,7 +1,7 @@
 """Read-only Scout Network and local journal evidence. No provider requests."""
 from datetime import datetime,timezone
 import math
-from frame_contract import mapping,fresh
+from frame_contract import mapping,fresh,label
 from logistics_frame import display_label
 from survey_frame import observed_time,address
 from mining_frame import number
@@ -59,15 +59,16 @@ def sanitize_board(value,connected,nearby=False):
 
 def sanitize_local(value,frame):
     row=mapping(value)
-    system=display_label(frame.get("currentSystem"))
+    system=label(frame.get("currentSystem"))
     if (frame.get("connected") is not True or row.get("verifiedSystem") is not True or
-            not system or system.casefold()!=(display_label(row.get("system")) or "").casefold() or
+            not system or system.casefold()!=(label(row.get("system")) or "").casefold() or
             not observed_time(row.get("timestamp"))): return None
     result={"verifiedSystem":True,"system":system,"timestamp":row["timestamp"]}
     result.update(fields(row,"security government controllingFaction allegiance economy"))
     population=count(row.get("population"))
     if population is not None: result["population"]=population
     rows=row.get("factions")
+    if rows is None: return result
     if not isinstance(rows,list): return None
     result["factions"]=[]
     for raw in rows[:LIMIT]:
@@ -101,18 +102,18 @@ def scout_intel_frame(snapshot,*,connected,age,now=None):
         if board is not None: frame["scoutBoard"]=board
         if current:
             origin=coords(local.get("starPos"))
-            name=display_label(local.get("name"))
+            name=label(local.get("name"))
             source="LOCAL SYSTEM"
             if not origin or not name:
                 o=mapping(scout.get("origin"))
                 origin=coords(o.get("coords"))
-                name=display_label(o.get("system"))
+                name=label(o.get("system"))
                 source="WEBSITE ORIGIN"
             if origin is not None and name:
                 ranked=[]
                 for r in rows:
                     destination=coords(r.get("coords"))
-                    if destination is None or display_label(r["system"]).casefold()==name.casefold(): continue
+                    if destination is None or label(r["system"]).casefold()==name.casefold(): continue
                     distance=math.dist(origin,destination)
                     reward=number(r.get("rewardMillions"),0,MAX_SAFE)
                     ranked.append((distance,-(reward or 0),r["system"],{**r,"distanceLy":round(distance,2)}))
@@ -121,11 +122,11 @@ def scout_intel_frame(snapshot,*,connected,age,now=None):
                      "originSource":source,"generatedAt":feed.get("generatedAt")},available,True)
                 if near is not None: frame["scoutNearby"]=near
     obs=mapping(state.get("journalSystem"))
-    name=display_label(local.get("name"))
+    name=label(local.get("name"))
     ident=address(local.get("address"))
     stamp=observed_time(obs.get("timestamp"))
     if (available and name and ident and ident==address(obs.get("address")) and
-            name.casefold()==(display_label(obs.get("system")) or "").casefold() and stamp is not None and stamp<=now):
+            name.casefold()==(label(obs.get("system")) or "").casefold() and stamp is not None and stamp<=now):
         data={**obs,"verifiedSystem":True,"system":name,
             "security":obs.get("securityLocalized") or obs.get("security"),
             "government":obs.get("governmentLocalized") or obs.get("government")}
