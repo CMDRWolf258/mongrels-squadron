@@ -25,3 +25,9 @@ Build a separate development-only native window using WebView2, initially fed on
 
 ## Acceptance
 Use offline fixtures for missing, stale, zero, partial and verified values; test long labels and multiple viewport sizes; compare renderer output against current HUD projection. Record screenshots at representative DPI with bright/dark backgrounds, actual borderless gameplay, screen positions and input/focus recovery. Automated browser tests prove DOM layout and state rendering only, not in-game transparency or performance. No production change or manual writer handoff is authorized by this document.
+
+## Stage B evidence and shared icon foundation
+
+PR #460 passed Windows host and site smoke workflows. Actual renderer edgechromium, five state fixtures matched, topmost and noactivate styles present; foreground was this test window and transparent/layered extended flags were absent. This does not demonstrate desktop alpha transparency or click-through. Do not use over live gameplay until native input and compositor qualification. Initial call timing ranged 0–16ms in CI, not a sustained frame-rate or performance benchmark.
+
+The user requested authentic Elite symbols or permitted replicas where available, original Mongrel artwork elsewhere. The shared/icons sprite and manifest establish a single semantic registry for all four interfaces; 12 original local symbols, candidate sources only (no imported Frontier or third-party graphics). The lab embeds the trusted sprite at load; the standalone HTML preview retains a fallback. No remote loads. Next review per-asset provenance and permissions; no claim of authorization yet. Keep actual input/overlay host qualification separate from artwork.
