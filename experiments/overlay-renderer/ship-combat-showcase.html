@@ -39,7 +39,8 @@ function renderShipCombat(frame){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
   const own=live&&f.own?.verifiedShip===true?f.own:null;
   const ship=own?.ship||{},s=own?.status||{};
-  put("ownState",!live?"OFFLINE":own?"LOCAL TELEMETRY":"STANDBY");
+  const telemetryMode=["OBSERVED","LAST OBSERVED","TELEMETRY UNAVAILABLE"].includes(own?.telemetryMode)?own.telemetryMode:null;
+  put("ownState",!live?"OFFLINE":own?(telemetryMode||"LOCAL TELEMETRY"):"STANDBY");
   put("shipName",label(ship.name)!=="—"?label(ship.name):label(ship.type));
   const hull=number(ship.hullHealth,0,100)?ship.hullHealth:null;
   put("hullValue",hull===null?"—":fmt(hull)+"%");
@@ -58,7 +59,7 @@ function renderShipCombat(frame){
     [...cell.querySelectorAll("i")].forEach((seg,j)=>seg.style.setProperty("--fill",v===undefined?"0%":Math.max(0,Math.min(1,v-j))*100+"%"));
   }
   const warnings=[["massLocked","MASS LOCK"],["silentRunning","SILENT RUNNING"],["lowFuel","LOW FUEL"],["overheating","OVERHEAT"]].filter(([k])=>s[k]===true).map(([,v])=>v);
-  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":warnings.length?warnings.join(" · "):"Observed telemetry · unavailable values shown as —.");
+  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":telemetryMode==="LAST OBSERVED"?"Retained ship observation · not current flight telemetry.":telemetryMode==="TELEMETRY UNAVAILABLE"?"Live telemetry unavailable · last reported loadout and hull only.":warnings.length?warnings.join(" · "):"Observed telemetry · unavailable values shown as —.");
   $("ownNotice").classList.toggle("caution",warnings.length>0);
   const t=live&&f.target?.verifiedTarget===true?f.target:null;
   put("targetState",!live?"OFFLINE":t?"OBSERVED":"NO TARGET");
