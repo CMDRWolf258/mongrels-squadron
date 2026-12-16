@@ -6,6 +6,7 @@ on:
       - 'downloads/mongrel-hud/**'
       - 'downloads/mongrel-scout/**'
       - 'scripts/test_hud_refinement.py'
+      - 'scripts/test_intelligence_tablet.py'
       - 'scripts/test_surveyor_compact_log.py'
       - 'scripts/test-surveyor-log-controller.mjs'
       - 'scripts/test_surveyor_multistar_discovery.py'
@@ -78,3 +79,18 @@ jobs:
           $check = Get-Content sourcing-tls-report.json -Raw | ConvertFrom-Json
           if (-not $check.ok) { throw "TLS self-test failed" }
           if (-not $check.liveMarket.ok) { Write-Warning "Live Spansh probe failed: $($check.liveMarket.error)" }
+
+  intelligence-tablet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install offline browser-test runtime
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Qualify Intelligence tablet sizes and touch controls
+        run: python scripts/test_intelligence_tablet.py
