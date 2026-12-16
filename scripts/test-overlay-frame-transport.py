@@ -40,4 +40,24 @@ for data in (raw,raw+b"{bad}\n",raw+b"x"*(MAX_BYTES+2),raw[:-1]):
     b=LatestFrame(lambda:0)
     read_stream(io.BytesIO(data),b)
     assert b.closed and b.current()==OFFLINE and not b.push(raw)
-print("Overlay transport: bounded frames, revalidation, newest-only state, timeout, EOF and malformed input passed")
+# Cache the sanitized canonical text once per received frame, rather than
+# repeatedly serializing it for each window and callback.
+from unittest.mock import patch
+from frame_transport import UNIFIED_MAX_BYTES
+clock=[0.]
+b=LatestFrame(lambda:clock[0],limit=UNIFIED_MAX_BYTES)
+with patch("frame_transport.json.dumps",wraps=json.dumps) as dumps:
+    assert b.push(raw)
+    assert dumps.call_count==1
+    for _ in range(100):
+        current=b.current()
+        assert current==frame
+        current["navigation"]["nextSystem"]="changed"
+    assert dumps.call_count==1
+    clock[0]=5.001
+    assert b.current()==OFFLINE
+    assert b.push(raw)
+    assert dumps.call_count==2
+    b.close()
+    assert b.current()==OFFLINE
+print("Overlay transport: bounded frames, revalidation, newest-only state, timeout, EOF, malformed input and one serialization per accepted frame passed")
