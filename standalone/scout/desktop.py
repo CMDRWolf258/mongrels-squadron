@@ -154,8 +154,9 @@ class Desktop:
         for var in (self.startup_text,self.tray_text):
             tk.Label(frame,textvariable=var,bg=BG,fg=MUTED,wraplength=600).pack(anchor="w")
         self.command_shell.section(frame,"Application")
-        if not LIVE_RELEASE_ENABLED:
-            ttk.Button(frame,text="Open Command Deck preview",style="Scout.Primary.TButton",
+        from release_policy import command_deck_available
+        if command_deck_available():
+            ttk.Button(frame,text="Open Command Deck",style="Scout.Primary.TButton",
                        command=self.open_command_deck).pack(anchor="w",pady=4)
             tk.Label(frame,text="New interface preview · existing window remains active",bg=BG,fg=MUTED,
                      wraplength=600).pack(anchor="w")
@@ -207,8 +208,8 @@ class Desktop:
         self.refresh_command_shell()
 
     def open_command_deck(self,primary=False):
-        from release_policy import REPORTING_CAPABLE
-        if REPORTING_CAPABLE:
+        from release_policy import command_deck_available
+        if not command_deck_available():
             return
         deck=getattr(self,"command_deck_preview",None)
         if deck is not None and deck.process.poll() is None:
@@ -221,7 +222,7 @@ class Desktop:
         try:
             from command_deck_pipe import DeckPublisher
             self.command_deck_preview=DeckPublisher()
-            self.settings_text.set("Opening Command Deck · development")
+            self.settings_text.set("Opening Command Deck · native recovery available")
             if primary:
                 self.request_deck_focus()
             self.refresh_command_shell()
@@ -271,8 +272,8 @@ class Desktop:
         return (self.generation,commander) if commander else None
 
     def check_deck_website(self):
-        from release_policy import REPORTING_CAPABLE
-        if REPORTING_CAPABLE or self.closed or getattr(self,"command_deck_preview",None) is None:
+        from release_policy import command_deck_available
+        if not command_deck_available() or self.closed or getattr(self,"command_deck_preview",None) is None:
             return False
         service=getattr(self,"deck_credential_check",None)
         if service is None:
@@ -281,9 +282,9 @@ class Desktop:
         return service.start(self.deck_identity_scope())
 
     def refresh_deck_squadron(self):
-        from release_policy import REPORTING_CAPABLE
+        from release_policy import command_deck_available
         service=getattr(self,"deck_credential_check",None)
-        if REPORTING_CAPABLE or self.closed or service is None or getattr(self,"command_deck_preview",None) is None:
+        if not command_deck_available() or self.closed or service is None or getattr(self,"command_deck_preview",None) is None:
             return False
         return service.refresh_feed(self.deck_identity_scope())
 
@@ -313,9 +314,9 @@ class Desktop:
 
     def apply_deck_preference(self,key,value):
         """Validate desired state, persist before acknowledging, never start reporting."""
-        from release_policy import REPORTING_CAPABLE
+        from release_policy import command_deck_available
         from lifecycle import save_deck_preferences,save_deck_primary
-        if REPORTING_CAPABLE or self.closed:
+        if not command_deck_available() or self.closed:
             return False
         ok=False
         message="Preference unavailable"
@@ -674,8 +675,8 @@ class Desktop:
 
     def request_deck_surveyor(self,enable):
         """Explicit desired state; retain existing native handoff and journal checks."""
-        from release_policy import REPORTING_CAPABLE
-        if REPORTING_CAPABLE or self.closed or type(enable) is not bool or self.reader is None or self.surveyor_action is not None or self.reporting_action is not None:
+        from release_policy import command_deck_available
+        if not command_deck_available() or self.closed or type(enable) is not bool or self.reader is None or self.surveyor_action is not None or self.reporting_action is not None:
             return False
         if bool(self.surveyor_active)==enable:
             return True
@@ -1099,14 +1100,14 @@ def main():
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
     parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
-    parser.add_argument("--command-deck-preview",action="store_true",help="Open WebView2 companion (development only).")
+    parser.add_argument("--command-deck-preview",action="store_true",help="Open the optional WebView2 interface.")
     parser.add_argument("--legacy-ui",action="store_true",help="Use native recovery window for this launch, regardless of preference.")
     parser.add_argument("--command-deck-renderer",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--command-deck-renderer-test",type=Path,help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command_deck_renderer or args.command_deck_renderer_test is not None:
-        from release_policy import REPORTING_CAPABLE
-        if REPORTING_CAPABLE:
+        from release_policy import command_deck_available
+        if not command_deck_available():
             return 1
         from command_deck_host import main as render_deck
         return render_deck(["--pipe-test",str(args.command_deck_renderer_test)] if args.command_deck_renderer_test else [])
