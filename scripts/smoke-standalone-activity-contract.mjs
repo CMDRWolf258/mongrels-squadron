@@ -123,3 +123,30 @@ assert.equal(repair.events[0].totalTons,50);
 assert.equal(repair.events[0].provisional,undefined);
 assert.equal((await mergeEventsWithResult(env,'legacy-qa',[])).changed,false);
 console.log('Construction occurrence identity: 50 not 100, two distinct deliveries preserved, legacy reconciliation and replay passed');
+
+// R2: run the real Python ActivityPreview against the exact mixed-sale
+// sequence from the independent audit, then merge each arrival order.
+{
+ const timestamp='2026-12-13T10:00:00Z',system='Diaba',faction='Mongrels';
+ const begin=[{event:'Location',timestamp,StarSystem:system,SystemAddress:123,Docked:true,StationName:'Port',StationType:'Orbis',StationFaction:{Name:faction},MarketID:42},
+ {event:'Cargo',timestamp,Count:0},{event:'MarketBuy',timestamp,Type:'gold',Count:400,BuyPrice:125000,TotalCost:50000000}];
+ const sale={event:'MarketSell',timestamp,Type:'gold',Type_Localised:'Or',Count:200,SellPrice:160000,TotalSale:32000000,AvgPricePaid:125000};
+ for(const mixed of [true,false]){
+   const journal=[...begin,mixed?{...sale,BlackMarket:true}:sale,sale];
+   const shaped=JSON.parse(execFileSync('python3',['-B','-c',
+     'import sys,json;sys.path.insert(0,"standalone/scout");from activity_preview import ActivityPreview;p=ActivityPreview();[p.observe("Pilot",e) for e in json.load(sys.stdin)];print(json.dumps([r["offlineContractRow"] for r in p.rows if "offlineContractRow" in r]))'
+   ],{input:JSON.stringify(journal),encoding:'utf8'}));
+   assert.deepEqual(shaped.map(e=>e.saleOrdinal),mixed?[2]:[1,2]);
+   const normalized=normalizeScoutActivityBatch({kind:'activity_batch',events:shaped},{scope:'trusted'},{now:Date.parse(timestamp)}).events;
+   const frontier=parseJournal(journal.map(JSON.stringify).join('\n'),[system]).events;
+   for(const [i,batches] of [[0,[normalized,frontier]],[1,[frontier,normalized]]]){
+     const id='mixed-'+mixed+'-'+i;
+     for(const batch of [...batches,normalized,frontier])await mergeEventsWithResult(env,id,batch);
+     const events=await getEvents(env,id);
+     assert.equal(events.length,2);
+     assert(events.every(e=>e.provisional!==true));
+     assert.equal(summarizeEvents(events).tradeEligibleProfit,mixed?7000000:14000000);
+   }
+ }
+}
+console.log('Independent mixed and ordinary sale repro: correct occurrence ordinals and verified totals in both orders');
