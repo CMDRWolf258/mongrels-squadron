@@ -58,7 +58,40 @@ with tempfile.TemporaryDirectory() as tmp:
     poll_once(snapshot)
     assert app.navigation_arrival=={}
     assert app.controller_state()["navigationArrival"] is None
-    server=ThreadingHTTPServer(("127.0.0.1",0),hud.make_handler(app))
+    # Delay the *sampling* order independently of browser request order.
+    # Only these test gates vary real handler timing; no response fields or
+    # browser logic are modified.
+    base_handler=hud.make_handler(app)
+    invert_enabled=threading.Event()
+    first_entered=threading.Event()
+    second_sampled=threading.Event()
+    first_go=threading.Event()
+    second_go=threading.Event()
+    others_go=threading.Event()
+    invert_lock=threading.Lock()
+    entered=[]
+    captures={}
+    class InvertedHandler(base_handler):
+        def do_GET(self):
+            if self.path=="/api/state" and invert_enabled.is_set():
+                with invert_lock:
+                    entered.append(time.monotonic())
+                    self.inverted_number=len(entered)
+                if self.inverted_number==1:
+                    first_entered.set()
+                    first_go.wait(4)
+                elif self.inverted_number>2:
+                    others_go.wait(4)
+            return super().do_GET()
+        def send_json(self,value,*args,**kwargs):
+            n=getattr(self,"inverted_number",None)
+            if n in (1,2):
+                captures[n]=value
+                if n==2:
+                    second_sampled.set()
+                    second_go.wait(4)
+            return super().send_json(value,*args,**kwargs)
+    server=ThreadingHTTPServer(("127.0.0.1",0),InvertedHandler)
     thread=threading.Thread(target=server.serve_forever,daemon=True)
     thread.start()
     proc=subprocess.Popen([driver,f"--port={port}"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -235,6 +268,46 @@ with tempfile.TemporaryDirectory() as tmp:
             assert widget.copies==["Diaba"]
             assert execute("return window.r5Copies.at(-1).copyContext.nextSystem")=="Diaba"
         execute("window.fetch=window.r5Fetch;window.r5Mode='off'")
+
+        # Codex's remaining R5 reproduction: the earlier request samples
+        # B after a later request has already captured A. The two responses
+        # have valid leases and must be ordered by their server revisions.
+        # Disable Chromium's request-cache coalescing to exercise the same
+        # overlapping handler schedule seen in WebKit on the iPad path.
+        call(prefix+"/goog/cdp/execute",{"cmd":"Network.enable","params":{}})
+        call(prefix+"/goog/cdp/execute",{"cmd":"Network.setCacheDisabled","params":{"cacheDisabled":True}})
+        flight["activatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=100)).isoformat()
+        observe(0,1)
+        wait(next_is("TEST NEUTRON A"))
+        before_copies=list(widget.copies)
+        invert_enabled.set()
+        try:
+            assert first_entered.wait(2.5),"First ordinary poll did not enter"
+            assert second_sampled.wait(2.5),"Second poll did not overlap the first"
+            assert captures[2]["routeCopyContext"]["nextSystem"]=="TEST NEUTRON A"
+            observe(1)
+            first_go.set()
+            wait(next_is("Diaba"))
+            assert captures[1]["routeCopyContext"]["nextSystem"]=="Diaba"
+            assert captures[1]["controllerGeneration"]==captures[2]["controllerGeneration"]
+            assert captures[1]["controllerRevision"]>captures[2]["controllerRevision"]
+            assert captures[1]["routeFreshnessMs"]>0 and captures[2]["routeFreshnessMs"]>0
+            second_go.set()
+            time.sleep(.2)
+            assert execute(next_is("Diaba")),"Older sampled response rolled back current guidance"
+            assert widget.copies==before_copies
+        finally:
+            invert_enabled.clear()
+            first_go.set()
+            second_go.set()
+            others_go.set()
+            call(prefix+"/goog/cdp/execute",{"cmd":"Network.setCacheDisabled","params":{"cacheDisabled":False}})
+        wait(next_is("Diaba"))
+        with patch.object(hud,"request_scout_json",side_effect=local_copy):
+            execute("document.getElementById('routeCopyNext').onclick()")
+            wait("return document.getElementById('routeNotice').textContent.includes('Scout queued Diaba')")
+            assert widget.copies==before_copies+["Diaba"]
+        print("R5 inverted HTTP sampling: later request captured older revision; current waypoint retained and copied exactly once")
         poll_once({**snapshot,"sessionId":"fixture-session-2"})
         print("R5 timing: hung polls expire, late successes ignored, obsolete tap rejected, exact displayed copy succeeds once")
 
