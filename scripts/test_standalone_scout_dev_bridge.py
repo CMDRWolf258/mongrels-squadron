@@ -836,10 +836,16 @@ assert active_route({**route,"autoCopy":False}) is None
 assert active_route({**route,"destination":"Other"}) is None
 nav=NavigationRuntime()
 state={"commander":"Synthetic","ship":{"shipId":42,"name":"Test","fuelCapacity":32},
-    "system":{"name":"Diaba"},"siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route}}
+    "updatedAt":now.isoformat(),"system":{"name":"Diaba"},"siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route}}
 snap={"navigationObservation":{"system":{"observedAt":t0,"source":"Location"}}}
 assert nav.publish(state,snap)["nextSystem"]=="Fuel Stop"
 assert nav.publish(state,snap)["autoCopyEnabled"] is False
+state["updatedAt"]=(now-timedelta(seconds=360)).isoformat()
+stale=nav.publish(state,snap)
+assert stale["active"] is False and not stale.get("nextSystem")
+assert nav.index==0
+state["updatedAt"]=now.isoformat()
+assert nav.publish(state,snap)["nextSystem"]=="Fuel Stop"
 future=(now+timedelta(days=1)).isoformat()
 state["system"]["name"]="Fuel Stop"
 snap["navigationObservation"]["system"]={"observedAt":future,"source":"FSDJump"}
@@ -1100,6 +1106,17 @@ with TemporaryDirectory() as tmp:
             copied.assert_called_once_with("Destination")
             hud.process_clipboard(copied)
             assert copied.call_count==1
+            # Same journal observation continuously republished on a healthy
+            # transport must not authorize either display or clipboard.
+            stale_sample=deepcopy(sample)
+            stale_sample["observation"]["timestamp"]=(now-timedelta(seconds=360)).isoformat()
+            hud.publish(stale_sample,route_authority=auth)
+            assert not (hud.state["navigation"] or {}).get("active")
+            assert not (hud.state["navigation"] or {}).get("nextSystem")
+            hud.process_clipboard(copied)
+            assert copied.call_count==1
+            hud.publish(sample,route_authority=auth)
+            assert hud.state["navigation"]["nextSystem"]=="Destination"
             def post_route(body,header=True):
                 try:
                     headers={"Content-Type":"application/json"}
@@ -1133,6 +1150,21 @@ with TemporaryDirectory() as tmp:
                 hud.process_clipboard(copied)
                 assert future.result(timeout=5)[1]["ok"]
             assert copied.call_count==2
+            # Explicit request passes its initial gate, but expires before
+            # the owner thread handles the queued copy.
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                future=worker.submit(post_route,{"action":"copy"})
+                for _ in range(100):
+                    with hud.lock:
+                        if hud.route_pending is not None:
+                            hud.state["updatedAt"]=(now-timedelta(seconds=360)).isoformat()
+                            break
+                    sleep(.01)
+                hud.process_clipboard(copied)
+                assert future.result(timeout=5)[1]["error"]=="route_context_changed"
+            assert copied.call_count==2
+            assert not (hud_request()[1].get("navigation") or {}).get("active")
+            hud.publish(sample,route_authority=auth)
             # The automatic marker includes identity without copying again for
             # each intermediate system on a single neutron waypoint leg.
             original=hud._copy_context()
@@ -1174,7 +1206,7 @@ route={"id":"12345678-1234-1234-1234-123456789012","ship":"Test",
     "source":"Diaba","destination":"Destination","routeType":"neutron_replot_waypoints",
     "autoCopy":True,"activatedAt":t0,"waypoints":[{"system":"Diaba"},{"system":"Destination"}]}
 state={"commander":"Synthetic","ship":{"shipId":42,"name":"Test"},
-    "system":{"name":"Diaba"},"siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route}}
+    "updatedAt":now.isoformat(),"system":{"name":"Diaba"},"siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route}}
 snap={"navigationObservation":{"system":{"name":"Diaba","address":"123","observedAt":t0,"source":"Location"}}}
 with TemporaryDirectory() as tmp:
     root=Path(tmp)
