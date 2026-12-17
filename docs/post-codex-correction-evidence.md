@@ -1,7 +1,7 @@
 # Post-Codex correction evidence — 2026-12-16
 
 Scope: the original eleven QA-A–K findings, not a new development phase.
-Correction baseline: `0a29481777e44ac2398bd9445a3fedde6e97558b` on main. All original findings have merged
+Correction baseline: `ba94e551376123fac4f67f55377ae16fcf1fd048` on main. All original findings have merged
 code changes. This is a remote implementation/evidence milestone, NOT
 a declaration of production acceptance or independent re-audit success.
 
@@ -39,6 +39,7 @@ provisioning jobs are intentional, not evidence of deployment.
 | 531 | 62cb0130e98872d604f22336630420d6cf26efe7 | 49913541630, 49913541744 |
 | 532 | 4918d59f7917c9b08b0a11996575eb1877eb7183 | 49914801250, 49914801211, 49914801238, 49914801348, 49914801186, 49914801251, 49914801214, 49914801222 |
 | 533 | 788defb57413f8c121e56122c6732caa23e22ebe | 49915368228, 49915368200, 49915368213, 49915368166 |
+| 535 | 50dc6accef424d340ee92901370470f558ad10e5 | 49943210395, 49943210369, 49943210460, 49943210444, 49943210554 |
 
 ## Package evidence and limits
 
@@ -55,14 +56,18 @@ provisioning jobs are intentional, not evidence of deployment.
   failed at packaged WebView2 wait_loaded, despite executable self-test
   passing. Retry failed at the same stage (job 153855677496). The underlying
   cause is not established. PR #535 isolates the renderer profile and adds
-  explicit failure diagnostics; its package qualification is pending.
-  No assertion weakened. Do not claim pass from PR tests alone.
+  explicit failure diagnostics. All five exact-head PR workflows passed,
+  including both packaged Scout channels and actual WebView2. Merged as
+  ba94e551376123fac4f67f55377ae16fcf1fd048. Post-merge package checks remain
+  separate; do not claim publication or root-cause certainty.
 - Advanced renderer Qt 6.8.3: #533 internal Windows candidate build and
   native tests succeeded, inventory artifact 17054745763. No redistribution
   approval. No claim that a Windows runner is actual Elite gameplay.
 - Subsequent merge #533 changes only advanced renderer and its test/build
   workflow. Do not relabel prior package commits as the new main revision.
-  A final reviewer should record exact code and package revisions separately.
+  #535 subsequently changed Scout renderer startup, with both package tests
+  passing on its exact PR head. A final reviewer should record exact code
+  and package revisions separately.
 
 ## Focused independent re-audit prompt
 
