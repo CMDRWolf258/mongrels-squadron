@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.78"
+APP_VERSION = "0.18.79"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -642,6 +642,21 @@ def public_endpoint(value: Any) -> str:
 def safe_error_code(value: Any) -> str:
     return value if isinstance(value, str) and "mscout_" not in value and re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,119}", value) else ""
 
+
+def _route_copy_context(state):
+    nav = state.get("navigation") or {}
+    route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+    ship = state.get("ship") or {}
+    context = {"sessionId":state.get("sessionId"),"routeId":route.get("id"),
+               "activatedAt":route.get("activatedAt"),"waypointIndex":nav.get("waypointIndex"),
+               "nextSystem":nav.get("nextSystem"),"commander":state.get("commander"),
+               "shipId":str(ship.get("shipId") or ""),"ship":ship.get("name")}
+    if (not all(isinstance(context[k],str) and 0<len(context[k])<=180
+                for k in ("sessionId","routeId","activatedAt","nextSystem","commander","ship"))
+            or type(context["waypointIndex"]) is not int
+            or not 0<=context["waypointIndex"]<512):
+        return None
+    return context
 
 def scout_diagnostics(payload: Any, endpoint: str, bridge_status: int | None, fallback: str, response_format: str = "json") -> dict[str, Any]:
     fields = payload if isinstance(payload, dict) else {}
@@ -6479,7 +6494,7 @@ class MongrelHudApp:
                 self.store.save()
 
 
-    def route_control(self, action: str, route_id: str = "", *, destination: str = "", efficiency: int = 60, mode: str = "neutron", source: str = "", used_capacity: Any = None, tank_fuel: Any = None, stored_tritium: Any = None, determine_tritium: bool = True) -> dict[str, Any]:
+    def route_control(self, action: str, route_id: str = "", *, copy_context: Any = None, destination: str = "", efficiency: int = 60, mode: str = "neutron", source: str = "", used_capacity: Any = None, tank_fuel: Any = None, stored_tritium: Any = None, determine_tritium: bool = True) -> dict[str, Any]:
         """Paired-controller-only route command; credentials stay in Scout."""
         if action not in {"read", "start", "stop", "plot", "check", "copy"}:
             raise ValueError("invalid_route_action")
@@ -6491,9 +6506,12 @@ class MongrelHudApp:
             state = self.scout_state()
             if not self._route_manual_copy_allowed(state):
                 return {"ok": False, "error": "route_observation_unverified"}
-            nav = state.get("navigation") or {}
-            if route_id and route_id != nav.get("routeId"):
+            current = _route_copy_context(state)
+            if current is None or not isinstance(copy_context,dict) or copy_context != current or type(copy_context.get("waypointIndex")) is not int:
                 return {"ok": False, "error": "route_context_changed"}
+            if route_id and route_id != current["routeId"]:
+                return {"ok": False, "error": "route_context_changed"}
+            route_id = current["routeId"]
         if action == "read":
             suffix = ("?routeId=" + route_id) if route_id else ""
             request = urllib.request.Request(
@@ -6503,7 +6521,7 @@ class MongrelHudApp:
         else:
             request = urllib.request.Request(
                 SCOUT_ROUTE_CONTROL_URL,
-                data=json.dumps({"action": action, "routeId": route_id, "destination": str(destination or "")[:140], "efficiency": efficiency, "mode": mode,
+                data=json.dumps({"action": action, "routeId": route_id, **({"copyContext":copy_context} if action=="copy" else {}), "destination": str(destination or "")[:140], "efficiency": efficiency, "mode": mode,
                                  "source": str(source or "")[:140], "usedCapacity": used_capacity,
                                  "tankFuel": tank_fuel, "storedTritium": stored_tritium,
                                  "determineTritium": determine_tritium}, separators=(",", ":")).encode("utf-8"),
@@ -7834,9 +7852,13 @@ class MongrelHudApp:
             return response
 
     def controller_state(self) -> dict[str, Any]:
-        state = self.scout_state()
-        route_fresh = self._route_observation_fresh(state)
-        copy_allowed = self._route_manual_copy_allowed(state)
+        with self.lock:
+            state = self.scout_state()
+            budget = self._route_freshness_budget_ms(state)
+            route_fresh = budget > 0
+            copy_context = _route_copy_context(state) if self._route_manual_copy_allowed(state) else None
+            copy_allowed = copy_context is not None
+            sampled = time.monotonic()
         state = self._controller_navigation_state(state, route_fresh)
         if "journalSystem" in state:
             state["journalSystem"] = hud_journal_system(state)
@@ -7854,6 +7876,8 @@ class MongrelHudApp:
             "scout": state,
             "routeObservationFresh": route_fresh,
             "routeCopyAllowed": copy_allowed,
+            "routeCopyContext": copy_context,
+            "routeFreshnessMs": max(0, int(budget - (time.monotonic()-sampled)*1000)),
             "ownShipDisplay": self.controller_ship_display(state),
             "navigationArrival": self._arrival_for_controller(),
             "carrierJourney": self.carrier_journey_snapshot(),
@@ -8725,21 +8749,24 @@ class MongrelHudApp:
 
         return width, round(y + 5 * scale)
 
-    def _route_observation_fresh(self, state):
-        """A connected HTTP transport is necessary but not live journal evidence."""
+    def _route_freshness_budget_ms(self, state):
         with self.lock:
             connected = self.snapshot.connected
             last = getattr(self, "last_scout_success_monotonic", None)
             session = self.snapshot.data.get("sessionId")
-        if not connected or last is None or not 0 <= time.monotonic() - last <= 5:
-            return False
-        if session and session != state.get("sessionId"):
-            return False
+        if not connected or last is None or session != state.get("sessionId"):
+            return 0
+        lag = time.monotonic()-last
         observed = display_service_time(state.get("updatedAt"))
-        if observed is None or not -5 <= (datetime.now(timezone.utc) - observed).total_seconds() <= 300:
-            return False
-        status = state.get("siteFeedStatus")
-        return not (isinstance(status, dict) and status.get("ok") is False)
+        if observed is None or not 0<=lag<5:
+            return 0
+        age = (datetime.now(timezone.utc)-observed).total_seconds()
+        if not -5<=age<300 or (state.get("siteFeedStatus") or {}).get("ok") is not True:
+            return 0
+        return max(0,int(min(5-lag,300-age)*1000))
+
+    def _route_observation_fresh(self, state):
+        return self._route_freshness_budget_ms(state)>0
 
     def _route_manual_copy_allowed(self, state):
         nav = state.get("navigation") or {}
@@ -11429,6 +11456,7 @@ def make_handler(app: MongrelHudApp):
                     result = app.carrier_journey_control(str(body.get("action") or ""), route=body.get("route"), index=body.get("index"))
                 elif path == "/api/route":
                     result = app.route_control(str(body.get("action") or ""), str(body.get("routeId") or ""),
+                        copy_context=body.get("copyContext"),
                         destination=str(body.get("destination") or ""),
                         efficiency=int(body.get("efficiency") or 60), mode=str(body.get("mode") or "neutron"),
                         source=str(body.get("source") or ""), used_capacity=body.get("usedCapacity"),
