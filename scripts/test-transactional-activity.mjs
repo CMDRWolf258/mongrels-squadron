@@ -52,6 +52,23 @@ try{
   assert.equal(frontier.added,1);
   assert.deepEqual((await getEvents(env,owner)).map(e=>e.amount).sort((a,b)=>a-b),[100,101,102]);
   assert.equal((await getEventStoreMeta(env,owner)).lastScoutActivityAt,live.timestamp);
+  // R3: confirm the exact authenticated voucher, then retry. Both
+  // adapter modes share this reconciliation; compare confirmed flags after
+  // restart below. A replay cannot reduce the verified contribution.
+  for(const [i,type,voucherType] of [[1,'bounties_redeemed','bounty'],[2,'combat_bonds_redeemed','combatbond']]){
+    const authoritative={...event(50+i),type,amount:10000000,stationType:'Coriolis',
+      factions:[{faction:'Mongrels',amount:10000000}]};
+    const provisional={...authoritative,provisional:true,ingestSource:'scout-realtime'};
+    const id='qa-confirmed-'+i;
+    for(const batch of [[provisional],[authoritative],[provisional],[authoritative]]){
+      const result=await mergeEventsWithResult(env,id,batch);
+      assert.equal(result.events.length,1);
+    }
+    const verified=await mergeEventsWithResult(env,id,[provisional]);
+    assert.equal(verified.events[0].provisional,undefined);
+    assert.equal(verified.events[0].amount,10000000);
+    assert.equal(verified.changed,false);
+  }
   // More parallel writes from independent callers, with retries.
   const results=await Promise.all(Array.from({length:12},(_,i)=>mergeEventsWithResult(env,owner,[event(i+3)])));
   assert.equal(results.reduce((n,r)=>n+r.added,0),12);
@@ -73,6 +90,12 @@ try{
   env=await open();env.ACTIVITY_STORE_MODE='durable-readonly';
   assert.deepEqual(await readActivityState(env,owner),prior);
   assert.equal((await getEvents(env,'new-owner')).length,1);
+  for(const i of [1,2]){
+    const rows=await getEvents(env,'qa-confirmed-'+i);
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].provisional,undefined);
+    assert.equal(rows[0].amount,10000000);
+  }
   await assert.rejects(mergeEventsWithResult(env,owner,[event(40)]),/writes_frozen/);
   // Cross multiple storage chunks, then shrink via authoritative exclusion.
   env.ACTIVITY_STORE_MODE='durable';
