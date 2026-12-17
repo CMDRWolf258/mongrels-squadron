@@ -6,6 +6,7 @@ import sys
 import os
 import time
 from threading import Event,Thread,Lock
+from tempfile import TemporaryDirectory
 from command_deck_actions import encode_action,ActionGate
 from command_deck_model import decode,MAX_FRAME
 
@@ -115,13 +116,21 @@ def main(argv=None):
             elif value=="stale_verified":
                 stale_verified.set()
     checkpoint("create_window")
+    outcome={"failed":False}
+    observed={name:Event() for name in ("shown","before_load","loaded")}
     window=webview.create_window("Mongrel Scout | Command Deck",html=html,width=1250,height=800,
                                  min_size=(880,560),background_color="#070c14",text_select=True,
                                  js_api=TestAck() if test else RequestAPI())
+    for name,event in observed.items():
+        getattr(window.events,name).__iadd__(lambda *args, event=event: event.set())
     def worker():
         try:
             checkpoint("wait_loaded")
             if not window.events.loaded.wait(25):
+                if test:
+                    test.write_text(json.dumps({"ok":False,"stage":"wait_loaded",
+                        "events":{name:event.is_set() for name,event in observed.items()},
+                        "renderer":getattr(window.gui,"renderer","unknown")}),encoding="utf-8")
                 raise RuntimeError("Deck did not load")
             if test:
                 checkpoint("read_model")
@@ -189,6 +198,10 @@ def main(argv=None):
                     except (ValueError,UnicodeError):
                         break
                     window.run_js(script_for(model))
+        except Exception:
+            outcome["failed"]=True
+            # A diagnostic stage is enough for qualification. Never print
+            # arbitrary renderer or frame data from the production pipe.
         finally:
             try:
                 window.destroy()
@@ -198,11 +211,18 @@ def main(argv=None):
     # A user may close the preview while input is blocked. Only the renderer
     # thread is disposable; never keep the engine or its lock alive for it.
     checkpoint("start_webview")
-    webview.start(lambda:Thread(target=worker,daemon=True,name="DeckInput").start(),
-                  gui="edgechromium",debug=False,private_mode=True,http_server=False)
-    if output is not None:
-        output.close()
-    return 0
+    # Use a distinct writable WebView2 user-data folder per child. Avoid
+    # sharing Chromium state with other Scout/pywebview processes or a stale
+    # profile from a prior abnormal exit. Never persist browser credentials.
+    try:
+        with TemporaryDirectory(prefix="mongrel-deck-",ignore_cleanup_errors=True) as profile:
+            webview.start(lambda:Thread(target=worker,daemon=True,name="DeckInput").start(),
+                          gui="edgechromium",debug=False,private_mode=True,
+                          storage_path=profile,http_server=False)
+    finally:
+        if output is not None:
+            output.close()
+    return 1 if outcome["failed"] else 0
 
 if __name__=="__main__":
     raise SystemExit(main())
