@@ -27,7 +27,7 @@ from dev_bridge import LocalServer,project
 from inventory import stamp
 from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
-from hud_navigation import NavigationRuntime
+from hud_navigation import NavigationRuntime,route_observation_fresh,route_navigation_verified,unverified_navigation
 from hud_exploration import exploration_state
 from mining_archive import read_archive,write_archive,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
 from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
@@ -339,7 +339,10 @@ class HudBridge:
                     state["supportedCapabilities"].append("navigationControl")
                     state["unsupportedCapabilities"].remove("navigationControl")
                 if state["navigation"] is not None:
-                    state["navigation"]["autoCopyEnabled"]=bool(self.route_authority and self.route_hold is None
+                    state["navigation"]["autoCopyEnabled"]=bool(route_navigation_verified(state)
+                        and state["navigation"].get("active") is True
+                        and not state["navigation"].get("refuelPending")
+                        and self.route_authority and self.route_hold is None
                         and self.route_controls is not None and not self.route_busy)
                 if state["navigation"] is not None:
                     state["supportedCapabilities"].append("navigationRead")
@@ -667,8 +670,12 @@ class HudBridge:
         route=((self.state or {}).get("siteFeed") or {}).get("navigationRoute") or {}
         if (not self.route_authority or self.route_hold is not None or self._route_context() is None
                 or self.route_controls is None or self.route_busy
-                or not nav.get("active") or nav.get("refuelPending") or not nav.get("nextSystem")
+                or not route_navigation_verified(self.state)
+                or self.state.get("sessionId")!=self.session
+                or nav.get("active") is not True or nav.get("autoCopyEnabled") is not True
+                or nav.get("refuelPending") or not nav.get("nextSystem")
                 or not route.get("id") or nav.get("routeId")!=route["id"]
+                or route.get("autoCopy") is not True
                 or stamp(route.get("activatedAt")) is None):
             return None
         return (self._route_context(),route.get("id"),route.get("activatedAt"),nav.get("waypointIndex"),nav["nextSystem"])
@@ -766,6 +773,8 @@ class HudBridge:
                 with owner.lock:
                     state=owner.state
                     age=owner.clock()-owner.published if owner.published is not None else None
+                    if path.path=="/v1/state" and state is not None and not route_observation_fresh(state):
+                        state={**state,"navigation":unverified_navigation(state)}
                     if path.path=="/v1/events" and state is not None:
                         try:
                             query=parse_qs(path.query,strict_parsing=True,max_num_fields=2)
