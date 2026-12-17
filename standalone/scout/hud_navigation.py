@@ -48,6 +48,36 @@ def active_route(value):
             "routeType":kind,"activatedAt":value["activatedAt"],"autoCopy":True,
             "waypoints":waypoints,"estimatedTotalJumps":number(value.get("estimatedTotalJumps"))}
 
+def route_observation_fresh(state,now=None):
+    """Journal observation age, independent of repeated transport publication."""
+    if not isinstance(state,dict) or (state.get("siteFeedStatus") or {}).get("ok") is not True:
+        return False
+    observed=stamp(state.get("updatedAt"))
+    now=now or datetime.now(timezone.utc)
+    return observed is not None and -5<=(now-observed).total_seconds()<=300
+
+
+def route_navigation_verified(state,now=None):
+    if not route_observation_fresh(state,now):
+        return False
+    route=active_route((state.get("siteFeed") or {}).get("navigationRoute"))
+    nav=state.get("navigation") or {}
+    if not route or nav.get("routeId")!=route["id"]:
+        return False
+    if nav.get("completed") is True:
+        return nav.get("active") is not True
+    index=nav.get("waypointIndex")
+    return bool(nav.get("active") is True and type(index) is int
+                and 0<=index<len(route["waypoints"])-1
+                and nav.get("nextSystem")==route["waypoints"][index+1]["system"])
+
+
+def unverified_navigation(state):
+    route=active_route((state.get("siteFeed") or {}).get("navigationRoute"))
+    return {"active":False,"completed":False,"autoCopyEnabled":False,
+            "reason":"route_observation_unverified","routeId":route["id"]} if route else None
+
+
 class NavigationRuntime:
     def __init__(self,root=None):
         self.store=RouteStore(root) if root is not None else None
@@ -66,7 +96,8 @@ class NavigationRuntime:
         now=now or datetime.now(timezone.utc)
         route=active_route((state.get("siteFeed") or {}).get("navigationRoute"))
         nav=state.get("navigation") or {}
-        if not self.store or not route or not nav.get("completed") or not self.completion_candidate:
+        if (not self.store or not route or not nav.get("completed") or not self.completion_candidate
+                or not route_navigation_verified(state,now)):
             return None
         key,arrival=self.completion_candidate
         if key!=self.key or not 0<=(now-arrival).total_seconds()<=120:
@@ -86,6 +117,10 @@ class NavigationRuntime:
                 self.clear()
             self.last=None
             return None
+        if not route_observation_fresh(state):
+            self.last=None
+            self.completion_candidate=None
+            return unverified_navigation(state)
         ship=state.get("ship") or {}
         current=(state.get("system") or {}).get("name")
         nav=(snapshot.get("navigationObservation") or {}).get("system") or {}
