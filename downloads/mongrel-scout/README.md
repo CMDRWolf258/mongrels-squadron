@@ -1,3 +1,7 @@
+## Scout 1.14.42 — Bound manual waypoint copy
+
+A paired Copy Next must match the displayed session, route activation and waypoint. The owner-thread callback revalidates that context before writing. Older HUDs must be updated for manual Copy Next.
+
 ## Scout 1.14.41 — Route observation authority
 
 Suppress live guidance and clipboard actions when observation or site feed is stale, including on the queued owner-thread callback. Preserve saved flight plans without granting route authority.
