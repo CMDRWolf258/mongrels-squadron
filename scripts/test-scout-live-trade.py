@@ -556,3 +556,15 @@ assert ordinal("Synthetic Pilot",delivery)==2
 assert ordinal("Other Pilot",delivery)==1
 assert ordinal("Synthetic Pilot",{**delivery,"marketId":"43"})==1
 print("EDMC construction occurrence identities passed")
+
+# Audit R2: excluded first occurrence still consumes the same identity ordinal.
+reset()
+track("MarketBuy",state(400),Count=400)
+fixture=journal("MarketSell",Count=200,Type_Localised="Gold",SellPrice=160000,TotalSale=32000000,AvgPricePaid=125000)
+build=scope["_build_realtime_activity_payload"]
+ordinal=scope["_next_trade_sale_ordinal"]
+first=build({**fixture,"BlackMarket":True},state(200),"Diaba","Niijima Station",None,occurrence_only=True)
+second=build(fixture,state(0),"Diaba","Niijima Station",None,occurrence_only=True)
+assert first and second and ordinal("Wolf258",first)==1 and ordinal("Wolf258",second)==2
+assert build({**fixture,"TotalSale":36000000},state(0),"Diaba","Niijima Station",None,occurrence_only=True) is None
+print("Legacy Scout counts excluded and eligible MarketSell occurrences on Frontier basis")
