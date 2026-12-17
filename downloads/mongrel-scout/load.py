@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.39"
+PLUGIN_VERSION = "1.14.40"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -1719,10 +1719,16 @@ def journal_entry(
     activity_payload = _build_realtime_activity_payload(entry, state, system, station, trade_sale)
     if event == "MarketSell":
         _update_trade_activity_status(entry, trade_sale, activity_payload, bool(token))
-    if event == "MarketSell" and activity_payload is not None:
-        # Assign an occurrence before queuing so identical eight-second-batch
-        # sale chunks do not collapse into one pending payload.
-        activity_payload["saleOrdinal"] = _next_trade_sale_ordinal(cmdr, activity_payload)
+    if event == "MarketSell":
+        # Count the same arithmetic-valid occurrence as Frontier even when
+        # the local provenance or market policy excludes it from reporting.
+        occurrence = _build_realtime_activity_payload(entry, state, system, station, trade_sale, occurrence_only=True)
+        ordinal = _next_trade_sale_ordinal(cmdr, occurrence) if occurrence is not None else None
+        if activity_payload is not None:
+            if ordinal is not None and ordinal <= 128:
+                activity_payload["saleOrdinal"] = ordinal
+            else:
+                activity_payload = None
     if event in {"SellExplorationData", "MultiSellExplorationData"} and activity_payload is not None:
         activity_payload["saleOrdinal"] = _next_exploration_sale_ordinal(cmdr, activity_payload)
     if event == "ColonisationContribution" and activity_payload is not None:
@@ -6449,6 +6455,7 @@ def _build_realtime_activity_payload(
     fallback_system: str,
     fallback_station: str,
     trade_sale: Optional[Mapping[str, Any]] = None,
+    *, occurrence_only: bool = False,
 ) -> Optional[dict[str, Any]]:
     event = str(entry.get("event") or "").strip()
     if event not in {
@@ -6511,6 +6518,35 @@ def _build_realtime_activity_payload(
             "stationType": station_type,
             "amount": amount,
         }
+
+    if occurrence_only:
+        if event != "MarketSell" or not system_name or not station_name or not system_address:
+            return None
+        raw=str(entry.get("Type") or "").strip()
+        if len(raw)>128 or not re.fullmatch(r"(?:\$[a-z0-9_-]+_name;|[a-z0-9_-]+)",raw,re.I):
+            return None
+        code=_commodity_key(raw)
+        code={"limpets":"drones","lowtemperaturediamonds":"lowtemperaturediamond"}.get(code,code)
+        values=[]
+        for key in ("Count","TotalSale","SellPrice"):
+            try:
+                value=float(entry.get(key))
+                if not math.isfinite(value) or not value.is_integer() or not 0<value<=2**53-1:
+                    return None
+                values.append(int(value))
+            except (TypeError,ValueError,OverflowError):
+                return None
+        count,total,sell_price=values
+        if total!=count*sell_price:
+            return None
+        if entry.get("AvgPricePaid") is not None:
+            try:
+                cost=float(entry["AvgPricePaid"])
+                if not math.isfinite(cost) or not cost.is_integer() or not 0<=cost*count<=2**53-1:
+                    return None
+            except (TypeError,ValueError,OverflowError):
+                return None
+        return {**base,"commodityCode":code,"count":count,"total":total,"sellPrice":sell_price}
 
     if event == "MarketSell":
         # Only purchases traced to a standard station market can provisionally

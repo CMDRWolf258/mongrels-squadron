@@ -75,9 +75,17 @@ class ActivityPreview:
              "status":status,"system":self.system["name"] if self.system else "",
              "systemAddress":self.system["address"] if self.system else None,
              "station":self.station["name"] if self.station else "",**fields}
+        occurrence=None
+        if kind=="MarketSell":
+            identity=build_contract(row,event,self.station,occurrence_only=True)
+            if identity is not None:
+                occurrence=self.sale_ordinals.assign(identity)
         payload=build_contract(row,event,self.station)
         if payload is not None:
-            payload=self.sale_ordinals.assign(payload)
+            if kind=="MarketSell":
+                payload={**payload,"saleOrdinal":occurrence["saleOrdinal"]} if occurrence else None
+            else:
+                payload=self.sale_ordinals.assign(payload)
         row["contractStatus"]="shape_ready_historical_only" if payload is not None else "not_shaped"
         if payload is not None:
             row["offlineContractRow"]=payload

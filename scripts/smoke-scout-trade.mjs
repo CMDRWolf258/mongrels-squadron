@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { normalizeScoutActivityBatch } from '../lib/scout-activity.js';
-import { mergeEventsWithResult, parseJournal, summarizeEvents } from '../lib/frontier.js';
+import { mergeEventsWithResult, parseJournal, summarizeEvents, getEvents } from '../lib/frontier.js';
 import { matchVerifiedActivity } from '../lib/order-activity.js';
 import { buildRewardPreview } from '../lib/reward-rules.js';
 
@@ -299,8 +299,10 @@ assert.equal(bountySynced.events[0].provisional,undefined,'Authoritative Frontie
 assert.equal(bountyContribution(bountySynced.events),3.218,'One redeemed voucher credits one rounded bounty contribution');
 assert.equal((await mergeEventsWithResult(bountyEnv,'bounty-reconcile',[confirmedBounty])).changed,false,
   'Repeated Frontier Sync must be idempotent');
-assert.equal((await mergeEventsWithResult(bountyEnv,'bounty-reconcile',[scoutBounty])).events.length,1,
-  'Scout retry must not recreate a second redeemed voucher');
+const bountyRetry=await mergeEventsWithResult(bountyEnv,'bounty-reconcile',[scoutBounty]);
+assert.equal(bountyRetry.events.length,1,'Scout retry must not recreate a second redeemed voucher');
+assert.equal(bountyRetry.changed,false,'Scout retry must not reverse Frontier confirmation');
+assert.equal(bountyRetry.events[0].provisional,undefined);
 // Simulate the two legacy KV records created by the old, inconsistent hash.
 // The next merge must collapse the duplicate even when no new vouchers arrive.
 bountyStorage.set('frontier-bgs-events:bounty-legacy',JSON.stringify({
@@ -327,6 +329,7 @@ const combatFirst=await mergeEventsWithResult(bountyEnv,'combat-bond-reconcile',
 const combatSynced=await mergeEventsWithResult(bountyEnv,'combat-bond-reconcile',[combatConfirmed]);
 assert.equal(combatFirst.events.length,1);
 assert.equal(combatSynced.events.length,1,'Combat bond redemption must also dedupe Scout vs CAPI');
+assert.equal((await mergeEventsWithResult(bountyEnv,'combat-bond-reconcile',[combatBounty])).changed,false);
 console.log('Bounty + combat-bond Scout/CAPI redemption dedupe, legacy repair and idempotent sync passed');
 
 // Law & Disorder phase 1C: preserve our existing squad policy, not a claim
@@ -440,3 +443,100 @@ console.log('Post-audit token identity, both source orders, historical repair, d
   for(const code of ['',false,'bad code!','a'.repeat(129)])assert.equal(rows({...exact,commodityCode:code}).length,0);
 }
 console.log('Raw journal commodity code survives localized display changes and preserves distinct same-second sales');
+
+// Independent re-audit: only missing origin is enrichable, not exclusion.
+{
+  const parseSale=(changes,buyChanges={})=>parseJournal(raw.slice(0,3).map(r=>JSON.stringify(
+    r.event==='MarketSell'?{...r,...changes}:r.event==='MarketBuy'?{...r,...buyChanges}:r
+  )).join('\n'),['Diaba']).events[0];
+  const noBuy=changes=>parseJournal([raw[0],{...raw[2],...changes}].map(JSON.stringify).join('\n'),['Diaba']).events[0];
+  const denied=[
+    noBuy({BlackMarket:true}),noBuy({StolenGoods:true}),parseSale({AvgPricePaid:0}),
+    parseSale({AvgPricePaid:160000}),noBuy({AvgPricePaid:undefined}),
+    {...frontierRows[0],tradeSource:'mined',tradeSourceVerified:false,bgsTradeEligible:false,tradeEligibilityReason:'purchase_provenance_unverified'},
+    {...frontierRows[0],tradeSource:'carrier_market',tradeSourceVerified:false,bgsTradeEligible:false,tradeEligibilityReason:'purchase_provenance_unverified'},
+    {...frontierRows[0],tradeSource:'mixed',tradeSourceVerified:false,bgsTradeEligible:false,tradeEligibilityReason:'purchase_provenance_unverified'},
+    noBuy({AvgPricePaid:130000}),
+    {...incomplete,blackMarket:undefined,stolenGoods:undefined}
+  ];
+  for(const [i,authoritative] of denied.entries()){
+    assert.equal(authoritative.bgsTradeEligible,false);
+    for(const [j,batches] of [[0,[[ordinalRows[0]],[authoritative]]],[1,[[authoritative],[ordinalRows[0]]]]]){
+      const owner='qa-explicit-exclusion-'+i+'-'+j;
+      for(const batch of batches)await mergeEventsWithResult(e,owner,batch);
+      const after=await mergeEventsWithResult(e,owner,[ordinalRows[0]]);
+      assert.equal(after.events.length,1);
+      assert.equal(after.events[0].bgsTradeEligible,false,'Explicit exclusion or contradictory evidence must survive: '+i);
+      assert.equal(after.events[0].provisional,undefined);
+      assert.equal(summarizeEvents(after.events).tradeEligibleProfit,0);
+    }
+  }
+  assert.equal(rows({...exact,stationFaction:'FleetCarrier'}).length,0);
+  const validMissing=noBuy({});
+  assert.equal(validMissing.tradeEligibilityReason,'purchase_provenance_unverified');
+  const first=await mergeEventsWithResult(e,'qa-eligible-origin',[validMissing]);
+  assert.equal(first.events[0].bgsTradeEligible,false);
+  const enriched=await mergeEventsWithResult(e,'qa-eligible-origin',[ordinalRows[0]]);
+  assert.equal(enriched.events[0].bgsTradeEligible,true);
+  assert.equal(enriched.events[0].profit,7000000);
+  assert.equal(enriched.events[0].provisional,undefined);
+}
+console.log('Re-audit: confirmed trade exclusion precedence, cost conflicts and voucher retry confirmation passed');
+
+// R1 exact independent audit fixture: localized replay after paid 10M
+// plus the malformed historical 36M gross correction. No ledger writes.
+{
+ const timestamp='2026-10-08T03:55:00Z',system='Diaba',faction='Mongrels';
+ const event=(event,fields)=>({event,timestamp,...fields});
+ const begin=[event('Location',{StarSystem:system,SystemAddress:123,Docked:true,StationName:'Port',StationType:'Orbis',StationFaction:{Name:faction},MarketID:42}),event('Cargo',{Count:0}),event('MarketBuy',{Type:'gold',Count:400,BuyPrice:110000,TotalCost:44000000})];
+ const sale=event('MarketSell',{Type:'gold',Type_Localised:'Or',Count:200,SellPrice:160000,TotalSale:32000000,AvgPricePaid:110000});
+ const parse=(sale,head=begin)=>parseJournal([...head,sale].map(JSON.stringify).join('\n'),[system]).events[0];
+ const fresh=parse(sale);
+ const old={...fresh,id:'2605c716c-old',commodity:'Or'};
+ delete old.commodityCode;delete old.blackMarket;delete old.stolenGoods;
+ const {matchVerifiedActivityHistory}=await import('../lib/order-activity.js');
+ const {buildRewardDryRun}=await import('../lib/reward-dry-run.js');
+ const {DEFAULT_REWARD_SETTINGS}=await import('../lib/reward-rules.js');
+ const current={cycleId:'one',orders:[{id:'sale',logicalKey:'sale-key',revision:1,task:'Sell goods for profit',system,faction,status:'active',reporting:{type:'trade',target:20},workCycle:{cycleId:'one',cycleStartedAt:'2026-10-08T00:00:00Z',cycleEndsAt:'2026-10-09T00:00:00Z'}}]};
+ const historyRecords=[{state:'applied',cycleId:'one',after:current,appliedAt:'2026-10-08T00:00:00Z',publicationId:'pub',afterHash:'test'}];
+ const paid=Object.freeze({kind:'verified_order',sourceCycleId:'one',ownerId:'pilot',sourceLogicalKey:'sale-key',amountCredits:10000000,status:'paid'});
+ const dry=async events=>(await buildRewardDryRun({current,historyRecords,accounts:[{userId:'pilot',matched:matchVerifiedActivityHistory(events.filter(x=>x.provisional!==true),current,{depth:7})}],ledgerEntries:[paid],rewardSettings:DEFAULT_REWARD_SETTINGS})).summary;
+ ledger.set('frontier-bgs-events:qa-paid-upgrade',JSON.stringify({events:[old]}));
+ assert.equal((await dry(await getEvents(e,'qa-paid-upgrade'))).wouldCreateCredits,0);
+ const replay=await mergeEventsWithResult(e,'qa-paid-upgrade',[fresh]);
+ assert.equal(replay.events.length,1);
+ assert.equal(replay.events[0].commodityCode,'gold');
+ assert.equal(summarizeEvents(replay.events).tradeEligibleProfit,10000000);
+ assert.equal((await dry(replay.events)).wouldCreateCredits,0);
+ assert.equal((await mergeEventsWithResult(e,'qa-paid-upgrade',[fresh])).changed,false);
+ assert.equal(paid.amountCredits,10000000);
+ // Two identical same-second transactions survive by ordinal.
+ ledger.set('frontier-bgs-events:qa-two-old',JSON.stringify({events:[old,{...old,saleOrdinal:2}]}));
+ const two=await mergeEventsWithResult(e,'qa-two-old',[fresh,{...fresh,saleOrdinal:2}]);
+ assert.equal(two.events.length,2);
+ assert.equal(summarizeEvents(two.events).tradeEligibleProfit,20000000);
+ // Different label with otherwise identical economics is not evidence of a
+ // translation. Preserve both, exclude them from automatic reward matching.
+ ledger.set('frontier-bgs-events:qa-ambiguous',JSON.stringify({events:[{...old,commodity:'Unknown historical label'}]}));
+ const uncertain=await mergeEventsWithResult(e,'qa-ambiguous',[fresh]);
+ assert.equal(uncertain.events.length,2);
+ assert(uncertain.events.every(r=>r.tradeReviewReason==='ambiguous_legacy_trade_identity'));
+ assert.equal(matchVerifiedActivity(uncertain.events,current).orderTotals.length,0);
+ assert.equal((await mergeEventsWithResult(e,'qa-ambiguous',[fresh])).changed,false);
+ // Already-existing duplicate pair must be guarded even without resync.
+ ledger.set('frontier-bgs-events:qa-read-pair',JSON.stringify({events:[old,fresh]}));
+ assert.equal((await getEvents(e,'qa-read-pair')).length,1);
+ assert.equal((await dry(await getEvents(e,'qa-read-pair'))).wouldCreateCredits,0);
+ const corrected=parse({...sale,AvgPricePaid:125000},[...begin.slice(0,2),{...begin[2],BuyPrice:125000,TotalCost:50000000}]);
+ const malformed={...corrected,total:36000000,profit:11000000};
+ ledger.set('frontier-bgs-events:qa-malformed',JSON.stringify({events:[malformed]}));
+ assert.equal(matchVerifiedActivity(await getEvents(e,'qa-malformed'),current).orderTotals.length,0);
+ const rejected=parseJournal([...begin,{...sale,TotalSale:36000000}].map(JSON.stringify).join('\n'),[system]).events;
+ assert.equal(rejected.length,0);
+ const repaired=await mergeEventsWithResult(e,'qa-malformed',[corrected]);
+ assert.equal(repaired.events.length,2,'Malformed historic evidence retained for review');
+ assert.equal(repaired.events.find(r=>r.total===36000000).tradeReviewReason,'historical_trade_arithmetic_invalid');
+ assert.equal(summarizeEvents(repaired.events).tradeEligibleProfit,7000000);
+ assert.equal(matchVerifiedActivity(repaired.events,current).orderTotals[0].contribution,7);
+}
+console.log('R1: historical localized replay produces no new paid entitlement; malformed and ambiguous history withheld');
