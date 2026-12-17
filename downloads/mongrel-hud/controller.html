@@ -1093,13 +1093,40 @@ main.intel-wide{width:100%;min-width:0}
 "use strict";
 var state=null,notesDirty=false,interactionUntil=0,mutationEpoch=0,mutationPending=0,mutationQueue=Promise.resolve();
 var controllerReady=false,pairBusy=false;
+var stateRequestSeq=0,stateAcceptedSeq=0,routeDeadline=0,displayedCopyContext=null;
+function routeClock(){return typeof performance!=="undefined"&&typeof performance.now==="function"?performance.now():Date.now()}
+function routeLeaseCurrent(){return routeClock()<routeDeadline}
+function invalidateRouteDisplay(){
+  routeDeadline=0;displayedCopyContext=null;
+  if(!state)return;
+  state.routeObservationFresh=false;state.routeCopyAllowed=false;state.routeCopyContext=null;
+  if(state.scout){
+    var sc=state.scout,nav=sc.navigation||{},route=(sc.siteFeed||{}).navigationRoute;
+    if(!sc.savedNavigation&&route&&route.id===nav.routeId){
+      sc.savedNavigation={id:route.id,ship:route.ship,destination:route.destination,waypoints:route.waypoints||[],
+        waypointIndex:Number.isInteger(nav.waypointIndex)?nav.waypointIndex:-1,nextSystem:nav.nextSystem||"",savedOnly:true};
+    }
+    sc.navigation=null;
+  }
+}
+function expireRouteDisplay(){
+  if(state&&state.routeObservationFresh===true&&!routeLeaseCurrent()){
+    invalidateRouteDisplay();renderRouteControls();renderDataDisplay();
+  }
+}
+function acceptState(next,started){
+  state=next;
+  var budget=Number(next.routeFreshnessMs);
+  routeDeadline=Number.isFinite(budget)&&budget>0&&budget<=5000?started+budget:0;
+  if(!routeLeaseCurrent()||next.connected!==true||next.routeObservationFresh!==true)invalidateRouteDisplay();
+}
 function pairNotice(message){el("pairNotice").textContent=message}
 async function pairController(){
   if(pairBusy)return;
   if(!controllerReady){pairNotice("Controller initialization failed. Reload the page.");return}
   var pin=el("pin").value.trim(),button=el("pairButton");
   if(!/^\d{6}$/.test(pin)){pairNotice("Invalid six-digit PIN.");return}
-  pairBusy=true;button.disabled=true;pairNotice("Pairing with Mongrel HUD…");
+  pairBusy=true;stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();button.disabled=true;pairNotice("Pairing with Mongrel HUD…");
   var accepted=false;
   try{
     var result=await api("/api/pair",{pin:pin},10000);
@@ -2421,8 +2448,8 @@ async function waitForVoiceTest(requestId,label){
   while(Date.now()<deadline){
     await sleep(250);
     try{
-      var next=await api("/api/state"),status=next.voiceStatus||{};
-      state=next;render();
+      // A voice-status read must not overwrite the ordered controller state.
+      var next=await api("/api/state",undefined,4000),status=next.voiceStatus||{};
       if(status.workerAlive===false){
         el("voiceNotice").textContent=label+" failed · voice worker stopped";
         return false;
@@ -2587,7 +2614,7 @@ function renderRouteControls(){
   var scout=(state&&state.scout)||{},nav=scout.navigation||{};
   var feed=(scout.siteFeed)||{},observed=feed.navigationRoute||null;
   var saved=scout.savedNavigation||null;
-  var fresh=!!(state&&state.connected&&state.routeObservationFresh===true);
+  var fresh=!!(state&&state.connected&&state.routeObservationFresh===true&&routeLeaseCurrent());
   var unverified=!fresh||!!(scout.siteFeedStatus&&scout.siteFeedStatus.ok===false);
   var active=unverified?null:(routeCloudLoaded?routeCloudActive:observed);
   if(!active||nav.routeId!==active.id||(!nav.active&&!nav.completed)){
@@ -2629,7 +2656,11 @@ function renderRouteControls(){
   el("routeStop").disabled=routeControlBusy || !state.connected || !(active||observed||routeCloudActive);
   el("routePlot").disabled=routeControlBusy || !state.connected;
   el("routeCheck").disabled=routeControlBusy || !state.connected || !routePendingId;
-  el("routeCopyNext").disabled=routeControlBusy || !state.connected || state.routeCopyAllowed!==true || !activeNow || !nav.active || nav.refuelPending || !nav.nextSystem || !nav.routeId;
+  var ctx=state.routeCopyContext;
+  displayedCopyContext=fresh&&activeNow&&nav.active&&!nav.refuelPending&&state.routeCopyAllowed===true&&ctx
+    &&ctx.sessionId===scout.sessionId&&ctx.routeId===nav.routeId&&ctx.activatedAt===observed?.activatedAt
+    &&ctx.waypointIndex===nav.waypointIndex&&ctx.nextSystem===nav.nextSystem?Object.freeze({...ctx}):null;
+  el("routeCopyNext").disabled=routeControlBusy||!displayedCopyContext;
   el("routeReplot").disabled=routeControlBusy || !state.connected || !(active||route) || !(active&&active.destination||route&&route.destination);
   renderFlightManifest(saved||route,active,nav);
   renderCarrierRoute();
@@ -3620,19 +3651,20 @@ async function restoreSavedCarrierPlan(){
 async function load(force,pairing){
   if(!pairing&&pairBusy)return;
   if(!force&&(mutationPending||Date.now()<interactionUntil))return;
-  var epoch=mutationEpoch;
+  var epoch=mutationEpoch,seq=++stateRequestSeq,started=routeClock();
   try{
-    var next=await api("/api/state",undefined,pairing?10000:undefined);
-    if((!pairing&&pairBusy)||epoch!==mutationEpoch||mutationPending)return;
-    state=next;
+    var next=await api("/api/state",undefined,pairing?10000:4000);
+    if((!pairing&&pairBusy)||epoch!==mutationEpoch||mutationPending||seq<=stateAcceptedSeq)return;
+    stateAcceptedSeq=seq;
+    acceptState(next,started);
     render();
     el("pair").classList.add("hidden");
     restoreSavedCarrierPlan();
   }catch(e){
-    if(!pairing&&pairBusy)return;
+    if((!pairing&&pairBusy)||epoch!==mutationEpoch||seq<=stateAcceptedSeq)return;
+    stateAcceptedSeq=seq;
     if(state){
-      state.connected=false;state.routeObservationFresh=false;state.routeCopyAllowed=false;
-      if(state.scout)state.scout.navigation=null;
+      state.connected=false;invalidateRouteDisplay();
       renderRouteControls();
       renderDataDisplay();
     }
@@ -3792,13 +3824,19 @@ el("hudNotes").addEventListener("input",function(){notesDirty=true;el("notesNoti
 el("saveHudNotes").onclick=async function(){try{var r=await api("/api/notes",{notes:el("hudNotes").value});notesDirty=false;el("notesNotice").textContent="Saved";state.notes=r.notes;await load()}catch(e){el("notesNotice").textContent=e.message}};
 el("scanTargetLoadout").onclick=async function(){try{var r=await api("/api/target-scan",{});state=state||{};if(r.scan)state.targetScan=r.scan;render();await load(true)}catch(e){el("targetScanStatus").textContent="Scan failed · "+e.message}};
 el("routeCopyNext").onclick=async function(){
-  if(routeControlBusy||!state||state.connected!==true||state.routeObservationFresh!==true||state.routeCopyAllowed!==true||el("routeCopyNext").disabled)return;
+  expireRouteDisplay();
+  if(routeControlBusy||!state||state.connected!==true||!routeLeaseCurrent()||!displayedCopyContext||el("routeCopyNext").disabled)return;
+  var expected=displayedCopyContext;
   routeControlBusy=true;renderRouteControls();
   try{
-    var r=await api("/api/route",{action:"copy"});
+    var r=await api("/api/route",{action:"copy",routeId:expected.routeId,copyContext:expected},4000);
     if(!r.ok)throw new Error(String(r.error||"copy_failed"));
     el("routeNotice").textContent="Scout queued "+String(r.nextSystem||"the next waypoint")+" for Serenity's Windows clipboard.";
-  }catch(e){el("routeNotice").textContent="Copy failed · "+e.message}
+  }catch(e){
+    el("routeNotice").textContent="Copy failed · "+e.message;
+    stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();renderRouteControls();
+    await load(true);
+  }
   finally{routeControlBusy=false;renderRouteControls()}
 };
 el("routeReplot").onclick=async function(){
@@ -4113,7 +4151,12 @@ if(status==="duplicate_review_local"&&r.deposit.site&&r.deposit.site.id){
   reviewButton.classList.remove("hidden");
 }
 notice.className="notice "+(status.includes("duplicate_review")?"review":"success");notice.textContent=status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=e.message}};
-showControllerTab("hud");controllerReady=true;pairNotice("");load();setInterval(load,1000);
+showControllerTab("hud");controllerReady=true;pairNotice("");load();setInterval(load,1000);setInterval(expireRouteDisplay,200);
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();if(state)renderRouteControls()}
+  else{expireRouteDisplay();load(true)}
+});
+if(typeof window!=="undefined")window.addEventListener("pageshow",function(){expireRouteDisplay();load(true)});
 })();
 </script>
 </body>

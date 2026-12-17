@@ -327,3 +327,27 @@ scout._hud_state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=360)
 queued.callbacks[0]()
 assert queued.copies==[]
 print("R5 legacy Scout: stale observation and queued callback blocked; fresh recovery verified")
+
+# A paired copy must carry the displayed context through the owner-thread
+# callback, not silently resolve a new next target on the same route.
+scout._hud_state["updatedAt"]=datetime.now(timezone.utc).isoformat()
+scout._hud_state["system"]={"name":"START"}
+scout.config.set(scout.KEY_NAV_AUTO_COPY,-1)
+scout._refresh_route_navigation()
+expected=scout._route_copy_context(scout._hud_state)
+assert expected and expected["nextSystem"]=="NEUTRON 1"
+assert scout._hud_route_control("copy")["error"]=="route_context_changed"
+queued=DeferredWidget()
+scout._status_label=queued
+assert scout._hud_route_control("copy",copy_context=expected)["ok"]
+scout._hud_state["system"]={"name":"NEUTRON 1"}
+scout._refresh_route_navigation()
+queued.callbacks[0]()
+assert queued.copies==[]
+assert scout._hud_route_control("copy",copy_context=expected)["error"]=="route_context_changed"
+fresh=scout._route_copy_context(scout._hud_state)
+assert fresh["nextSystem"]=="NEUTRON 2"
+assert scout._hud_route_control("copy",copy_context=fresh)["ok"]
+queued.callbacks[-1]()
+assert queued.copies==["NEUTRON 2"]
+print("R5 bound manual copy: obsolete displayed and queued waypoint blocked, current target copied once")

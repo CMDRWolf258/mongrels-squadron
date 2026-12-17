@@ -654,14 +654,14 @@ class NavigationFreshnessTests(unittest.TestCase):
         app=object.__new__(hud.MongrelHudApp)
         app.lock=threading.RLock()
         app.last_scout_success_monotonic=time.monotonic()
-        route={"id":"test-route","autoCopy":True,"destination":"Final","waypoints":[{"system":"Start"},{"system":"Next"},{"system":"Final"}]}
-        nav={"active":True,"routeId":"test-route","waypointIndex":0,"waypointCount":3,
+        route={"id":"12345678-1234-1234-1234-123456789abc","activatedAt":datetime.now(timezone.utc).isoformat(),"autoCopy":True,"destination":"Final","waypoints":[{"system":"Start"},{"system":"Next"},{"system":"Final"}]}
+        nav={"active":True,"routeId":route["id"],"waypointIndex":0,"waypointCount":3,
              "nextSystem":"Next","destination":"Final","autoCopyEnabled":False,"refuelPending":True}
-        state={"sessionId":"fixture","updatedAt":datetime.now(timezone.utc).isoformat(),
+        state={"sessionId":"fixture","commander":"Fixture","ship":{"name":"Ship","shipId":"42"},"updatedAt":datetime.now(timezone.utc).isoformat(),
                "system":{"name":"Start"},"siteFeed":{"navigationRoute":route},
                "siteFeedStatus":{"ok":True},"navigation":nav}
         app.snapshot=hud.ScoutSnapshot(state,True,"")
-        app.navigation_arrival={"routeId":"test-route","kind":"waypoint","system":"Start","atMonotonic":time.monotonic()}
+        app.navigation_arrival={"routeId":route["id"],"kind":"waypoint","system":"Start","atMonotonic":time.monotonic()}
         app._draw_title=Mock(return_value=20)
         app._draw_text=Mock()
         def render(panel):
@@ -700,13 +700,20 @@ class NavigationFreshnessTests(unittest.TestCase):
         state["siteFeedStatus"]["ok"]=True
         route["id"]="different"
         self.assertIn("UNVERIFIED",render("navcourse"))
-        route["id"]="test-route"
+        route["id"]="12345678-1234-1234-1234-123456789abc"
         self.assertIn("ROUTE ACTIVE",render("navcourse"))
         nav["refuelPending"]=False
         self.assertTrue(app._route_manual_copy_allowed(state))
         with patch.object(hud,"request_scout_json",return_value={"ok":True}) as request:
-            self.assertTrue(app.route_control("copy")["ok"])
+            expected=hud._route_copy_context(state)
+            self.assertIsNotNone(expected)
+            self.assertEqual(app.route_control("copy")["error"],"route_context_changed")
+            self.assertEqual(app.route_control("copy",copy_context={**expected,"nextSystem":"Different"})["error"],"route_context_changed")
+            request.assert_not_called()
+            self.assertTrue(app.route_control("copy",copy_context=expected)["ok"])
             request.assert_called_once()
+            forwarded=json.loads(request.call_args.args[0].data)
+            self.assertEqual(forwarded["copyContext"],expected)
         for stamp,connected,lag in ((301,True,0),(0,False,0),(0,True,6)):
             state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=stamp)).isoformat()
             app.snapshot.connected=connected

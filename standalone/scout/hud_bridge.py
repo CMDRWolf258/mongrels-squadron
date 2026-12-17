@@ -37,6 +37,21 @@ PORT=43857
 MAX_AGE=5
 MAX_BODY=3*1024*1024
 
+def _route_copy_context(state):
+    nav = state.get("navigation") or {}
+    route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+    ship = state.get("ship") or {}
+    context = {"sessionId":state.get("sessionId"),"routeId":route.get("id"),
+               "activatedAt":route.get("activatedAt"),"waypointIndex":nav.get("waypointIndex"),
+               "nextSystem":nav.get("nextSystem"),"commander":state.get("commander"),
+               "shipId":str(ship.get("shipId") or ""),"ship":ship.get("name")}
+    if (not all(isinstance(context[k],str) and 0<len(context[k])<=180
+                for k in ("sessionId","routeId","activatedAt","nextSystem","commander","ship"))
+            or type(context["waypointIndex"]) is not int
+            or not 0<=context["waypointIndex"]<512):
+        return None
+    return context
+
 def ship_type(value):
     value=label(value)
     if value.casefold()=="mediumsmuggler01":
@@ -626,7 +641,7 @@ class HudBridge:
                 copy_context=self._copy_context()
                 if copy_context is None:
                     return fail("route_or_fuel_unavailable")
-                if command["routeId"] and command["routeId"]!=copy_context[1]:
+                if (command["routeId"] and command["routeId"]!=copy_context[1]) or command.get("copyContext")!=_route_copy_context(self.state):
                     return fail("route_context_changed")
                 future=Future()
                 self.route_pending=(copy_context,future)

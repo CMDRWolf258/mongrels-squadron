@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.79 — Bound waypoint copy and controller freshness lease
+
+Late state responses cannot roll the paired display backward. Copy Next requires the rendered session, route activation and waypoint context, and expires even when polling hangs. Update Scout as well; old unbound copy requests fail closed.
+
 ## Mongrel HUD 0.18.78 — Route authority across paired surfaces
 
 Route Director and paired controller consume the same observation freshness decision. Stale, mismatched or disconnected guidance is unverified, and Copy Next is rechecked at both HUD and Scout boundaries. No navigation activation changes.

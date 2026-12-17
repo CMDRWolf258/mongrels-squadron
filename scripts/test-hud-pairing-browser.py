@@ -123,6 +123,7 @@ with tempfile.TemporaryDirectory() as tmp:
         from datetime import datetime, timezone, timedelta
         call(prefix+"/window/rect",{"width":768,"height":1024})
         route={"id":"12345678-1234-1234-1234-123456789012","ship":"Fixture Ship","autoCopy":True,
+               "activatedAt":datetime.now(timezone.utc).isoformat(),
                "destination":"Destination","waypoints":[{"system":"Sol"},{"system":"Destination"}]}
         nav={"active":True,"routeId":route["id"],"waypointIndex":0,"waypointCount":2,
              "nextSystem":"Destination","destination":"Destination","autoCopyEnabled":True}
@@ -143,6 +144,100 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return document.getElementById('routeCurrent').textContent.includes('UNVERIFIED') && document.getElementById('routeCopyNext').disabled")
         poll_once({**snapshot,"sessionId":"fixture-session-2"})
         print("R5: actual paired controller fresh, 360s observation, 6s poll lag and disconnect")
+
+        # Independent R5 timing probes. Use the real legacy Scout, actual
+        # paired HTTP handler, browser DOM and a fake Tk clipboard. Only
+        # response delivery is delayed; no external route or clipboard I/O.
+        from copy import deepcopy
+        fixture=(ROOT/"scripts/test-scout-route-clipboard.py").resolve()
+        ns={"__file__":str(fixture)}
+        exec(compile(fixture.read_text().split("scout._refresh_route_navigation()",1)[0],str(fixture),"exec"),ns)
+        scout,widget=ns["scout"],ns["widget"]
+        scout.config.set(scout.KEY_NAV_AUTO_COPY,-1)
+        flight=ns["route"]
+        flight.update(id="12345678-1234-1234-1234-123456789012",
+                      activatedAt=(datetime.now(timezone.utc)-timedelta(seconds=600)).isoformat(),
+                      source=flight["waypoints"][0]["system"])
+        scout._hud_state["commander"]="Fixture"
+        scout._hud_state["ship"]["shipId"]="42"
+        scout._hud_state["siteFeed"]["viewer"]={"access":"site_admin"}
+        def observe(index,age=0):
+            scout._hud_state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=age)).isoformat()
+            scout._hud_state["system"]["name"]=flight["waypoints"][index]["system"]
+            scout._refresh_route_navigation()
+            poll_once(deepcopy(scout._hud_state))
+        def local_copy(request,*args,**kwargs):
+            body=json.loads(request.data)
+            assert body["action"]=="copy"
+            return scout._hud_route_control("copy",body.get("routeId",""),copy_context=body.get("copyContext"))
+        def next_is(name):
+            return "return document.getElementById('routeCurrent').textContent.includes("+json.dumps("NEXT "+name)+") && !document.getElementById('routeCopyNext').disabled"
+        def no_live():
+            return "return document.getElementById('routeCurrent').textContent.toUpperCase().includes('UNVERIFIED') && document.getElementById('routeCopyNext').disabled"
+        observe(0,296)
+        wait(next_is("TEST NEUTRON A"))
+        # Hold responses at the browser boundary (including already
+        # successful response objects); simulate a hung fetch ignoring abort.
+        execute("""window.r5Fetch=window.fetch;window.r5Held=[];window.r5Mode='all';window.r5Copies=[];
+            window.fetch=async function(path,opt){
+              if(path==='/api/route'&&opt?.method==='POST')window.r5Copies.push(JSON.parse(opt.body));
+              const response=await window.r5Fetch(path,opt);
+              if(path==='/api/state'&&(window.r5Mode==='all'||(window.r5Mode==='one'&&!window.r5Held.length)))
+                return new Promise(resolve=>window.r5Held.push({resolve,response}));
+              return response;
+            }""")
+        with patch.object(hud,"request_scout_json",side_effect=local_copy):
+            # Probe A: expiry without any response/error reaching load().
+            wait("return window.r5Held.length>0")
+            time.sleep(6.55)
+            assert execute(no_live())
+            observe(1)
+            execute("document.getElementById('routeCopyNext').onclick()")
+            assert not widget.copies
+            assert execute("return window.r5Copies.length")==0
+            # Release expired responses only after a fresh state is visible.
+            execute("window.r5Mode='off'")
+            wait(next_is("Diaba"))
+            execute("window.r5Held.splice(0).forEach(x=>x.resolve(x.response))")
+            time.sleep(.2)
+            assert execute(next_is("Diaba"))
+            # Reset the fixture's observed route by a new activation, not by
+            # mutating its checkpoint behind the actual navigation runtime.
+            flight["activatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=300)).isoformat()
+            observe(0,1)
+            wait(next_is("TEST NEUTRON A"))
+            # Probe B: hold exactly one successful response; accept a newer
+            # waypoint then release the old response. Never roll backward.
+            execute("window.r5Held=[];window.r5Mode='one'")
+            wait("return window.r5Held.length===1")
+            observe(1)
+            wait(next_is("Diaba"))
+            execute("window.r5Mode='off';window.r5Held[0].resolve(window.r5Held[0].response)")
+            time.sleep(.1)
+            assert execute(next_is("Diaba"))
+            assert not widget.copies
+            # Additional A/B control: the old display is still inside its
+            # lease but Scout has advanced. Real HTTP request must reject.
+            flight["activatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=200)).isoformat()
+            observe(0,1)
+            wait(next_is("TEST NEUTRON A"))
+            execute("window.r5Mode='all';window.r5Held=[]")
+            observe(1)
+            assert execute(next_is("TEST NEUTRON A"))
+            execute("document.getElementById('routeCopyNext').onclick()")
+            wait("return document.getElementById('routeNotice').textContent.includes('Copy failed')")
+            assert not widget.copies
+            assert execute("return window.r5Copies.at(-1).copyContext.nextSystem")== "TEST NEUTRON A"
+            execute("window.r5Mode='off';window.r5Held.splice(0).forEach(x=>x.resolve(x.response))")
+            wait(next_is("Diaba"))
+            execute("document.getElementById('routeCopyNext').onclick()")
+            wait("return document.getElementById('routeNotice').textContent.includes('Scout queued Diaba')")
+            assert widget.copies==["Diaba"]
+            assert execute("return window.r5Copies.at(-1).copyContext.nextSystem")=="Diaba"
+        execute("window.fetch=window.r5Fetch;window.r5Mode='off'")
+        poll_once({**snapshot,"sessionId":"fixture-session-2"})
+        print("R5 timing: hung polls expire, late successes ignored, obsolete tap rejected, exact displayed copy succeeds once")
+
         # Real browser layout checks at representative narrow and tablet widths.
         # Only local synthetic labels are injected; no gameplay or provider requests.
         for width in (390,768,1024):

@@ -1128,8 +1128,15 @@ with TemporaryDirectory() as tmp:
                 except HTTPError as e:
                     with e:
                         return e.code,json.load(e)
+            from hud_bridge import _route_copy_context
+            expected=_route_copy_context(hud.state)
+            assert expected is not None
+            copy_command={"action":"copy","routeId":expected["routeId"],"copyContext":expected}
             assert post_route({"action":"copy"},False)[0]==403
-            assert post_route({"action":"copy","routeId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})[1]["error"]=="route_context_changed"
+            assert post_route({"action":"copy"})[1]["error"]=="invalid_route_action"
+            assert post_route({**copy_command,"routeId":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"})[1]["error"]=="route_context_changed"
+            assert post_route({**copy_command,"copyContext":{**expected,"nextSystem":"Different"}})[1]["error"]=="route_context_changed"
+            assert post_route({**copy_command,"copyContext":{**expected,"waypointIndex":1}})[1]["error"]=="route_context_changed"
             assert hud.route_pending is None
             assert copied.call_count==1
             # A cached navigation view from a different active route must not copy.
@@ -1141,7 +1148,7 @@ with TemporaryDirectory() as tmp:
             with hud.lock:
                 hud.state["navigation"]["routeId"]=original_route_id
             with ThreadPoolExecutor(max_workers=1) as worker:
-                future=worker.submit(post_route,{"action":"copy"})
+                future=worker.submit(post_route,copy_command)
                 for _ in range(100):
                     with hud.lock:
                         if hud.route_pending is not None:
@@ -1150,10 +1157,24 @@ with TemporaryDirectory() as tmp:
                 hud.process_clipboard(copied)
                 assert future.result(timeout=5)[1]["ok"]
             assert copied.call_count==2
+            # Advance the matching route's displayed context after the request
+            # was accepted but before the owner thread writes. No copy.
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                future=worker.submit(post_route,copy_command)
+                for _ in range(100):
+                    with hud.lock:
+                        if hud.route_pending is not None:
+                            hud.state["navigation"]["waypointIndex"]=1
+                            break
+                    sleep(.01)
+                hud.process_clipboard(copied)
+                assert future.result(timeout=5)[1]["error"]=="route_context_changed"
+            assert copied.call_count==2
+            hud.publish(sample,route_authority=auth)
             # Explicit request passes its initial gate, but expires before
             # the owner thread handles the queued copy.
             with ThreadPoolExecutor(max_workers=1) as worker:
-                future=worker.submit(post_route,{"action":"copy"})
+                future=worker.submit(post_route,copy_command)
                 for _ in range(100):
                     with hud.lock:
                         if hud.route_pending is not None:
