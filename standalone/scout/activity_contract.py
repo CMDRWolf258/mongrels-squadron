@@ -33,14 +33,16 @@ def commodity_display(value,localized=None):
     return special.get(compact," ".join(word.capitalize() for word in raw.split()))
 
 
-def build(row,event,station):
+def build(row,event,station,*,occurrence_only=False):
     """Conservative shape compatible with the existing server normalizer.
 
     A successfully shaped row is still historical, not an authorization,
     verified contribution, or upload-eligible event.
     """
     kind=row["event"]
-    if row["status"]!="candidate" and not (kind=="ColonisationConstructionDepot" and row["status"]=="depot_observation"):
+    if occurrence_only and kind!="MarketSell":
+        return None
+    if not occurrence_only and row["status"]!="candidate" and not (kind=="ColonisationConstructionDepot" and row["status"]=="depot_observation"):
         return None
     sid=safe_address(row.get("systemAddress"))
     system=text(row.get("system"),140)
@@ -59,6 +61,15 @@ def build(row,event,station):
             return None
         code=re.sub(r"[^a-z0-9]+","",re.sub(r"_name;?$","",raw,flags=re.I).casefold())
         code={"limpets":"drones","lowtemperaturediamonds":"lowtemperaturediamond"}.get(code,code)
+        if occurrence_only:
+            # Frontier numbers every arithmetically valid sale, including
+            # illicit, zero-cost and unverified-origin occurrences.
+            if not all((n,total,price,code,base["station"])) or total!=price*n:
+                return None
+            # A malformed non-null cost is rejected by Frontier too.
+            if event.get("AvgPricePaid") is not None and (paid is None or paid*n>MAX_SAFE):
+                return None
+            return {**base,"commodityCode":code,"count":n,"total":total,"sellPrice":price}
         if not all((n,total,paid,price,commodity,base["station"],base["stationFaction"],base["stationType"])):
             return None
         if total!=price*n or total<=paid*n or row.get("tradeSource")!="station_market":
