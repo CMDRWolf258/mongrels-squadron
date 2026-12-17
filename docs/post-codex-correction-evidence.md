@@ -53,9 +53,10 @@ provisioning jobs are intentional, not evidence of deployment.
   published candidate-channel release or a production reporting approval.
 - Standalone 0.1.0-dev.1: same main revision, run 49915406363 first attempt
   failed at packaged WebView2 wait_loaded, despite executable self-test
-  passing. A single retry requested; inspect latest result and retain
-  failure history. No assertion weakened. Do not claim pass from PR tests
-  alone if the post-merge build fails.
+  passing. Retry failed at the same stage (job 153855677496). The underlying
+  cause is not established. PR #535 isolates the renderer profile and adds
+  explicit failure diagnostics; its package qualification is pending.
+  No assertion weakened. Do not claim pass from PR tests alone.
 - Advanced renderer Qt 6.8.3: #533 internal Windows candidate build and
   native tests succeeded, inventory artifact 17054745763. No redistribution
   approval. No claim that a Windows runner is actual Elite gameplay.
