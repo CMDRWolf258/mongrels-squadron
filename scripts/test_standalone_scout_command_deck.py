@@ -318,3 +318,39 @@ if (-not $HudOnly -or $ScoutPid -ne 123 -or $ScoutExe -ne 'C:\Fixture Folder\Mon
     args,env=command_for(ps,fixture,"wrong","wrong",123)
     assert subprocess.run(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20).returncode!=0
     print("Native PowerShell invocation transported paths and returned failure safely")
+
+# The private renderer gets its own profile and explicitly reports a failed
+# startup, never a success exit after its loaded-event timeout.
+from unittest.mock import patch
+from command_deck_host import main as renderer_main
+from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+from threading import Event
+class FakeEvent:
+    def __init__(self): self.callbacks=[]
+    def __iadd__(self,callback): self.callbacks.append(callback); return self
+    def wait(self,timeout): return False
+class FakeWindow:
+    def __init__(self):
+        self.events=SimpleNamespace(**{k:FakeEvent() for k in ("shown","before_load","loaded")})
+        self.gui=SimpleNamespace(renderer="edgechromium")
+        self.destroyed=Event()
+    def destroy(self): self.destroyed.set()
+profiles=[]
+window=FakeWindow()
+def start(callback,**options):
+    profile=Path(options["storage_path"])
+    assert profile.is_dir() and options["private_mode"] and options["gui"]=="edgechromium"
+    profiles.append(profile)
+    for fn in window.events.shown.callbacks: fn()
+    callback()
+    assert window.destroyed.wait(3)
+with TemporaryDirectory() as directory:
+    report=Path(directory)/"failure.json"
+    fake=SimpleNamespace(create_window=lambda *a,**k:window,start=start)
+    with patch.dict(sys.modules,{"webview":fake}):
+        assert renderer_main(["--self-test",str(report)])==1
+    result=json.loads(report.read_text(encoding="utf-8"))
+    assert result=={"ok":False,"stage":"wait_loaded","events":{"shown":True,"before_load":False,"loaded":False},"renderer":"edgechromium"}
+    assert len(profiles)==1 and not profiles[0].exists()
+print("Private WebView2 profile, startup failure exit and diagnostic checkpoint passed")
