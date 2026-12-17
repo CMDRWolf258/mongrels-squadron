@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -369,6 +369,30 @@ async function drain(h, expected) {
     {id:'galaxy-route',routeType:'galaxy_exact_jumps',waypoints:[{system:'Start'},{system:'Scoop B',fuelStop:true},{system:'End'}]},null,{});
   assert.match(h.node('routeManifest').innerHTML,/REFUEL/);
   assert.equal(h.requests.length,2,'Galaxy plotting never activates a route');
+}
+{
+  // Snapshot ordering is independent from HTTP request numbering. A restart
+  // may legitimately reset the revision; prior generations cannot return.
+  const h=harness(),c=h.controller;
+  const a='a'.repeat(32),b='b'.repeat(32);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:a,controllerRevision:1}),true);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:a,controllerRevision:3}),true);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:a,controllerRevision:2}),false);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:a,controllerRevision:3}),false);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:b,controllerRevision:1}),true);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:a,controllerRevision:4}),false);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:b,controllerRevision:2}),true);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:b,controllerRevision:1}),false);
+  assert.equal(c.acceptSnapshotOrder({controllerGeneration:b,controllerRevision:true}),false);
+  const old={routeObservationFresh:true,routeCopyAllowed:true};
+  assert.equal(c.acceptSnapshotOrder(old),false);
+  assert.equal(old.routeObservationFresh,false);
+  assert.equal(old.routeCopyAllowed,false);
+  const first=harness().controller,unversioned={routeObservationFresh:true,routeCopyAllowed:true};
+  assert.equal(first.acceptSnapshotOrder(unversioned),true);
+  assert.equal(unversioned.routeObservationFresh,false);
+  assert.equal(unversioned.routeCopyAllowed,false);
+  console.log('R5 snapshot revision ordering, restart fence and unversioned route safety passed');
 }
 {
   const h=harness();
