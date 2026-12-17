@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.41"
+PLUGIN_VERSION = "1.14.42"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -2340,6 +2340,7 @@ class _HudBridgeHandler(BaseHTTPRequestHandler):
             action = str(body.get("action") or "")
             route_id = str(body.get("routeId") or "")[:90]
             result = _hud_route_control(action, route_id,
+                                        copy_context=body.get("copyContext"),
                                         destination=str(body.get("destination") or "")[:140],
                                         efficiency=body.get("efficiency", 60),
                                         mode=str(body.get("mode") or "neutron")[:20],
@@ -2434,7 +2435,7 @@ def _hud_site_manifest_endpoint() -> str:
     return f"{parsed.scheme}://{parsed.netloc}/api/hud/manifest"
 
 
-def _hud_route_control(action: str, route_id: str = "", *, destination: str = "", efficiency: Any = 60, mode: str = "neutron", system: str = "", ship: str = "", source: str = "", used_capacity: Any = None, tank_fuel: Any = None, stored_tritium: Any = None, determine_tritium: bool = True) -> dict[str, Any]:
+def _hud_route_control(action: str, route_id: str = "", *, copy_context: Any = None, destination: str = "", efficiency: Any = 60, mode: str = "neutron", system: str = "", ship: str = "", source: str = "", used_capacity: Any = None, tank_fuel: Any = None, stored_tritium: Any = None, determine_tritium: bool = True) -> dict[str, Any]:
     """On-demand route controls via the already paired HUD and Scout token.
 
     No new background polling. Never return the token or private site errors
@@ -2442,7 +2443,9 @@ def _hud_route_control(action: str, route_id: str = "", *, destination: str = ""
     """
     if action == "copy":
         # The paired HUD explicitly requests this on Serenity. No cloud write.
-        return _refresh_route_navigation(force_copy=True)
+        if not isinstance(copy_context,dict) or type(copy_context.get("waypointIndex")) is not int:
+            return {"ok":False,"error":"route_context_changed"}
+        return _refresh_route_navigation(force_copy=True, expected_copy_context=copy_context)
     endpoint = _hud_site_manifest_endpoint().rsplit("/", 1)[0] + "/route"
     token = (config.get_str(KEY_TOKEN) or "").strip()
     if not token:
@@ -2853,7 +2856,22 @@ def _route_observation_fresh(state):
                 and state.get("sessionId") == _hud_session_id)
 
 
-def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
+def _route_copy_context(state):
+    nav = state.get("navigation") or {}
+    route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+    ship = state.get("ship") or {}
+    context = {"sessionId":state.get("sessionId"),"routeId":route.get("id"),
+               "activatedAt":route.get("activatedAt"),"waypointIndex":nav.get("waypointIndex"),
+               "nextSystem":nav.get("nextSystem"),"commander":state.get("commander"),
+               "shipId":str(ship.get("shipId") or ""),"ship":ship.get("name")}
+    if (not all(isinstance(context[k],str) and 0<len(context[k])<=180
+                for k in ("sessionId","routeId","activatedAt","nextSystem","commander","ship"))
+            or type(context["waypointIndex"]) is not int
+            or not 0<=context["waypointIndex"]<512):
+        return None
+    return context
+
+def _refresh_route_navigation(force_copy: bool = False, *, expected_copy_context=None) -> dict[str, Any]:
     """Advance ONLY on the next confirmed waypoint; preserve progress on EDMC
     restart; explicitly re-copy without writing to Cloudflare.
 
@@ -2994,6 +3012,8 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
             return {"ok": False, "error": "route_complete"} if force_copy else {"ok": True, "completed": True}
         if refuel_pending:
             return {"ok": False, "error": "refuel_before_next_jump"} if force_copy else {"ok": True, "refuelPending": True}
+        if expected_copy_context is not None and _route_copy_context(_hud_state) != expected_copy_context:
+            return {"ok":False,"error":"route_context_changed"}
         marker = f"{route_id}:{_nav_index}:{next_system}"
         if force_copy:
             # A paired user's explicit press may re-copy the current waypoint.
@@ -3020,6 +3040,7 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                 current_ship = str((_hud_state.get("ship") or {}).get("name") or "").strip()
                 navigation = _hud_state.get("navigation") or {}
                 if (not _route_observation_fresh(_hud_state)
+                        or (expected_copy_context is not None and _route_copy_context(_hud_state)!=expected_copy_context)
                         or navigation.get("active") is not True
                         or navigation.get("routeId") != route_id
                         or navigation.get("waypointIndex") != _nav_index
@@ -3037,11 +3058,11 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                         or _nav_index >= len(names) - 1
                         or marker != f"{route_id}:{_nav_index}:{next_system}"):
                     return
-            widget.clipboard_clear()
-            widget.clipboard_append(next_system)
-            widget.update_idletasks()
-            with _hud_condition:
+                # Keep the observed context locked through the clipboard write.
+                widget.clipboard_clear()
+                widget.clipboard_append(next_system)
                 _nav_copied = marker
+            widget.update_idletasks()
         except (tk.TclError, RuntimeError):
             pass
         finally:
