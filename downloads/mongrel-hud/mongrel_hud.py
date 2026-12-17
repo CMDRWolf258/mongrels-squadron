@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.79"
+APP_VERSION = "0.18.80"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -3399,6 +3399,10 @@ class MongrelHudApp:
         self.controller_html = controller_html
         self.lock = threading.RLock()
         self.snapshot = ScoutSnapshot({})
+        # A generation belongs to this HUD process, not the Scout session.
+        # Revisions order samples even when HTTP handlers run concurrently.
+        self.controller_generation = secrets.token_hex(16)
+        self.controller_revision = 0
         self.navigation_arrival: dict[str, Any] = {}
         self.deck_lock = threading.Lock()
         self.deck_binding_cache = None
@@ -7854,6 +7858,10 @@ class MongrelHudApp:
     def controller_state(self) -> dict[str, Any]:
         with self.lock:
             state = self.scout_state()
+            connected = self.snapshot.connected
+            self.controller_revision += 1
+            revision = self.controller_revision
+            generation = self.controller_generation
             budget = self._route_freshness_budget_ms(state)
             route_fresh = budget > 0
             copy_context = _route_copy_context(state) if self._route_manual_copy_allowed(state) else None
@@ -7862,14 +7870,14 @@ class MongrelHudApp:
         state = self._controller_navigation_state(state, route_fresh)
         if "journalSystem" in state:
             state["journalSystem"] = hud_journal_system(state)
-        with self.lock:
-            connected = self.snapshot.connected
         with self.store.lock:
             profile = self.store.data.get("profile", "combat")
         current_body_commodities, mining_commodities = self.mining_commodity_choices()
         return {
             "ok": True,
             "version": APP_VERSION,
+            "controllerGeneration": generation,
+            "controllerRevision": revision,
             "connected": connected,
             "scoutEventStatus": getattr(self,"scout_event_status","Waiting for event queue"),
             "profile": profile,

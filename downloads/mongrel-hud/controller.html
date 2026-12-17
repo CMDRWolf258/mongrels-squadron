@@ -1094,6 +1094,31 @@ main.intel-wide{width:100%;min-width:0}
 var state=null,notesDirty=false,interactionUntil=0,mutationEpoch=0,mutationPending=0,mutationQueue=Promise.resolve();
 var controllerReady=false,pairBusy=false;
 var stateRequestSeq=0,stateAcceptedSeq=0,routeDeadline=0,displayedCopyContext=null;
+var controllerGeneration=null,controllerRevision=0,retiredControllerGenerations=new Set();
+// Request order is only a transport/interaction fence. A later request can
+// capture an earlier snapshot if two HUD HTTP handler threads overlap.
+function acceptSnapshotOrder(next){
+  var generation=next.controllerGeneration,revision=next.controllerRevision;
+  if(typeof generation!=="string"||! /^[a-f0-9]{32}$/.test(generation)
+      ||!Number.isSafeInteger(revision)||revision<1){
+    // Older HUDs can supply non-route data, never live navigation authority.
+    next.routeObservationFresh=false;next.routeCopyAllowed=false;
+    return controllerGeneration===null;
+  }
+  if(retiredControllerGenerations.has(generation))return false;
+  if(generation===controllerGeneration){
+    if(revision<=controllerRevision)return false;
+  }else{
+    if(controllerGeneration!==null)retiredControllerGenerations.add(controllerGeneration);
+    controllerGeneration=generation;
+    // Fence every already-started request when crossing a process boundary.
+    // Even an unseen old generation cannot later be accepted from that batch.
+    stateAcceptedSeq=stateRequestSeq;
+    controllerRevision=0;
+  }
+  controllerRevision=revision;
+  return true;
+}
 function routeClock(){return typeof performance!=="undefined"&&typeof performance.now==="function"?performance.now():Date.now()}
 function routeLeaseCurrent(){return routeClock()<routeDeadline}
 function invalidateRouteDisplay(){
@@ -2431,6 +2456,7 @@ function diagnosticText(value,httpStatus){
 }
 async function api(path,body,timeoutMs){
   var opt={headers:{"Content-Type":"application/json"},credentials:"same-origin"};
+  if(path==="/api/state")opt.cache="no-store";
   if(body!==undefined){opt.method="POST";opt.body=JSON.stringify(body)}
   var timer=null,controller=timeoutMs&&typeof AbortController!=="undefined"?new AbortController():null;
   if(controller){opt.signal=controller.signal;timer=setTimeout(function(){controller.abort()},timeoutMs)}
@@ -3655,7 +3681,8 @@ async function load(force,pairing){
   try{
     var next=await api("/api/state",undefined,pairing?10000:4000);
     if((!pairing&&pairBusy)||epoch!==mutationEpoch||mutationPending||seq<=stateAcceptedSeq)return;
-    stateAcceptedSeq=seq;
+    if(!acceptSnapshotOrder(next))return;
+    stateAcceptedSeq=Math.max(stateAcceptedSeq,seq);
     acceptState(next,started);
     render();
     el("pair").classList.add("hidden");

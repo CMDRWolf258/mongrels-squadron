@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.80 — Ordered HUD snapshots
+
+Controller state carries a process generation and a revision assigned while the Scout observation is sampled under lock. A later HTTP request carrying an older snapshot cannot roll back guidance. The controller fences previous process responses on restart and retains the existing freshness lease and exact waypoint copy checks. No Scout protocol or reporting changes.
+
 ## Mongrel HUD 0.18.79 — Bound waypoint copy and controller freshness lease
 
 Late state responses cannot roll the paired display backward. Copy Next requires the rendered session, route activation and waypoint context, and expires even when polling hangs. Update Scout as well; old unbound copy requests fail closed.
