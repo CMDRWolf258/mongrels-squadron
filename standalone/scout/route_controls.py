@@ -34,6 +34,15 @@ def normalize_request(value):
     if action in ("check","start","complete") and not ident:
         return None
     result={"action":action,"routeId":ident}
+    if action=="copy":
+        expected=value.get("copyContext")
+        if not isinstance(expected,dict) or set(expected)!={"sessionId","routeId","activatedAt","waypointIndex","nextSystem","commander","shipId","ship"}:
+            return None
+        if type(expected["waypointIndex"]) is not int or not 0<=expected["waypointIndex"]<512:
+            return None
+        if not all(isinstance(expected[k],str) and len(expected[k])<=180 for k in expected if k!="waypointIndex"):
+            return None
+        result["copyContext"]=expected
     if action=="complete":
         ship,system=label(value.get("ship")),label(value.get("system"))
         activated=value.get("activatedAt")
