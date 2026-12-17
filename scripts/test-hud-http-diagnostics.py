@@ -702,6 +702,25 @@ class NavigationFreshnessTests(unittest.TestCase):
         self.assertIn("UNVERIFIED",render("navcourse"))
         route["id"]="test-route"
         self.assertIn("ROUTE ACTIVE",render("navcourse"))
+        nav["refuelPending"]=False
+        self.assertTrue(app._route_manual_copy_allowed(state))
+        with patch.object(hud,"request_scout_json",return_value={"ok":True}) as request:
+            self.assertTrue(app.route_control("copy")["ok"])
+            request.assert_called_once()
+        for stamp,connected,lag in ((301,True,0),(0,False,0),(0,True,6)):
+            state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=stamp)).isoformat()
+            app.snapshot.connected=connected
+            app.last_scout_success_monotonic=time.monotonic()-lag
+            projected=app._controller_navigation_state(state,app._route_observation_fresh(state))
+            self.assertIsNone(projected["navigation"])
+            self.assertTrue(projected["savedNavigation"]["savedOnly"])
+            self.assertTrue(state["navigation"]["active"])
+            with patch.object(hud,"request_scout_json") as request:
+                self.assertEqual(app.route_control("copy")["error"],"route_observation_unverified")
+                request.assert_not_called()
+        state["updatedAt"]=datetime.now(timezone.utc).isoformat()
+        app.snapshot.connected=True
+        app.last_scout_success_monotonic=time.monotonic()
         nav.update(active=False,completed=True,nextSystem="")
         self.assertIn("DESTINATION REACHED",render("navcourse"))
         self.assertNotIn("PASTE WAYPOINT",render("navcourse"))

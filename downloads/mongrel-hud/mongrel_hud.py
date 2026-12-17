@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.77"
+APP_VERSION = "0.18.78"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -6487,6 +6487,13 @@ class MongrelHudApp:
             raise ValueError("invalid_route_id")
         if action in {"start", "check"} and not route_id:
             raise ValueError("route_id_required")
+        if action == "copy":
+            state = self.scout_state()
+            if not self._route_manual_copy_allowed(state):
+                return {"ok": False, "error": "route_observation_unverified"}
+            nav = state.get("navigation") or {}
+            if route_id and route_id != nav.get("routeId"):
+                return {"ok": False, "error": "route_context_changed"}
         if action == "read":
             suffix = ("?routeId=" + route_id) if route_id else ""
             request = urllib.request.Request(
@@ -7828,6 +7835,9 @@ class MongrelHudApp:
 
     def controller_state(self) -> dict[str, Any]:
         state = self.scout_state()
+        route_fresh = self._route_observation_fresh(state)
+        copy_allowed = self._route_manual_copy_allowed(state)
+        state = self._controller_navigation_state(state, route_fresh)
         if "journalSystem" in state:
             state["journalSystem"] = hud_journal_system(state)
         with self.lock:
@@ -7842,6 +7852,8 @@ class MongrelHudApp:
             "scoutEventStatus": getattr(self,"scout_event_status","Waiting for event queue"),
             "profile": profile,
             "scout": state,
+            "routeObservationFresh": route_fresh,
+            "routeCopyAllowed": copy_allowed,
             "ownShipDisplay": self.controller_ship_display(state),
             "navigationArrival": self._arrival_for_controller(),
             "carrierJourney": self.carrier_journey_snapshot(),
@@ -8728,6 +8740,39 @@ class MongrelHudApp:
             return False
         status = state.get("siteFeedStatus")
         return not (isinstance(status, dict) and status.get("ok") is False)
+
+    def _route_manual_copy_allowed(self, state):
+        nav = state.get("navigation") or {}
+        route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+        rows = route.get("waypoints")
+        index = nav.get("waypointIndex")
+        return bool(self._route_observation_fresh(state)
+                    and nav.get("active") is True and not nav.get("refuelPending")
+                    and route.get("autoCopy") is True
+                    and route.get("id") and route.get("id") == nav.get("routeId")
+                    and isinstance(rows, list) and type(index) is int
+                    and 0 <= index < len(rows)-1 and isinstance(rows[index+1],dict)
+                    and nav.get("nextSystem") and nav.get("nextSystem") == rows[index+1].get("system")
+                    and (state.get("source") != "standalone-scout-hud-compatibility"
+                         or nav.get("autoCopyEnabled") is True))
+
+    def _controller_navigation_state(self, state, fresh):
+        # Return a detached display projection. Never mutate Scout's original
+        # observation or invent progress when a live route loses authority.
+        nav = state.get("navigation") or {}
+        route = (state.get("siteFeed") or {}).get("navigationRoute") or {}
+        matched = bool(route.get("id") and route.get("id") == nav.get("routeId"))
+        if fresh and (not route or matched and (nav.get("active") or nav.get("completed"))):
+            return state
+        out = {**state, "navigation":None}
+        if not out.get("savedNavigation") and route:
+            rows = route.get("waypoints") if isinstance(route.get("waypoints"),list) else []
+            index = nav.get("waypointIndex")
+            index = index if matched and type(index) is int and 0 <= index < len(rows) else -1
+            out["savedNavigation"] = {"id":route.get("id"), "ship":route.get("ship"),
+                "destination":route.get("destination"), "waypoints":rows, "waypointIndex":index,
+                "nextSystem":nav.get("nextSystem") if index>=0 else "", "savedOnly":True}
+        return out
 
     def _route_copy_enabled(self, state):
         nav = state.get("navigation") or {}

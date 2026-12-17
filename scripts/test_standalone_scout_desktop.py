@@ -786,7 +786,12 @@ snap={"status":"observed","unread":False,"hudCompatibilityReady":True,
       "persistentSurveyor":{"status":"active","data":{"knownBodies":8,"personallyMappedBodies":3}},
       "miningSession":{"status":"active","refinedTons":200,"refinedPerHour":150}}
 bridge={"colonization":{"connected":True,"reportingEnabled":False},"siteFeedStatus":{"ok":True},
-        "navigation":{"active":True,"destination":"Destination","nextSystem":"Next","remainingTargets":3}}
+        "updatedAt":datetime.now(timezone.utc).isoformat(),
+        "siteFeed":{"navigationRoute":{"id":"12345678-1234-1234-1234-123456789012","ship":"Albatross",
+        "source":"Diaba","destination":"Destination","autoCopy":True,"activatedAt":datetime.now(timezone.utc).isoformat(),
+        "waypoints":[{"system":"Diaba"},{"system":"Next"},{"system":"Destination"}]}},
+        "navigation":{"active":True,"routeId":"12345678-1234-1234-1234-123456789012",
+        "waypointIndex":0,"destination":"Destination","nextSystem":"Next","remainingTargets":3}}
 v=project(snap,bridge,bridge_open=True,reporting_capable=True,age=1)
 assert v["commander"]=="Pilot" and v["cargo"]=="500 t"
 assert (v["pending"],v["review"],v["acknowledged"])==("2","1","4")
@@ -798,6 +803,13 @@ assert v["mining"][1]=="200 t" and v["exploration"][1]=="8" and v["navigation"][
 assert project({**snap,"dashboardOutbox":{"status":"unavailable","states":{}}},None,age=1)["pending"]=="—"
 assert project(snap,bridge,age=10)["commander"]=="Commander not observed"
 assert project(snap,bridge,age=10)["navigation"][1]=="—"
+stale_bridge={**bridge,"updatedAt":(datetime.now(timezone.utc)-timedelta(seconds=360)).isoformat()}
+stale_view=project(snap,stale_bridge,age=1)
+assert stale_view["navigation"][1]=="—"
+assert next(r for r in stale_view["services"] if r["label"]=="Navigation")["state"]=="Unverified"
+from command_deck_model import frame as deck_frame
+assert deck_frame(snap,stale_bridge,age=1)["navigation"][1]=="—"
+assert deck_frame(snap,bridge,age=1)["navigation"][1]=="Next"
 assert project({**snap,"hudCompatibilityReady":False},bridge,age=1)["mining"][1]=="—"
 snap["reportingRuntime"]={"reportingEnabled":True,"outboxStates":{"acknowledged":5},"shipTelemetry":{"status":"stored"}}
 assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=True)["services"]}["Website reporting"]=="Active"

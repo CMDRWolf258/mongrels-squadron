@@ -119,6 +119,30 @@ with tempfile.TemporaryDirectory() as tmp:
             assert execute("return window.stateCheck.status")==500
             assert execute("return window.stateCheck.state.error")=="controller_state_failed"
             assert "private fixture" not in json.dumps(execute("return window.stateCheck.state"))
+        # R5: actual paired state and actual controller DOM, at portrait iPad size.
+        from datetime import datetime, timezone, timedelta
+        call(prefix+"/window/rect",{"width":768,"height":1024})
+        route={"id":"12345678-1234-1234-1234-123456789012","ship":"Fixture Ship","autoCopy":True,
+               "destination":"Destination","waypoints":[{"system":"Sol"},{"system":"Destination"}]}
+        nav={"active":True,"routeId":route["id"],"waypointIndex":0,"waypointCount":2,
+             "nextSystem":"Destination","destination":"Destination","autoCopyEnabled":True}
+        current={**snapshot,"sessionId":"fixture-session-2","updatedAt":datetime.now(timezone.utc).isoformat(),
+                 "siteFeedStatus":{"ok":True},"siteFeed":{"navigationRoute":route},"navigation":nav}
+        poll_once(current)
+        wait("return document.getElementById('routeCurrent').textContent.startsWith('ACTIVE') && !document.getElementById('routeCopyNext').disabled")
+        old={**current,"updatedAt":(datetime.now(timezone.utc)-timedelta(seconds=360)).isoformat()}
+        poll_once(old)
+        wait("return document.getElementById('routeCurrent').textContent.includes('UNVERIFIED') && document.getElementById('routeCopyNext').disabled")
+        assert app.route_control("copy")["error"]=="route_observation_unverified"
+        poll_once(current)
+        wait("return document.getElementById('routeCurrent').textContent.startsWith('ACTIVE') && !document.getElementById('routeCopyNext').disabled")
+        with app.lock: app.last_scout_success_monotonic=time.monotonic()-6
+        wait("return document.getElementById('routeCurrent').textContent.includes('UNVERIFIED') && document.getElementById('routeCopyNext').disabled")
+        poll_once(current)
+        with app.lock: app.snapshot.connected=False
+        wait("return document.getElementById('routeCurrent').textContent.includes('UNVERIFIED') && document.getElementById('routeCopyNext').disabled")
+        poll_once({**snapshot,"sessionId":"fixture-session-2"})
+        print("R5: actual paired controller fresh, 360s observation, 6s poll lag and disconnect")
         # Real browser layout checks at representative narrow and tablet widths.
         # Only local synthetic labels are injected; no gameplay or provider requests.
         for width in (390,768,1024):

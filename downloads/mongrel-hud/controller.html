@@ -2586,8 +2586,15 @@ function renderCarrierRoute(){
 function renderRouteControls(){
   var scout=(state&&state.scout)||{},nav=scout.navigation||{};
   var feed=(scout.siteFeed)||{},observed=feed.navigationRoute||null;
-  var saved=scout.savedNavigation||null,unverified=!!(scout.siteFeedStatus&&scout.siteFeedStatus.ok===false);
+  var saved=scout.savedNavigation||null;
+  var fresh=!!(state&&state.connected&&state.routeObservationFresh===true);
+  var unverified=!fresh||!!(scout.siteFeedStatus&&scout.siteFeedStatus.ok===false);
   var active=unverified?null:(routeCloudLoaded?routeCloudActive:observed);
+  if(!active||nav.routeId!==active.id||(!nav.active&&!nav.completed)){
+    if(active)unverified=true;
+    active=null;
+  }
+  if(unverified)nav={};
   var route=routePreview;
   var summary=route?("READY · "+String(route.routeType==="galaxy_exact_jumps"?"GALAXY · EXACT JUMPS":"NEUTRON · REPLOT WAYPOINTS")+" · "+String(route.ship||"?")+" · "+String(route.source||"?")+" → "+String(route.destination||"?")+" · "+Math.max(0,Number(route.navigationTargetCount)||0)+" targets"+(route.routeType==="galaxy_exact_jumps"?" · "+Number(route.fuelStops||0)+" refuel stops":"")):"No route selected. Load a ready route first.";
   setText(el("routeSummary"),summary);
@@ -2605,7 +2612,7 @@ function renderRouteControls(){
       String(nav.completedTargets||0)+" TARGETS REACHED · "+String(Number.isFinite(remaining)?remaining:"?")+" REMAINING"+
       (Number.isInteger(nav.estimatedRemainingJumps)?" · ABOUT "+nav.estimatedRemainingJumps+" PLANNED JUMPS":" · JUMPS UNKNOWN"):
     "No active flight plan.";
-  if(saved) progress="Last confirmed checkpoint: "+String((saved.waypoints[saved.waypointIndex]||{}).system||"Unknown")+" · "+(saved.nextSystem?"Previously planned next: "+saved.nextSystem:"End of saved manifest")+" · No automatic advancement or clipboard copy.";
+  if(saved) progress="Last confirmed checkpoint: "+String(((saved.waypoints||[])[saved.waypointIndex]||{}).system||"Unknown")+" · "+(saved.nextSystem?"Previously planned next: "+saved.nextSystem:"End of saved manifest")+" · No automatic advancement or clipboard copy.";
   else if(unverified) progress="Waiting for verified route state.";
   else if(nav.refuelPending) progress="REFUEL REQUIRED · FILL MAIN TANK BEFORE NEXT JUMP";
   setText(el("routeProgress"),progress);
@@ -2622,7 +2629,7 @@ function renderRouteControls(){
   el("routeStop").disabled=routeControlBusy || !state.connected || !(active||observed||routeCloudActive);
   el("routePlot").disabled=routeControlBusy || !state.connected;
   el("routeCheck").disabled=routeControlBusy || !state.connected || !routePendingId;
-  el("routeCopyNext").disabled=routeControlBusy || !state.connected || !activeNow || !nav.nextSystem || !nav.routeId;
+  el("routeCopyNext").disabled=routeControlBusy || !state.connected || state.routeCopyAllowed!==true || !activeNow || !nav.active || nav.refuelPending || !nav.nextSystem || !nav.routeId;
   el("routeReplot").disabled=routeControlBusy || !state.connected || !(active||route) || !(active&&active.destination||route&&route.destination);
   renderFlightManifest(saved||route,active,nav);
   renderCarrierRoute();
@@ -3623,6 +3630,12 @@ async function load(force,pairing){
     restoreSavedCarrierPlan();
   }catch(e){
     if(!pairing&&pairBusy)return;
+    if(state){
+      state.connected=false;state.routeObservationFresh=false;state.routeCopyAllowed=false;
+      if(state.scout)state.scout.navigation=null;
+      renderRouteControls();
+      renderDataDisplay();
+    }
     el("connection").textContent=e.code==="pair_required"?"Pairing required":"HUD disconnected · retained data";
     if(e.code==="pair_required")el("pair").classList.remove("hidden");
     else if(!pairing&&!el("pair").classList.contains("hidden"))pairNotice("Controller state unavailable: "+e.message);
@@ -3779,7 +3792,7 @@ el("hudNotes").addEventListener("input",function(){notesDirty=true;el("notesNoti
 el("saveHudNotes").onclick=async function(){try{var r=await api("/api/notes",{notes:el("hudNotes").value});notesDirty=false;el("notesNotice").textContent="Saved";state.notes=r.notes;await load()}catch(e){el("notesNotice").textContent=e.message}};
 el("scanTargetLoadout").onclick=async function(){try{var r=await api("/api/target-scan",{});state=state||{};if(r.scan)state.targetScan=r.scan;render();await load(true)}catch(e){el("targetScanStatus").textContent="Scan failed · "+e.message}};
 el("routeCopyNext").onclick=async function(){
-  if(routeControlBusy)return;
+  if(routeControlBusy||!state||state.connected!==true||state.routeObservationFresh!==true||state.routeCopyAllowed!==true||el("routeCopyNext").disabled)return;
   routeControlBusy=true;renderRouteControls();
   try{
     var r=await api("/api/route",{action:"copy"});

@@ -1,3 +1,7 @@
+## Scout 1.14.41 — Route observation authority
+
+Suppress live guidance and clipboard actions when observation or site feed is stale, including on the queued owner-thread callback. Preserve saved flight plans without granting route authority.
+
 ## Scout 1.14.40 — Trade occurrence parity
 
 Count valid MarketSell occurrences before eligibility filtering so excluded same-second sales do not shift subsequent Scout/Frontier identities. Existing reporting policy is unchanged.

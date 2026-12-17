@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.78 — Route authority across paired surfaces
+
+Route Director and paired controller consume the same observation freshness decision. Stale, mismatched or disconnected guidance is unverified, and Copy Next is rechecked at both HUD and Scout boundaries. No navigation activation changes.
+
 ## Mongrel HUD 0.18.77 — Post-audit reliability corrections
 
 The controller reserves its exclusive local port before loading saved settings or starting workers. Disconnected and stale ship route information is explicitly unverified, not active flight guidance. Clipboard indications respect the actual Scout setting and verified route authority; they do not claim a successful copy. The Intelligence controller layout retains its touch target heights at common tablet sizes. Existing settings, paired devices and clipboard behavior are unchanged. Advanced renderer and standalone reporting remain separately qualified; this is the stable legacy HUD only.

@@ -4,6 +4,7 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
+from datetime import datetime, timezone, timedelta
 
 class Config:
     values = {}
@@ -60,6 +61,7 @@ route={
 scout._hud_state["ship"]={"name":"Leaf On the Wind"}
 scout._hud_state["system"]={"name":"NGC 2546 Sector UZ-G d10-16"}
 scout._hud_state["siteFeedStatus"]={"ok":True}
+scout._hud_state["updatedAt"]=datetime.now(timezone.utc).isoformat()
 scout._hud_state["siteFeed"]={"navigationRoute":route}
 scout._refresh_route_navigation()
 assert widget.copies==["TEST NEUTRON A"],widget.copies
@@ -305,3 +307,23 @@ scout._hud_state["system"]={"name":"START"}
 scout._refresh_route_navigation()
 assert scout._hud_state["navigation"]["waypointIndex"]==0
 assert scout._saved_flight_view(scout._hud_state)["nextSystem"]=="NEUTRON 1"
+
+# R5: fresh HTTP/feed state does not make an old observation current.
+before=len(widget.copies)
+scout._hud_state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=360)).isoformat()
+assert scout._refresh_route_navigation(force_copy=True)["error"]=="route_activation_unverified"
+assert scout._hud_state["navigation"] is None
+assert len(widget.copies)==before
+assert scout._saved_flight_view(scout._hud_state)["nextSystem"]=="NEUTRON 1"
+scout._hud_state["updatedAt"]=datetime.now(timezone.utc).isoformat()
+assert scout._refresh_route_navigation(force_copy=True)["ok"]
+assert len(widget.copies)==before+1
+# A queued copy can cross the observation expiry while waiting on Tk.
+queued=DeferredWidget()
+scout._status_label=queued
+assert scout._refresh_route_navigation(force_copy=True)["ok"]
+assert len(queued.callbacks)==1
+scout._hud_state["updatedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=360)).isoformat()
+queued.callbacks[0]()
+assert queued.copies==[]
+print("R5 legacy Scout: stale observation and queued callback blocked; fresh recovery verified")
