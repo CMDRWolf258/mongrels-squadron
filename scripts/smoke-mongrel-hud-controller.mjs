@@ -373,6 +373,9 @@ async function drain(h, expected) {
 {
   const h=harness();
   // Manual clipboard repeat is a single local command to Scout, not plotting.
+  h.controller.setState({...h.controller.getState(),connected:true,routeObservationFresh:true,routeCopyAllowed:true,
+    scout:{navigation:{active:true,routeId:'route',nextSystem:'TEST NEUTRON'},siteFeed:{navigationRoute:{id:'route'}}}});
+  h.node('routeCopyNext').disabled=false;
   const copy=h.node('routeCopyNext').onclick();
   await tick();
   assert.equal(h.requests[0].path,'/api/route');
@@ -381,6 +384,9 @@ async function drain(h, expected) {
   await copy;
   assert.match(h.node('routeNotice').textContent,/Serenity/);
   assert.equal(h.requests.length,1);
+  h.controller.setState({...h.controller.getState(),routeObservationFresh:false,routeCopyAllowed:false});
+  await h.node('routeCopyNext').onclick();
+  assert.equal(h.requests.length,1,'Stale copy must not dispatch another local command');
 }
 {
   const h=harness();
