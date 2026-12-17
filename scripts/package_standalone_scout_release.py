@@ -7,6 +7,7 @@ import re
 import shutil
 import sys
 import zipfile
+from tempfile import TemporaryDirectory
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/"standalone"/"scout"))
 from app_support import APP_VERSION
@@ -59,6 +60,22 @@ def main():
             z.write(path,path.name)
     (root/(archive.name+".sha256")).write_text(
         f"{sha(archive)}  {archive.name}\n",encoding="ascii")
+    # Run the actual consumer against the exact produced archive, not a
+    # synthetic subset of the producer's file list. Applies to both stamped
+    # channels before the workflow can publish or upload a qualified package.
+    from development_updater import unpack
+    offer={"commit":commit,"sequence":sequence,"size":archive.stat().st_size,
+           "sha256":sha(archive)}
+    with TemporaryDirectory(prefix="scout-updater-roundtrip-") as tmp:
+        extracted=Path(tmp)
+        setup=unpack(archive,extracted,offer)
+        if setup.name!="MongrelScoutSetup.exe" or sha(setup)!=sha(dest/setup.name):
+            raise ValueError("Updater round-trip setup mismatch")
+        if sha(extracted/"MongrelScout.exe")!=manifest["sha256"]:
+            raise ValueError("Updater round-trip executable mismatch")
+        if command_deck_available() and sha(extracted/"COMMAND-DECK-NOTICES.txt")!=sha(notices):
+            raise ValueError("Updater round-trip notice mismatch")
+    print("Exact produced archive passed same-channel updater validation")
     print(json.dumps(manifest,indent=2))
 
 if __name__=="__main__":

@@ -31,7 +31,8 @@ def candidate_version(value):
 MAX_ZIP=256*1024*1024
 MAX_JSON=2*1024*1024
 FILES={"MongrelScout.exe","MongrelScoutSetup.exe","Scout-build.json","SHA256.txt",
-       "README.md","LAPTOP-TEST.md","THIRD_PARTY_NOTICES.md","Apache-2.0.txt","qualification.json"}
+       "README.md","LAPTOP-TEST.md","THIRD_PARTY_NOTICES.md","Apache-2.0.txt","qualification.json",
+       "COMMAND-DECK-NOTICES.txt"}
 REQUIRED={"MongrelScout.exe","MongrelScoutSetup.exe","Scout-build.json","SHA256.txt"}
 
 class SafeRedirect(HTTPRedirectHandler):
