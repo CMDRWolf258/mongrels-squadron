@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.40"
+PLUGIN_VERSION = "1.14.41"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -2845,6 +2845,14 @@ def _complete_route_remote(route_id: str, ship: str, system: str) -> None:
     _hud_route_control("complete", route_id, system=system, ship=ship)
 
 
+def _route_observation_fresh(state):
+    # A site refresh or repeated cached snapshot is not journal evidence.
+    observed = _raven_observation_time(state.get("updatedAt"))
+    return bool(observed is not None and -5 <= time.time()-observed <= 300
+                and (state.get("siteFeedStatus") or {}).get("ok") is True
+                and state.get("sessionId") == _hud_session_id)
+
+
 def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
     """Advance ONLY on the next confirmed waypoint; preserve progress on EDMC
     restart; explicitly re-copy without writing to Cloudflare.
@@ -2856,8 +2864,8 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
     with _hud_condition:
         feed = _hud_state.get("siteFeed")
         route = feed.get("navigationRoute") if isinstance(feed, Mapping) else None
-        if not (_hud_state.get("siteFeedStatus") or {}).get("ok"):
-            # A cached feed may have been stopped elsewhere. Do not advance,
+        if not _route_observation_fresh(_hud_state):
+            # A cached feed or journal may be stale. Do not advance,
             # auto-copy, or acknowledge completion against unverified state.
             _hud_state["navigation"] = None
             return {"ok":False,"error":"route_activation_unverified"} if force_copy else {"ok":True}
@@ -3010,7 +3018,13 @@ def _refresh_route_navigation(force_copy: bool = False) -> dict[str, Any]:
                 feed = _hud_state.get("siteFeed")
                 active = feed.get("navigationRoute") if isinstance(feed, Mapping) else None
                 current_ship = str((_hud_state.get("ship") or {}).get("name") or "").strip()
-                if (not (_hud_state.get("siteFeedStatus") or {}).get("ok")
+                navigation = _hud_state.get("navigation") or {}
+                if (not _route_observation_fresh(_hud_state)
+                        or navigation.get("active") is not True
+                        or navigation.get("routeId") != route_id
+                        or navigation.get("waypointIndex") != _nav_index
+                        or navigation.get("nextSystem") != next_system
+                        or navigation.get("refuelPending")
                         or not isinstance(active, Mapping)
                         or not active.get("autoCopy")
                         or str(active.get("id") or "") != route_id
@@ -3748,9 +3762,10 @@ def _hud_state_snapshot() -> dict[str, Any]:
         snapshot = json.loads(json.dumps(_hud_state))
         snapshot["miningSession"] = _mining_session.snapshot(snapshot.get("cargo"), time.time())
         snapshot["missionIntelligence"] = _mission_intelligence.snapshot(time.time())
-        if not (snapshot.get("siteFeedStatus") or {}).get("ok"):
+        if not _route_observation_fresh(snapshot):
             snapshot["navigation"] = None
             snapshot["savedNavigation"] = _saved_flight_view(snapshot)
+        if not (snapshot.get("siteFeedStatus") or {}).get("ok"):
             snapshot["savedSquadron"] = _saved_squadron_view(snapshot)
     snapshot.pop("journalCommander", None)
     snapshot["explorationCommunityEnabled"] = bool(config.get_bool(KEY_SURVEY_INTEL_ENABLED))
