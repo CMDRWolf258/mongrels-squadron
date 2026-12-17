@@ -172,8 +172,13 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor","Waiting" if sv=="active" else human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")
     telemetry=mapping(runtime.get("shipTelemetry"))
     ts=service("Scout Link",human(telemetry.get("status"),"Disabled"),"good" if telemetry.get("status")=="stored" and current else "muted","Owner ship telemetry; status is last observed")
-    nav=mapping(state.get("navigation"))
-    ns=service("Navigation","Active" if nav.get("active") else "Complete" if nav.get("completed") else "Idle","good" if nav.get("active") else "muted",name(nav.get("nextSystem"),"No verified next waypoint"))
+    from hud_navigation import route_navigation_verified
+    raw_nav=mapping(state.get("navigation"))
+    route=mapping(mapping(state.get("siteFeed")).get("navigationRoute"))
+    verified=route_navigation_verified(state)
+    nav=raw_nav if verified else {}
+    unverified=bool(not verified and (route or raw_nav.get("routeId") or raw_nav.get("active") or raw_nav.get("completed")))
+    ns=service("Navigation","Active" if nav.get("active") else "Complete" if nav.get("completed") else "Unverified" if unverified else "Idle","good" if nav.get("active") else "muted",name(nav.get("nextSystem"),"Saved plan; no verified next waypoint" if unverified else "No verified next waypoint"))
     services=[journal,hud,website,rs,fs,ss,ts,ns]
     recovery_rows(services,fresh=fresh,current=current,bridge_open=bridge_open,feed=feed,raven=raven,review=review,observed=obs,restore_pending=restore_pending)
     if not fresh:
