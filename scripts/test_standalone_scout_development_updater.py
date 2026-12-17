@@ -31,12 +31,14 @@ with TemporaryDirectory() as tmp:
             z.writestr("MongrelScoutSetup.exe",b"setup fixture")
             z.writestr("Scout-build.json",json.dumps(manifest))
             z.writestr("SHA256.txt","fixture")
+            z.writestr("COMMAND-DECK-NOTICES.txt","required package notices")
             if extra: z.writestr(extra,b"bad")
         return {"commit":commit,"sequence":42,"size":archive.stat().st_size,"sha256":hash_file(archive)}
     offer=create()
     dest=root/"out"
     dest.mkdir()
     assert unpack(archive,dest,offer).read_bytes()==b"setup fixture"
+    assert (dest/"COMMAND-DECK-NOTICES.txt").read_text()=="required package notices"
     for bad in ("../escape.exe","MongrelHUD.exe"):
         offer=create(bad)
         try:
@@ -142,6 +144,7 @@ with patch.multiple(updater,REPORTING_CAPABLE=True,CHANNEL="standalone-scout-can
                 z.writestr("MongrelScoutSetup.exe",b"setup")
                 z.writestr("Scout-build.json",json.dumps({**manifest,**(changes or {})}))
                 z.writestr("SHA256.txt","fixture")
+                z.writestr("COMMAND-DECK-NOTICES.txt","required package notices")
                 if report is not None:
                     z.writestr("qualification.json",json.dumps(report))
             return {"commit":commit,"sequence":42,"size":archive.stat().st_size,"sha256":hash_file(archive)}
