@@ -108,3 +108,14 @@ with TemporaryDirectory() as d:
     assert not list(Path(d).iterdir())
     rejected(lambda:download({**offer,"url":"https://example.com/unsafe.zip"},d,11))
 print("Separate approved advanced release selection and verified download passed")
+
+# Advanced update discovery cannot be displaced by frequent stable releases.
+from advanced_update import check as check_index,API,PAGE_SIZE
+stable={"draft":False,"prerelease":False,"tag_name":"mongrel-hud-latest"}
+pages=[BytesIO(json.dumps([stable]*PAGE_SIZE).encode()),BytesIO(json.dumps([release]).encode())]
+with patch("advanced_update.open_url",side_effect=pages) as request:
+    assert check_index(11)==offer
+    assert [call.args[0] for call in request.call_args_list]==[API+"&page=1",API+"&page=2"]
+with patch("advanced_update.MAX_PAGES",1),patch("advanced_update.open_url",return_value=BytesIO(json.dumps([stable]*PAGE_SIZE).encode())):
+    rejected(lambda:check_index(11))
+print("Multi-page advanced-channel discovery passed")

@@ -9,6 +9,8 @@ on:
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/test-overlay-installed-bridge.py'
       - 'scripts/collect_overlay_package_notices.py'
+      - 'scripts/third-party/**'
+      - 'scripts/test-advanced-hud-notices.py'
       - 'scripts/qualify_overlay_sidecar.py'
       - 'scripts/prune_overlay_qt_modules.py'
       - 'scripts/test-overlay-qt-pruning.py'
@@ -45,7 +47,9 @@ jobs:
           python -m pip check
           python -m pip freeze
       - name: Inventory dependency notices
-        run: python scripts/collect_overlay_package_notices.py
+        run: |
+          python scripts/test-advanced-hud-notices.py
+          python scripts/collect_overlay_package_notices.py
       - name: Build self-contained candidate
         shell: pwsh
         run: |
@@ -92,10 +96,8 @@ jobs:
           name: overlay-candidate-qualification-inventory
           path: |
             overlay-candidate-inventory.json
-            overlay-package-notices/inventory.json
-            overlay-package-notices/build-evidence.json
-            hud-package-notices/inventory.json
-            hud-package-notices/build-evidence.json
+            overlay-package-notices/**
+            hud-package-notices/**
             hud-candidate-inventory.json
             overlay-qt-pruning-evidence.json
             advanced-frozen-inventory/**

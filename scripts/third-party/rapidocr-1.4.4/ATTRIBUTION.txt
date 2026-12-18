@@ -1,0 +1,30 @@
+RapidOCR ONNX Runtime 1.4.4 — upstream license and model attribution
+
+The original RapidAI Apache-2.0 LICENSE in this directory is from the
+v1.4.4 release commit 86ae3f5079df3422c1829cd84baf19bc8a7a9453:
+https://github.com/RapidAI/RapidOCR/blob/86ae3f5079df3422c1829cd84baf19bc8a7a9453/LICENSE
+(Git blob ab68e50ab2d0af41c9c8c30947a694a6285cde3f).
+
+RapidAI converts upstream PaddleOCR inference models. The original model
+authors are the PaddleOCR contributors, and conversion/repackaging is by
+RapidAI contributors. The packaged names are:
+  ch_PP-OCRv4_det_infer.onnx
+  ch_PP-OCRv4_rec_infer.onnx
+  ch_ppocr_mobile_v2.0_cls_infer.onnx
+
+Version-specific converted-model list:
+https://rapidai.github.io/RapidOCRDocs/v1.4.4/model_list/
+Upstream PaddleOCR project and license:
+https://github.com/PaddlePaddle/PaddleOCR
+https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE
+RapidAI model licensing statement (current model registry):
+https://rapidai.github.io/RapidOCRDocs/latest/en/model_licenses/
+
+Official PyPI wheel for rapidocr-onnxruntime 1.4.4:
+https://pypi.org/project/rapidocr-onnxruntime/1.4.4/#files
+SHA-256: 971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf
+
+Qualification records identify the exact packaged model hashes; the
+current-registry statement is not proof that each historical wheel asset
+matches a specific upstream artifact. This attribution and code license
+do not assert completed model provenance or redistribution approval.

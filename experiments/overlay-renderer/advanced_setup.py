@@ -4,6 +4,7 @@ Qualification mode is isolated; it cannot create a public release. Normal
 installation accepts only a verified offer from the official download channel.
 """
 import argparse
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
@@ -78,6 +79,59 @@ def stage_launcher(root):
         staged.replace(target)
     return target
 
+# WScript.Shell uses Windows' native special-folder locations, including
+# redirected/OneDrive desktops. No external developer tool is required.
+# Paths are passed via the environment rather than interpolated as PowerShell.
+SHORTCUT_SCRIPT=r"""
+$ErrorActionPreference = 'Stop'
+$shell = New-Object -ComObject WScript.Shell
+$target = $env:MONGREL_SHORTCUT_TARGET
+$desktop = $env:MONGREL_SHORTCUT_DESKTOP
+$programs = $env:MONGREL_SHORTCUT_PROGRAMS
+if (-not $desktop) { $desktop = $shell.SpecialFolders.Item('Desktop') }
+if (-not $programs) { $programs = $shell.SpecialFolders.Item('Programs') }
+if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw 'Launcher missing' }
+$folder = Join-Path $programs 'Mongrel HUD Advanced'
+$specs = @(
+  @{path=(Join-Path $desktop 'Mongrel HUD Advanced.lnk'); args='--launch'},
+  @{path=(Join-Path $folder 'Mongrel HUD Advanced.lnk'); args='--launch'},
+  @{path=(Join-Path $folder 'Check for updates.lnk'); args='--updates'}
+)
+# Reject an existing unrelated shortcut before writing anything.
+foreach ($spec in $specs) {
+  if (Test-Path -LiteralPath $spec.path) {
+    $existing=$shell.CreateShortcut($spec.path)
+    if ($existing.TargetPath -ne $target) { throw 'Existing shortcut targets a different application' }
+  }
+}
+foreach ($spec in $specs) {
+  [void](New-Item -ItemType Directory -Path (Split-Path -Parent $spec.path) -Force)
+  $link=$shell.CreateShortcut($spec.path)
+  $link.TargetPath=$target
+  $link.Arguments=$spec.args
+  $link.WorkingDirectory=(Split-Path -Parent $target)
+  $link.Description='Mongrel HUD Advanced'
+  $link.Save()
+  $actual=$shell.CreateShortcut($spec.path)
+  if ($actual.TargetPath -ne $target -or $actual.Arguments -ne $spec.args -or
+      $actual.WorkingDirectory -ne (Split-Path -Parent $target)) { throw 'Shortcut verification failed' }
+}
+"""
+
+def create_shortcuts(launcher,*,qualification_root=None):
+    """Create/verify per-user Windows shortcuts; qualification stays isolated."""
+    if sys.platform!="win32":raise RuntimeError("Windows shortcuts require Windows")
+    env=os.environ.copy()
+    env["MONGREL_SHORTCUT_TARGET"]=str(Path(launcher).resolve())
+    for suffix in ("DESKTOP","PROGRAMS"):
+        key="MONGREL_SHORTCUT_"+suffix
+        if qualification_root is None:env.pop(key,None)
+        else:env[key]=str(Path(qualification_root).resolve()/suffix.lower())
+    encoded=b64encode(SHORTCUT_SCRIPT.encode("utf-16le")).decode("ascii")
+    powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+    subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],
+        env=env,check=True,timeout=30,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+
 def apply(root,offer,import_layout):
     with operation(root):
         ensure_closed()
@@ -85,9 +139,16 @@ def apply(root,offer,import_layout):
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
             archive=download(offer,d,sequence)
             ensure_closed()
-            stage_launcher(root)
+            launcher=stage_launcher(root)
             install_archive(archive,root,offer,import_layout=import_layout)
-    return current_sequence(root)
+        # A shortcut failure must not masquerade as an unsuccessful, already
+        # activated update. The launcher remains available in the app folder.
+        try:
+            create_shortcuts(launcher)
+            warning=None
+        except (OSError,RuntimeError,subprocess.SubprocessError):
+            warning="Installed successfully, but Windows shortcuts could not be created. Launch HUD here."
+    return current_sequence(root),warning
 
 def start_hud(root):
     with operation(root):
@@ -177,10 +238,10 @@ def setup_ui(root):
         nonlocal offer
         if offer is None:return
         selected=offer
-        def done(number):
+        def done(result):
             nonlocal sequence,offer
-            sequence=number;offer=None
-            status.set("Installation complete. Launch HUD when ready.")
+            sequence,warning=result;offer=None
+            status.set(warning or "Installation complete. Launch HUD when ready.")
         task(lambda:apply(root,selected,import_layout),done,
              "Downloading, verifying and installing. Close HUD and Studio; leave Scout running.")
     def choose_layout():
@@ -234,6 +295,12 @@ def main():
             parser.error("isolated qualification arguments required")
         offer=json.loads(args.offer.read_text(encoding="utf-8"))
         install_archive(args.qualify_package,args.root,offer,qualification=True)
+        launcher=stage_launcher(args.root)
+        shortcuts=args.root/"shortcut-qualification"
+        create_shortcuts(launcher,qualification_root=shortcuts)
+        # Running again exercises updating existing links without touching
+        # the runner's actual desktop or Start menu.
+        create_shortcuts(launcher,qualification_root=shortcuts)
         return 0
     if args.offer or args.root or args.updates and args.launch:
         parser.error("invalid setup arguments")

@@ -27,8 +27,11 @@ Implemented in this change:
 - An isolated CI setup executable/package test, using the actual prebuilt
   binaries rather than compiling them on the target computer.
 
-The test does not exercise gameplay, install shortcuts, the full graphical
-setup interaction, or external update delivery.
+The Windows qualification now exercises creating and verifying the actual
+launcher and three Windows shortcuts in isolated directories. It does not
+exercise gameplay, the full graphical setup interaction, or external update
+delivery. The update index scans pages beyond the first 100 releases and fails
+explicitly if it reaches its discovery bound.
 
 ## Concrete inventory review
 
@@ -56,6 +59,47 @@ Qt requires appropriate corresponding-source availability and instructions,
 including for unmodified libraries, as described at
 https://www.qt.io/faq/qt-open-source-licensing . Do not claim that upstream
 source links alone establish compliance.
+
+## Package-specific evidence after Qt pruning
+
+Downloaded qualification artifact 17265599180 (run 50386236111) was
+verified against GitHub's SHA-256
+`3018e5b6ad92254fa049e27d9c2ad814a3cccb6a9ca5ff072c89fa272e448bed`.
+It records 2,101 renderer files and lists actual frozen HUD and setup contents.
+In addition to Qt, it identifies these specific outstanding redistribution
+items:
+
+- HUD: python-zeroconf 0.154.1 (LGPL), certifi 2026.11.20 and tqdm 4.70.1
+  (MPL), Shapely 2.2.0 with GEOS native libraries, OpenCV 5.1.0.95 with
+  `opencv_videoio_ffmpeg510_64.dll`, NumPy 2.5.5 with OpenBLAS, and native
+  Pillow/ONNX Runtime components. Review source, third-party notices and
+  any replacement/relinking requirements for their actual compiled inputs.
+  The HUD is one-file frozen; do not assume that embedded LGPL libraries
+  can be replaced merely because the separate Qt renderer supports a
+  user-managed directory.
+- RapidOCR 1.4.4: the wheel had no notice file, and the frozen package
+  contains the exact three OCR model names listed in
+  `scripts/third-party/rapidocr-1.4.4/ATTRIBUTION.txt`. The original
+  version-specific RapidAI code license and attribution are now copied
+  into package notices. The legacy wheel lacks a source distribution;
+  verify model hashes against the corresponding upstream artifacts and
+  historical model licensing before approval.
+- HUD, renderer and setup: actual Python runtime, Tcl/Tk (where present),
+  OpenSSL, libffi and Microsoft runtime libraries require their appropriate
+  notices and applicable redistribution terms.
+- Renderer: the retained Qt and PySide source archives still need
+  wheel-build correspondence and WebEngine/Chromium notice review.
+  Qt also bundles other native libraries; the exact-version Qt source
+  release alone does not establish their correspondence.
+
+The new evidence collection preserves original notice files (including
+previously missed ONNX Runtime ThirdPartyNotices, LICENCE spellings, and
+CPython's runtime license when present). It records build-input native
+and OCR hashes against the installed distribution RECORD; the frozen
+HUD/setup native inventory fingerprints the final embedded files.
+The workflow preserves the actual notice texts alongside the inventories
+rather than just listing names and digests. These are qualification
+artifacts, not release approval. There is no change to stable HUD or Scout.
 
 ## Source retention for the qualified Qt version
 
