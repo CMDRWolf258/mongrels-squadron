@@ -9,6 +9,7 @@ lab=root/"experiments/overlay-renderer"
 sys.path.insert(0,str(lab))
 from studio_layout import defaults,replace_panel,save
 from studio_runtime import placements,studio_args
+from studio_opacity import defaults as default_opacity,save as save_opacity
 from live_navigation_bridge import NavigationPreview
 from frame_transport import encode,OFFLINE
 from alerts_frame import alerts_frame
@@ -38,9 +39,11 @@ with tempfile.TemporaryDirectory() as directory:
     except ValueError: pass
     else: raise AssertionError("disabled layout accepted")
     config["enabled"]=True
-    config=replace_panel(config,"combat","navigation",{"visible":True,"width":.45,"height":.95,"scale":.75,"appearance":"glass","motion":"off"})
+    config=replace_panel(config,"combat","navigation",{"visible":True,"width":.10,"height":.10,"scale":1.5,"appearance":"glass","motion":"off"})
     config=replace_panel(config,"combat","factionAlerts",{"visible":True,"screen":"missing-monitor","x":.5,"width":.45,"height":.95,"scale":.75,"appearance":"contrast"})
     save(path,config)
+    opacity=default_opacity();opacity["combat"]["navigation"]=.6
+    save_opacity(path,opacity)
     resolved=placements(path,"combat",["navigation","factionAlerts","orderAlerts"],{"wide":(0,0,1920,1080)},"wide")
     assert set(resolved)=={"navigation","factionAlerts"}
     assert resolved["factionAlerts"]["fallback"]
@@ -76,7 +79,8 @@ with tempfile.TemporaryDirectory() as directory:
         for title,key in (("Mongrel HUD | Advanced Navigation Preview","navigation"),("Mongrel HUD | Advanced Faction Alerts","factionAlerts")):
             row=wait("studio_window",title=title,visible=False)
             assert row["rect"]==applied[key]["rect"]
-            assert abs(row["scale"]-.75)<.01
+            assert abs(row["scale"]-(1.5 if key=="navigation" else .75))<.01
+            assert abs(row["opacity"]-(.6 if key=="navigation" else 1.0))<.01
         wait("factionAlerts_ready",visible=False)
         wait("frame",state="OFFLINE",visible=False)
         nav=fixtures()[0][0]
@@ -85,6 +89,7 @@ with tempfile.TemporaryDirectory() as directory:
             {"type":"faction","title":"Warning","severity":"critical","acknowledged":False},
             {"type":"orders","title":"Order","severity":"info","acknowledged":False}]}},connected=True,age=0,now=now)
         send({**nav,"factionAlerts":data["factionAlerts"],"orderAlerts":data["orderAlerts"]})
+        wait("studio_auto_fit",title="Mongrel HUD | Advanced Navigation Preview")
         wait("frame",visible=True)
         wait("factionAlerts_frame",state="CURRENT",critical=1,visible=True)
         send(OFFLINE)

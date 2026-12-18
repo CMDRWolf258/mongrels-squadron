@@ -79,12 +79,16 @@ class CarrierPanel(MiningPanel):
                 return
             try:
                 observed=json.loads(raw)
-                if observed.get("fits") is not True or any(observed.get(k)!=v for k,v in expected(projected).items()):
+                if type(observed.get("fits")) is not bool or any(observed.get(k)!=v for k,v in expected(projected).items()):
                     raise ValueError("carrier_render_mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("carrier_invalid_render",True)
                 return
             same=projection(self.box.current())==projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
             self.last=projected if same else None
             if same and scope:
                 self.body=scope

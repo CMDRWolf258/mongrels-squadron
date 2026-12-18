@@ -90,7 +90,7 @@ class IntelPanel(MiningPanel):
             try:
                 observed=json.loads(raw)
                 state=("JOURNAL OBSERVED" if self.kind=="localIntel" else d["state"]) if d else "OFFLINE"
-                if observed.get("fits") is not True or observed.get("state")!=state:
+                if type(observed.get("fits")) is not bool or observed.get("state")!=state:
                     raise ValueError("intel_render_mismatch")
                 key=CONFIG[self.kind][1]
                 rows=(d or {}).get(key,[])
@@ -115,6 +115,10 @@ class IntelPanel(MiningPanel):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
             same=projection(self.box.current(),self.kind)==projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
             self.last=projected if same else None
             if same and scope:
                 self.body=scope

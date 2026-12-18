@@ -115,8 +115,9 @@ def main():
     page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
     view.setPage(page);layout.addWidget(view)
     if nav_place:
+        widget.setWindowOpacity(nav_place.get("opacity",1.0))
         view.setZoomFactor(nav_place["scale"])
-        report(event="studio_window",title=widget.windowTitle(),rect=widget.geometry().getRect(),scale=view.zoomFactor(),visible=widget.isVisible())
+        report(event="studio_window",title=widget.windowTitle(),rect=widget.geometry().getRect(),scale=view.zoomFactor(),opacity=widget.windowOpacity(),visible=widget.isVisible())
     layout.activate()
     view.resize(widget.size())
     # Keep the document active while its native window is hidden. Qt
@@ -230,6 +231,7 @@ def main():
             except ValueError: same_screens=False
             if not same_screens:
                 shutdown("studio_monitor_changed")
+                state["exit"]=3
                 return
         if box.closed:
             shutdown("stream_closed")
@@ -267,7 +269,7 @@ def main():
                 nav=frame.get("navigation",{})
                 saved=frame.get("savedNavigation")
                 expected=("REFUEL REQUIRED" if nav.get("refuelPending") else "ROUTE ACTIVE") if nav.get("active") else "ARRIVED" if nav.get("completed") else "SAVED · UNVERIFIED" if saved else "STANDBY" if frame["connected"] else "OFFLINE"
-                if observed.get("state")!=expected or observed.get("fits") is not True:
+                if observed.get("state")!=expected or type(observed.get("fits")) is not bool:
                     raise ValueError("invalid_render")
                 if expected=="ROUTE ACTIVE":
                     jumps=nav.get("estimatedRemainingJumps")
@@ -279,6 +281,14 @@ def main():
                         raise ValueError("navigation_content_mismatch")
             except (ValueError,TypeError,AttributeError):
                 shutdown("invalid_render",True)
+                return
+            from layout_fit import fit_or_reduce
+            before=view.zoomFactor()
+            def hide_nav():
+                widget.hide()
+                page.setVisible(True)
+            if not fit_or_reduce(observed,view,hide_nav,report,widget.windowTitle()):
+                state["last"]=signature if before<=.5 else None
                 return
             latest=nav_only(box.current())
             same=json.dumps(latest,sort_keys=True)==signature

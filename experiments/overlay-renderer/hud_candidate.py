@@ -21,7 +21,19 @@ from legacy_takeover import gate_window
 
 class CandidateHud(hud.MongrelHudApp):
     def __init__(self,store,controller,sidecar,layout,takeover=False,*,user_runtime=None):
-        self._advanced_launcher=self._installed_channel_launcher()
+        channel=self._installed_channel_launcher()
+        self._advanced_launcher,self._advanced_sequence=channel or (None,0)
+        self._advanced_update_lock=threading.Lock()
+        self._advanced_offer=None
+        self._advanced_ready=None
+        self._advanced_busy=False
+        self._advanced_update_text=f"Installed advanced build {self._advanced_sequence}"
+        self._advanced_auto_restart=False
+        self._advanced_result=None
+        if self._advanced_launcher:
+            from advanced_setup import take_in_app_result
+            self._advanced_result=take_in_app_result(self._advanced_launcher.parent)
+            if self._advanced_result:self._advanced_update_text=self._advanced_result["message"]
         super().__init__(store,controller)
         if user_runtime is not None and takeover:
             raise ValueError("User-managed runtime cannot suppress legacy instruments")
@@ -30,6 +42,8 @@ class CandidateHud(hud.MongrelHudApp):
         self.candidate_sidecar=sidecar
         self.candidate_layout=layout
         self.candidate_controls=None
+        if self._advanced_result and self._advanced_result["resumeAdvanced"] and user_runtime is None:
+            self.candidate_supervisor.enabled.set()
         self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
         if takeover:
             from legacy_takeover import install_route_gate
@@ -52,33 +66,118 @@ class CandidateHud(hud.MongrelHudApp):
             manifest=valid_release(read_json(directory/MANIFEST,MAX_MANIFEST))
             launcher=root/"MongrelHUDAdvanced.exe"
             if manifest["commit"]==commit and launcher.is_file():
-                return launcher
+                return launcher,manifest["sequence"]
         except (OSError,ValueError):
             pass
         return None
 
+    def _update_finished(self,text,*,offer=None,ready=None):
+        with self._advanced_update_lock:
+            self._advanced_update_text=text
+            self._advanced_offer=offer
+            self._advanced_ready=ready
+            self._advanced_auto_restart=ready is not None
+            self._advanced_busy=False
+
     def check_for_update(self,manual=True):
-        # Stable rolling release must never replace the advanced executable.
-        if manual and self._advanced_launcher:
-            env=os.environ.copy()
-            env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+        # Never consult the stable rolling channel or open another window.
+        if not manual or not self._advanced_launcher:return
+        with self._advanced_update_lock:
+            if self._advanced_busy or self._advanced_ready:return
+            self._advanced_busy=True
+            self._advanced_offer=None
+            self._advanced_update_text="Checking for advanced updates…"
+        def check_worker():
             try:
-                subprocess.Popen([str(self._advanced_launcher),"--updates"],env=env)
-            except OSError:
-                if self.update_label:
-                    self.update_label.config(text="Advanced updater could not open")
-        return None
+                from advanced_setup import current_sequence
+                from advanced_update import check
+                sequence=current_sequence(self._advanced_launcher.parent)
+                offer=check(sequence)
+                message=(f"Build {offer['sequence']} available ({round(offer['size']/1024**2)} MB)."
+                         if offer else f"Build {sequence} · up to date")
+                self._update_finished(message,offer=offer)
+            except Exception as exc:
+                self._update_finished("Update check failed ("+type(exc).__name__+").")
+        threading.Thread(target=check_worker,name="AdvancedUpdateCheck",daemon=True).start()
+
+    def _studio_open(self):
+        controls=self.candidate_controls
+        if controls is None:return False
+        with controls.lock:
+            return bool(controls.editor_worker and controls.editor_worker.is_alive()
+                        or controls.studio is not None and controls.studio.poll() is None)
 
     def install_available_update(self):
-        return self.check_for_update(True)
+        if not self._advanced_launcher:return
+        with self._advanced_update_lock:
+            if self._advanced_busy:return
+            offer=self._advanced_offer
+            ready=self._advanced_ready
+        if self._studio_open() and (ready or offer):
+            with self._advanced_update_lock:
+                self._advanced_update_text="Save and close Overlay Studio first."
+            return
+        if ready:
+            self._restart_with_update(ready)
+            return
+        if not offer:
+            self.check_for_update(True)
+            return
+        with self._advanced_update_lock:
+            self._advanced_busy=True
+            self._advanced_update_text="Downloading and verifying update…"
+        def prepare_worker():
+            try:
+                from advanced_setup import prepare_in_app
+                ready=prepare_in_app(self._advanced_launcher.parent,offer)
+                self._update_finished("Verified update ready. Restart HUD to apply.",ready=ready)
+            except Exception as exc:
+                self._update_finished("Update download failed ("+type(exc).__name__+").",offer=offer)
+        threading.Thread(target=prepare_worker,name="AdvancedUpdateDownload",daemon=True).start()
+
+    def _restart_with_update(self,ready):
+        # Only the main Tk thread invokes this method. The separate
+        # versioned updater is headless and waits for graceful shutdown.
+        if self._studio_open():return
+        with self._advanced_update_lock:self._advanced_auto_restart=False
+        target,request=ready
+        env=os.environ.copy()
+        env.pop("PYTHONHOME",None);env.pop("PYTHONPATH",None)
+        env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+        args=[str(target),"--apply-restart",str(request)]
+        if self.candidate_supervisor.enabled.is_set():args.append("--resume-advanced")
+        try:
+            subprocess.Popen(args,cwd=str(self._advanced_launcher.parent),env=env)
+        except OSError:
+            self._update_finished("Could not start verified updater. Try again.",ready=ready)
+            with self._advanced_update_lock:self._advanced_auto_restart=False
+            return
+        with self._advanced_update_lock:
+            self._advanced_ready=None
+            self._advanced_offer=None
+            self._advanced_busy=True
+            self._advanced_update_text="Restarting HUD…"
+        self.root.after_idle(self.root.destroy)
 
     def _apply_update_status_ui(self):
+        with self._advanced_update_lock:
+            busy=self._advanced_busy
+            offer=self._advanced_offer
+            ready=self._advanced_ready
+            message=self._advanced_update_text
+            auto=self._advanced_auto_restart
+        if auto and ready and not busy:
+            if not self._studio_open():
+                self._restart_with_update(ready)
+                return
+            message="Save and close Overlay Studio to restart."
         if self.update_label:
-            self.update_label.config(text="Advanced HUD update channel" if self._advanced_launcher
-                else "Local candidate · no downloadable update channel")
+            self.update_label.config(text=message if self._advanced_launcher
+                else "Local candidate · no downloadable update channel",wraplength=310,justify="left")
         if self.update_button:
-            self.update_button.config(state="normal" if self._advanced_launcher else "disabled",
-                command=lambda:self.check_for_update(True))
+            text="Restart to update" if ready else f"Update & restart ({offer['sequence']})" if offer else "Check for Update"
+            self.update_button.config(text=text,state="normal" if self._advanced_launcher and not busy else "disabled",
+                command=self.install_available_update)
 
     def _create_panel_window(self,panel_id):
         if self.candidate_controls is None:

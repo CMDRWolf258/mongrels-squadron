@@ -14,10 +14,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments
+from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments, validate_offer
 from advanced_update import check, download
 from sidecar_install import pointer,sha
 from advanced_runtime_terms import TERMS,accepted,record_acceptance,require_accepted,ACCEPTANCE_FILE
@@ -152,6 +153,112 @@ def apply(root,offer,import_layout):
         except (OSError,RuntimeError,subprocess.SubprocessError):
             warning="Installed successfully, but Windows shortcuts could not be created. Launch HUD here."
     return current_sequence(root),warning
+
+def prepare_in_app(root,offer):
+    """Download/verify while the existing HUD stays visible. No activation."""
+    root=Path(root)
+    require_accepted(root)
+    with operation(root):
+        sequence=current_sequence(root)
+        target=updater_arguments(root)[0]
+        folder=Path(tempfile.mkdtemp(prefix="in-app-update-",dir=root))
+        try:
+            archive=download(offer,folder,sequence)
+            request=folder/"request.json"
+            request.write_text(json.dumps({"offer":offer,"archive":archive.name}),encoding="utf-8")
+            return target,request
+        except BaseException:
+            shutil.rmtree(folder,ignore_errors=True)
+            raise
+
+def read_in_app_request(root,request):
+    root,request=Path(root).resolve(),Path(request)
+    folder=request.parent
+    if (folder.parent.resolve()!=root or not folder.name.startswith("in-app-update-")
+            or request.name!="request.json" or folder.is_symlink() or request.is_symlink()
+            or request.stat().st_size>8192):
+        raise ValueError("Invalid in-app update request")
+    data=json.loads(request.read_text(encoding="utf-8"))
+    if not isinstance(data,dict) or set(data)!={"offer","archive"}:
+        raise ValueError("Invalid in-app update request")
+    validate_offer(data["offer"])
+    name=data["archive"]
+    if not isinstance(name,str) or Path(name).name!=name or not name.startswith("advanced-") or not name.endswith(".zip"):
+        raise ValueError("Invalid in-app update archive")
+    archive=folder/name
+    if archive.is_symlink() or not archive.is_file():
+        raise ValueError("Invalid in-app update archive")
+    return data["offer"],archive
+
+def record_in_app_result(root,message,resume):
+    root=Path(root)
+    with tempfile.NamedTemporaryFile(dir=root,mode="w",encoding="utf-8",delete=False) as stream:
+        temp=Path(stream.name)
+        json.dump({"message":message,"resumeAdvanced":bool(resume)},stream)
+    try:os.replace(temp,root/"in-app-update-result.json")
+    finally:temp.unlink(missing_ok=True)
+
+def take_in_app_result(root):
+    path=Path(root)/"in-app-update-result.json"
+    try:
+        if path.is_symlink() or path.stat().st_size>2048:return None
+        result=json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+        if (isinstance(result,dict) and set(result)=={"message","resumeAdvanced"}
+                and isinstance(result["message"],str) and type(result["resumeAdvanced"]) is bool):
+            return result
+    except (OSError,ValueError): pass
+    return None
+
+def apply_in_app(root,request,resume=False):
+    """Headless, versioned updater. Wait for clean HUD shutdown, never kill
+    Scout or Studio; recheck release provenance before atomic activation."""
+    root=Path(root)
+    folder=None
+    closed=False
+    warning=None
+    try:
+        # Only the verified active updater may perform a handoff.
+        if Path(sys.executable).resolve()!=Path(updater_arguments(root)[0]).resolve():
+            raise ValueError("Updater identity mismatch")
+        with operation(root):
+            deadline=time.monotonic()+45
+            while True:
+                try:
+                    ensure_closed()
+                    closed=True
+                    break
+                except RuntimeError:
+                    if time.monotonic()>=deadline: raise
+                    time.sleep(.25)
+            require_accepted(root)
+            offer,archive=read_in_app_request(root,request)
+            folder=archive.parent
+            sequence=current_sequence(root)
+            if check(sequence)!=offer:
+                raise ValueError("Advanced update offer changed")
+            ensure_closed()
+            install_archive(archive,root,offer)
+            try:create_shortcuts(root/LAUNCHER)
+            except (OSError,RuntimeError,subprocess.SubprocessError):
+                warning="Updated; Windows shortcut refresh failed."
+        message=warning or ("Updated to build "+str(offer["sequence"])+".")
+        code=0
+    except Exception as exc:
+        message="Update not completed ("+type(exc).__name__+"). Check for update again."
+        code=1
+    finally:
+        if folder is not None: shutil.rmtree(folder,ignore_errors=True)
+        # Report inside the next HUD, rather than opening a dialog.
+        try:record_in_app_result(root,message,resume)
+        except OSError:pass
+    if closed:
+        try:start_hud(root)
+        except (OSError,RuntimeError,ValueError):
+            try:record_in_app_result(root,"HUD could not restart; open it from the desktop shortcut.",resume)
+            except OSError:pass
+            return 1
+    return code
 
 def start_hud(root):
     with operation(root):
@@ -305,12 +412,19 @@ def setup_ui(root):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--updates",action="store_true")
+    parser.add_argument("--apply-restart",type=Path)
+    parser.add_argument("--resume-advanced",action="store_true")
     parser.add_argument("--launch",action="store_true")
     parser.add_argument("--qualify-package",type=Path)
     parser.add_argument("--qualify-updater",type=Path)
     parser.add_argument("--offer",type=Path)
     parser.add_argument("--root",type=Path)
     args=parser.parse_args()
+    if args.apply_restart:
+        if args.qualify_package or args.qualify_updater or args.offer or args.root or args.updates or args.launch:
+            parser.error("invalid in-app update handoff")
+        return apply_in_app(app_root(),args.apply_restart,args.resume_advanced)
+    if args.resume_advanced:parser.error("resume requires in-app update")
     if args.qualify_updater:
         if not args.root or args.offer or args.qualify_package or args.updates or args.launch:
             parser.error("isolated updater qualification arguments required")

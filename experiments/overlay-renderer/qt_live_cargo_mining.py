@@ -101,7 +101,7 @@ class InstrumentPanel(MiningPanel):
                 return
             try:
                 observed=json.loads(raw)
-                if observed.get("fits") is not True or any(observed.get(k)!=v for k,v in expected(projected,self.kind).items()):
+                if type(observed.get("fits")) is not bool or any(observed.get(k)!=v for k,v in expected(projected,self.kind).items()):
                     raise ValueError("instrument_render_mismatch")
                 counts=observed["counts"]
                 omissions=[]
@@ -117,6 +117,10 @@ class InstrumentPanel(MiningPanel):
                 return
             latest=self.box.current()
             same=projection(latest,self.kind)==projected and latest.get("currentSystem")==frame.get("currentSystem")
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=signature if same and before<=.5 else None
+                return
             self.last=signature if same else None
             if same and scope:
                 self.body=scope
