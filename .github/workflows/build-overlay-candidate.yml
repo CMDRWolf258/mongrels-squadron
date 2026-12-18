@@ -13,6 +13,8 @@ on:
       - 'scripts/third-party/**'
       - 'scripts/test-advanced-hud-notices.py'
       - 'scripts/qualify_overlay_sidecar.py'
+      - 'scripts/advanced_hud_public_release.py'
+      - 'scripts/test-advanced-hud-public-release.py'
       - 'scripts/prune_overlay_qt_modules.py'
       - 'scripts/test-overlay-qt-pruning.py'
       - 'scripts/test-advanced-hud-install.py'
@@ -22,6 +24,12 @@ on:
       - 'scripts/test-local-overlay-candidate.py'
       - '.github/workflows/build-overlay-candidate.yml'
   workflow_dispatch:
+    inputs:
+      publish_approved:
+        description: Publish fresh official-main build only with verified distribution review
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -30,9 +38,22 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test public release guards and verify explicit request
+        shell: pwsh
+        env:
+          PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved }}
+        run: |
+          python scripts/test-advanced-hud-public-release.py
+          if ($LASTEXITCODE -ne 0) { throw "Public release fixture failed" }
+          if ($env:PUBLISH_REQUESTED -eq "true") {
+            if ($env:GITHUB_REF -ne "refs/heads/main" -or $env:GITHUB_REPOSITORY -ne "CMDRWolf258/mongrels-squadron") { throw "Public release requires official main" }
+            if (-not (Test-Path docs/advanced-hud-release-approval.json)) { throw "Required exact-scope distribution review missing; no public release" }
+          }
       - name: Validate owner-local bootstrap and starter layout
         shell: pwsh
         run: |
@@ -82,6 +103,8 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --debug noarchive --windowed --name MongrelHUDCandidate --paths downloads/mongrel-hud --exclude-module PySide6 --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." experiments/overlay-renderer/hud_candidate.py
           if ($LASTEXITCODE -ne 0) { throw "HUD candidate build failed" }
       - name: Qualify actual archive installation, rollback, native windows and frozen HUD controls
+        env:
+          MONGREL_HUD_PUBLIC_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
         run: python scripts/qualify_overlay_sidecar.py dist/MongrelOverlayCandidate dist/MongrelHUDCandidate/MongrelHUDCandidate.exe
       - name: Report candidate bundle size and digest inventory
         shell: pwsh
@@ -96,6 +119,7 @@ jobs:
             [PSCustomObject]@{ path=$_.FullName.Substring($root.Length+1); bytes=$_.Length; sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
           } | ConvertTo-Json -Depth 4 | Set-Content overlay-candidate-inventory.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: overlay-candidate-qualification-inventory
           path: |
@@ -109,3 +133,32 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
+        with:
+          name: advanced-hud-reviewed-public-staging
+          path: advanced-release-staging/*
+          retention-days: 1
+          if-no-files-found: error
+  publish-approved:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: advanced-hud-reviewed-public-staging
+          path: advanced-release-staging
+      - name: Verify and publish only this run's approved release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/advanced_hud_public_release.py advanced-release-staging
