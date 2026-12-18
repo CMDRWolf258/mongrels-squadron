@@ -1,0 +1,48 @@
+name: Advanced HUD Python source retention
+on:
+  pull_request:
+    paths:
+      - 'scripts/advanced-hud-python-sources.json'
+      - 'scripts/retain_advanced_hud_python_sources.py'
+      - 'scripts/test_advanced_hud_python_sources.py'
+      - '.github/workflows/advanced-hud-python-source-retention.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/advanced-hud-python-sources.json'
+      - 'scripts/retain_advanced_hud_python_sources.py'
+      - 'scripts/test_advanced_hud_python_sources.py'
+      - '.github/workflows/advanced-hud-python-source-retention.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: advanced-hud-python-source-retention-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'main' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/test_advanced_hud_python_sources.py
+      - run: python scripts/retain_advanced_hud_python_sources.py source-retention
+  source-only:
+    if: ${{ github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Publish verified source files only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/retain_advanced_hud_python_sources.py source-retention --publish

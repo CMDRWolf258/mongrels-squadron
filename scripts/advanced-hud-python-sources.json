@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "tag": "mongrel-hud-third-party-source-python-deps-v1",
+  "qualificationArtifact": 17265599180,
+  "sources": [
+    {"project":"zeroconf","version":"0.154.1","name":"zeroconf-0.154.1.tar.gz","sha256":"2fca3578ef75cbb4d623b35679849b7dfbb2ed956910153039354d297e1910b9"},
+    {"project":"certifi","version":"2026.11.20","name":"certifi-2026.11.20.tar.gz","sha256":"af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e"},
+    {"project":"tqdm","version":"4.70.1","name":"tqdm-4.70.1.tar.gz","sha256":"cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4"},
+    {"project":"shapely","version":"2.2.0","name":"shapely-2.2.0.tar.gz","sha256":"e8865e553d874a1ec4a032057ea81fca9def37b188cd8fb550af3b3480b3f88c"},
+    {"project":"opencv-python","version":"5.1.0.95","name":"opencv_python-5.1.0.95.tar.gz","sha256":"3d4a901a458e9503c92610f237850cfc970c66b3f1cc94f45f2942715280ebab"},
+    {"project":"numpy","version":"2.5.5","name":"numpy-2.5.5.tar.gz","sha256":"5cddc243c75114ba845f01b1f87aca1572dbf7b6c2d88636ed3e1d2bccd7f1bf"},
+    {"project":"pyinstaller","version":"6.22.3","name":"pyinstaller-6.22.3.tar.gz","sha256":"05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d"}
+  ]
+}
