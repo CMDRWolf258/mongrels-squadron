@@ -3,6 +3,7 @@ import http.client
 import json
 import re
 import ssl
+import sys
 from urllib.parse import urlsplit,parse_qs
 from datetime import datetime, timezone
 
@@ -23,6 +24,46 @@ def result(status,**fields):
     return {"status":status,"reportingEnabled":False,**fields}
 
 
+def website_tls_context():
+    """Single verified TLS policy for website identity, reads and submissions.
+
+    Windows uses its native trust engine, including chain handling. Never
+    retry after a certificate refusal with a less restrictive context.
+    """
+    if sys.platform == "win32":
+        try:
+            import truststore
+            context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.verify_mode=ssl.CERT_REQUIRED
+            context.check_hostname=True
+        except (ImportError,OSError,RuntimeError,ValueError) as exc:
+            raise ssl.SSLError("Windows certificate verification unavailable") from exc
+    else:
+        context=ssl.create_default_context()
+    if context.verify_mode!=ssl.CERT_REQUIRED or not context.check_hostname:
+        raise ssl.SSLError("Required website certificate verification unavailable")
+    return context
+
+
+def probe_website_tls(*,connection_factory=http.client.HTTPSConnection):
+    """Credential-free fixed-host handshake. No HTTP request or reporting."""
+    connection=None
+    try:
+        context=website_tls_context()
+        connection=connection_factory(HOST,443,timeout=8,context=context)
+        connection.connect()
+        return {"ok":True,"status":"verified","hostnameVerification":True,
+                "certificateVerification":True,"windowsNativeTrust":sys.platform=="win32"}
+    except ssl.SSLError as exc:
+        code=getattr(exc,"verify_code",None)
+        return {"ok":False,"status":"tls_failed","verifyCode":code if type(code) is int else None}
+    except (OSError,http.client.HTTPException):
+        return {"ok":False,"status":"connection_unavailable"}
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
     mission_read=False
     if isinstance(path,str) and len(path)<=1024:
@@ -40,7 +81,7 @@ def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
         return result("invalid_token_format"),None
     connection=None
     try:
-        connection=connection_factory(HOST,443,timeout=5,context=ssl.create_default_context())
+        connection=connection_factory(HOST,443,timeout=5,context=website_tls_context())
         connection.request("GET",path,headers={"Authorization":"Bearer "+token,
             "Accept":"application/json","Cache-Control":"no-store","Connection":"close"})
         response=connection.getresponse()

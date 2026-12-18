@@ -2,3 +2,5 @@
 pystray==0.19.5
 Pillow==13.0.0
 six==1.17.0
+# Native Windows HTTPS certificate validation for the website transport.
+truststore==0.10.5

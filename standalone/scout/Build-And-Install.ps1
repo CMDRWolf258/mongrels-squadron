@@ -17,7 +17,7 @@ try {
     Invoke-Checked $python @('-m','pip','check')
     Invoke-Checked $python @('-m','PyInstaller','--noconfirm','--clean','--onefile','--windowed',
         '--name','MongrelScout','--paths',(Join-Path $repo 'downloads\mongrel-scout'),
-        '--hidden-import','pystray._win32','--add-data',((Join-Path $repo 'scripts\Start-Mongrel.ps1')+';.'),'--distpath',(Join-Path $work 'dist'),
+        '--hidden-import','pystray._win32','--collect-all','truststore','--add-data',((Join-Path $repo 'scripts\Start-Mongrel.ps1')+';.'),'--distpath',(Join-Path $work 'dist'),
         '--workpath',(Join-Path $work 'build'),'--specpath',$work,(Join-Path $PSScriptRoot 'desktop.py'))
     $exe = Join-Path $work 'dist\MongrelScout.exe'
     $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()

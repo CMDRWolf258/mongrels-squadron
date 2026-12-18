@@ -48,7 +48,7 @@ jobs:
         run: python scripts/collect_command_deck_notices.py
       - name: Build standalone executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." --add-data "scripts/Start-Mongrel.ps1;." --add-data "dist-deck-notices;deck-notices" standalone/scout/desktop.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelScout --paths downloads/mongrel-scout --hidden-import pystray._win32 --collect-all truststore --collect-all webview --collect-all pythonnet --collect-all clr_loader --add-data "standalone/scout/command_deck.html;." --add-data "scripts/Start-Mongrel.ps1;." --add-data "dist-deck-notices;deck-notices" standalone/scout/desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build standalone graphical installer
         run: |
@@ -70,6 +70,17 @@ jobs:
           if ($p.ExitCode -ne 0 -or $result.ok -ne $true -or $result.packaged -ne $true -or $result.version -ne '0.1.0-rc.1' -or $result.reportingCapable -ne $true) { throw 'Packaged Scout qualification failed' }
           python -c "import hashlib,sys; print('SHA256:', hashlib.file_digest(open(sys.argv[1], 'rb'), 'sha256').hexdigest())" $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify frozen Scout website TLS handshake without credentials
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'scout-exe-qualification'
+          $report = Join-Path $work 'website-tls.json'
+          $p = Start-Process -FilePath (Join-Path $work 'MongrelScout.exe') -ArgumentList @('--website-tls-probe', ('"' + $report + '"')) -WorkingDirectory $work -PassThru
+          if (-not $p.WaitForExit(45000)) { $p.Kill(); throw 'Website TLS probe timed out' }
+          if (-not (Test-Path $report)) { throw 'Website TLS report missing' }
+          Get-Content $report
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          if ($p.ExitCode -ne 0 -or -not $result.ok -or -not $result.packaged -or -not $result.windowsNativeTrust -or -not $result.hostnameVerification -or -not $result.certificateVerification) { throw 'Packaged website TLS handshake failed' }
       - name: Qualify actual candidate Command Deck WebView2 renderer
         run: python scripts/qualify_command_deck_package.py dist/MongrelScout.exe
       - name: Qualify actual packaged installation and rollback
