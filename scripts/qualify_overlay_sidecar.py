@@ -83,7 +83,7 @@ def main():
             proof=json.loads(report.read_text(encoding="utf-8"))
             print(json.dumps(proof),flush=True)
             assert result.returncode==0 and proof.get("ok") is True and proof.get("packaged") is True
-            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented"):
+            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented","legacyVisibilityTest"):
                 assert proof.get(key) is True
             assert proof.get("userManagedRuntime") is False
             # Exercise real user-managed parent/child launch from an independent
@@ -102,7 +102,7 @@ def main():
             proof=json.loads(custom_report.read_text(encoding="utf-8"))
             print(json.dumps(proof),flush=True)
             assert result.returncode==0 and proof.get("ok") is True and proof.get("userManagedRuntime") is True
-            assert proof.get("studioLaunch") is True and proof.get("disabled") is True
+            assert proof.get("studioLaunch") is True and proof.get("disabled") is True and proof.get("legacyVisibilityTest") is True
             assert pointer(root)["active"]==commit
         assert verify(path,commit)==manifest
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)

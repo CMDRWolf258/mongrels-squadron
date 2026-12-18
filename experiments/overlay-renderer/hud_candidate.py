@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import mongrel_hud as hud
 from hud_candidate_controls import CandidateControls,CandidateSupervisor
 from studio_layout import defaults,replace_panel,save
+from legacy_takeover import gate_window
 
 class CandidateHud(hud.MongrelHudApp):
     def __init__(self,store,controller,sidecar,layout,takeover=False,*,user_runtime=None):
@@ -27,6 +28,7 @@ class CandidateHud(hud.MongrelHudApp):
         self.candidate_sidecar=sidecar
         self.candidate_layout=layout
         self.candidate_controls=None
+        self.legacy_hidden_for_refresh=False
         if takeover:
             from legacy_takeover import install_route_gate
             install_route_gate(self,self.candidate_supervisor)
@@ -47,10 +49,18 @@ class CandidateHud(hud.MongrelHudApp):
     def _create_panel_window(self,panel_id):
         if self.candidate_controls is None:
             self.root.title("Mongrel HUD · Internal Advanced Candidate")
-            self.root.geometry("540x590")
+            self.root.geometry("540x650")
             self.candidate_controls=CandidateControls(self.root,self.candidate_supervisor,
                 self.candidate_sidecar,self.candidate_layout,user_runtime=self.user_runtime)
         super()._create_panel_window(panel_id)
+        # Gate only candidate-owned Tk show operations, while keeping the
+        # logical HUD layout and advanced renderer source visibility intact.
+        if panel_id in self.panel_windows:
+            gate_window(self.panel_windows[panel_id]["window"],lambda:self.legacy_hidden_for_refresh)
+
+    def refresh_ui(self):
+        self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
+        super().refresh_ui()
 
     def start_gui(self):
         self.candidate_supervisor.start()
@@ -94,7 +104,7 @@ def qualify(report,sidecar,*,user_runtime=None):
             config=replace_panel(config,"combat","navigation",{"visible":True,"width":.6,"height":.9,"scale":.75})
             save(layout,config)
             app=SimpleNamespace(lock=threading.RLock(),store=SimpleNamespace(lock=threading.RLock(),data={"profile":"combat"}),
-                layout_snapshot=lambda:{"masterVisible":True},
+                layout_snapshot=lambda:{"masterVisible":True,"locked":True},
                 snapshot=SimpleNamespace(data={"system":{"name":"Synthetic system"}},connected=True),
                 last_scout_success_monotonic=time.monotonic(),target_scan_status={})
             supervisor=CandidateSupervisor(app,layout,sidecar,user_runtime=user_runtime)
@@ -120,6 +130,24 @@ def qualify(report,sidecar,*,user_runtime=None):
                 assert ("USER-MANAGED RUNTIME" in controls.note.cget("text"))==(user_runtime is not None)
                 controls.toggle.invoke()
                 wait(ready)
+                # Exercise actual Tk visibility without changing saved gates.
+                legacy=tk.Toplevel(root)
+                gate_window(legacy,supervisor.legacy_hidden)
+                assert not supervisor.hide_legacy_requested.is_set()
+                controls.legacy_toggle.invoke()
+                if user_runtime is None:
+                    wait(supervisor.legacy_hidden)
+                    legacy.deiconify();root.update_idletasks()
+                    assert legacy.state()=="withdrawn" and app.layout_snapshot()["masterVisible"] is True
+                    controls.legacy_toggle.invoke()
+                    legacy.deiconify();root.update_idletasks()
+                    assert legacy.state()=="normal" and not supervisor.legacy_hidden()
+                    assert not supervisor.hide_legacy_requested.is_set()
+                    controls.legacy_toggle.invoke()
+                    wait(supervisor.legacy_hidden)
+                else:
+                    assert controls.legacy_toggle.cget("state")=="disabled"
+                    assert not supervisor.legacy_hidden()
                 first=supervisor.child
                 controls.retry.invoke()
                 wait(lambda: ready() and supervisor.child is not first)
@@ -128,6 +156,10 @@ def qualify(report,sidecar,*,user_runtime=None):
                 controls.toggle.invoke()
                 wait(lambda: supervisor.child is None and second.proc.poll() is not None)
                 assert controls.status.cget("text")=="Legacy renderer active"
+                legacy.deiconify();root.update_idletasks()
+                assert legacy.state()=="normal" and not supervisor.legacy_hidden()
+                assert not supervisor.hide_legacy_requested.is_set()
+                legacy.destroy()
                 # The explicit Studio button invokes the verified sidecar.
                 controls.editor.invoke()
                 wait(lambda: controls.studio is not None or controls.editor_status.startswith("Studio unavailable"))
@@ -136,7 +168,7 @@ def qualify(report,sidecar,*,user_runtime=None):
                 controls.editor.invoke()
                 assert controls.studio is editor
                 result.update(ok=True,legacyDefault=True,enabled=True,retry=True,disabled=True,
-                    studioLaunch=True,duplicateStudioPrevented=True,stableVersion=hud.APP_VERSION,
+                    studioLaunch=True,duplicateStudioPrevented=True,legacyVisibilityTest=True,stableVersion=hud.APP_VERSION,
                     userManagedRuntime=user_runtime is not None)
             finally:
                 controls.close()
