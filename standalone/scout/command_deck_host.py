@@ -62,6 +62,8 @@ def main(argv=None):
     identity_requested=Event()
     feed_requested=Event()
     surveyor_requested=Event()
+    update_checked=Event()
+    update_requested=Event()
     layout_verified=Event()
     stale_verified=Event()
     renderer_ready=Event()
@@ -104,6 +106,10 @@ def main(argv=None):
                         feed_requested.set()
                     if test and action=="surveyor_enable":
                         surveyor_requested.set()
+                    if test and action=="updates":
+                        update_checked.set()
+                    if test and action=="update_install":
+                        update_requested.set()
                     return True
             except (ValueError,OSError,TypeError):
                 return False
@@ -176,17 +182,32 @@ def main(argv=None):
                     window.run_js("document.querySelectorAll('#nav button')[3].click(); document.getElementById('surveyor-toggle').click()")
                 fifth=fourth and surveyor_requested.wait(10)
                 if fifth:
+                    time.sleep(1.1)
+                    data["updates"]={"phase":"current","revision":1,"message":"No newer verified build found",
+                        "canCheck":True,"canInstall":False,"installLabel":"Update and restart"}
+                    window.run_js(script_for(data))
+                    window.run_js("""document.querySelectorAll('#nav button')[7].click();if(!document.getElementById('update-check').disabled && document.getElementById('update-install').classList.contains('hidden'))document.getElementById('update-check').click()""")
+                sixth=fifth and update_checked.wait(10)
+                if sixth:
+                    time.sleep(1.1)
+                    data["updates"]={"phase":"offered","revision":3,"message":"Build 200 available",
+                        "canCheck":True,"canInstall":True,"installLabel":"Update and restart"}
+                    window.run_js(script_for(data))
+                    window.run_js("""if(!document.getElementById('update-install').disabled && !document.getElementById('update-install').classList.contains('hidden') && document.getElementById('update-message').textContent.includes('Build 200'))document.getElementById('update-install').click()""")
+                seventh=sixth and update_requested.wait(10)
+                if seventh:
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
                         window.run_js("""document.querySelectorAll(\'#nav button\')[3].click();if(document.getElementById(\'commander\').textContent===\'—\' && document.getElementById(\'surveyor-toggle\').disabled)window.pywebview.api.ack(\'stale_verified\')""")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":fifth and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
+                test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
                     "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set(),
                     "initialInstrument":verified.is_set(),"websiteDialog":action_verified.is_set(),
                     "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),
                     "theme":preference_verified.is_set(),"identity":identity_requested.is_set(),
-                    "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set()}),encoding="utf-8")
+                    "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set(),
+                    "inlineUpdateCheck":update_checked.is_set(),"inlineUpdateInstall":update_requested.is_set()}),encoding="utf-8")
                 return
             with input_stream() as stream:
                 while True:
