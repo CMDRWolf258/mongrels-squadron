@@ -410,7 +410,7 @@ def _offline_requirements(snapshot):
                 or type(v) is not int or not 0 <= v <= 10**9 for k,v in needs.items()):
             raise ValueError("invalid_offline_need")
         projects.append({"id":label(p.get("id"),180,True),"name":label(p.get("name"),200,True),
-            "system":label(p.get("system"),140,True),"buildType":label(p.get("buildType",""),100),
+            "system":label(p.get("system"),140),"buildType":label(p.get("buildType",""),100),
             "need":dict(needs)})
     ids = {p["id"] for p in projects}
     if len(ids)!=len(projects):
@@ -730,7 +730,7 @@ class RavenCompletionUncertain(RavenSyncError):
         self.target = target
 
 
-def reporting_request(projects, commander, dock_market, system, entry):
+def reporting_request(projects, commander, dock_market, system, entry, *, require_system=False):
     """Translate a live journal event into a documented Raven write.
 
     Never create projects, link carriers, or guess a dock. Completion requires
@@ -745,6 +745,18 @@ def reporting_request(projects, commander, dock_market, system, entry):
     supplied = entry.get("MarketID")
     if supplied is not None and str(supplied) != dock_market:
         return None
+    if require_system and event in ("ColonisationConstructionDepot", "ColonisationContribution"):
+        # A Raven planning project may have no system yet. It is valid for
+        # read-only requirements, but standalone delivery must never infer
+        # its location from the journal or market ID alone. Keep unknown
+        # same-market candidates in the ambiguity check.
+        if not isinstance(system,str) or not system.strip():
+            return None
+        candidates = [p for p in projects if p["marketId"] == dock_market
+                      and not p["complete"]
+                      and (not p["system"].strip() or p["system"].casefold() == system.casefold())]
+        if len(candidates) != 1 or not candidates[0]["system"].strip():
+            return None
     if event == "ColonisationConstructionDepot" and entry.get("ConstructionComplete") is True:
         target = completion_target(projects, dock_market, system, entry)
         return ("POST", "/api/project/" + quote(target[1], safe="") + "/complete", None) if target else None
@@ -813,14 +825,15 @@ def reporting_request(projects, commander, dock_market, system, entry):
     return ("PATCH", "/api/fc/" + dock_market + "/cargo", body) if body else None
 
 
-def preview_live_event(snapshot, commander, dock_market, system, entry):
+def preview_live_event(snapshot, commander, dock_market, system, entry, *, require_system=False):
     """Display confirmed local journal changes before Raven's write/read round trip.
 
     Copy only the affected project or known carrier inventory. The caller retains
     the last server snapshot separately and reconciles with a fresh read after
     reporting completes. This function never writes to Raven.
     """
-    request = reporting_request(snapshot.get("projects", []), commander, dock_market, system, entry)
+    request = reporting_request(snapshot.get("projects", []), commander, dock_market, system, entry,
+                                require_system=require_system)
     if request is None:
         return snapshot
     method, path, body = request
@@ -885,9 +898,10 @@ def delivery_preview_reconciled(authoritative, preview):
                for project_id, expected in preview.get("_deliveryPending", {}).items())
 
 
-def report_verification_target(before, after, commander, dock_market, system, entry):
+def report_verification_target(before, after, commander, dock_market, system, entry, *, require_system=False):
     """Capture only a quantity that the confirmed journal event can substantiate."""
-    request = reporting_request(before.get("projects", []), commander, dock_market, system, entry)
+    request = reporting_request(before.get("projects", []), commander, dock_market, system, entry,
+                                require_system=require_system)
     if request is None:
         return None
     method, path, body = request
@@ -939,7 +953,7 @@ def report_target_verified(snapshot, target):
     return False
 
 
-def report_live_event(client, commander, dock_market, system, entry, ledger_path=None):
+def report_live_event(client, commander, dock_market, system, entry, ledger_path=None, *, require_system=False):
     """Record before sending: ambiguous HTTP failures must never replay deltas.
 
     Identical journal events can be replayed by EDMC. Retain a durable fingerprint
@@ -953,7 +967,8 @@ def report_live_event(client, commander, dock_market, system, entry, ledger_path
     if not isinstance(raw, list):
         raise ValueError("invalid_active_projects")
     projects = [project_view(p) for p in raw]
-    request = reporting_request(projects, commander, dock_market, system, entry)
+    request = reporting_request(projects, commander, dock_market, system, entry,
+                                require_system=require_system)
     if request is None:
         return "ignored"
     method, path, body = request

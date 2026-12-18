@@ -681,6 +681,62 @@ with TemporaryDirectory() as tmp:
         status,result=fetch_raven(directory,"Other",module=module)
         assert status=="ok" and result["snapshot"]["primary"]==""
 
+    # Live owner observed two active Raven projects with blank systemName.
+    # Keep their construction requirements available, including offline,
+    # without treating unknown locations as delivery destinations.
+    def incomplete_metadata(self,path,method="GET",body=None,missing=None):
+        if path.endswith("/active"):
+            return request(self,path,method,body,missing)+[
+                {"buildId":"unlocated-one","buildName":"Unlocated One","buildType":"Outpost",
+                 "systemName":"","marketId":99,"complete":False,"commodities":{"steel":12}},
+                {"buildId":"unlocated-two","buildName":"Unlocated Two","buildType":"Outpost",
+                 "marketId":100,"complete":False,"commodities":{"steel":7}}]
+        return "" if path.endswith("/primary") else request(self,path,method,body,missing)
+    with patch.object(module.RavenClient,"request",incomplete_metadata):
+        status,result=fetch_raven(directory,"MissingSystem",module=module)
+        assert status=="ok" and not result["offline"]
+        snapshot=result["snapshot"]
+        assert [p["system"] for p in snapshot["projects"]]==["Diaba","",""]
+        cart=module.cart_view(snapshot,None)
+        assert len(cart["availableProjects"])==3 and cart["remaining"]==119
+        cached=module.load_offline_requirements("MissingSystem",path=directory/"raven-requirements.json")
+        assert cached is not None and module.offline_cart_view(cached,None)["remaining"]==119
+        assert not module.matches_construction_dock(snapshot["projects"],99,"Diaba")
+        contribution={"event":"ColonisationContribution","MarketID":99,
+                      "Contributions":[{"Name":"Steel","Amount":1}]}
+        assert module.reporting_request(snapshot["projects"],"MissingSystem",99,"Diaba",contribution,
+                                        require_system=True) is None
+        assert module.preview_live_event(snapshot,"MissingSystem",99,"Diaba",contribution,
+                                         require_system=True) is snapshot
+        assert module.report_verification_target(snapshot,snapshot,"MissingSystem",99,"Diaba",contribution,
+                                                 require_system=True) is None
+        # A different known project remains reportable; an additional
+        # unknown-system project on its market must make it ambiguous.
+        known={**contribution,"MarketID":42}
+        assert module.reporting_request(snapshot["projects"],"MissingSystem",42,"Diaba",known,
+                                        require_system=True) is not None
+        ambiguous=snapshot["projects"]+[{**snapshot["projects"][1],"marketId":"42"}]
+        assert module.reporting_request(ambiguous,"MissingSystem",42,"Diaba",known,
+                                        require_system=True) is None
+        # Preserve the legacy opt-in market-only matching contract, while
+        # the standalone caller always requests the stricter guard.
+        assert module.reporting_request(snapshot["projects"],"MissingSystem",99,"Diaba",contribution) is not None
+        calls.clear()
+        ledger=directory/"unknown-system-reporting.sqlite3"
+        assert module.report_live_event(module.RavenClient("test-only"),"MissingSystem",99,"Diaba",
+                                        contribution,ledger,require_system=True)=="ignored"
+        assert calls and all(method=="GET" and body is None for _,method,body in calls)
+        assert not ledger.exists()
+        # The exception is limited to missing system metadata. Required
+        # project IDs and quantity validation still fail closed.
+        for field,value in (("id",""),("need",{"steel":-1}),("system","x"*141)):
+            invalid={**snapshot,"projects":[{**snapshot["projects"][0],field:value}]}
+            try:
+                module._offline_requirements(invalid)
+                raise AssertionError("Invalid requirements accepted")
+            except ValueError:
+                pass
+
     hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
     hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
     hud.raven.worker.fetcher=Mock(return_value=("ok",{"generatedAt":now.isoformat(),"snapshot":data,"offline":False}))
@@ -836,6 +892,7 @@ with TemporaryDirectory() as tmp:
             assert writer.future.result(timeout=4)=="sent"
             hud.publish(sample)
             assert send.call_count==1 and send.call_args.args[1:4]==("Synthetic","42","Diaba")
+            assert send.call_args.kwargs.get("require_system") is True
             send.side_effect=OSError("ambiguous")
             add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
             _,sample=desktop.Desktop.read(reader,directory)
