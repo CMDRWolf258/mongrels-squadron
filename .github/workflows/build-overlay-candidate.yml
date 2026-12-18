@@ -54,6 +54,10 @@ jobs:
             if ($env:GITHUB_REF -ne "refs/heads/main" -or $env:GITHUB_REPOSITORY -ne "CMDRWolf258/mongrels-squadron") { throw "Public release requires official main" }
             if (-not (Test-Path docs/advanced-hud-release-approval.json)) { throw "Required exact-scope distribution review missing; no public release" }
           }
+      - name: Verify published upstream Qt source notices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from advanced_hud_public_release import fetch_qt_notices; fetch_qt_notices(Path('retained-qt-notices'))"
       - name: Validate owner-local bootstrap and starter layout
         shell: pwsh
         run: |

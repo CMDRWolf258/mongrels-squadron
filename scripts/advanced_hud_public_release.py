@@ -5,11 +5,13 @@ Qualification PR artifacts are never read. The authorization record is deliberat
 not supplied until the precise third-party scope and publisher review are complete.
 """
 import argparse
+import csv
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import stat
 import shutil
 import subprocess
 import sys
@@ -30,20 +32,60 @@ NOTICES="MongrelHUDAdvanced-ThirdPartyNotices.zip"
 RECEIPT="advanced-public-receipt.json"
 SOURCE_PREFIX="https://github.com/"+REPO+"/releases/tag/"
 TAG_PREFIX="mongrel-hud-advanced-"
+QT_NOTICE_TAG="mongrel-hud-third-party-notices-qt-6.8.3"
+QT_NOTICE_ASSETS={
+    "Qt-PySide-6.8.3-source-notices.zip":(4252715,"03faeaa070f6b6747c10dbc664c93a26bf310e6d6026c8d0fd87c503319d7226"),
+    "source-notices-receipt.json":(579778,"b4142e3962c314c244f1104830989dc173b78df30b92fdec7ce11e5c1f50a8fc"),
+}
+NATIVE_SOURCE_TAG="mongrel-hud-third-party-source-native-v1"
 
 def json_bytes(obj):
     return json.dumps(obj,sort_keys=True,separators=(",",":")).encode("utf-8")
 
 def digest(obj):return hashlib.sha256(json_bytes(obj)).hexdigest()
 
-def file_rows(folder,exclude=()):
+def semantic_base_library(path):
+    """Hash every member byte and name, not ZIP order/timestamps/compression."""
+    rows={}
+    with zipfile.ZipFile(path) as archive:
+        for member in archive.infolist():
+            name=member.filename
+            if (name in rows or member.is_dir() or name.startswith("/")
+                    or "\\" in name or any(part in ("",".","..") for part in name.split("/"))
+                    or stat.S_ISLNK(member.external_attr>>16)):
+                raise ValueError("Unexpected base library ZIP member")
+            content=archive.read(member)
+            rows[name]={"size":len(content),"sha256":hashlib.sha256(content).hexdigest()}
+    if not rows:raise ValueError("Empty base library ZIP")
+    return digest(rows)
+
+def semantic_record(path):
+    """RECORD is generated CSV metadata. Preserve every field and path."""
+    rows={}
+    with path.open("r",encoding="utf-8",newline="") as f:
+        for row in csv.reader(f,strict=True):
+            if len(row)!=3 or not row[0] or row[0] in rows:
+                raise ValueError("Invalid distribution RECORD")
+            rows[row[0]]=row[1:]
+    if not rows:raise ValueError("Empty distribution RECORD")
+    return digest(rows)
+
+def scoped_hash(path,name):
+    if name in ("base_library.zip","_internal/base_library.zip"):
+        return {"kind":"zip-members","sha256":semantic_base_library(path)}
+    parts=PurePosixPath(name).parts
+    if len(parts)==2 and parts[0].endswith(".dist-info") and parts[1]=="RECORD":
+        return {"kind":"record-rows","sha256":semantic_record(path)}
+    return sha(path)
+
+def file_rows(folder,exclude=(),*,generated_metadata=False):
     result={}
     for path in sorted(Path(folder).rglob("*")):
         if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
             raise ValueError("Unexpected scope link")
         if path.is_file():
             name=path.relative_to(folder).as_posix()
-            if name not in exclude:result[name]=sha(path)
+            if name not in exclude:result[name]=scoped_hash(path,name) if generated_metadata else sha(path)
     return result
 
 def scope(bundle,notices,evidence,hud):
@@ -51,11 +93,11 @@ def scope(bundle,notices,evidence,hud):
     # actual frozen HUD/setup native/model fingerprints. Only the application
     # bootstrap executable and commit-dependent evidence metadata are excluded.
     # Source changes are checked separately against the reviewed revision.
-    renderer=file_rows(bundle,("MongrelOverlayCandidate.exe","notices/build-evidence.json"))
+    renderer=file_rows(bundle,("MongrelOverlayCandidate.exe","notices/build-evidence.json"),generated_metadata=True)
     hud_notices=file_rows(notices,("build-evidence.json",))
     runtime=Path(hud).parent/"_internal"
     if not runtime.is_dir():raise ValueError("Missing external HUD runtime")
-    hud_runtime=file_rows(runtime)
+    hud_runtime=file_rows(runtime,generated_metadata=True)
     if not hud_runtime:raise ValueError("Empty external HUD runtime")
     final_native={}
     for stem in ("MongrelHUDCandidate","MongrelHUDAdvancedSetup"):
@@ -63,7 +105,7 @@ def scope(bundle,notices,evidence,hud):
         items=json.loads(p.read_text(encoding="utf-8"))
         if not items:raise ValueError("Missing actual frozen native fingerprint")
         final_native[stem]=sorted(items,key=lambda row:row["path"])
-    return {"schema":1,"renderer":renderer,"hudNotices":hud_notices,
+    return {"schema":2,"renderer":renderer,"hudNotices":hud_notices,
             "hudRuntime":hud_runtime,"frozenNative":final_native}
 
 def auth_environment():
@@ -95,12 +137,13 @@ def check_review(review,scope_sha):
             or review["windowsTrust"] not in ("signed-and-reviewed","unsigned-and-reviewed")):
         raise ValueError("Distribution review does not approve these exact inputs")
     offers=review["sourceOffers"]
-    if not isinstance(offers,list) or len(offers)<3 or len(offers)!=len(set(offers)):
+    if not isinstance(offers,list) or len(offers)<4 or len(offers)!=len(set(offers)):
         raise ValueError("Missing native and upstream source offers")
     for url in offers:source_url(url)
     if not {SOURCE_PREFIX+"mongrel-hud-third-party-source-qt-6.8.3",
-            SOURCE_PREFIX+"mongrel-hud-third-party-source-python-deps-v1"}<=set(offers):
-        raise ValueError("Reviewed source offers omit retained Qt or Python sources")
+            SOURCE_PREFIX+"mongrel-hud-third-party-source-python-deps-v1",
+            SOURCE_PREFIX+QT_NOTICE_TAG,SOURCE_PREFIX+NATIVE_SOURCE_TAG}<=set(offers):
+        raise ValueError("Reviewed source offers omit retained Qt/Python/native sources or Qt notices")
     return review
 
 def authorized_review(scope_sha):
@@ -129,6 +172,22 @@ def verify_windows_trust(review,hud,updater):
             env=env,check=True,capture_output=True,text=True,timeout=30)
         if result.stdout.strip()!=expected:raise ValueError("Windows trust status differs from reviewed publisher state")
 
+def verify_qt_notices(folder):
+    folder=Path(folder)
+    if {p.name for p in folder.iterdir()}!=set(QT_NOTICE_ASSETS):
+        raise ValueError("Unexpected retained Qt notice assets")
+    for name,(size,digest_value) in QT_NOTICE_ASSETS.items():
+        path=folder/name
+        if not path.is_file() or path.stat().st_size!=size or sha(path)!=digest_value:
+            raise ValueError("Retained Qt notice digest mismatch")
+
+def fetch_qt_notices(folder):
+    folder=Path(folder)
+    folder.mkdir(parents=True,exist_ok=False)
+    for name in QT_NOTICE_ASSETS:
+        gh("release","download",QT_NOTICE_TAG,"--repo",REPO,"--pattern",name,"--dir",str(folder))
+    verify_qt_notices(folder)
+
 def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,updater):
     scope_sha=digest(scope(bundle,notices,evidence,hud))
     revision,review=authorized_review(scope_sha)
@@ -143,6 +202,11 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
     (staged/"distribution-review.json").write_bytes(json_bytes(review))
     (staged/"source-offer.txt").write_text("\n".join(review["sourceOffers"])+"\n",encoding="utf-8")
     try:
+        # Deliver the verified upstream Qt/PySide/Chromium notices in both the
+        # installed package and the downloadable standalone notices archive.
+        retained=ROOT/"retained-qt-notices"
+        verify_qt_notices(retained)
+        shutil.copytree(retained,staged/"qt-source-notices")
         # Construct a fresh public package from this run's qualified prebuilt
         # files; never edit or promote an earlier qualification archive.
         offer=_pack_archive(destination/PACKAGE,hud=hud,renderer=renderer,layout=layout,

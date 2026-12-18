@@ -213,8 +213,9 @@ qualification-only. No PR artifact is read or promoted. The workflow:
   identify the reviewed source revision, exact scope SHA-256, reviewer and
   review record, source correspondence, notices, tested replacement
   instructions, approved Windows publisher/trust state, and source offers
-  including both retained source releases and matching native-library
-  material. A changed source tree or dependency scope is rejected.
+  including retained Qt and Python sources, pinned FFmpeg/GEOS materials,
+  and Qt source notices. The verified Qt/PySide/Chromium source-notice ZIP and
+  receipt are included in the installation and separate notice download. A changed source tree or dependency scope is rejected.
 - Tests all actual outputs before staging the fresh public archive, setup,
   separate third-party notices archive and integrity receipt. The setup
   Authenticode status must match the independently reviewed state.
@@ -224,7 +225,15 @@ qualification-only. No PR artifact is read or promoted. The workflow:
   to overwrite published assets. No stable or Scout release is modified.
 
 The scope receipt is intentionally conservative: if a fresh build differs in
-any scoped runtime or original notice byte, the publish path fails closed.
+any scoped runtime content or original notice byte, the publish path fails closed.
+Two successful qualification runs (50395574195 and 50396641570) had identical
+native fingerprints and original notices but differed in the generated
+`base_library.zip` and four distribution `RECORD` file hashes. The schema-2
+review scope hashes all ZIP member names/bytes and all RECORD path/hash/size
+fields, ignoring only container order, timestamps, compression and CSV row
+order/line endings. The package manifest still verifies the full actual
+file bytes. Changes to any contained source, bytecode, RECORD field, native
+library or notice remain visible to the review.
 The reviewer must verify the precise difference before authorizing a new
 scope rather than changing approval flags. Main-only release preparation
 does not replace the external HTTPS update and live owner smoke tests.
