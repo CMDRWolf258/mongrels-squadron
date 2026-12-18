@@ -65,7 +65,7 @@ class CandidateHud(hud.MongrelHudApp):
 def run_live(sidecar,layout,takeover,*,user_runtime=None):
     # Reserve the existing controller port BEFORE creating a HUD instance,
     # which starts background workers. Never run alongside the stable HUD.
-    server=hud.ThreadingHTTPServer((hud.CONTROLLER_HOST,hud.CONTROLLER_PORT),hud.BaseHTTPRequestHandler)
+    server=hud.HudControllerServer((hud.CONTROLLER_HOST,hud.CONTROLLER_PORT),hud.BaseHTTPRequestHandler)
     mdns=None
     serving=False
     try:
