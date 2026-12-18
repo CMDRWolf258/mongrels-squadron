@@ -6,7 +6,10 @@ import re
 import shutil
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
+from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler,HTTPSHandler
+from urllib.error import HTTPError,URLError
+import ssl
+from website_identity import website_tls_context
 import zipfile
 import os
 import subprocess
@@ -29,7 +32,7 @@ def candidate_version(value):
     match=re.fullmatch(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})-rc\.([1-9][0-9]{0,5})",value)
     return tuple(map(int,match.groups())) if match else None
 MAX_ZIP=256*1024*1024
-MAX_JSON=2*1024*1024
+MAX_JSON=8*1024*1024
 FILES={"MongrelScout.exe","MongrelScoutSetup.exe","Scout-build.json","SHA256.txt",
        "README.md","LAPTOP-TEST.md","THIRD_PARTY_NOTICES.md","Apache-2.0.txt","qualification.json",
        "COMMAND-DECK-NOTICES.txt"}
@@ -44,13 +47,41 @@ class SafeRedirect(HTTPRedirectHandler):
         return super().redirect_request(req,fp,code,msg,headers,newurl)
 
 def open_url(url):
-    opener=build_opener(ProxyHandler({}),SafeRedirect())
+    opener=build_opener(ProxyHandler({}),SafeRedirect(),HTTPSHandler(context=website_tls_context()))
     return opener.open(Request(url,headers={"User-Agent":"MongrelScoutUpdater","Accept":"application/json" if url==API else "application/octet-stream"}),timeout=15)
 
-def choose(releases,current_sequence=BUILD_SEQUENCE):
+class UpdateError(ValueError):
+    """A fixed, non-sensitive public diagnostic category."""
+    def __init__(self,code):
+        self.code=code
+        super().__init__(code)
+
+
+def failure_reason(exc,*,downloading=False):
+    if isinstance(exc,HTTPError):
+        if exc.code==429: return "GitHub rate limit reached; try again later."
+        if exc.code==403: return "GitHub refused the request (HTTP 403); possible rate limit."
+        if exc.code==404: return "GitHub release or package was not found (HTTP 404)."
+        if 500<=exc.code<600: return "GitHub service unavailable (HTTP "+str(exc.code)+")."
+        return "GitHub returned HTTP "+str(exc.code)+"."
+    reason=exc.reason if isinstance(exc,URLError) else exc
+    if isinstance(reason,ssl.SSLError): return "HTTPS certificate verification failed. No insecure fallback."
+    if isinstance(reason,TimeoutError): return "Connection to GitHub timed out."
+    if isinstance(exc,UpdateError):
+        return {"index_size":"GitHub release index exceeded its size limit.",
+                "index_invalid":"GitHub returned invalid release data.",
+                "release_metadata":"A newer release could not be verified from its metadata."}.get(exc.code,"Update validation failed.")
+    if isinstance(exc,(ValueError,zipfile.BadZipFile)): return "Package integrity or compatibility verification failed." if downloading else "Release data or redirect verification failed."
+    if isinstance(exc,URLError): return "Could not connect to GitHub. Check your network."
+    if isinstance(exc,OSError): return "Network or local storage error." if downloading else "Could not read the GitHub release index."
+    return "Unexpected updater error."
+
+
+def choose(releases,current_sequence=BUILD_SEQUENCE,*,strict=False):
     if type(current_sequence) is not int or current_sequence<=0 or not isinstance(releases,list):
         return None
     candidates=[]
+    newer_sequences=[]
     for release in releases[:50]:
         if not isinstance(release,dict) or release.get("draft") is not False or release.get("prerelease") is not True:
             continue
@@ -60,6 +91,8 @@ def choose(releases,current_sequence=BUILD_SEQUENCE):
             continue
         seq=re.findall(r"(?m)^Scout build sequence: ([1-9][0-9]{0,9})[ \t\r]*$",body)
         commit=re.findall(r"(?m)^Scout commit: ([a-f0-9]{40})[ \t\r]*$",body)
+        if len(seq)==1 and int(seq[0])>current_sequence:
+            newer_sequences.append(int(seq[0]))
         if len(seq)!=1 or len(commit)!=1 or int(seq[0])<=current_sequence or not commit[0].startswith(tag[-12:]):
             continue
         url="https://github.com/"+REPO+"/releases/download/"+tag+"/"+ARCHIVE
@@ -77,9 +110,12 @@ def choose(releases,current_sequence=BUILD_SEQUENCE):
             continue
         candidates.append({"sequence":int(seq[0]),"commit":commit[0],"url":url,"size":size,"sha256":digest[7:]})
     if not candidates:
+        if strict and newer_sequences: raise UpdateError("release_metadata")
         return None
     highest=max(x["sequence"] for x in candidates)
     rows=[x for x in candidates if x["sequence"]==highest]
+    if strict and (len(rows)!=1 or newer_sequences.count(highest)!=1 or max(newer_sequences,default=highest)>highest):
+        raise UpdateError("release_metadata")
     return rows[0] if len(rows)==1 else None
 
 def check():
@@ -88,8 +124,11 @@ def check():
     with open_url(API) as response:
         raw=response.read(MAX_JSON+1)
     if len(raw)>MAX_JSON:
-        raise ValueError("Release index too large")
-    return choose(json.loads(raw))
+        raise UpdateError("index_size")
+    try: releases=json.loads(raw)
+    except (UnicodeError,ValueError) as exc: raise UpdateError("index_invalid") from exc
+    if not isinstance(releases,list): raise UpdateError("index_invalid")
+    return choose(releases,BUILD_SEQUENCE,strict=True)
 
 def hash_file(path):
     with path.open("rb") as stream:

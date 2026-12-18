@@ -170,3 +170,35 @@ with patch.multiple(updater,REPORTING_CAPABLE=True,CHANNEL="standalone-scout-can
     assert "Surveyor" in update_blocker(SimpleNamespace(surveyor_action=object()))
 assert update_blocker(SimpleNamespace(reporting_owned=True)) is None
 print("Candidate-only selection, downgrade rejection, packaged evidence and writer guards passed")
+
+# A valid index with no newer build differs from incomplete release metadata
+# or a network/TLS failure. Never leak raw exception messages to the UI.
+import ssl
+from urllib.error import URLError,HTTPError
+from unittest.mock import Mock
+assert updater.choose([release],42,strict=True) is None
+assert updater.choose([release],41,strict=True)["sequence"]==42
+for rows in ([release,release],[{**release,"assets":[]}],
+             [release,{**release,"body":release["body"].replace("42","43"),"assets":[]}]):
+    try:
+        updater.choose(rows,41,strict=True)
+        raise AssertionError("Unverified newer release treated as current")
+    except updater.UpdateError as exc:
+        assert exc.code=="release_metadata"
+assert "certificate" in updater.failure_reason(URLError(ssl.SSLError("private diagnostic")))
+assert "private diagnostic" not in updater.failure_reason(URLError(ssl.SSLError("private diagnostic")))
+assert "timed out" in updater.failure_reason(URLError(TimeoutError()))
+assert "rate limit" in updater.failure_reason(HTTPError(updater.API,429,"rate limit",{},None))
+assert "integrity" in updater.failure_reason(ValueError("private"),downloading=True)
+ctx=ssl.create_default_context()
+with patch("development_updater.website_tls_context",return_value=ctx) as trust,patch("development_updater.build_opener") as build:
+    updater.open_url(updater.API)
+    trust.assert_called_once_with()
+    assert any(isinstance(handler, __import__("urllib.request",fromlist=["HTTPSHandler"]).HTTPSHandler) and handler._context is ctx for handler in build.call_args.args)
+with patch("development_updater.BUILD_SEQUENCE",41),patch("development_updater.open_url") as opened:
+    response=opened.return_value.__enter__.return_value
+    response.read.return_value=b'{"message":"not a release list"}'
+    try: updater.check()
+    except updater.UpdateError as exc: assert exc.code=="index_invalid"
+    else: raise AssertionError("Invalid index treated as current")
+print("Updater verified TLS, release validation and redacted failure diagnostics passed")

@@ -86,15 +86,16 @@ class UpdateController:
         phase=self.phase
         try:
             result=future.result()
-        except Exception:
-            self.phase="download_failed" if phase=="downloading" else "check_failed"
-            self.message="Update check or download failed. Current installation unchanged."
+        except Exception as exc:
+            downloading=phase=="downloading"
+            self.phase="download_failed" if downloading else "check_failed"
+            self.message=("Update download failed: " if downloading else "Update check failed: ")+updater.failure_reason(exc,downloading=downloading)+" Current installation unchanged."
             return True
         if phase=="checking":
             self.offer=result
             if result is None:
                 self.phase="current"
-                self.message="No newer verified "+self.channel+" build found."
+                self.message="Up to date — no newer verified "+self.channel+" build found (installed build "+str(updater.BUILD_SEQUENCE)+")."
             else:
                 self.phase="offered"
                 self.message=self.channel.capitalize()+" build "+str(result["sequence"])+" · "+result["commit"][:12]+" is available. Unsigned, checksum-verified package."
