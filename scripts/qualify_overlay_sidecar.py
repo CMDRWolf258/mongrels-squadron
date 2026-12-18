@@ -46,7 +46,25 @@ def frozen_inventory(exe,evidence):
     if not out.stdout or len(out.stdout)>16*1024*1024:
         raise ValueError("Missing or oversized frozen inventory")
     (evidence/(exe.stem+"-contents.txt")).write_bytes(out.stdout)
+    # Examine the actual frozen payload. PyInstaller's archive viewer lists
+    # names and sizes only; native/OCR fingerprints allow byte-level matching
+    # against the installed dependency inventory without executing anything.
+    from PyInstaller.archive.readers import CArchiveReader
+    reader=CArchiveReader(str(exe))
+    rows=[]
+    for name in sorted(reader.toc):
+        normalized=name.replace("\\","/")
+        if Path(normalized).suffix.lower() not in {".dll",".pyd",".exe",".onnx",".ttf",".otf"}:
+            continue
+        blob=reader.extract(name)
+        if not isinstance(blob,bytes):
+            raise ValueError("Frozen asset could not be inspected: "+normalized)
+        rows.append({"path":normalized,"bytes":len(blob),"sha256":hashlib.sha256(blob).hexdigest()})
+    if not rows:raise ValueError("No frozen native assets found")
+    native=evidence/(exe.stem+"-native-assets.json")
+    native.write_text(json.dumps(rows,indent=2),encoding="utf-8")
     return {"path":exe.name,"bytes":exe.stat().st_size,"sha256":sha(exe),
+            "nativeInventorySHA256":sha(native),
             "inventorySHA256":sha(evidence/(exe.stem+"-contents.txt"))}
 
 def main():
@@ -124,6 +142,12 @@ def main():
             advanced_root=work/"advanced-installed"
             subprocess.run([str(setup),"--qualify-package",str(advanced),"--offer",
                 str(offer_file),"--root",str(advanced_root)],check=True,timeout=300,cwd=work,env=env)
+            shortcuts=advanced_root/"shortcut-qualification"
+            assert (advanced_root/"MongrelHUDAdvanced.exe").is_file()
+            assert sha(advanced_root/"MongrelHUDAdvanced.exe")==sha(setup)
+            assert (shortcuts/"desktop"/"Mongrel HUD Advanced.lnk").is_file()
+            assert (shortcuts/"programs"/"Mongrel HUD Advanced"/"Mongrel HUD Advanced.lnk").is_file()
+            assert (shortcuts/"programs"/"Mongrel HUD Advanced"/"Check for updates.lnk").is_file()
             args=launch_arguments(advanced_root,qualification=True)
             assert sha(Path(args[0]))==sha(candidate)
             installed_report=work/"advanced-installed-controls.json"
@@ -137,6 +161,7 @@ def main():
                 "commit":commit,"redistributionApproved":False,
                 "artifacts":[frozen_inventory(candidate,evidence),frozen_inventory(setup,evidence)],
                 "qualificationOffer":offer,
+                "shortcutQualification":True,
                 "qualificationProof":installed_proof},indent=2),encoding="utf-8")
             print("Frozen Windows setup installed and qualified the actual prebuilt HUD and renderer",flush=True)
             # Exercise real user-managed parent/child launch from an independent

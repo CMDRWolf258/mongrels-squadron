@@ -16,7 +16,9 @@ from advanced_install import MAX_BYTES, validate_offer
 from sidecar_install import sha
 
 REPO="CMDRWolf258/mongrels-squadron"
-API="https://api.github.com/repos/"+REPO+"/releases?per_page=50"
+API="https://api.github.com/repos/"+REPO+"/releases?per_page=100"
+PAGE_SIZE=100
+MAX_PAGES=30
 PREFIX="mongrel-hud-advanced-"
 ASSET="MongrelHUDAdvanced-Windows.zip"
 MAX_INDEX=8*1024*1024
@@ -44,13 +46,13 @@ class VerifiedRedirect(HTTPRedirectHandler):
 def open_url(url):
     opener=build_opener(ProxyHandler({}),VerifiedRedirect(),HTTPSHandler(context=tls_context()))
     return opener.open(Request(url,headers={"User-Agent":"MongrelAdvancedHUDUpdater",
-        "Accept":"application/json" if url==API else "application/octet-stream"}),timeout=30)
+        "Accept":"application/json" if url.startswith(API) else "application/octet-stream"}),timeout=30)
 
 def select(releases,current=0):
     if not isinstance(releases,list) or type(current) is not int or not 0<=current<=9999999999:
         raise ValueError("Invalid advanced release index")
     offers=[]; seen_newer=[]
-    for item in releases[:50]:
+    for item in releases:
         if not isinstance(item,dict) or item.get("draft") is not False or item.get("prerelease") is not True:
             continue
         tag,body=item.get("tag_name"),item.get("body")
@@ -88,9 +90,20 @@ def select(releases,current=0):
     return rows[0]
 
 def check(current=0):
-    with open_url(API) as response: raw=response.read(MAX_INDEX+1)
-    if len(raw)>MAX_INDEX: raise ValueError("Advanced release index too large")
-    return select(json.loads(raw),current)
+    # Stable and source-retention releases share this repository; a single
+    # recent page can silently hide the advanced channel. Scan all pages (or
+    # fail explicitly rather than claim that an incomplete index is current).
+    releases=[]
+    for page in range(1,MAX_PAGES+1):
+        with open_url(API+"&page="+str(page)) as response:
+            raw=response.read(MAX_INDEX+1)
+        if len(raw)>MAX_INDEX: raise ValueError("Advanced release index too large")
+        rows=json.loads(raw)
+        if not isinstance(rows,list) or len(rows)>PAGE_SIZE:
+            raise ValueError("Invalid advanced release index page")
+        releases.extend(rows)
+        if len(rows)<PAGE_SIZE:return select(releases,current)
+    raise ValueError("Advanced release discovery limit reached")
 
 def download(offer,directory,current=0):
     validate_offer(offer)
