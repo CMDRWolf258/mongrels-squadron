@@ -107,6 +107,29 @@ class HudDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(payload["diagnostics"]["upstreamStatus"], 403)
                 self.assertEqual(payload["diagnostics"]["bridgeStatus"], 403)
 
+    def test_mining_health_get_preserves_read_only_bridge_result_and_safe_failure(self):
+        handler_type = hud.make_handler(self.app)
+        handler = object.__new__(handler_type)
+        handler.path = "/api/mining-browser/health"
+        handler.authorized = lambda: True
+        sent = []
+        handler.send_json = lambda payload, status=200: sent.append((payload, status))
+        for code in ("site_admin_required", "scout_token_missing", "tls_failed", "mining_archive_unavailable"):
+            with self.subTest(code=code):
+                with patch.object(hud.urllib.request, "urlopen", return_value=Response({"ok":False,"error":code,"detail":"mscout_private"})) as request:
+                    handler.do_GET()
+                    self.assertEqual(request.call_args.args[0].get_method(), "GET")
+                payload, status = sent.pop()
+                self.assertEqual(status, 502)
+                self.assertEqual(payload["error"], code)
+                self.assertNotIn("mscout_private", json.dumps(payload))
+        health={"ok":True,"dbBound":True,"legacyReady":True,"multiSchemaReady":True,
+                "sharedOffSystemReady":False,"backupVerified":None}
+        with patch.object(hud.urllib.request, "urlopen", return_value=Response(health)) as request:
+            handler.do_GET()
+            self.assertEqual(request.call_args.args[0].get_method(), "GET")
+        self.assertEqual(sent.pop(),(health,200))
+
     def test_cache_is_fallback_and_central_success_replaces_it(self):
         self.app.mining_centers = [dict(CENTER)]
         self.app.mining_centers_source = "central"

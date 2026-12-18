@@ -4136,11 +4136,26 @@ el("browseHealth").onclick=async function(){
   button.disabled=true;label.textContent="Checking live archive D1 binding and schema…";
   try{
     var status=await api("/api/mining-browser/health");
-    if(status.dbBound!==true){label.textContent="ARCHIVE DATABASE NOT CONNECTED · Shared sync remains OFF";return}
-    if(!status.legacyReady){label.textContent="LEGACY 10-16 TABLES MISSING · Do not enable shared syncing";return}
-    if(!status.multiSchemaReady){label.textContent="MULTI-SYSTEM TABLES MISSING · Database migration not verified · Shared sync OFF";return}
-    label.textContent="D1 SCHEMA READY · Legacy and multi-system tables found. Backup is NOT verified and shared off-system writes remain DISABLED.";
-  }catch(e){label.textContent="DATABASE CHECK FAILED · "+e.message+" · No shared writes enabled"}
+    if(status.ok!==true){label.textContent="DATABASE CHECK FAILED · Invalid response. No writes attempted.";return}
+    if(status.dbBound!==true){label.textContent="ARCHIVE DATABASE NOT CONNECTED · No writes attempted.";return}
+    if(!status.legacyReady){label.textContent="LEGACY 10-16 TABLES MISSING · No writes attempted.";return}
+    if(!status.multiSchemaReady){label.textContent="MULTI-SYSTEM TABLES MISSING · Database migration not verified. No writes attempted.";return}
+    label.textContent="DATABASE SCHEMA READY · Legacy and multi-system tables found. "+
+      (status.sharedOffSystemReady===true?"Archive reports off-system sharing ready.":"Archive does not report off-system sharing ready.")+
+      " Backup and write permissions were not verified. No writes attempted.";
+  }catch(e){
+    var hints={
+      site_admin_required:"A live commander and verified site administrator token are required.",
+      scout_token_missing:"Save and verify your website token in Scout.",
+      tls_failed:"Archive certificate verification failed.",
+      mining_archive_unavailable:"Scout could not reach the shared archive.",
+      mining_request_busy:"Scout is handling another mining request. Try again.",
+      mining_context_changed:"The commander or session changed. Try again.",
+      pair_required:"Pair the controller with HUD."
+    };
+    var explanation=Object.prototype.hasOwnProperty.call(hints,e.code)?hints[e.code]:e.message;
+    label.textContent="DATABASE CHECK FAILED · "+explanation+" · No writes attempted."
+  }
   finally{button.disabled=false}
 };
 el("clearUnclaimedBounties").onclick=async function(){
