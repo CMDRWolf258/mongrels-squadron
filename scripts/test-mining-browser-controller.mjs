@@ -10,7 +10,7 @@ for(const id of ['browseSystemInput','browseSystemSuggestions','browseCommodity'
 assert.match(html,/id="browseHealth"/);
 assert.match(html,/id="browseHealthStatus"/);
 assert.match(script,/\/api\/mining-browser\/health/);
-assert.match(script,/Backup is NOT verified and shared off-system writes remain DISABLED/);
+assert.match(script,/Backup and write permissions were not verified/);
 assert.match(script,/miningBrowser\.selected/);
 assert.match(script,/\/api\/mining-browser\/catalog/);
 assert.match(script,/\/api\/mining-browser\/system/);
@@ -235,4 +235,22 @@ test('commodity headers escape untrusted names without changing report/sharing e
     assert.match(all.html,/data-browse-share-id="untrusted"/);
     assert.match(all.html,/data-browse-navigate="deposit"/);
   } finally {rows.pop();run()}
+});
+
+
+
+test("Health check reports failure reason and does not imply writing or permission",async()=>{
+  const calls=[];
+  const healthScope={el,api:async(path)=>{calls.push(path);throw Object.assign(new Error("generic"),{code:"site_admin_required"})}};
+  vm.createContext(healthScope);
+  vm.runInContext(pick('el("browseHealth").onclick=','el("clearUnclaimedBounties").onclick='),healthScope);
+  await el("browseHealth").onclick();
+  assert.match(el("browseHealthStatus").textContent,/site administrator token/);
+  assert.match(el("browseHealthStatus").textContent,/No writes attempted/);
+  healthScope.api=async(path)=>{calls.push(path);return {ok:true,dbBound:true,legacyReady:true,multiSchemaReady:true,sharedOffSystemReady:true}};
+  await el("browseHealth").onclick();
+  assert.match(el("browseHealthStatus").textContent,/SCHEMA READY/);
+  assert.match(el("browseHealthStatus").textContent,/Backup and write permissions were not verified/);
+  assert.equal(el("browseHealth").disabled,false);
+  assert.deepEqual(calls,["/api/mining-browser/health","/api/mining-browser/health"]);
 });

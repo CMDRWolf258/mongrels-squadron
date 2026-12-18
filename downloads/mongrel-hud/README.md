@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.81 — Mining database health diagnostics
+
+The read-only shared mining database check now returns structured Scout errors instead of dropping the HTTP connection, distinguishes schema readiness from write permission and backup verification, and gives actionable credential, TLS and connection feedback. No shared write permission, reporting or synchronization behavior changes.
+
 ## Mongrel HUD 0.18.80 — Ordered HUD snapshots
 
 Controller state carries a process generation and a revision assigned while the Scout observation is sampled under lock. A later HTTP request carrying an older snapshot cannot roll back guidance. The controller fences previous process responses on restart and retains the existing freshness lease and exact waypoint copy checks. No Scout protocol or reporting changes.

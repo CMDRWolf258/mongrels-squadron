@@ -56,7 +56,7 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
-APP_VERSION = "0.18.80"
+APP_VERSION = "0.18.81"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
@@ -11342,6 +11342,8 @@ def make_handler(app: MongrelHudApp):
                         query = parse_qs(urlparse(self.path).query)
                         addr = str((query.get("systemAddress") or [""])[0])
                         self.send_json(app.browse_mining_system(addr))
+                except HudRequestError as exc:
+                    self.send_json({"ok": False, "error": exc.error_code, "diagnostics": exc.diagnostics}, exc.status)
                 except ValueError as exc:
                     self.send_json({"ok": False, "error": str(exc)}, 400)
                 return
