@@ -310,7 +310,8 @@ print("Local command owner, permits, scope, expiry and mutation fixtures passed"
 
 # Manual website check: fixed HTTPS endpoint, no redirect, bounded response,
 # no identity secrets or production reporting, current journal association.
-from website_identity import check_identity,associate,journal_identity,HOST,PATH
+from website_identity import check_identity,associate,journal_identity,HOST,PATH,probe_website_tls
+import ssl
 from website_credentials import CredentialStore,dpapi
 import os
 token="mscout_"+"x"*43
@@ -323,6 +324,11 @@ factory=Mock(return_value=connection)
 verification=check_identity(token,connection_factory=factory)
 assert verification=={"status":"website_identity_verified","commander":"Pilot","reportingEnabled":False}
 assert factory.call_args.args==(HOST,443)
+context=factory.call_args.kwargs["context"]
+assert context.verify_mode==ssl.CERT_REQUIRED and context.check_hostname is True
+if sys.platform=="win32":
+    import truststore
+    assert isinstance(context,truststore.SSLContext)
 assert connection.request.call_args.args==("GET",PATH)
 assert connection.request.call_args.kwargs["headers"]["Authorization"]=="Bearer "+token
 assert associate(verification,"pilot")["status"]=="commander_matched"
@@ -337,6 +343,22 @@ assert check_identity(token,connection_factory=factory)["status"]=="invalid_resp
 factory.reset_mock()
 assert check_identity("bad",connection_factory=factory)["status"]=="invalid_token_format"
 factory.assert_not_called()
+# Verification refusal must not be retried; the probe sends no HTTP or token.
+bad=Mock()
+bad.request.side_effect=ssl.SSLCertVerificationError("synthetic certificate rejection")
+bad_factory=Mock(return_value=bad)
+assert check_identity(token,connection_factory=bad_factory)["status"]=="tls_failed"
+assert bad_factory.call_count==1
+bad.close.assert_called_once()
+probe=Mock()
+probe_factory=Mock(return_value=probe)
+assert probe_website_tls(connection_factory=probe_factory)["ok"] is True
+probe.connect.assert_called_once()
+probe.request.assert_not_called()
+probe.close.assert_called_once()
+probe.connect.side_effect=ssl.SSLCertVerificationError("synthetic certificate rejection")
+assert probe_website_tls(connection_factory=probe_factory)["status"]=="tls_failed"
+probe.request.assert_not_called()
 with TemporaryDirectory() as directory:
     # Synthetic codec verifies file lifecycle without pretending to be encryption.
     codec=lambda raw,protect: bytes(x^0xA5 for x in raw)

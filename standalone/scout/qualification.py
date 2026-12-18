@@ -116,6 +116,12 @@ def qualify(output: Path) -> int:
             finally:
                 lock.close()
             if sys.platform == "win32":
+                stage = "website_tls_policy"
+                import ssl,truststore
+                from website_identity import website_tls_context
+                context=website_tls_context()
+                checks["websiteTlsPolicy"]=(isinstance(context,truststore.SSLContext)
+                    and context.verify_mode==ssl.CERT_REQUIRED and context.check_hostname is True)
                 stage = "tray_backend"
                 icon = windows_icon(lambda: None, lambda: None)
                 checks["trayBackend"] = icon.icon.size == (64, 64)
@@ -248,7 +254,7 @@ def qualify(output: Path) -> int:
         except OSError:
             checks["suiteLaunchResource"] = False
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls","websiteTlsPolicy"}
     if getattr(sys,"frozen",False):
         required.add("suiteLaunchResource")
     ok = required.issubset(checks) and all(value is True for value in checks.values())

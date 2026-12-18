@@ -1180,6 +1180,7 @@ def main():
     parser.add_argument("--journal-dir", type=Path, help="Override saved folder for this run only.")
     parser.add_argument("--show-window", action="store_true", help="Override launch-minimized for this run.")
     parser.add_argument("--self-test", type=Path, help="Write isolated synthetic qualification report and exit.")
+    parser.add_argument("--website-tls-probe", type=Path, help="Check the website TLS handshake without credentials or HTTP requests, write result and exit.")
     parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
     parser.add_argument("--command-deck-preview",action="store_true",help="Open the optional WebView2 interface.")
     parser.add_argument("--legacy-ui",action="store_true",help="Use native recovery window for this launch, regardless of preference.")
@@ -1192,6 +1193,12 @@ def main():
             return 1
         from command_deck_host import main as render_deck
         return render_deck(["--pipe-test",str(args.command_deck_renderer_test)] if args.command_deck_renderer_test else [])
+    if args.website_tls_probe is not None:
+        from website_identity import probe_website_tls
+        result=probe_website_tls()
+        result["packaged"]=bool(getattr(sys,"frozen",False))
+        args.website_tls_probe.write_text(json.dumps(result,indent=2),encoding="utf-8")
+        return 0 if result["ok"] else 1
     if args.self_test is not None:
         from qualification import qualify
         return qualify(args.self_test)

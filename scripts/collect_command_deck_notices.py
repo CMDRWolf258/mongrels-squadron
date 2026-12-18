@@ -4,9 +4,9 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-pending=["pywebview"]
+pending=["pywebview","truststore"]
 seen=set()
-sections=["Command Deck preview — installed Python dependency notices",
+sections=["Command Deck and native website TLS — installed Python dependency notices",
           "Microsoft Edge WebView2 runtime is supplied by Windows or Microsoft's installer; it is not installed by Scout."]
 while pending:
     name=pending.pop()
