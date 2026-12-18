@@ -454,3 +454,21 @@ from command_deck_dialogs import centered_rect
 assert centered_rect((-1920,0,0,1040),(800,760))==(-1360,140,800,760)
 assert centered_rect((0,-1080,1920,0),(2400,1500))==(0,-1080,1920,1080)
 print("Signed-monitor dialog placement and work-area bounds passed")
+
+# Explicit update phases must not conflate an already-current build and an error.
+from concurrent.futures import Future
+from urllib.error import URLError
+with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199):
+    controller=UpdateController(app)
+    try:
+        for phase,expected in (("checking","check_failed"),("downloading","download_failed")):
+            controller.phase=phase
+            controller.future=Future()
+            controller.future.set_exception(URLError(TimeoutError("private")))
+            assert controller.poll()
+            assert controller.view()["phase"]==expected
+            assert "timed out" in controller.view()["message"] and "private" not in controller.view()["message"]
+            assert ("Update check failed" if phase=="checking" else "Update download failed") in controller.view()["message"]
+    finally:
+        controller.close()
+print("Distinct inline check and download failure states passed")
