@@ -1,0 +1,50 @@
+Mongrel HUD Advanced — optional user-managed library replacement
+================================================================
+
+This is not the normal installation procedure. The official setup and updater
+install a complete Windows application; no development tools are required to
+use it. In an official installation, the launcher verifies package files before
+starting or restoring a version and never treats modified files as official.
+
+The separately shipped LGPL and other open-source libraries may be replaced
+in a user-controlled copy with compatible modified builds. Source and license
+notices are available in the installed hud-notices directory, the renderer's
+notices directory, and the source-offer.txt file. Nothing in the application
+restricts modification of those libraries or reverse engineering for debugging
+such modifications, as permitted by the applicable licenses.
+
+Optional procedure for recipients choosing to use their own modified libraries:
+
+  1. Close both HUDs and Overlay Studio. Leave Scout running. In File Explorer
+     open %LOCALAPPDATA%\MongrelHUD-Advanced. Read the active commit from active.json;
+     the official version folder is versions\<active commit>. Do not edit this
+     folder or the official launcher.
+  2. Create a separate directory outside MongrelHUD-Advanced. Copy
+     MongrelHUDCandidate.exe and the entire _internal directory from the active
+     version to that directory. If replacing the renderer, separately copy the
+     complete renderer folder at versions\<active commit>\sidecar\versions\<active
+     commit>\ to another user-managed directory outside the official sidecar.
+  3. Replace only the desired libraries in those copies, preserving their names
+     and ABI/API compatibility (for example the Qt and Shiboken DLL/PYD files
+     below the renderer's _internal folder, or the Shapely GEOS DLLs and zeroconf
+     modules below the HUD's _internal folder). Source builds are optional for
+     this user-managed procedure, never part of normal installation.
+  4. Make a new Windows shortcut for the copied MongrelHUDCandidate.exe with
+     the arguments below, substituting absolute paths in double quotes:
+        --run --sidecar-root "OFFICIAL_VERSION\sidecar" --layout "OFFICIAL_ROOT\studio-layout.json"
+     To use the independently copied renderer too, append:
+        --user-runtime "YOUR_COPIED_RENDERER_DIRECTORY"
+     The shortcut target is the copied executable followed by those arguments.
+     Start only one HUD instance, not both official and user-managed HUDs.
+     The existing candidate state and selected Studio layout remain in their
+     normal locations. The user-managed copy has no official update channel;
+     a user-managed renderer cannot suppress legacy overlays.
+  5. Restore official operation by closing the user-managed copy and starting
+     the ordinary Mongrel HUD Advanced shortcut. The official installer,
+     verified files and update/rollback selection are not changed.
+
+Only run libraries and executables you trust. A modified runtime is not
+represented as a Mongrel-verified release. It is not overwritten by the official
+updater. Compatibility of arbitrary modifications or rebuilt libraries is not
+guaranteed; the supported replacement mechanism uses independent local copies
+and keeps official package integrity checks in place.

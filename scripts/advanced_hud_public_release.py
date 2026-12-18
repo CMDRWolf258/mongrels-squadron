@@ -160,17 +160,33 @@ def authorized_review(scope_sha):
     if diff.returncode:raise ValueError("Application or packaging changed after the reviewed revision")
     return revision,review
 
-def verify_windows_trust(review,hud,updater):
-    if sys.platform!="win32":raise RuntimeError("Public Windows preparation requires Windows")
-    expected="Valid" if review["windowsTrust"]=="signed-and-reviewed" else "NotSigned"
-    for path in (hud,updater):
+def windows_trust_evidence(*paths):
+    if sys.platform!="win32":raise RuntimeError("Windows trust inspection requires Windows")
+    result={}
+    for path in paths:
+        path=Path(path)
         env=os.environ.copy()
-        env["MONGREL_REVIEW_EXE"]=str(Path(path).resolve())
+        env["MONGREL_REVIEW_EXE"]=str(path.resolve())
         powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
-        result=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",
-            "(Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE).Status.ToString()"],
+        command=(
+            "$s=Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE; "
+            "[PSCustomObject]@{status=$s.Status.ToString(); "
+            "signer=if ($s.SignerCertificate) {$s.SignerCertificate.Subject} else {$null}; "
+            "thumbprint=if ($s.SignerCertificate) {$s.SignerCertificate.Thumbprint} else {$null}} "
+            "| ConvertTo-Json -Compress"
+        )
+        raw=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",command],
             env=env,check=True,capture_output=True,text=True,timeout=30)
-        if result.stdout.strip()!=expected:raise ValueError("Windows trust status differs from reviewed publisher state")
+        status=json.loads(raw.stdout)
+        result[path.name]={"sha256":sha(path),**status}
+    return result
+
+def verify_windows_trust(review,*paths):
+    expected="Valid" if review["windowsTrust"]=="signed-and-reviewed" else "NotSigned"
+    actual=windows_trust_evidence(*paths)
+    if any(row["status"]!=expected for row in actual.values()):
+        raise ValueError("Windows trust status differs from reviewed publisher state")
+    return actual
 
 def verify_qt_notices(folder):
     folder=Path(folder)
@@ -191,7 +207,15 @@ def fetch_qt_notices(folder):
 def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,updater):
     scope_sha=digest(scope(bundle,notices,evidence,hud))
     revision,review=authorized_review(scope_sha)
-    verify_windows_trust(review,hud,updater)
+    trust=verify_windows_trust(review,hud,updater,Path(bundle)/"MongrelOverlayCandidate.exe")
+    replacement=json.loads((Path(evidence)/"user-managed-library-proof.json").read_text(encoding="utf-8"))
+    if (replacement.get("officialUnchanged") is not True or replacement.get("separateCopy") is not True
+            or any(not re.fullmatch(r"[a-f0-9]{64}",replacement[k]["loadedModifiedSHA256"])
+                   or replacement[k]["loadedModifiedSHA256"]==replacement[k]["originalSHA256"]
+                   for k in ("qtCore","geos"))):
+        raise ValueError("Actual isolated modified-library qualification missing")
+    if not (Path(notices)/"USER-MANAGED-RUNTIME.txt").is_file():
+        raise ValueError("Required user-managed runtime replacement instructions missing")
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=False)
     sequence=int(os.environ["GITHUB_RUN_NUMBER"])
@@ -201,6 +225,8 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
     shutil.copytree(notices,staged)
     (staged/"distribution-review.json").write_bytes(json_bytes(review))
     (staged/"source-offer.txt").write_text("\n".join(review["sourceOffers"])+"\n",encoding="utf-8")
+    (staged/"windows-publisher-evidence.json").write_bytes(json_bytes(trust))
+    (staged/"user-managed-library-proof.json").write_bytes(json_bytes(replacement))
     try:
         # Deliver the verified upstream Qt/PySide/Chromium notices in both the
         # installed package and the downloadable standalone notices archive.

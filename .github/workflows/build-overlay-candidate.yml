@@ -101,6 +101,7 @@ jobs:
           python -m pip install -r downloads/mongrel-hud/build-requirements-windows.txt
           python -m pip check
           python scripts/collect_overlay_package_notices.py --profile hud --output hud-package-notices
+          Copy-Item experiments/overlay-renderer/USER-MANAGED-RUNTIME.txt hud-package-notices/USER-MANAGED-RUNTIME.txt
           if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed" }
           python scripts/collect_advanced_hud_native_details.py
           if ($LASTEXITCODE -ne 0) { throw "Native component identity collection failed" }

@@ -127,11 +127,51 @@ def run_live(sidecar,layout,takeover,*,user_runtime=None):
         if serving: server.shutdown()
         server.server_close()
 
+def _loaded_windows_module(pid,expected):
+    """Qualification only: prove a native module was loaded from its local copy."""
+    import ctypes
+    from ctypes import wintypes
+    kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+    psapi=ctypes.WinDLL("psapi",use_last_error=True)
+    kernel.OpenProcess.argtypes=[wintypes.DWORD,wintypes.BOOL,wintypes.DWORD]
+    kernel.OpenProcess.restype=wintypes.HANDLE
+    kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+    psapi.EnumProcessModulesEx.argtypes=[wintypes.HANDLE,ctypes.POINTER(wintypes.HMODULE),
+        wintypes.DWORD,ctypes.POINTER(wintypes.DWORD),wintypes.DWORD]
+    psapi.EnumProcessModulesEx.restype=wintypes.BOOL
+    psapi.GetModuleFileNameExW.argtypes=[wintypes.HANDLE,wintypes.HMODULE,wintypes.LPWSTR,wintypes.DWORD]
+    psapi.GetModuleFileNameExW.restype=wintypes.DWORD
+    handle=kernel.OpenProcess(0x410,False,pid)  # query information + VM read
+    if not handle:raise OSError("Unable to inspect synthetic qualification process")
+    try:
+        modules=(wintypes.HMODULE*2048)()
+        size=wintypes.DWORD()
+        if not psapi.EnumProcessModulesEx(handle,modules,ctypes.sizeof(modules),ctypes.byref(size),3):
+            raise OSError("Unable to inspect loaded qualification libraries")
+        if size.value>ctypes.sizeof(modules):raise ValueError("Library enumeration limit")
+        expected=Path(expected).resolve()
+        for module in modules[:size.value//ctypes.sizeof(wintypes.HMODULE)]:
+            path=ctypes.create_unicode_buffer(32768)
+            written=psapi.GetModuleFileNameExW(handle,module,path,len(path))
+            if written and written<len(path) and Path(path.value).resolve()==expected:
+                from sidecar_install import sha
+                return sha(expected)
+        raise ValueError("Expected local library not loaded: "+expected.name)
+    finally:kernel.CloseHandle(handle)
+
 def qualify(report,sidecar,*,user_runtime=None):
     result={"ok":False,"packaged":bool(getattr(sys,"frozen",False))}
     try:
         assert result["packaged"]
         assert "Mongrel" in hud.resource_path("controller.html").read_text(encoding="utf-8")
+        # Exercise GEOS through the same frozen Python extension shipped with OCR.
+        # No game journals, accounts or production services are touched.
+        from shapely.geometry import Point
+        assert 3.0<Point(0,0).buffer(1).area<3.2
+        runtime=Path(sys.executable).parent/"_internal"
+        geos=list(runtime.rglob("geos-*.dll"))
+        assert len(geos)==1
+        result["geosLoadedSHA256"]=_loaded_windows_module(os.getpid(),geos[0])
         with tempfile.TemporaryDirectory(prefix="hud-candidate-controls-") as tmp:
             layout=Path(tmp)/"studio.json"
             config=defaults();config["enabled"]=True
@@ -164,6 +204,15 @@ def qualify(report,sidecar,*,user_runtime=None):
                 assert ("USER-MANAGED RUNTIME" in controls.note.cget("text"))==(user_runtime is not None)
                 controls.toggle.invoke()
                 wait(ready)
+                # The health-verified Qt child must use its own local native
+                # QtCore DLL, including when a separate user runtime is selected.
+                from installed_preview import user_runtime_executable
+                from sidecar_install import active_executable
+                renderer_dir=(user_runtime_executable(sidecar,user_runtime).parent if user_runtime is not None
+                    else active_executable(sidecar).parent)
+                qt=list(renderer_dir.rglob("Qt6Core.dll"))
+                assert len(qt)==1
+                result["qtCoreLoadedSHA256"]=_loaded_windows_module(supervisor.child.proc.pid,qt[0])
                 # Exercise actual Tk visibility without changing saved gates.
                 legacy=tk.Toplevel(root)
                 gate_window(legacy,supervisor.legacy_hidden)
@@ -243,4 +292,5 @@ def main():
     return 0
 
 if __name__=="__main__": raise SystemExit(main())
+
 

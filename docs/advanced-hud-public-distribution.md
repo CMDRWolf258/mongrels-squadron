@@ -237,3 +237,20 @@ library or notice remain visible to the review.
 The reviewer must verify the precise difference before authorizing a new
 scope rather than changing approval flags. Main-only release preparation
 does not replace the external HTTPS update and live owner smoke tests.
+
+
+## User-managed library replacement and Windows publisher evidence
+
+The official HUD/setup retains its integrity checks. The optional,
+separate user-managed runtime instructions are included in the HUD notices
+and the standalone notice download. They are not required for normal setup.
+The Windows qualification exercises actual loaded GEOS and QtCore libraries
+in independent copies with harmless synthetic ABI-compatible PE trailing
+markers; the official installation must be unchanged and verified. The test
+does not claim compatibility of every possible rebuilt binary. The evidence
+records the original and actual loaded modified file SHA-256 values.
+The release workflow also records Authenticode status and certificate identity
+(if present) of the exact setup, HUD, and renderer executables. Publication
+requires all three to match the reviewed Windows trust state. An unsigned
+release, if reviewed and authorized, must be described as unsigned; it is
+not a Windows-verified publisher signature.

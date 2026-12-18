@@ -193,29 +193,51 @@ def main():
                 "separateHudRuntimeQualification":True,
                 "versionedUpdaterQualification":True,
                 "qualificationProof":installed_proof},indent=2),encoding="utf-8")
-            from advanced_hud_public_release import scope,digest,prepare
+            from advanced_hud_public_release import scope,digest,prepare,windows_trust_evidence
+            trust=windows_trust_evidence(candidate,setup,bundle/EXE)
+            (evidence/"windows-publisher-evidence.json").write_text(json.dumps(trust,indent=2),encoding="utf-8")
             scoped=scope(bundle,ROOT/"hud-package-notices",evidence,candidate)
             (evidence/"release-scope.json").write_text(json.dumps({"scopeSHA256":digest(scoped),
                 "scope":scoped,"distributionApproved":False},indent=2),encoding="utf-8")
             print("Frozen Windows setup installed and qualified the actual prebuilt HUD and renderer",flush=True)
-            # Exercise real user-managed parent/child launch from an independent
-            # copy with a changed notice file. This proves separation/launch,
-            # not compatibility with any arbitrary rebuilt Qt binary.
+            # Real separate copies of both runtimes. A harmless trailing marker
+            # changes the PE bytes without changing the DLL's ABI. This tests
+            # replacement and actual load paths, not arbitrary rebuilt binaries.
             custom=work/"user-managed"
             shutil.copytree(path,custom)
-            notice=custom/"notices"/"READ-ME.txt"
-            notice.write_text("Synthetic user-managed runtime marker",encoding="utf-8")
+            custom_hud=work/"user-managed-hud"/candidate.name
+            shutil.copytree(candidate.parent,custom_hud.parent)
+            qt=list(custom.rglob("Qt6Core.dll"))
+            geos=list((custom_hud.parent/"_internal").rglob("geos-*.dll"))
+            assert len(qt)==len(geos)==1
+            marker=b"\nMongrel synthetic ABI-compatible replacement test only\n"
+            old_qt,old_geos=sha(qt[0]),sha(geos[0])
+            for library in (qt[0],geos[0]):
+                with library.open("ab") as f:f.write(marker)
+            assert sha(qt[0])!=old_qt and sha(geos[0])!=old_geos
             try: verify(custom,commit)
             except ValueError: pass
             else: raise AssertionError("modified package passed official verification")
             custom_report=work/"hud-user-runtime.json"
-            result=subprocess.run([str(candidate),"--qualify",str(custom_report),"--sidecar-root",str(root),
+            result=subprocess.run([str(custom_hud),"--qualify",str(custom_report),"--sidecar-root",str(root),
                 "--user-runtime",str(custom)],cwd=work,env=env,timeout=180,check=False)
             proof=json.loads(custom_report.read_text(encoding="utf-8"))
             print(json.dumps(proof),flush=True)
             assert result.returncode==0 and proof.get("ok") is True and proof.get("userManagedRuntime") is True
             assert proof.get("studioLaunch") is True and proof.get("disabled") is True and proof.get("legacyVisibilityTest") is True
+            assert proof.get("qtCoreLoadedSHA256")==sha(qt[0])
+            assert proof.get("geosLoadedSHA256")==sha(geos[0])
+            assert installed_proof.get("qtCoreLoadedSHA256")==old_qt
+            assert installed_proof.get("geosLoadedSHA256")==old_geos
+            # The official installed tree remains eligible for verified updates.
             assert pointer(root)["active"]==commit
+            check_installed(Path(args[0]).parent,commit,qualification=True)
+            (evidence/"user-managed-library-proof.json").write_text(json.dumps({
+                "officialUnchanged":True,"separateCopy":True,
+                "qtCore":{"originalSHA256":old_qt,"loadedModifiedSHA256":proof["qtCoreLoadedSHA256"]},
+                "geos":{"originalSHA256":old_geos,"loadedModifiedSHA256":proof["geosLoadedSHA256"]},
+                "syntheticOnly":True,"arbitraryRebuiltBinaryCompatibilityVerified":False
+            },indent=2),encoding="utf-8")
         assert verify(path,commit)==manifest
         if os.environ.get("MONGREL_HUD_PUBLIC_RELEASE")=="true":
             if len(sys.argv)!=3:raise RuntimeError("Public release requires full Windows qualification")
@@ -225,5 +247,6 @@ def main():
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 
 if __name__=="__main__": main()
+
 
 
