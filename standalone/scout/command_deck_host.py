@@ -154,6 +154,10 @@ def main(argv=None):
                         service.update(state="Serving",tone="good",detail="Local state available; client receipt unverified")
                     if service["label"]=="Raven Colonial":
                         service.update(state="Read-only",tone="good",detail="Project requirements available")
+                    if service["label"]=="Squadron feed":
+                        service.update(state="Review",tone="warn",detail="Synthetic warning")
+                    if service["label"]=="Scout Link":
+                        service.update(state="Disabled",tone="muted",detail="Synthetic disabled service")
                 data["location"]={"name":"Synthetic System","coordinates":[-20.5,40,0],"target":"Synthetic Target","starClass":"K","remainingJumps":4}
                 data["telemetry"]={"pips":[1,4,1],"shieldsUp":True,"fuelMain":10,"cargo":0,"currentMass":1040.3,"currentJumpRange":25}
                 checkpoint("initial_render")
@@ -164,7 +168,16 @@ def main(argv=None):
                 checkpoint("initial_actions")
                 if first:
                     time.sleep(1.1)
-                    window.run_js("if(document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse') && document.querySelector('[data-service=\"HUD bridge\"] strong').textContent==='Serving' && document.querySelector('[data-service=\"Raven Colonial\"] strong').textContent==='Read-only') document.querySelector('#page-actions [data-action=hud_application]').click()")
+                    window.run_js("""(()=>{const state=l=>[...document.querySelectorAll('[data-service]')].find(x=>x.dataset.service===l)?.querySelector('.status');
+                    const sample=document.createElement('span');document.body.append(sample);
+                    const color=(el,tone)=>{sample.style.color='var(--'+tone+')';return el?.dataset.tone===tone && getComputedStyle(el).color===getComputedStyle(sample).color;};
+                    const good=state('HUD bridge'),raven=state('Raven Colonial'),warn=state('Squadron feed'),muted=state('Scout Link');
+                    const theme=document.documentElement.dataset.theme;let valid=true;
+                    for(const t of ['imperial','arctic']){document.documentElement.dataset.theme=t;valid=valid&&color(good,'good')&&color(raven,'good')&&color(warn,'warn')&&color(muted,'muted');}
+                    if(theme===undefined)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme;
+                    sample.remove();
+                    if(valid && document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse') && good.textContent==='Serving' && raven.textContent==='Read-only') document.querySelector('#page-actions [data-action=hud_application]').click();
+                    })()""")
                 hud_ok=first and hud_requested.wait(10)
                 if hud_ok:
                     time.sleep(1.1)
