@@ -267,7 +267,8 @@ class RavenRuntime:
                 continue
             try:
                 market,system=row["market"],row["system"]
-                request=self.module.reporting_request(base.get("projects",[]),self.scope[1],market,system,entry)
+                request=self.module.reporting_request(base.get("projects",[]),self.scope[1],market,system,entry,
+                                                      require_system=True)
                 if request is None:
                     continue
                 fingerprint=digest([self.scope[1].casefold(),market,entry])
@@ -279,8 +280,9 @@ class RavenRuntime:
                 self.seen.add(fingerprint)
                 # Exact absolute depot observations can replace need. Delta
                 # previews remain explicitly provisional until a later read.
-                changed=self.module.preview_live_event(base,self.scope[1],market,system,entry)
-                target=self.module.report_verification_target(base,changed,self.scope[1],market,system,entry)
+                changed=self.module.preview_live_event(base,self.scope[1],market,system,entry,require_system=True)
+                target=self.module.report_verification_target(base,changed,self.scope[1],market,system,entry,
+                                                              require_system=True)
                 if target:
                     # Preserve earlier commodity expectations for the same
                     # project/carrier when a later delivery affects another item.
@@ -500,7 +502,8 @@ class RavenWriter:
                 return super().request(path,method=method,body=body,missing=missing)
         try:
             client=GuardedClient(key)
-            return module.report_live_event(client,row["commander"],row["market"],row["system"],entry)
+            return module.report_live_event(client,row["commander"],row["market"],row["system"],entry,
+                                            require_system=True)
         except Exception:
             # Never replay a delta just because a network response was lost.
             return "uncertain"
