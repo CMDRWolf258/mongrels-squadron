@@ -1,0 +1,250 @@
+"""Windows setup/launcher for the approved advanced HUD channel.
+
+Qualification mode is isolated; it cannot create a public release. Normal
+installation accepts only a verified offer from the official download channel.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tkinter as tk
+from tkinter import filedialog, messagebox
+
+from advanced_install import check_installed, install_archive, launch_arguments, rollback
+from advanced_update import check, download
+from sidecar_install import pointer,sha
+
+LAUNCHER="MongrelHUDAdvanced.exe"
+PROCESS_NAMES={"mongrelhud.exe","mongrelhudcandidate.exe","mongreloverlaycandidate.exe"}
+
+def app_root():
+    if sys.platform!="win32" or not os.environ.get("LOCALAPPDATA"):
+        raise RuntimeError("Windows local application data is required")
+    return Path(os.environ["LOCALAPPDATA"])/"MongrelHUD-Advanced"
+
+def installed(root):
+    commit=pointer(root)["active"]
+    return check_installed(root/"versions"/commit,commit) if commit else None
+
+def current_sequence(root):
+    m=installed(root)
+    return m["sequence"] if m else 0
+
+def ensure_closed():
+    import psutil
+    for proc in psutil.process_iter(["name"]):
+        try:
+            if (proc.info["name"] or "").casefold() in PROCESS_NAMES:
+                raise RuntimeError("Close HUD and Overlay Studio, then try again. Leave Scout running.")
+        except psutil.NoSuchProcess:
+            continue
+
+@contextmanager
+def operation(root):
+    import msvcrt
+    root.mkdir(parents=True,exist_ok=True)
+    with (root/"operation.lock").open("a+b") as lock:
+        if lock.tell()==0:
+            lock.write(b"0"); lock.flush()
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError as exc:
+            raise RuntimeError("Another advanced HUD operation is running") from exc
+        try: yield
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
+
+def stage_launcher(root):
+    if not getattr(sys,"frozen",False):
+        raise RuntimeError("Use the packaged Windows setup")
+    target=root/LAUNCHER
+    if target.exists():
+        # The existing launcher can run this updater; self-replacement is
+        # intentionally not attempted while Windows holds its executable open.
+        return target
+    with tempfile.TemporaryDirectory(dir=root) as d:
+        staged=Path(d)/LAUNCHER
+        shutil.copyfile(sys.executable,staged)
+        if sha(staged)!=sha(Path(sys.executable)):
+            raise RuntimeError("Launcher copy verification failed")
+        staged.replace(target)
+    return target
+
+def apply(root,offer,import_layout):
+    with operation(root):
+        ensure_closed()
+        sequence=current_sequence(root)
+        with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
+            archive=download(offer,d,sequence)
+            ensure_closed()
+            stage_launcher(root)
+            install_archive(archive,root,offer,import_layout=import_layout)
+    return current_sequence(root)
+
+def start_hud(root):
+    with operation(root):
+        ensure_closed()
+        args=launch_arguments(root)
+        environment=os.environ.copy()
+        environment.pop("PYTHONHOME",None);environment.pop("PYTHONPATH",None)
+        environment["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+        subprocess.Popen(args,cwd=str(root),env=environment)
+
+def recover(root):
+    with operation(root):
+        ensure_closed()
+        rollback(root)
+    return current_sequence(root)
+
+def setup_ui(root):
+    window=tk.Tk()
+    window.title("Mongrel HUD Advanced")
+    window.geometry("660x330")
+    window.configure(bg="#0c1521")
+    window.minsize(660,330)
+    foreground="#e3eef5"
+    panel=tk.Frame(window,bg="#0c1521",padx=24,pady=20)
+    panel.pack(fill="both",expand=True)
+    tk.Label(panel,text="MONGREL HUD  /  ADVANCED",font=("Segoe UI",17,"bold"),
+             bg="#0c1521",fg="#73c9ef").pack(anchor="w")
+    version=tk.StringVar(value="Checking installation…")
+    status=tk.StringVar(value="Check for a prebuilt Windows release.")
+    for variable in (version,status):
+        tk.Label(panel,textvariable=variable,bg="#0c1521",fg=foreground,
+            justify="left",wraplength=590,font=("Segoe UI",10)).pack(anchor="w",pady=(12,0))
+    buttons=tk.Frame(panel,bg="#0c1521")
+    buttons.pack(fill="x",pady=20)
+    secondary=tk.Frame(panel,bg="#0c1521")
+    secondary.pack(fill="x")
+    def button(text,action,parent=buttons):
+        return tk.Button(parent,text=text,command=action,relief="flat",bg="#20394f",
+            fg=foreground,activebackground="#315675",activeforeground=foreground,
+            padx=14,pady=8,font=("Segoe UI",10))
+    executor=ThreadPoolExecutor(max_workers=1)
+    offer=None
+    import_layout=None
+    busy=False
+    sequence=0
+    def refresh():
+        version.set("Installed build "+str(sequence) if sequence else "Not installed")
+        launch_button.config(state="normal" if sequence and not busy else "disabled")
+        check_button.config(state="disabled" if busy else "normal")
+        try: previous=pointer(root)["previous"] if sequence else None
+        except (ValueError,OSError): previous=None
+        rollback_button.config(state="normal" if previous and not busy else "disabled")
+        import_button.config(state="normal" if not sequence and not busy else "disabled")
+        if offer is not None and not busy:
+            install_button.config(text="Update" if sequence else "Install",state="normal")
+            install_button.pack(side="left",padx=(8,0))
+        else: install_button.pack_forget()
+    def task(work,done,what):
+        nonlocal busy
+        if busy:return
+        busy=True;status.set(what);refresh()
+        future=executor.submit(work)
+        def poll():
+            nonlocal busy
+            if not future.done():
+                window.after(100,poll);return
+            busy=False
+            try: done(future.result())
+            except Exception as error:
+                if isinstance(error,RuntimeError):
+                    status.set(str(error))
+                else:
+                    status.set("Operation failed ("+type(error).__name__+"). Check again or restore the previous build.")
+            if window.winfo_exists(): refresh()
+        window.after(100,poll)
+    def on_check():
+        nonlocal offer
+        offer=None
+        def done(result):
+            nonlocal offer
+            offer=result
+            if offer:
+                status.set("Build "+str(offer["sequence"])+" available ("+str(round(offer["size"]/1024**2))+" MB).")
+            else:status.set("You're up to date." if sequence else "No approved advanced HUD release is available yet.")
+        task(lambda:check(sequence),done,"Checking for updates…")
+    def on_install():
+        nonlocal offer
+        if offer is None:return
+        selected=offer
+        def done(number):
+            nonlocal sequence,offer
+            sequence=number;offer=None
+            status.set("Installation complete. Launch HUD when ready.")
+        task(lambda:apply(root,selected,import_layout),done,
+             "Downloading, verifying and installing. Close HUD and Studio; leave Scout running.")
+    def choose_layout():
+        nonlocal import_layout
+        candidate=filedialog.askopenfilename(title="Select previous Studio layout",filetypes=[("JSON layout","*.json")])
+        if candidate:
+            import_layout=Path(candidate)
+            status.set("Previous Studio layout selected for first install.")
+    def on_rollback():
+        nonlocal offer
+        if not messagebox.askyesno("Previous version","Restore the verified previous HUD build? Your Studio layout will be retained.",parent=window):
+            return
+        offer=None
+        def done(number):
+            nonlocal sequence
+            sequence=number;status.set("Previous build restored.")
+        task(lambda:recover(root),done,"Restoring previous build…")
+    def on_launch():
+        task(lambda:start_hud(root),lambda _:window.after_idle(window.destroy),"Starting HUD…")
+    def on_close():
+        if not busy:window.destroy()
+    check_button=button("Check for updates",on_check)
+    install_button=button("Install",on_install)
+    launch_button=button("Launch HUD",on_launch)
+    rollback_button=button("Previous version",on_rollback,secondary)
+    import_button=button("Import Studio layout",choose_layout,secondary)
+    check_button.pack(side="left")
+    launch_button.pack(side="right")
+    rollback_button.pack(side="left",padx=(8,0))
+    import_button.pack(side="left",padx=(8,0))
+    window.protocol("WM_DELETE_WINDOW",on_close)
+    def ready(number):
+        nonlocal sequence
+        sequence=number
+        status.set("Check for updates to install a verified build.")
+    refresh()
+    task(lambda:current_sequence(root),ready,"Verifying installation…")
+    try:window.mainloop()
+    finally:executor.shutdown(wait=True)
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--updates",action="store_true")
+    parser.add_argument("--launch",action="store_true")
+    parser.add_argument("--qualify-package",type=Path)
+    parser.add_argument("--offer",type=Path)
+    parser.add_argument("--root",type=Path)
+    args=parser.parse_args()
+    if args.qualify_package:
+        if not args.offer or not args.root or args.updates or args.launch:
+            parser.error("isolated qualification arguments required")
+        offer=json.loads(args.offer.read_text(encoding="utf-8"))
+        install_archive(args.qualify_package,args.root,offer,qualification=True)
+        return 0
+    if args.offer or args.root or args.updates and args.launch:
+        parser.error("invalid setup arguments")
+    root=app_root()
+    try:
+        if args.launch or not args.updates and Path(sys.executable).name.casefold()==LAUNCHER.casefold():
+            start_hud(root)
+        else:setup_ui(root)
+    except (ValueError,OSError,RuntimeError) as exc:
+        messagebox.showerror("Mongrel HUD Advanced",str(exc))
+        return 1
+    return 0
+
+if __name__=="__main__":raise SystemExit(main())

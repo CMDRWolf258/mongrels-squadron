@@ -1,0 +1,118 @@
+"""Verified download path for the separate, future advanced-HUD release channel.
+
+No public package is created here. Selection rejects unpublished or unapproved
+releases; download never executes anything and only returns verified bytes.
+"""
+import json
+import ssl
+import sys
+import re
+import tempfile
+from pathlib import Path
+from urllib.request import Request, build_opener, ProxyHandler, HTTPSHandler, HTTPRedirectHandler
+from urllib.parse import urlsplit
+
+from advanced_install import MAX_BYTES, validate_offer
+from sidecar_install import sha
+
+REPO="CMDRWolf258/mongrels-squadron"
+API="https://api.github.com/repos/"+REPO+"/releases?per_page=50"
+PREFIX="mongrel-hud-advanced-"
+ASSET="MongrelHUDAdvanced-Windows.zip"
+MAX_INDEX=8*1024*1024
+
+def tls_context():
+    if sys.platform=="win32":
+        import truststore
+        context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.verify_mode=ssl.CERT_REQUIRED
+        context.check_hostname=True
+    else:
+        context=ssl.create_default_context()
+    if context.verify_mode!=ssl.CERT_REQUIRED or not context.check_hostname:
+        raise ssl.SSLError("Certificate verification unavailable")
+    return context
+
+class VerifiedRedirect(HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        u=urlsplit(newurl)
+        if (u.scheme!="https" or u.hostname not in {"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"}
+                or u.username or u.password or u.port not in (None,443)):
+            raise ValueError("Untrusted advanced update redirect")
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def open_url(url):
+    opener=build_opener(ProxyHandler({}),VerifiedRedirect(),HTTPSHandler(context=tls_context()))
+    return opener.open(Request(url,headers={"User-Agent":"MongrelAdvancedHUDUpdater",
+        "Accept":"application/json" if url==API else "application/octet-stream"}),timeout=30)
+
+def select(releases,current=0):
+    if not isinstance(releases,list) or type(current) is not int or not 0<=current<=9999999999:
+        raise ValueError("Invalid advanced release index")
+    offers=[]; seen_newer=[]
+    for item in releases[:50]:
+        if not isinstance(item,dict) or item.get("draft") is not False or item.get("prerelease") is not True:
+            continue
+        tag,body=item.get("tag_name"),item.get("body")
+        if not isinstance(tag,str) or not re.fullmatch(re.escape(PREFIX)+r"[a-f0-9]{12}",tag) or not isinstance(body,str):
+            continue
+        numbers=re.findall(r"(?m)^Advanced HUD build sequence: ([1-9][0-9]{0,9})[ \t\r]*$",body)
+        commits=re.findall(r"(?m)^Advanced HUD commit: ([a-f0-9]{40})[ \t\r]*$",body)
+        approved=re.findall(r"(?m)^Advanced HUD distribution: approved[ \t\r]*$",body)
+        if len(numbers)!=1 or int(numbers[0])<=current:
+            continue
+        sequence=int(numbers[0])
+        seen_newer.append(sequence)
+        if len(commits)!=1 or len(approved)!=1 or not commits[0].startswith(tag[-12:]):
+            continue
+        assets=item.get("assets")
+        if not isinstance(assets,list):
+            continue
+        candidate=[a for a in assets if isinstance(a,dict) and a.get("name")==ASSET]
+        if len(candidate)!=1: continue
+        asset=candidate[0]
+        expected="https://github.com/"+REPO+"/releases/download/"+tag+"/"+ASSET
+        digest=asset.get("digest")
+        if asset.get("browser_download_url")!=expected or not isinstance(digest,str) or not digest.startswith("sha256:"):
+            continue
+        offer={"sequence":sequence,"commit":commits[0],"url":expected,"size":asset.get("size"),"sha256":digest[7:]}
+        try: validate_offer(offer)
+        except ValueError: continue
+        offers.append(offer)
+    if not seen_newer:
+        return None
+    highest=max(seen_newer)
+    rows=[x for x in offers if x["sequence"]==highest]
+    if len(rows)!=1 or seen_newer.count(highest)!=1:
+        raise ValueError("Newer advanced release is not verified and approved")
+    return rows[0]
+
+def check(current=0):
+    with open_url(API) as response: raw=response.read(MAX_INDEX+1)
+    if len(raw)>MAX_INDEX: raise ValueError("Advanced release index too large")
+    return select(json.loads(raw),current)
+
+def download(offer,directory,current=0):
+    validate_offer(offer)
+    expected="https://github.com/"+REPO+"/releases/download/"+PREFIX+offer["commit"][:12]+"/"+ASSET
+    if offer.get("url")!=expected or offer["sequence"]<=current:
+        raise ValueError("Invalid advanced update offer")
+    directory=Path(directory)
+    directory.mkdir(parents=True,exist_ok=True)
+    path=None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="advanced-",suffix=".zip",dir=directory,delete=False) as dst:
+            path=Path(dst.name)
+            count=0
+            with open_url(expected) as src:
+                while chunk:=src.read(1024*1024):
+                    count+=len(chunk)
+                    if count>offer["size"] or count>MAX_BYTES:
+                        raise ValueError("Unexpected advanced download size")
+                    dst.write(chunk)
+        if count!=offer["size"] or sha(path)!=offer["sha256"]:
+            raise ValueError("Advanced download integrity failure")
+        return path
+    except BaseException:
+        if path is not None: path.unlink(missing_ok=True)
+        raise

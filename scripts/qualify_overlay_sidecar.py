@@ -17,6 +17,9 @@ sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from sidecar_install import (CHANNEL,EXE,MANIFEST,MAX_ARCHIVE,MAX_MANIFEST,
     REV,activate,active_executable,pointer,rollback,sha,stage,validate_manifest,verify)
 
+from advanced_install import pack_qualification, launch_arguments
+from studio_layout import defaults,save
+
 def archive_bundle(bundle,archive,commit):
     files={}
     for path in sorted(bundle.rglob("*")):
@@ -35,6 +38,7 @@ def archive_bundle(bundle,archive,commit):
     return manifest
 
 def main():
+    subprocess.run([sys.executable,str(ROOT/"scripts/test-advanced-hud-install.py")],check=True,timeout=60)
     bundle=Path(sys.argv[1]).resolve()
     commit=os.environ.get("GITHUB_SHA","")
     if not REV.fullmatch(commit): raise ValueError("Exact CI source revision required")
@@ -86,6 +90,36 @@ def main():
             for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented","legacyVisibilityTest"):
                 assert proof.get(key) is True
             assert proof.get("userManagedRuntime") is False
+            # Freeze the real Windows setup and install the exact prebuilt
+            # HUD/renderer files into an isolated temporary application root.
+            # These qualification bytes must never be published.
+            starter=work/"advanced-starter.json"
+            save(starter,defaults())
+            advanced=work/"advanced-qualification.zip"
+            offer=pack_qualification(advanced,hud=candidate,renderer=archive,
+                layout=starter,proof=report,notices=ROOT/"hud-package-notices",
+                commit=commit,sequence=int(os.environ.get("GITHUB_RUN_NUMBER","1")))
+            offer_file=work/"advanced-offer.json"
+            offer_file.write_text(json.dumps(offer),encoding="utf-8")
+            subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--onefile","--windowed",
+                "--name","MongrelHUDAdvancedSetup","--distpath",str(work/"setup-dist"),
+                "--workpath",str(work/"setup-build"),"--specpath",str(work),
+                "--paths",str(ROOT/"experiments/overlay-renderer"),
+                "--collect-all","truststore","--exclude-module","PySide6",
+                str(ROOT/"experiments/overlay-renderer/advanced_setup.py")],
+                check=True,timeout=300,cwd=work)
+            setup=work/"setup-dist"/"MongrelHUDAdvancedSetup.exe"
+            advanced_root=work/"advanced-installed"
+            subprocess.run([str(setup),"--qualify-package",str(advanced),"--offer",
+                str(offer_file),"--root",str(advanced_root)],check=True,timeout=300,cwd=work,env=env)
+            args=launch_arguments(advanced_root,qualification=True)
+            assert sha(Path(args[0]))==sha(candidate)
+            installed_report=work/"advanced-installed-controls.json"
+            subprocess.run([args[0],"--qualify",str(installed_report),"--sidecar-root",args[3]],
+                cwd=work,env=env,timeout=180,check=True)
+            installed_proof=json.loads(installed_report.read_text(encoding="utf-8"))
+            assert installed_proof.get("ok") is True and installed_proof.get("legacyVisibilityTest") is True
+            print("Frozen Windows setup installed and qualified the actual prebuilt HUD and renderer",flush=True)
             # Exercise real user-managed parent/child launch from an independent
             # copy with a changed notice file. This proves separation/launch,
             # not compatibility with any arbitrary rebuilt Qt binary.
@@ -108,3 +142,4 @@ def main():
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 
 if __name__=="__main__": main()
+
