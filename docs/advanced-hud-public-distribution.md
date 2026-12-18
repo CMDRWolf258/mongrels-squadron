@@ -74,16 +74,23 @@ items:
   `opencv_videoio_ffmpeg510_64.dll`, NumPy 2.5.5 with OpenBLAS, and native
   Pillow/ONNX Runtime components. Review source, third-party notices and
   any replacement/relinking requirements for their actual compiled inputs.
-  The HUD is one-file frozen; do not assume that embedded LGPL libraries
-  can be replaced merely because the separate Qt renderer supports a
-  user-managed directory.
+  The original qualified HUD was one-file frozen. Release qualification
+  now builds the separate HUD runtime as an onedir bundle with loose Python
+  bytecode and native libraries; the installer verifies and stages the
+  complete tree, and detects modified or additional files before official
+  launch and rollback. This avoids assuming that embedded LGPL libraries
+  can be replaced simply because the Qt renderer is separable. A modified
+  HUD must be run from a separate user-managed copy, with the official
+  installed version retained for updates; corresponding-source and
+  tested instructions are still required.
 - RapidOCR 1.4.4: the wheel had no notice file, and the frozen package
   contains the exact three OCR model names listed in
   `scripts/third-party/rapidocr-1.4.4/ATTRIBUTION.txt`. The original
   version-specific RapidAI code license and attribution are now copied
   into package notices. The legacy wheel lacks a source distribution;
-  verify model hashes against the corresponding upstream artifacts and
-  historical model licensing before approval.
+  The actual final frozen model hashes in artifact 17270380038 were
+  matched to all three Apache-2.0 model files from the RapidOCR maintainer's
+  model repository. Those exact hashes are now locked in qualification.
 - HUD, renderer and setup: actual Python runtime, Tcl/Tk (where present),
   OpenSSL, libffi and Microsoft runtime libraries require their appropriate
   notices and applicable redistribution terms.
@@ -100,6 +107,24 @@ HUD/setup native inventory fingerprints the final embedded files.
 The workflow preserves the actual notice texts alongside the inventories
 rather than just listing names and digests. These are qualification
 artifacts, not release approval. There is no change to stable HUD or Scout.
+
+The seven exact Python dependency source archives (zeroconf, certifi, tqdm,
+Shapely, OpenCV-Python, NumPy and PyInstaller) were retained in a separate
+published, checksum-verified source-only release:
+https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-python-deps-v1 .
+The native component identity receipt (OpenCV/FFmpeg build configuration,
+GEOS, OpenBLAS, Pillow, ONNX Runtime, OpenSSL and Tcl versions) is collected
+from the exact build environment and needs to be joined to the frozen
+runtime fingerprints. Source archives for the Python projects do not by
+themselves cover the separately compiled native libraries.
+
+The prebuilt setup is now included in the versioned application archive.
+The first-install shortcut launcher delegates update checks to the verified
+active version's updater, so installing or rolling back a version selects
+its matching updater without attempting to replace an executing Windows
+binary. Qualification launches the actual installed updater in an isolated
+non-network probe. External live HTTPS update and graphical operation
+are still separate release tests.
 
 ## Source retention for the qualified Qt version
 

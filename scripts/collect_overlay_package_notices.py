@@ -14,8 +14,21 @@ ASSETS={".dll",".pyd",".exe",".onnx",".ttf",".otf"}
 NOTICE_PREFIXES=("license","licence","copying","notice","thirdparty",
                  "third-party","third_party","credits","copyright","attribution")
 ROOT=Path(__file__).resolve().parents[1]
-OCR_MODELS={"ch_PP-OCRv4_det_infer.onnx","ch_PP-OCRv4_rec_infer.onnx",
-            "ch_ppocr_mobile_v2.0_cls_infer.onnx"}
+# Upstream model files are Apache-2.0 in the RapidOCR maintainer's model
+# repository. These exact digests were confirmed against the actual frozen
+# Windows HUD inventory (run 50393046169, artifact 17270380038).
+OCR_MODELS={
+    "ch_PP-OCRv4_det_infer.onnx":"d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
+    "ch_PP-OCRv4_rec_infer.onnx":"48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
+    "ch_ppocr_mobile_v2.0_cls_infer.onnx":"e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c"
+}
+
+def verify_models(assets):
+    models=[row for row in assets if row["path"].lower().endswith(".onnx")]
+    found={Path(row["path"]).name:row["sha256"] for row in models}
+    if len(models)!=len(OCR_MODELS) or found!=OCR_MODELS:
+        raise ValueError("OCR model bytes do not match upstream model inventory")
+
 
 def is_notice(parts):
     # A package's Python implementation of e.g. SPDX license parsing is not
@@ -77,8 +90,7 @@ def main():
             copy_notice(source,dest)
             files.append(dest.relative_to(output).as_posix())
         if key=="rapidocr-onnxruntime" and d.version=="1.4.4":
-            found={Path(row["path"]).name for row in assets if row["path"].lower().endswith(".onnx")}
-            if found!=OCR_MODELS:raise ValueError("Unexpected OCR model inventory: "+str(found))
+            verify_models(assets)
             for source in sorted((ROOT/"scripts/third-party/rapidocr-1.4.4").iterdir()):
                 dest=output/key/"upstream-v1.4.4"/source.name
                 copy_notice(source,dest)

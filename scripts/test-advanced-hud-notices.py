@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from base64 import urlsafe_b64encode
 from hashlib import sha256
-from collect_overlay_package_notices import is_notice,asset_record
+from collect_overlay_package_notices import is_notice,asset_record,verify_models,OCR_MODELS
 
 for path in ("onnxruntime/ThirdPartyNotices.txt","tqdm/dist/LICENCE",
              "numpy-1.dist-info/licenses/numpy/source.txt","foo/COPYING",
@@ -25,3 +25,11 @@ with TemporaryDirectory() as d:
     else:raise AssertionError("mismatch accepted")
     assert asset_record(SimpleNamespace(hash=None),p,"fixture.onnx")["recordSHA256Matched"] is None
 print("Notice filename coverage and installed model RECORD verification passed")
+
+models=[{"path":"rapidocr_onnxruntime/models/"+name,"sha256":digest} for name,digest in OCR_MODELS.items()]
+verify_models(models)
+for invalid in (models[:-1],models+[models[0]], [{**models[0],"sha256":"0"*64},*models[1:]]):
+    try:verify_models(invalid)
+    except ValueError:pass
+    else:raise AssertionError("incorrect OCR model inventory accepted")
+print("Upstream OCR model byte identity lock passed")

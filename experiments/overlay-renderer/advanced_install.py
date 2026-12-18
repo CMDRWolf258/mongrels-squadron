@@ -18,6 +18,8 @@ from studio_layout import load,save,validate_runtime_profiles
 
 CHANNEL="mongrel-hud-advanced"
 HUD="MongrelHUDCandidate.exe"
+RUNTIME="_internal/"
+UPDATER="MongrelHUDAdvancedSetup.exe"
 RENDERER="renderer.zip"
 LAYOUT="starter-layout.json"
 PROOF="qualification.json"
@@ -41,10 +43,15 @@ def valid_release(m,*,qualification=False):
     rows=m["files"]
     if not isinstance(rows,dict) or not len(REQUIRED)<=len(rows)<=MAX_FILES or not REQUIRED<=set(rows):
         raise ValueError("Incomplete advanced HUD package")
+    # Official distribution must keep the HUD's dependency runtime separable
+    # from the executable. Existing historical qualification fixtures remain
+    # readable only in explicit qualification mode.
+    if not m["qualificationOnly"] and (UPDATER not in rows or not any(name.startswith(RUNTIME) for name in rows)):
+        raise ValueError("Release must include a versioned updater and separately replaceable HUD runtime")
     seen=set()
     for name,r in rows.items():
         safe_name(name)
-        if name.casefold() in seen or (name not in REQUIRED and not name.startswith("hud-notices/")):
+        if name.casefold() in seen or (name not in REQUIRED|{UPDATER} and not name.startswith(("hud-notices/",RUNTIME))):
             raise ValueError("Unexpected advanced HUD package path")
         seen.add(name.casefold())
         if (not isinstance(r,dict) or set(r)!={"size","sha256"} or type(r["size"]) is not int
@@ -62,18 +69,27 @@ def check_proof(path):
         raise ValueError("Packaged advanced HUD qualification missing")
     return evidence
 
-def pack_qualification(destination,*,hud,renderer,layout,proof,notices,commit,sequence):
+def pack_qualification(destination,*,hud,renderer,layout,proof,notices,commit,sequence,updater=None):
     """Create an internal package only, with no public publication authority."""
     check_proof(proof)
     validate_runtime_profiles(load(layout))
     given={HUD:Path(hud),RENDERER:Path(renderer),LAYOUT:Path(layout),PROOF:Path(proof)}
+    if updater is not None:given[UPDATER]=Path(updater)
+    runtime=Path(hud).parent/RUNTIME.rstrip("/")
+    if runtime.exists():
+        if not runtime.is_dir() or runtime.is_symlink() or getattr(runtime.lstat(),"st_file_attributes",0)&0x400:
+            raise ValueError("Unsafe HUD runtime")
+        for path in runtime.rglob("*"):
+            if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
+                raise ValueError("Unsafe HUD runtime path")
+            if path.is_file():given[RUNTIME+path.relative_to(runtime).as_posix()]=path
     notices=Path(notices)
     if not notices.is_dir():
         raise ValueError("Missing HUD dependency notices")
     for path in notices.rglob("*"):
         if path.is_file():
             given["hud-notices/"+path.relative_to(notices).as_posix()]=path
-    if len(given)==len(REQUIRED):
+    if not any(name.startswith("hud-notices/") for name in given):
         raise ValueError("Empty HUD dependency notices")
     rows={}
     for name,path in given.items():
@@ -145,9 +161,28 @@ def extract_verified(archive,destination,offer,*,qualification=False):
 def check_installed(folder,commit,*,qualification=False):
     folder=Path(folder)
     m=valid_release(read_json(folder/MANIFEST,MAX_MANIFEST),qualification=qualification)
-    if (m["commit"]!=commit or sha(folder/HUD)!=m["files"][HUD]["sha256"]
-            or sha(folder/PROOF)!=m["files"][PROOF]["sha256"]):
-        raise ValueError("Installed HUD mismatch")
+    if m["commit"]!=commit:raise ValueError("Installed HUD revision mismatch")
+    # All official installed runtime files, not only the small launcher, are
+    # checked before launch/rollback. A user-modified runtime is a separate
+    # opt-in installation, never silently considered an official build.
+    for name,row in m["files"].items():
+        if name==RENDERER:continue  # extracted and verified independently below
+        path=folder.joinpath(*safe_name(name).parts)
+        if (not path.is_file() or path.is_symlink() or
+                getattr(path.lstat(),"st_file_attributes",0)&0x400 or
+                path.stat().st_size!=row["size"] or sha(path)!=row["sha256"]):
+            raise ValueError("Installed HUD mismatch: "+name)
+    runtime=folder/RUNTIME.rstrip("/")
+    if runtime.exists():
+        if runtime.is_symlink() or getattr(runtime.lstat(),"st_file_attributes",0)&0x400:
+            raise ValueError("Unexpected installed HUD runtime link")
+        actual=set()
+        for path in runtime.rglob("*"):
+            if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
+                raise ValueError("Unexpected installed HUD runtime link")
+            if path.is_file():actual.add(RUNTIME+path.relative_to(runtime).as_posix())
+        if actual!={name for name in m["files"] if name.startswith(RUNTIME)}:
+            raise ValueError("Unexpected installed HUD runtime files")
     check_proof(folder/PROOF)
     exe=active_executable(folder/"sidecar")
     if exe is None or exe.parent.name!=commit:
@@ -245,6 +280,20 @@ def launch_arguments(root,*,qualification=False):
     check_installed(directory,revision,qualification=qualification)
     return [str(directory/HUD),"--run","--sidecar-root",str(directory/"sidecar"),
             "--layout",str(root/"studio-layout.json")]
+
+def updater_arguments(root,*,qualification=False):
+    """Resolve the updater shipped with the verified active package.
+
+    The immutable initial shortcut target delegates here; updates never
+    overwrite the currently executing updater on Windows.
+    """
+    root=Path(root)
+    revision=pointer(root)["active"]
+    if revision is None:raise ValueError("No advanced HUD installed")
+    directory=root/"versions"/revision
+    manifest=check_installed(directory,revision,qualification=qualification)
+    if UPDATER not in manifest["files"]:raise ValueError("Versioned updater missing")
+    return [str(directory/UPDATER),"--updates"]
 
 def rollback(root,*,qualification=False):
     root=Path(root)

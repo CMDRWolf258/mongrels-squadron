@@ -17,7 +17,7 @@ sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from sidecar_install import (CHANNEL,EXE,MANIFEST,MAX_ARCHIVE,MAX_MANIFEST,
     REV,activate,active_executable,pointer,rollback,sha,stage,validate_manifest,verify)
 
-from advanced_install import pack_qualification, launch_arguments
+from advanced_install import pack_qualification, launch_arguments, check_installed
 from studio_layout import defaults,save
 
 def archive_bundle(bundle,archive,commit):
@@ -60,7 +60,18 @@ def frozen_inventory(exe,evidence):
         if not isinstance(blob,bytes):
             raise ValueError("Frozen asset could not be inspected: "+normalized)
         rows.append({"path":normalized,"bytes":len(blob),"sha256":hashlib.sha256(blob).hexdigest()})
+    # The official HUD is an onedir build with loose Python modules and
+    # native libraries; include that actual runtime, not an executable-only
+    # archive view. Setup remains a one-file bootstrap.
+    runtime=exe.parent/"_internal"
+    if runtime.is_dir():
+        for path in sorted(runtime.rglob("*")):
+            if path.is_file() and path.suffix.lower() in {".dll",".pyd",".exe",".onnx",".ttf",".otf"}:
+                rows.append({"path":path.relative_to(exe.parent).as_posix(),"bytes":path.stat().st_size,"sha256":sha(path)})
     if not rows:raise ValueError("No frozen native assets found")
+    if exe.stem=="MongrelHUDCandidate":
+        from collect_overlay_package_notices import verify_models
+        verify_models([r for r in rows if "rapidocr_onnxruntime/models/" in r["path"]])
     native=evidence/(exe.stem+"-native-assets.json")
     native.write_text(json.dumps(rows,indent=2),encoding="utf-8")
     return {"path":exe.name,"bytes":exe.stat().st_size,"sha256":sha(exe),
@@ -106,8 +117,16 @@ def main():
             str(root)],check=True,timeout=120,cwd=work)
         if len(sys.argv)==3:
             import shutil
-            candidate=work/"MongrelHUDCandidate.exe"
-            shutil.copyfile(Path(sys.argv[2]).resolve(),candidate)
+            original=Path(sys.argv[2]).resolve()
+            candidate=work/"hud-build"/original.name
+            # Copy the complete build rather than just the bootstrap exe.
+            assert (original.parent/"_internal").is_dir()
+            shutil.copytree(original.parent,candidate.parent)
+            # Verify external runtime contents that need to be replaceable.
+            runtime=candidate.parent/"_internal"
+            assert list(runtime.rglob("zeroconf/*.pyc")) or list(runtime.rglob("zeroconf/*.pyd"))
+            assert list(runtime.rglob("geos-*.dll"))
+            assert list(runtime.rglob("opencv_videoio_ffmpeg*.dll"))
             report=work/"hud-controls.json"
             env=os.environ.copy()
             env.pop("PYTHONPATH",None);env.pop("PYTHONHOME",None)
@@ -126,11 +145,6 @@ def main():
             starter=work/"advanced-starter.json"
             save(starter,defaults())
             advanced=work/"advanced-qualification.zip"
-            offer=pack_qualification(advanced,hud=candidate,renderer=archive,
-                layout=starter,proof=report,notices=ROOT/"hud-package-notices",
-                commit=commit,sequence=int(os.environ.get("GITHUB_RUN_NUMBER","1")))
-            offer_file=work/"advanced-offer.json"
-            offer_file.write_text(json.dumps(offer),encoding="utf-8")
             subprocess.run([sys.executable,"-m","PyInstaller","--noconfirm","--onefile","--windowed",
                 "--name","MongrelHUDAdvancedSetup","--distpath",str(work/"setup-dist"),
                 "--workpath",str(work/"setup-build"),"--specpath",str(work),
@@ -139,22 +153,36 @@ def main():
                 str(ROOT/"experiments/overlay-renderer/advanced_setup.py")],
                 check=True,timeout=300,cwd=work)
             setup=work/"setup-dist"/"MongrelHUDAdvancedSetup.exe"
+            offer=pack_qualification(advanced,hud=candidate,renderer=archive,
+                layout=starter,proof=report,notices=ROOT/"hud-package-notices",
+                commit=commit,sequence=int(os.environ.get("GITHUB_RUN_NUMBER","1")),updater=setup)
+            offer_file=work/"advanced-offer.json"
+            offer_file.write_text(json.dumps(offer),encoding="utf-8")
             advanced_root=work/"advanced-installed"
             subprocess.run([str(setup),"--qualify-package",str(advanced),"--offer",
                 str(offer_file),"--root",str(advanced_root)],check=True,timeout=300,cwd=work,env=env)
             shortcuts=advanced_root/"shortcut-qualification"
             assert (advanced_root/"MongrelHUDAdvanced.exe").is_file()
             assert sha(advanced_root/"MongrelHUDAdvanced.exe")==sha(setup)
+            updater_proof=json.loads((advanced_root/"updater-qualification.json").read_text(encoding="utf-8"))
+            assert updater_proof=={"ok":True,"versionedUpdater":True,"sha256":sha(setup)}
             assert (shortcuts/"desktop"/"Mongrel HUD Advanced.lnk").is_file()
             assert (shortcuts/"programs"/"Mongrel HUD Advanced"/"Mongrel HUD Advanced.lnk").is_file()
             assert (shortcuts/"programs"/"Mongrel HUD Advanced"/"Check for updates.lnk").is_file()
             args=launch_arguments(advanced_root,qualification=True)
             assert sha(Path(args[0]))==sha(candidate)
+            installed_runtime=Path(args[0]).parent/"_internal"
+            assert installed_runtime.is_dir()
+            for path in runtime.rglob("*"):
+                if path.is_file():
+                    assert sha(path)==sha(installed_runtime/path.relative_to(runtime))
             installed_report=work/"advanced-installed-controls.json"
             subprocess.run([args[0],"--qualify",str(installed_report),"--sidecar-root",args[3]],
                 cwd=work,env=env,timeout=180,check=True)
             installed_proof=json.loads(installed_report.read_text(encoding="utf-8"))
             assert installed_proof.get("ok") is True and installed_proof.get("legacyVisibilityTest") is True
+            # Runtime must remain intact after the actual application's launch.
+            check_installed(Path(args[0]).parent,commit,qualification=True)
             evidence=ROOT/"advanced-frozen-inventory"
             evidence.mkdir(exist_ok=True)
             (evidence/"build.json").write_text(json.dumps({
@@ -162,6 +190,8 @@ def main():
                 "artifacts":[frozen_inventory(candidate,evidence),frozen_inventory(setup,evidence)],
                 "qualificationOffer":offer,
                 "shortcutQualification":True,
+                "separateHudRuntimeQualification":True,
+                "versionedUpdaterQualification":True,
                 "qualificationProof":installed_proof},indent=2),encoding="utf-8")
             print("Frozen Windows setup installed and qualified the actual prebuilt HUD and renderer",flush=True)
             # Exercise real user-managed parent/child launch from an independent
