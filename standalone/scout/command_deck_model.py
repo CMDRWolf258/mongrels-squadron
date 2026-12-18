@@ -136,6 +136,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     if update.get("phase") in ("idle","unavailable","checking","current","offered","downloading","ready",
                                "installing","check_failed","download_failed"):
         update_state={"phase":update["phase"],"message":label(update.get("message")),
+                      "revision":update["revision"] if type(update.get("revision")) is int and 0<=update["revision"]<=10**9 else 0,
                       "canCheck":update.get("canCheck") is True,"canInstall":update.get("canInstall") is True,
                       "installLabel":"Install and restart" if update.get("installLabel")=="Install and restart" else "Update and restart"}
     # Explicit field allowlist. Never forward raw events, credentials, writer
