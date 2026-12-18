@@ -39,9 +39,10 @@ class UpdateController:
         self.offer=None
         self.staged=None
         self.closed=False
+        self.revision=0
 
     def view(self):
-        return {"phase":self.phase,"message":self.message,
+        return {"phase":self.phase,"message":self.message,"revision":self.revision,
                 "canCheck":self.available and not self.closed and self.future is None and self.staged is None,
                 "canInstall":not self.closed and self.future is None and (self.offer is not None or self.staged is not None),
                 "installLabel":"Install and restart" if self.staged is not None else "Update and restart"}
@@ -49,6 +50,7 @@ class UpdateController:
     def check(self):
         if not self.view()["canCheck"]:
             return False
+        self.revision+=1
         self.offer=None
         self.phase="checking"
         self.message="Checking official "+self.channel+" releases…"
@@ -58,6 +60,7 @@ class UpdateController:
     def install(self):
         if not self.view()["canInstall"]:
             return False
+        self.revision+=1
         blocker=update_blocker(self.app)
         if blocker:
             self.message=blocker+" Then select "+self.view()["installLabel"]+" again."
@@ -78,6 +81,7 @@ class UpdateController:
     def poll(self):
         if self.closed or self.future is None or not self.future.done():
             return False
+        self.revision+=1
         future,self.future=self.future,None
         phase=self.phase
         try:
