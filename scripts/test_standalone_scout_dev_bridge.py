@@ -653,10 +653,33 @@ with TemporaryDirectory() as tmp:
         status,result=fetch_raven(directory,"Synthetic",module=module)
         assert status=="ok" and not result["offline"]
         assert all(method=="GET" and body is None for _,method,body in calls)
-    with patch.object(module.RavenClient,"request",side_effect=module.RavenSyncError("offline")):
+    # Browser-reachable public endpoints may still fail in the installed
+    # runtime. Preserve the stage and sanitized reason, not exception data.
+    with patch.object(module.RavenClient,"request",side_effect=module.RavenSyncError("Network or TLS connection failed")):
         status,result=fetch_raven(directory,"Synthetic",module=module)
         assert status=="ok" and result["offline"]
-        assert fetch_raven(directory,"Other",module=module)==("raven_unavailable",None)
+        assert result["readError"]=="Raven unavailable: Active projects: Network or TLS connection failed"
+        assert fetch_raven(directory,"Other",module=module)==(
+            "Raven unavailable: Active projects: Network or TLS connection failed",None)
+    def primary_error(self,path,method="GET",body=None,missing=None):
+        if path.endswith("/primary"):
+            raise module.RavenSyncError("HTTP 503")
+        return request(self,path,method,body,missing)
+    with patch.object(module.RavenClient,"request",primary_error):
+        assert fetch_raven(directory,"Other",module=module)==(
+            "Raven unavailable: Primary project: HTTP 503",None)
+    with patch.object(module.RavenClient,"request",side_effect=module.RavenSyncError("private credential or URL")):
+        assert fetch_raven(directory,"Other",module=module)==(
+            "Raven unavailable: unexpected read failure",None)
+    with patch.object(module.RavenClient,"request",request),patch.object(
+            module,"_offline_requirements",side_effect=ValueError("invalid_offline_need")):
+        assert fetch_raven(directory,"Other",module=module)==(
+            "Raven unavailable: requirements validation — invalid material quantities or identifiers",None)
+    def no_primary(self,path,method="GET",body=None,missing=None):
+        return "" if path.endswith("/primary") else request(self,path,method,body,missing)
+    with patch.object(module.RavenClient,"request",no_primary):
+        status,result=fetch_raven(directory,"Other",module=module)
+        assert status=="ok" and result["snapshot"]["primary"]==""
 
     hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
     hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
@@ -681,6 +704,20 @@ with TemporaryDirectory() as tmp:
         assert raven["remaining"]==150 and raven["toCollect"]==90
         assert raven["rows"][0]["ship"]==20 and raven["rows"][0]["carrier"]==40
         assert raven["construction"] and raven["autoVisible"]
+        # The same sanitized read diagnostic must reach the real HUD bridge,
+        # both without a cache and with a distinctly marked offline cache.
+        saved_feed,saved_error=hud.raven.worker.feed,hud.raven.worker.error
+        reason="Raven unavailable: Active projects: Network or TLS connection failed"
+        try:
+            hud.raven.worker.feed=None
+            hud.raven.worker.error=reason
+            assert hud.raven.view()["error"]==reason
+            hud.raven.worker.feed={**saved_feed,"offline":True,"readError":reason}
+            offline=hud.raven.view()
+            assert offline["offlineSnapshot"] and offline["stale"]
+            assert reason in offline["error"]
+        finally:
+            hud.raven.worker.feed,hud.raven.worker.error=saved_feed,saved_error
         # Verify the real runtime with the same market ID but a different
         # system observation; the site match alone must not auto-show the cart.
         saved_system=hud.raven.state["system"]

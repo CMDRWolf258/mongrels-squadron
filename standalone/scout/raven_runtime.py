@@ -4,6 +4,7 @@ from pathlib import Path
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -36,6 +37,32 @@ def core_module():
     spec.loader.exec_module(module)
     return module
 
+def _read_error(exc,module):
+    """Expose only bounded, known diagnostics; never arbitrary exception text."""
+    if isinstance(exc,module.RavenSyncError):
+        detail=str(exc)
+        if re.fullmatch(
+                r"(?:Active projects|Primary project|Hidden projects): "
+                r"(?:HTTP [1-5][0-9]{2}|Network or TLS connection failed|Invalid response format|"
+                r"Read budget exhausted|unexpected response format|invalid project data|duplicate project IDs)",
+                detail):
+            return "Raven unavailable: "+detail
+    if isinstance(exc,ValueError):
+        reasons={
+            "invalid_offline_snapshot":"invalid requirements timestamp",
+            "invalid_offline_label":"invalid project metadata",
+            "invalid_offline_projects":"project count or format outside supported bounds",
+            "invalid_offline_project":"invalid project record",
+            "invalid_offline_need":"invalid material quantities or identifiers",
+            "duplicate_offline_project":"duplicate project identifiers",
+            "invalid_offline_selection":"invalid project selection",
+        }
+        detail=reasons.get(str(exc))
+        if detail:
+            return "Raven unavailable: requirements validation — "+detail
+    return "Raven unavailable: unexpected read failure"
+
+
 def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
     module=module or core_module()
     started=time.monotonic()
@@ -65,11 +92,13 @@ def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
         if stop is None or not stop.is_set():
             module.save_offline_requirements(commander,snapshot,path=cache)
         return "ok",{"generatedAt":snapshot["updatedAt"],"snapshot":snapshot,"offline":False}
-    except Exception:
+    except Exception as exc:
+        error=_read_error(exc,module)
         saved=module.load_offline_requirements(commander,path=cache)
         if saved is not None:
-            return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"snapshot":saved,"offline":True}
-        return "raven_unavailable",None
+            return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"snapshot":saved,"offline":True,
+                         "readError":error}
+        return error,None
 
 def default_settings():
     return {"mode":"continuous","source":"raven","selected":[]}
@@ -359,7 +388,10 @@ class RavenRuntime:
                 if not self.module.offline_fresh(data):
                     raise ValueError("saved requirements expired")
                 result.update(self.module.offline_cart_view(data,cargo,**args))
-                result.update(offlineSnapshot=True,stale=True,error="Saved Raven requirements; progress unverified",autoVisible=False)
+                result.update(offlineSnapshot=True,stale=True,
+                              error="Saved Raven requirements; progress unverified"+
+                                    (" · "+cached["readError"] if cached.get("readError") else ""),
+                              autoVisible=False)
             else:
                 market=market_view(self.snapshot,self.state)
                 dock=(self.state.get("station") or {}).get("marketId")
