@@ -110,9 +110,19 @@ def save_deck_preferences(root,theme,animations,compact):
     _save(root,value)
 
 
-def load_deck_primary(root):
-    value,_=_read_preferences(root)
+def load_deck_primary(root,*,default=False):
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        return False
+    if "commandDeckPrimary" not in value:
+        return default is True
     return value.get("commandDeckPrimary") is True
+
+
+def primary_deck_on_launch(root,*,packaged=False):
+    """Qualified renderer capability, not reporting authority, controls startup."""
+    from release_policy import command_deck_available
+    return command_deck_available() and load_deck_primary(root,default=packaged)
 
 
 def save_deck_primary(root,enabled):

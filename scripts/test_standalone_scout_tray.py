@@ -70,6 +70,8 @@ assert tray.finished.is_set() and not tray.available() and late.stopped.is_set()
 
 app = Desktop.__new__(Desktop)
 app.closed = False
+app.update_controller = Mock()
+app.update_controller.poll.return_value = False
 app.deck_primary = False
 app.deck_legacy_override = False
 app.deck_hidden = False
@@ -97,6 +99,7 @@ assert app.hidden
 app.close.assert_not_called()
 app.tray.available.return_value = False
 app.tray_tick()
+app.update_controller.poll.assert_called_once_with()
 assert not app.hidden
 app.root.deiconify.assert_called_once()
 app.window_close()
