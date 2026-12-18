@@ -32,6 +32,12 @@ NOTICES="MongrelHUDAdvanced-ThirdPartyNotices.zip"
 RECEIPT="advanced-public-receipt.json"
 SOURCE_PREFIX="https://github.com/"+REPO+"/releases/tag/"
 TAG_PREFIX="mongrel-hud-advanced-"
+QT_NOTICE_TAG="mongrel-hud-third-party-notices-qt-6.8.3"
+QT_NOTICE_ASSETS={
+    "Qt-PySide-6.8.3-source-notices.zip":(4252715,"03faeaa070f6b6747c10dbc664c93a26bf310e6d6026c8d0fd87c503319d7226"),
+    "source-notices-receipt.json":(579778,"b4142e3962c314c244f1104830989dc173b78df30b92fdec7ce11e5c1f50a8fc"),
+}
+NATIVE_SOURCE_TAG="mongrel-hud-third-party-source-native-v1"
 
 def json_bytes(obj):
     return json.dumps(obj,sort_keys=True,separators=(",",":")).encode("utf-8")
@@ -131,12 +137,13 @@ def check_review(review,scope_sha):
             or review["windowsTrust"] not in ("signed-and-reviewed","unsigned-and-reviewed")):
         raise ValueError("Distribution review does not approve these exact inputs")
     offers=review["sourceOffers"]
-    if not isinstance(offers,list) or len(offers)<3 or len(offers)!=len(set(offers)):
+    if not isinstance(offers,list) or len(offers)<4 or len(offers)!=len(set(offers)):
         raise ValueError("Missing native and upstream source offers")
     for url in offers:source_url(url)
     if not {SOURCE_PREFIX+"mongrel-hud-third-party-source-qt-6.8.3",
-            SOURCE_PREFIX+"mongrel-hud-third-party-source-python-deps-v1"}<=set(offers):
-        raise ValueError("Reviewed source offers omit retained Qt or Python sources")
+            SOURCE_PREFIX+"mongrel-hud-third-party-source-python-deps-v1",
+            SOURCE_PREFIX+QT_NOTICE_TAG,SOURCE_PREFIX+NATIVE_SOURCE_TAG}<=set(offers):
+        raise ValueError("Reviewed source offers omit retained Qt/Python/native sources or Qt notices")
     return review
 
 def authorized_review(scope_sha):
@@ -165,6 +172,22 @@ def verify_windows_trust(review,hud,updater):
             env=env,check=True,capture_output=True,text=True,timeout=30)
         if result.stdout.strip()!=expected:raise ValueError("Windows trust status differs from reviewed publisher state")
 
+def verify_qt_notices(folder):
+    folder=Path(folder)
+    if {p.name for p in folder.iterdir()}!=set(QT_NOTICE_ASSETS):
+        raise ValueError("Unexpected retained Qt notice assets")
+    for name,(size,digest_value) in QT_NOTICE_ASSETS.items():
+        path=folder/name
+        if not path.is_file() or path.stat().st_size!=size or sha(path)!=digest_value:
+            raise ValueError("Retained Qt notice digest mismatch")
+
+def fetch_qt_notices(folder):
+    folder=Path(folder)
+    folder.mkdir(parents=True,exist_ok=False)
+    for name in QT_NOTICE_ASSETS:
+        gh("release","download",QT_NOTICE_TAG,"--repo",REPO,"--pattern",name,"--dir",str(folder))
+    verify_qt_notices(folder)
+
 def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,updater):
     scope_sha=digest(scope(bundle,notices,evidence,hud))
     revision,review=authorized_review(scope_sha)
@@ -179,6 +202,11 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
     (staged/"distribution-review.json").write_bytes(json_bytes(review))
     (staged/"source-offer.txt").write_text("\n".join(review["sourceOffers"])+"\n",encoding="utf-8")
     try:
+        # Deliver the verified upstream Qt/PySide/Chromium notices in both the
+        # installed package and the downloadable standalone notices archive.
+        retained=ROOT/"retained-qt-notices"
+        verify_qt_notices(retained)
+        shutil.copytree(retained,staged/"qt-source-notices")
         # Construct a fresh public package from this run's qualified prebuilt
         # files; never edit or promote an earlier qualification archive.
         offer=_pack_archive(destination/PACKAGE,hud=hud,renderer=renderer,layout=layout,

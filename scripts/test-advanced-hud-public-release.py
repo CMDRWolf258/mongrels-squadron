@@ -15,13 +15,15 @@ review={"schema":1,"reviewedRevision":"a"*40,"scopeSHA256":sha,"reviewer":"fixtu
         "distributionApproved":True,"windowsTrust":"unsigned-and-reviewed",
         "sourceOffers":[SOURCE_PREFIX+"mongrel-hud-third-party-source-qt-6.8.3",
                         SOURCE_PREFIX+"mongrel-hud-third-party-source-python-deps-v1",
-                        "https://example.com/fixture-native-source"]}
+                        SOURCE_PREFIX+"mongrel-hud-third-party-source-native-v1",
+                        SOURCE_PREFIX+"mongrel-hud-third-party-notices-qt-6.8.3"]}
 assert check_review(review,sha)==review
 for key in ("sourceCorrespondenceVerified","noticesVerified","replacementInstructionsVerified",
             "publisherReviewPassed","distributionApproved"):
     reject(lambda:check_review({**review,key:False},sha))
 reject(lambda:check_review(review,"b"*64))
 reject(lambda:check_review({**review,"sourceOffers":review["sourceOffers"][:2]},sha))
+reject(lambda:check_review({**review,"sourceOffers":review["sourceOffers"][:3]+["https://example.com/notices"]},sha))
 reject(lambda:check_review({**review,"windowsTrust":"unknown"},sha))
 with patch.dict(os.environ,{"GITHUB_REF":"refs/pull/1/merge","GITHUB_EVENT_NAME":"pull_request"},clear=True):
     reject(auth_environment)
@@ -96,3 +98,15 @@ with TemporaryDirectory() as d:
     b.write_bytes(b"a,sha256=aaa,5\na,sha256=bbb,6\n")
     reject(lambda:semantic_record(b))
 print("Generated ZIP/RECORD metadata order normalization and content-change rejection passed")
+
+# Pinned source-notice files must be delivered intact; verify fixture
+# success and rejection of a changed archive.
+import advanced_hud_public_release as public
+with TemporaryDirectory() as d:
+    folder=Path(d); name="fixture-notice.zip"; content=b"inert fixture notice"
+    (folder/name).write_bytes(content)
+    with patch.object(public,"QT_NOTICE_ASSETS",{name:(len(content),sha256(content).hexdigest())}):
+        public.verify_qt_notices(folder)
+        (folder/name).write_bytes(b"x"*len(content))
+        reject(lambda:public.verify_qt_notices(folder))
+print("Retained third-party notice digest checks passed")

@@ -213,8 +213,9 @@ qualification-only. No PR artifact is read or promoted. The workflow:
   identify the reviewed source revision, exact scope SHA-256, reviewer and
   review record, source correspondence, notices, tested replacement
   instructions, approved Windows publisher/trust state, and source offers
-  including both retained source releases and matching native-library
-  material. A changed source tree or dependency scope is rejected.
+  including retained Qt and Python sources, pinned FFmpeg/GEOS materials,
+  and Qt source notices. The verified Qt/PySide/Chromium source-notice ZIP and
+  receipt are included in the installation and separate notice download. A changed source tree or dependency scope is rejected.
 - Tests all actual outputs before staging the fresh public archive, setup,
   separate third-party notices archive and integrity receipt. The setup
   Authenticode status must match the independently reviewed state.
