@@ -67,3 +67,32 @@ with TemporaryDirectory() as d:
     (installed/"_internal"/"library.dll").write_bytes(b"modified")
     reject(lambda:launch_arguments(root/"installed"))
 print("Inert reviewed-format install, updater dispatch and runtime verification passed")
+
+# Source-review scope must ignore only packaging order/timestamps, not the
+# contents of a Python library archive or a single distribution RECORD field.
+from advanced_hud_public_release import semantic_base_library, semantic_record
+with TemporaryDirectory() as d:
+    root=Path(d)
+    a,b=root/"a.zip",root/"b.zip"
+    with zipfile.ZipFile(a,"w") as z:
+        z.writestr(zipfile.ZipInfo("a.pyc",(2000,1,1,0,0,0)),b"code A")
+        z.writestr(zipfile.ZipInfo("b.pyc",(2000,1,1,0,0,0)),b"code B")
+    with zipfile.ZipFile(b,"w") as z:
+        z.writestr(zipfile.ZipInfo("b.pyc",(2026,1,1,0,0,0)),b"code B")
+        z.writestr(zipfile.ZipInfo("a.pyc",(2026,1,1,0,0,0)),b"code A")
+    assert semantic_base_library(a)==semantic_base_library(b)
+    with zipfile.ZipFile(b,"w") as z:
+        z.writestr("a.pyc",b"changed")
+        z.writestr("b.pyc",b"code B")
+    assert semantic_base_library(a)!=semantic_base_library(b)
+    with zipfile.ZipFile(b,"w") as z:z.writestr("../bad",b"code")
+    reject(lambda:semantic_base_library(b))
+    a,b=root/"RECORD-a",root/"RECORD-b"
+    a.write_bytes(b"a,sha256=aaa,5\r\nb,sha256=bbb,6\r\n")
+    b.write_bytes(b"b,sha256=bbb,6\na,sha256=aaa,5\n")
+    assert semantic_record(a)==semantic_record(b)
+    b.write_bytes(b"a,sha256=bbb,5\nb,sha256=bbb,6\n")
+    assert semantic_record(a)!=semantic_record(b)
+    b.write_bytes(b"a,sha256=aaa,5\na,sha256=bbb,6\n")
+    reject(lambda:semantic_record(b))
+print("Generated ZIP/RECORD metadata order normalization and content-change rejection passed")

@@ -5,11 +5,13 @@ Qualification PR artifacts are never read. The authorization record is deliberat
 not supplied until the precise third-party scope and publisher review are complete.
 """
 import argparse
+import csv
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import stat
 import shutil
 import subprocess
 import sys
@@ -36,14 +38,48 @@ def json_bytes(obj):
 
 def digest(obj):return hashlib.sha256(json_bytes(obj)).hexdigest()
 
-def file_rows(folder,exclude=()):
+def semantic_base_library(path):
+    """Hash every member byte and name, not ZIP order/timestamps/compression."""
+    rows={}
+    with zipfile.ZipFile(path) as archive:
+        for member in archive.infolist():
+            name=member.filename
+            if (name in rows or member.is_dir() or name.startswith("/")
+                    or "\\" in name or any(part in ("",".","..") for part in name.split("/"))
+                    or stat.S_ISLNK(member.external_attr>>16)):
+                raise ValueError("Unexpected base library ZIP member")
+            content=archive.read(member)
+            rows[name]={"size":len(content),"sha256":hashlib.sha256(content).hexdigest()}
+    if not rows:raise ValueError("Empty base library ZIP")
+    return digest(rows)
+
+def semantic_record(path):
+    """RECORD is generated CSV metadata. Preserve every field and path."""
+    rows={}
+    with path.open("r",encoding="utf-8",newline="") as f:
+        for row in csv.reader(f,strict=True):
+            if len(row)!=3 or not row[0] or row[0] in rows:
+                raise ValueError("Invalid distribution RECORD")
+            rows[row[0]]=row[1:]
+    if not rows:raise ValueError("Empty distribution RECORD")
+    return digest(rows)
+
+def scoped_hash(path,name):
+    if name in ("base_library.zip","_internal/base_library.zip"):
+        return {"kind":"zip-members","sha256":semantic_base_library(path)}
+    parts=PurePosixPath(name).parts
+    if len(parts)==2 and parts[0].endswith(".dist-info") and parts[1]=="RECORD":
+        return {"kind":"record-rows","sha256":semantic_record(path)}
+    return sha(path)
+
+def file_rows(folder,exclude=(),*,generated_metadata=False):
     result={}
     for path in sorted(Path(folder).rglob("*")):
         if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
             raise ValueError("Unexpected scope link")
         if path.is_file():
             name=path.relative_to(folder).as_posix()
-            if name not in exclude:result[name]=sha(path)
+            if name not in exclude:result[name]=scoped_hash(path,name) if generated_metadata else sha(path)
     return result
 
 def scope(bundle,notices,evidence,hud):
@@ -51,11 +87,11 @@ def scope(bundle,notices,evidence,hud):
     # actual frozen HUD/setup native/model fingerprints. Only the application
     # bootstrap executable and commit-dependent evidence metadata are excluded.
     # Source changes are checked separately against the reviewed revision.
-    renderer=file_rows(bundle,("MongrelOverlayCandidate.exe","notices/build-evidence.json"))
+    renderer=file_rows(bundle,("MongrelOverlayCandidate.exe","notices/build-evidence.json"),generated_metadata=True)
     hud_notices=file_rows(notices,("build-evidence.json",))
     runtime=Path(hud).parent/"_internal"
     if not runtime.is_dir():raise ValueError("Missing external HUD runtime")
-    hud_runtime=file_rows(runtime)
+    hud_runtime=file_rows(runtime,generated_metadata=True)
     if not hud_runtime:raise ValueError("Empty external HUD runtime")
     final_native={}
     for stem in ("MongrelHUDCandidate","MongrelHUDAdvancedSetup"):
@@ -63,7 +99,7 @@ def scope(bundle,notices,evidence,hud):
         items=json.loads(p.read_text(encoding="utf-8"))
         if not items:raise ValueError("Missing actual frozen native fingerprint")
         final_native[stem]=sorted(items,key=lambda row:row["path"])
-    return {"schema":1,"renderer":renderer,"hudNotices":hud_notices,
+    return {"schema":2,"renderer":renderer,"hudNotices":hud_notices,
             "hudRuntime":hud_runtime,"frozenNative":final_native}
 
 def auth_environment():
