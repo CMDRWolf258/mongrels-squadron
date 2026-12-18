@@ -66,7 +66,7 @@ def local_ship_projection(snapshot):
     manifest={"used":cargo.get("count"),"updatedAt":cargo.get("timestamp")} if cargo and not inv.get("cargoAwaitingSidecar") else None
     return ship,ship_display(snapshot,ship,manifest)
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None):
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
@@ -131,6 +131,13 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
               "target":label(target.get("name")),"starClass":label(target.get("starClass")),
               "remainingJumps":target.get("remainingJumps")}
     control_state={key:controls[key] for key in ("surveyorActive","surveyorBusy","surveyorAvailable") if type(mapping(controls).get(key)) is bool}
+    update=mapping(updates)
+    update_state={}
+    if update.get("phase") in ("idle","unavailable","checking","current","offered","downloading","ready",
+                               "installing","check_failed","download_failed"):
+        update_state={"phase":update["phase"],"message":label(update.get("message")),
+                      "canCheck":update.get("canCheck") is True,"canInstall":update.get("canInstall") is True,
+                      "installLabel":"Install and restart" if update.get("installLabel")=="Install and restart" else "Update and restart"}
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
     return {"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
@@ -139,7 +146,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),
             "services":[{k:label(s[k]) for k in ("label","state","tone","detail","recovery","evidence")} for s in view["services"]],
             "queue":{key:label(view[key]) for key in ("pending","review","acknowledged")},"reportDetail":label(view["reportDetail"]),
-            "telemetry":fields,"settings":settings,"connections":connection_state,
+            "telemetry":fields,"settings":settings,"connections":connection_state,"updates":update_state,
             "activity":activity_view(snapshot,fresh),"location":location,"controls":control_state,
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],
