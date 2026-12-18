@@ -20,6 +20,7 @@ ACTIONS={
     "report_review":None,
     "statistics":None,
     "updates":None,
+    "update_install":None,
     "diagnostics":None,
     "journal_dialog":None,
     "hud_control":None,
@@ -72,6 +73,10 @@ def dispatch(app,action):
     encode_action(action)
     if action in ("surveyor_enable","surveyor_pause"):
         return app.request_deck_surveyor(action=="surveyor_enable")
+    if action=="updates":
+        return app.show_updates()
+    if action=="update_install":
+        return app.install_update()
     if action=="refresh_squadron":
         return app.refresh_deck_squadron()
     if action=="verify_saved_website":
@@ -93,7 +98,7 @@ def dispatch(app,action):
     if action in PREFERENCES:
         key,value=PREFERENCES[action]
         return app.apply_deck_preference(key,value)
-    if action in ("statistics","report_review","website_dialog","raven_dialog","updates","diagnostics","journal_dialog","hud_control"):
+    if action in ("statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control"):
         # Existing dialogs need their actual parent on screen.
         app.show_window()
         if action=="journal_dialog":
@@ -119,9 +124,6 @@ def dispatch(app,action):
         elif action=="raven_dialog":
             app.command_shell.show("Connections")
             app.show_raven_connection()
-        elif action=="updates":
-            app.command_shell.show("Settings")
-            app.show_updates()
         elif action=="diagnostics":
             app.command_shell.show("Settings")
             app.show_diagnostics()
