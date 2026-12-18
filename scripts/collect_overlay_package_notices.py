@@ -47,6 +47,21 @@ def copy_notice(source,dest):
     dest.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(source,dest)
 
+def copy_native_source_materials(output):
+    """Copy exact upstream native license, source and build-patch material."""
+    root=ROOT/"scripts/third-party/advanced-native"
+    manifest=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
+    expected={row["path"]:row["sha256"] for row in manifest}
+    actual={p.relative_to(root).as_posix():sha(p) for p in root.rglob("*")
+            if p.is_file() and p.name not in (".gitattributes","manifest.json","SOURCE-CORRESPONDENCE.txt")}
+    if len(expected)!=len(manifest) or actual!=expected:
+        raise ValueError("Native upstream notice/source material differs from reviewed Git blobs")
+    dest=output/"native-source-materials"
+    for path in sorted(expected):
+        copy_notice(root/path,dest/path)
+    for name in ("manifest.json","SOURCE-CORRESPONDENCE.txt"):
+        copy_notice(root/name,dest/name)
+
 def asset_record(item,source,dest_name):
     digest=sha(source)
     record=getattr(item,"hash",None)
@@ -108,6 +123,7 @@ def main():
     # freeze the executable, not a similarly named package on PyPI.
     python_notice=Path(sys.base_prefix)/"LICENSE.txt"
     if python_notice.is_file():copy_notice(python_notice,output/"python-runtime"/"LICENSE.txt")
+    copy_native_source_materials(output)
     (output/"inventory.json").write_text(json.dumps(sorted(records,key=lambda x:x["name"].lower()),indent=2),encoding="utf-8")
     (output/"installed-native-assets.json").write_text(json.dumps(sorted(native,key=lambda x:(x["distribution"],x["path"])),indent=2),encoding="utf-8")
     (output/"READ-ME.txt").write_text("Internal qualification only. Inventory and supplied notices do not establish redistribution clearance. Review Qt/PySide6, Qt WebEngine/Chromium and all bundled dependencies, source availability and relinking obligations before any public distribution. Installed asset hashes identify build inputs, not source equivalence.\n",encoding="utf-8")

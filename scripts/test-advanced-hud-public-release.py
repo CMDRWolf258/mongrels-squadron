@@ -110,3 +110,19 @@ with TemporaryDirectory() as d:
         (folder/name).write_bytes(b"x"*len(content))
         reject(lambda:public.verify_qt_notices(folder))
 print("Retained third-party notice digest checks passed")
+
+# A later repeat-build proved the remaining four differing RECORD hashes
+# belong to generated metadata; preserve raw evidence, but do not require
+# equality of hash/size values for files not shipped in the frozen runtime.
+with TemporaryDirectory() as d:
+    root=Path(d); (root/"library.dll").write_bytes(b"library")
+    path=root/"RECORD"
+    path.write_text("library.dll,sha256=aa,7\n../../../Scripts/omitted.exe,sha256=bb,3\n")
+    before=semantic_record(path,root)
+    path.write_text("../../../Scripts/omitted.exe,sha256=cc,4\nlibrary.dll,sha256=aa,7\n")
+    assert semantic_record(path,root)==before
+    path.write_text("library.dll,sha256=dd,7\n../../../Scripts/omitted.exe,sha256=cc,4\n")
+    assert semantic_record(path,root)!=before
+    path.write_text("library.dll,sha256=aa,7\n../../../Scripts/other.exe,sha256=bb,3\n")
+    assert semantic_record(path,root)!=before
+print("Shipped RECORD fields and absent file path identity are qualified independently of stale generated hashes")
