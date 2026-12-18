@@ -201,6 +201,7 @@ class DesktopGuide(QWidget):
     def mousePressEvent(self,event):
         if event.button()!=Qt.MouseButton.LeftButton or self.key is None:
             super().mousePressEvent(event);return
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
         pos=event.globalPosition()
         self.drag={"start":pos,"offset":pos-QPointF(self.geometry().topLeft()),
                    "resize":self.in_handle(event.position()),"cornerOffset":QPointF(self.geometry().bottomRight())+QPointF(1,1)-pos,"changes":None}

@@ -129,6 +129,7 @@ def main():
             studio.arrange_button.click()
             assert not guide.isVisible() and studio.arrange_button.text()=="Arrange on desktop"
             studio.revert()
+            studio.preview_timer.stop()
             assert studio.draft==studio.baseline and not layout.exists()
             result["desktopGuide"]=True
             # Actual browser resource request against an isolated loopback witness.

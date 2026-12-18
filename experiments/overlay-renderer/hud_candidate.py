@@ -30,7 +30,7 @@ class CandidateHud(hud.MongrelHudApp):
         self.candidate_sidecar=sidecar
         self.candidate_layout=layout
         self.candidate_controls=None
-        self.legacy_hidden_for_refresh=False
+        self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
         if takeover:
             from legacy_takeover import install_route_gate
             install_route_gate(self,self.candidate_supervisor)
@@ -90,7 +90,9 @@ class CandidateHud(hud.MongrelHudApp):
         # Gate only candidate-owned Tk show operations, while keeping the
         # logical HUD layout and advanced renderer source visibility intact.
         if panel_id in self.panel_windows:
-            gate_window(self.panel_windows[panel_id]["window"],lambda:self.legacy_hidden_for_refresh)
+            window=self.panel_windows[panel_id]["window"]
+            gate_window(window,lambda:self.legacy_hidden_for_refresh)
+            if self.legacy_hidden_for_refresh: window.withdraw()
 
     def refresh_ui(self):
         self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
