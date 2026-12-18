@@ -37,6 +37,18 @@ def archive_bundle(bundle,archive,commit):
     if archive.stat().st_size>MAX_ARCHIVE: raise ValueError("Archive exceeds limit")
     return manifest
 
+def frozen_inventory(exe,evidence):
+    """Record the actual embedded package contents without executing them."""
+    out=subprocess.run(["pyi-archive_viewer","-l","-r",str(exe)],
+        check=False,capture_output=True,timeout=60)
+    if out.returncode:
+        raise RuntimeError("Frozen inventory failed: "+out.stderr.decode("utf-8",errors="replace")[:2000])
+    if not out.stdout or len(out.stdout)>16*1024*1024:
+        raise ValueError("Missing or oversized frozen inventory")
+    (evidence/(exe.stem+"-contents.txt")).write_bytes(out.stdout)
+    return {"path":exe.name,"bytes":exe.stat().st_size,"sha256":sha(exe),
+            "inventorySHA256":sha(evidence/(exe.stem+"-contents.txt"))}
+
 def main():
     subprocess.run([sys.executable,str(ROOT/"scripts/test-advanced-hud-install.py")],check=True,timeout=60)
     bundle=Path(sys.argv[1]).resolve()
@@ -119,6 +131,13 @@ def main():
                 cwd=work,env=env,timeout=180,check=True)
             installed_proof=json.loads(installed_report.read_text(encoding="utf-8"))
             assert installed_proof.get("ok") is True and installed_proof.get("legacyVisibilityTest") is True
+            evidence=ROOT/"advanced-frozen-inventory"
+            evidence.mkdir(exist_ok=True)
+            (evidence/"build.json").write_text(json.dumps({
+                "commit":commit,"redistributionApproved":False,
+                "artifacts":[frozen_inventory(candidate,evidence),frozen_inventory(setup,evidence)],
+                "qualificationOffer":offer,
+                "qualificationProof":installed_proof},indent=2),encoding="utf-8")
             print("Frozen Windows setup installed and qualified the actual prebuilt HUD and renderer",flush=True)
             # Exercise real user-managed parent/child launch from an independent
             # copy with a changed notice file. This proves separation/launch,
@@ -142,4 +161,5 @@ def main():
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 
 if __name__=="__main__": main()
+
 

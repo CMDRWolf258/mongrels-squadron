@@ -10,6 +10,9 @@ on:
       - 'scripts/test-overlay-installed-bridge.py'
       - 'scripts/collect_overlay_package_notices.py'
       - 'scripts/qualify_overlay_sidecar.py'
+      - 'scripts/prune_overlay_qt_modules.py'
+      - 'scripts/test-overlay-qt-pruning.py'
+      - 'scripts/test-advanced-hud-install.py'
       - 'scripts/qualify_installed_hud_bridge.py'
       - 'scripts/install-local-advanced-hud.ps1'
       - 'scripts/build_local_overlay_candidate.py'
@@ -55,6 +58,13 @@ jobs:
           python -m PyInstaller @options "$lab/package_entry.py"
           if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
           Copy-Item overlay-package-notices dist/MongrelOverlayCandidate/notices -Recurse
+      - name: Remove surplus Qt modules and check retained native dependencies
+        shell: pwsh
+        run: |
+          python scripts/test-overlay-qt-pruning.py
+          if ($LASTEXITCODE -ne 0) { throw "Qt reduction fixture failed" }
+          python scripts/prune_overlay_qt_modules.py dist/MongrelOverlayCandidate overlay-qt-pruning-evidence.json
+          if ($LASTEXITCODE -ne 0) { throw "Qt reduction failed" }
       - name: Build isolated HUD candidate with existing HUD core
         shell: pwsh
         run: |
@@ -87,5 +97,8 @@ jobs:
             hud-package-notices/inventory.json
             hud-package-notices/build-evidence.json
             hud-candidate-inventory.json
+            overlay-qt-pruning-evidence.json
+            advanced-frozen-inventory/**
           retention-days: 7
           if-no-files-found: error
+
