@@ -5,6 +5,7 @@ from threading import Event,Thread,Lock
 from functools import partial
 from installed_preview import InstalledPreview,open_studio
 from studio_supervisor import StudioSupervisor
+from studio_layout import PROFILES
 
 class CandidateSupervisor(StudioSupervisor):
     def __init__(self,app,layout,sidecar,*,user_runtime=None,**kwargs):
@@ -72,12 +73,18 @@ class CandidateControls:
             self.editor_worker=Thread(target=self.launch_editor,name="CandidateStudioLaunch",daemon=True)
             self.editor_worker.start()
 
+    def active_profile(self):
+        with self.supervisor.app.store.lock:
+            profile=self.supervisor.app.store.data.get("profile","combat")
+        return profile if profile in PROFILES else None
+
     def launch_editor(self):
         try:
-            child=self.studio_launcher(self.sidecar,self.layout)
+            profile=self.active_profile()
+            child=self.studio_launcher(self.sidecar,self.layout,profile=profile)
             with self.lock:
                 self.studio=child
-                self.editor_status="Studio launched"
+                self.editor_status="Studio opened for "+profile.title() if profile else "Studio opened"
         except Exception as exc:
             with self.lock: self.editor_status="Studio unavailable: "+type(exc).__name__
 
@@ -86,9 +93,10 @@ class CandidateControls:
         status=self.supervisor.status
         self.toggle.config(text="Disable advanced preview" if enabled else "Enable advanced preview")
         self.retry.config(state="normal" if enabled else "disabled")
-        self.status.config(text=("Advanced: "+status.replace("_"," ") if enabled else "Legacy renderer active"))
+        profile=self.active_profile()
+        self.status.config(text=("Advanced: "+status.replace("_"," ")+(" · "+profile.title() if profile else "") if enabled else "Legacy renderer active"))
         with self.lock: note=self.editor_status
-        self.note.config(text=self.runtime_note+(note+" · " if note else "")+"Legacy overlays remain available. Preview is session-only.")
+        self.note.config(text=self.runtime_note+(note+" · " if note else "")+"Edit advanced positions in Studio; legacy overlays use Lock / Unlock Layout. Preview is session-only.")
 
     def refresh(self):
         if self.closed: return

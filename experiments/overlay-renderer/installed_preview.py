@@ -7,6 +7,7 @@ from functools import partial
 from live_navigation_bridge import NavigationPreview
 from studio_supervisor import StudioSupervisor
 from sidecar_install import active_executable,EXE
+from studio_layout import PROFILES
 
 def user_runtime_executable(official_root, runtime):
     """User-selected code, never an official verified installation or update."""
@@ -47,8 +48,11 @@ def installed_supervisor(app,layout,root):
     return StudioSupervisor(app,layout,mode="unified",
         factory=partial(InstalledPreview,sidecar_root=root))
 
-def open_studio(root,layout,*,user_runtime=None):
+def open_studio(root,layout,*,user_runtime=None,profile=None):
+    if profile is not None and profile not in PROFILES: raise ValueError("invalid HUD profile")
     command,options=sidecar_command(root,"--studio",user_runtime=user_runtime)
     # Studio is an explicit user action and writes only the provided layout.
-    return subprocess.Popen([*command,"--layout",str(Path(layout).resolve())],
+    args=[*command,"--layout",str(Path(layout).resolve())]
+    if profile is not None: args.extend(("--profile",profile))
+    return subprocess.Popen(args,
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)

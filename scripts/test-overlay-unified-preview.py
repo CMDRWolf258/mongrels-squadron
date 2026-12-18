@@ -72,7 +72,46 @@ with tempfile.TemporaryDirectory() as directory:
     except ValueError: pass
     else: raise AssertionError("supervisor budget ignored")
     save(path,config)
+    # The saved position for another profile must not replace the current
+    # render generation; a position change to its active profile must.
+    original=supervisor.desired()[0]
+    save(path,replace_panel(config,"navigation","navigation",{"visible":True,"x":.14}))
+    assert supervisor.desired()[0]==original
+    shifted=replace_panel(config,"combat","navigation",{"x":.11})
+    save(path,shifted)
+    assert supervisor.desired()[0]!=original
+    save(path,config)
+    from installed_preview import open_studio
+    from unittest.mock import patch
+    with patch("installed_preview.sidecar_command",return_value=(["fixture.exe","--studio"],{})),patch("installed_preview.subprocess.Popen") as popen:
+        open_studio(path.parent,path,profile="combat")
+        assert popen.call_args.args[0][-2:]==["--profile","combat"]
+        try: open_studio(path.parent,path,profile="nonsense")
+        except ValueError: pass
+        else: raise AssertionError("Unsupported profile accepted")
+    from hud_candidate_controls import CandidateControls
+    ctrl=CandidateControls.__new__(CandidateControls)
+    ctrl.supervisor=supervisor
+    assert ctrl.active_profile()=="combat"
+    app.store.data["profile"]="navigation"
+    assert ctrl.active_profile()=="navigation"
+    app.store.data["profile"]="combat"
     if "--offline" in sys.argv: raise SystemExit(0)
+    # Exercise the actual Qt editor without requiring gameplay.
+    from PySide6.QtWidgets import QApplication
+    from overlay_studio import Studio
+    qt=QApplication.instance() or QApplication([])
+    editor=Studio(path,profile="combat")
+    assert editor.selection()==("combat","navigation")
+    assert "active when Studio opened" in editor.application_note.text()
+    editor.numbers["x"].setValue(12)
+    assert editor.commit()
+    from studio_layout import load
+    assert load(path)["profiles"]["combat"]["navigation"]["x"]==.12
+    editor.profile.setCurrentIndex(editor.profile.findData("navigation"))
+    assert "different profile" in editor.application_note.text()
+    editor.close()
+    save(path,config)
     import psutil
     command=[sys.executable,str(lab/"qt_live_navigation.py")]
     cwd=root

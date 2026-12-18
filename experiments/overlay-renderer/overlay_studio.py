@@ -141,15 +141,17 @@ class LayoutMap(QGraphicsView):
             self.fitInView(self.canvas.sceneRect(),Qt.AspectRatioMode.KeepAspectRatio)
 
 class Studio(QWidget):
-    def __init__(self,path,*,screens=screen_snapshot,root=ROOT):
+    def __init__(self,path,*,screens=screen_snapshot,root=ROOT,profile=None):
         super().__init__()
         self.path=Path(path)
+        if profile is not None and profile not in PROFILES: raise ValueError("invalid HUD profile")
+        self.hud_profile=profile
         self.root=root
         self.screen_provider=screens
         self.baseline=load(path)
         self.draft=load(path)
         self.loading=False
-        self.setWindowTitle("Mongrel Overlay Studio | Development preview")
+        self.setWindowTitle("Mongrel Overlay Studio | Advanced candidate" if profile else "Mongrel Overlay Studio | Development preview")
         screen=QApplication.primaryScreen()
         available=screen.availableGeometry() if screen else None
         self.resize(min(1050,max(360,available.width()-24)) if available else 1050,
@@ -161,18 +163,21 @@ class Studio(QWidget):
         title=QLabel("MONGREL  //  OVERLAY STUDIO")
         title.setObjectName("heading")
         outer.addWidget(title)
-        outer.addWidget(QLabel("DEVELOPMENT ONLY • Synthetic data • Changes do not alter installed HUD"))
+        self.application_note=QLabel();self.application_note.setWordWrap(True);outer.addWidget(self.application_note)
         split=QSplitter(Qt.Orientation.Horizontal)
         outer.addWidget(split,1)
         left=QWidget(); controls=QVBoxLayout(left)
         form=QFormLayout(); controls.addLayout(form)
         self.profile=QComboBox()
         for p in PROFILES: self.profile.addItem(p.title(),p)
-        self.profile.setCurrentIndex(self.profile.findData("navigation"))
+        self.profile.setCurrentIndex(self.profile.findData(profile or "navigation"))
         self.instrument=QComboBox()
         for key in PANELS: self.instrument.addItem(TITLES[key],key)
+        if profile:
+            visible_keys=[key for key,panel in self.draft["profiles"][profile].items() if panel["visible"]]
+            if visible_keys: self.instrument.setCurrentIndex(self.instrument.findData(visible_keys[0]))
         form.addRow("Profile",self.profile);form.addRow("Instrument",self.instrument)
-        self.enabled=QCheckBox("Enable in future advanced renderer")
+        self.enabled=QCheckBox("Enable advanced layout" if profile else "Enable in development renderer")
         self.visible=QCheckBox("Visible in this profile")
         form.addRow(self.enabled);form.addRow(self.visible)
         self.monitor=QComboBox();form.addRow("Monitor",self.monitor)
@@ -188,7 +193,7 @@ class Studio(QWidget):
         self.motion.addItem("Follow system","system");self.motion.addItem("Reduced motion","off")
         form.addRow("Appearance",self.appearance);form.addRow("Motion",self.motion)
         self.geometry_note=QLabel();self.geometry_note.setWordWrap(True);controls.addWidget(self.geometry_note)
-        self.map=LayoutMap();controls.addWidget(self.map,1)
+        self.map=LayoutMap();self.map.setMinimumHeight(240);controls.addWidget(self.map,1)
         controls.addWidget(QLabel("Drag selected outline • resize using lower-right handle"))
         self.map.edited.connect(self.map_edited)
         reset=QPushButton("Reset selected instrument")
@@ -214,7 +219,7 @@ class Studio(QWidget):
         buttons=QHBoxLayout();outer.addLayout(buttons)
         self.status=QLabel();self.status.setWordWrap(True);buttons.addWidget(self.status,1)
         self.revert_button=QPushButton("Revert unsaved")
-        self.save_button=QPushButton("Save development layout")
+        self.save_button=QPushButton("Save and apply layout" if profile else "Save development layout")
         buttons.addWidget(self.revert_button);buttons.addWidget(self.save_button)
         self.revert_button.clicked.connect(self.revert)
         self.save_button.clicked.connect(self.commit)
@@ -283,6 +288,13 @@ class Studio(QWidget):
 
     def refresh(self):
         profile,key=self.selection()
+        if self.hud_profile:
+            active=self.hud_profile.title()
+            context=("Editing the HUD profile active when Studio opened." if profile==self.hud_profile else
+                     "Editing a different profile; the HUD was in "+active+" when Studio opened.")
+            self.application_note.setText(context+" Save to apply when that profile and advanced preview are active. Legacy overlays are separate.")
+        else:
+            self.application_note.setText("Development editor · Synthetic preview · Saved separately from the stable HUD")
         screens,primary=self.screen_provider()
         resolved=rectangle(self.panel(),screens,primary)
         x,y,w,h=resolved["rect"]
@@ -294,7 +306,7 @@ class Studio(QWidget):
         try: validate_runtime_profiles(self.draft)
         except ValueError as exc: error=str(exc)
         self.status.setText(error+" • Hide an instrument to save" if error else
-                            "Unsaved layout changes" if dirty else "Saved / unchanged development layout")
+                            "Unsaved layout changes" if dirty else ("Layout saved · changes apply to the matching active HUD profile" if self.hud_profile else "Saved / unchanged development layout"))
         self.status.setToolTip(error or "")
         self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty and error is None)
         self.preview_timer.start()
@@ -331,9 +343,10 @@ class Studio(QWidget):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layout",type=Path,default=Path(os.environ.get("LOCALAPPDATA",Path.home()))/"MongrelOverlayLab"/"studio-layout.json")
+    parser.add_argument("--profile",choices=PROFILES,help="HUD profile observed at launch")
     args=parser.parse_args()
     app=QApplication([])
-    try: studio=Studio(args.layout)
+    try: studio=Studio(args.layout,profile=args.profile)
     except (OSError,ValueError,TypeError) as exc:
         QMessageBox.critical(None,"Overlay Studio cannot load layout",str(exc))
         return 2
