@@ -173,9 +173,9 @@ def main():
             assert sha(Path(args[0]))==sha(candidate)
             installed_runtime=Path(args[0]).parent/"_internal"
             assert installed_runtime.is_dir()
-            for path in runtime.rglob("*"):
-                if path.is_file():
-                    assert sha(path)==sha(installed_runtime/path.relative_to(runtime))
+            for runtime_file in runtime.rglob("*"):
+                if runtime_file.is_file():
+                    assert sha(runtime_file)==sha(installed_runtime/runtime_file.relative_to(runtime))
             installed_report=work/"advanced-installed-controls.json"
             subprocess.run([args[0],"--qualify",str(installed_report),"--sidecar-root",args[3]],
                 cwd=work,env=env,timeout=180,check=True)
