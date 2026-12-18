@@ -17,8 +17,7 @@ def survey_html(root):
     start = html.index("window.showcaseFixture=")
     end = html.index("</script>",start)
     html = html[:start]+"renderShowcase({schema:1,connected:false});\n"+html[end:]
-    return html.replace("OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS",
-                        "ADVANCED PREVIEW · READ-ONLY").replace(
+    return html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
         "</style>", ".world,.meta{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n</style>")
 
 def projection(frame):

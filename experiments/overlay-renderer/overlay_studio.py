@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 from asset_root import asset_root
 import sys
-from PySide6.QtCore import Qt,QTimer,QRectF,Signal
-from PySide6.QtGui import QColor,QBrush,QPen
+from PySide6.QtCore import Qt,QTimer,QRectF,QPointF,Signal
+from PySide6.QtGui import QColor,QBrush,QPen,QPainter,QFont
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
     QComboBox,QCheckBox,QSpinBox,QLabel,QPushButton,QMessageBox,QGraphicsScene,QGraphicsView,
     QSplitter,QScrollArea)
@@ -140,6 +140,121 @@ class LayoutMap(QGraphicsView):
         if not self.canvas.sceneRect().isEmpty():
             self.fitInView(self.canvas.sceneRect(),Qt.AspectRatioMode.KeepAspectRatio)
 
+class DesktopGuide(QWidget):
+    """Temporary draft placement window in the exact renderer desktop geometry.
+
+    Unlike the live panels, this explicit Studio-only guide receives mouse
+    input. No telemetry, no saved layout writes, no live renderer changes.
+    """
+    edited=Signal(str,dict)
+    dismissed=Signal()
+    HANDLE=28
+
+    def __init__(self,owner=None):
+        super().__init__(owner,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
+                         Qt.WindowType.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        self.key=None
+        self.drag=None
+        self.setWindowTitle("Mongrel Overlay Studio — placement guide")
+        self.setToolTip("Drag anywhere to move; drag the lower-right handle to resize. Esc closes the guide.")
+
+    def configure(self,key,panel,screens,primary):
+        self.key,self.panel,self.screens,self.primary=key,dict(panel),dict(screens),primary
+        self.drag=None
+        self.setGeometry(*rectangle(panel,screens,primary)["rect"])
+        self.update()
+
+    def in_handle(self,point):
+        return point.x()>=self.width()-self.HANDLE and point.y()>=self.height()-self.HANDLE
+
+    def paintEvent(self,event):
+        painter=QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        outline=QColor("#7bdcff")
+        painter.setPen(QPen(outline,3))
+        painter.setBrush(QColor(9,25,38,65))
+        painter.drawRect(QRectF(self.rect()).adjusted(2,2,-2,-2))
+        painter.setBrush(QColor(9,25,38,220))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRect(QRectF(3,3,max(0,self.width()-6),78))
+        painter.setPen(outline)
+        painter.setFont(QFont("Segoe UI",13,QFont.Weight.Bold.value))
+        painter.drawText(QRectF(12,7,max(0,self.width()-24),29),Qt.AlignmentFlag.AlignLeft.value|Qt.AlignmentFlag.AlignVCenter.value,
+                         TITLES.get(self.key,"Instrument"))
+        painter.setFont(QFont("Segoe UI",10))
+        painter.setPen(QColor("#e9f1f8"))
+        painter.drawText(QRectF(12,36,max(0,self.width()-24),40),
+                         Qt.AlignmentFlag.AlignLeft.value|Qt.TextFlag.TextWordWrap.value,
+                         "Drag to move · resize at lower right · Esc to close")
+        painter.setBrush(outline)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRect(QRectF(self.width()-self.HANDLE,self.height()-self.HANDLE,self.HANDLE-2,self.HANDLE-2))
+        painter.setPen(QPen(QColor("#10202e"),2))
+        for i in (6,12,18):
+            painter.drawLine(self.width()-i,self.height()-3,self.width()-3,self.height()-i)
+        painter.end()
+
+    def mousePressEvent(self,event):
+        if event.button()!=Qt.MouseButton.LeftButton or self.key is None:
+            super().mousePressEvent(event);return
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        pos=event.globalPosition()
+        self.drag={"start":pos,"offset":pos-QPointF(self.geometry().topLeft()),
+                   "resize":self.in_handle(event.position()),"cornerOffset":QPointF(self.geometry().bottomRight())+QPointF(1,1)-pos,"changes":None}
+        self.setCursor(Qt.CursorShape.SizeFDiagCursor if self.drag["resize"] else Qt.CursorShape.SizeAllCursor)
+        event.accept()
+
+    def update_pointer(self,point):
+        """Convert global logical cursor coordinates to draft geometry."""
+        if self.drag is None: return
+        d=self.drag
+        if d["resize"]:
+            corner=point+d["cornerOffset"]
+            changes=resize_panel(self.panel,self.screens,self.primary,corner.x(),corner.y())
+        else:
+            top=point-d["offset"]
+            destination=screen_at(point.x(),point.y(),self.screens)
+            changes=move_panel(self.panel,self.screens,self.primary,top.x(),top.y(),destination)
+        d["changes"]=changes
+        if changes is not None:
+            self.setGeometry(*rectangle({**self.panel,**changes},self.screens,self.primary)["rect"])
+            self.update()
+
+    def mouseMoveEvent(self,event):
+        if self.drag is None:
+            self.setCursor(Qt.CursorShape.SizeFDiagCursor if self.in_handle(event.position()) else Qt.CursorShape.SizeAllCursor)
+            super().mouseMoveEvent(event);return
+        self.update_pointer(event.globalPosition())
+        event.accept()
+
+    def mouseReleaseEvent(self,event):
+        if self.drag is None or event.button()!=Qt.MouseButton.LeftButton:
+            super().mouseReleaseEvent(event);return
+        if (event.globalPosition()-self.drag["start"]).manhattanLength()>3:
+            self.update_pointer(event.globalPosition())
+        else:
+            self.drag["changes"]=None
+        changes=self.drag["changes"]
+        self.drag=None
+        if changes is not None: self.edited.emit(self.key,changes)
+        else: self.setGeometry(*rectangle(self.panel,self.screens,self.primary)["rect"])
+        event.accept()
+
+    def keyPressEvent(self,event):
+        if event.key()==Qt.Key.Key_Escape:
+            self.close()
+            event.accept();return
+        super().keyPressEvent(event)
+
+    def closeEvent(self,event):
+        self.drag=None
+        self.dismissed.emit()
+        event.accept()
+
 class Studio(QWidget):
     def __init__(self,path,*,screens=screen_snapshot,root=ROOT,profile=None):
         super().__init__()
@@ -151,7 +266,8 @@ class Studio(QWidget):
         self.baseline=load(path)
         self.draft=load(path)
         self.loading=False
-        self.setWindowTitle("Mongrel Overlay Studio | Advanced candidate" if profile else "Mongrel Overlay Studio | Development preview")
+        self.guide=None
+        self.setWindowTitle("Mongrel Overlay Studio" if profile else "Mongrel Overlay Studio | Development preview")
         screen=QApplication.primaryScreen()
         available=screen.availableGeometry() if screen else None
         self.resize(min(1050,max(360,available.width()-24)) if available else 1050,
@@ -218,6 +334,10 @@ class Studio(QWidget):
         split.setSizes([430,620])
         buttons=QHBoxLayout();outer.addLayout(buttons)
         self.status=QLabel();self.status.setWordWrap(True);buttons.addWidget(self.status,1)
+        self.arrange_button=QPushButton("Arrange on desktop")
+        self.arrange_button.setToolTip("Show a temporary guide at the selected instrument’s actual desktop position.")
+        self.arrange_button.clicked.connect(self.toggle_guide)
+        buttons.addWidget(self.arrange_button)
         self.revert_button=QPushButton("Revert unsaved")
         self.save_button=QPushButton("Save and apply layout" if profile else "Save development layout")
         buttons.addWidget(self.revert_button);buttons.addWidget(self.save_button)
@@ -286,6 +406,26 @@ class Studio(QWidget):
         self.draft=replace_panel(self.draft,profile,key,changes)
         self.populate()
 
+    def toggle_guide(self):
+        if self.guide is not None and self.guide.isVisible():
+            self.close_guide()
+            return
+        if self.guide is None:
+            self.guide=DesktopGuide(self)
+            self.guide.edited.connect(self.map_edited)
+            self.guide.dismissed.connect(self.guide_dismissed)
+        screens,primary=self.screen_provider()
+        self.guide.configure(self.selection()[1],self.panel(),screens,primary)
+        self.guide.show()
+        self.guide.raise_()
+        self.arrange_button.setText("Close placement guide")
+
+    def guide_dismissed(self):
+        self.arrange_button.setText("Arrange on desktop")
+
+    def close_guide(self):
+        if self.guide is not None and self.guide.isVisible(): self.guide.close()
+
     def refresh(self):
         profile,key=self.selection()
         if self.hud_profile:
@@ -301,6 +441,8 @@ class Studio(QWidget):
         self.geometry_note.setText(("Disconnected monitor → primary fallback • " if resolved["fallback"] else "")+
             f"{resolved['screen']} • {w} × {h} logical px at ({x}, {y})")
         self.map.draw(screens,primary,self.draft["profiles"][profile],key)
+        if self.guide is not None and self.guide.isVisible():
+            self.guide.configure(key,self.panel(),screens,primary)
         dirty=self.draft!=self.baseline
         error=None
         try: validate_runtime_profiles(self.draft)
@@ -330,6 +472,7 @@ class Studio(QWidget):
         try: self.baseline=save(self.path,self.draft)
         except (OSError,ValueError) as exc:
             QMessageBox.warning(self,"Layout not saved",str(exc));return False
+        self.close_guide()
         self.refresh();return True
 
     def closeEvent(self,event):
@@ -337,6 +480,7 @@ class Studio(QWidget):
             "Discard unsaved development layout changes?",QMessageBox.StandardButton.Discard|
             QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)!=QMessageBox.StandardButton.Discard:
             event.ignore();return
+        self.close_guide()
         self.preview_timer.stop();self.screen_timer.stop()
         event.accept()
 

@@ -15,8 +15,7 @@ def mining_html(root):
     start = html.index("window.showcaseFixture=")
     end = html.index("</script>", start)
     html = html[:start] + "renderShowcase({schema:1,connected:false});\n" + html[end:]
-    return html.replace("OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS",
-                        "ADVANCED PREVIEW · READ-ONLY")
+    return html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "")
 
 def projection(frame):
     mining = frame.get("mining")

@@ -52,3 +52,28 @@ frame={**nav,"cargo":big["cargo"],"miningSession":big["miningSession"]}
 wire=encode(frame)
 assert len(wire)<=MAX_BYTES+1 and decode(wire)==frame
 print("Cargo and mining: scope, known zero, unknown reservation, refined vs SRV, quote age and bounded transport passed")
+
+# Canonical names from the actual existing market catalog, including journal
+# symbols, acronyms and names with no spaces. Projection has no write path.
+from commodity_labels import commodity_display,REFERENCE
+import ast
+root=Path(__file__).resolve().parents[1]
+scout=root/"downloads/mongrel-scout/raven_colonization.py"
+catalog=next(ast.literal_eval(node.value) for node in ast.parse(scout.read_text(encoding="utf-8")).body
+             if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="_COMMODITY_REFERENCE" for t in node.targets))
+assert REFERENCE==tuple((symbol,name) for symbol,category,name in catalog)
+raw_items=[{"name":"steel","count":4},{"name":"$cmmcomposite_name;","count":7},
+           {"name":"powertransferconduits","count":1},{"name":"microcontrollers","count":1}]
+labels=project({**snapshot,"cargo":{**cargo,"items":raw_items,
+             "stolenItems":[{"name":"animalmeat","count":1}],
+             "missionNeeds":[{"name":"medicaldiagnosticequipment","faction":"Example","inHold":0,"remaining":1,"stillNeeded":1}]}})["cargo"]
+assert [r["name"] for r in labels["items"]]==["Steel","CMM Composite","Power Transfer Bus","Micro Controllers"]
+assert labels["stolenItems"][0]["name"]=="Animal Meat"
+assert labels["missionNeeds"][0]["name"]=="Medical Diagnostic Equipment"
+assert raw_items[0]["name"]=="steel" and [r["count"] for r in labels["items"]]==[4,7,1,1]
+assert commodity_display("Équipement médical","medicaldiagnosticequipment")=="Équipement médical"
+assert commodity_display("FutureCommodity")=="Future Commodity"
+assert commodity_display("raw_new_item")=="Raw New Item"
+assert commodity_display("CMM Composite")=="CMM Composite"
+assert decode(encode({**nav,"cargo":labels}))["cargo"]==labels
+print("Canonical display-only cargo and mining labels passed")

@@ -30,7 +30,7 @@ class CandidateHud(hud.MongrelHudApp):
         self.candidate_sidecar=sidecar
         self.candidate_layout=layout
         self.candidate_controls=None
-        self.legacy_hidden_for_refresh=False
+        self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
         if takeover:
             from legacy_takeover import install_route_gate
             install_route_gate(self,self.candidate_supervisor)
@@ -90,11 +90,22 @@ class CandidateHud(hud.MongrelHudApp):
         # Gate only candidate-owned Tk show operations, while keeping the
         # logical HUD layout and advanced renderer source visibility intact.
         if panel_id in self.panel_windows:
-            gate_window(self.panel_windows[panel_id]["window"],lambda:self.legacy_hidden_for_refresh)
+            window=self.panel_windows[panel_id]["window"]
+            gate_window(window,lambda:self.legacy_hidden_for_refresh)
+            if self.legacy_hidden_for_refresh: window.withdraw()
 
     def refresh_ui(self):
         self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
         super().refresh_ui()
+        # Withdraw windows that were already visible before the explicit
+        # setting changed, including legacy panels whose normal refresh
+        # would skip deiconify because the window is already mapped.
+        if self.legacy_hidden_for_refresh:
+            for panel in self.panel_windows.values():
+                window=panel["window"]
+                try:
+                    if window.state()!="withdrawn": window.withdraw()
+                except tk.TclError: pass
 
     def start_gui(self):
         self.candidate_supervisor.start()
@@ -232,14 +243,35 @@ def qualify(report,sidecar,*,user_runtime=None):
                     assert controls.legacy_toggle.cget("state")=="disabled"
                     assert not supervisor.legacy_hidden()
                 first=supervisor.child
+                if user_runtime is None:
+                    from hud_candidate_controls import load_legacy_disabled
+                    assert load_legacy_disabled(supervisor.legacy_preference)
+                    # A fresh supervisor sees the same explicit setting and
+                    # keeps legacy off even before the advanced child starts.
+                    fresh=CandidateSupervisor(app,layout,sidecar)
+                    assert fresh.legacy_hidden() and not fresh.enabled.is_set()
+                    app.layout_snapshot=lambda:{"masterVisible":False,"locked":False}
+                    assert supervisor.legacy_hidden()
+                    app.layout_snapshot=lambda:{"masterVisible":True,"locked":True}
                 controls.retry.invoke()
+                # A pending retry must not briefly reveal legacy windows.
+                if user_runtime is None:
+                    legacy.deiconify();root.update_idletasks()
+                    assert legacy.state()=="withdrawn"
                 wait(lambda: ready() and supervisor.child is not first)
                 assert first.proc.poll() is not None
                 second=supervisor.child
                 controls.toggle.invoke()
                 wait(lambda: supervisor.child is None and second.proc.poll() is not None)
-                assert controls.status.cget("text")=="Legacy renderer active"
                 legacy.deiconify();root.update_idletasks()
+                if user_runtime is None:
+                    assert supervisor.legacy_hidden() and legacy.state()=="withdrawn"
+                    assert controls.legacy_toggle.cget("state")=="normal"
+                    assert controls.status.cget("text")=="Advanced renderer off · Legacy disabled"
+                    controls.legacy_toggle.invoke()
+                    legacy.deiconify();root.update_idletasks()
+                    assert not load_legacy_disabled(supervisor.legacy_preference)
+                assert controls.status.cget("text")=="Legacy renderer active"
                 assert legacy.state()=="normal" and not supervisor.legacy_hidden()
                 assert not supervisor.hide_legacy_requested.is_set()
                 legacy.destroy()
