@@ -33,3 +33,16 @@ for invalid in (models[:-1],models+[models[0]], [{**models[0],"sha256":"0"*64},*
     except ValueError:pass
     else:raise AssertionError("incorrect OCR model inventory accepted")
 print("Upstream OCR model byte identity lock passed")
+
+from collect_overlay_package_notices import copy_native_source_materials
+with TemporaryDirectory() as d:
+    output=Path(d)
+    copy_native_source_materials(output)
+    import json
+    folder=output/"native-source-materials"
+    manifest=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+    assert len(manifest)==16
+    for row in manifest:
+        assert sha256((folder/row["path"]).read_bytes()).hexdigest()==row["sha256"]
+    assert (folder/"SOURCE-CORRESPONDENCE.txt").is_file()
+print("Exact upstream native license and source material copy passed")

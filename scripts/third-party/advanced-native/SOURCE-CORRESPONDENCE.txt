@@ -1,0 +1,55 @@
+MONGREL HUD ADVANCED — NATIVE SOURCE CORRESPONDENCE
+
+These references identify upstream source/build inputs and accompany the
+original license documents. The adjacent manifest records original Git
+blob IDs and SHA-256 digests; no upstream legal text was edited.
+
+Retained redistribution source and notices on the squadron release page:
+https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-qt-6.8.3
+https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-notices-qt-6.8.3
+https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-python-deps-v1
+https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-native-v1
+
+Qt/PySide 6.8.3 and GEOS/OpenBLAS wheel provenance:
+Qualification artifact 17271781218 was independently matched against 224
+native files from the original, SHA-256-pinned PyPI wheels in GitHub
+Actions run 50400657278, artifact 17273100423.
+https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/50400657278
+Receipt SHA-256: 82321320cbf30b6a725775b5ae7caa3cdd5d5b2f517bb8551aca0425114d90cc
+Qt 6.8.3 and its corresponding Qt for Python release:
+https://www.qt.io/blog/qt-6.8.3-released
+https://doc.qt.io/qtforpython-6.8/package_details.html
+Shapely GEOS 3.14.1 upstream build recipe:
+https://github.com/shapely/shapely/blob/229c71f7128713b37201f3c77336d32b52467454/ci/install_geos.cmd
+SciPy OpenBLAS build and exact OpenBLAS source:
+https://github.com/MacPython/openblas-libs/tree/596ed7c42625e6a85b03cd1112b019d2e4c4b350
+https://github.com/OpenMathLib/OpenBLAS/tree/1ad90fb122f1e5d06646c40d807c7d48f7d9b
+
+Python 3.12.10 build and external dependencies:
+https://github.com/python/cpython/tree/0cc81280367df838c4b199f8f0378837165071c2
+https://github.com/python/cpython/blob/0cc81280367df838c4b199f8f0378837165071c2/PCbuild/get_externals.bat
+https://github.com/python/cpython-bin-deps/tree/openssl-bin-3.0.16.2
+https://github.com/python/cpython-bin-deps/tree/tcltk-8.6.15.2
+https://github.com/python/cpython-bin-deps/tree/libffi-3.4.4
+https://github.com/python/cpython-source-deps/tree/tcl-core-8.6.15.0
+https://github.com/python/cpython-source-deps/tree/xz-5.2.5
+https://github.com/python/cpython-source-deps/tree/bzip2-1.0.8
+https://github.com/python/cpython-source-deps/tree/zlib-1.3.1
+
+OpenH264 2.7.0 API headers referenced by retained FFmpeg build materials:
+https://github.com/cisco/openh264/tree/1bca62311e447fd9c39fc93de2c4b96cd5ce971c
+The actual upstream header directory is codec/api/wels; the unmodified
+headers and original license are supplied alongside this file.
+
+ONNX Runtime / Eigen:
+https://github.com/microsoft/onnxruntime/tree/fab30a46491a40f5e4c968b80e8a59acbbb91b53
+https://github.com/microsoft/onnxruntime/blob/fab30a46491a40f5e4c968b80e8a59acbbb91b53/cmake/deps.txt
+https://gitlab.com/libeigen/eigen/-/archive/bc3b39870ecb690a623a3f49149a358b95c5781d/eigen-bc3b39870ecb690a623a3f49149a358b95c5781d.tar.gz
+Eigen archive SHA-1 specified in the pinned ONNX Runtime build:
+18eca78e961ac5e9123ccdff5035ab340dcc5e11
+The original CMake dependency recipe and two Eigen patches are supplied
+alongside this file. Eigen license terms are identified in the ONNX Runtime
+third-party notices.
+
+This file is source correspondence evidence, not publisher approval or
+a claim that a public installer has been released.

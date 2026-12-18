@@ -197,9 +197,15 @@ def windows_trust_evidence(*paths):
         path=Path(path)
         env=os.environ.copy()
         env["MONGREL_REVIEW_EXE"]=str(path.resolve())
-        powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+        # Actions starts Python from PowerShell 7. Do not carry its module
+        # search path into Windows PowerShell 5.1, whose Security module
+        # otherwise may be resolved against an incompatible .NET runtime.
+        env.pop("PSModulePath",None)
+        powershell=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"PowerShell"/"7"/"pwsh.exe"
+        if not powershell.is_file():
+            powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
         command=(
-            "$ErrorActionPreference='Stop'; "
+            "$ErrorActionPreference='Stop'; Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; "
             "$s=Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE; "
             "$subject=$null; $thumbprint=$null; "
             "if ($null -ne $s.SignerCertificate) { "
