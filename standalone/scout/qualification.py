@@ -233,9 +233,15 @@ def qualify(output: Path) -> int:
                             and website.entry.cget("style")=="Scout.Dialog.TEntry"
                             and raven.entry.cget("style")=="Scout.Dialog.TEntry"
                             and website.entry.cget("show")=="*" and raven.entry.cget("show")=="*"
-                            and len(website.buttons)==6 and len(review.buttons)==3
+                            and len(website.buttons)==5 and len(review.buttons)==3
                             and review.list.cget("bg")==PANEL
                             and bool(review.list.cget("yscrollcommand")))
+                        from command_deck_dialogs import present,deck_work_area
+                        fake.deck_hidden=True
+                        present(website.window,deck_work_area())
+                        window.update_idletasks()
+                        checks["protectedDialogIsolation"]=(window.state()=="withdrawn" and website.window.state()=="normal")
+                        website.window.withdraw()
                     finally:
                         for dialog in reversed(dialogs):
                             dialog.close()
@@ -254,7 +260,7 @@ def qualify(output: Path) -> int:
         except OSError:
             checks["suiteLaunchResource"] = False
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls","websiteTlsPolicy"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","protectedDialogIsolation","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls","websiteTlsPolicy"}
     if getattr(sys,"frozen",False):
         required.add("suiteLaunchResource")
     ok = required.issubset(checks) and all(value is True for value in checks.values())

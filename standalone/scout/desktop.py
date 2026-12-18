@@ -276,6 +276,49 @@ class Desktop:
             self.hidden=False
             self.deck_hidden=True
 
+    def open_deck_dialog(self,action):
+        """Open only the requested protected control on the Command Deck display."""
+        from command_deck_dialogs import deck_work_area,present,position_hidden_owner,prompt
+        work=deck_work_area()
+        window=None
+        confirm=lambda title,message:prompt(self.root,work,title,message)
+        warn=lambda title,message:prompt(self.root,work,title,message,confirm=False)
+        if action=="website_dialog":
+            self.show_website()
+            window=self.website_dialog.window
+        elif action=="raven_dialog":
+            self.show_raven_connection()
+            window=self.raven_dialog.window
+        elif action=="report_review":
+            self.show_report_review()
+            window=self.report_review_dialog.window
+        elif action=="statistics":
+            from statistics_ui import scope_for,show
+            if scope_for(self) is None:
+                warn("Historical statistics","Read a complete current commander journal first.")
+                return True
+            show(self)
+            window=self.statistics_dialog.window
+        elif action=="diagnostics":
+            window=self.show_diagnostics()
+        elif action=="journal_dialog":
+            position_hidden_owner(self.root,work)
+            self.choose()
+        elif action=="hud_control":
+            # The renderer requests a dialog, not a bridge ownership change.
+            if self.hud_bridge is not None or self.restore_pending:
+                if not confirm("HUD connection","Disconnect HUD or cancel its pending restore?"):
+                    return True
+            self.toggle_hud_bridge(confirm=confirm,warn=warn)
+        elif action=="exit_scout":
+            if confirm("Exit Mongrel Scout","Exit Scout and stop its local services?"):
+                self.close()
+        else:
+            return False
+        if window is not None:
+            present(window,work)
+        return True
+
     def deck_identity_scope(self):
         from website_identity import journal_identity
         at=self.last_poll_at
@@ -293,6 +336,14 @@ class Desktop:
             from command_deck_credentials import SavedCredentialCheck
             service=self.deck_credential_check=SavedCredentialCheck(self.preferences_root)
         return service.start(self.deck_identity_scope())
+
+    def adopt_deck_website_verification(self,token,scope,checked_at):
+        if getattr(self,"command_deck_preview",None) is None or self.closed or scope!=self.deck_identity_scope():
+            return False
+        from command_deck_credentials import SavedCredentialCheck
+        self.close_deck_identity()
+        service=self.deck_credential_check=SavedCredentialCheck(self.preferences_root)
+        return service.adopt_verified(scope,token,checked_at)
 
     def refresh_deck_squadron(self):
         from release_policy import command_deck_available
@@ -900,7 +951,11 @@ class Desktop:
         self.persistent_surveyor_button.configure(state="disabled")
         self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,scope)
 
-    def toggle_hud_bridge(self):
+    def toggle_hud_bridge(self,*,confirm=None,warn=None):
+        if confirm is None:
+            confirm=lambda title,message:messagebox.askyesno(title,message,parent=self.root)
+        if warn is None:
+            warn=lambda title,message:messagebox.showwarning(title,message,parent=self.root)
         if getattr(self,"restore_pending",False) and self.hud_bridge is None:
             self.restore_pending=False
             self.restore_surveyor_pending=None
@@ -913,16 +968,15 @@ class Desktop:
             self.remember_integrations(False)
             self.close_hud_bridge()
             return
-        if not messagebox.askyesno("Standalone HUD integration preview",
+        if not confirm("Standalone HUD integration",
             "Close EDMC first. This preview supplies core flight, cargo, docking, bounty and carrier event data. "
             "Dashboard and fuel estimates depend on fresh matching observations. If a protected website credential is saved, read-only squadron information refreshes automatically while connected. Raven can read projects for your observed commander; no deliveries will be reported. Route planning and clipboard controls require the verified reporting handoff and owner ship sharing. "
-            "Remember this HUD connection for future normal Scout launches. Website and Raven reporting still require separate activation. Before returning to EDMC, disconnect HUD and stop persistent Surveyor and reporting.",
-            parent=self.root):
+            "Remember this HUD connection for future normal Scout launches. Website and Raven reporting still require separate activation. Before returning to EDMC, disconnect HUD and stop persistent Surveyor and reporting."):
             return
         if self.connect_hud_bridge():
             self.remember_integrations(True,self.integration_scope() if self.surveyor_active else None)
         else:
-            messagebox.showwarning("HUD connection","The Scout bridge port is occupied or unavailable. No connection was changed.",parent=self.root)
+            warn("HUD connection","The Scout bridge port is occupied or unavailable. No connection was changed.")
 
     def toggle_intelligence(self):
         enabled=bool(self.intelligence_enabled.get())
@@ -966,8 +1020,12 @@ class Desktop:
             self.hud_button.configure(text="Connect HUD")
 
     def show_report_review(self):
-        self.show_website()
-        self.website_dialog.show_report_review()
+        from report_review_ui import ReportReviewDialog
+        existing=getattr(self,"report_review_dialog",None)
+        if existing is not None and not existing.closed:
+            existing.window.lift()
+            return
+        self.report_review_dialog=ReportReviewDialog(self)
 
     def show_website(self):
         if self.website_dialog is not None and not self.website_dialog.closed:
@@ -1052,6 +1110,8 @@ class Desktop:
 
     def show_diagnostics(self):
         window = tk.Toplevel(self.root)
+        if self.deck_hidden:
+            window.withdraw()
         window.title("Scout diagnostics — " + APP_VERSION)
         window.geometry("580x560")
         window.configure(bg=BG)
@@ -1074,6 +1134,7 @@ class Desktop:
             output.configure(state="disabled")
         ttk.Button(window, text="Refresh", style="Scout.TButton", command=refresh).pack(pady=(0, 12))
         refresh()
+        return window
 
     def restart(self):
         self.restart_requested = True
@@ -1158,6 +1219,8 @@ class Desktop:
             self.comparison_dialog.close()
         if getattr(self,"surveyor_dialog",None) is not None:
             self.surveyor_dialog.close()
+        if getattr(self,"report_review_dialog",None) is not None:
+            self.report_review_dialog.close()
         if getattr(self,"website_dialog",None) is not None:
             self.website_dialog.close()
         if getattr(self,"raven_dialog",None) is not None:

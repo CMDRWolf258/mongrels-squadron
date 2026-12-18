@@ -124,3 +124,23 @@ with TemporaryDirectory() as tmp:
     assert bounded_feed(old) is None
     service.close()
 print("Read-only squadron feed verification, expiry, bounded rows and secret exclusion passed")
+
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    token="mscout_"+"A"*43
+    store=Store(root/"test.dpapi",token)
+    worker=Worker()
+    clock=[100.]
+    scope=(1,"Wolf258")
+    service=SavedCredentialCheck(root,store=store,raven=Store(root/"raven.dpapi"),executor=worker,clock=lambda:clock[0])
+    assert not service.adopt_verified(scope,"mscout_"+"B"*43,99.)
+    assert not service.adopt_verified(scope,token,-201.)
+    assert not service.adopt_verified(None,token,99.)
+    assert service.adopt_verified(scope,token,99.)
+    assert service.view()["websiteVerified"]
+    assert token not in json.dumps(service.view())
+    assert not worker.tasks
+    service.poll((2,"Wolf258"))
+    assert not service.view()["websiteVerified"]
+    service.close()
+print("Native saved-token proof adoption, expiry, scope and secret exclusion passed")

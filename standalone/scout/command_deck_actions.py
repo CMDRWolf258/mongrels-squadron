@@ -89,44 +89,13 @@ def dispatch(app,action):
         return True
     if action=="return_to_deck":
         return app.request_deck_focus()
-    if action=="exit_scout":
-        from tkinter import messagebox
-        app.show_window()
-        if messagebox.askyesno("Exit Mongrel Scout","Exit Scout and stop its local services?",parent=app.root):
-            app.close()
-        return True
     if action in PREFERENCES:
         key,value=PREFERENCES[action]
         return app.apply_deck_preference(key,value)
-    if action in ("statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control"):
-        # Existing dialogs need their actual parent on screen.
-        app.show_window()
-        if action=="journal_dialog":
-            app.command_shell.show("Settings")
-            app.choose()
-        elif action=="hud_control":
-            app.command_shell.show("Connections")
-            # Keep the existing connect confirmation; require one also for
-            # a disconnect/cancel requested from the preview renderer.
-            from tkinter import messagebox
-            if app.hud_bridge is None and not app.restore_pending or messagebox.askyesno(
-                    "HUD connection","Disconnect HUD or cancel its pending restore?",parent=app.root):
-                app.toggle_hud_bridge()
-        elif action=="statistics":
-            app.command_shell.show("Activity")
-            app.command_shell.show_statistics()
-        elif action=="report_review":
-            app.command_shell.show("Reporting")
-            app.show_report_review()
-        elif action=="website_dialog":
-            app.command_shell.show("Connections")
-            app.show_website()
-        elif action=="raven_dialog":
-            app.command_shell.show("Connections")
-            app.show_raven_connection()
-        elif action=="diagnostics":
-            app.command_shell.show("Settings")
-            app.show_diagnostics()
+    if action in ("statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control","exit_scout"):
+        # Routine dialogs remain desktop-owned, but do not expose the recovery
+        # dashboard or accept arbitrary renderer arguments.
+        return app.open_deck_dialog(action)
     else:
         app.show_window()
         app.command_shell.show(ACTIONS[action])

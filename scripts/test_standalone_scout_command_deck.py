@@ -60,8 +60,9 @@ app=Mock()
 app.closed=False
 with patch("release_policy.REPORTING_CAPABLE",False):
     assert dispatch(app,"website_dialog")
-    app.show_website.assert_called_once_with()
-    app.command_shell.show.assert_called_once_with("Connections")
+    app.open_deck_dialog.assert_called_once_with("website_dialog")
+    app.show_window.assert_not_called()
+    app.command_shell.show.assert_not_called()
     app.toggle_hud_bridge.assert_not_called()
     app.start_reporting.assert_not_called()
     app.closed=True
@@ -69,7 +70,7 @@ with patch("release_policy.REPORTING_CAPABLE",False):
 app.closed=False
 with patch("release_policy.REPORTING_CAPABLE",True):
     assert not dispatch(app,"website_dialog")
-assert app.show_website.call_count==1
+assert app.open_deck_dialog.call_count==1
 print("Command Deck allowlist, pacing and native confirmation boundaries passed")
 
 # Web settings are explicit desired states; never accept arbitrary arguments.
@@ -267,9 +268,10 @@ with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAN
     assert dispatch(app,"website_dialog")
     assert dispatch(app,"raven_dialog")
     assert dispatch(app,"report_review")
-    app.show_website.assert_called_once_with()
-    app.show_raven_connection.assert_called_once_with()
-    app.show_report_review.assert_called_once_with()
+    from unittest.mock import call
+    assert app.open_deck_dialog.call_args_list==[call("website_dialog"),call("raven_dialog"),call("report_review")]
+    app.show_window.assert_not_called()
+    app.command_shell.show.assert_not_called()
     for command in ("start_reporting","start_raven","submit_report","activate_route","set_token","acknowledge_report"):
         try: dispatch(app,command)
         except ValueError: pass
@@ -447,3 +449,8 @@ view=frame(None,None,age=None,updates={"phase":"offered","revision":2,"message":
 assert view["updates"]["canInstall"] and view["updates"]["revision"]==2
 assert b"PRIVATE" not in encode(view)
 print("Qualified primary startup and shared inline updater checks passed")
+
+from command_deck_dialogs import centered_rect
+assert centered_rect((-1920,0,0,1040),(800,760))==(-1360,140,800,760)
+assert centered_rect((0,-1080,1920,0),(2400,1500))==(0,-1080,1920,1080)
+print("Signed-monitor dialog placement and work-area bounds passed")

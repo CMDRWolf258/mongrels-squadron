@@ -991,3 +991,23 @@ with TemporaryDirectory() as directory:
     except InterruptedError:
         pass
 print("Long-term closed-session statistics, retained-row independence and cancellation passed")
+
+# Routine Deck actions must never reveal the recovery dashboard.
+app=Mock()
+app.deck_hidden=True
+app.hud_bridge=object()
+app.restore_pending=False
+with patch("command_deck_dialogs.deck_work_area",return_value=(-1920,0,0,1040)),patch("command_deck_dialogs.present") as present,patch("command_deck_dialogs.prompt",return_value=False) as prompt:
+    assert Desktop.open_deck_dialog(app,"website_dialog")
+    app.show_website.assert_called_once_with()
+    present.assert_called_once_with(app.website_dialog.window,(-1920,0,0,1040))
+    app.show_window.assert_not_called()
+    app.root.deiconify.assert_not_called()
+    assert Desktop.open_deck_dialog(app,"hud_control")
+    app.toggle_hud_bridge.assert_not_called()
+    prompt.return_value=True
+    assert Desktop.open_deck_dialog(app,"hud_control")
+    app.toggle_hud_bridge.assert_called_once()
+    assert callable(app.toggle_hud_bridge.call_args.kwargs["confirm"])
+    assert callable(app.toggle_hud_bridge.call_args.kwargs["warn"])
+print("Dedicated Deck dialog presentation and explicit bridge confirmation passed")

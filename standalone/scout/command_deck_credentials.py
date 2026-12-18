@@ -148,6 +148,25 @@ class SavedCredentialCheck:
         self.set_status("checking")
         return True
 
+    def adopt_verified(self,scope,token,checked_at):
+        """Transfer an explicit native HTTPS check after its exact token is saved.
+
+        Only engine code can call this; no renderer request supplies credentials,
+        claimed identity or a timestamp. Preserve the original age and scope.
+        """
+        digest=fingerprint(token)
+        if self.closed or self.future is not None or not safe_scope(scope) or digest is None:
+            return False
+        if type(checked_at) not in (int,float) or not 0<=self.clock()-checked_at<=VERIFY_TTL:
+            return False
+        if not self._matches((scope,digest),scope):
+            return False
+        self.verified=(scope,digest,checked_at)
+        self.feed=self.feed_at=None
+        self.feed_status="not_checked"
+        self.set_status("commander_matched")
+        return True
+
     def refresh_feed(self,scope):
         if self.closed or self.future is not None:
             return False
