@@ -44,4 +44,15 @@ Select an instrument in Studio, then drag its highlighted outline to move it on 
 
 ### Candidate-only legacy visibility for visual testing
 
-The isolated owner-test HUD has a **Hide legacy overlays** button when the verified advanced preview is enabled. This explicit, session-only test mode hides all candidate-owned legacy windows, including panels with no advanced equivalent; it is not automatic instrument takeover or a production feature. Saved HUD visibility, layout, and profile preferences are unchanged, and advanced source gates still apply. Select **Show legacy overlays**, unlock the legacy layout, or disable the preview to restore; missing, stale, or unverified renderer health and mismatched profiles also restore the normal legacy presentation. The separate user-managed renderer mode does not permit legacy suppression. Physical gameplay remains a separate validation step.
+The advanced HUD has independent **Disable legacy overlays** / **Enable legacy overlays** controls.
+The explicit local preference is stored next to the shared Studio layout and survives an update or restart.
+Disabling legacy keeps every candidate-owned legacy panel hidden, including unmatched panels, even if
+the advanced renderer is stopped, restarting, or has no visible observation. Re-enable legacy manually
+if needed. This does not change saved legacy profiles, panel visibility, or production Scout observation
+gates. The unverified user-managed renderer cannot suppress legacy overlays.
+
+Overlay Studio also offers **Arrange on desktop**. Select an instrument and open the temporary
+placement guide; drag it in its actual screen coordinates or resize its lower-right handle.
+The guide changes only the Studio draft, supports monitor geometry/fallback, and closes when
+the layout is saved, the guide is dismissed, or Studio closes. Normal live overlays remain click-through.
+The synthetic preview remains explicitly labeled; live instruments omit the obsolete preview footer.

@@ -34,7 +34,7 @@ def operations_html(root,kind):
     window.renderFittedOperations({schema:1,connected:false});
 """
     return (html[:start]+replacement.replace("KIND",json.dumps(kind))+html[end:]).replace(
-        "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY").replace(
+        '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
         "</style>","[hidden]{display:none!important}\n</style>")
 
 def projection(frame,kind):

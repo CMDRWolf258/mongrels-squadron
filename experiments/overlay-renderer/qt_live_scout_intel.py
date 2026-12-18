@@ -48,7 +48,7 @@ def intel_html(root,kind):
 """
     script=script.replace("KIND",json.dumps(kind)).replace("CONFIG",json.dumps(CONFIG[kind]))
     return (html[:start]+script+html[end:]).replace(
-        "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY").replace(
+        '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
         "</style>","[hidden]{display:none!important}.line{grid-template-columns:minmax(0,1fr) minmax(0,40%)}.line>:last-child{text-align:right;overflow-wrap:anywhere}\n</style>")
 
 def projection(frame,kind):

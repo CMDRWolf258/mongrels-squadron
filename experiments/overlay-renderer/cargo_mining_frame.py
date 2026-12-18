@@ -2,6 +2,7 @@
 from datetime import datetime,timezone
 from frame_contract import mapping,fresh
 from logistics_frame import display_label
+from commodity_labels import commodity_display
 from survey_frame import observed_time
 from mining_frame import number
 
@@ -17,7 +18,7 @@ def manifest(rows,kind):
     clean=[]
     for raw in rows[:MAX_ROWS]:
         row=mapping(raw)
-        name=display_label(row.get("name") or row.get("key"))
+        name=commodity_display(row.get("name"),row.get("key"))
         qty=count(row.get("count"))
         if not name or qty is None: return None,0
         item={"name":name,"count":qty}
@@ -58,7 +59,7 @@ def sanitize_cargo(value,connected):
         result["missionNeeds"]=[]
         for raw in needs[:MAX_ROWS]:
             n=mapping(raw)
-            name=display_label(n.get("name") or n.get("key"))
+            name=commodity_display(n.get("name"),n.get("key"))
             if not name: return None
             item={"name":name,"faction":display_label(n.get("faction")) or "Faction unknown",
                   "nextRun":n.get("nextRun") is True}

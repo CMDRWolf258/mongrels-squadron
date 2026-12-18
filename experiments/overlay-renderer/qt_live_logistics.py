@@ -38,7 +38,7 @@ def logistics_html(root):
     window.renderFittedLogistics({schema:1,connected:false});
 """
     return (html[:start]+replacement+html[end:]).replace(
-        "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY").replace(
+        '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
         "</style>",".manifest{grid-template-columns:minmax(0,1fr) repeat(var(--cols,1),minmax(88px,.38fr))}.num{white-space:nowrap}.project small{overflow-wrap:anywhere}\n</style>")
 
 def projection(frame):

@@ -6,11 +6,12 @@ import tempfile
 import time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from threading import Thread
-from PySide6.QtCore import QEventLoop,QTimer
+from PySide6.QtCore import QEventLoop,QTimer,QEvent,QPointF,Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 from overlay_studio import Studio
 from studio_preview import TEMPLATES,preview_html
-from studio_layout import default_panel
+from studio_layout import default_panel,rectangle
 from asset_root import asset_root
 from offline_web import runtime_versions,allowed_url
 from PySide6.QtCore import QUrl
@@ -30,6 +31,23 @@ def main():
             html=preview_html(root,key,default_panel())
             assert "SYNTHETIC" in html
             result["templates"].append(key)
+        from qt_live_mining import mining_html
+        from qt_live_survey import survey_html
+        from qt_live_combat import combat_html
+        from qt_live_carrier import carrier_html
+        from qt_live_logistics import logistics_html
+        from qt_live_cargo_mining import instrument_html
+        from qt_live_operations import operations_html
+        from qt_live_scout_intel import intel_html
+        from qt_live_alerts import alerts_html
+        for html in (mining_html(root),survey_html(root),carrier_html(root),logistics_html(root),
+                     *(combat_html(root,k) for k in ("own","target")),
+                     *(instrument_html(root,k) for k in ("cargo","miningSession")),
+                     *(operations_html(root,k) for k in ("mission","trade")),
+                     *(intel_html(root,k) for k in ("scoutBoard","scoutNearby","localIntel")),
+                     *(alerts_html(root,k) for k in ("factionAlerts","orderAlerts"))):
+            assert 'class="preview"' not in html and "ADVANCED PREVIEW · READ-ONLY" not in html
+        result["liveFooterRemoved"]=True
         app=QApplication([])
         app.setQuitOnLastWindowClosed(False)
         with tempfile.TemporaryDirectory(prefix="mongrel-studio-package-test-") as tmp:
@@ -77,6 +95,42 @@ def main():
                 timer.stop()
                 assert values and json.loads(values[0])=={"appearance":"standard","sections":[TEMPLATES[key][1]],"synthetic":True}
                 result["rendered"].append(key)
+            # Exercise the packaged on-desktop guide with actual QWidget
+            # geometry and native mouse-event handlers, then revert the draft.
+            studio.instrument.setCurrentIndex(studio.instrument.findData("navigation"))
+            studio.preview_timer.stop()
+            studio.arrange_button.click()
+            app.processEvents()
+            guide=studio.guide
+            assert guide.isVisible()
+            screens,primary=studio.screen_provider()
+            initial=rectangle(studio.panel(),screens,primary)["rect"]
+            assert guide.geometry().getRect()==initial
+            def drag(local,delta):
+                local=QPointF(*local)
+                start=QPointF(guide.geometry().topLeft())+local
+                finish=start+QPointF(*delta)
+                left=Qt.MouseButton.LeftButton
+                none=Qt.MouseButton.NoButton
+                mods=Qt.KeyboardModifier.NoModifier
+                QApplication.sendEvent(guide,QMouseEvent(QEvent.Type.MouseButtonPress,local,start,left,left,mods))
+                QApplication.sendEvent(guide,QMouseEvent(QEvent.Type.MouseMove,local+QPointF(*delta),finish,none,left,mods))
+                endlocal=finish-QPointF(guide.geometry().topLeft())
+                QApplication.sendEvent(guide,QMouseEvent(QEvent.Type.MouseButtonRelease,endlocal,finish,left,none,mods))
+                app.processEvents()
+            drag((24,24),(40,20))
+            moved=rectangle(studio.panel(),screens,primary)["rect"]
+            assert moved[:2]==(initial[0]+40,initial[1]+20) and moved[2:]==initial[2:]
+            assert guide.geometry().getRect()==moved and not layout.exists()
+            drag((guide.width()-8,guide.height()-8),(48,20))
+            resized=rectangle(studio.panel(),screens,primary)["rect"]
+            assert resized[:2]==moved[:2] and resized[2]>moved[2]
+            assert guide.geometry().getRect()==resized and not layout.exists()
+            studio.arrange_button.click()
+            assert not guide.isVisible() and studio.arrange_button.text()=="Arrange on desktop"
+            studio.revert()
+            assert studio.draft==studio.baseline and not layout.exists()
+            result["desktopGuide"]=True
             # Actual browser resource request against an isolated loopback witness.
             # Never contact an external website or production service.
             hits=[]

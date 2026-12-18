@@ -58,7 +58,7 @@ def main():
     if html.count(marker)!=1 or not sprite.startswith(original): return 2
     html=html.replace(marker,sprite.replace(original,original[:-1]+' width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">',1),1)
     # Never expose the synthetic route fixture in a live window.
-    html=html.replace("OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY")
+    html=html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div>', "")
     start=html.rfind("renderOverlay({schema:1,connected:true,")
     end=html.find(";",start)
     if start<0 or end<0: return 2

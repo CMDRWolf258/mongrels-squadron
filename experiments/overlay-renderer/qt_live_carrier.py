@@ -14,7 +14,7 @@ def carrier_html(root):
     start=html.index("window.carrierFixture=")
     end=html.index("</script>",start)
     return (html[:start]+"renderCarrier({schema:1,connected:false});\n"+html[end:]).replace(
-        "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY")
+        '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "")
 
 def projection(frame):
     data=frame.get("carrier")

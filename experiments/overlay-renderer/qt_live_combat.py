@@ -24,8 +24,7 @@ def combat_html(root,kind):
     start=html.index("window.shipCombatFixture=")
     end=html.index("</script>",start)
     html=html[:start]+"renderShipCombat({schema:1,connected:false});\n"+html[end:]
-    return html.replace("OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS",
-                        "ADVANCED PREVIEW · READ-ONLY").replace("</style>",
+    return html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace("</style>",
         ".name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n</style>")
 
 def project(frame,kind):

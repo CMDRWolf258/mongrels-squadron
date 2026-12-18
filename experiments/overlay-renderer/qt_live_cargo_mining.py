@@ -42,7 +42,7 @@ def instrument_html(root,kind):
 """
     replacement=replacement.replace("KIND",json.dumps(kind)).replace("KEYS",json.dumps(LISTS[kind])).replace("FIELDS",json.dumps(FIELDS[kind]))
     return (html[:start]+replacement+html[end:]).replace(
-        "OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS","ADVANCED PREVIEW · READ-ONLY").replace(
+        '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
         "</style>","[hidden]{display:none!important}.row strong{max-width:100%;overflow-wrap:anywhere}.row{grid-template-columns:minmax(0,1fr) minmax(0,45%)}\n</style>")
 
 def projection(frame,kind):
