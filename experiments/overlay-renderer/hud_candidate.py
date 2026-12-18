@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import time
 import threading
@@ -20,6 +21,7 @@ from legacy_takeover import gate_window
 
 class CandidateHud(hud.MongrelHudApp):
     def __init__(self,store,controller,sidecar,layout,takeover=False,*,user_runtime=None):
+        self._advanced_launcher=self._installed_channel_launcher()
         super().__init__(store,controller)
         if user_runtime is not None and takeover:
             raise ValueError("User-managed runtime cannot suppress legacy instruments")
@@ -33,22 +35,54 @@ class CandidateHud(hud.MongrelHudApp):
             from legacy_takeover import install_route_gate
             install_route_gate(self,self.candidate_supervisor)
 
+    @staticmethod
+    def _installed_channel_launcher():
+        # Only the official prebuilt channel may activate this updater.
+        if not getattr(sys,"frozen",False) or not os.environ.get("LOCALAPPDATA"):
+            return None
+        from advanced_install import valid_release,MANIFEST,MAX_MANIFEST,HUD
+        from sidecar_install import pointer,read_json
+        root=Path(os.environ["LOCALAPPDATA"])/"MongrelHUD-Advanced"
+        try:
+            commit=pointer(root)["active"]
+            if commit is None: return None
+            directory=root/"versions"/commit
+            if Path(sys.executable).resolve()!=(directory/HUD).resolve():
+                return None
+            manifest=valid_release(read_json(directory/MANIFEST,MAX_MANIFEST))
+            launcher=root/"MongrelHUDAdvanced.exe"
+            if manifest["commit"]==commit and launcher.is_file():
+                return launcher
+        except (OSError,ValueError):
+            pass
+        return None
+
     def check_for_update(self,manual=True):
-        # Stable rolling release must never replace the candidate executable.
+        # Stable rolling release must never replace the advanced executable.
+        if manual and self._advanced_launcher:
+            env=os.environ.copy()
+            env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+            try:
+                subprocess.Popen([str(self._advanced_launcher),"--updates"],env=env)
+            except OSError:
+                if self.update_label:
+                    self.update_label.config(text="Advanced updater could not open")
         return None
 
     def install_available_update(self):
-        return None
+        return self.check_for_update(True)
 
     def _apply_update_status_ui(self):
         if self.update_label:
-            self.update_label.config(text="Internal candidate · stable updater disabled")
+            self.update_label.config(text="Advanced HUD update channel" if self._advanced_launcher
+                else "Local candidate · no downloadable update channel")
         if self.update_button:
-            self.update_button.config(state="disabled")
+            self.update_button.config(state="normal" if self._advanced_launcher else "disabled",
+                command=lambda:self.check_for_update(True))
 
     def _create_panel_window(self,panel_id):
         if self.candidate_controls is None:
-            self.root.title("Mongrel HUD · Internal Advanced Candidate")
+            self.root.title("Mongrel HUD · Advanced" if self._advanced_launcher else "Mongrel HUD · Internal Advanced Candidate")
             self.root.geometry("540x650")
             self.candidate_controls=CandidateControls(self.root,self.candidate_supervisor,
                 self.candidate_sidecar,self.candidate_layout,user_runtime=self.user_runtime)
@@ -209,3 +243,4 @@ def main():
     return 0
 
 if __name__=="__main__": raise SystemExit(main())
+

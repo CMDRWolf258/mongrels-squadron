@@ -1,0 +1,110 @@
+"""Offline advanced installer fixtures. No build, network or real user files."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from hashlib import sha256
+import json,sys,zipfile
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
+from advanced_install import (pack_qualification,install_archive,launch_arguments,rollback,
+    validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL)
+from sidecar_install import CHANNEL as SIDE_CHANNEL,EXE,MANIFEST as SIDE_MANIFEST,sha,pointer
+from studio_layout import defaults,replace_panel,save,load
+
+def rejected(action):
+    try: action()
+    except (ValueError,OSError): return
+    raise AssertionError("Invalid package accepted")
+
+with TemporaryDirectory() as d:
+    root=Path(d);src=root/"source";src.mkdir()
+    hud=src/HUD;hud.write_bytes(b"fixture HUD binary")
+    layout=src/"layout.json";save(layout,defaults())
+    proof=src/"qualification.json"
+    proof.write_text(json.dumps({**{k:True for k in PROOF_FLAGS},"userManagedRuntime":False}))
+    notices=src/"notices";notices.mkdir();(notices/"fixture.txt").write_text("fixture notices")
+    def package(commit,sequence):
+        renderer=src/(commit[:12]+".zip")
+        content=("renderer-"+commit).encode()
+        manifest={"schema":1,"commit":commit,"channel":SIDE_CHANNEL,
+                  "files":{EXE:{"size":len(content),"sha256":sha256(content).hexdigest()}}}
+        with zipfile.ZipFile(renderer,"w") as z:
+            z.writestr(EXE,content)
+            z.writestr(SIDE_MANIFEST,json.dumps(manifest))
+        outer=root/(commit[:12]+"-advanced.zip")
+        offer=pack_qualification(outer,hud=hud,renderer=renderer,layout=layout,proof=proof,
+                                 notices=notices,commit=commit,sequence=sequence)
+        return outer,offer
+    one,first=package("a"*40,10)
+    two,second=package("b"*40,11)
+    install=root/"advanced"
+    # Internal qualification artifacts must never become public releases.
+    rejected(lambda:install_archive(one,install,first))
+    assert pointer(install)["active"] is None
+    rejected(lambda:install_archive(one,install,{**first,"commit":"../escape"},qualification=True))
+    rejected(lambda:install_archive(one,install,{**first,"sha256":"0"*64},qualification=True))
+    assert pointer(install)["active"] is None
+    edited=replace_panel(defaults(),"combat","own",{"visible":True,"x":.32})
+    edited["enabled"]=True
+    old_layout=root/"owner-previous-layout.json";save(old_layout,edited)
+    folder=install_archive(one,install,first,import_layout=old_layout,qualification=True)
+    assert folder==install/"versions"/first["commit"]
+    assert load(install/"studio-layout.json")==edited
+    assert launch_arguments(install,qualification=True)==[str(folder/HUD),"--run",
+        "--sidecar-root",str(folder/"sidecar"),"--layout",str(install/"studio-layout.json")]
+    assert pointer(install)["active"]==first["commit"]
+    shared=install/"studio-layout.json"
+    newer=replace_panel(edited,"combat","own",{"x":.61})
+    save(shared,newer)
+    before=shared.read_bytes()
+    assert install_archive(two,install,second,qualification=True)==install/"versions"/second["commit"]
+    assert shared.read_bytes()==before and pointer(install)["previous"]==first["commit"]
+    rejected(lambda:install_archive(one,install,first,qualification=True))
+    assert pointer(install)["active"]==second["commit"]
+    assert rollback(install,qualification=True)[0]==str(folder/HUD)
+    assert shared.read_bytes()==before
+    assert install_archive(two,install,second,qualification=True)==install/"versions"/second["commit"]
+    assert shared.read_bytes()==before and pointer(install)["active"]==second["commit"]
+    assert rollback(install,qualification=True)[0]==str(folder/HUD)
+    # Explicit future release required; no implicit approval merely from bytes.
+    rejected(lambda:launch_arguments(install))
+    # Corruption must not alter pointer or shared layout.
+    path=install/"versions"/second["commit"]/HUD
+    path.write_bytes(b"corrupt")
+    rejected(lambda:rollback(install,qualification=True))
+    assert pointer(install)["active"]==first["commit"] and shared.read_bytes()==before
+    # Valid checksum on a malformed archive must not bypass path/inventory gates.
+    bad=root/"bad.zip"
+    with zipfile.ZipFile(one) as srczip,zipfile.ZipFile(bad,"w") as out:
+        for item in srczip.infolist(): out.writestr(item,srczip.read(item))
+        out.writestr("../escape",b"bad")
+    rejected(lambda:install_archive(bad,root/"bad-install",
+        {**first,"sha256":sha(bad),"size":bad.stat().st_size},qualification=True))
+    assert not (root/"escape").exists()
+print("Prebuilt archive verification, no compilation, owner layout import, update preservation, rollback and publication guard passed")
+
+from advanced_update import select,download,REPO,PREFIX,ASSET
+from unittest.mock import patch
+from io import BytesIO
+from hashlib import sha256
+commit="f"*40
+url="https://github.com/"+REPO+"/releases/download/"+PREFIX+commit[:12]+"/"+ASSET
+payload=b"verified advanced fixture"
+release={"draft":False,"prerelease":True,"tag_name":PREFIX+commit[:12],
+         "body":"Advanced HUD build sequence: 12\nAdvanced HUD commit: "+commit+"\nAdvanced HUD distribution: approved",
+         "assets":[{"name":ASSET,"size":len(payload),"digest":"sha256:"+sha256(payload).hexdigest(),"browser_download_url":url}]}
+offer=select([release],11)
+assert offer["sequence"]==12 and select([release],12) is None
+assert select([{**release,"tag_name":"mongrel-hud-latest"}],11) is None
+rejected(lambda:select([{**release,"body":release["body"].replace("approved","qualification-only")}],11))
+rejected(lambda:select([release,release],11))
+rejected(lambda:select([{**release,"assets":[]}],11))
+with TemporaryDirectory() as d:
+    with patch("advanced_update.open_url",return_value=BytesIO(payload)) as request:
+        staged=download(offer,d,11)
+        assert staged.read_bytes()==payload
+        request.assert_called_once_with(url)
+    staged.unlink()
+    with patch("advanced_update.open_url",return_value=BytesIO(b"x")):
+        rejected(lambda:download(offer,d,11))
+    assert not list(Path(d).iterdir())
+    rejected(lambda:download({**offer,"url":"https://example.com/unsafe.zip"},d,11))
+print("Separate approved advanced release selection and verified download passed")
