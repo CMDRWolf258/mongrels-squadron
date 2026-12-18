@@ -355,3 +355,95 @@ with TemporaryDirectory() as directory:
     assert result=={"ok":False,"stage":"wait_loaded","events":{"shown":True,"before_load":False,"loaded":False},"renderer":"edgechromium"}
     assert len(profiles)==1 and not profiles[0].exists()
 print("Private WebView2 profile, startup failure exit and diagnostic checkpoint passed")
+
+
+# Packaged qualified candidates default to Command Deck, persist explicit
+# opt-out, and never launch an unavailable candidate renderer.
+from lifecycle import primary_deck_on_launch
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
+        assert primary_deck_on_launch(root,packaged=True)
+        assert not primary_deck_on_launch(root,packaged=False)
+        save_deck_primary(root,False)
+        assert not primary_deck_on_launch(root,packaged=True)
+        save_deck_primary(root,True)
+        assert primary_deck_on_launch(root,packaged=True)
+    with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",False):
+        assert not primary_deck_on_launch(root,packaged=True)
+    (root/"settings.json").write_text('{"schema":99}')
+    with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
+        assert not primary_deck_on_launch(root,packaged=True)
+
+# The native and web Settings controls use the same owner-thread update
+# controller. Check again without a popup, and recheck reporting blockers
+# both before downloading and before applying the verified package.
+from update_ui import UpdateController
+from types import SimpleNamespace
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    app=SimpleNamespace(preferences_root=root,reporting_owned=False,reporting_action=None,
+        reporting=SimpleNamespace(capture=None),hud_bridge=None,website_dialog=None,raven_dialog=None,
+        surveyor_action=None,pending_update_setup=None,close=Mock())
+    offer={"sequence":200,"commit":"a"*40,"url":"PRIVATE","sha256":"PRIVATE"}
+    stage=root/"staging"/"MongrelScoutSetup.exe"
+    stage.parent.mkdir()
+    stage.touch()
+    with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199),patch(
+            "update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.check",side_effect=[None,offer]) as check,patch(
+            "update_ui.updater.download",return_value=stage) as download:
+        controller=UpdateController(app)
+        try:
+            assert controller.view()["canCheck"] and not controller.view()["canInstall"]
+            assert controller.check() and not controller.check()
+            controller.future.result(timeout=4)
+            assert controller.poll() and controller.view()["phase"]=="current"
+            assert controller.view()["canCheck"] and not controller.view()["canInstall"]
+            assert controller.check()
+            controller.future.result(timeout=4)
+            assert controller.poll() and controller.view()["phase"]=="offered"
+            assert check.call_count==2 and controller.view()["canInstall"]
+            assert b"PRIVATE" not in encode(frame(None,None,age=None,updates={**controller.view(),"offer":offer}))
+            app.reporting_owned=True
+            assert not controller.install()
+            download.assert_not_called()
+            assert "Stop and drain" in controller.view()["message"]
+            app.reporting_owned=False
+            assert controller.install() and not controller.check() and not controller.install()
+            controller.future.result(timeout=4)
+            app.reporting_owned=True
+            assert controller.poll()
+            assert controller.view()["phase"]=="ready" and controller.view()["canInstall"]
+            assert not controller.view()["canCheck"]
+            app.close.assert_not_called()
+            assert app.pending_update_setup is None and stage.exists()
+            app.reporting_owned=False
+            assert controller.install()
+            assert app.pending_update_setup==stage
+            app.close.assert_called_once_with()
+            controller.close()
+            assert stage.exists()
+        finally:
+            controller.close()
+    # A staged but unapplied update must be discarded on exit.
+    with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199):
+        controller=UpdateController(app)
+        controller.staged=stage
+        controller.close()
+        assert not stage.parent.exists()
+
+app=Mock()
+app.closed=False
+app.show_updates.return_value=True
+app.install_update.return_value=True
+with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
+    assert dispatch(app,"updates")
+    assert dispatch(app,"update_install")
+    app.show_updates.assert_called_once_with()
+    app.install_update.assert_called_once_with()
+    app.show_window.assert_not_called()
+view=frame(None,None,age=None,updates={"phase":"offered","revision":2,"message":"Build 200 available",
+    "canCheck":True,"canInstall":True,"installLabel":"Update and restart","url":"PRIVATE"})
+assert view["updates"]["canInstall"] and view["updates"]["revision"]==2
+assert b"PRIVATE" not in encode(view)
+print("Qualified primary startup and shared inline updater checks passed")
