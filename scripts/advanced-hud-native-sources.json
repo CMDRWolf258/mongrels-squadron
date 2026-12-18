@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "tag": "mongrel-hud-third-party-source-native-v1",
+  "qualificationArtifact": 17268784374,
+  "ffmpeg": {
+    "opencvVersion": "5.1.0",
+    "sourceCommit": "7e0f58e459a06b8a9ae6247923d619d24582fe79",
+    "binaryCommit": "11bef4e1575a7f3c1577e726c1d7845ea02bce45",
+    "opencvCommit": "f7ca3a382a311db3a14f956698bb2520bd2d96de",
+    "binaryPath": "ffmpeg/opencv_videoio_ffmpeg_64.dll",
+    "binaryGitBlob": "b869975b5fbb2197b4c0f455724de86b3d336cdf",
+    "binaryBytes": 41171968,
+    "binarySHA256": "939bb62c07dd6884fef14d31bd423aee1be8f6a08cac599593b73540b8e3c326",
+    "sources": [
+      {
+        "path": ".gitignore",
+        "gitBlob": "62709ebe95258fb172b82bffaa93bc4a4bc65d03",
+        "bytes": 27
+      },
+      {
+        "path": ".gitmodules",
+        "gitBlob": "baadc4e4597ae084bf94a07f1748db21929fc4b4",
+        "bytes": 71
+      },
+      {
+        "path": "build_update.sh",
+        "gitBlob": "a8468104f0edb5a1c85e0dce8bae45070742c6db",
+        "bytes": 2780
+      },
+      {
+        "path": "ffmpeg/archive_src.sh",
+        "gitBlob": "03f9ac20aac958a4bd64d120ba485882309b90a7",
+        "bytes": 1169
+      },
+      {
+        "path": "ffmpeg/build_via_docker.sh",
+        "gitBlob": "8174c4e54ae961c966461a5b36ec0ec1a1619a5e",
+        "bytes": 603
+      },
+      {
+        "path": "ffmpeg/build_videoio_plugin.sh",
+        "gitBlob": "445bf11be98fbdad04526766e9033aa5a7d66d74",
+        "bytes": 3666
+      },
+      {
+        "path": "ffmpeg/docker/Dockerfile",
+        "gitBlob": "301fc3e76d9df5a51e9a2c5f49318348bd9ee4ef",
+        "bytes": 738
+      },
+      {
+        "path": "ffmpeg/docker/entry.sh",
+        "gitBlob": "1785c35e3b7a8ffcd93cb9c2517e89480ad1d270",
+        "bytes": 185
+      },
+      {
+        "path": "ffmpeg/download_src.sh",
+        "gitBlob": "0c27d3a920a9232ec7bf5399db72e1dc0d7a113b",
+        "bytes": 976
+      },
+      {
+        "path": "ffmpeg/dump_versions.sh",
+        "gitBlob": "7d3deedea3fa1c13196afeccf0baf66c02cbb748",
+        "bytes": 138
+      },
+      {
+        "path": "ffmpeg/ffmpeg_version.cmake",
+        "gitBlob": "ed891e30d19c91b87773fc506339004458a885e9",
+        "bytes": 285
+      },
+      {
+        "path": "ffmpeg/make_mingw.sh",
+        "gitBlob": "349e2bd9915b153bfa677662189367ff74aa1f28",
+        "bytes": 5963
+      },
+      {
+        "path": "ffmpeg/mingw-toolchain-i686.cmake",
+        "gitBlob": "4f3cefe6d7170066e9f4d837083fd5eee83bb7ec",
+        "bytes": 461
+      },
+      {
+        "path": "ffmpeg/mingw-toolchain-x86_64.cmake",
+        "gitBlob": "2577a34c2fcc3010aed9acfe997dac66e9b3797b",
+        "bytes": 466
+      },
+      {
+        "path": "ffmpeg/opencv_ffmpeg.rc",
+        "gitBlob": "f350b8260d354fc22507ad0a672f97bc46bbdf18",
+        "bytes": 1089
+      },
+      {
+        "path": "ffmpeg/openh264_wrapper/wels/codec_api.h",
+        "gitBlob": "90a2bf4cefd702bd27d162ba58f0a435253504ee",
+        "bytes": 6781
+      },
+      {
+        "path": "ffmpeg/openh264_wrapper/wels/openh264_wrapper.c",
+        "gitBlob": "75d2acefd012615e182edf51c08e62baf01d9906",
+        "bytes": 409
+      },
+      {
+        "path": "license.txt",
+        "gitBlob": "e018837a39f7de3b0f61539ec3decf120052d0f1",
+        "bytes": 27393
+      },
+      {
+        "path": "readme.txt",
+        "gitBlob": "597aa139ca45f641ee9f76ba1b5b6684e4370a28",
+        "bytes": 2467
+      },
+      {
+        "path": "sources/build/aom/aom-src-v3.15.0.tar.xz",
+        "gitBlob": "97e1ea5319ee3158b49d199ae8762b890a9c69e8",
+        "bytes": 4579540
+      },
+      {
+        "path": "sources/build/ffmpeg/ffmpeg-src-n9.0.2.tar.xz",
+        "gitBlob": "95890a93d685c330ad7819b910e844330da2c5b8",
+        "bytes": 11758256
+      },
+      {
+        "path": "sources/build/libvpx/libvpx-src-v1.17.0.tar.xz",
+        "gitBlob": "f20dd8aa0017453cfe6a5cdff2bbbc6c1ad9d756",
+        "bytes": 4413428
+      },
+      {
+        "path": "sources/build/openh264/openh264-api-headers-v2.7.0.tar.xz",
+        "gitBlob": "ea28d9e05f69d458ccfaf4aa985d30d366bfbc25",
+        "bytes": 32
+      },
+      {
+        "path": "sources/opencv/opencv-videoio-ffmpeg.tar.xz",
+        "gitBlob": "cf3c4f5afba08408f30fc189d44cce72b353b02a",
+        "bytes": 38632
+      },
+      {
+        "path": "sources/opencv_ffmpeg.tar.xz",
+        "gitBlob": "f1f6aa25227c10c14ca87942cd52f9783740ba73",
+        "bytes": 16932
+      }
+    ]
+  },
+  "geos": {
+    "version": "3.14.1",
+    "url": "https://download.osgeo.org/geos/geos-3.14.1.tar.bz2",
+    "bytes": 7013834,
+    "sha256": "3c20919cda9a505db07b5216baa980bacdaa0702da715b43f176fb07eff7e716"
+  }
+}
