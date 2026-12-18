@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "reviewedRevision": "d9d473c62ba3942ef3dd42939e6afdf5918efe42",
+  "scopeSHA256": "9bcfdf6930b38bd282393e0a732f9a8470d2cbd6b9647a8e20133ba5f421ac40",
+  "reviewer": "ChatGPT technical package review for CMDRWolf258; publisher authorized verified unsigned first distribution on 2026-12-18",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-18.md",
+  "sourceCorrespondenceVerified": true,
+  "noticesVerified": true,
+  "replacementInstructionsVerified": true,
+  "publisherReviewPassed": true,
+  "distributionApproved": true,
+  "sourceOffers": [
+    "https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-qt-6.8.3",
+    "https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-notices-qt-6.8.3",
+    "https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-python-deps-v1",
+    "https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-native-v1",
+    "https://github.com/shapely/shapely/blob/229c71f7128713b37201f3c77336d32b52467454/ci/install_geos.cmd",
+    "https://github.com/MacPython/openblas-libs/tree/596ed7c42625e6a85b03cd1112b019d2e4c4b350",
+    "https://github.com/OpenMathLib/OpenBLAS/tree/1ad90fb122f1e5d06646c40d807c7d48f7d9b",
+    "https://github.com/cisco/openh264/tree/1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "https://github.com/microsoft/onnxruntime/tree/fab30a46491a40f5e4c968b80e8a59acbbb91b53",
+    "https://gitlab.com/libeigen/eigen/-/archive/bc3b39870ecb690a623a3f49149a358b95c5781d/eigen-bc3b39870ecb690a623a3f49149a358b95c5781d.tar.gz",
+    "https://github.com/python/cpython/tree/0cc81280367df838c4b199f8f0378837165071c2",
+    "https://github.com/python/cpython-bin-deps/tree/openssl-bin-3.0.16.2",
+    "https://github.com/python/cpython-bin-deps/tree/tcltk-8.6.15.2",
+    "https://github.com/python/cpython-bin-deps/tree/libffi-3.4.4",
+    "https://github.com/python/cpython-source-deps/tree/tcl-core-8.6.15.0",
+    "https://github.com/python/cpython-source-deps/tree/xz-5.2.5",
+    "https://github.com/python/cpython-source-deps/tree/bzip2-1.0.8",
+    "https://github.com/python/cpython-source-deps/tree/zlib-1.3.1"
+  ],
+  "windowsTrust": "unsigned-and-reviewed"
+}
