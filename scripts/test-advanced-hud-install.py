@@ -5,7 +5,7 @@ from hashlib import sha256
 import json,sys,zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
 from advanced_install import (pack_qualification,install_archive,launch_arguments,rollback,
-    validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL)
+    validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL,UPDATER,updater_arguments)
 from sidecar_install import CHANNEL as SIDE_CHANNEL,EXE,MANIFEST as SIDE_MANIFEST,sha,pointer
 from studio_layout import defaults,replace_panel,save,load
 
@@ -17,6 +17,9 @@ def rejected(action):
 with TemporaryDirectory() as d:
     root=Path(d);src=root/"source";src.mkdir()
     hud=src/HUD;hud.write_bytes(b"fixture HUD binary")
+    runtime=src/"_internal";runtime.mkdir()
+    (runtime/"library.dll").write_bytes(b"replaceable runtime fixture")
+    (runtime/"python-module.pyc").write_bytes(b"replaceable module fixture")
     layout=src/"layout.json";save(layout,defaults())
     proof=src/"qualification.json"
     proof.write_text(json.dumps({**{k:True for k in PROOF_FLAGS},"userManagedRuntime":False}))
@@ -30,8 +33,9 @@ with TemporaryDirectory() as d:
             z.writestr(EXE,content)
             z.writestr(SIDE_MANIFEST,json.dumps(manifest))
         outer=root/(commit[:12]+"-advanced.zip")
+        updater=src/(commit[:12]+"-setup.exe");updater.write_bytes(("setup-"+commit).encode())
         offer=pack_qualification(outer,hud=hud,renderer=renderer,layout=layout,proof=proof,
-                                 notices=notices,commit=commit,sequence=sequence)
+                                 notices=notices,commit=commit,sequence=sequence,updater=updater)
         return outer,offer
     one,first=package("a"*40,10)
     two,second=package("b"*40,11)
@@ -47,10 +51,12 @@ with TemporaryDirectory() as d:
     old_layout=root/"owner-previous-layout.json";save(old_layout,edited)
     folder=install_archive(one,install,first,import_layout=old_layout,qualification=True)
     assert folder==install/"versions"/first["commit"]
+    assert (folder/"_internal"/"library.dll").read_bytes()==b"replaceable runtime fixture"
     assert load(install/"studio-layout.json")==edited
     assert launch_arguments(install,qualification=True)==[str(folder/HUD),"--run",
         "--sidecar-root",str(folder/"sidecar"),"--layout",str(install/"studio-layout.json")]
     assert pointer(install)["active"]==first["commit"]
+    assert updater_arguments(install,qualification=True)==[str(folder/UPDATER),"--updates"]
     shared=install/"studio-layout.json"
     newer=replace_panel(edited,"combat","own",{"x":.61})
     save(shared,newer)
@@ -59,11 +65,21 @@ with TemporaryDirectory() as d:
     assert shared.read_bytes()==before and pointer(install)["previous"]==first["commit"]
     rejected(lambda:install_archive(one,install,first,qualification=True))
     assert pointer(install)["active"]==second["commit"]
+    assert updater_arguments(install,qualification=True)==[str(install/"versions"/second["commit"]/UPDATER),"--updates"]
     assert rollback(install,qualification=True)[0]==str(folder/HUD)
     assert shared.read_bytes()==before
+    assert updater_arguments(install,qualification=True)==[str(folder/UPDATER),"--updates"]
     assert install_archive(two,install,second,qualification=True)==install/"versions"/second["commit"]
     assert shared.read_bytes()==before and pointer(install)["active"]==second["commit"]
     assert rollback(install,qualification=True)[0]==str(folder/HUD)
+    second_runtime=install/"versions"/second["commit"]/"_internal"/"library.dll"
+    second_runtime.write_bytes(b"modified library")
+    rejected(lambda:rollback(install,qualification=True))
+    assert pointer(install)["active"]==first["commit"]
+    second_runtime.write_bytes(b"replaceable runtime fixture")
+    rogue=second_runtime.with_name("rogue.dll");rogue.write_bytes(b"unexpected")
+    rejected(lambda:rollback(install,qualification=True))
+    rogue.unlink()
     # Explicit future release required; no implicit approval merely from bytes.
     rejected(lambda:launch_arguments(install))
     # Corruption must not alter pointer or shared layout.

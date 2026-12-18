@@ -9,6 +9,7 @@ on:
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/test-overlay-installed-bridge.py'
       - 'scripts/collect_overlay_package_notices.py'
+      - 'scripts/collect_advanced_hud_native_details.py'
       - 'scripts/third-party/**'
       - 'scripts/test-advanced-hud-notices.py'
       - 'scripts/qualify_overlay_sidecar.py'
@@ -75,10 +76,13 @@ jobs:
           python -m pip install -r downloads/mongrel-hud/build-requirements-windows.txt
           python -m pip check
           python scripts/collect_overlay_package_notices.py --profile hud --output hud-package-notices
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name MongrelHUDCandidate --paths downloads/mongrel-hud --exclude-module PySide6 --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." experiments/overlay-renderer/hud_candidate.py
+          if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed" }
+          python scripts/collect_advanced_hud_native_details.py
+          if ($LASTEXITCODE -ne 0) { throw "Native component identity collection failed" }
+          python -m PyInstaller --noconfirm --clean --onedir --debug noarchive --windowed --name MongrelHUDCandidate --paths downloads/mongrel-hud --exclude-module PySide6 --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." experiments/overlay-renderer/hud_candidate.py
           if ($LASTEXITCODE -ne 0) { throw "HUD candidate build failed" }
       - name: Qualify actual archive installation, rollback, native windows and frozen HUD controls
-        run: python scripts/qualify_overlay_sidecar.py dist/MongrelOverlayCandidate dist/MongrelHUDCandidate.exe
+        run: python scripts/qualify_overlay_sidecar.py dist/MongrelOverlayCandidate dist/MongrelHUDCandidate/MongrelHUDCandidate.exe
       - name: Report candidate bundle size and digest inventory
         shell: pwsh
         run: |
@@ -86,7 +90,7 @@ jobs:
           $files = @(Get-ChildItem $root -Recurse -File)
           $size = ($files | Measure-Object Length -Sum).Sum
           Write-Output "Candidate bytes: $size; files: $($files.Count)"
-          $hud = Get-Item dist/MongrelHUDCandidate.exe
+          $hud = Get-Item dist/MongrelHUDCandidate/MongrelHUDCandidate.exe
           [PSCustomObject]@{ path=$hud.Name; bytes=$hud.Length; sha256=(Get-FileHash $hud.FullName -Algorithm SHA256).Hash.ToLowerInvariant() } | ConvertTo-Json | Set-Content hud-candidate-inventory.json
           $files | ForEach-Object {
             [PSCustomObject]@{ path=$_.FullName.Substring($root.Length+1); bytes=$_.Length; sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
@@ -99,6 +103,7 @@ jobs:
             overlay-package-notices/**
             hud-package-notices/**
             hud-candidate-inventory.json
+            hud-native-build-details.json
             overlay-qt-pruning-evidence.json
             advanced-frozen-inventory/**
           retention-days: 7

@@ -24,7 +24,23 @@ Official PyPI wheel for rapidocr-onnxruntime 1.4.4:
 https://pypi.org/project/rapidocr-onnxruntime/1.4.4/#files
 SHA-256: 971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf
 
-Qualification records identify the exact packaged model hashes; the
-current-registry statement is not proof that each historical wheel asset
-matches a specific upstream artifact. This attribution and code license
-do not assert completed model provenance or redistribution approval.
+The actual frozen Windows HUD inventory (run 50393046169, artifact
+17270380038, SHA-256 b77f71ed336aff922785dad566a542cff698876ce6450483942771868ae32876)
+matched all three exact model hashes exposed by the maintainer's Apache-2.0
+model repository, https://huggingface.co/SWHL/RapidOCR:
+
+PP-OCRv4/ch_PP-OCRv4_det_infer.onnx — 4745517 bytes
+d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9
+https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv4/ch_PP-OCRv4_det_infer.onnx
+
+PP-OCRv4/ch_PP-OCRv4_rec_infer.onnx — 10857958 bytes
+48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b
+https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv4/ch_PP-OCRv4_rec_infer.onnx
+
+PP-OCRv1/ch_ppocr_mobile_v2.0_cls_infer.onnx — 585532 bytes
+e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c
+https://huggingface.co/SWHL/RapidOCR/blob/main/PP-OCRv1/ch_ppocr_mobile_v2.0_cls_infer.onnx
+
+Future package qualification rejects any differing model fingerprint.
+This attribution and version-specific license do not assert distribution
+approval for the entire application.

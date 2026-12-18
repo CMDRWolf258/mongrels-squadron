@@ -17,7 +17,7 @@ import tempfile
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from advanced_install import check_installed, install_archive, launch_arguments, rollback
+from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments
 from advanced_update import check, download
 from sidecar_install import pointer,sha
 
@@ -68,8 +68,9 @@ def stage_launcher(root):
         raise RuntimeError("Use the packaged Windows setup")
     target=root/LAUNCHER
     if target.exists():
-        # The existing launcher can run this updater; self-replacement is
-        # intentionally not attempted while Windows holds its executable open.
+        # The initial shortcut target delegates to the active build's updater.
+        # Never replace a running executable; installing and rolling back the
+        # version directory also selects that build's updater.
         return target
     with tempfile.TemporaryDirectory(dir=root) as d:
         staged=Path(d)/LAUNCHER
@@ -287,9 +288,19 @@ def main():
     parser.add_argument("--updates",action="store_true")
     parser.add_argument("--launch",action="store_true")
     parser.add_argument("--qualify-package",type=Path)
+    parser.add_argument("--qualify-updater",type=Path)
     parser.add_argument("--offer",type=Path)
     parser.add_argument("--root",type=Path)
     args=parser.parse_args()
+    if args.qualify_updater:
+        if not args.root or args.offer or args.qualify_package or args.updates or args.launch:
+            parser.error("isolated updater qualification arguments required")
+        expected=updater_arguments(args.root,qualification=True)[0]
+        if Path(sys.executable).resolve()!=Path(expected).resolve():
+            raise ValueError("Versioned updater qualification identity mismatch")
+        args.qualify_updater.write_text(json.dumps({"ok":True,"versionedUpdater":True,
+            "sha256":sha(Path(sys.executable))}),encoding="utf-8")
+        return 0
     if args.qualify_package:
         if not args.offer or not args.root or args.updates or args.launch:
             parser.error("isolated qualification arguments required")
@@ -301,13 +312,33 @@ def main():
         # Running again exercises updating existing links without touching
         # the runner's actual desktop or Start menu.
         create_shortcuts(launcher,qualification_root=shortcuts)
+        updater=updater_arguments(args.root,qualification=True)[0]
+        report=args.root/"updater-qualification.json"
+        env=os.environ.copy()
+        env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+        subprocess.run([updater,"--qualify-updater",str(report),"--root",str(args.root)],
+            env=env,check=True,timeout=90)
+        proof=json.loads(report.read_text(encoding="utf-8"))
+        if proof!={"ok":True,"versionedUpdater":True,"sha256":sha(Path(updater))}:
+            raise RuntimeError("Versioned updater failed qualification")
         return 0
     if args.offer or args.root or args.updates and args.launch:
         parser.error("invalid setup arguments")
     root=app_root()
     try:
-        if args.launch or not args.updates and Path(sys.executable).name.casefold()==LAUNCHER.casefold():
+        is_launcher=Path(sys.executable).resolve()==(root/LAUNCHER).resolve()
+        if args.launch or not args.updates and is_launcher:
             start_hud(root)
+        elif args.updates and is_launcher:
+            # The bootstrap only delegates to the updater in the verified
+            # active version. That updater can install a successor while
+            # remaining open itself; subsequent launches select the successor.
+            with operation(root):
+                target=updater_arguments(root)
+                env=os.environ.copy()
+                env.pop("PYTHONHOME",None);env.pop("PYTHONPATH",None)
+                env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
+                subprocess.Popen(target,cwd=str(root),env=env)
         else:setup_ui(root)
     except (ValueError,OSError,RuntimeError) as exc:
         messagebox.showerror("Mongrel HUD Advanced",str(exc))
