@@ -30,6 +30,33 @@ Implemented in this change:
 The test does not exercise gameplay, install shortcuts, the full graphical
 setup interaction, or external update delivery.
 
+## Concrete inventory review
+
+The first successful packaged setup qualification (run 50383199455, commit
+346b237aa75b7529b26e8522bfa90c96752dcada) produced an inventory of 2,847 renderer
+files totaling 428,444,273 bytes. Review identified modules from the broad
+PyInstaller QML collection that are listed as GPL-only in the Qt 6.8 licensing
+documentation: https://doc.qt.io/qt-6.8/licensing.html . The overlay and Studio
+are widgets hosting HTML; they do not require the surplus Qt Charts, Data
+Visualization, Graphs, Quick 3D, Timeline and Virtual Keyboard packages.
+The new qualification workflow removes the identified module families, records
+their file names, byte sizes and hashes, and refuses to package if any retained
+native binary has a normal or delayed import of a removed DLL. The original
+frozen renderer inventory matches 746 files (23,087,678 bytes) for this reduction;
+the next CI run is authoritative for the resulting package.
+
+The new qualification artifact also includes recursive PyInstaller inventories
+for the HUD and setup executables and their exact SHA-256 hashes and qualification
+receipt. It is evidence-only, not a binary distribution or licensing approval.
+PySide6 6.8.3/Qt WebEngine/Chromium source and notices still require verification.
+The prior HUD metadata also reported zero notice files for
+rapidocr-onnxruntime 1.4.4: review its exact bundled model files, upstream
+attributions and notices, not merely its package-level license label.
+Qt requires appropriate corresponding-source availability and instructions,
+including for unmodified libraries, as described at
+https://www.qt.io/faq/qt-open-source-licensing . Do not claim that upstream
+source links alone establish compliance.
+
 ## Remaining release gates (all must be met)
 
 1. Windows setup and installed HUD qualification passes. Test setup launch,
@@ -81,3 +108,4 @@ setup interaction, or external update delivery.
 
 Until the release gates are closed, the existing locally installed preview
 remains unchanged. Do not instruct squadron members to rebuild its source.
+
