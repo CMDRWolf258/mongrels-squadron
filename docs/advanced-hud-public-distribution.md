@@ -198,3 +198,33 @@ Source retention is not legal clearance.
 Until the release gates are closed, the existing locally installed preview
 remains unchanged. Do not instruct squadron members to rebuild its source.
 
+
+
+## Reviewed public release automation
+
+The existing Windows workflow accepts an explicit `publish_approved` input
+on a manual official-main dispatch; the normal action/PR path remains
+qualification-only. No PR artifact is read or promoted. The workflow:
+- Produces a deterministic review-scope receipt from the actual renderer,
+  complete loose HUD runtime, dependency notice files and embedded native
+  fingerprints.
+- Requires a committed `docs/advanced-hud-release-approval.json` from the
+  completed review. No approval record is supplied by this change. It must
+  identify the reviewed source revision, exact scope SHA-256, reviewer and
+  review record, source correspondence, notices, tested replacement
+  instructions, approved Windows publisher/trust state, and source offers
+  including both retained source releases and matching native-library
+  material. A changed source tree or dependency scope is rejected.
+- Tests all actual outputs before staging the fresh public archive, setup,
+  separate third-party notices archive and integrity receipt. The setup
+  Authenticode status must match the independently reviewed state.
+- Transfers those exact files within the same official-main run to a
+  write-permitted publishing job, which creates a draft, verifies immutable
+  asset digests and publishes as a separate non-latest prerelease. It refuses
+  to overwrite published assets. No stable or Scout release is modified.
+
+The scope receipt is intentionally conservative: if a fresh build differs in
+any scoped runtime or original notice byte, the publish path fails closed.
+The reviewer must verify the precise difference before authorizing a new
+scope rather than changing approval flags. Main-only release preparation
+does not replace the external HTTPS update and live owner smoke tests.

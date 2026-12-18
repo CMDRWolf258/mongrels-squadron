@@ -1,0 +1,240 @@
+"""Fail-closed public advanced HUD release preparation and publication.
+
+Only a fresh official main-branch Windows dispatch may prepare a public build.
+Qualification PR artifacts are never read. The authorization record is deliberately
+not supplied until the precise third-party scope and publisher review are complete.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+from advanced_install import _pack_archive,extract_verified,validate_offer,UPDATER
+from sidecar_install import sha,REV
+
+REPO="CMDRWolf258/mongrels-squadron"
+APPROVAL=ROOT/"docs/advanced-hud-release-approval.json"
+SETUP="MongrelHUDAdvancedSetup.exe"
+PACKAGE="MongrelHUDAdvanced-Windows.zip"
+NOTICES="MongrelHUDAdvanced-ThirdPartyNotices.zip"
+RECEIPT="advanced-public-receipt.json"
+SOURCE_PREFIX="https://github.com/"+REPO+"/releases/tag/"
+TAG_PREFIX="mongrel-hud-advanced-"
+
+def json_bytes(obj):
+    return json.dumps(obj,sort_keys=True,separators=(",",":")).encode("utf-8")
+
+def digest(obj):return hashlib.sha256(json_bytes(obj)).hexdigest()
+
+def file_rows(folder,exclude=()):
+    result={}
+    for path in sorted(Path(folder).rglob("*")):
+        if path.is_symlink() or getattr(path.lstat(),"st_file_attributes",0)&0x400:
+            raise ValueError("Unexpected scope link")
+        if path.is_file():
+            name=path.relative_to(folder).as_posix()
+            if name not in exclude:result[name]=sha(path)
+    return result
+
+def scope(bundle,notices,evidence,hud):
+    # Include renderer package runtime and original notice files, and the
+    # actual frozen HUD/setup native/model fingerprints. Only the application
+    # bootstrap executable and commit-dependent evidence metadata are excluded.
+    # Source changes are checked separately against the reviewed revision.
+    renderer=file_rows(bundle,("MongrelOverlayCandidate.exe","notices/build-evidence.json"))
+    hud_notices=file_rows(notices,("build-evidence.json",))
+    runtime=Path(hud).parent/"_internal"
+    if not runtime.is_dir():raise ValueError("Missing external HUD runtime")
+    hud_runtime=file_rows(runtime)
+    if not hud_runtime:raise ValueError("Empty external HUD runtime")
+    final_native={}
+    for stem in ("MongrelHUDCandidate","MongrelHUDAdvancedSetup"):
+        p=Path(evidence)/(stem+"-native-assets.json")
+        items=json.loads(p.read_text(encoding="utf-8"))
+        if not items:raise ValueError("Missing actual frozen native fingerprint")
+        final_native[stem]=sorted(items,key=lambda row:row["path"])
+    return {"schema":1,"renderer":renderer,"hudNotices":hud_notices,
+            "hudRuntime":hud_runtime,"frozenNative":final_native}
+
+def auth_environment():
+    revision=os.environ.get("GITHUB_SHA","")
+    if (os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_REF")!="refs/heads/main"
+            or os.environ.get("GITHUB_EVENT_NAME")!="workflow_dispatch" or not REV.fullmatch(revision)):
+        raise RuntimeError("Public release can only run from a fresh official main-branch dispatch")
+    actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+    if actual!=revision:raise RuntimeError("Checked-out revision does not match official build")
+    return revision
+
+def source_url(url):
+    u=urlsplit(url)
+    if (u.scheme!="https" or not u.hostname or u.username or u.password or u.port not in (None,443)
+            or u.fragment):raise ValueError("Invalid reviewed source location")
+    return url
+
+def check_review(review,scope_sha):
+    required={"schema","reviewedRevision","scopeSHA256","reviewer","reviewRecord",
+              "sourceCorrespondenceVerified","noticesVerified","replacementInstructionsVerified",
+              "publisherReviewPassed","distributionApproved","sourceOffers","windowsTrust"}
+    if not isinstance(review,dict) or set(review)!=required or review["schema"]!=1:
+        raise ValueError("Missing complete exact-scope publication review")
+    if (not isinstance(review["reviewedRevision"],str) or not REV.fullmatch(review["reviewedRevision"])
+            or review["scopeSHA256"]!=scope_sha or not re.fullmatch(r"[0-9a-f]{64}",scope_sha)
+            or any(review[k] is not True for k in ("sourceCorrespondenceVerified","noticesVerified",
+                "replacementInstructionsVerified","publisherReviewPassed","distributionApproved"))
+            or any(not isinstance(review[k],str) or not review[k].strip() for k in ("reviewer","reviewRecord"))
+            or review["windowsTrust"] not in ("signed-and-reviewed","unsigned-and-reviewed")):
+        raise ValueError("Distribution review does not approve these exact inputs")
+    offers=review["sourceOffers"]
+    if not isinstance(offers,list) or len(offers)<3 or len(offers)!=len(set(offers)):
+        raise ValueError("Missing native and upstream source offers")
+    for url in offers:source_url(url)
+    if not {SOURCE_PREFIX+"mongrel-hud-third-party-source-qt-6.8.3",
+            SOURCE_PREFIX+"mongrel-hud-third-party-source-python-deps-v1"}<=set(offers):
+        raise ValueError("Reviewed source offers omit retained Qt or Python sources")
+    return review
+
+def authorized_review(scope_sha):
+    revision=auth_environment()
+    if not APPROVAL.is_file():raise RuntimeError("Public distribution review has not been completed: "+str(APPROVAL))
+    review=check_review(json.loads(APPROVAL.read_text(encoding="utf-8")),scope_sha)
+    # The review itself may be committed after the reviewed app source,
+    # but never authorize a change to source, packaging or workflow inputs.
+    ancestor=subprocess.run(["git","merge-base","--is-ancestor",review["reviewedRevision"],revision],cwd=ROOT)
+    if ancestor.returncode:raise ValueError("Reviewed revision is not in official main history")
+    diff=subprocess.run(["git","diff","--quiet",review["reviewedRevision"],revision,"--",
+        "experiments/overlay-renderer","downloads/mongrel-hud","shared/icons","scripts",
+        ".github/workflows/build-overlay-candidate.yml"],cwd=ROOT)
+    if diff.returncode:raise ValueError("Application or packaging changed after the reviewed revision")
+    return revision,review
+
+def verify_windows_trust(review,hud,updater):
+    if sys.platform!="win32":raise RuntimeError("Public Windows preparation requires Windows")
+    expected="Valid" if review["windowsTrust"]=="signed-and-reviewed" else "NotSigned"
+    for path in (hud,updater):
+        env=os.environ.copy()
+        env["MONGREL_REVIEW_EXE"]=str(Path(path).resolve())
+        powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+        result=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",
+            "(Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE).Status.ToString()"],
+            env=env,check=True,capture_output=True,text=True,timeout=30)
+        if result.stdout.strip()!=expected:raise ValueError("Windows trust status differs from reviewed publisher state")
+
+def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,updater):
+    scope_sha=digest(scope(bundle,notices,evidence,hud))
+    revision,review=authorized_review(scope_sha)
+    verify_windows_trust(review,hud,updater)
+    destination=Path(destination)
+    destination.mkdir(parents=True,exist_ok=False)
+    sequence=int(os.environ["GITHUB_RUN_NUMBER"])
+    # Copy the unchanged qualification notices plus the independent review and
+    # source offer. Do not relabel the underlying evidence as approval.
+    staged=destination.parent/"reviewed-notices"
+    shutil.copytree(notices,staged)
+    (staged/"distribution-review.json").write_bytes(json_bytes(review))
+    (staged/"source-offer.txt").write_text("\n".join(review["sourceOffers"])+"\n",encoding="utf-8")
+    try:
+        # Construct a fresh public package from this run's qualified prebuilt
+        # files; never edit or promote an earlier qualification archive.
+        offer=_pack_archive(destination/PACKAGE,hud=hud,renderer=renderer,layout=layout,
+            proof=proof,notices=staged,commit=revision,sequence=sequence,updater=updater,
+            qualification_only=False)
+        shutil.copyfile(updater,destination/SETUP)
+        with zipfile.ZipFile(destination/NOTICES,"x",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+            for folder,prefix in ((staged,"hud-and-setup/"),(Path(bundle)/"notices","renderer/")):
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file():z.write(path,prefix+path.relative_to(folder).as_posix())
+        receipt={"schema":1,"commit":revision,"sequence":sequence,"scopeSHA256":scope_sha,
+                 "reviewSHA256":digest(review),"offer":offer,
+                 "assets":{name:{"size":(destination/name).stat().st_size,
+                    "digest":"sha256:"+sha(destination/name)} for name in (SETUP,PACKAGE,NOTICES)}}
+        (destination/RECEIPT).write_bytes(json_bytes(receipt))
+        # Test public-format acceptance using actual public bytes before upload.
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            extract_verified(destination/PACKAGE,Path(temp),offer)
+    finally:shutil.rmtree(staged,ignore_errors=True)
+
+def gh(*args,check=True):
+    return subprocess.run(["gh",*args],check=check,capture_output=True,text=True)
+
+def verified_subset(assets,wanted):
+    seen=set()
+    for a in assets:
+        name=a.get("name")
+        if (name not in wanted or name in seen or a.get("state")!="uploaded" or
+                any(a.get(k)!=v for k,v in wanted[name].items())):
+            raise ValueError("Unknown or unverified advanced release asset")
+        seen.add(name)
+    return seen
+
+def publish(folder):
+    folder=Path(folder)
+    receipt=json.loads((folder/RECEIPT).read_text(encoding="utf-8"))
+    revision,review=authorized_review(receipt["scopeSHA256"])
+    if (receipt["schema"]!=1 or receipt["commit"]!=revision or receipt["reviewSHA256"]!=digest(review)
+            or receipt["sequence"]!=int(os.environ["GITHUB_RUN_NUMBER"])):
+        raise ValueError("Publication receipt not from the current verified main build")
+    offer=validate_offer(receipt["offer"])
+    if offer["commit"]!=revision or offer["sequence"]!=receipt["sequence"]:raise ValueError("Wrong build offer")
+    wanted=receipt["assets"]
+    if set(wanted)!={SETUP,PACKAGE,NOTICES} or {p.name for p in folder.iterdir()}!={SETUP,PACKAGE,NOTICES,RECEIPT}:
+        raise ValueError("Unexpected release staging assets")
+    for name,d in wanted.items():
+        if d!={"size":(folder/name).stat().st_size,"digest":"sha256:"+sha(folder/name)}:
+            raise ValueError("Release asset checksum mismatch")
+    if wanted[PACKAGE]!={"size":offer["size"],"digest":"sha256:"+offer["sha256"]}:
+        raise ValueError("Release package changed after qualification")
+    wanted[RECEIPT]={"size":(folder/RECEIPT).stat().st_size,"digest":"sha256:"+sha(folder/RECEIPT)}
+    tag=TAG_PREFIX+revision[:12]
+    # Refuse to modify any existing published release. Draft upload can be
+    # resumed only when its exact identity/metadata and assets match.
+    body=("Advanced HUD build sequence: "+str(receipt["sequence"])+"\n"
+          "Advanced HUD commit: "+revision+"\n"
+          "Advanced HUD distribution: approved\n\n"
+          "Download the Windows setup executable. Third-party notices are available as a separate asset.\n"
+          "Windows publisher review: "+review["windowsTrust"]+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
+    def current():
+        r=gh("release","view",tag,"--repo",REPO,"--json","databaseId,isDraft,isPrerelease,tagName,body",check=False)
+        if r.returncode:return None
+        meta=json.loads(r.stdout)
+        if meta["tagName"]!=tag or not meta["isPrerelease"] or meta["body"].strip()!=body.strip():
+            raise ValueError("Release tag is occupied by different metadata")
+        return meta
+    meta=current()
+    if meta is None:
+        gh("release","create",tag,"--repo",REPO,"--target",revision,"--draft","--prerelease","--latest=false",
+           "--title","Mongrel HUD Advanced · build "+str(receipt["sequence"]),"--notes",body)
+        meta=current()
+    if meta is None:raise RuntimeError("Public draft not found")
+    def assets():return json.loads(gh("api",f"repos/{REPO}/releases/{int(meta['databaseId'])}/assets?per_page=100").stdout)
+    missing=set(wanted)-verified_subset(assets(),wanted)
+    if missing and not meta["isDraft"]:raise RuntimeError("Refusing to overwrite published assets")
+    for name in sorted(missing):gh("release","upload",tag,str(folder/name),"--repo",REPO)
+    for attempt in range(5):
+        try:
+            if verified_subset(assets(),wanted)==set(wanted):break
+        except ValueError:
+            if attempt==4:raise
+        if attempt==4:raise RuntimeError("Public release asset verification failed")
+        time.sleep(5)
+    if meta["isDraft"]:gh("release","edit",tag,"--repo",REPO,"--draft=false","--prerelease","--latest=false")
+    confirmed=current()
+    if not confirmed or confirmed["isDraft"] or verified_subset(assets(),wanted)!=set(wanted):
+        raise RuntimeError("Publication not confirmed")
+    print("Verified setup: https://github.com/"+REPO+"/releases/download/"+tag+"/"+SETUP)
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder",type=Path)
+    args=parser.parse_args()
+    publish(args.folder)

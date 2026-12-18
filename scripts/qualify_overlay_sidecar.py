@@ -193,6 +193,10 @@ def main():
                 "separateHudRuntimeQualification":True,
                 "versionedUpdaterQualification":True,
                 "qualificationProof":installed_proof},indent=2),encoding="utf-8")
+            from advanced_hud_public_release import scope,digest,prepare
+            scoped=scope(bundle,ROOT/"hud-package-notices",evidence,candidate)
+            (evidence/"release-scope.json").write_text(json.dumps({"scopeSHA256":digest(scoped),
+                "scope":scoped,"distributionApproved":False},indent=2),encoding="utf-8")
             print("Frozen Windows setup installed and qualified the actual prebuilt HUD and renderer",flush=True)
             # Exercise real user-managed parent/child launch from an independent
             # copy with a changed notice file. This proves separation/launch,
@@ -213,6 +217,11 @@ def main():
             assert proof.get("studioLaunch") is True and proof.get("disabled") is True and proof.get("legacyVisibilityTest") is True
             assert pointer(root)["active"]==commit
         assert verify(path,commit)==manifest
+        if os.environ.get("MONGREL_HUD_PUBLIC_RELEASE")=="true":
+            if len(sys.argv)!=3:raise RuntimeError("Public release requires full Windows qualification")
+            prepare(ROOT/"advanced-release-staging",bundle=bundle,hud=candidate,
+                renderer=archive,layout=starter,proof=report,notices=ROOT/"hud-package-notices",
+                evidence=evidence,updater=setup)
         print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
 
 if __name__=="__main__": main()

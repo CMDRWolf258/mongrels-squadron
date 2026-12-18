@@ -46,8 +46,9 @@ def valid_release(m,*,qualification=False):
     # Official distribution must keep the HUD's dependency runtime separable
     # from the executable. Existing historical qualification fixtures remain
     # readable only in explicit qualification mode.
-    if not m["qualificationOnly"] and (UPDATER not in rows or not any(name.startswith(RUNTIME) for name in rows)):
-        raise ValueError("Release must include a versioned updater and separately replaceable HUD runtime")
+    if not m["qualificationOnly"] and (UPDATER not in rows or not any(name.startswith(RUNTIME) for name in rows)
+            or not {"hud-notices/distribution-review.json","hud-notices/source-offer.txt"}<=set(rows)):
+        raise ValueError("Release must include its reviewed notices, versioned updater and separable HUD runtime")
     seen=set()
     for name,r in rows.items():
         safe_name(name)
@@ -69,8 +70,14 @@ def check_proof(path):
         raise ValueError("Packaged advanced HUD qualification missing")
     return evidence
 
-def pack_qualification(destination,*,hud,renderer,layout,proof,notices,commit,sequence,updater=None):
+def pack_qualification(destination,**inputs):
     """Create an internal package only, with no public publication authority."""
+    return _pack_archive(destination,qualification_only=True,**inputs)
+
+def _pack_archive(destination,*,hud,renderer,layout,proof,notices,commit,sequence,updater=None,qualification_only):
+    # Public callers must first validate the committed exact-scope review in
+    # scripts/advanced_hud_public_release.py. Qualification cannot opt out.
+    if type(qualification_only) is not bool:raise ValueError("Invalid distribution channel")
     check_proof(proof)
     validate_runtime_profiles(load(layout))
     given={HUD:Path(hud),RENDERER:Path(renderer),LAYOUT:Path(layout),PROOF:Path(proof)}
@@ -98,7 +105,7 @@ def pack_qualification(destination,*,hud,renderer,layout,proof,notices,commit,se
             raise ValueError("Unsafe source package file")
         rows[name]={"size":path.stat().st_size,"sha256":sha(path)}
     manifest=valid_release({"schema":1,"channel":CHANNEL,"commit":commit,"sequence":sequence,
-                            "qualificationOnly":True,"files":rows},qualification=True)
+                            "qualificationOnly":qualification_only,"files":rows},qualification=qualification_only)
     destination=Path(destination)
     with zipfile.ZipFile(destination,"x",compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
         for name,path in sorted(given.items()):
