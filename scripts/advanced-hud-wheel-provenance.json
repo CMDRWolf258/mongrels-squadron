@@ -1,0 +1,1181 @@
+{
+  "schema": 1,
+  "qualificationArtifact": 17271781218,
+  "sourceScopeSHA256": "abf0d1a6ea6df224e6904aa0f01f2d80b93434308601dcc7f83d6a9503140dac",
+  "wheels": [
+    {
+      "project": "PySide6_Essentials",
+      "version": "6.8.3",
+      "filename": "PySide6_Essentials-6.8.3-cp39-abi3-win_amd64.whl",
+      "sha256": "3c0fae5550aff69f2166f46476c36e0ef56ce73d84829eac4559770b0c034b07",
+      "members": [
+        {
+          "member": "PySide6/msvcp140_1.dll",
+          "packagedPath": "_internal/PySide6/MSVCP140_1.dll",
+          "sha256": "b5730e2601752205a35b5ea8b387942aafec3485f8b602749fc50a9a8fc13a41"
+        },
+        {
+          "member": "PySide6/msvcp140_2.dll",
+          "packagedPath": "_internal/PySide6/MSVCP140_2.dll",
+          "sha256": "5a3acd58b316ea45fccd2e4d707a919f009d66eb5588e3dbacf8c3fbab8f4649"
+        },
+        {
+          "member": "PySide6/msvcp140.dll",
+          "packagedPath": "_internal/PySide6/MSVCP140.dll",
+          "sha256": "2a2aef1d8ccb312edb33554e3db0ac8c158957dc3e31faf5de02b3eab340afcc"
+        },
+        {
+          "member": "PySide6/opengl32sw.dll",
+          "packagedPath": "_internal/PySide6/opengl32sw.dll",
+          "sha256": "0fe371cb37260efa36442c1b940aa7f8a98528380d4dc2523c7c3c020c57cc47"
+        },
+        {
+          "member": "PySide6/pyside6.abi3.dll",
+          "packagedPath": "_internal/PySide6/pyside6.abi3.dll",
+          "sha256": "85c1a0c3303191cbaa18e8b52f813223b62ab1c34cacc3669c450a70f898cbd5"
+        },
+        {
+          "member": "PySide6/pyside6qml.abi3.dll",
+          "packagedPath": "_internal/PySide6/pyside6qml.abi3.dll",
+          "sha256": "61789219bb22f6fc2cb4d449d7bf7fbbfeb635c5a24ecb98ecbba934e1017a71"
+        },
+        {
+          "member": "PySide6/Qt6Concurrent.dll",
+          "packagedPath": "_internal/PySide6/Qt6Concurrent.dll",
+          "sha256": "f065331110b0bce4547bcce492f1d0234ca9b65daa9138786046e4833fd7cd52"
+        },
+        {
+          "member": "PySide6/Qt6Core.dll",
+          "packagedPath": "_internal/PySide6/Qt6Core.dll",
+          "sha256": "6965720757c87788c1701b236b8157270f3ea9b7d5eaf2d1297b21803fc3b000"
+        },
+        {
+          "member": "PySide6/Qt6Gui.dll",
+          "packagedPath": "_internal/PySide6/Qt6Gui.dll",
+          "sha256": "428e11074a3764184f06bd437779f483f5c754c8c8de5a6cda94d9ed108a4789"
+        },
+        {
+          "member": "PySide6/Qt6LabsAnimation.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsAnimation.dll",
+          "sha256": "450c167c736a40db78518f38e235df87036f56d07366be98b69b8c669494e4d1"
+        },
+        {
+          "member": "PySide6/Qt6LabsFolderListModel.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsFolderListModel.dll",
+          "sha256": "9d9728f4949b63e5d1d5b54d454cb15079bc6317fa59dcddd57de8b30c25d319"
+        },
+        {
+          "member": "PySide6/Qt6LabsPlatform.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsPlatform.dll",
+          "sha256": "0a3739194a711dcc4df1dc7dac7295dcd9f769ccd610e45c1a91ab55a140aef1"
+        },
+        {
+          "member": "PySide6/Qt6LabsQmlModels.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsQmlModels.dll",
+          "sha256": "6c694d47a86b3a4faac8871105c204aab7611356ca8402845c6c94fb55743e51"
+        },
+        {
+          "member": "PySide6/Qt6LabsSettings.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsSettings.dll",
+          "sha256": "e2ec3e5f94c617da52278426895c1f019501e1be21020f3ecf271d10b59c5557"
+        },
+        {
+          "member": "PySide6/Qt6LabsSharedImage.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsSharedImage.dll",
+          "sha256": "b7eecd351601da07e4f5198f54cbc2e2a57768c26fcb37b67de148f524ab9fba"
+        },
+        {
+          "member": "PySide6/Qt6LabsWavefrontMesh.dll",
+          "packagedPath": "_internal/PySide6/Qt6LabsWavefrontMesh.dll",
+          "sha256": "0f57f4a408c38ce489a060eb3b5898cd81ba584cf5e754f3b28b5e5fac82eff3"
+        },
+        {
+          "member": "PySide6/Qt6Network.dll",
+          "packagedPath": "_internal/PySide6/Qt6Network.dll",
+          "sha256": "89c144105c64aafa38d35ce715cd8ec6a3a642ecf9b363dbf68eb03edbd64d28"
+        },
+        {
+          "member": "PySide6/Qt6OpenGL.dll",
+          "packagedPath": "_internal/PySide6/Qt6OpenGL.dll",
+          "sha256": "b6295ac286f3c999aea68ffb1ed5d80879f6eff3556e1f42def8127eba5d1691"
+        },
+        {
+          "member": "PySide6/Qt6OpenGLWidgets.dll",
+          "packagedPath": "_internal/PySide6/Qt6OpenGLWidgets.dll",
+          "sha256": "fbc014e70e431375ae21262cab41a1bcca294be42b0b7dd31532cc23e7ac318c"
+        },
+        {
+          "member": "PySide6/Qt6PrintSupport.dll",
+          "packagedPath": "_internal/PySide6/Qt6PrintSupport.dll",
+          "sha256": "d0cb3f3385c1d5cb15c5ea71d60bf6a178c34a59444c45221eb172eca5955f12"
+        },
+        {
+          "member": "PySide6/Qt6Qml.dll",
+          "packagedPath": "_internal/PySide6/Qt6Qml.dll",
+          "sha256": "c98baa60e1c794cd00326491d4e0a184b8f1062d9998a1e9245b37ffd19bfe3a"
+        },
+        {
+          "member": "PySide6/Qt6QmlCore.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlCore.dll",
+          "sha256": "72752c93fdc4dd7ac56bbee7dc84303732f75f0ecdff14484473bdd13bad81ba"
+        },
+        {
+          "member": "PySide6/Qt6QmlLocalStorage.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlLocalStorage.dll",
+          "sha256": "1397bbebd1aa24709c9fcdd0c7747c6df3af5336858d0633ca061e60afe11e91"
+        },
+        {
+          "member": "PySide6/Qt6QmlMeta.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlMeta.dll",
+          "sha256": "2c98675da65571c05ffc660985292f58863039c233268212581b99b9634da317"
+        },
+        {
+          "member": "PySide6/Qt6QmlModels.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlModels.dll",
+          "sha256": "8aad6056795de3ade68d75367b944862f1984ba8cd4fc1109e4d3ec75dc86ae3"
+        },
+        {
+          "member": "PySide6/Qt6QmlNetwork.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlNetwork.dll",
+          "sha256": "ea90590112d470a3680e3322a60bc2d344e41ac9d68ae59b94d620854fd9b8f6"
+        },
+        {
+          "member": "PySide6/Qt6QmlWorkerScript.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlWorkerScript.dll",
+          "sha256": "819c5810ff260bc5c64491e421540b5628138b917fe50a2776486ee692e34791"
+        },
+        {
+          "member": "PySide6/Qt6QmlXmlListModel.dll",
+          "packagedPath": "_internal/PySide6/Qt6QmlXmlListModel.dll",
+          "sha256": "ef837bfab4add173ccdcb349e93a705a80cd76f99a87cf73e93e96a9f6d9fbf0"
+        },
+        {
+          "member": "PySide6/Qt6Quick.dll",
+          "packagedPath": "_internal/PySide6/Qt6Quick.dll",
+          "sha256": "2454bae3ee29fa76b3abe0f9d6ce6fc55630a01b400892f79511add3ebe78601"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2.dll",
+          "sha256": "b24953faa437d977c400e20b5e058e7de39afe25e8e07a72abed85b710dca85e"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2Basic.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2Basic.dll",
+          "sha256": "bdc508e982f861bd6eb52fbbc66e322c87b342591380c2507875ad3d62b42e9f"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2BasicStyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2BasicStyleImpl.dll",
+          "sha256": "c11416bb615a99e639cf4d4afae9396007a98da9310e1a472a3e02783e72b94b"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2FluentWinUI3StyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2FluentWinUI3StyleImpl.dll",
+          "sha256": "4b2360861da0ea14dca06a184b4183b1dbbd2a002c267d43f6d15ce0f8bee7bc"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2Fusion.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2Fusion.dll",
+          "sha256": "6a585edf158804fa593b71d3ef949bdd63d930d5da7b12737384008bf2b88597"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2FusionStyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2FusionStyleImpl.dll",
+          "sha256": "26effb55a1480732d94b6a38116ce3a882b9cc0fe8213396496936ce8397afa7"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2Imagine.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2Imagine.dll",
+          "sha256": "d6fbb278cd1c0233bb58deb1356e0a99e3b0a0082b722f1345c25392cc148ece"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2ImagineStyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2ImagineStyleImpl.dll",
+          "sha256": "c7eb95161cc2812bcb9799e0c7c1115fab5a59414359101b251c9e320daf109e"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2Impl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2Impl.dll",
+          "sha256": "8f5ec1eafd2d6c148e072b281975ab62166536faaf01a35d2c938ee5c8f7b524"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2Material.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2Material.dll",
+          "sha256": "40f64458a15f2b5e58528371dafa16c36a30f3379d0449a453a7a02c453380cd"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2MaterialStyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2MaterialStyleImpl.dll",
+          "sha256": "9ce915d4724fb2e9758796effd27b3f4b894ca99fa7ff026578ac0b1148f4fbc"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2Universal.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2Universal.dll",
+          "sha256": "c0a4dd3abac8b283d8cba37d0bb8cdb73259977f5278456b54590f96d9d0d7a1"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2UniversalStyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2UniversalStyleImpl.dll",
+          "sha256": "e506c3b9b4bf75464fafb089d2f4a16c35ad3a2d3513b4dd4800f3272061225d"
+        },
+        {
+          "member": "PySide6/Qt6QuickControls2WindowsStyleImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickControls2WindowsStyleImpl.dll",
+          "sha256": "921011c048cd8122df02d6c220b66064205ca4209617a2b0095450039b592d2d"
+        },
+        {
+          "member": "PySide6/Qt6QuickDialogs2.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickDialogs2.dll",
+          "sha256": "5abe264c8622a973e15c70673e89807a01a9ae0886b324ff8ff7196a65042f62"
+        },
+        {
+          "member": "PySide6/Qt6QuickDialogs2QuickImpl.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickDialogs2QuickImpl.dll",
+          "sha256": "923e432d4c2b13784a137afd748ad3a90743b17999fb3f5c8cc07080a2871f95"
+        },
+        {
+          "member": "PySide6/Qt6QuickDialogs2Utils.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickDialogs2Utils.dll",
+          "sha256": "519d4fe4dce7dc6721ca3fe8107680bbad00f4870ee15ebf7438d74fe0511dd2"
+        },
+        {
+          "member": "PySide6/Qt6QuickEffects.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickEffects.dll",
+          "sha256": "9955e0f68109a4d2b3fd767aa7593e7586df446051a4b67ee6525c98b4605fd0"
+        },
+        {
+          "member": "PySide6/Qt6QuickLayouts.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickLayouts.dll",
+          "sha256": "7ffb13d7183220a6b68bc4806e70e712549334956a2eb684631f8e2f4f1f099c"
+        },
+        {
+          "member": "PySide6/Qt6QuickParticles.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickParticles.dll",
+          "sha256": "338cbc564ce51ebbd5131ca410478a60145907aaa00a7e3a0df3e4bcabfc40e0"
+        },
+        {
+          "member": "PySide6/Qt6QuickShapes.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickShapes.dll",
+          "sha256": "a70e08a313196481213e1acb502f20c052160e29b10cc9df824662e25d2e9ddd"
+        },
+        {
+          "member": "PySide6/Qt6QuickTemplates2.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickTemplates2.dll",
+          "sha256": "66e3b6067c54820bb7c947a6bb28920773e3f5c502a9ea0d2cd0d10c6120e087"
+        },
+        {
+          "member": "PySide6/Qt6QuickTest.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickTest.dll",
+          "sha256": "8d7fbb2a2811857848995ce54024b920bb27ef9efbd5d69e889f0864fd2f5b58"
+        },
+        {
+          "member": "PySide6/Qt6QuickVectorImage.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickVectorImage.dll",
+          "sha256": "466b2026819f4d62fdfc005ae4f9b49bcd98786479ccfcaa1a15395587211f85"
+        },
+        {
+          "member": "PySide6/Qt6QuickVectorImageGenerator.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickVectorImageGenerator.dll",
+          "sha256": "2aa970042aaf49ec843fe4e19231e679d61c9d5893319c04bfd8896d52ba892b"
+        },
+        {
+          "member": "PySide6/Qt6QuickWidgets.dll",
+          "packagedPath": "_internal/PySide6/Qt6QuickWidgets.dll",
+          "sha256": "3cb593a2f721ac2529641c4e9dca099433d9535f11c9f9268eb668f0d5f065cb"
+        },
+        {
+          "member": "PySide6/Qt6Sql.dll",
+          "packagedPath": "_internal/PySide6/Qt6Sql.dll",
+          "sha256": "fab3512fa529558fb1bab8e3bdc4f5fcd2dce28ddbc4dfc6d7a6ce332cb71cf1"
+        },
+        {
+          "member": "PySide6/Qt6Svg.dll",
+          "packagedPath": "_internal/PySide6/Qt6Svg.dll",
+          "sha256": "92f4e42c483922ebe77fd620a8935a7cf4894c947809b5729e6c49f3be1f9fe5"
+        },
+        {
+          "member": "PySide6/Qt6Test.dll",
+          "packagedPath": "_internal/PySide6/Qt6Test.dll",
+          "sha256": "c82b0e0944f1eb2c56426f58233785266ccf4163768db55409f57d26dd82c233"
+        },
+        {
+          "member": "PySide6/Qt6Widgets.dll",
+          "packagedPath": "_internal/PySide6/Qt6Widgets.dll",
+          "sha256": "85023696a1f024a8af06736b50afa44395d7b9ecb6462284fc4bd6363f27510f"
+        },
+        {
+          "member": "PySide6/QtCore.pyd",
+          "packagedPath": "_internal/PySide6/QtCore.pyd",
+          "sha256": "ba4413c25ecc3fb6f0456287ce8dd32c72225a45f42a0aa96f91c4a650a96b65"
+        },
+        {
+          "member": "PySide6/QtGui.pyd",
+          "packagedPath": "_internal/PySide6/QtGui.pyd",
+          "sha256": "8934ae4a884f87990b30bdb1bf8395aea2a3fb558f472ee5c1890e879e59baab"
+        },
+        {
+          "member": "PySide6/QtNetwork.pyd",
+          "packagedPath": "_internal/PySide6/QtNetwork.pyd",
+          "sha256": "aa2e3d5c6d70be932de8037108881e221eb007c8e61c257ce9a17573046bf6eb"
+        },
+        {
+          "member": "PySide6/QtOpenGL.pyd",
+          "packagedPath": "_internal/PySide6/QtOpenGL.pyd",
+          "sha256": "0717a36a661ce8ea00690b48c443a39d0813cdf34e4203d6e3594ac4caeca9b0"
+        },
+        {
+          "member": "PySide6/QtPrintSupport.pyd",
+          "packagedPath": "_internal/PySide6/QtPrintSupport.pyd",
+          "sha256": "d1d38067d48d9b38311f63c9329e6a7e2a7019a26458ca95ee9153e83a8b7071"
+        },
+        {
+          "member": "PySide6/QtQml.pyd",
+          "packagedPath": "_internal/PySide6/QtQml.pyd",
+          "sha256": "ed4a305b6766b8b6b589c7b3fd4f454d563e861cd2b7628884824c28dc582804"
+        },
+        {
+          "member": "PySide6/QtQuick.pyd",
+          "packagedPath": "_internal/PySide6/QtQuick.pyd",
+          "sha256": "993df4f33d72351914dab13d34c4cea58482eb1337a60b3fed89c73ee65d867d"
+        },
+        {
+          "member": "PySide6/QtQuickWidgets.pyd",
+          "packagedPath": "_internal/PySide6/QtQuickWidgets.pyd",
+          "sha256": "3e228a5c519442476f081b6f4b647e5233f8ee2d5876457c8d71e429234ad0b7"
+        },
+        {
+          "member": "PySide6/QtWidgets.pyd",
+          "packagedPath": "_internal/PySide6/QtWidgets.pyd",
+          "sha256": "ae79cc3e2715b18aa8800508bccd953eca7e627256302748aa7f8ba6c8717211"
+        },
+        {
+          "member": "PySide6/vcruntime140_1.dll",
+          "packagedPath": "_internal/PySide6/VCRUNTIME140_1.dll",
+          "sha256": "ac1a338047211cc6def2330b7e9f866260ce4ab50c43b858f156960b39846ca5"
+        },
+        {
+          "member": "PySide6/vcruntime140.dll",
+          "packagedPath": "_internal/PySide6/VCRUNTIME140.dll",
+          "sha256": "7516a369770fce4c993c0aa6a91f872e8e97873e85866851ae7351eb1dfed528"
+        },
+        {
+          "member": "PySide6/plugins/generic/qtuiotouchplugin.dll",
+          "packagedPath": "_internal/PySide6/plugins/generic/qtuiotouchplugin.dll",
+          "sha256": "90242fb658271dc38bd0dc289c58ca079639965215be4be4746777c4d5059135"
+        },
+        {
+          "member": "PySide6/plugins/iconengines/qsvgicon.dll",
+          "packagedPath": "_internal/PySide6/plugins/iconengines/qsvgicon.dll",
+          "sha256": "baa0248836e27d91ad66397607b5280d2187fc75770f7876a68ec356956c5620"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qgif.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qgif.dll",
+          "sha256": "30aa3806f180711a99abc10e7cd87f5f66c343e403818d6b3fe44094997e843b"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qicns.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qicns.dll",
+          "sha256": "978dc62225a39e8e17dabaaa8d933eb1c07287d60e83419267578721941735e6"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qico.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qico.dll",
+          "sha256": "9b542b13094a4b4eb35845d0e0166b7c8e8146b4fddab855831d614dc2c18d85"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qjpeg.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qjpeg.dll",
+          "sha256": "3d82445b652c653282237350d41455faec8b1b13728ad04cc0e3a53ed89ee909"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qpdf.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qpdf.dll",
+          "sha256": "167b743c6151ab5b2870d16a59e6423e3c43d1ab3ca9d58208485c3b689ccdb9"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qsvg.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qsvg.dll",
+          "sha256": "c3dcee56ec4df373c9f0261ac1e7fe76e9a7460b0658d0bdb02c5c42ab0171d1"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qtga.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qtga.dll",
+          "sha256": "af96e94d49bafc216d53480caa362aa08502f5dfc3a40bd6a2793b982304ee87"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qtiff.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qtiff.dll",
+          "sha256": "47671b3990344c9aec8264f2b54718661977f8200f95ea030fe107526ae59430"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qwbmp.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qwbmp.dll",
+          "sha256": "6e5070e1b45968d995b40b9383fb5a7483e9a77e235da3f9ed46d01f3d2985ef"
+        },
+        {
+          "member": "PySide6/plugins/imageformats/qwebp.dll",
+          "packagedPath": "_internal/PySide6/plugins/imageformats/qwebp.dll",
+          "sha256": "614edf5eb9ffd6e5d037d95c2c98118732419b76603e1a330f748c2aeaa8e1d8"
+        },
+        {
+          "member": "PySide6/plugins/networkinformation/qnetworklistmanager.dll",
+          "packagedPath": "_internal/PySide6/plugins/networkinformation/qnetworklistmanager.dll",
+          "sha256": "bee235ee6d177d3da62b8698143051e22472fa247e495e4d49b00de4a2639df7"
+        },
+        {
+          "member": "PySide6/plugins/platforms/qdirect2d.dll",
+          "packagedPath": "_internal/PySide6/plugins/platforms/qdirect2d.dll",
+          "sha256": "84e5dc2bb8b085fb356c58ee1433b4d0564d65d478d92d4dd949e1a2dc3e6f2d"
+        },
+        {
+          "member": "PySide6/plugins/platforms/qminimal.dll",
+          "packagedPath": "_internal/PySide6/plugins/platforms/qminimal.dll",
+          "sha256": "63ce9866d9d02224695732c4f9778548e7037505ec0674b85b451a3d493f1abd"
+        },
+        {
+          "member": "PySide6/plugins/platforms/qoffscreen.dll",
+          "packagedPath": "_internal/PySide6/plugins/platforms/qoffscreen.dll",
+          "sha256": "9d797246a110199856ecb046f171959c3428313716a524a17f7d8aac865daf79"
+        },
+        {
+          "member": "PySide6/plugins/platforms/qwindows.dll",
+          "packagedPath": "_internal/PySide6/plugins/platforms/qwindows.dll",
+          "sha256": "3fc5e6acb36a916aff3029c05d07fed89234394268f1467e3b6f7284b820def4"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_debugger.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_debugger.dll",
+          "sha256": "b0071b7ae9b61740ca6f3c6ecc122b86b641e6f744dd7e4369e021e2f4f300a7"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_inspector.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_inspector.dll",
+          "sha256": "dd878657b406201c225c64e3bbdd92832709b90692d4f84e2520ae3a4a4cb038"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_local.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_local.dll",
+          "sha256": "ef8b302e2a5d4d3c903067e5980f399b0f4f11a14dcf1d2478cf6ee19ee54aee"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_messages.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_messages.dll",
+          "sha256": "3d8a4c729aa9dc869f3631c591113c4b0a8f3e3052c913c45ef937a4cc10b84a"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_native.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_native.dll",
+          "sha256": "fea3c46ccc04fb8ede22cd328b66e845566770e0c5bf1a47e59777638fdb2eed"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_nativedebugger.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_nativedebugger.dll",
+          "sha256": "ef6df6e79fdc2555f32f10ec413342fe5a9f2488115418337788296154824a75"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_preview.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_preview.dll",
+          "sha256": "41b411ce07478259a55571d5a3c7eedf51873f992ecba4912392ee5f5655365f"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_profiler.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_profiler.dll",
+          "sha256": "70051e7b67768d1bc043af834cbdb0edb2e80d5145825cbe91eb27821d3b9343"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_quickprofiler.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_quickprofiler.dll",
+          "sha256": "7ab9b2f051012d85ecd0e1d3c525f53417eb4ca280cfa1c5efb77981763a501c"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_server.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_server.dll",
+          "sha256": "29f75cc54dabd1ae104e1ed02b439aa793ee26d7408550dc374129375bc45431"
+        },
+        {
+          "member": "PySide6/plugins/qmltooling/qmldbg_tcp.dll",
+          "packagedPath": "_internal/PySide6/plugins/qmltooling/qmldbg_tcp.dll",
+          "sha256": "0785622fbf4dca24e8511400557388fd3d8a403ef7d7439c59a07b5bbb4bcada"
+        },
+        {
+          "member": "PySide6/plugins/styles/qmodernwindowsstyle.dll",
+          "packagedPath": "_internal/PySide6/plugins/styles/qmodernwindowsstyle.dll",
+          "sha256": "f3aab945da37da86df3cbd418b172889993be49e2a3789a07645d40ccde23bec"
+        },
+        {
+          "member": "PySide6/plugins/tls/qcertonlybackend.dll",
+          "packagedPath": "_internal/PySide6/plugins/tls/qcertonlybackend.dll",
+          "sha256": "17998a88f8e85cd72525778f6ed8958c3f78fc24b162e13586d774a17c709ea7"
+        },
+        {
+          "member": "PySide6/plugins/tls/qopensslbackend.dll",
+          "packagedPath": "_internal/PySide6/plugins/tls/qopensslbackend.dll",
+          "sha256": "0d6136cb06e6270497b2636115401344d962e49ca07c2e76bdd93e24313d3ee4"
+        },
+        {
+          "member": "PySide6/plugins/tls/qschannelbackend.dll",
+          "packagedPath": "_internal/PySide6/plugins/tls/qschannelbackend.dll",
+          "sha256": "36dcb0e1952782188a344ee7a10eb8cd594ba83916efd8c31b5fdd16134b0d20"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/animation/labsanimationplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/animation/labsanimationplugin.dll",
+          "sha256": "427bfe7b25aafdfbdb2e44cdace7a993ee9fbf96513c4f909d87707cf6170d63"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/folderlistmodel/qmlfolderlistmodelplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/folderlistmodel/qmlfolderlistmodelplugin.dll",
+          "sha256": "5c4837263d092e04718d0fb6b4fee484eec8f0a32ac5d8a644484a61cf0d7dcc"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/platform/labsplatformplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/platform/labsplatformplugin.dll",
+          "sha256": "daf3dea05e68e2d7ca8dbd2a2bd9500a8ebffeef7882aee9c3008673ce114bb2"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/qmlmodels/labsmodelsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/qmlmodels/labsmodelsplugin.dll",
+          "sha256": "b7deab46f2d96e93c4f1e46ca480384259aa06503df297876a593f2bbadf484c"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/settings/qmlsettingsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/settings/qmlsettingsplugin.dll",
+          "sha256": "8b5cbd58ed0c3e3ad0bcf2504f1d36b0dfb92563e63eb37f13dba1392a69efac"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/sharedimage/sharedimageplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/sharedimage/sharedimageplugin.dll",
+          "sha256": "3e155e528e9d1073d50e1acd54a542d487fffc64fe5b77bb8b87ed528a01216a"
+        },
+        {
+          "member": "PySide6/qml/Qt/labs/wavefrontmesh/qmlwavefrontmeshplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt/labs/wavefrontmesh/qmlwavefrontmeshplugin.dll",
+          "sha256": "56507b7d97c9c20014bd9e282bc1480a610c24468c3edeba27f6e5faa891bd7e"
+        },
+        {
+          "member": "PySide6/qml/QtCore/qtqmlcoreplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtCore/qtqmlcoreplugin.dll",
+          "sha256": "5597f9d400d057206871f0a86f37b5c1fdb5aa04456a03972216950632889a5e"
+        },
+        {
+          "member": "PySide6/qml/QtNetwork/qmlnetworkplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtNetwork/qmlnetworkplugin.dll",
+          "sha256": "399c850605b1b5015c9912333b4496fe38bc20d6102bb90d54db79728c19c2b6"
+        },
+        {
+          "member": "PySide6/qml/QtQml/qmlplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQml/qmlplugin.dll",
+          "sha256": "20b732ce09e61428f6270016a8448344b363980570a0e6ac383e659ff30d9f11"
+        },
+        {
+          "member": "PySide6/qml/QtQml/Models/modelsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQml/Models/modelsplugin.dll",
+          "sha256": "0f3a631f4df56449cef617a9058a38f3cc84c5b7e189ad24e3bee1f9fc8f3801"
+        },
+        {
+          "member": "PySide6/qml/QtQml/StateMachine/qtqmlstatemachineplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQml/StateMachine/qtqmlstatemachineplugin.dll",
+          "sha256": "56f53653a16ff4abb1691c008db5511068fbd7bf86daa887a228e1aa48bd030a"
+        },
+        {
+          "member": "PySide6/qml/QtQml/WorkerScript/workerscriptplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQml/WorkerScript/workerscriptplugin.dll",
+          "sha256": "61f3cf40dd38d10908fcd190fcb9460f313682ebf6723c3914725eaaa1a43526"
+        },
+        {
+          "member": "PySide6/qml/QtQml/XmlListModel/qmlxmllistmodelplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQml/XmlListModel/qmlxmllistmodelplugin.dll",
+          "sha256": "009011a7b409778e5fa6813b29f1ff20eb19ca119e06bf925d18f558d9749d48"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/qtquick2plugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/qtquick2plugin.dll",
+          "sha256": "85281bd1b168bb5b44675cb0052b3a0f9b4d72a6a74e18c014bacc5ab0bde3b3"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/qtquickcontrols2plugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/qtquickcontrols2plugin.dll",
+          "sha256": "dbc4d6ebe2c9e79c54d04d06c2908958445864f73e96e5c51f75f41cfae2eb7c"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Basic/qtquickcontrols2basicstyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Basic/qtquickcontrols2basicstyleplugin.dll",
+          "sha256": "14258b2ffd31bcc36ad021f752bf36eb8c08aa8e005a2f496ede7a6123fac02c"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Basic/impl/qtquickcontrols2basicstyleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Basic/impl/qtquickcontrols2basicstyleimplplugin.dll",
+          "sha256": "5af9ab9e25e53701e651520904de306f68aa0b466919e4d9e2f69eabc4a8f45c"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/FluentWinUI3/qtquickcontrols2fluentwinui3styleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/FluentWinUI3/qtquickcontrols2fluentwinui3styleplugin.dll",
+          "sha256": "e672fa320e88075338eeddee74d02070eabd90d911ba72ac01866676cafcbd89"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/FluentWinUI3/impl/qtquickcontrols2fluentwinui3styleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/FluentWinUI3/impl/qtquickcontrols2fluentwinui3styleimplplugin.dll",
+          "sha256": "f794794f4a4c9027eaced08b8d1a915745c720c1b9c88c1fcdc5f9e1d1aa32cf"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Fusion/qtquickcontrols2fusionstyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Fusion/qtquickcontrols2fusionstyleplugin.dll",
+          "sha256": "3e9dbfef6e6b7af7e933d9217bff975f99b3d7b7edab3f3ae37eb0336f1ab333"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Fusion/impl/qtquickcontrols2fusionstyleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Fusion/impl/qtquickcontrols2fusionstyleimplplugin.dll",
+          "sha256": "83051d305961e43cb522105e75fc59e281f1f4574a96499da383fb1219dd6308"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Imagine/qtquickcontrols2imaginestyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Imagine/qtquickcontrols2imaginestyleplugin.dll",
+          "sha256": "f63635c4bb08598ba225b31dcba83c07236aa8c104a477eedc7af564230a960c"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Imagine/impl/qtquickcontrols2imaginestyleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Imagine/impl/qtquickcontrols2imaginestyleimplplugin.dll",
+          "sha256": "3e0ae8a6da808e047eca6bab7e62200bccbedef78739396270f7e9fd4646346b"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/impl/qtquickcontrols2implplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/impl/qtquickcontrols2implplugin.dll",
+          "sha256": "386c905b72c4b6c231c0aa3effe40aa42be65cb3293fe92f8f3d2e8f4849f1d0"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Material/qtquickcontrols2materialstyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Material/qtquickcontrols2materialstyleplugin.dll",
+          "sha256": "14bac934223b7471f2a22a8f92a4428216e00eddaffc7ee161056cfc38864fe6"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Material/impl/qtquickcontrols2materialstyleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Material/impl/qtquickcontrols2materialstyleimplplugin.dll",
+          "sha256": "d688f416074258460aa2b6664e04ef1e10b179d5555d6c5c4353a1ca64e02753"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Universal/qtquickcontrols2universalstyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Universal/qtquickcontrols2universalstyleplugin.dll",
+          "sha256": "7329667368c116264ddee05c546662e55428e26b738623b64b9a645993a898fe"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Universal/impl/qtquickcontrols2universalstyleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Universal/impl/qtquickcontrols2universalstyleimplplugin.dll",
+          "sha256": "eeba74743092c839c60de2b1ffa46978a0b4b126ba953aac5ce223ada063daa6"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Windows/qtquickcontrols2windowsstyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Windows/qtquickcontrols2windowsstyleplugin.dll",
+          "sha256": "512ad334d334f447e44bf1905da09038d96555571d16bbcfd6570a4c10cbd57e"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Controls/Windows/impl/qtquickcontrols2windowsstyleimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Controls/Windows/impl/qtquickcontrols2windowsstyleimplplugin.dll",
+          "sha256": "2a0e6814566b4311c320e0ec4bcaed9d44dc76a75fd1a9c1a67a7908120fd3d1"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Dialogs/qtquickdialogsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Dialogs/qtquickdialogsplugin.dll",
+          "sha256": "e946ab1f22886c16125f9f0c34225ffbf931c45cf2b93e9a6dcb52a27202c358"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Dialogs/quickimpl/qtquickdialogs2quickimplplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Dialogs/quickimpl/qtquickdialogs2quickimplplugin.dll",
+          "sha256": "3557b3cacfb9414d95dc8f1703c6dec8734998dda93b385b099023d3c40586e9"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Effects/effectsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Effects/effectsplugin.dll",
+          "sha256": "2f95b334ddf0ae9c4c6ffb344890020149656281c63e47a51c58d2b03965d616"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Layouts/qquicklayoutsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Layouts/qquicklayoutsplugin.dll",
+          "sha256": "5efb02a4b83989d7779031c234d6e5de57ed1c4cb8b455470b0b9345b20930d2"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/LocalStorage/qmllocalstorageplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/LocalStorage/qmllocalstorageplugin.dll",
+          "sha256": "7821a397b5f49177f5dd9973cf9e554868589557b9ed2a74e2c6912cb02e0aba"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/NativeStyle/qtquickcontrols2nativestyleplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/NativeStyle/qtquickcontrols2nativestyleplugin.dll",
+          "sha256": "2caf45c632e6c018c487bb0c340505a474f3b6ad19e56757259b6744f87a0332"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Particles/particlesplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Particles/particlesplugin.dll",
+          "sha256": "5be30ba72e469163d10be39d1c22fe6208455807c8b987f6ded98971e8458915"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Pdf/pdfquickplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Pdf/pdfquickplugin.dll",
+          "sha256": "4a61eaa47a60e9a27756b6081af467e7badffb07dc7037e315112a97eef5fcc1"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Scene2D/qtquickscene2dplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Scene2D/qtquickscene2dplugin.dll",
+          "sha256": "f6e9db4141b74e03e4449da13d931326413950238f46ffce47d84a3ac2eef808"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Shapes/qmlshapesplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Shapes/qmlshapesplugin.dll",
+          "sha256": "8e17ceaf937d34186049cd26a5f288e5462d6fd3ded6d5aee225ae1e06830584"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Templates/qtquicktemplates2plugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Templates/qtquicktemplates2plugin.dll",
+          "sha256": "259ea76f2b4c208da61eb8bac9b09f801dcc68ce5c1cd37b29a30bc8d0e603fa"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/tooling/quicktoolingplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/tooling/quicktoolingplugin.dll",
+          "sha256": "207a800454a5f114174728e63e09eb551321393cd88b31c49ae25cef9b2a56d9"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/VectorImage/qquickvectorimageplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/VectorImage/qquickvectorimageplugin.dll",
+          "sha256": "e6c2461756ae8b45ada50a6d01468b9287ab981894378bb2d7095942e89020c6"
+        },
+        {
+          "member": "PySide6/qml/QtQuick/Window/quickwindowplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtQuick/Window/quickwindowplugin.dll",
+          "sha256": "2a4d84be1a4448914c801ac73ca98add71b0b8b71f759682d20dbcd572c08557"
+        },
+        {
+          "member": "PySide6/qml/QtTest/quicktestplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtTest/quicktestplugin.dll",
+          "sha256": "a1c5fca40a1e03de878bfe2311fb2e5055245ead3f6f90af15515915644d2ff4"
+        }
+      ]
+    },
+    {
+      "project": "PySide6_Addons",
+      "version": "6.8.3",
+      "filename": "PySide6_Addons-6.8.3-cp39-abi3-win_amd64.whl",
+      "sha256": "67548f6db11f4e1b7e4b6efd9c3fc2e8d275188a7b2feac388961128572a6955",
+      "members": [
+        {
+          "member": "PySide6/Qt63DAnimation.dll",
+          "packagedPath": "_internal/PySide6/Qt63DAnimation.dll",
+          "sha256": "9a85d10e44fd4f502549f3f4c915b5d46d7ddc91a0cbca0de26b8bf2969a4454"
+        },
+        {
+          "member": "PySide6/Qt63DCore.dll",
+          "packagedPath": "_internal/PySide6/Qt63DCore.dll",
+          "sha256": "b7493427bef8ab77ba4a5ae4064dbb0f9cb391c7ebacaae4681e21bb186a62e1"
+        },
+        {
+          "member": "PySide6/Qt63DExtras.dll",
+          "packagedPath": "_internal/PySide6/Qt63DExtras.dll",
+          "sha256": "c031008f1116745e5595f63fc8349d98918a7d7716a08b7dbd1f94aed938e10d"
+        },
+        {
+          "member": "PySide6/Qt63DInput.dll",
+          "packagedPath": "_internal/PySide6/Qt63DInput.dll",
+          "sha256": "c267ec752f14eb33e67514a43c6ebd432a2bf30cfd813d78b6154180a1048fbf"
+        },
+        {
+          "member": "PySide6/Qt63DLogic.dll",
+          "packagedPath": "_internal/PySide6/Qt63DLogic.dll",
+          "sha256": "20481b6913dd2cb92e6a8956c9a29724912f65822e8b2f9f92dd813c78f45f9a"
+        },
+        {
+          "member": "PySide6/Qt63DQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt63DQuick.dll",
+          "sha256": "acbda4e83b3eaa8c86e10d98d2cc71e259d44641377975de22f5ffbb485e35fc"
+        },
+        {
+          "member": "PySide6/Qt63DQuickAnimation.dll",
+          "packagedPath": "_internal/PySide6/Qt63DQuickAnimation.dll",
+          "sha256": "73047ae42bb9ede89e2078bb0f161d95412c020e6204295fb3f86e0426d18e06"
+        },
+        {
+          "member": "PySide6/Qt63DQuickExtras.dll",
+          "packagedPath": "_internal/PySide6/Qt63DQuickExtras.dll",
+          "sha256": "789fbcb841eab5eabaa8ae6bab88b3dd2227cfd71fd4cb9318f15d69f4c2fbc4"
+        },
+        {
+          "member": "PySide6/Qt63DQuickInput.dll",
+          "packagedPath": "_internal/PySide6/Qt63DQuickInput.dll",
+          "sha256": "144e8f9fa4218ab020afc4ac71e8b8c16329787e4ebfe66aac086d00f927d650"
+        },
+        {
+          "member": "PySide6/Qt63DQuickRender.dll",
+          "packagedPath": "_internal/PySide6/Qt63DQuickRender.dll",
+          "sha256": "25561eef8f61f30656ae4a8b497e62d18ee90761ca04166cd86f795dd1a2d23d"
+        },
+        {
+          "member": "PySide6/Qt63DQuickScene2D.dll",
+          "packagedPath": "_internal/PySide6/Qt63DQuickScene2D.dll",
+          "sha256": "3c613e69172bbaf2c474145d78fac084c09daf5bdce0b2faa94f835c63d42fbd"
+        },
+        {
+          "member": "PySide6/Qt63DRender.dll",
+          "packagedPath": "_internal/PySide6/Qt63DRender.dll",
+          "sha256": "a26c7a9bf2bfa47703bc5803a69081d63097881c2efacb1e4eb6e2db0ec0d425"
+        },
+        {
+          "member": "PySide6/Qt6Location.dll",
+          "packagedPath": "_internal/PySide6/Qt6Location.dll",
+          "sha256": "76bc4389c87c30d6cb8e01e72aa9d17877050c19414a3abc490e0621367b2e55"
+        },
+        {
+          "member": "PySide6/Qt6Multimedia.dll",
+          "packagedPath": "_internal/PySide6/Qt6Multimedia.dll",
+          "sha256": "78a38beff7f15ea07d75d7cc67c9ee996a28da423711c2ae2da32070f6c2e1d6"
+        },
+        {
+          "member": "PySide6/Qt6MultimediaQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6MultimediaQuick.dll",
+          "sha256": "2017b688e91f4d4ea0e390c39e9d1e16c6e45346adae76ce74a45265986cea56"
+        },
+        {
+          "member": "PySide6/Qt6Pdf.dll",
+          "packagedPath": "_internal/PySide6/Qt6Pdf.dll",
+          "sha256": "07d65589d0a36497c2f8855768461818f31a5ac641625a63a4d6de21d6433da0"
+        },
+        {
+          "member": "PySide6/Qt6PdfQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6PdfQuick.dll",
+          "sha256": "6f55f18b24681d81410956bdafd2192ffbe00303b7b3838374ffc5e1aabb61f1"
+        },
+        {
+          "member": "PySide6/Qt6Positioning.dll",
+          "packagedPath": "_internal/PySide6/Qt6Positioning.dll",
+          "sha256": "d87d59774a9ebe44eb88e32f698f01b42bd4ab9b28d7eb7d543dbd2011b0d680"
+        },
+        {
+          "member": "PySide6/Qt6PositioningQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6PositioningQuick.dll",
+          "sha256": "559760e1a617165e71c0db544111f0298ab245cef2011302e092e22f5f08c90a"
+        },
+        {
+          "member": "PySide6/Qt6RemoteObjects.dll",
+          "packagedPath": "_internal/PySide6/Qt6RemoteObjects.dll",
+          "sha256": "5de442dfc88506975471201a32a529628b90dc48063b012171a67ade52d34a70"
+        },
+        {
+          "member": "PySide6/Qt6RemoteObjectsQml.dll",
+          "packagedPath": "_internal/PySide6/Qt6RemoteObjectsQml.dll",
+          "sha256": "fca299bd8c9169f99a60c9dda54eedc725af93566e9dab5b9f8f667f2dadd93e"
+        },
+        {
+          "member": "PySide6/Qt6Scxml.dll",
+          "packagedPath": "_internal/PySide6/Qt6Scxml.dll",
+          "sha256": "258b3055adcf6457c48f8aaf505a92893af50925eca97dce97e74d010c3acacb"
+        },
+        {
+          "member": "PySide6/Qt6ScxmlQml.dll",
+          "packagedPath": "_internal/PySide6/Qt6ScxmlQml.dll",
+          "sha256": "e7b179974542212bce04285f5454d8b5e94e1932b04b914a011ab152d7ccac86"
+        },
+        {
+          "member": "PySide6/Qt6Sensors.dll",
+          "packagedPath": "_internal/PySide6/Qt6Sensors.dll",
+          "sha256": "56b27e0c23b99221a4e9a563eaa8b4a987f8205f244cdb550c11f5321d4cae68"
+        },
+        {
+          "member": "PySide6/Qt6SensorsQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6SensorsQuick.dll",
+          "sha256": "3d78e099e5f51ed65797a63cbd76af01c3981f473913262a2ef5f207ba5151e6"
+        },
+        {
+          "member": "PySide6/Qt6SerialPort.dll",
+          "packagedPath": "_internal/PySide6/Qt6SerialPort.dll",
+          "sha256": "cc56331a6a5284747e466717488545a88311cff8addfe4138b344cedf069420f"
+        },
+        {
+          "member": "PySide6/Qt6ShaderTools.dll",
+          "packagedPath": "_internal/PySide6/Qt6ShaderTools.dll",
+          "sha256": "041d9161d57b072114bc761068796aaceab3cca5c6515bd252b6e624c9edcecb"
+        },
+        {
+          "member": "PySide6/Qt6SpatialAudio.dll",
+          "packagedPath": "_internal/PySide6/Qt6SpatialAudio.dll",
+          "sha256": "713b945974ab2c0b1a601c5670ea0072425def255d330c576d9f886c2664a3b9"
+        },
+        {
+          "member": "PySide6/Qt6StateMachine.dll",
+          "packagedPath": "_internal/PySide6/Qt6StateMachine.dll",
+          "sha256": "c6e398e60ae9573ac0c379d0fe2426d7a78a4377b847da1241a80b3d7bacfc06"
+        },
+        {
+          "member": "PySide6/Qt6StateMachineQml.dll",
+          "packagedPath": "_internal/PySide6/Qt6StateMachineQml.dll",
+          "sha256": "08b2c1964a236f1d37aaf4042516c5c2c339b5b856c6d7100bc18acbe0cd7434"
+        },
+        {
+          "member": "PySide6/Qt6TextToSpeech.dll",
+          "packagedPath": "_internal/PySide6/Qt6TextToSpeech.dll",
+          "sha256": "6279d5afffbc9a5cfaf7e94dda19f3ecfc92bff4f69eb8edccaa0db2e0e36f43"
+        },
+        {
+          "member": "PySide6/Qt6WebChannel.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebChannel.dll",
+          "sha256": "6375648c3daecf6dd731b3e16683a099b4bcf4c67bba890b35fc8ec0b4ce5fd1"
+        },
+        {
+          "member": "PySide6/Qt6WebChannelQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebChannelQuick.dll",
+          "sha256": "afce4e4c8f6e191cd77dd6811f4f3d6eda3ee388063fa26b35ffd2685799696c"
+        },
+        {
+          "member": "PySide6/Qt6WebEngineCore.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebEngineCore.dll",
+          "sha256": "3b5daf776bb14d29cee0c2420e0fd5a85af56a68a43344e513917889f341ee63"
+        },
+        {
+          "member": "PySide6/Qt6WebEngineQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebEngineQuick.dll",
+          "sha256": "b4d29c56058645c88e39726a5a36be2726faeecb6adbb20d7fcd7a2418822a18"
+        },
+        {
+          "member": "PySide6/Qt6WebEngineQuickDelegatesQml.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebEngineQuickDelegatesQml.dll",
+          "sha256": "89e9b84900d46ef6ddc0d045fe846feccf2eb3e145aba8b3a90fba2a57a45ce5"
+        },
+        {
+          "member": "PySide6/Qt6WebEngineWidgets.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebEngineWidgets.dll",
+          "sha256": "682cc30c5d928d092ebc3a8b733c46e3c0067ffd993fca4158d9ca0ac5f49654"
+        },
+        {
+          "member": "PySide6/Qt6WebSockets.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebSockets.dll",
+          "sha256": "dc451e6ac2fdc75b188f8fade66650549fedb4d913f242404acbbf5c01e25eea"
+        },
+        {
+          "member": "PySide6/Qt6WebView.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebView.dll",
+          "sha256": "0f793b7179bfbc36b19fbe9e3e3548003fb3cdac28ab746bdd27793796eb2273"
+        },
+        {
+          "member": "PySide6/Qt6WebViewQuick.dll",
+          "packagedPath": "_internal/PySide6/Qt6WebViewQuick.dll",
+          "sha256": "9971a069fa3137b8339578c5e65e9086d8aa8469be46cd9c5023f951524e9a6f"
+        },
+        {
+          "member": "PySide6/QtPositioning.pyd",
+          "packagedPath": "_internal/PySide6/QtPositioning.pyd",
+          "sha256": "0f8e854eca3c7b5b54a01584ed46784d905780d2624046a970228dac86a66529"
+        },
+        {
+          "member": "PySide6/QtWebChannel.pyd",
+          "packagedPath": "_internal/PySide6/QtWebChannel.pyd",
+          "sha256": "3e2e6aa82df17387d3c06ee749defc4c30148c60141dfe2b1af5c67f99a4bffe"
+        },
+        {
+          "member": "PySide6/QtWebEngineCore.pyd",
+          "packagedPath": "_internal/PySide6/QtWebEngineCore.pyd",
+          "sha256": "1273ccbb814f2e3747850afa5a9f983d58af51d08f47ee638533fe8c43ee2009"
+        },
+        {
+          "member": "PySide6/QtWebEngineProcess.exe",
+          "packagedPath": "_internal/PySide6/QtWebEngineProcess.exe",
+          "sha256": "44090acd51882e462840570a5f718c051e847ea356ed5cc72ba41f2f7a611e03"
+        },
+        {
+          "member": "PySide6/QtWebEngineWidgets.pyd",
+          "packagedPath": "_internal/PySide6/QtWebEngineWidgets.pyd",
+          "sha256": "d61394cd94f12db0356fae13858096a778bb2470e995e8f52386f364955a3c23"
+        },
+        {
+          "member": "PySide6/plugins/position/qtposition_nmea.dll",
+          "packagedPath": "_internal/PySide6/plugins/position/qtposition_nmea.dll",
+          "sha256": "dcfbcacd60aaa0291c64b5893badfe54370698fd73cd443e1e0f3e2bb0447c84"
+        },
+        {
+          "member": "PySide6/plugins/position/qtposition_positionpoll.dll",
+          "packagedPath": "_internal/PySide6/plugins/position/qtposition_positionpoll.dll",
+          "sha256": "86b26137b99292efd504d0ae595a7772ec8aa8617d2635798aacea77e116d67f"
+        },
+        {
+          "member": "PySide6/plugins/position/qtposition_winrt.dll",
+          "packagedPath": "_internal/PySide6/plugins/position/qtposition_winrt.dll",
+          "sha256": "6405c5c4f7d1e29efb3e93147cc2c6a3f8b2315074a106d85a3cc786bdc83a07"
+        },
+        {
+          "member": "PySide6/qml/Qt3D/Animation/quick3danimationplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt3D/Animation/quick3danimationplugin.dll",
+          "sha256": "3a41c4f01472f49d676db7c8a1dfed75c284b2681ab6f7b836b38c269762a257"
+        },
+        {
+          "member": "PySide6/qml/Qt3D/Core/quick3dcoreplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt3D/Core/quick3dcoreplugin.dll",
+          "sha256": "e7da561fc468e37e54514128651b25c300b9fc4a1830beb27e4430e2f471865b"
+        },
+        {
+          "member": "PySide6/qml/Qt3D/Extras/quick3dextrasplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt3D/Extras/quick3dextrasplugin.dll",
+          "sha256": "14123e42b114f9bfe1c2bc4f1cec445189faefc7e0ca9a2f817781310b020c34"
+        },
+        {
+          "member": "PySide6/qml/Qt3D/Input/quick3dinputplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt3D/Input/quick3dinputplugin.dll",
+          "sha256": "a0b4e67f352ae63401c1f08a72b4b782ad85b69f7931ec1273cabc1a48b4dd87"
+        },
+        {
+          "member": "PySide6/qml/Qt3D/Logic/quick3dlogicplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt3D/Logic/quick3dlogicplugin.dll",
+          "sha256": "e162ef183cf0ff44982ae052d109ebd2e7b615e9cac481056af6665d31c34dd8"
+        },
+        {
+          "member": "PySide6/qml/Qt3D/Render/quick3drenderplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt3D/Render/quick3drenderplugin.dll",
+          "sha256": "bdedd3d4a8c07a77fed0b79f5e1683575a2dfd183cd23710c9301296e51a6946"
+        },
+        {
+          "member": "PySide6/qml/Qt5Compat/GraphicalEffects/qtgraphicaleffectsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt5Compat/GraphicalEffects/qtgraphicaleffectsplugin.dll",
+          "sha256": "1a16bf7a9817b57adfa74251ae9687448f839aa49774d219c29ee486612e635a"
+        },
+        {
+          "member": "PySide6/qml/Qt5Compat/GraphicalEffects/private/qtgraphicaleffectsprivateplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/Qt5Compat/GraphicalEffects/private/qtgraphicaleffectsprivateplugin.dll",
+          "sha256": "b514a7a054ff02976c254c8c032a091b9b97bca2fb21485c8c705fd5273e0bfd"
+        },
+        {
+          "member": "PySide6/qml/QtLocation/declarative_locationplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtLocation/declarative_locationplugin.dll",
+          "sha256": "400b81b51dcdcf42d1d61f822ac66c40b66237223310a96a4eee17f309d2dfb2"
+        },
+        {
+          "member": "PySide6/qml/QtMultimedia/quickmultimediaplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtMultimedia/quickmultimediaplugin.dll",
+          "sha256": "d6ed043fad12c5288b9faeb821eed1662911f882c886dfc1e8cc8a6c42793853"
+        },
+        {
+          "member": "PySide6/qml/QtPositioning/positioningquickplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtPositioning/positioningquickplugin.dll",
+          "sha256": "311f57ccd016664baf8316c97c04016214baf3b0c228a9c24f94c35c621c2202"
+        },
+        {
+          "member": "PySide6/qml/QtRemoteObjects/declarative_remoteobjectsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtRemoteObjects/declarative_remoteobjectsplugin.dll",
+          "sha256": "ff944cc6f0736ea3bbe41dd50b5a6115f5b2d006fd91b4da35ce089c9d780b98"
+        },
+        {
+          "member": "PySide6/qml/QtScxml/declarative_scxmlplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtScxml/declarative_scxmlplugin.dll",
+          "sha256": "7053d901f722ded692525c1a7d54b64a95dc713be01fafefe8a9098b43b0b3b6"
+        },
+        {
+          "member": "PySide6/qml/QtSensors/sensorsquickplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtSensors/sensorsquickplugin.dll",
+          "sha256": "ba95b78cc5a30731dea610cab960ff80aa672b1e21e956038491b2748506ea54"
+        },
+        {
+          "member": "PySide6/qml/QtTextToSpeech/texttospeechqmlplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtTextToSpeech/texttospeechqmlplugin.dll",
+          "sha256": "63ed9311a450c1d5c8748c57c161b7c09e02e0ae0d869e32c08936f7fe3a27a2"
+        },
+        {
+          "member": "PySide6/qml/QtWebChannel/webchannelquickplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtWebChannel/webchannelquickplugin.dll",
+          "sha256": "9d5e07cb544b5d91bf77a016f7c485feee8971446bb20002bb03af42c85dd946"
+        },
+        {
+          "member": "PySide6/qml/QtWebEngine/qtwebenginequickplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtWebEngine/qtwebenginequickplugin.dll",
+          "sha256": "d4111763d112735ccf6c9aac4dcf989ee80db5486f223bf19c603e1454c0ccd7"
+        },
+        {
+          "member": "PySide6/qml/QtWebEngine/ControlsDelegates/qtwebenginequickdelegatesplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtWebEngine/ControlsDelegates/qtwebenginequickdelegatesplugin.dll",
+          "sha256": "25fa4126615cfe3c5321003c69a196bab335ce22c8498c77560bd712bf7f952c"
+        },
+        {
+          "member": "PySide6/qml/QtWebSockets/qmlwebsocketsplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtWebSockets/qmlwebsocketsplugin.dll",
+          "sha256": "6bdfe88df1bf77c0f8464800dab127ef75b055b0a8af889cd5784e81c9754186"
+        },
+        {
+          "member": "PySide6/qml/QtWebView/qtwebviewquickplugin.dll",
+          "packagedPath": "_internal/PySide6/qml/QtWebView/qtwebviewquickplugin.dll",
+          "sha256": "9caf1ed64c4a2311dfc48a03c9854264a34285881cb8322b43466f0686da2cff"
+        }
+      ]
+    },
+    {
+      "project": "shiboken6",
+      "version": "6.8.3",
+      "filename": "shiboken6-6.8.3-cp39-abi3-win_amd64.whl",
+      "sha256": "bca3a94513ce9242f7d4bbdca902072a1631888e0aa3a8711a52cc5dbe93588f",
+      "members": [
+        {
+          "member": "shiboken6/msvcp140.dll",
+          "packagedPath": "_internal/shiboken6/MSVCP140.dll",
+          "sha256": "38ea04a8369a8d578f194d50f9d050cd04821ce09ee1bc92aff755d12e8421ed"
+        },
+        {
+          "member": "shiboken6/Shiboken.pyd",
+          "packagedPath": "_internal/shiboken6/Shiboken.pyd",
+          "sha256": "d823883139737f6591db4cce513cb7cf464636ba2d38525ab9894e2f0017da6c"
+        },
+        {
+          "member": "shiboken6/shiboken6.abi3.dll",
+          "packagedPath": "_internal/shiboken6/shiboken6.abi3.dll",
+          "sha256": "e2dbcabaa68bf92f4bb2f70af4ee0970bb8fb8a7c3ae16a12c9cd5b0094b9c58"
+        },
+        {
+          "member": "shiboken6/vcruntime140_1.dll",
+          "packagedPath": "_internal/shiboken6/VCRUNTIME140_1.dll",
+          "sha256": "68b277fd42d3a482e8284ca3fc0d68644857283b76eaaee33297c6d30b142e4a"
+        },
+        {
+          "member": "shiboken6/vcruntime140.dll",
+          "packagedPath": "_internal/shiboken6/VCRUNTIME140.dll",
+          "sha256": "578472ddb6ca711f866b4b355198989348d7c62348fcc9c314c20aea48f5434f"
+        }
+      ]
+    },
+    {
+      "project": "shapely",
+      "version": "2.2.0",
+      "filename": "shapely-2.2.0-cp312-cp312-win_amd64.whl",
+      "sha256": "90895df6542ae039fc6557dec6194e3509e883fbd6f5788e3c3e7a38fe46b257",
+      "members": [
+        {
+          "member": "Shapely.libs/geos-bf067cd6ff74ee0ad5f3ff52c7ef08c9.dll",
+          "packagedPath": "_internal/Shapely.libs/geos-bf067cd6ff74ee0ad5f3ff52c7ef08c9.dll",
+          "sha256": "0948bdb5c70b82e5055b55e9419b78d68372b1d0ec877277fa6e79276f6299b9"
+        },
+        {
+          "member": "Shapely.libs/geos_c-6dd9fd915eef8a7928285416bef1e666.dll",
+          "packagedPath": "_internal/Shapely.libs/geos_c-6dd9fd915eef8a7928285416bef1e666.dll",
+          "sha256": "6e65985b30831761887de3217853a720147626b18cb41668cd2bdc43d1bcded1"
+        }
+      ],
+      "publishingCommit": "229c71f7128713b37201f3c77336d32b52467454"
+    },
+    {
+      "project": "scipy-openblas64",
+      "version": "0.3.34.237.2",
+      "filename": "scipy_openblas64-0.3.34.237.2-py3-none-win_amd64.whl",
+      "sha256": "a9115196d496c31db5065144b214d2906835843bd150b25ea175051993f0c44d",
+      "members": [
+        {
+          "member": null,
+          "basenamePrefix": "libscipy_openblas64_",
+          "packagedPath": "_internal/numpy.libs/libscipy_openblas64_-4e39871015dc1470c682dc512497ee22.dll",
+          "sha256": "4e39871015dc1470c682dc512497ee22cc0dd189fc35aac1d6767605843f2a7a"
+        }
+      ],
+      "publishingCommit": "596ed7c42625e6a85b03cd1112b019d2e4c4b350"
+    }
+  ],
+  "sourceReferences": {
+    "qtRelease": "https://www.qt.io/blog/qt-6.8.3-released",
+    "qtWheels": "https://doc.qt.io/qtforpython-6.8/package_details.html",
+    "qtSources": "https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-third-party-source-qt-6.8.3",
+    "shapelyBuild": "https://github.com/shapely/shapely/blob/229c71f7128713b37201f3c77336d32b52467454/.github/workflows/release.yml",
+    "shapelyGEOSBuild": "https://github.com/shapely/shapely/blob/229c71f7128713b37201f3c77336d32b52467454/ci/install_geos.cmd",
+    "openblasBuild": "https://github.com/MacPython/openblas-libs/tree/596ed7c42625e6a85b03cd1112b019d2e4c4b350",
+    "openblasSource": "https://github.com/OpenMathLib/OpenBLAS/tree/1ad90fb122f1e5d06646c40d807c7d48f7d9b",
+    "openh264API": "https://github.com/cisco/openh264/tree/1bca62311e447fd9c39fc93de2c4b96cd5ce971c/codec/api/wels",
+    "openh264License": "https://github.com/cisco/openh264/blob/1bca62311e447fd9c39fc93de2c4b96cd5ce971c/LICENSE"
+  }
+}
