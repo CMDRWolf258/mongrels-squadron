@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tkinter as tk
@@ -101,12 +102,13 @@ class Desktop:
         self.closed = False
         self.restart_requested = False
         self.pending_update_setup = None
-        self.update_window = None
+        from update_ui import UpdateController
+        self.update_controller=UpdateController(self)
         self.last_snapshot = None
         self.command_deck_preview = None
-        from lifecycle import load_deck_preferences,load_deck_primary
+        from lifecycle import load_deck_preferences,primary_deck_on_launch
         self.deck_preferences=load_deck_preferences(preferences_root)
-        self.deck_primary=load_deck_primary(preferences_root) and not LIVE_RELEASE_ENABLED
+        self.deck_primary=primary_deck_on_launch(preferences_root,packaged=bool(getattr(sys,"frozen",False)))
         self.deck_hidden=False
         self.deck_focus_deadline=None
         self.deck_legacy_override=False
@@ -160,8 +162,8 @@ class Desktop:
         from release_policy import command_deck_available
         if command_deck_available():
             ttk.Button(frame,text="Open Command Deck",style="Scout.Primary.TButton",
-                       command=self.open_command_deck).pack(anchor="w",pady=4)
-            tk.Label(frame,text="New interface preview · existing window remains active",bg=BG,fg=MUTED,
+                       command=lambda:self.open_command_deck(primary=self.deck_primary)).pack(anchor="w",pady=4)
+            tk.Label(frame,text="Command Deck · native controls remain available for recovery",bg=BG,fg=MUTED,
                      wraplength=600).pack(anchor="w")
         buttons=tk.Frame(frame,bg=BG)
         buttons.pack(fill="x",pady=4)
@@ -169,8 +171,16 @@ class Desktop:
         self.hide_button.pack(side="left",padx=(0,5))
         for label,command in (("Restart",self.restart),("Exit",self.close)):
             ttk.Button(buttons,text=label,style="Scout.TButton",command=command).pack(side="left",padx=5)
-        for label,command in (("Check for Scout updates",self.show_updates),("Diagnostics",self.show_diagnostics)):
-            ttk.Button(frame,text=label,style="Scout.TButton",command=command).pack(anchor="w",pady=4)
+        self.command_shell.section(frame,"Scout updates")
+        self.update_text=tk.StringVar(value="")
+        tk.Label(frame,textvariable=self.update_text,bg=BG,fg=MUTED,wraplength=620,justify="left").pack(anchor="w",pady=4)
+        update_buttons=tk.Frame(frame,bg=BG)
+        update_buttons.pack(anchor="w",pady=4)
+        self.update_check_button=ttk.Button(update_buttons,text="Check for Scout updates",style="Scout.TButton",command=self.show_updates)
+        self.update_check_button.pack(side="left")
+        self.update_install_button=ttk.Button(update_buttons,text="Update and restart",style="Scout.Primary.TButton",command=self.install_update)
+        self.refresh_update_controls()
+        ttk.Button(frame,text="Diagnostics",style="Scout.TButton",command=self.show_diagnostics).pack(anchor="w",pady=4)
         if self.dev_bridge is not None:
             self.command_shell.section(frame,"Development tools","Comparison and synthetic diagnostics only.")
             for label,command in (("Development bridge connection",self.show_bridge),("Compare with EDMC Scout",self.show_comparison),
@@ -399,7 +409,8 @@ class Desktop:
             try:
                 deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
-                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),controls={
+                    restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),
+                    updates=self.update_controller.view(),controls={
                         "surveyorActive":bool(self.surveyor_active),
                         "surveyorBusy":self.surveyor_action is not None,
                         "surveyorAvailable":self.reader is not None and self.reporting_action is None}))
@@ -1016,9 +1027,28 @@ class Desktop:
         field.pack(padx=12,pady=8)
         ttk.Button(window,text="Disable commands",command=lambda:(self.dev_bridge.commands.disable(),window.destroy())).pack(pady=8)
 
+    def refresh_update_controls(self):
+        if self.closed:
+            return
+        view=self.update_controller.view()
+        self.update_text.set(view["message"])
+        self.update_check_button.configure(state="normal" if view["canCheck"] else "disabled")
+        if view["canInstall"]:
+            self.update_install_button.configure(text=view["installLabel"])
+            if not self.update_install_button.winfo_manager():
+                self.update_install_button.pack(side="left",padx=(8,0))
+        else:
+            self.update_install_button.pack_forget()
+
     def show_updates(self):
-        from update_ui import show
-        show(self)
+        started=self.update_controller.check()
+        self.refresh_update_controls()
+        return started
+
+    def install_update(self):
+        started=self.update_controller.install()
+        self.refresh_update_controls()
+        return started
 
     def show_diagnostics(self):
         window = tk.Toplevel(self.root)
@@ -1072,6 +1102,10 @@ class Desktop:
     def tray_tick(self):
         if self.closed:
             return
+        if self.update_controller.poll():
+            if self.closed:
+                return
+            self.refresh_update_controls()
         action = self.tray.actions()
         if action == "exit":
             self.close()
@@ -1113,6 +1147,7 @@ class Desktop:
 
     def close(self):
         self.closed = True
+        self.update_controller.close()
         self.close_deck_identity()
         dialog=getattr(self,"statistics_dialog",None)
         if dialog is not None and not dialog.closed:
@@ -1200,6 +1235,7 @@ def main():
         # Keep the instance lock until the background journal worker has stopped.
         if app is not None:
             app.closed = True
+            app.update_controller.close()
             app.close_deck_identity()
             deck=getattr(app,"command_deck_preview",None)
             if deck is not None:
