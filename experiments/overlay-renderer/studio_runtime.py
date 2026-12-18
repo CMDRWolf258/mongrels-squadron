@@ -25,6 +25,8 @@ def screen_snapshot(app):
 
 def placements(path,profile,keys,screens,primary):
     layout=load(path)
+    from studio_opacity import load as load_opacity
+    opacity=load_opacity(path)
     if profile not in PROFILES or not layout["enabled"]:
         raise ValueError("Studio layout must be explicitly enabled")
     visible_keys(layout,profile)
@@ -33,7 +35,7 @@ def placements(path,profile,keys,screens,primary):
         p=layout["profiles"][profile][key]
         if not p["visible"]: continue
         placement=rectangle(p,screens,primary)
-        result[key]={**placement,"appearance":p["appearance"],"motion":p["motion"],"scale":p["scale"]}
+        result[key]={**placement,"appearance":p["appearance"],"motion":p["motion"],"scale":p["scale"],"opacity":opacity[profile][key]}
     if not result: raise ValueError("no visible instruments for selected preview mode")
     return result
 

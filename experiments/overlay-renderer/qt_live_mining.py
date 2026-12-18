@@ -63,8 +63,9 @@ class MiningPanel:
         if placement:
             from appearance import appearance_html
             html=appearance_html(html,placement["appearance"],placement["motion"])
+            self.widget.setWindowOpacity(placement.get("opacity",1.0))
             self.view.setZoomFactor(placement["scale"])
-            self.report(event="studio_window",title=self.title,rect=self.widget.geometry().getRect(),scale=self.view.zoomFactor(),visible=self.widget.isVisible())
+            self.report(event="studio_window",title=self.title,rect=self.widget.geometry().getRect(),scale=self.view.zoomFactor(),opacity=self.widget.windowOpacity(),visible=self.widget.isVisible())
         self.view.setHtml(html)
 
     def on_load(self, ok):
@@ -74,6 +75,10 @@ class MiningPanel:
         self.loaded = True
         self.page.setVisible(True)
         self.report(event="mining_ready",visible=self.widget.isVisible())
+
+    def fit_frame(self,observed):
+        from layout_fit import fit_or_reduce
+        return fit_or_reduce(observed,self.view,self.hide,self.report,self.title)
 
     def hide(self):
         self.widget.hide()
@@ -114,7 +119,7 @@ class MiningPanel:
                 observed = json.loads(raw)
                 expected = "BODY VERIFIED" if body else "OFFLINE"
                 if (observed.get("state") != expected or observed.get("body") != (body or "—")
-                        or observed.get("fits") is not True):
+                        or type(observed.get("fits")) is not bool):
                     raise ValueError("mining_render_mismatch")
                 for field,kind in (("centerMode","center"),("depositMode","deposit")):
                     nav = projected.get("mining",{}).get(kind,{}).get("nav",{})
@@ -125,6 +130,10 @@ class MiningPanel:
                 self.shutdown("mining_invalid_render",True)
                 return
             same = projection(self.box.current()) == projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
             self.last = projected if same else None
             if same and body:
                 self.body = body

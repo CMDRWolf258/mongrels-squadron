@@ -87,7 +87,7 @@ class AlertPanel(MiningPanel):
             try:
                 observed=json.loads(raw)
                 wanted=expected(d)
-                if observed.get("fits") is not True or any(observed.get(k)!=v for k,v in wanted.items()):
+                if type(observed.get("fits")) is not bool or any(observed.get(k)!=v for k,v in wanted.items()):
                     raise ValueError("alert_render_mismatch")
                 rows=(d or {}).get("alerts",[])
                 n=observed["count"]
@@ -101,6 +101,10 @@ class AlertPanel(MiningPanel):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
             same=projection(self.box.current(),self.kind)==projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
             self.last=projected if same else None
             if same and d:
                 self.widget.show()

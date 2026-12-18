@@ -9,6 +9,7 @@ from threading import Event,Thread
 from tempfile import TemporaryDirectory
 from studio_layout import load,save,PROFILES,PANELS
 from studio_runtime import selected_keys
+from studio_opacity import load as load_opacity,save as save_opacity
 from live_navigation_bridge import NavigationPreview
 
 MODE_KEYS={
@@ -35,6 +36,7 @@ class StudioSupervisor:
         self.snapshot_dir=None
         self.generation=None
         self.failed=None
+        self.monitor_retried=None
         self.status="idle"
 
     def desired(self):
@@ -45,12 +47,13 @@ class StudioSupervisor:
         layout=load(self.path)
         if not layout["enabled"]: return None
         panels=layout["profiles"][profile]
+        opacity=load_opacity(self.path)
         keys=selected_keys(layout,profile) if self.mode=="unified" else MODE_KEYS[self.mode]
         # Only changes affecting this mode/profile require a replacement.
-        active=tuple((key,tuple(sorted(panels[key].items()))) for key in keys
+        active=tuple((key,tuple(sorted(panels[key].items())),opacity[profile][key]) for key in keys
                      if panels[key]["visible"])
         if not active: return None
-        return (profile,active),layout
+        return (profile,active),layout,opacity
 
     def retire(self):
         if self.child is not None:
@@ -78,6 +81,7 @@ class StudioSupervisor:
         desired=snapshot[0] if snapshot else None
         if desired!=self.generation:
             self.retire()
+            if desired!=self.monitor_retried: self.monitor_retried=None
         if desired is None:
             self.failed=None
             self.status="hidden"
@@ -89,9 +93,11 @@ class StudioSupervisor:
                     self.status=status
                     return
             else: status="child_exited"
+            changed_monitor=self.child.proc.poll()==3 and self.monitor_retried!=desired
             self.retire()
-            self.failed=desired
-            self.status=status
+            self.failed=None if changed_monitor else desired
+            if changed_monitor: self.monitor_retried=desired
+            self.status="monitor_changed" if changed_monitor else status
         if self.stop_event.is_set() or desired==self.failed: return
         self.failed=None
         flags={} if self.mode=="surface" else {self.mode:True}
@@ -101,6 +107,7 @@ class StudioSupervisor:
             self.snapshot_dir=TemporaryDirectory(prefix="mongrel-studio-generation-")
             snapshot_path=Path(self.snapshot_dir.name)/"layout.json"
             save(snapshot_path,snapshot[1])
+            save_opacity(snapshot_path,snapshot[2])
             child=self.factory(self.app,studio_path=str(snapshot_path),studio_profile=desired[0],**flags)
             self.child=child
             self.generation=desired

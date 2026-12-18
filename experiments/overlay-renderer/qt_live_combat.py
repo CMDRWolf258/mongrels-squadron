@@ -89,7 +89,7 @@ class CombatPanel(MiningPanel):
             try:
                 observed=json.loads(raw)
                 if (observed.get("state")!=state or observed.get("name")!=name
-                        or observed.get("fits") is not True
+                        or type(observed.get("fits")) is not bool
                         or self.kind=="own" and observed.get("shield")!=(shield or "unknown")):
                     raise ValueError("combat_render_mismatch")
             except (ValueError,TypeError,AttributeError):
@@ -97,6 +97,10 @@ class CombatPanel(MiningPanel):
                 return
             latest=self.box.current()
             same=project(latest,self.kind)==projected and latest.get("currentSystem")==frame.get("currentSystem")
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=signature if same and before<=.5 else None
+                return
             self.last=signature if same else None
             if same and scope:
                 self.body=scope

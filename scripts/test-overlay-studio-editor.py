@@ -64,10 +64,12 @@ with tempfile.TemporaryDirectory() as directory:
     studio.numbers["x"].setValue(90)
     studio.numbers["width"].setValue(40)
     studio.numbers["scale"].setValue(125)
+    studio.opacity.setValue(63)
     studio.appearance.setCurrentIndex(studio.appearance.findData("glass"))
     studio.motion.setCurrentIndex(studio.motion.findData("off"))
     assert not path.exists() and studio.save_button.isEnabled()
     assert studio.panel()["screen"]=="vertical" and studio.panel()["scale"]==1.25
+    assert studio.draft_opacity["navigation"]["navigation"]==.63
     assert studio.panel()["visible"] and "432 ×" in studio.geometry_note.text()
     verify_preview({"appearance":"glass","motion":"off","sections":["Navigation overlay preview"],"synthetic":True})
     assert abs(studio.view.zoomFactor()-1.25)<.01
@@ -79,6 +81,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert studio.commit() and path.exists()
     saved=load(path)
     assert saved["profiles"]["combat"]["own"]["visible"]
+    from studio_opacity import load as load_opacity
+    assert load_opacity(path)["navigation"]["navigation"]==.63
     assert saved["profiles"]["navigation"]["navigation"]["scale"]==1.25
     studio.reset_selected()
     assert not studio.panel()["visible"] and studio.save_button.isEnabled()
@@ -86,6 +90,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert studio.panel()["visible"] and not studio.save_button.isEnabled()
     studio.profile.setCurrentIndex(studio.profile.findData("navigation"))
     studio.instrument.setCurrentIndex(studio.instrument.findData("navigation"))
+    assert studio.opacity.value()==63
     from PySide6.QtCore import Qt,QPointF
     from PySide6.QtTest import QTest
     from studio_geometry import screen_at,move_panel,resize_panel

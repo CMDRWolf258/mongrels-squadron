@@ -74,6 +74,7 @@ class CandidateSupervisor(StudioSupervisor):
             self.retry_requested.clear()
             self.retire()
             self.failed=None
+            self.monitor_retried=None
         super().step()
 
 class CandidateControls:

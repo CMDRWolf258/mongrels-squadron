@@ -152,3 +152,50 @@ with TemporaryDirectory() as d:
     (root/ACCEPTANCE_FILE).write_text(json.dumps({"schema":1,"termsSHA256":"0"*64}))
     assert not accepted(root)
 print("Explicit, local, version-specific Windows runtime terms acceptance passed")
+
+# In-app update downloads while HUD is running and uses a verified versioned
+# updater; the headless handoff waits for closure, rejects a changed offer
+# and relaunches the verified current build without a second GUI.
+import advanced_setup as setup
+from contextlib import nullcontext
+from unittest.mock import patch
+with TemporaryDirectory() as d:
+    root=Path(d)
+    updater=root/"active-updater.exe";updater.write_bytes(b"fixture")
+    def staged_download(selected,folder,current):
+        assert selected==offer and current==11
+        archive=Path(folder)/"advanced-test.zip";archive.write_bytes(payload)
+        return archive
+    with patch.object(setup,"require_accepted"),patch.object(setup,"operation",side_effect=lambda _:nullcontext()),\
+         patch.object(setup,"current_sequence",return_value=11),patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),\
+         patch.object(setup,"download",side_effect=staged_download),patch.object(setup,"ensure_closed") as closed:
+        executable,request=setup.prepare_in_app(root,offer)
+        assert executable==str(updater) and request.is_file() and not closed.called
+    assert setup.read_in_app_request(root,request)[0]==offer
+    original=request.read_text()
+    request.write_text(json.dumps({"offer":offer,"archive":"../unsafe.zip"}))
+    rejected(lambda:setup.read_in_app_request(root,request))
+    request.write_text(original)
+    with patch.object(setup.sys,"executable",str(updater)),patch.object(setup,"require_accepted"),\
+         patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"current_sequence",return_value=11),\
+         patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),patch.object(setup,"ensure_closed"),\
+         patch.object(setup,"check",return_value=offer),patch.object(setup,"install_archive") as install,\
+         patch.object(setup,"create_shortcuts"),patch.object(setup,"start_hud") as launch:
+        assert setup.apply_in_app(root,request,True)==0
+        install.assert_called_once();launch.assert_called_once_with(root)
+    result=setup.take_in_app_result(root)
+    assert result["resumeAdvanced"] and result["message"].startswith("Updated to build")
+    assert not request.parent.exists() and setup.take_in_app_result(root) is None
+    with patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"require_accepted"),\
+         patch.object(setup,"current_sequence",return_value=11),patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),\
+         patch.object(setup,"download",side_effect=staged_download):
+        _,request=setup.prepare_in_app(root,offer)
+    with patch.object(setup.sys,"executable",str(updater)),patch.object(setup,"require_accepted"),\
+         patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"current_sequence",return_value=11),\
+         patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),patch.object(setup,"ensure_closed"),\
+         patch.object(setup,"check",return_value=None),patch.object(setup,"install_archive") as install,\
+         patch.object(setup,"start_hud") as launch:
+        assert setup.apply_in_app(root,request)==1
+        assert not install.called;launch.assert_called_once_with(root)
+    assert setup.take_in_app_result(root)["message"].startswith("Update not completed")
+print("In-app update preparation, verified headless handoff, restart and changed-offer rejection passed")

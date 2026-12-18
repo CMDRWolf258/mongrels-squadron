@@ -79,7 +79,7 @@ class OperationsPanel(MiningPanel):
                 return
             try:
                 observed=json.loads(raw)
-                if observed.get("fits") is not True or any(observed.get(k)!=v for k,v in expected(projected,self.kind).items()):
+                if type(observed.get("fits")) is not bool or any(observed.get(k)!=v for k,v in expected(projected,self.kind).items()):
                     raise ValueError("operations_render_mismatch")
                 n=observed["count"]
                 key="orders" if self.kind=="mission" else "routes"
@@ -93,6 +93,10 @@ class OperationsPanel(MiningPanel):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
             same=projection(self.box.current(),self.kind)==projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
             self.last=projected if same else None
             if same and scope:
                 self.body=scope

@@ -14,6 +14,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,
     load,save,replace_panel,rectangle,validate_runtime_profiles)
 from studio_preview import preview_html
+from studio_opacity import load as load_opacity,save as save_opacity
 from studio_geometry import screen_at,move_panel,resize_panel
 
 ROOT=asset_root()
@@ -265,6 +266,8 @@ class Studio(QWidget):
         self.screen_provider=screens
         self.baseline=load(path)
         self.draft=load(path)
+        self.baseline_opacity=load_opacity(path)
+        self.draft_opacity=load_opacity(path)
         self.loading=False
         self.guide=None
         self.setWindowTitle("Mongrel Overlay Studio" if profile else "Mongrel Overlay Studio | Development preview")
@@ -303,6 +306,11 @@ class Studio(QWidget):
             box=QSpinBox();box.setRange(lo,hi);box.setSuffix(" %")
             self.numbers[key]=box;form.addRow(label,box)
             box.valueChanged.connect(self.changed)
+        self.opacity=QSpinBox()
+        self.opacity.setRange(20,100);self.opacity.setSuffix(" %")
+        self.opacity.setToolTip("Overall overlay opacity (including text). 100% uses the original appearance.")
+        form.addRow("Overlay opacity",self.opacity)
+        self.opacity.valueChanged.connect(self.changed)
         self.appearance=QComboBox()
         for p in APPEARANCES: self.appearance.addItem(p.title(),p)
         self.motion=QComboBox()
@@ -373,6 +381,8 @@ class Studio(QWidget):
                 self.monitor.addItem(p["screen"]+" (disconnected)",p["screen"])
             self.monitor.setCurrentIndex(self.monitor.findData(p["screen"]))
             for key,box in self.numbers.items(): box.setValue(round(p[key]*100))
+            profile,key=self.selection()
+            self.opacity.setValue(round(self.draft_opacity[profile][key]*100))
             self.appearance.setCurrentIndex(self.appearance.findData(p["appearance"]))
             self.motion.setCurrentIndex(self.motion.findData(p["motion"]))
         finally: self.loading=False
@@ -388,6 +398,9 @@ class Studio(QWidget):
         # deliberately quantize only the fields the operator edits.
         sender=self.sender()
         p=self.panel()
+        if sender is self.opacity:
+            self.draft_opacity[profile][key]=self.opacity.value()/100
+            self.refresh();return
         changes={}
         for name,box in self.numbers.items():
             if sender is box: changes[name]=box.value()/100
@@ -439,11 +452,11 @@ class Studio(QWidget):
         resolved=rectangle(self.panel(),screens,primary)
         x,y,w,h=resolved["rect"]
         self.geometry_note.setText(("Disconnected monitor → primary fallback • " if resolved["fallback"] else "")+
-            f"{resolved['screen']} • {w} × {h} logical px at ({x}, {y})")
+            f"{resolved['screen']} • {w} × {h} logical px at ({x}, {y}) • Content will shrink to fit if needed.")
         self.map.draw(screens,primary,self.draft["profiles"][profile],key)
         if self.guide is not None and self.guide.isVisible():
             self.guide.configure(key,self.panel(),screens,primary)
-        dirty=self.draft!=self.baseline
+        dirty=self.draft!=self.baseline or self.draft_opacity!=self.baseline_opacity
         error=None
         try: validate_runtime_profiles(self.draft)
         except ValueError as exc: error=str(exc)
@@ -456,28 +469,39 @@ class Studio(QWidget):
     def render_preview(self):
         p=self.panel()
         self.view.setZoomFactor(p["scale"])
-        self.view.setHtml(preview_html(self.root,self.selection()[1],p))
+        profile,key=self.selection()
+        html=preview_html(self.root,key,p)
+        opacity=self.draft_opacity[profile][key]
+        html=html.replace("</style>",f"\nmain,.shell {{opacity:{opacity:.2f}}}\n</style>")
+        self.view.setHtml(html)
 
     def reset_selected(self):
         profile,key=self.selection()
         self.draft=replace_panel(self.draft,profile,key,default_panel())
+        self.draft_opacity[profile][key]=1.0
         self.populate()
 
     def revert(self):
         from copy import deepcopy
         self.draft=deepcopy(self.baseline)
+        self.draft_opacity=deepcopy(self.baseline_opacity)
         self.populate()
 
     def commit(self):
-        try: self.baseline=save(self.path,self.draft)
+        try:
+            # Keep the original layout schema byte-compatible with old
+            # releases. Save each independently and record only what succeeded.
+            if self.draft!=self.baseline: self.baseline=save(self.path,self.draft)
+            if self.draft_opacity!=self.baseline_opacity:
+                self.baseline_opacity=save_opacity(self.path,self.draft_opacity)
         except (OSError,ValueError) as exc:
-            QMessageBox.warning(self,"Layout not saved",str(exc));return False
+            QMessageBox.warning(self,"Settings not fully saved",str(exc));self.refresh();return False
         self.close_guide()
         self.refresh();return True
 
     def closeEvent(self,event):
-        if self.draft!=self.baseline and QMessageBox.question(self,"Unsaved layout",
-            "Discard unsaved development layout changes?",QMessageBox.StandardButton.Discard|
+        if (self.draft!=self.baseline or self.draft_opacity!=self.baseline_opacity) and QMessageBox.question(self,"Unsaved layout",
+            "Discard unsaved overlay settings?",QMessageBox.StandardButton.Discard|
             QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)!=QMessageBox.StandardButton.Discard:
             event.ignore();return
         self.close_guide()

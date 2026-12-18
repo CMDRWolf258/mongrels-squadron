@@ -79,12 +79,16 @@ class SurveyPanel(MiningPanel):
                 if (observed.get("state")!=expected or observed.get("system")!=(survey["system"] if survey else "—")
                         or observed.get("ranks")!=[row["rank"] for row in rows]
                         or observed.get("names")!=[row["name"] for row in rows]
-                        or observed.get("gains")!=gains or observed.get("fits") is not True):
+                        or observed.get("gains")!=gains or type(observed.get("fits")) is not bool):
                     raise ValueError("survey_render_mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("survey_invalid_render",True)
                 return
             same=projection(self.box.current())==projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
             self.last=projected if same else None
             if same and scope:
                 self.body=scope
