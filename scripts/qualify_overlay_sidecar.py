@@ -39,8 +39,10 @@ def archive_bundle(bundle,archive,commit):
 
 def frozen_inventory(exe,evidence):
     """Record the actual embedded package contents without executing them."""
-    out=subprocess.run(["pyi-archive_viewer","--log","--recursive",str(exe)],
-        check=True,capture_output=True,timeout=60)
+    out=subprocess.run(["pyi-archive_viewer","-l","-r",str(exe)],
+        check=False,capture_output=True,timeout=60)
+    if out.returncode:
+        raise RuntimeError("Frozen inventory failed: "+out.stderr.decode("utf-8",errors="replace")[:2000])
     if not out.stdout or len(out.stdout)>16*1024*1024:
         raise ValueError("Missing or oversized frozen inventory")
     (evidence/(exe.stem+"-contents.txt")).write_bytes(out.stdout)
