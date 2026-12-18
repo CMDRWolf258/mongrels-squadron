@@ -57,6 +57,26 @@ including for unmodified libraries, as described at
 https://www.qt.io/faq/qt-open-source-licensing . Do not claim that upstream
 source links alone establish compliance.
 
+## Source retention for the qualified Qt version
+
+The exact-version Qt 6.8.3 and PySide6/Shiboken source archives have official
+upstream SHA-256 and length records in `scripts/advanced-hud-qt-sources.json`.
+The full Qt source is expected to include the WebEngine/Chromium tree; CI checks for those
+source-tree markers and for QtBase/QtDeclarative, PySide and Shiboken. Source
+retention is a **separate release, not a HUD installer**. The main-branch
+workflow verifies each archive and publishes only those two unmodified archives
+and a source-retention receipt, using a draft, non-latest, prerelease tag
+`mongrel-hud-third-party-source-qt-6.8.3`. Uploaded sizes and SHA-256 digests
+must match; published assets are not overwritten. No public binary release
+flags are changed. Normal installation never downloads these sources.
+
+The source retention receipt intentionally does not assert correspondence or
+binary approval. Verify the relationship between the wheel build and retained
+source, required build inputs and notices, plus other components from the exact
+frozen inventories. The remaining public release must link the retained source
+and inspectable notices, and provide the tested replacement-runtime instructions.
+Source retention is not legal clearance.
+
 ## Remaining release gates (all must be met)
 
 1. Windows setup and installed HUD qualification passes. Test setup launch,
