@@ -59,8 +59,7 @@ def semantic_base_library(path):
     if not rows:raise ValueError("Empty base library ZIP")
     return digest(rows)
 
-def semantic_record(path):
-    """RECORD is generated CSV metadata. Preserve every field and path."""
+def record_rows(path):
     rows={}
     with path.open("r",encoding="utf-8",newline="") as f:
         for row in csv.reader(f,strict=True):
@@ -68,14 +67,45 @@ def semantic_record(path):
                 raise ValueError("Invalid distribution RECORD")
             rows[row[0]]=row[1:]
     if not rows:raise ValueError("Empty distribution RECORD")
-    return digest(rows)
+    return rows
+
+def semantic_record(path,runtime=None):
+    """Retain actual shipped fields, not generated hashes of absent wheel files.
+
+    RECORD describes the original pip wheel installation, not the frozen
+    package. Generated launchers in Scripts/ and omitted .py source files can
+    have varying RECORD fields despite not being in the frozen application.
+    All actual runtime bytes are separately scoped and package-verified.
+    """
+    rows=record_rows(path)
+    if runtime is None:return digest(rows)
+    runtime=Path(runtime).resolve()
+    normalized={}
+    for name,fields in rows.items():
+        parts=PurePosixPath(name)
+        if (not parts.is_absolute() and "\\" not in name and ":" not in name
+                and not any(k in ("",".","..") for k in name.split("/"))):
+            shipped=runtime.joinpath(*parts.parts)
+            if shipped.is_file() and shipped.resolve().is_relative_to(runtime):
+                # RECORD itself has no content hash in the wheel metadata.
+                normalized[name]={"shipped":True,"fields":fields}
+                continue
+        normalized[name]={"shipped":False}
+    return digest(normalized)
+
+def record_review_evidence(folder):
+    folder=Path(folder)
+    result={}
+    for path in sorted(folder.glob("*.dist-info/RECORD")):
+        result[path.relative_to(folder).as_posix()]={"sha256":sha(path),"rows":record_rows(path)}
+    return result
 
 def scoped_hash(path,name):
     if name in ("base_library.zip","_internal/base_library.zip"):
         return {"kind":"zip-members","sha256":semantic_base_library(path)}
     parts=PurePosixPath(name).parts
     if len(parts)==2 and parts[0].endswith(".dist-info") and parts[1]=="RECORD":
-        return {"kind":"record-rows","sha256":semantic_record(path)}
+        return {"kind":"shipped-record-rows","sha256":semantic_record(path,path.parent.parent)}
     return sha(path)
 
 def file_rows(folder,exclude=(),*,generated_metadata=False):
@@ -105,7 +135,7 @@ def scope(bundle,notices,evidence,hud):
         items=json.loads(p.read_text(encoding="utf-8"))
         if not items:raise ValueError("Missing actual frozen native fingerprint")
         final_native[stem]=sorted(items,key=lambda row:row["path"])
-    return {"schema":2,"renderer":renderer,"hudNotices":hud_notices,
+    return {"schema":3,"renderer":renderer,"hudNotices":hud_notices,
             "hudRuntime":hud_runtime,"frozenNative":final_native}
 
 def auth_environment():
@@ -160,17 +190,42 @@ def authorized_review(scope_sha):
     if diff.returncode:raise ValueError("Application or packaging changed after the reviewed revision")
     return revision,review
 
-def verify_windows_trust(review,hud,updater):
-    if sys.platform!="win32":raise RuntimeError("Public Windows preparation requires Windows")
-    expected="Valid" if review["windowsTrust"]=="signed-and-reviewed" else "NotSigned"
-    for path in (hud,updater):
+def windows_trust_evidence(*paths):
+    if sys.platform!="win32":raise RuntimeError("Windows trust inspection requires Windows")
+    result={}
+    for path in paths:
+        path=Path(path)
         env=os.environ.copy()
-        env["MONGREL_REVIEW_EXE"]=str(Path(path).resolve())
-        powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
-        result=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",
-            "(Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE).Status.ToString()"],
-            env=env,check=True,capture_output=True,text=True,timeout=30)
-        if result.stdout.strip()!=expected:raise ValueError("Windows trust status differs from reviewed publisher state")
+        env["MONGREL_REVIEW_EXE"]=str(path.resolve())
+        # Actions starts Python from PowerShell 7. Do not carry its module
+        # search path into Windows PowerShell 5.1, whose Security module
+        # otherwise may be resolved against an incompatible .NET runtime.
+        env.pop("PSModulePath",None)
+        powershell=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"PowerShell"/"7"/"pwsh.exe"
+        if not powershell.is_file():
+            powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
+        command=(
+            "$ErrorActionPreference='Stop'; Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; "
+            "$s=Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE; "
+            "$subject=$null; $thumbprint=$null; "
+            "if ($null -ne $s.SignerCertificate) { "
+            "$subject=$s.SignerCertificate.Subject; $thumbprint=$s.SignerCertificate.Thumbprint }; "
+            "[PSCustomObject]@{status=([string]$s.Status); signer=$subject; thumbprint=$thumbprint} "
+            "| ConvertTo-Json -Compress"
+        )
+        raw=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",command],
+            env=env,check=False,capture_output=True,text=True,timeout=30)
+        if raw.returncode:raise RuntimeError("Windows publisher inspection failed: "+raw.stderr[:1000])
+        status=json.loads(raw.stdout)
+        result[path.name]={"sha256":sha(path),**status}
+    return result
+
+def verify_windows_trust(review,*paths):
+    expected="Valid" if review["windowsTrust"]=="signed-and-reviewed" else "NotSigned"
+    actual=windows_trust_evidence(*paths)
+    if any(row["status"]!=expected for row in actual.values()):
+        raise ValueError("Windows trust status differs from reviewed publisher state")
+    return actual
 
 def verify_qt_notices(folder):
     folder=Path(folder)
@@ -191,7 +246,18 @@ def fetch_qt_notices(folder):
 def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,updater):
     scope_sha=digest(scope(bundle,notices,evidence,hud))
     revision,review=authorized_review(scope_sha)
-    verify_windows_trust(review,hud,updater)
+    trust=verify_windows_trust(review,hud,updater,Path(bundle)/"MongrelOverlayCandidate.exe")
+    replacement=json.loads((Path(evidence)/"user-managed-library-proof.json").read_text(encoding="utf-8"))
+    if (replacement.get("officialUnchanged") is not True or replacement.get("separateCopy") is not True
+            or any(not re.fullmatch(r"[a-f0-9]{64}",replacement[k]["loadedModifiedSHA256"])
+                   or replacement[k]["loadedModifiedSHA256"]==replacement[k]["originalSHA256"]
+                   for k in ("qtCore","geos"))):
+        raise ValueError("Actual isolated modified-library qualification missing")
+    from advanced_runtime_terms import TERMS_SHA256,TERMS_FILE
+    if (not (Path(notices)/TERMS_FILE).is_file() or sha(Path(notices)/TERMS_FILE)!=TERMS_SHA256):
+        raise ValueError("Windows runtime terms missing or inconsistent")
+    if not (Path(notices)/"USER-MANAGED-RUNTIME.txt").is_file():
+        raise ValueError("Required user-managed runtime replacement instructions missing")
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=False)
     sequence=int(os.environ["GITHUB_RUN_NUMBER"])
@@ -201,6 +267,8 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
     shutil.copytree(notices,staged)
     (staged/"distribution-review.json").write_bytes(json_bytes(review))
     (staged/"source-offer.txt").write_text("\n".join(review["sourceOffers"])+"\n",encoding="utf-8")
+    (staged/"windows-publisher-evidence.json").write_bytes(json_bytes(trust))
+    (staged/"user-managed-library-proof.json").write_bytes(json_bytes(replacement))
     try:
         # Deliver the verified upstream Qt/PySide/Chromium notices in both the
         # installed package and the downloadable standalone notices archive.
@@ -265,7 +333,7 @@ def publish(folder):
     body=("Advanced HUD build sequence: "+str(receipt["sequence"])+"\n"
           "Advanced HUD commit: "+revision+"\n"
           "Advanced HUD distribution: approved\n\n"
-          "Download the Windows setup executable. Third-party notices are available as a separate asset.\n"
+          "Download the Windows setup executable. Third-party notices are available as a separate asset. The first installation requires acceptance of the Microsoft runtime terms included in setup; open-source software retains its own licenses.\n"
           "Windows publisher review: "+review["windowsTrust"]+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
     def current():
         r=gh("release","view",tag,"--repo",REPO,"--json","databaseId,isDraft,isPrerelease,tagName,body",check=False)

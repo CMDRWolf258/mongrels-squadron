@@ -1,0 +1,130 @@
+[
+  {
+    "path": "python-runtime/openssl-3.0.16-LICENSE.txt",
+    "repository": "python/cpython-bin-deps",
+    "ref": "openssl-bin-3.0.16.2",
+    "upstreamPath": "amd64/LICENSE.txt",
+    "gitBlob": "3e705150955c622ca1e9d2c71a9c3dfe2c830fcb",
+    "sha256": "ed72ce2b51ee58f117e5a021e2e04af158857f40269fbc03491f0b2a99dbcc96"
+  },
+  {
+    "path": "python-runtime/tcl-8.6.15-license.terms",
+    "repository": "python/cpython-bin-deps",
+    "ref": "tcltk-8.6.15.2",
+    "upstreamPath": "amd64/tcllicense.terms",
+    "gitBlob": "393489a07af7eccf240029f62ce513e6fdc1e96e",
+    "sha256": "41613eabfc08921a7da9c4bfd7f3ce5d5406f55214b253d89f392ed86eebeb8f"
+  },
+  {
+    "path": "python-runtime/tk-8.6.15-license.terms",
+    "repository": "python/cpython-bin-deps",
+    "ref": "tcltk-8.6.15.2",
+    "upstreamPath": "amd64/tklicense.terms",
+    "gitBlob": "393162fe6a21e09b0fbadd5945f5105e54dcac40",
+    "sha256": "0d1e4405f6273f091732764ed89b57066be63ce64869be6c71ea337dc4f2f9b5"
+  },
+  {
+    "path": "python-runtime/libffi-3.4.4-LICENSE",
+    "repository": "python/cpython-bin-deps",
+    "ref": "libffi-3.4.4",
+    "upstreamPath": "LICENSE",
+    "gitBlob": "75d1bce11f9118ccfd96b24a2e49af078da1b469",
+    "sha256": "2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388"
+  },
+  {
+    "path": "python-runtime/libtommath-LICENSE",
+    "repository": "python/cpython-source-deps",
+    "ref": "tcl-core-8.6.15.0",
+    "upstreamPath": "libtommath/LICENSE",
+    "gitBlob": "b23b3c8672b1937923c7f800b5f1d0ddd1c6cc28",
+    "sha256": "2fa64b163659f41965c9815882a8296d3d03ff546b76153e11445f9bdecf955a"
+  },
+  {
+    "path": "python-runtime/xz-5.2.5-COPYING",
+    "repository": "python/cpython-source-deps",
+    "ref": "xz-5.2.5",
+    "upstreamPath": "COPYING",
+    "gitBlob": "20e60d5b2427334e1fec6701e7c5ad0da0bc8a5d",
+    "sha256": "bcb02973ef6e87ea73d331b3a80df7748407f17efdb784b61b47e0e610d3bb5c"
+  },
+  {
+    "path": "python-runtime/bzip2-1.0.8-LICENSE",
+    "repository": "python/cpython-source-deps",
+    "ref": "bzip2-1.0.8",
+    "upstreamPath": "LICENSE",
+    "gitBlob": "81a37eab7a5be1a34456f38adb74928cc9073e9b",
+    "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+  },
+  {
+    "path": "python-runtime/zlib-1.3.1-LICENSE",
+    "repository": "python/cpython-source-deps",
+    "ref": "zlib-1.3.1",
+    "upstreamPath": "LICENSE",
+    "gitBlob": "ab8ee6f71428c3e4646b12b64ad387cde33462e5",
+    "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+  },
+  {
+    "path": "openh264-api-2.7.0/LICENSE",
+    "repository": "cisco/openh264",
+    "ref": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "upstreamPath": "LICENSE",
+    "gitBlob": "8e730c4e2c646c2057326c54c932bdbddf11deea",
+    "sha256": "dd5c1c9668512530fa5a96e4c29ac4033d70a7eeb0eed7a42fddb6dd794ebdbb"
+  },
+  {
+    "path": "openh264-api-2.7.0/codec/api/wels/codec_api.h",
+    "repository": "cisco/openh264",
+    "ref": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "upstreamPath": "codec/api/wels/codec_api.h",
+    "gitBlob": "a1326c8f054eafcce9124610e2e4a8dc467ff138",
+    "sha256": "21f29b20c24f7c7946f2e243d0bc2532fb3542f6c28af338209477e70d9036c9"
+  },
+  {
+    "path": "openh264-api-2.7.0/codec/api/wels/codec_app_def.h",
+    "repository": "cisco/openh264",
+    "ref": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "upstreamPath": "codec/api/wels/codec_app_def.h",
+    "gitBlob": "823d38d9ac593795bb8d0cc2dcfe87d5332f91a8",
+    "sha256": "a40581a24263866dca19911928f7bc4eb354ff78d9dd56dbf0f55fc4fd923726"
+  },
+  {
+    "path": "openh264-api-2.7.0/codec/api/wels/codec_def.h",
+    "repository": "cisco/openh264",
+    "ref": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "upstreamPath": "codec/api/wels/codec_def.h",
+    "gitBlob": "edde5f4a2e9362c589d4c159b48195b5f6239b80",
+    "sha256": "f974d269b5935e8dc7265b8bfc02f60e5185b4d6165d30541d2758a4506f1979"
+  },
+  {
+    "path": "openh264-api-2.7.0/codec/api/wels/codec_ver.h",
+    "repository": "cisco/openh264",
+    "ref": "1bca62311e447fd9c39fc93de2c4b96cd5ce971c",
+    "upstreamPath": "codec/api/wels/codec_ver.h",
+    "gitBlob": "09010a6e0d0ef4b6bfa2e107c9ca3f269aa90d05",
+    "sha256": "7064ce53c15b1ed4295740a01293865c3306c23845562fe40bb11c1cea481f36"
+  },
+  {
+    "path": "onnxruntime-eigen/eigen.cmake",
+    "repository": "microsoft/onnxruntime",
+    "ref": "fab30a46491a40f5e4c968b80e8a59acbbb91b53",
+    "upstreamPath": "cmake/external/eigen.cmake",
+    "gitBlob": "742df327f83990fe9f17b858c11cf3dd97a952a0",
+    "sha256": "ff25030dc8be85c5991af234a86666415252c5a927a012136dcb6e492a297ec7"
+  },
+  {
+    "path": "onnxruntime-eigen/s390x-build-werror.patch",
+    "repository": "microsoft/onnxruntime",
+    "ref": "fab30a46491a40f5e4c968b80e8a59acbbb91b53",
+    "upstreamPath": "cmake/patches/eigen/s390x-build-werror.patch",
+    "gitBlob": "d6aab355e2f2fdc5ba55ce99d2fd4818ed895f90",
+    "sha256": "a1a7b0ca8382cb00542587b6bc725f59abd59ad5bb491825f7876ad6e344ef0b"
+  },
+  {
+    "path": "onnxruntime-eigen/sse2-pcmp-lt-int64-sign.patch",
+    "repository": "microsoft/onnxruntime",
+    "ref": "fab30a46491a40f5e4c968b80e8a59acbbb91b53",
+    "upstreamPath": "cmake/patches/eigen/sse2-pcmp-lt-int64-sign.patch",
+    "gitBlob": "b149e4361c6b2d5776b4ad895dc47c6877e03486",
+    "sha256": "94f013964d001680bd8253fbee01173fa69f831288c7435a3b44b7c6b1a5a382"
+  }
+]

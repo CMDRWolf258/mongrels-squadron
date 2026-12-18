@@ -135,3 +135,20 @@ with patch("advanced_update.open_url",side_effect=pages) as request:
 with patch("advanced_update.MAX_PAGES",1),patch("advanced_update.open_url",return_value=BytesIO(json.dumps([stable]*PAGE_SIZE).encode())):
     rejected(lambda:check_index(11))
 print("Multi-page advanced-channel discovery passed")
+
+from advanced_runtime_terms import accepted,require_accepted,record_acceptance,write_terms,TERMS_SHA256,ACCEPTANCE_FILE
+with TemporaryDirectory() as d:
+    root=Path(d)/"fixture"
+    assert not accepted(root)
+    rejected(lambda:record_acceptance(root,agreed=False))
+    assert not root.exists()
+    try:require_accepted(root)
+    except RuntimeError:pass
+    else:raise AssertionError("Missing Windows runtime consent accepted")
+    record_acceptance(root,agreed=True)
+    require_accepted(root)
+    terms=root/"terms.txt";write_terms(terms)
+    assert sha(terms)==TERMS_SHA256
+    (root/ACCEPTANCE_FILE).write_text(json.dumps({"schema":1,"termsSHA256":"0"*64}))
+    assert not accepted(root)
+print("Explicit, local, version-specific Windows runtime terms acceptance passed")
