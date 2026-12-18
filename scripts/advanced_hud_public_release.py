@@ -59,8 +59,7 @@ def semantic_base_library(path):
     if not rows:raise ValueError("Empty base library ZIP")
     return digest(rows)
 
-def semantic_record(path):
-    """RECORD is generated CSV metadata. Preserve every field and path."""
+def record_rows(path):
     rows={}
     with path.open("r",encoding="utf-8",newline="") as f:
         for row in csv.reader(f,strict=True):
@@ -68,14 +67,45 @@ def semantic_record(path):
                 raise ValueError("Invalid distribution RECORD")
             rows[row[0]]=row[1:]
     if not rows:raise ValueError("Empty distribution RECORD")
-    return digest(rows)
+    return rows
+
+def semantic_record(path,runtime=None):
+    """Retain actual shipped fields, not generated hashes of absent wheel files.
+
+    RECORD describes the original pip wheel installation, not the frozen
+    package. Generated launchers in Scripts/ and omitted .py source files can
+    have varying RECORD fields despite not being in the frozen application.
+    All actual runtime bytes are separately scoped and package-verified.
+    """
+    rows=record_rows(path)
+    if runtime is None:return digest(rows)
+    runtime=Path(runtime).resolve()
+    normalized={}
+    for name,fields in rows.items():
+        parts=PurePosixPath(name)
+        if (not parts.is_absolute() and "\\" not in name and ":" not in name
+                and not any(k in ("",".","..") for k in name.split("/"))):
+            shipped=runtime.joinpath(*parts.parts)
+            if shipped.is_file() and shipped.resolve().is_relative_to(runtime):
+                # RECORD itself has no content hash in the wheel metadata.
+                normalized[name]={"shipped":True,"fields":fields}
+                continue
+        normalized[name]={"shipped":False}
+    return digest(normalized)
+
+def record_review_evidence(folder):
+    folder=Path(folder)
+    result={}
+    for path in sorted(folder.glob("*.dist-info/RECORD")):
+        result[path.relative_to(folder).as_posix()]={"sha256":sha(path),"rows":record_rows(path)}
+    return result
 
 def scoped_hash(path,name):
     if name in ("base_library.zip","_internal/base_library.zip"):
         return {"kind":"zip-members","sha256":semantic_base_library(path)}
     parts=PurePosixPath(name).parts
     if len(parts)==2 and parts[0].endswith(".dist-info") and parts[1]=="RECORD":
-        return {"kind":"record-rows","sha256":semantic_record(path)}
+        return {"kind":"shipped-record-rows","sha256":semantic_record(path,path.parent.parent)}
     return sha(path)
 
 def file_rows(folder,exclude=(),*,generated_metadata=False):
@@ -105,7 +135,7 @@ def scope(bundle,notices,evidence,hud):
         items=json.loads(p.read_text(encoding="utf-8"))
         if not items:raise ValueError("Missing actual frozen native fingerprint")
         final_native[stem]=sorted(items,key=lambda row:row["path"])
-    return {"schema":2,"renderer":renderer,"hudNotices":hud_notices,
+    return {"schema":3,"renderer":renderer,"hudNotices":hud_notices,
             "hudRuntime":hud_runtime,"frozenNative":final_native}
 
 def auth_environment():
@@ -169,14 +199,17 @@ def windows_trust_evidence(*paths):
         env["MONGREL_REVIEW_EXE"]=str(path.resolve())
         powershell=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
         command=(
+            "$ErrorActionPreference='Stop'; "
             "$s=Get-AuthenticodeSignature -LiteralPath $env:MONGREL_REVIEW_EXE; "
-            "[PSCustomObject]@{status=$s.Status.ToString(); "
-            "signer=if ($s.SignerCertificate) {$s.SignerCertificate.Subject} else {$null}; "
-            "thumbprint=if ($s.SignerCertificate) {$s.SignerCertificate.Thumbprint} else {$null}} "
+            "$subject=$null; $thumbprint=$null; "
+            "if ($null -ne $s.SignerCertificate) { "
+            "$subject=$s.SignerCertificate.Subject; $thumbprint=$s.SignerCertificate.Thumbprint }; "
+            "[PSCustomObject]@{status=([string]$s.Status); signer=$subject; thumbprint=$thumbprint} "
             "| ConvertTo-Json -Compress"
         )
         raw=subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-Command",command],
-            env=env,check=True,capture_output=True,text=True,timeout=30)
+            env=env,check=False,capture_output=True,text=True,timeout=30)
+        if raw.returncode:raise RuntimeError("Windows publisher inspection failed: "+raw.stderr[:1000])
         status=json.loads(raw.stdout)
         result[path.name]={"sha256":sha(path),**status}
     return result
@@ -214,6 +247,9 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
                    or replacement[k]["loadedModifiedSHA256"]==replacement[k]["originalSHA256"]
                    for k in ("qtCore","geos"))):
         raise ValueError("Actual isolated modified-library qualification missing")
+    from advanced_runtime_terms import TERMS_SHA256,TERMS_FILE
+    if (not (Path(notices)/TERMS_FILE).is_file() or sha(Path(notices)/TERMS_FILE)!=TERMS_SHA256):
+        raise ValueError("Windows runtime terms missing or inconsistent")
     if not (Path(notices)/"USER-MANAGED-RUNTIME.txt").is_file():
         raise ValueError("Required user-managed runtime replacement instructions missing")
     destination=Path(destination)
@@ -291,7 +327,7 @@ def publish(folder):
     body=("Advanced HUD build sequence: "+str(receipt["sequence"])+"\n"
           "Advanced HUD commit: "+revision+"\n"
           "Advanced HUD distribution: approved\n\n"
-          "Download the Windows setup executable. Third-party notices are available as a separate asset.\n"
+          "Download the Windows setup executable. Third-party notices are available as a separate asset. The first installation requires acceptance of the Microsoft runtime terms included in setup; open-source software retains its own licenses.\n"
           "Windows publisher review: "+review["windowsTrust"]+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
     def current():
         r=gh("release","view",tag,"--repo",REPO,"--json","databaseId,isDraft,isPrerelease,tagName,body",check=False)

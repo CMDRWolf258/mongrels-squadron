@@ -20,6 +20,7 @@ from tkinter import filedialog, messagebox
 from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments
 from advanced_update import check, download
 from sidecar_install import pointer,sha
+from advanced_runtime_terms import TERMS,accepted,record_acceptance,require_accepted,ACCEPTANCE_FILE
 
 LAUNCHER="MongrelHUDAdvanced.exe"
 PROCESS_NAMES={"mongrelhud.exe","mongrelhudcandidate.exe","mongreloverlaycandidate.exe"}
@@ -135,6 +136,7 @@ def create_shortcuts(launcher,*,qualification_root=None):
 
 def apply(root,offer,import_layout):
     with operation(root):
+        require_accepted(root)
         ensure_closed()
         sequence=current_sequence(root)
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
@@ -153,6 +155,7 @@ def apply(root,offer,import_layout):
 
 def start_hud(root):
     with operation(root):
+        require_accepted(root)
         ensure_closed()
         args=launch_arguments(root)
         environment=os.environ.copy()
@@ -162,6 +165,7 @@ def start_hud(root):
 
 def recover(root):
     with operation(root):
+        require_accepted(root)
         ensure_closed()
         rollback(root)
     return current_sequence(root)
@@ -235,9 +239,22 @@ def setup_ui(root):
                 status.set("Build "+str(offer["sequence"])+" available ("+str(round(offer["size"]/1024**2))+" MB).")
             else:status.set("You're up to date." if sequence else "No approved advanced HUD release is available yet.")
         task(lambda:check(sequence),done,"Checking for updates…")
+    def confirm_runtime_terms():
+        if accepted(root):return True
+        # A single explicit acceptance dialog only on first use (or changed
+        # terms), never an automatic or preselected acceptance.
+        if not messagebox.askyesno("Windows runtime terms",TERMS,parent=window,default="no"):
+            status.set("Windows runtime terms not accepted. No installation was performed.")
+            return False
+        try:
+            record_acceptance(root,agreed=True)
+            return True
+        except (OSError,ValueError):
+            status.set("Could not save runtime terms acceptance. No installation was performed.")
+            return False
     def on_install():
         nonlocal offer
-        if offer is None:return
+        if offer is None or not confirm_runtime_terms():return
         selected=offer
         def done(result):
             nonlocal sequence,offer
@@ -253,6 +270,7 @@ def setup_ui(root):
             status.set("Previous Studio layout selected for first install.")
     def on_rollback():
         nonlocal offer
+        if not confirm_runtime_terms():return
         if not messagebox.askyesno("Previous version","Restore the verified previous HUD build? Your Studio layout will be retained.",parent=window):
             return
         offer=None
@@ -261,6 +279,7 @@ def setup_ui(root):
             sequence=number;status.set("Previous build restored.")
         task(lambda:recover(root),done,"Restoring previous build…")
     def on_launch():
+        if not confirm_runtime_terms():return
         task(lambda:start_hud(root),lambda _:window.after_idle(window.destroy),"Starting HUD…")
     def on_close():
         if not busy:window.destroy()
@@ -305,6 +324,25 @@ def main():
         if not args.offer or not args.root or args.updates or args.launch:
             parser.error("isolated qualification arguments required")
         offer=json.loads(args.offer.read_text(encoding="utf-8"))
+        # Test acceptance separation within an isolated temporary folder only.
+        # Never create acceptance for the local user's official installation.
+        test_root=args.root/"runtime-acceptance-qualification"
+        official=app_root().resolve()
+        if args.root.resolve()==official or args.root.resolve().is_relative_to(official):
+            raise ValueError("Qualification cannot use official installation storage")
+        assert not accepted(test_root)
+        try:require_accepted(test_root)
+        except RuntimeError:pass
+        else:raise AssertionError("Missing consent accepted")
+        try:record_acceptance(test_root,agreed=False)
+        except ValueError:pass
+        else:raise AssertionError("Declined consent accepted")
+        assert not (test_root/ACCEPTANCE_FILE).exists()
+        record_acceptance(test_root,agreed=True)
+        assert accepted(test_root)
+        require_accepted(test_root)
+        (test_root/"proof.json").write_text(json.dumps({"explicitAcceptance":True,
+            "unchangedTermsReused":True,"syntheticOnly":True}),encoding="utf-8")
         install_archive(args.qualify_package,args.root,offer,qualification=True)
         launcher=stage_launcher(args.root)
         shortcuts=args.root/"shortcut-qualification"
@@ -346,3 +384,4 @@ def main():
     return 0
 
 if __name__=="__main__":raise SystemExit(main())
+

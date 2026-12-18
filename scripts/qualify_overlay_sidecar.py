@@ -161,6 +161,8 @@ def main():
             advanced_root=work/"advanced-installed"
             subprocess.run([str(setup),"--qualify-package",str(advanced),"--offer",
                 str(offer_file),"--root",str(advanced_root)],check=True,timeout=300,cwd=work,env=env)
+            terms_proof=json.loads((advanced_root/"runtime-acceptance-qualification"/"proof.json").read_text(encoding="utf-8"))
+            assert terms_proof=={"explicitAcceptance":True,"unchangedTermsReused":True,"syntheticOnly":True}
             shortcuts=advanced_root/"shortcut-qualification"
             assert (advanced_root/"MongrelHUDAdvanced.exe").is_file()
             assert sha(advanced_root/"MongrelHUDAdvanced.exe")==sha(setup)
@@ -190,12 +192,15 @@ def main():
                 "artifacts":[frozen_inventory(candidate,evidence),frozen_inventory(setup,evidence)],
                 "qualificationOffer":offer,
                 "shortcutQualification":True,
+                "runtimeAcceptanceQualification":terms_proof,
                 "separateHudRuntimeQualification":True,
                 "versionedUpdaterQualification":True,
                 "qualificationProof":installed_proof},indent=2),encoding="utf-8")
-            from advanced_hud_public_release import scope,digest,prepare,windows_trust_evidence
+            from advanced_hud_public_release import scope,digest,prepare,windows_trust_evidence,record_review_evidence
             trust=windows_trust_evidence(candidate,setup,bundle/EXE)
             (evidence/"windows-publisher-evidence.json").write_text(json.dumps(trust,indent=2),encoding="utf-8")
+            (evidence/"distribution-record-evidence.json").write_text(json.dumps(
+                record_review_evidence(runtime),indent=2),encoding="utf-8")
             scoped=scope(bundle,ROOT/"hud-package-notices",evidence,candidate)
             (evidence/"release-scope.json").write_text(json.dumps({"scopeSHA256":digest(scoped),
                 "scope":scoped,"distributionApproved":False},indent=2),encoding="utf-8")

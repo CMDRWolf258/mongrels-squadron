@@ -254,3 +254,24 @@ The release workflow also records Authenticode status and certificate identity
 requires all three to match the reviewed Windows trust state. An unsigned
 release, if reviewed and authorized, must be described as unsigned; it is
 not a Windows-verified publisher signature.
+
+
+## Windows runtime terms and generated wheel metadata
+
+The bundled Python Windows license explicitly requires downstream agreement
+to protections for Microsoft Distributable Code. Setup presents a one-time
+explicit acceptance limited to that code, stores only the versioned text
+digest locally and leaves open-source license rights unchanged. The ordinary
+install/update/launch operations require the current agreement; it is not
+requested again on unchanged text. The public package contains the exact
+terms. This mechanism is subject to the maintainer's final distribution review
+and does not assert that any build is already approved.
+
+A repeat of Windows qualification run 50398076843 produced artifact 17272950620.
+Identical native, original notice and renderer hashes were verified, while four
+pip-generated RECORD hashes differed even after row ordering normalization.
+The schema-3 review scope retains the paths of all original RECORD rows and
+the hash/size fields of actually shipped files; it excludes only hash/size
+values of wheel-install entries that are absent from the frozen runtime.
+The raw RECORD rows and complete file hashes remain available in qualification
+evidence, and the package manifest continues verifying every shipped byte.

@@ -101,8 +101,10 @@ jobs:
           python -m pip install -r downloads/mongrel-hud/build-requirements-windows.txt
           python -m pip check
           python scripts/collect_overlay_package_notices.py --profile hud --output hud-package-notices
-          Copy-Item experiments/overlay-renderer/USER-MANAGED-RUNTIME.txt hud-package-notices/USER-MANAGED-RUNTIME.txt
           if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed" }
+          Copy-Item experiments/overlay-renderer/USER-MANAGED-RUNTIME.txt hud-package-notices/USER-MANAGED-RUNTIME.txt
+          python -c "import sys; sys.path.insert(0,'experiments/overlay-renderer'); from advanced_runtime_terms import write_terms; write_terms('hud-package-notices/WINDOWS-RUNTIME-TERMS.txt')"
+          if ($LASTEXITCODE -ne 0) { throw "Runtime terms packaging failed" }
           python scripts/collect_advanced_hud_native_details.py
           if ($LASTEXITCODE -ne 0) { throw "Native component identity collection failed" }
           python -m PyInstaller --noconfirm --clean --onedir --debug noarchive --windowed --name MongrelHUDCandidate --paths downloads/mongrel-hud --exclude-module PySide6 --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." experiments/overlay-renderer/hud_candidate.py
