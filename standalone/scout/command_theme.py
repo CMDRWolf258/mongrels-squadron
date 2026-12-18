@@ -51,6 +51,8 @@ def configure_theme(window):
     px=lambda value:scale(window,value)
     style.configure("Scout.Dialog.TLabel",background=BG,foreground=TEXT,font=(FONT,11))
     style.configure("Scout.Dialog.TFrame",background=BG)
+    style.configure("Scout.Card.TFrame",background=PANEL)
+    style.configure("Scout.Card.TLabel",background=PANEL,foreground=TEXT,font=(FONT,11))
     for key in ("Scout.TButton","Scout.Primary.TButton"):
         primary=key=="Scout.Primary.TButton"
         base="#21466a" if primary else SURFACE
@@ -81,6 +83,8 @@ def configure_theme(window):
     style.map("Scout.Dialog.TCheckbutton",background=[("active",PANEL)],
               indicatorcolor=[("selected",ACCENT),("disabled",BORDER)],
               foreground=[("disabled",MUTED)])
+    style.configure("Scout.Card.TCheckbutton",background=PANEL,foreground=TEXT,font=(FONT,11),padding=(px(5),px(5)),indicatorsize=px(17),indicatorcolor=SURFACE)
+    style.map("Scout.Card.TCheckbutton",background=[("active",SURFACE)],indicatorcolor=[("selected",ACCENT),("disabled",BORDER)],foreground=[("disabled",MUTED)])
     style.configure("Scout.Vertical.TScrollbar",background=SURFACE,troughcolor=BG,
                     bordercolor=BG,arrowcolor=SILVER,arrowsize=px(15),width=px(14))
     style.map("Scout.Vertical.TScrollbar",background=[("active",HOVER)])

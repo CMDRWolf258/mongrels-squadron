@@ -13,6 +13,8 @@ class StatisticsDialog:
         self.closed=False
         self.cancel=Event()
         self.window=tk.Toplevel(app.root)
+        if getattr(app,"deck_hidden",False):
+            self.window.withdraw()
         self.window.title("Mongrel Scout — Historical statistics")
         self.window.geometry("680x550")
         self.window.minsize(560,420)

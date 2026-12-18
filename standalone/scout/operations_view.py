@@ -140,6 +140,8 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     if bridge_open:
         hud=service("HUD bridge","Serving" if state else "Waiting","good" if state else "warn",
                     "Local state available; client receipt unverified" if state else "Waiting for qualified state")
+    elif restore_pending:
+        hud=service("HUD bridge","Restore pending","muted","Waiting for a qualified journal session")
     else:
         hud=service("HUD bridge","Disconnected","muted","Connect from Connections")
     if not reporting_capable:

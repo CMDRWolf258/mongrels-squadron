@@ -10,7 +10,7 @@ from website_credentials import CredentialStore
 from website_identity import check_identity,journal_identity,associate,valid_token
 from website_feed import fetch_feed,lines,SECTIONS
 
-from command_theme import BG,TEXT,ACCENT,PANEL,BORDER
+from command_theme import BG,TEXT,ACCENT,PANEL,BORDER,MUTED
 MESSAGES={"invalid_token_format":"Invalid Scout token format.",
           "invalid_or_revoked":"Website rejected the token (invalid or revoked).",
           "owner_not_bound":"Token has no website owner association.",
@@ -34,6 +34,7 @@ class WebsiteDialog:
         self.closed=False
         self.pending_token=None
         self.pending_kind=None
+        self.save_after_check=False
         self.checked_at=None
         self.feed=None
         self.feed_at=None
@@ -42,66 +43,80 @@ class WebsiteDialog:
         self.checked_scope=None
         self.review_dialog=None
         self.window=tk.Toplevel(app.root)
+        if getattr(app,"deck_hidden",False):
+            self.window.withdraw()
         from command_ui import style_dialog
         style_dialog(self.window)
-        self.window.title("Mongrel Scout — website identity")
-        self.window.geometry("800x740")
-        self.window.minsize(700,600)
+        self.window.title("Mongrel Scout | Website credentials")
+        self.window.geometry("800x760")
+        self.window.minsize(700,660)
         self.window.configure(bg=BG)
         self.window.protocol("WM_DELETE_WINDOW",self.close)
-        tk.Label(self.window,text="MONGRELS WEBSITE CONNECTION",bg=BG,fg=ACCENT,
-                 font=("Segoe UI",16,"bold")).pack(anchor="w",padx=15,pady=12)
-        tk.Label(self.window,text="Use a separately issued owner-bound Scout token. Identity checks are read-only. "
-                 "Reporting requires explicit handoff in a reporting-capable build. No EDMC credential import.",
-                 bg=BG,fg=TEXT,wraplength=580,justify="left").pack(anchor="w",padx=15)
-        ttk.Button(self.window,style="Scout.TButton",text="Open Scout Token Management (website)",
-                   command=lambda: webbrowser.open("https://mongrels-squadron.pages.dev/wolf-bgs/")).pack(anchor="w",padx=15,pady=(8,0))
-        ttk.Label(self.window,style="Scout.Dialog.TLabel",text="Wolf BGS Control → Scout Network. Leadership: issue a separate token bound to your commander.",
-                  wraplength=580,justify="left").pack(anchor="w",padx=15,pady=(3,0))
-        self.entry=ttk.Entry(self.window,style="Scout.Dialog.TEntry",width=64,show="*")
-        self.entry.pack(fill="x",padx=15,pady=12)
-        self.status=tk.StringVar(value="Enter the website Scout token, or load your saved credential. This is not your Raven API key.")
-        tk.Label(self.window,textvariable=self.status,bg=BG,fg=TEXT,wraplength=580,
-                 justify="left").pack(anchor="w",padx=15,pady=8)
+        # Credentials never enter the Command Deck renderer. This dedicated
+        # native control matches its hierarchy and opens independently.
+        tk.Label(self.window,text="MONGREL SCOUT  //  CONNECTIONS",bg=BG,fg=ACCENT,
+                 font=("Segoe UI",9,"bold")).pack(anchor="w",padx=20,pady=(17,4))
+        tk.Label(self.window,text="Website credentials",bg=BG,fg=TEXT,
+                 font=("Segoe UI",22,"bold")).pack(anchor="w",padx=20,pady=(0,10))
+        credential=tk.Frame(self.window,bg=PANEL,highlightbackground=BORDER,highlightthickness=1,padx=14,pady=12)
+        credential.pack(fill="x",padx=20,pady=(0,10))
+        tk.Label(credential,text="SCOUT TOKEN",bg=PANEL,fg=ACCENT,font=("Segoe UI",9,"bold")).pack(anchor="w")
+        tk.Label(credential,text="Use your owner-bound website Scout token, not your Raven key.",bg=PANEL,fg=MUTED,
+                 wraplength=620,justify="left").pack(anchor="w",pady=(3,8))
+        self.entry=ttk.Entry(credential,style="Scout.Dialog.TEntry",width=64,show="*")
+        self.entry.pack(fill="x")
+        self.status=tk.StringVar(value="Enter a token or load your saved credential.")
+        tk.Label(credential,textvariable=self.status,bg=PANEL,fg=TEXT,wraplength=620,
+                 justify="left").pack(anchor="w",pady=(8,7))
         self.buttons=[]
+        actions=ttk.Frame(credential,style="Scout.Card.TFrame")
+        actions.pack(fill="x")
+        for col in range(3):
+            actions.columnconfigure(col,weight=1)
+        for index,(name,action) in enumerate((("Verify and save token",self.check_and_save),("Load saved token",self.load),("Remove saved token",self.remove))):
+            button=ttk.Button(actions,style="Scout.Primary.TButton" if index==0 else "Scout.TButton",text=name,command=action)
+            button.grid(row=0,column=index,sticky="ew",padx=2,pady=2)
+            self.buttons.append(button)
+        ttk.Button(credential,style="Scout.TButton",text="Manage tokens on website",
+                   command=lambda: webbrowser.open("https://mongrels-squadron.pages.dev/wolf-bgs/")).pack(anchor="w",pady=(7,0))
         from live_reporting import LIVE_RELEASE_ENABLED
         self.reporting_available=LIVE_RELEASE_ENABLED
         self.reporting_status=tk.StringVar(value=getattr(app,"reporting_message","Reporting disabled"))
-        tk.Label(self.window,textvariable=self.reporting_status,bg=BG,fg=ACCENT,
-                 wraplength=580,justify="left").pack(anchor="w",padx=15,pady=5)
+        report=tk.Frame(self.window,bg=PANEL,highlightbackground=BORDER,highlightthickness=1,padx=14,pady=10)
+        report.pack(fill="x",padx=20,pady=(0,10))
+        tk.Label(report,text="WEBSITE REPORTING",bg=PANEL,fg=ACCENT,font=("Segoe UI",9,"bold")).pack(anchor="w")
+        tk.Label(report,textvariable=self.reporting_status,bg=PANEL,fg=TEXT,wraplength=620,justify="left").pack(anchor="w",pady=(4,2))
         if self.reporting_available:
             self.share_telemetry=tk.BooleanVar(value=False)
-            ttk.Checkbutton(self.window,style="Scout.Dialog.TCheckbutton",text="Share current ship data for Route Director (owner only)",
-                variable=self.share_telemetry).pack(anchor="w",padx=15)
-            controls=ttk.Frame(self.window,style="Scout.Dialog.TFrame")
-            controls.pack(anchor="w",padx=15,pady=5)
+            ttk.Checkbutton(report,style="Scout.Card.TCheckbutton",text="Share current ship data for Route Director (owner only)",
+                variable=self.share_telemetry).pack(anchor="w")
+            controls=ttk.Frame(report,style="Scout.Card.TFrame")
+            controls.pack(anchor="w",pady=(4,0))
             ttk.Button(controls,style="Scout.TButton",text="Start independent reporting",command=self.start_reporting).pack(side="left")
             ttk.Button(controls,style="Scout.TButton",text="Stop reporting",command=self.stop_reporting).pack(side="left",padx=6)
-        actions=ttk.Frame(self.window,style="Scout.Dialog.TFrame")
-        actions.pack(fill="x",padx=15,pady=5)
-        for col in range(2):
-            actions.columnconfigure(col,weight=1)
-        for index,(name,action) in enumerate((("Check website identity",self.check),("Load saved credential",self.load),
-                            ("Save verified credential",self.save),("Remove saved credential",self.remove),
-                            ("Refresh squadron data (manual)",self.refresh_feed),("Review outstanding reports",self.show_report_review))):
-            button=ttk.Button(actions,style="Scout.TButton",text=name,command=action)
-            button.grid(row=index//2,column=index%2,sticky="ew",padx=3,pady=3)
-            self.buttons.append(button)
+        data=tk.Frame(self.window,bg=PANEL,highlightbackground=BORDER,highlightthickness=1,padx=14,pady=10)
+        data.pack(fill="both",expand=True,padx=20,pady=(0,16))
+        tk.Label(data,text="SQUADRON DATA  /  READ-ONLY",bg=PANEL,fg=ACCENT,font=("Segoe UI",9,"bold")).pack(anchor="w")
+        row=ttk.Frame(data,style="Scout.Card.TFrame")
+        row.pack(fill="x",pady=5)
         self.section=tk.StringVar(value=SECTIONS[0])
-        selector=ttk.Combobox(self.window,style="Scout.Dialog.TCombobox",textvariable=self.section,values=SECTIONS,state="readonly")
-        selector.pack(anchor="w",padx=15,pady=(8,3))
+        selector=ttk.Combobox(row,style="Scout.Dialog.TCombobox",textvariable=self.section,values=SECTIONS,state="readonly",width=18)
+        selector.pack(side="left",padx=(0,6))
         selector.bind("<<ComboboxSelected>>",lambda _:self.render_feed())
-        self.output=tk.Text(self.window,height=12,wrap="word",bg=PANEL,fg=TEXT,state="disabled",relief="flat",padx=10,pady=8,highlightthickness=1,highlightbackground=BORDER)
-        self.output.pack(fill="both",expand=True,padx=15,pady=(0,12))
+        for name,action in (("Refresh data",self.refresh_feed),("Review outstanding reports",self.show_report_review)):
+            button=ttk.Button(row,style="Scout.TButton",text=name,command=action)
+            button.pack(side="left",padx=2)
+            self.buttons.append(button)
+        self.output=tk.Text(data,height=5,wrap="word",bg=BG,fg=TEXT,state="disabled",relief="flat",padx=8,pady=6,highlightthickness=1,highlightbackground=BORDER)
+        self.output.pack(fill="both",expand=True)
         self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
         self.feed_after=self.window.after(1000,self.guard_feed)
 
     def show_report_review(self):
-        from report_review_ui import ReportReviewDialog
-        if self.review_dialog is not None and not self.review_dialog.closed:
-            self.review_dialog.window.lift()
-            return
-        self.review_dialog=ReportReviewDialog(self.app)
+        self.app.show_report_review()
+        if getattr(self.app,"deck_hidden",False):
+            from command_deck_dialogs import deck_work_area,present
+            present(self.app.report_review_dialog.window,deck_work_area())
 
     def start_reporting(self):
         if not self.reporting_available or self.closed or self.future is not None:
@@ -154,6 +169,15 @@ class WebsiteDialog:
             self.entry.insert(0,token)
         self.status.set("Protected credential loaded. Check identity before use." if token else "Credential storage: "+state)
 
+    def check_and_save(self):
+        if self.closed or self.future is not None:
+            return
+        if getattr(self.app,"reporting_owned",False) or getattr(self.app,"reporting_action",None) is not None:
+            self.status.set("Stop reporting before replacing the credential.")
+            return
+        self.check()
+        self.save_after_check=self.future is not None
+
     def check(self):
         if self.closed or self.future is not None:
             return
@@ -204,10 +228,14 @@ class WebsiteDialog:
                 self.checked_scope=scope
                 self.checked_at=monotonic()
             self.status.set(MESSAGES.get(state,"Identity unavailable.")+" · Reporting disabled.")
+        save=self.save_after_check and self.pending_kind=="identity" and self.checked_token is not None
+        self.save_after_check=False
         self.pending_token=self.pending_scope=self.pending_kind=None
         for button in self.buttons:
             button.configure(state="normal")
         self.entry.configure(state="normal")
+        if save:
+            self.save()
 
     def verified(self):
         return (self.checked_token is not None and self.checked_token==self.entry.get()
@@ -266,7 +294,10 @@ class WebsiteDialog:
         except (OSError,ValueError):
             self.status.set("Protected storage failed; no plaintext fallback.")
             return
-        self.status.set("Saved using Windows current-user protection. Recheck identity after restart.")
+        adopt=getattr(self.app,"adopt_deck_website_verification",None)
+        if callable(adopt):
+            adopt(token,self.checked_scope,self.checked_at)
+        self.status.set("Verified and saved securely for this Windows user. Reporting remains stopped.")
 
     def remove(self):
         if getattr(self.app,"reporting_owned",False) or getattr(self.app,"reporting_action",None) is not None:

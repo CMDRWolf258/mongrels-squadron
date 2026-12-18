@@ -13,7 +13,7 @@ def update_blocker(app):
     bridge=getattr(app,"hud_bridge",None)
     if getattr(getattr(bridge,"raven",None),"writer",None) is not None:
         return "Stop and drain Raven reporting before updating."
-    for attr in ("website_dialog","raven_dialog"):
+    for attr in ("website_dialog","raven_dialog","report_review_dialog"):
         dialog=getattr(app,attr,None)
         if dialog is not None and not dialog.closed:
             return "Close credential and report review windows before updating."

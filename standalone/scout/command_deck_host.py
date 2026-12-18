@@ -148,7 +148,12 @@ def main(argv=None):
                     data=frame(None,None,age=None)
                     data["commander"]="Synthetic <test>"
                 data["settings"]={"theme":"imperial","animations":True,"compact":False}
-                data["connections"]={"websiteSaved":True,"ravenSaved":False,"hudApplication":"idle","hudApplicationMessage":"Ready for explicit launch / reuse"}
+                data["connections"]={"websiteSaved":True,"ravenSaved":False,"hudConnected":False,"hudApplication":"idle","hudApplicationMessage":"Ready for explicit launch / reuse"}
+                for service in data["services"]:
+                    if service["label"]=="HUD bridge":
+                        service.update(state="Serving",tone="good",detail="Local state available; client receipt unverified")
+                    if service["label"]=="Raven Colonial":
+                        service.update(state="Read-only",tone="good",detail="Project requirements available")
                 data["location"]={"name":"Synthetic System","coordinates":[-20.5,40,0],"target":"Synthetic Target","starClass":"K","remainingJumps":4}
                 data["telemetry"]={"pips":[1,4,1],"shieldsUp":True,"fuelMain":10,"cargo":0,"currentMass":1040.3,"currentJumpRange":25}
                 checkpoint("initial_render")
@@ -159,7 +164,7 @@ def main(argv=None):
                 checkpoint("initial_actions")
                 if first:
                     time.sleep(1.1)
-                    window.run_js("if(document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse')) document.querySelector('#page-actions [data-action=hud_application]').click()")
+                    window.run_js("if(document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse') && document.querySelector('[data-service=\"HUD bridge\"] strong').textContent==='Serving' && document.querySelector('[data-service=\"Raven Colonial\"] strong').textContent==='Read-only') document.querySelector('#page-actions [data-action=hud_application]').click()")
                 hud_ok=first and hud_requested.wait(10)
                 if hud_ok:
                     time.sleep(1.1)

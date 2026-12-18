@@ -40,6 +40,8 @@ class ReportReviewDialog:
         self.rows=[]
         self.worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutReportReview")
         self.window=tk.Toplevel(app.root)
+        if getattr(app,"deck_hidden",False):
+            self.window.withdraw()
         from command_ui import style_dialog
         style_dialog(self.window)
         self.window.title("Mongrel Scout — outstanding reports")
