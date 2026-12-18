@@ -103,7 +103,7 @@ def build(revision, install):
     evidence = json.loads(report.read_text(encoding="utf-8"))
     if result.returncode or not all(evidence.get(key) is True for key in (
         "ok", "packaged", "legacyDefault", "enabled", "retry", "disabled",
-        "studioLaunch", "duplicateStudioPrevented",
+        "studioLaunch", "duplicateStudioPrevented", "legacyVisibilityTest",
     )) or evidence.get("userManagedRuntime") is not False:
         raise RuntimeError("Candidate qualification failed: "+str(evidence.get("error", "unexpected result")))
     if verify(installed, revision) != manifest:

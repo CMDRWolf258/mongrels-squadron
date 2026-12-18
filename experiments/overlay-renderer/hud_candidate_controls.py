@@ -13,9 +13,45 @@ class CandidateSupervisor(StudioSupervisor):
             factory=partial(InstalledPreview,sidecar_root=sidecar,user_runtime=user_runtime),**kwargs)
         self.enabled=Event()
         self.retry_requested=Event()
+        self.hide_legacy_requested=Event()
+        self.legacy_hide_available=user_runtime is None
 
     def desired(self):
         return super().desired() if self.enabled.is_set() else None
+
+    def legacy_hidden(self):
+        """Manual test-only visibility, never automatic instrument takeover.
+
+        Restore legacy if startup, health, profile or master state is uncertain.
+        The operator knowingly hides even instruments without a replacement.
+        """
+        try:
+            if (not self.legacy_hide_available or not self.hide_legacy_requested.is_set()
+                    or not self.enabled.is_set() or self.retry_requested.is_set()
+                    or self.stop_event.is_set() or self.status!="running"):
+                return False
+            child=self.child
+            generation=self.generation
+            if (child is None or generation is None or child.proc is None
+                    or child.proc.poll() is not None or child.watchdog is None):
+                return False
+            with self.app.store.lock:
+                profile=self.app.store.data.get("profile","combat")
+                layout=self.app.layout_snapshot()
+            if (profile!=child.studio_profile or profile!=generation[0]
+                    or layout.get("masterVisible") is not True or layout.get("locked") is not True):
+                return False
+            # Fresh health and at least one verified visible advanced panel.
+            # This is not proof that every instrument has a replacement.
+            rows=child.watchdog.lease.snapshot()
+            if not any(row.get("loaded") is True and row.get("pending") is False
+                    and row.get("visible") is True and row.get("verified") is True for row in rows.values()):
+                return False
+            return (self.child is child and self.generation==generation and child.proc.poll() is None
+                    and self.enabled.is_set() and self.hide_legacy_requested.is_set()
+                    and not self.retry_requested.is_set() and not self.stop_event.is_set())
+        except Exception:
+            return False
 
     def step(self):
         if self.retry_requested.is_set():
@@ -48,6 +84,8 @@ class CandidateControls:
         self.retry.pack(side="left",padx=(0,4))
         self.editor=tk.Button(row,text="Overlay Studio",command=self.request_studio)
         self.editor.pack(side="left")
+        self.legacy_toggle=tk.Button(self.frame,text="Hide legacy overlays",command=self.toggle_legacy)
+        self.legacy_toggle.pack(anchor="w",pady=(5,0))
         self.note=tk.Label(self.frame,text="Legacy overlays remain available. Preview is session-only.",
             bg="#091017",fg="#8ca5b0",wraplength=420,justify="left")
         self.note.pack(anchor="w",pady=(4,0))
@@ -55,10 +93,18 @@ class CandidateControls:
         self.refresh()
 
     def toggle_renderer(self):
-        if self.supervisor.enabled.is_set(): self.supervisor.enabled.clear()
+        if self.supervisor.enabled.is_set():
+            self.supervisor.hide_legacy_requested.clear()
+            self.supervisor.enabled.clear()
         else:
             self.supervisor.retry_requested.set()
             self.supervisor.enabled.set()
+        self.refresh_now()
+
+    def toggle_legacy(self):
+        if not self.supervisor.legacy_hide_available or not self.supervisor.enabled.is_set(): return
+        if self.supervisor.hide_legacy_requested.is_set(): self.supervisor.hide_legacy_requested.clear()
+        else: self.supervisor.hide_legacy_requested.set()
         self.refresh_now()
 
     def request_retry(self):
@@ -95,8 +141,15 @@ class CandidateControls:
         self.retry.config(state="normal" if enabled else "disabled")
         profile=self.active_profile()
         self.status.config(text=("Advanced: "+status.replace("_"," ")+(" · "+profile.title() if profile else "") if enabled else "Legacy renderer active"))
+        requested=self.supervisor.hide_legacy_requested.is_set()
+        hidden=self.supervisor.legacy_hidden()
+        self.legacy_toggle.config(text="Show legacy overlays" if requested else "Hide legacy overlays",
+            state="normal" if enabled and self.supervisor.legacy_hide_available else "disabled")
+        legacy_note=("Legacy hidden for test (including unmatched panels). " if hidden else
+                     "Legacy shown until advanced preview is ready and layout locked. " if requested else
+                     "Legacy overlays visible. ")
         with self.lock: note=self.editor_status
-        self.note.config(text=self.runtime_note+(note+" · " if note else "")+"Edit advanced positions in Studio; legacy overlays use Lock / Unlock Layout. Preview is session-only.")
+        self.note.config(text=self.runtime_note+(note+" · " if note else "")+legacy_note+"Edit advanced positions in Studio. Preview is session-only.")
 
     def refresh(self):
         if self.closed: return
@@ -108,6 +161,7 @@ class CandidateControls:
         if self.timer is not None:
             try: self.root.after_cancel(self.timer)
             except tk.TclError: pass
+        self.supervisor.hide_legacy_requested.clear()
         self.supervisor.enabled.clear()
         # Studio is a separately opened editor. Do not discard unsaved drafts
         # by terminating it; it remains open until the user closes it.

@@ -96,6 +96,50 @@ with tempfile.TemporaryDirectory() as directory:
     app.store.data["profile"]="navigation"
     assert ctrl.active_profile()=="navigation"
     app.store.data["profile"]="combat"
+    # Manual test visibility stays separate from every saved legacy gate and
+    # fails open on stale health, disconnection, profile change and unlock.
+    from hud_candidate_controls import CandidateSupervisor
+    from threading import Event
+    from unittest.mock import Mock
+    gate=CandidateSupervisor.__new__(CandidateSupervisor)
+    gate.legacy_hide_available=True
+    gate.enabled=Event();gate.enabled.set()
+    gate.hide_legacy_requested=Event()
+    gate.retry_requested=Event();gate.stop_event=Event()
+    gate.status="running";gate.generation=("combat",())
+    controls_layout={"masterVisible":True,"locked":True}
+    gate.app=SimpleNamespace(store=app.store,layout_snapshot=lambda:controls_layout.copy())
+    row={"loaded":True,"pending":False,"visible":True,"verified":True}
+    lease=Mock();lease.snapshot.return_value={"navigation":row}
+    child=SimpleNamespace(proc=Mock(),watchdog=SimpleNamespace(lease=lease),studio_profile="combat")
+    child.proc.poll.return_value=None
+    gate.child=child
+    assert not gate.legacy_hidden()
+    gate.hide_legacy_requested.set()
+    assert gate.legacy_hidden()
+    assert controls_layout=={"masterVisible":True,"locked":True}
+    lease.snapshot.return_value={}
+    assert not gate.legacy_hidden()
+    lease.snapshot.return_value={"navigation":{**row,"verified":False}}
+    assert not gate.legacy_hidden()
+    lease.snapshot.return_value={"navigation":row}
+    child.proc.poll.return_value=1
+    assert not gate.legacy_hidden()
+    child.proc.poll.return_value=None
+    app.store.data["profile"]="navigation"
+    assert not gate.legacy_hidden()
+    app.store.data["profile"]="combat"
+    controls_layout["locked"]=False
+    assert not gate.legacy_hidden()
+    controls_layout["locked"]=True
+    gate.retry_requested.set()
+    assert not gate.legacy_hidden()
+    gate.retry_requested.clear()
+    gate.legacy_hide_available=False
+    assert not gate.legacy_hidden()
+    gate.legacy_hide_available=True
+    gate.enabled.clear()
+    assert not gate.legacy_hidden()
     if "--offline" in sys.argv: raise SystemExit(0)
     # Exercise the actual Qt editor without requiring gameplay.
     from PySide6.QtWidgets import QApplication
