@@ -155,9 +155,17 @@ class CutoverCapture:
         if not self.active:
             return
         when=stamp(event.get("timestamp"))
-        if (commander!=self.commander or identity!=self.identity or source["file"]!=self.file
-                or source["offset"]!=self.offset or end<=self.offset or when is None or when>self.clock()):
-            self.halt("journal_scope_or_clock_changed")
+        if commander!=self.commander:
+            self.halt("journal_commander_changed")
+            return
+        if identity!=self.identity or source["file"]!=self.file or source["offset"]!=self.offset or end<=self.offset:
+            self.halt("journal_cursor_changed")
+            return
+        if when is None:
+            self.halt("journal_timestamp_invalid")
+            return
+        if when>self.clock():
+            self.halt("journal_clock_ahead")
             return
         db=self.connection
         db.execute("BEGIN IMMEDIATE")

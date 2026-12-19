@@ -719,6 +719,15 @@ with patch("website_ui.messagebox.askyesno",return_value=False,create=True):
     panel.poll()
 panel.app.request_reporting_start.assert_not_called()
 assert panel.verified()
+# Reopening a dialog loads the protected credential and refreshes read-only data
+# without starting or resuming the independent reporting writer.
+panel.future=None
+panel.checked_token=panel.checked_scope=panel.checked_at=None
+panel.worker.reset_mock()
+panel.load(refresh=True)
+panel.entry.insert.assert_called_with(0,token)
+panel.worker.submit.assert_called_once_with(fetch_feed,token,"Pilot")
+panel.app.request_reporting_start.assert_not_called()
 print("Desktop reporting release gate, explicit handoff, reader ownership and stop controls passed")
 
 

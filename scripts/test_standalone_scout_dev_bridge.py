@@ -1790,3 +1790,25 @@ with TemporaryDirectory() as tmp:
         assert writer.tick() and writer.blocked and "unconfirmed" in writer.error
     finally:writer.close()
 print("Raven acknowledged duplicates continue; pending duplicates remain blocked without replay")
+
+# Law & Disorder emits Hunter/Unknown with actual bounty amounts; old raw
+# statuses alone were misleading. The global total already includes UCBs.
+from combat_observation import target_event,project_target
+now=datetime.now(timezone.utc)
+system={"name":"Synthetic","address":"123"}
+for raw,stage,extra,expected,total in [
+    ("Hunter",2,{"LocalUnconfirmedFactionBounty":0,"LocalUnconfirmedFactionFine":0},"Scan pending",None),
+    ("Hunter",3,{"GlobalBounty":70000,"GlobalFine":0,"LocalUnconfirmedFactionBounty":0,"LocalUnconfirmedFactionFine":0},"Warrant",70000),
+    ("Hunter",3,{"GlobalBounty":70000,"GlobalFine":0,"LocalUnconfirmedFactionBounty":10000,"LocalUnconfirmedFactionFine":0},"Wanted",70000),
+    ("Hunter",2,{"LocalUnconfirmedFactionBounty":10000},"Wanted",None),
+    ("Unknown",2,{"LocalUnconfirmedFactionBounty":0,"LocalUnconfirmedFactionFine":0},"Scan pending",None),
+    ("Unknown",3,{"GlobalBounty":0,"GlobalFine":0,"LocalUnconfirmedFactionBounty":0,"LocalUnconfirmedFactionFine":0},"Clean",0),
+    ("Unknown",3,{"GlobalBounty":0,"GlobalFine":1000,"LocalUnconfirmedFactionBounty":0,"LocalUnconfirmedFactionFine":0},"Fined",0),
+    ("Unknown",3,{"GlobalBounty":0},"Scan pending",0),
+    ("Wanted",3,{"Bounty":70000},"Wanted",70000),
+]:
+    result=target_event({"Ship":"eagle","TargetLocked":True,"timestamp":now.isoformat(),
+        "ScanStage":stage,"LegalStatus":raw,**extra},system,live_append=True,now=now)
+    assert result["legalStatus"]==expected and result.get("bounty")==total,(raw,stage,expected,result)
+    assert project_target(result,system,now)==result
+print("Actual Law & Disorder field shapes classified with complete scan evidence and no double-counted amounts")

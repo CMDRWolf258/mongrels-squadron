@@ -89,9 +89,15 @@ class WebsiteDialog:
         tk.Label(report,text="WEBSITE REPORTING",bg=PANEL,fg=ACCENT,font=("Segoe UI",9,"bold")).pack(anchor="w")
         tk.Label(report,textvariable=self.reporting_status,bg=PANEL,fg=TEXT,wraplength=620,justify="left").pack(anchor="w",pady=(4,2))
         if self.reporting_available:
-            self.share_telemetry=tk.BooleanVar(value=False)
-            ttk.Checkbutton(report,style="Scout.Card.TCheckbutton",text="Share current ship data for Route Director (owner only)",
-                variable=self.share_telemetry).pack(anchor="w")
+            runtime=(getattr(app,"last_snapshot",None) or {}).get("reportingRuntime") or {}
+            sharing=(runtime.get("shipTelemetry") or {}).get("enabled") is True
+            self.share_telemetry=tk.BooleanVar(value=sharing if runtime else getattr(app,"website_share_telemetry_requested",False) is True)
+            self.share_telemetry.trace_add("write",lambda *_:setattr(app,"website_share_telemetry_requested",bool(self.share_telemetry.get())))
+            self.telemetry_control=ttk.Checkbutton(report,style="Scout.Card.TCheckbutton",text="Share current ship data for Route Director (owner only)",
+                variable=self.share_telemetry)
+            self.telemetry_control.pack(anchor="w")
+            if getattr(app,"reporting_owned",False):
+                self.telemetry_control.configure(state="disabled")
             controls=ttk.Frame(report,style="Scout.Card.TFrame")
             controls.pack(anchor="w",pady=(4,0))
             ttk.Button(controls,style="Scout.TButton",text="Start independent reporting",command=self.start_reporting).pack(side="left")
@@ -111,8 +117,10 @@ class WebsiteDialog:
             self.buttons.append(button)
         self.output=tk.Text(data,height=5,wrap="word",bg=BG,fg=TEXT,state="disabled",relief="flat",padx=8,pady=6,highlightthickness=1,highlightbackground=BORDER)
         self.output.pack(fill="both",expand=True)
-        self.entry.bind("<KeyRelease>",lambda _:self.clear_verified())
+        self.entry.bind("<KeyRelease>",lambda _:self.edited_token())
         self.feed_after=self.window.after(1000,self.guard_feed)
+        # The protected token and active writer belong to Scout, not this dialog.
+        self.load(refresh=True)
 
     def show_report_review(self):
         self.app.show_report_review()
@@ -122,6 +130,9 @@ class WebsiteDialog:
 
     def start_reporting(self):
         if not self.reporting_available or self.closed or self.future is not None:
+            return
+        if getattr(self.app,"reporting_owned",False) is True:
+            self.status.set("Reporting is already owned by this Scout session. If paused, review outstanding reports before stopping and restarting.")
             return
         if not self.verified():
             token=self.entry.get()
@@ -150,6 +161,8 @@ class WebsiteDialog:
             options["share_telemetry"]=True
         if not self.verified() or not self.app.request_reporting_start(self.checked_token,**options):
             self.status.set("Reporting cannot start. Check the current journal and connection state.")
+        else:
+            self.app.website_share_telemetry_requested=options.get("share_telemetry",False)
         self.reporting_status.set(self.app.reporting_message)
 
     def stop_reporting(self):
@@ -169,7 +182,11 @@ class WebsiteDialog:
         self.feed_error=""
         self.render_feed()
 
-    def load(self):
+    def edited_token(self):
+        self.refresh_when_ready=False
+        self.clear_verified()
+
+    def load(self,*,refresh=False):
         if self.closed or self.future is not None:
             return
         token,state=self.store.load()
@@ -181,7 +198,14 @@ class WebsiteDialog:
         if token:
             self.entry.insert(0,token)
         if token:
-            self.check()
+            if refresh:
+                if self.scope() is None:
+                    self.status.set("Saved credential loaded. Waiting for current journal identity.")
+                    self.refresh_when_ready=True
+                else:
+                    self.refresh_feed()
+            else:
+                self.check()
         else:
             self.status.set("Credential storage: "+state)
 
@@ -308,6 +332,20 @@ class WebsiteDialog:
         if self.closed:
             return
         self.reporting_status.set(getattr(self.app,"reporting_message","Reporting disabled"))
+        telemetry_control=getattr(self,"telemetry_control",None)
+        if telemetry_control is not None:
+            owned=getattr(self.app,"reporting_owned",False)
+            telemetry_control.configure(state="disabled" if owned else "normal")
+            if owned:
+                runtime=(self.app.last_snapshot or {}).get("reportingRuntime") or {}
+                sharing=(runtime.get("shipTelemetry") or {}).get("enabled") is True
+                if runtime and self.share_telemetry.get()!=sharing:
+                    self.share_telemetry.set(sharing)
+        if (getattr(self,"refresh_when_ready",False) and self.future is None
+                and self.scope() is not None):
+            self.refresh_when_ready=False
+            if self.store.load()==(self.entry.get(),"loaded"):
+                self.refresh_feed()
         snapshot=self.app.last_snapshot or {}
         obs=snapshot.get("observation") or {}
         at=self.app.last_poll_at
@@ -349,6 +387,7 @@ class WebsiteDialog:
             return
         if not messagebox.askyesno("Remove local credential","Remove the saved standalone token from this PC? Website revocation is separate.",parent=self.window):
             return
+        self.refresh_when_ready=False
         self.clear_verified()
         self.entry.delete(0,"end")
         try:

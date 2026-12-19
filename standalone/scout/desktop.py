@@ -603,7 +603,9 @@ class Desktop:
                     was_owned=self.reporting_owned
                     self.reporting_owned=runtime is not None
                     if runtime is not None:
-                        self.reporting_message=self.format_reporting(runtime)
+                        self.reporting_message=("Reporting waiting for journal clock to catch up…"
+                            if result.get("journalClock")=="waiting" and runtime.get("reportingEnabled")
+                            else self.format_reporting(runtime))
                     elif was_owned:
                         self.reporting_message="Reporting stopped unexpectedly. Review outstanding reports."
                 if getattr(self,"dev_bridge",None) is not None:
@@ -685,7 +687,12 @@ class Desktop:
     @staticmethod
     def format_reporting(runtime):
         if not runtime.get("reportingEnabled"):
-            return "Reporting paused: "+str(runtime.get("status","review required"))
+            reason=runtime.get("status","review required")
+            friendly={"journal_clock_ahead":"Journal is ahead of the Windows clock. Sync Windows time, then review and restart reporting.",
+                "journal_cursor_changed":"Journal file or read cursor changed; review required.",
+                "journal_commander_changed":"Journal commander changed; review required.",
+                "journal_timestamp_invalid":"Journal timestamp invalid; review required."}
+            return "Reporting paused: "+friendly.get(reason,str(reason))
         return "Reporting active · "+str(runtime.get("status","capturing"))
 
     @staticmethod
