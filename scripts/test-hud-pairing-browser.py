@@ -390,29 +390,31 @@ with tempfile.TemporaryDirectory() as tmp:
         print("Flagship showcase: compass direction, missing heading/target, scope, estimated gains, historical, offline and narrow layout passed")
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/ship-combat-showcase.html").as_uri()})
         wait("return typeof window.renderShipCombat==='function'")
-        assert execute("return document.getElementById('hullValue').textContent")=="87%"
+        assert execute("return document.getElementById('fuelPercent').textContent")=="63%"
+        assert execute("return document.getElementById('fuelTank').textContent")=="10.0/16.0 t"
+        assert execute("return document.getElementById('fuelArc').getAttribute('stroke-dashoffset')")=="37.5"
         assert execute("return document.getElementById('shieldValue').textContent")=="UP"
         assert execute("return document.getElementById('fuel').textContent")=="10.5 t"
         assert execute("return document.getElementById('mass').textContent")=="1,040.3 t"
         assert execute("return document.getElementById('cargo').textContent")=="0 t"
         assert execute("return document.getElementById('jump').textContent")=="25.00 LY"
         assert execute("return document.querySelector('#pip0 strong').textContent")=="2.5"
-        assert execute("return document.querySelectorAll('#pip0 i')[2].style.getPropertyValue('--fill')")=="50%"
+        assert execute("return document.querySelectorAll('#pip0 .pip-bar b')[2].style.width")=="50%"
         assert execute("return document.getElementById('legalStatus').textContent")=="WANTED"
         assert execute("return document.getElementById('bounty').textContent")=="186,000 Cr"
         assert execute("return [...document.querySelectorAll('#legalAmounts .row strong')].map(x=>x.textContent)")==["180,000 Cr","6,000 Cr"]
         execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
-          ship:{...shipCombatFixture.own.ship,shieldsUp:false,hullHealth:0},
+          ship:{...shipCombatFixture.own.ship,shieldsUp:false},
           status:{fuelMain:10,fuelReserve:null,cargo:0,pips:[0,0,0],lowFuel:true}}})""")
         assert execute("return document.getElementById('shieldValue').textContent")=="DOWN"
-        assert execute("return document.getElementById('hullValue').textContent")=="0%"
+        assert execute("return document.getElementById('fuelPercent').textContent")=="63%"
         assert execute("return document.getElementById('fuel').textContent")=="10.0 t (main only)"
         assert execute("return document.getElementById('ownNotice').textContent")=="LOW FUEL"
         assert execute("return document.querySelector('#pip0 strong').textContent")=="0.0"
         execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
-          ship:{hullHealth:101,shieldsUp:1,currentJumpRange:-1},
+          ship:{fuelCapacity:0,shieldsUp:1,currentJumpRange:-1},
           status:{fuelMain:null,fuelReserve:1,cargo:2.5,pips:[2,1,9]}}})""")
-        for key in ("hullValue","shieldValue","jump","fuel","cargo"):
+        for key in ("fuelPercent","fuelTank","shieldValue","jump","fuel","cargo"):
             assert execute("return document.getElementById("+json.dumps(key)+").textContent")=="—"
         assert execute("return document.querySelector('#pip0 strong').textContent")=="—"
         execute("window.renderShipCombat({...shipCombatFixture,target:{...shipCombatFixture.target,verifiedTarget:false}})")
@@ -421,13 +423,14 @@ with tempfile.TemporaryDirectory() as tmp:
         execute("window.renderShipCombat({...shipCombatFixture,connected:false})")
         assert execute("return document.getElementById('ownState').textContent")=="OFFLINE"
         assert execute("return document.getElementById('targetState').textContent")=="OFFLINE"
-        assert execute("return document.getElementById('hullArc').style.visibility")=="hidden"
+        assert execute("return document.getElementById('fuelArc').getAttribute('stroke-dashoffset')")=="100"
+        assert execute("return document.getElementById('fuelPercent').textContent")=="—"
         execute("window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,ship:{...shipCombatFixture.own.ship,name:'X'.repeat(180)}},target:{...shipCombatFixture.target,pilotName:'Y'.repeat(180)}})")
         for width in (390,768,1024):
             call(prefix+"/window/rect",{"width":width,"height":850})
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
-        print("Ship combat showcase: shields, hull, fuel, pips, separate legal observations, offline and responsive layout passed")
+        print("Ship combat showcase: shields, main-tank fuel gauge, compact pip bars, separate legal observations, offline and responsive layout passed")
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/carrier-showcase.html").as_uri()})
         wait("return typeof window.renderCarrier==='function'")
         assert execute("return document.getElementById('clock').textContent")=="09:07"
@@ -461,6 +464,11 @@ with tempfile.TemporaryDirectory() as tmp:
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/logistics-showcase.html").as_uri()})
         wait("return typeof window.renderLogistics==='function'")
         assert execute("return document.getElementById('remaining').textContent")=="3,680 t"
+        assert execute("return document.querySelector('#projects .project-progress').textContent")=="BUILD COMPLETION 62%"
+        assert execute("return document.querySelector('#projects .project-progress-track i').style.width")=="62%"
+        execute("window.renderLogistics({...logisticsFixture,logistics:{...logisticsFixture.logistics,projects:[{name:'Old Scout',completionEstimatePct:53}]}})")
+        assert execute("return document.querySelectorAll('#projects .project-progress').length")==0
+        execute("window.renderLogistics(logisticsFixture)")
         assert execute("return document.getElementById('collectionTrips').textContent")=="2"
         assert execute("return document.getElementById('deliveryTrips').textContent")=="3"
         assert execute("return document.querySelectorAll('#manifest .category-icon').length")==2
