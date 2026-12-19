@@ -255,8 +255,8 @@ def qualify(output: Path) -> int:
         try:
             script=launcher_path().read_text(encoding="utf-8")
             checks["suiteLaunchResource"] = all(marker in script for marker in (
-                "[switch]$HudOnly", "[int]$ScoutPid", "function Get-SuitePlan",
-                "Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly) ([bool]$HudOnly) $ScoutPid"))
+                "[switch]$HudOnly", "[int]$ScoutPid", "[switch]$AdvancedHud", "function Get-SuitePlan", "function Resolve-AdvancedHud",
+                "Invoke-SuiteLaunch $ScoutExe $HudExe ([bool]$PlanOnly) ([bool]$HudOnly) $ScoutPid ([bool]$AdvancedHud)"))
         except OSError:
             checks["suiteLaunchResource"] = False
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",

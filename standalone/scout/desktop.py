@@ -361,15 +361,15 @@ class Desktop:
             self.deck_credential_check=None
 
     def deck_connections_view(self):
-        from hud_application import available
+        from hud_application import available,launch_channel
         hud_application=getattr(self,"_hud_launch_status","idle") if available() else "unavailable"
         service=getattr(self,"deck_credential_check",None)
         if service is not None:
             service.poll(self.deck_identity_scope())
-            return {**service.view(),"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application}
+            return {**service.view(),"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel()}
         # File presence only: do not decrypt credentials for dashboard rendering.
         from website_credentials import CredentialStore,RavenCredentialStore
-        return {"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,
+        return {"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel(),
                 "websiteSaved":CredentialStore(self.preferences_root).path.is_file(),
                 "ravenSaved":RavenCredentialStore(self.preferences_root).path.is_file()}
 

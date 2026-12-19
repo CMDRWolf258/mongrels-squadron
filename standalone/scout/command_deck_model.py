@@ -98,6 +98,8 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     if isinstance(hud_application,str) and hud_application in STATUS_MESSAGES:
         connection_state["hudApplication"]=hud_application
         connection_state["hudApplicationMessage"]=STATUS_MESSAGES[hud_application]
+    if setup.get("hudApplicationChannel") in ("advanced","stable"):
+        connection_state["hudApplicationChannel"]=setup["hudApplicationChannel"]
     from command_deck_credentials import MESSAGES,FEED_MESSAGES,bounded_feed
     status=setup.get("websiteStatus")
     if isinstance(status,str) and status in MESSAGES:
