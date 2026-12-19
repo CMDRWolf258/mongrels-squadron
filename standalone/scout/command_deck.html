@@ -153,17 +153,18 @@ function drawTimeline(){
 let hudRequestUntil=0;
 function drawHudManagement(){
  const host=$("hud-management"),visible=current==="HUD";host.classList.toggle("hidden",!visible);if(!visible)return;
- const state=model?.hudManagement||{},data=state.state,channel=model?.connections?.hudApplicationChannel;
+ const state=model?.hudManagement||{},data=state.state,channel=model?.connections?.hudApplicationChannel,launchMessage=model?.connections?.hudApplicationMessage;
  const launch=$("page-actions").querySelector('[data-action="hud_application"]');
  if(launch)text(launch,channel==="advanced"?"Launch / reuse Advanced HUD":"Launch HUD");
  if(state.pending)hudRequestUntil=0;
  const waiting=state.pending===true||performance.now()<hudRequestUntil;
- const sig=JSON.stringify([state,channel,waiting,!!window.pywebview?.api?.request]);
+ const sig=JSON.stringify([state,channel,launchMessage,waiting,!!window.pywebview?.api?.request]);
  if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();
  function panel(title,detail){const box=node("article","card");box.append(node("h2","",title));if(detail)box.append(node("p","muted",detail));return box}
  const feedback=node("p","action-status",state.message||"");feedback.setAttribute("role","status");
  if(!state.available||!data){
-  const box=panel("Advanced HUD",channel==="advanced"?"Launch the Advanced HUD. If it is already running, update to a build that supports Scout desktop management. The original HUD window remains available.":"Install Advanced HUD to enable desktop management.");
+  const box=panel("Advanced HUD",channel==="advanced"?(launchMessage||"Ready to launch / reuse Advanced HUD."):"Install Advanced HUD to enable desktop management.");
+  if(channel==="advanced")box.append(node("p","muted","The HUD window remains available. Journal and bridge status are shown separately in Connections."));
   host.append(box,feedback);return;
  }
  const grid=node("div","setup-grid"),busy=waiting||data.updateBusy===true,blocked=busy||data.updateReady===true;
