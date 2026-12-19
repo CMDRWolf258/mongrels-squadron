@@ -65,3 +65,10 @@ assert "target" not in decode(encode({**combined,"connected":False}))
 dirty={**combined,"target":{**combined["target"],"modules":{"private":1}}}
 assert decode(encode(dirty))==combined
 print("Combat projection: known/unknown/zero, retained telemetry, unsupported target, legal fields and transport passed")
+
+stage_frame=project({"target":{**target,"scanStage":2}})
+assert stage_frame["target"]["scanStage"]==2
+assert decode(encode({**nav,"target":stage_frame["target"]}))["target"]["scanStage"]==2
+for invalid in (0,4,True,2.5,"2"):
+    assert "scanStage" not in project({"target":{**target,"scanStage":invalid}})["target"]
+print("Optional scan stage survives bounded frame transport; malformed stages rejected")

@@ -102,7 +102,7 @@ def main():
                         unclaimed:document.getElementById('factionUnclaimed').textContent,
                         earned:document.getElementById('factionEarned').textContent
                     })""" if key=="bounties" else """(() => {
-                        const f={schema:1,connected:true,target:{verifiedTarget:true,pilotName:'Qualification contact',ship:'Chieftain',legalStatus:'Warrant',bounty:1000}};
+                        const f={schema:1,connected:true,target:{verifiedTarget:true,pilotName:'Qualification contact',ship:'Chieftain',scanStage:3,legalStatus:'Warrant',bounty:1000}};
                         // Simulate Windows Animation effects OFF on every runner.
                         const originalMatchMedia=window.matchMedia;
                         window.matchMedia=()=>({matches:true});
@@ -110,22 +110,27 @@ def main():
                         renderShipCombat(f);
                         const suppressed=!activeAlert&&document.getElementById('targetAlert').hidden;
                         document.documentElement.dataset.motion='on';
-                        f.target.pilotName='Override contact';
+                        f.target.scanStage=1;delete f.target.pilotName;
                         renderShipCombat(f,true);
                         const deferred=targetAlertPending()&&!activeAlert&&document.getElementById('targetAlert').hidden;
                         const started=presentTargetAlert()==='animated';
                         const first=activeAlert?.[0];
                         const duration=first?.effect.getTiming().duration??null;
-                        f.target.bounty=1100;renderShipCombat(f,true);presentTargetAlert();
+                        f.target.scanStage=2;f.target.bounty=1100;renderShipCombat(f,true);presentTargetAlert();
                         const same=activeAlert?.[0]===first;
+                        f.target.scanStage=3;f.target.pilotName='Override contact';f.target.legalStatus='Wanted';
+                        renderShipCombat(f);
+                        const enriched=activeAlert?.[0]===first&&document.querySelector('.target-alert-word').textContent==='WANTED';
                         stopTargetAlert();renderShipCombat(f);
                         const quiet=document.getElementById('targetAlert').hidden;
-                        f.target.legalStatus='Wanted';renderShipCombat(f);
+                        // A freshly selected anonymous ship of the same hull
+                        // begins a new scan cycle and warrants its own cue.
+                        f.target.scanStage=2;delete f.target.pilotName;renderShipCombat(f);
                         const next=!!activeAlert;
                         document.documentElement.dataset.motion='off';renderShipCombat(f);
                         const off=document.getElementById('targetAlert').hidden;
                         window.matchMedia=originalMatchMedia;
-                        return JSON.stringify({suppressed,deferred,started,duration,same,quiet,next,off,status:document.getElementById('legalStatus').textContent});
+                        return JSON.stringify({suppressed,deferred,started,duration,same,enriched,quiet,next,off,status:document.getElementById('legalStatus').textContent});
                     })()"""
                     timer.start(5000)
                     studio.page.runJavaScript(test_script,0,done)
@@ -138,7 +143,7 @@ def main():
                         result["issuerBountyPreview"]=True
                     else:
                         assert checked["duration"]==2300,checked
-                        assert all(checked[k] for k in ("suppressed","deferred","started","same","quiet","next","off")),checked
+                        assert all(checked[k] for k in ("suppressed","deferred","started","same","enriched","quiet","next","off")),checked
                         assert checked["status"]=="WANTED",checked
                         result["targetAlertPreview"]=True
                 result["rendered"].append(key)
@@ -165,8 +170,8 @@ def main():
             # Be deterministic even on runners with unusually large displays.
             placement["rect"]=(area.x(),area.y(),min(300,area.width()),min(240,area.height()))
             payload={"schema":1,"connected":True,"currentSystem":"Synthetic system","presentationPanels":["target"],
-                     "target":{"verifiedTarget":True,"pilotName":"Synthetic live contact","ship":"Chieftain",
-                               "legalStatus":"Wanted","bounty":1000}}
+                     "target":{"verifiedTarget":True,"ship":"Chieftain","scanStage":2,
+                               "legalStatus":"Warrant","bounty":1000}}
             box=SimpleNamespace(closed=False,current=lambda:payload)
             native_events=[];errors=[]
             panel=TargetPanel(root,studio.web_profile,area,box,lambda **row:native_events.append(row),
@@ -195,10 +200,13 @@ def main():
                 assert any(e.get("event")=="studio_auto_fit" for e in native_events[:first_index]),native_events
                 assert any(e.get("event")=="target_frame" and e.get("visible") and not e.get("ghost")
                            for e in native_events[:first_index]),native_events
-                payload["target"]={**payload["target"],"bounty":1200}
-                pump(lambda:panel.last is not None and panel.last[0].get("target",{}).get("bounty")==1200,tick=True)
+                payload["target"]={**payload["target"],"bounty":1200,"scanStage":3,
+                                   "pilotName":"Synthetic live contact","legalStatus":"Wanted"}
+                pump(lambda:panel.last is not None and panel.last[0].get("target",{}).get("bounty")==1200
+                     and not panel.pending,tick=True)
                 assert len(alerts())==1
-                payload["target"]={**payload["target"],"legalStatus":"Warrant"}
+                payload["target"]={k:v for k,v in payload["target"].items() if k!="pilotName"}
+                payload["target"]={**payload["target"],"scanStage":2,"legalStatus":"Warrant"}
                 pump(lambda:len(alerts())==2,tick=True)
                 assert all(e["status"]=="animated" and e["visible"] and not e["ghost"] for e in alerts()),alerts()
                 result["targetAlertLive"]=True

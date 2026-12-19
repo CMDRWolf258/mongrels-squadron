@@ -54,6 +54,8 @@ def sanitize_target(value, connected):
         if v: target[key]=v
     if not (target.get("pilotName") or target.get("ship")):
         return None
+    stage=integer(value.get("scanStage"),1,3)
+    if stage is not None: target["scanStage"]=stage
     bounty=integer(value.get("bounty"),0,MAX_SAFE)
     if bounty is not None: target["bounty"]=bounty
     raw=mapping(value.get("legalAmounts"))

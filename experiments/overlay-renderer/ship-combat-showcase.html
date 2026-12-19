@@ -115,7 +115,7 @@ const valid=v=>number(v,0,Number.MAX_SAFE_INTEGER),integer=v=>Number.isSafeInteg
 const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
 const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
 const measure=(v,u,d)=>valid(v)&&(d!==0||integer(v))?fmt(v,d)+" "+u:"—";
-let lastTargetAlert=null, currentTargetAlert=null, activeAlert=null;
+let lastTargetAlert=null, currentTargetAlert=null, activeAlert=null, lockedContact=null, contactSequence=0;
 function stopTargetAlert(){
   if(activeAlert){for(const a of activeAlert)a.cancel();activeAlert=null}
   const layer=$("targetAlert");if(layer)layer.hidden=true;
@@ -124,12 +124,40 @@ function alertMotionAllowed(){
   const motion=document.documentElement.dataset.motion;
   return motion==="on"||(motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
-function sameAlert(a,b){return !!a&&!!b&&a.identity===b.identity&&a.legal===b.legal}
+// ShipTargeted exposes scan stages, not a durable NPC object ID. Treat newly
+// revealed pilot/name fields as enrichment, not a different contact. Rearm on
+// an observed unlock, conflicting identity, or a fresh scan cycle (unless the
+// identified pilot still matches). Missing/ambiguous fields alone never rearm.
+function observeContact(t){
+  if(!t){lockedContact=null;return null}
+  const ship=label(t.ship)==="—"?"":label(t.ship).toLowerCase();
+  const pilot=label(t.pilotName)==="—"?"":label(t.pilotName).toLowerCase();
+  const stage=[1,2,3].includes(t.scanStage)?t.scanStage:null;
+  const newContact=!lockedContact||
+    (ship&&lockedContact.ship&&ship!==lockedContact.ship)||
+    (pilot&&lockedContact.pilot&&pilot!==lockedContact.pilot)||
+    (stage!==null&&lockedContact.stage!==null&&stage<lockedContact.stage&&
+      !(pilot&&pilot===lockedContact.pilot));
+  if(newContact)lockedContact={identity:++contactSequence,ship,pilot,stage};
+  else {
+    if(ship)lockedContact.ship=ship;
+    if(pilot)lockedContact.pilot=pilot;
+    if(stage!==null)lockedContact.stage=stage;
+  }
+  return lockedContact.identity;
+}
+function sameAlert(a,b){return !!a&&!!b&&a.identity===b.identity}
 function prepareTargetAlert(t,legal){
-  const identity=t?JSON.stringify([t.pilotName||"",t.ship||""]):null;
+  const identity=observeContact(t);
   if(!identity||lastTargetAlert?.identity!==identity)lastTargetAlert=null;
   const next=identity&&["WANTED","WARRANT"].includes(legal)?{identity,legal}:null;
   if(!sameAlert(currentTargetAlert,next)||!alertMotionAllowed())stopTargetAlert();
+  else if(activeAlert&&currentTargetAlert.legal!==legal){
+    // A local bounty appearing during the scan may change Warrant to Wanted.
+    // Update the warning colour in place; never restart its timing.
+    const word=$("targetAlert").querySelector(".target-alert-word");
+    word.textContent=legal;word.className="target-alert-word "+(legal==="WANTED"?"danger":"caution");
+  }
   currentTargetAlert=next;
 }
 function targetAlertPending(){return !!currentTargetAlert&&!sameAlert(currentTargetAlert,lastTargetAlert)}
