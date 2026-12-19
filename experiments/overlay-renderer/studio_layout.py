@@ -9,6 +9,7 @@ SCHEMA=1
 PROFILES=("combat","surface","navigation","exploration")
 APPEARANCES=("standard","glass","contrast")
 MOTION=("system","off")
+TARGET_MOTION=(*MOTION,"on")
 # Stable advanced IDs, with legacy visibility mapping where one exists.
 PANELS={
     "navigation":"navcourse","miningCompass":"surface","dss":"surveyor_dss",
@@ -69,7 +70,7 @@ def validate(value):
                 "width":finite(p["width"],.10,1),"height":finite(p["height"],.10,1),
                 "scale":finite(p["scale"],.75,1.5),
                 "appearance":choice(p["appearance"],APPEARANCES),
-                "motion":choice(p["motion"],MOTION)}
+                "motion":choice(p["motion"],TARGET_MOTION if key=="target" else MOTION)}
         result["profiles"][profile]=cleaned
     return result
 
@@ -119,6 +120,10 @@ def bounty_layout_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-bounties.json")
 
+def target_motion_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-target-motion.json")
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -129,14 +134,31 @@ def load(path):
     result=validate(json.loads(raw.decode("utf-8")))
     try:
         with bounty_layout_path(path).open("rb") as stream: extension=stream.read(MAX_BYTES+1)
-    except FileNotFoundError: return result
-    if len(extension)>MAX_BYTES: raise ValueError("bounties layout too large")
-    ext=json.loads(extension)
-    strict(ext,("schema","profiles"))
-    if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported bounties layout")
-    strict(ext["profiles"],PROFILES)
-    for profile,panel in ext["profiles"].items():
-        result["profiles"][profile]["bounties"]=panel
+    except FileNotFoundError: extension=None
+    if extension is not None:
+        if len(extension)>MAX_BYTES: raise ValueError("bounties layout too large")
+        ext=json.loads(extension)
+        strict(ext,("schema","profiles"))
+        if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported bounties layout")
+        strict(ext["profiles"],PROFILES)
+        for profile,panel in ext["profiles"].items():
+            result["profiles"][profile]["bounties"]=panel
+    # Keep the old layout readable on rollback. The new explicit opt-in
+    # never overrides a later explicit Reduced motion setting in the base.
+    try:
+        with target_motion_path(path).open("rb") as stream: extra=stream.read(4097)
+    except FileNotFoundError: extra=None
+    if extra is not None:
+        if len(extra)>4096: raise ValueError("target motion settings too large")
+        extra=json.loads(extra)
+        strict(extra,("schema","profiles"))
+        if type(extra["schema"]) is not int or extra["schema"]!=1:
+            raise ValueError("unsupported target motion settings")
+        strict(extra["profiles"],PROFILES)
+        for profile,enabled in extra["profiles"].items():
+            if type(enabled) is not bool: raise ValueError("invalid target motion setting")
+            if enabled and result["profiles"][profile]["target"]["motion"]=="system":
+                result["profiles"][profile]["target"]["motion"]="on"
     return validate(result)
 
 def save(path,layout):
@@ -144,7 +166,10 @@ def save(path,layout):
     path=Path(path)
     clean=validate_runtime_profiles(validate(layout))
     # Keep the shared base file readable by Build 49 and earlier.
-    legacy={**clean,"profiles":{p:{k:v for k,v in rows.items() if k!="bounties"} for p,rows in clean["profiles"].items()}}
+    legacy={**clean,"profiles":{p:{k:({**v,"motion":"system"} if k=="target" and v["motion"]=="on" else v)
+                                  for k,v in rows.items() if k!="bounties"} for p,rows in clean["profiles"].items()}}
+    target_motion=(json.dumps({"schema":1,"profiles":{p:rows["target"]["motion"]=="on"
+                       for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     raw=(json.dumps(legacy,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
     extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
@@ -162,5 +187,6 @@ def save(path,layout):
         finally:
             if os.path.exists(name): os.unlink(name)
     write(bounty_layout_path(path),extension)
+    write(target_motion_path(path),target_motion)
     write(path,raw)
     return clean

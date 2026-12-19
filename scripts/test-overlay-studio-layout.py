@@ -92,3 +92,27 @@ with tempfile.TemporaryDirectory() as directory:
     path.write_text(json.dumps(raw),encoding="utf-8")
     assert load(path)["profiles"]["combat"]["own"]["x"]==.41 and load(path)["profiles"]["combat"]["bounties"]["x"]==.38
 print("Bounty extension preserves rollback-compatible layout and opacity files")
+
+# Target-only Windows override is explicit and its disk format survives rollback.
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    target=replace_panel(base,"combat","target",{"motion":"on","visible":True})
+    assert save(path,target)==target and load(path)==target
+    disk=json.loads(path.read_text())
+    assert disk["profiles"]["combat"]["target"]["motion"]=="system"
+    assert all(disk["profiles"][p]["target"]["motion"]!="on" for p in PROFILES)
+    assert target_motion_path(path).is_file()
+    from studio_runtime import placements
+    target["enabled"]=True
+    save(path,target)
+    assert placements(path,"combat",["target"],{"wide":(0,0,1920,1080)},"wide")["target"]["motion"]=="on"
+    # A rollback build may explicitly disable motion; that wins on upgrade.
+    disk=json.loads(path.read_text())
+    disk["profiles"]["combat"]["target"]["motion"]="off"
+    path.write_text(json.dumps(disk))
+    assert load(path)["profiles"]["combat"]["target"]["motion"]=="off"
+    rejects(lambda:replace_panel(base,"combat","own",{"motion":"on"}))
+    saved=replace_panel(load(path),"combat","target",{"motion":"system"})
+    save(path,saved)
+    assert load(path)==saved
+print("Target alert override is opt-in, profile-local, and rollback compatible")

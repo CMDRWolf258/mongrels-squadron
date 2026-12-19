@@ -384,6 +384,15 @@ class Studio(QWidget):
             profile,key=self.selection()
             self.opacity.setValue(round(self.draft_opacity[profile][key]*100))
             self.appearance.setCurrentIndex(self.appearance.findData(p["appearance"]))
+            # Only the tactical alert can explicitly override OS motion.
+            self.motion.clear()
+            self.motion.addItem("Follow system","system")
+            self.motion.addItem("Reduced motion","off")
+            if key=="target":
+                self.motion.addItem("Animate alerts (override Windows)","on")
+                self.motion.setToolTip("Follow system respects Windows Animation effects. Animate alerts overrides Windows for this target panel only.")
+            else:
+                self.motion.setToolTip("Follow system respects the Windows Animation effects setting.")
             self.motion.setCurrentIndex(self.motion.findData(p["motion"]))
         finally: self.loading=False
         self.refresh()

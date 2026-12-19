@@ -115,26 +115,75 @@ const valid=v=>number(v,0,Number.MAX_SAFE_INTEGER),integer=v=>Number.isSafeInteg
 const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
 const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
 const measure=(v,u,d)=>valid(v)&&(d!==0||integer(v))?fmt(v,d)+" "+u:"—";
-let lastTargetAlert=null, activeAlert=null;
+let lastTargetAlert=null, currentTargetAlert=null, activeAlert=null, lockedContact=null, contactSequence=0;
 function stopTargetAlert(){
   if(activeAlert){for(const a of activeAlert)a.cancel();activeAlert=null}
   const layer=$("targetAlert");if(layer)layer.hidden=true;
 }
-function animateTargetAlert(t,legal){
-  const identity=t?JSON.stringify([t.pilotName||"",t.ship||""]):null;
-  if(!identity){stopTargetAlert();lastTargetAlert=null;return}
-  if(lastTargetAlert?.identity!==identity){stopTargetAlert();lastTargetAlert=null}
-  if(!["WANTED","WARRANT"].includes(legal)){stopTargetAlert();return}
-  if(document.documentElement.dataset.motion==="off"||matchMedia("(prefers-reduced-motion: reduce)").matches){
-    stopTargetAlert();lastTargetAlert={identity,legal};return;
+function alertMotionAllowed(){
+  const motion=document.documentElement.dataset.motion;
+  return motion==="on"||(motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+// ShipTargeted exposes scan stages, not a durable NPC object ID. Treat newly
+// revealed pilot/name fields as enrichment, not a different contact. Rearm on
+// an observed unlock, conflicting identity, or a fresh scan cycle (unless the
+// identified pilot still matches). Missing/ambiguous fields alone never rearm.
+function observeContact(t){
+  if(!t){lockedContact=null;return null}
+  const ship=label(t.ship)==="—"?"":label(t.ship).toLowerCase();
+  const pilot=label(t.pilotName)==="—"?"":label(t.pilotName).toLowerCase();
+  const stage=[1,2,3].includes(t.scanStage)?t.scanStage:null;
+  const newContact=!lockedContact||
+    (ship&&lockedContact.ship&&ship!==lockedContact.ship)||
+    (pilot&&lockedContact.pilot&&pilot!==lockedContact.pilot)||
+    (stage!==null&&lockedContact.stage!==null&&stage<lockedContact.stage&&
+      !(pilot&&pilot===lockedContact.pilot));
+  if(newContact)lockedContact={identity:++contactSequence,ship,pilot,stage};
+  else {
+    if(ship)lockedContact.ship=ship;
+    if(pilot)lockedContact.pilot=pilot;
+    if(stage!==null)lockedContact.stage=stage;
   }
-  if(lastTargetAlert?.identity===identity&&lastTargetAlert.legal===legal)return;
-  stopTargetAlert();lastTargetAlert={identity,legal};
-  const layer=$("targetAlert"),word=layer.querySelector(".target-alert-word"),bg=layer.querySelector(".target-alert-bg");
-  layer.hidden=false;word.textContent=legal;
+  return lockedContact.identity;
+}
+function sameAlert(a,b){return !!a&&!!b&&a.identity===b.identity}
+function prepareTargetAlert(t,legal){
+  const identity=observeContact(t);
+  if(!identity||lastTargetAlert?.identity!==identity)lastTargetAlert=null;
+  const next=identity&&["WANTED","WARRANT"].includes(legal)?{identity,legal}:null;
+  if(!sameAlert(currentTargetAlert,next)||!alertMotionAllowed())stopTargetAlert();
+  else if(activeAlert&&currentTargetAlert.legal!==legal){
+    // A local bounty appearing during the scan may change Warrant to Wanted.
+    // Update the warning colour in place; never restart its timing.
+    const word=$("targetAlert").querySelector(".target-alert-word");
+    word.textContent=legal;word.className="target-alert-word "+(legal==="WANTED"?"danger":"caution");
+  }
+  currentTargetAlert=next;
+}
+function targetAlertPending(){return !!currentTargetAlert&&!sameAlert(currentTargetAlert,lastTargetAlert)}
+function presentTargetAlert(){
+  if(!currentTargetAlert){stopTargetAlert();return "none"}
+  if(!alertMotionAllowed()){
+    const pending=targetAlertPending();stopTargetAlert();lastTargetAlert=currentTargetAlert;
+    return pending?"reduced-motion":"none";
+  }
+  if(!targetAlertPending())return "none";
+  const layer=$("targetAlert");
+  // A live panel can be hidden or only partially laid out during fit retries.
+  // Never mark an alert as delivered before it has a visible viewport.
+  if(!layer||document.visibilityState==="hidden"||!layer.parentElement.getBoundingClientRect().width)
+    return "waiting";
+  const {legal}=currentTargetAlert;
+  stopTargetAlert();
+  layer.hidden=false;
+  const word=layer.querySelector(".target-alert-word"),bg=layer.querySelector(".target-alert-bg");
+  word.textContent=legal;
   word.className="target-alert-word "+(legal==="WANTED"?"danger":"caution");
   const w=word.getBoundingClientRect(),destination=$("legalStatus").getBoundingClientRect(),bounds=layer.getBoundingClientRect();
-  const scale=Math.max(1,Math.min(5,(bounds.width-24)/Math.max(w.width,1),(bounds.height-24)/Math.max(w.height,1)));
+  if(bounds.width<=24||bounds.height<=24||w.width<=0||destination.width<=0){
+    stopTargetAlert();return "waiting";
+  }
+  const scale=Math.max(1,Math.min(5,(bounds.width-24)/w.width,(bounds.height-24)/Math.max(w.height,1)));
   const dx=destination.left+destination.width/2-w.left-w.width/2,dy=destination.top+destination.height/2-w.top-w.height/2;
   const start="scale("+scale+")",end="translate("+dx+"px,"+dy+"px) scale(1)";
   // Two gentle, localized pulses over two seconds; no bright full-panel flashing.
@@ -144,15 +193,16 @@ function animateTargetAlert(t,legal){
     {transform:start,opacity:1,offset:2/2.3},{transform:end,opacity:1,offset:1}
   ],{duration:2300,fill:"both",easing:"linear"});
   const fade=bg.animate([{opacity:1,offset:0},{opacity:1,offset:2/2.3},{opacity:0,offset:1}],{duration:2300,fill:"both"});
-  activeAlert=[pulse,fade];
+  activeAlert=[pulse,fade];lastTargetAlert=currentTargetAlert;
   pulse.onfinish=()=>{if(activeAlert?.[0]===pulse)stopTargetAlert()};
+  return "animated";
 }
 for(const [i,name] of ["SYS","ENG","WEP"].entries()){
   const cell=document.createElement("div");
   cell.innerHTML='<div class="pip-head"><span class="label"></span><span class="pip-bar" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></span><strong>—</strong></div>';
   cell.querySelector(".label").textContent=name;cell.id="pip"+i;$("pips").append(cell);
 }
-function renderShipCombat(frame){
+function renderShipCombat(frame,deferTargetAlert=false){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
   const own=live&&f.own?.verifiedShip===true?f.own:null;
   const ship=own?.ship||{},s=own?.status||{};
@@ -196,7 +246,8 @@ function renderShipCombat(frame){
     }
   }
   put("targetNotice",!t?"No current target observation.":"Total bounty is reported by the journal; local amounts may be included.");
-  animateTargetAlert(t,legal);
+  prepareTargetAlert(t,legal);
+  if(!deferTargetAlert)presentTargetAlert();
 }
 window.renderShipCombat=renderShipCombat;
 function renderBounties(frame){
