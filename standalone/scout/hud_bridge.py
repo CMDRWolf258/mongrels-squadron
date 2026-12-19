@@ -16,7 +16,7 @@ import time
 from urllib.parse import urlsplit,parse_qs
 from collections import deque
 from concurrent.futures import Future,TimeoutError,ThreadPoolExecutor
-from route_controls import RouteControls,normalize_request,fail
+from route_controls import RouteControls,normalize_request,fail,carrier_preview
 from ship_link import payload as current_ship_payload
 from hud_observation import dashboard_projection,ship_display,MAX_EVENTS
 from system_intelligence import project_system
@@ -616,6 +616,7 @@ class HudBridge:
         if command is None:
             return fail("invalid_route_action")
         action=command["action"]
+        preview=carrier_preview(command)
         # Completion is internal-only and requires a durable observed arrival.
         if action=="complete":
             return fail("invalid_route_action")
@@ -625,7 +626,7 @@ class HudBridge:
             authority=self.route_authority
             if context is None or self.route_controls is None:
                 return fail("standalone_state_unavailable")
-            if action!="read" and (not LIVE_RELEASE_ENABLED or not authority):
+            if action!="read" and (not LIVE_RELEASE_ENABLED or (not preview and not authority)):
                 return fail("route_reporting_handoff_required")
             if self.route_busy:
                 return fail("route_command_busy")
@@ -662,7 +663,7 @@ class HudBridge:
                 return fail("clipboard_unavailable")
         def guard():
             with self.lock:
-                return self._route_context()==context and (action=="read" or
+                return self._route_context()==context and (action=="read" or preview or
                     self.route_authority==authority and (not needs_ship or self.route_ship_ready))
         result=fail("route_outcome_unknown" if action!="read" else "route_unavailable")
         try:
@@ -861,8 +862,12 @@ class HudBridge:
                         return self.reject()
                     header="X-Mongrel-HUD-Surveyor-Action"
                 elif route:
-                    if owner.route_controls is None or owner.route_authority is None:
+                    if owner.route_controls is None:
                         return self.reject()
+                    # Authorize by action only after the local-client/header
+                    # and request validation. Carrier previews independently
+                    # verify the saved owner credential; ship mutations still
+                    # require the armed reporting and telemetry authority.
                     header="X-Mongrel-HUD-Route-Action"
                 elif self.path=="/v1/colonization/control" and owner.raven is not None:
                     header="X-Mongrel-HUD-Raven-Action"
@@ -887,7 +892,9 @@ class HudBridge:
                         code,result=owner.set_cargo_priority(body)
                         return self.reply(code,result)
                     if route:
-                        return self.reply(200,owner.route_command(body))
+                        result=owner.route_command(body)
+                        code=403 if result.get("error") in ("route_reporting_handoff_required","site_admin_required") else 200
+                        return self.reply(code,result)
                     if surveyor:
                         return self.reply(200,owner.surveyor_command(body))
                     if mining:

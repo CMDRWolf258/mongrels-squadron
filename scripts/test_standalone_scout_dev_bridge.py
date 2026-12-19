@@ -1031,7 +1031,7 @@ with TemporaryDirectory() as tmp:
         assert response["navigation"]["nextSystem"]=="Fuel Stop"
         assert response["exploration"]["currentSystemEstimate"]==100000
         assert response["explorationStatus"]["historicalOnly"]
-        assert hud_request("/v1/route",method="POST")[0]==501
+        assert hud_request("/v1/route",method="POST")[0]==403
         assert hud_request("/v1/exploration/control",method="POST")[0]==501
         hud.publish({**sample,"hudCompatibilityReady":False})
         assert hud_request()[0]==503
@@ -1118,13 +1118,19 @@ print("Qualified ship snapshot projection, freshness, optional owner telemetry a
 
 # Route Director transport: owner verification, no writes before handoff,
 # fixed endpoint, sanitized response, no automatic retry.
-from route_controls import normalize_request,route_request,response_projection
+from route_controls import normalize_request,route_request,response_projection,carrier_preview
 from hashlib import sha256
 token="mscout_"+"x"*43
 authority=sha256(token.encode("ascii")).hexdigest()
 command=normalize_request({"action":"plot","mode":"carrier","destination":"Diaba",
     "source":"Sol","usedCapacity":1234,"tankFuel":1000,"storedTritium":200,"determineTritium":True})
-assert command["usedCapacity"]==1234
+assert command["usedCapacity"]==1234 and carrier_preview(command)
+ship_command=normalize_request({"action":"plot","mode":"neutron","destination":"Diaba"})
+check_command=normalize_request({"action":"check","routeId":"12345678-1234-1234-1234-123456789012",
+    "source":"Sol","destination":"Diaba"})
+assert carrier_preview(check_command)
+assert not carrier_preview(normalize_request({"action":"check","routeId":check_command["routeId"]}))
+assert normalize_request({"action":"check","routeId":check_command["routeId"],"source":"Sol"}) is None
 assert normalize_request({"action":"start","routeId":"bad"}) is None
 assert normalize_request({"action":"plot","mode":"carrier","destination":"Diaba","source":"Sol",
     "usedCapacity":25001,"tankFuel":1000,"storedTritium":200}) is None
@@ -1147,15 +1153,32 @@ with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner
         store_factory=store,connection_factory=factory)["ok"]
     assert conn.request.call_args.args[:2]==("GET","/api/hud/route")
     with patch("live_reporting.LIVE_RELEASE_ENABLED",True):
-        assert route_request(Path("."),"Synthetic",command,"wrong",guard=lambda:True,
+        assert route_request(Path("."),"Synthetic",ship_command,"wrong",guard=lambda:True,
             store_factory=store,connection_factory=factory)["error"]=="route_reporting_handoff_required"
-        reply=route_request(Path("."),"Synthetic",command,authority,guard=lambda:True,
+        assert route_request(Path("."),"Synthetic",normalize_request({"action":"start","routeId":check_command["routeId"]}),None,
+            guard=lambda:True,store_factory=store,connection_factory=factory)["error"]=="route_reporting_handoff_required"
+        # Explicit carrier preview needs verified site admin and current
+        # protected credential, not the production writer or ship sharing.
+        reply=route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
             store_factory=store,connection_factory=factory)
         assert reply["ok"] and "upstream" not in reply and "DO NOT SEND" not in json.dumps(reply)
         assert conn.request.call_args.args[:2]==("POST","/api/hud/route")
         assert json.loads(conn.request.call_args.kwargs["body"])["mode"]=="carrier"
         assert factory.call_args.kwargs["timeout"]==40
+        assert route_request(Path("."),"Synthetic",check_command,None,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["ok"]
+        changed=json.loads(response.read.return_value);changed["source"]="Other"
+        original=response.read.return_value
+        response.read.return_value=json.dumps(changed).encode()
+        assert route_request(Path("."),"Synthetic",check_command,None,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="carrier_route_system_mismatch"
+        response.read.return_value=original
         before=conn.request.call_count
+        store.return_value.load.side_effect=[(token,"loaded"),(token,"loaded"),("mscout_"+"y"*43,"loaded")]
+        assert route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="route_context_changed"
+        assert conn.request.call_count==before
+        store.return_value.load.side_effect=None
         assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:False,
             store_factory=store,connection_factory=factory)["error"]=="route_context_changed"
         assert conn.request.call_count==before
@@ -1165,6 +1188,8 @@ with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner
         assert conn.request.call_count==before+1
 with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"member","commander":"Synthetic","access":"member"})):
     assert route_request(Path("."),"Synthetic",read,None,guard=lambda:True,
+        store_factory=store,connection_factory=factory)["error"]=="site_admin_required"
+    assert route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
         store_factory=store,connection_factory=factory)["error"]=="site_admin_required"
 
 # Exercise the actual loopback routes and owner-thread clipboard callbacks.
@@ -1197,7 +1222,7 @@ with TemporaryDirectory() as tmp:
         hud.feed_worker.future.result(timeout=4)
         hud.publish(sample)
         assert hud_request("/v1/route")[1]["ok"]
-        assert hud_request("/v1/route",method="POST")[0]==501
+        assert hud_request("/v1/route",method="POST")[0]==403
         hud.process_clipboard(copied)
         copied.assert_not_called()
         auth={"credential":authority,"telemetry":telemetry}
@@ -1230,6 +1255,25 @@ with TemporaryDirectory() as tmp:
                 except HTTPError as e:
                     with e:
                         return e.code,json.load(e)
+            # The real loopback API accepts manual carrier plan previews
+            # from the paired HUD even while website reporting is not armed.
+            # The transport separately checks the saved admin identity.
+            hud.publish(sample)
+            assert hud.route_authority is None
+            prior_count=hud.route_controls.requester.call_count
+            assert post_route(command,False)[0]==403
+            assert post_route(ship_command)[1]["error"]=="route_reporting_handoff_required"
+            assert post_route({"action":"start","routeId":active["id"]})[0]==403
+            assert post_route({"action":"stop"})[0]==403
+            assert hud.route_controls.requester.call_count==prior_count
+            assert post_route(command)[1]["ok"]
+            assert hud.route_controls.requester.call_args.args[2]["mode"]=="carrier"
+            assert hud.route_controls.requester.call_args.args[3] is None
+            assert post_route(check_command)[1]["ok"]
+            assert post_route({"action":"check","routeId":check_command["routeId"]})[0]==403
+            hud.process_clipboard(copied)
+            assert copied.call_count==1
+            hud.publish(sample,route_authority=auth)
             from hud_bridge import _route_copy_context
             expected=_route_copy_context(hud.state)
             assert expected is not None
@@ -1310,7 +1354,7 @@ with TemporaryDirectory() as tmp:
             hud.process_clipboard(copied)
             assert copied.call_count==4 and hud.route_hold is not None
             hud.invalidate_route_authority()
-            assert post_route({"action":"copy"})[0]==501
+            assert post_route({"action":"stop"})[0]==403
         assert authority not in json.dumps(hud_request()[1])
     finally:
         hud.close()

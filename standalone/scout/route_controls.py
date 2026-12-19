@@ -1,8 +1,9 @@
 """Fixed-origin, owner-authorized Route Director controls.
 
-Read-only access may use the protected standalone credential. Remote mutations
-require the same credential as the currently armed reporting owner. No retries
-of writes, no automatic activation, no credentials in local responses.
+Read-only and explicit carrier plan previews may use the protected standalone
+credential after owner/commander/admin verification. Ship navigation actions
+still require the armed reporting owner and telemetry gates. No automatic
+activation, retries of writes, or credentials in local responses.
 """
 import http.client
 import json
@@ -49,6 +50,16 @@ def normalize_request(value):
         if not ship or not system or stamp(activated) is None:
             return None
         result.update(ship=ship,system=system,activatedAt=activated)
+    if action=="check":
+        # The existing HUD sends the selected carrier system pair with CHECK;
+        # ship job checks carry empty system fields. Do not change the HUD
+        # contract or allow a bare ID to bypass the ship handoff.
+        source=label(value.get("source"))
+        destination=label(value.get("destination"))
+        if source or destination:
+            if not 2<=len(source)<=140 or not 2<=len(destination)<=140:
+                return None
+            result.update(mode="carrier",source=source,destination=destination)
     if action!="plot":
         return result
     mode=value.get("mode","neutron")
@@ -68,6 +79,11 @@ def normalize_request(value):
                 return None
             result[key]=n
     return result
+
+def carrier_preview(command):
+    return (command.get("mode")=="carrier" and command.get("action") in ("plot","check")
+            and all(isinstance(command.get(k),str) and 2<=len(command[k])<=140 for k in ("source","destination")))
+
 
 def response_projection(data,depth=0):
     """Existing route UI fields only; reject unknown nested objects and secrets."""
@@ -113,9 +129,20 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
         return fail("site_admin_required")
     from live_reporting import LIVE_RELEASE_ENABLED
     writes=action!="read"
-    if writes and (not LIVE_RELEASE_ENABLED or authority!=sha256(token.encode("ascii")).hexdigest()):
+    preview=carrier_preview(command)
+    if writes and (not LIVE_RELEASE_ENABLED or (not preview and authority!=sha256(token.encode("ascii")).hexdigest())):
         return fail("route_reporting_handoff_required")
-    if not guard():
+    # A manually specified carrier plan is an isolated server-side preview
+    # job, not live ship navigation or reporting. Verify the same protected
+    # owner credential around the request even when the live reporter is off.
+    def current():
+        if not guard():
+            return False
+        if preview:
+            saved,saved_state=store_factory(root).load()
+            return saved_state=="loaded" and saved==token
+        return True
+    if not current():
         return fail("route_context_changed")
     path=ENDPOINT
     body=None
@@ -134,7 +161,7 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
         timeout=40 if action in ("plot","check") else 12
         conn=connection_factory(HOST,443,timeout=timeout,context=ssl.create_default_context())
         conn.connect()
-        if not guard():
+        if not current():
             return fail("route_context_changed")
         attempted=True
         conn.request("POST" if writes else "GET",path,body=body,headers={
@@ -149,14 +176,20 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
         value=json.loads(raw)
         if not isinstance(value,dict):
             return fail("route_outcome_unknown" if writes else "route_unavailable")
-        if not guard():
+        if not current():
             return fail("route_outcome_unknown" if writes else "route_context_changed")
         if reply.status>=500 and writes:
             return fail("route_outcome_unknown")
         if reply.status!=200 or value.get("ok") is not True:
             error=value.get("error")
             return fail(error if isinstance(error,str) and re.fullmatch(r"[a-z0-9_]{1,80}",error) else "route_unavailable")
-        return response_projection(value)
+        projected=response_projection(value)
+        if preview and (projected.get("routeType")!="fleet_carrier"
+                or any(str(projected.get(key,"")).strip().casefold()!=command[key].strip().casefold()
+                       for key in ("source","destination"))
+                or (action=="check" and projected.get("id")!=command["routeId"])):
+            return fail("carrier_route_system_mismatch")
+        return projected
     except (OSError,http.client.HTTPException,ValueError,TypeError,RecursionError):
         return fail("route_outcome_unknown" if writes and attempted else "route_unavailable")
     finally:
