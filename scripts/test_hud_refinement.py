@@ -21,7 +21,9 @@ scope={"Any":Any,"re":re,"time":time,"tk":types.SimpleNamespace(Canvas=object),
        "HUD_DIM":"dim","HUD_WHITE":"white","HUD_MUTED":"muted"}
 for method in methods:
     method.decorator_list=[]
-exec(compile(ast.Module(body=methods,type_ignores=[]),str(path),"exec"),scope)
+helpers=[node for node in tree.body if isinstance(node,ast.FunctionDef)
+         and node.name in ("bounty_faction_scope","hud_journal_system")]
+exec(compile(ast.Module(body=helpers+methods,type_ignores=[]),str(path),"exec"),scope)
 
 class Store:
     def __init__(self):

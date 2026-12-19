@@ -71,7 +71,14 @@ def sanitize_bounties(value,connected):
     if connected is not True: return None
     keys=("unclaimed","runEarned","runKills","last")
     if any(type(row.get(k)) is not int or not 0<=row[k]<=9007199254740991 for k in keys): return None
-    return {k:row[k] for k in keys}
+    result={k:row[k] for k in keys}
+    faction=mapping(row.get("controllingFaction"))
+    name=label(faction.get("name"))
+    if (name and type(faction.get("partial")) is bool
+            and all(type(faction.get(k)) is int and 0<=faction[k]<=row[k] for k in ("unclaimed","runEarned"))):
+        result["controllingFaction"]={"name":name,"unclaimed":faction["unclaimed"],
+            "runEarned":faction["runEarned"],"partial":faction["partial"]}
+    return result
 
 def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
     """Use the HUD's existing own_ship_display result; never invoke it here."""

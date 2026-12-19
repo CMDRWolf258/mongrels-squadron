@@ -112,3 +112,7 @@ panel.begin_presentation(decoded,"mining",True)
 panel.finish_presentation("mining",True,("body",2,"Platinum"))
 assert panel.widget.visible and panel.widget.opacity==.8 and not panel.ghost
 print("Queued mining destination and bounty ledger are allowlisted; selected mining stays opaque")
+
+faction={"name":"Regiment of Imperial Mongrels","unclaimed":0,"runEarned":60000,"partial":True}
+assert decode(encode({**queued,"bounties":{**bounty,"controllingFaction":{**faction,"private":"secret"}}}))["bounties"]["controllingFaction"]==faction
+assert "controllingFaction" not in decode(encode({**queued,"bounties":{**bounty,"controllingFaction":{**faction,"runEarned":100001}}}))["bounties"]

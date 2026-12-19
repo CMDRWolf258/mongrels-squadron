@@ -3393,6 +3393,71 @@ def deck_send(chord):
         raise ValueError("elite_focus_changed")
 
 
+def bounty_issuer_amounts(event, key, total):
+    """Independently validate the local bridge's optional issuer attribution."""
+    rows = event.get(key)
+    if not isinstance(rows, list) or not 0 < len(rows) <= 64:
+        return None
+    amounts = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        name, amount = row.get("faction"), row.get("amount")
+        if (not isinstance(name, str) or not name.strip() or len(name) > 180
+                or type(amount) is not int or not 0 < amount <= 9007199254740991):
+            return None
+        key = name.strip().casefold()
+        amounts[key] = amounts.get(key, 0) + amount
+    return amounts if sum(amounts.values()) == total <= 9007199254740991 else None
+
+
+def bounty_faction_scope(state):
+    obs = hud_journal_system(state)
+    name, commander = obs.get("controllingFaction"), state.get("commander")
+    if isinstance(name, str) and name.strip() and len(name) <= 180 and isinstance(commander, str) and commander.strip():
+        return (commander.strip().casefold(), str(obs["address"]), name.strip())
+    return None
+
+
+def update_faction_bounties(ledger, event, total, old_amount, new_amount):
+    """Lower-bound observed balances only; never allocate unattributed vouchers."""
+    owner = event.get("commander")
+    owner = owner.strip().casefold() if isinstance(owner, str) else ""
+    prior = ledger.get("factions")
+    prior = prior if isinstance(prior, dict) else {}
+    same = bool(owner and prior.get("commander") == owner)
+    raw = prior.get("balances") if same else None
+    balances = {k:v for k,v in raw.items() if isinstance(k,str) and len(k)<=180 and type(v) is int and 0<v<=9007199254740991} if isinstance(raw,dict) else {}
+    partial = prior.get("partial") is True if same else bool(old_amount or prior.get("partial") is True)
+    kind = event.get("type")
+    amounts = bounty_issuer_amounts(event, "factionRewards" if kind=="bounty.awarded" else "factionRedemptions", total)
+    if not owner:
+        balances, partial = {}, True
+    elif kind == "ship.died" or not new_amount:
+        balances, partial = {}, False
+    elif kind == "bounty.awarded":
+        if amounts is None:
+            partial = True
+        elif len(set(balances) | set(amounts)) <= 512:
+            for k,v in amounts.items():
+                balances[k] = balances.get(k,0)+v
+        else:
+            partial = True
+    elif kind == "bounty.redeemed":
+        if amounts is None:
+            balances, partial = {}, True
+        else:
+            for k,v in amounts.items():
+                if v > balances.get(k,0):
+                    partial = True
+                if k in balances:
+                    balances[k] = max(0,balances[k]-v)
+            balances = {k:v for k,v in balances.items() if v}
+    if sum(balances.values()) > new_amount:
+        balances, partial = {}, True
+    return {"commander":owner,"balances":balances,"partial":partial}
+
+
 class MongrelHudApp:
     def __init__(self, store: LocalStore, controller_html: str):
         self.store = store
@@ -3451,6 +3516,9 @@ class MongrelHudApp:
             "installedBytes": 0,
         }
         self.run_bounty = 0
+        self.run_faction_bounties = {}
+        self.run_faction_commander = ""
+        self.run_faction_partial = False
         self.run_kills = 0
         self.last_bounty = 0
         self.ocr_lock = threading.RLock()
@@ -3578,8 +3646,21 @@ class MongrelHudApp:
             raise ValueError("incomplete_scout_event_queue")
         if gap:
             with self.store.lock:
+                old_gap = self.store.data.get("eventRecoveryGap")
+                old_ledger = self.store.data.get("bounty")
                 self.store.data["eventRecoveryGap"]={"sessionId":session_id,"missing":events[0]["seq"]-after-1}
-                self.store.save()
+                ledger = dict(old_ledger or {"unclaimed":0})
+                faction = ledger.get("factions") or {}
+                ledger["factions"] = {"commander":faction.get("commander",""),"balances":{},"partial":True}
+                self.store.data["bounty"] = ledger
+                try:
+                    self.store.save()
+                except Exception:
+                    for key,old in (("eventRecoveryGap",old_gap),("bounty",old_ledger)):
+                        if old is None: self.store.data.pop(key,None)
+                        else: self.store.data[key]=old
+                    raise
+                self.run_faction_partial = True
         for event in events:
             self.process_scout_event(event, cursor={"sessionId":session_id,"seq":event["seq"]})
         with self.lock:
@@ -3600,6 +3681,7 @@ class MongrelHudApp:
                 ledger = self.store.data.setdefault("bounty",{"unclaimed":0})
                 old_amount = int(ledger.get("unclaimed") or 0)
                 ledger["unclaimed"] = 0 if event_type=="ship.died" else max(0,old_amount+(amount if event_type=="bounty.awarded" else -amount))
+                ledger["factions"] = update_faction_bounties(ledger,event,amount,old_amount,ledger["unclaimed"])
             if cursor:
                 self.store.data["eventCursor"]=cursor
             if cursor or event_type in ("bounty.awarded","bounty.redeemed","ship.died"):
@@ -3616,12 +3698,25 @@ class MongrelHudApp:
                         else:
                             self.store.data["eventCursor"]=old_cursor
                     raise
-        if event_type=="bounty.awarded":
-            if amount<=0:
-                return
-            self.run_bounty+=amount
-            self.run_kills+=1
-            self.last_bounty=amount
+            if event_type=="bounty.awarded":
+                if amount<=0:
+                    return
+                self.run_bounty+=amount
+                self.run_kills+=1
+                self.last_bounty=amount
+                owner = event.get("commander")
+                owner = owner.strip().casefold() if isinstance(owner,str) else ""
+                if owner != self.run_faction_commander:
+                    if self.run_faction_commander:
+                        self.run_faction_partial = False
+                    self.run_faction_commander = owner
+                    self.run_faction_bounties = {}
+                amounts = bounty_issuer_amounts(event,"factionRewards",amount)
+                if not owner or amounts is None or len(set(self.run_faction_bounties)|set(amounts))>512:
+                    self.run_faction_partial = True
+                else:
+                    for k,v in amounts.items():
+                        self.run_faction_bounties[k] = self.run_faction_bounties.get(k,0)+v
         self._observe_carrier_live_event(event)
         self._observe_carrier_journey_event(event)
         self.handle_voice_event(event)
@@ -6053,22 +6148,38 @@ class MongrelHudApp:
                     "targetKey": target_key,
                 }
 
-    def bounty_ledger(self) -> dict[str, int]:
+    def bounty_ledger(self, state=None) -> dict[str, Any]:
+        scope = bounty_faction_scope(self.scout_state() if state is None else state)
         with self.store.lock:
             ledger = self.store.data.get("bounty") or {}
             unclaimed = max(0, int(ledger.get("unclaimed") or 0))
-        return {
-            "unclaimed": unclaimed,
-            "runEarned": max(0, int(self.run_bounty)),
-            "runKills": max(0, int(self.run_kills)),
-            "last": max(0, int(self.last_bounty)),
-        }
+            result = {
+                "unclaimed": unclaimed,
+                "runEarned": max(0, int(self.run_bounty)),
+                "runKills": max(0, int(self.run_kills)),
+                "last": max(0, int(self.last_bounty)),
+            }
+            if scope:
+                owner, _, name = scope
+                faction = ledger.get("factions") or {}
+                same = faction.get("commander") == owner
+                balance = (faction.get("balances") or {}).get(name.casefold(),0) if same else 0
+                run_same = self.run_faction_commander == owner
+                result["controllingFaction"] = {
+                    "name":name, "unclaimed":balance,
+                    "runEarned":self.run_faction_bounties.get(name.casefold(),0) if run_same else 0,
+                    "partial":(faction.get("partial") is True or not same and unclaimed>0
+                               or self.run_faction_partial or not run_same and self.run_bounty>0),
+                }
+            return result
 
-    def clear_unclaimed_bounties(self) -> dict[str, int]:
+    def clear_unclaimed_bounties(self) -> dict[str, Any]:
         """Local HUD correction only. Frontier vouchers and BGS are untouched."""
         with self.store.lock:
             ledger = self.store.data.setdefault("bounty", {"unclaimed": 0})
             ledger["unclaimed"] = 0
+            faction = ledger.get("factions") or {}
+            ledger["factions"] = {"commander":faction.get("commander",""),"balances":{},"partial":False}
             self.store.save()
         return self.bounty_ledger()
 

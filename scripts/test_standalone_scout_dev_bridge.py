@@ -277,8 +277,8 @@ with TemporaryDirectory() as tmp:
         hud.publish(current())
         assert hud_request()[1]["target"] is None
         add("DockingGranted",StationName="Test Carrier",StationType="Fleet Carrier",MarketID=123456,LandingPad=12)
-        add("Bounty",TotalReward=1234)
-        add("RedeemVoucher",Type="bounty",Amount=300)
+        add("Bounty",TotalReward=1234,VictimFaction="Not the issuer",Rewards=[{"Faction":"Mongrels","Reward":1000},{"Faction":"Other","Reward":234}])
+        add("RedeemVoucher",Type="bounty",Amount=300,Factions=[{"Faction":"Mongrels","Amount":300}])
         add("RedeemVoucher",Type="exploration",Amount=1000)
         add("CarrierJumpRequest",CarrierID=123456,SystemName="Diaba",
             DepartureTime=(datetime.now(timezone.utc)+timedelta(minutes=15)).isoformat())
@@ -293,6 +293,12 @@ with TemporaryDirectory() as tmp:
         assert [e["type"] for e in batch["events"]]==["docking.granted","bounty.awarded","bounty.redeemed","carrier.jump_request"]
         assert batch["events"][0]["relationship"]=="owner"
         assert batch["events"][1]["totalReward"]==1234 and batch["events"][2]["amount"]==300
+        assert batch["events"][1]["factionRewards"]==[{"faction":"Mongrels","amount":1000},{"faction":"Other","amount":234}]
+        assert batch["events"][2]["factionRedemptions"]==[{"faction":"Mongrels","amount":300}]
+        from hud_observation import voucher_issuers
+        assert voucher_issuers({"VictimFaction":"Not the issuer"},"Rewards","Reward",100) is None
+        assert voucher_issuers({"Rewards":[{"Faction":"Mongrels","Reward":99}]},"Rewards","Reward",100) is None
+        assert voucher_issuers({"Faction":"Mongrels"},"Factions","Amount",300)==[{"faction":"Mongrels","amount":300}]
         assert batch["events"][3]["carrierId"]=="123456"
         hud.publish(current())
         assert hud_request("/v1/events?after=4&wait=0")[1]["events"]==[]
