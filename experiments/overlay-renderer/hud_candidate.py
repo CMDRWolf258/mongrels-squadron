@@ -19,7 +19,72 @@ from hud_candidate_controls import CandidateControls,CandidateSupervisor
 from studio_layout import defaults,replace_panel,save
 from legacy_takeover import gate_window
 
+def stable_voice_root(store):
+    # Use only the established sibling install for the same Windows user.
+    parent=store.path.parent
+    return parent.parent/"MongrelHUD" if parent.name=="MongrelHUD-Candidate" else None
+
+
+def import_stable_voice_settings(store):
+    root=stable_voice_root(store)
+    if root is None or store.data.get("advancedVoiceImportV1"):
+        return
+    try:
+        with (root/"state.json").open("rb") as source:
+            raw=source.read(16*1024*1024+1)
+        if len(raw)>16*1024*1024:
+            return
+        old=json.loads(raw)
+        if not isinstance(old,dict):
+            return
+        profiles=dict(store.data.get("voiceProfiles") or {}) if isinstance(store.data.get("voiceProfiles"),dict) else {}
+        prior=old.get("voiceProfiles")
+        if isinstance(prior,dict):
+            for key,settings in prior.items():
+                if isinstance(key,str) and len(key)<=110 and isinstance(settings,dict) and key not in profiles:
+                    profiles[key]=hud.normalized_voice_settings(settings)
+        voice=store.data.get("voice")
+        if voice==hud.normalized_voice_settings(hud.default_voice_settings()) and isinstance(old.get("voice"),dict):
+            voice=hud.normalized_voice_settings(old["voice"])
+        # Only configuration, never speech schedules, events, auth or layout.
+        with store.lock:
+            store.data.update(voice=voice,voiceProfiles=profiles,advancedVoiceImportV1=True)
+            store.save()
+    except (OSError,ValueError,TypeError,OverflowError,RecursionError):
+        # A bad or absent stable state must not prevent advanced HUD starting.
+        return
+
+
 class CandidateHud(hud.MongrelHudApp):
+    def _kokoro_read_root(self):
+        root=self._kokoro_install_root()
+        if root.exists() or self.store.data.get("advancedKokoroReuseDisabled"):
+            return root
+        stable=stable_voice_root(self.store)
+        return stable/"voices"/"kokoro" if stable is not None else root
+
+    def _kokoro_paths(self):
+        return self._find_kokoro_paths(self._kokoro_read_root())
+
+    def _refresh_voice_pack_status(self):
+        super()._refresh_voice_pack_status()
+        root=self._kokoro_read_root()
+        with self.voice_pack_lock:
+            if (not self.voice_pack_status.get("active") and self.voice_pack_status.get("installed")
+                    and root!=self._kokoro_install_root()):
+                self.voice_pack_status.update(message="Using existing Stable HUD Kokoro voice pack.",
+                    installedBytes=self._directory_size(root))
+
+    def remove_voice_pack(self):
+        with self.voice_pack_lock:
+            if self.voice_pack_status.get("active"):
+                raise ValueError("voice_pack_busy")
+        # Opt out of reuse; inherited removal affects advanced files only.
+        with self.store.lock:
+            self.store.data["advancedKokoroReuseDisabled"]=True
+            self.store.save()
+        return super().remove_voice_pack()
+
     def __init__(self,store,controller,sidecar,layout,takeover=False,*,user_runtime=None):
         channel=self._installed_channel_launcher()
         self._advanced_launcher,self._advanced_sequence=channel or (None,0)
@@ -35,6 +100,7 @@ class CandidateHud(hud.MongrelHudApp):
             from advanced_setup import take_in_app_result
             self._advanced_result=take_in_app_result(self._advanced_launcher.parent)
             if self._advanced_result:self._advanced_update_text=self._advanced_result["message"]
+        import_stable_voice_settings(store)
         super().__init__(store,controller)
         if user_runtime is not None and takeover:
             raise ValueError("User-managed runtime cannot suppress legacy instruments")

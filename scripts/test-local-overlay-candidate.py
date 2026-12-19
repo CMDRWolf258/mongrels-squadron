@@ -24,3 +24,46 @@ with tempfile.TemporaryDirectory() as tmp:
     save(path, layout)
     assert load(path) == layout
 print("Owner starter layout validated and round-tripped")
+
+
+# Advanced reuses the installed Stable voice runtime without copying it, and
+# imports missing voice preferences without modifying Stable or replaying cues.
+sys.path.insert(0,str(LAB.parents[1]/"downloads"/"mongrel-hud"))
+import json
+import mongrel_hud as hud
+from hud_candidate import CandidateHud,import_stable_voice_settings
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    stable=root/"MongrelHUD"
+    pack=stable/"voices"/"kokoro"
+    pack.mkdir(parents=True)
+    (pack/"espeak-ng-data").mkdir()
+    for name in ("sherpa-onnx-offline-tts.exe","model.onnx","voices.bin","tokens.txt","lexicon-us-en.txt"):
+        (pack/name).write_bytes(b"fixture")
+    configured=hud.default_voice_settings()
+    configured["volume"]=40
+    old={"voice":configured,"voiceProfiles":{"registry:pneuma":configured,
+        "registry:canine":configured},"voiceSchedule":["do not replay"],"notes":"do not import"}
+    (stable/"state.json").write_text(json.dumps(old))
+    original=(stable/"state.json").read_bytes()
+    store=hud.LocalStore(root/"MongrelHUD-Candidate"/"state.json")
+    custom=hud.default_voice_settings()
+    custom["volume"]=90
+    store.data["voiceProfiles"]={"registry:canine":custom}
+    import_stable_voice_settings(store)
+    assert store.data["voice"]["volume"]==40
+    assert store.data["voiceProfiles"]["registry:pneuma"]["volume"]==40
+    assert store.data["voiceProfiles"]["registry:canine"]["volume"]==90
+    assert store.data["voiceSchedule"]==[] and store.data["notes"]==""
+    store.data["voice"]["volume"]=60
+    import_stable_voice_settings(store)
+    assert store.data["voice"]["volume"]==60
+    app=CandidateHud.__new__(CandidateHud)
+    app.store=store
+    assert app._kokoro_paths()["exe"].parent==pack
+    assert app._kokoro_voice_catalog()
+    store.data["advancedKokoroReuseDisabled"]=True
+    assert app._kokoro_paths() is None
+    assert (stable/"state.json").read_bytes()==original
+    assert (pack/"model.onnx").is_file()
+print("Advanced stable voice pack reuse, profile isolation and migration passed")
