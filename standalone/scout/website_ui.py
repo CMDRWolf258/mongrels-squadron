@@ -35,6 +35,8 @@ class WebsiteDialog:
         self.pending_token=None
         self.pending_kind=None
         self.save_after_check=False
+        self.start_after_check=False
+        self.feed_error=""
         self.checked_at=None
         self.feed=None
         self.feed_at=None
@@ -122,7 +124,12 @@ class WebsiteDialog:
         if not self.reporting_available or self.closed or self.future is not None:
             return
         if not self.verified():
-            self.status.set("Check website identity before starting independent reporting.")
+            token=self.entry.get()
+            if self.store.load()==(token,"loaded"):
+                self.check()
+                self.start_after_check=self.future is not None
+            else:
+                self.status.set("Verify and save the credential before starting independent reporting.")
             return
         if not messagebox.askyesno("Transfer reporting to Mongrel Scout",
             "Before continuing, close EDMC Scout, confirm its outgoing reports have finished, "
@@ -159,15 +166,24 @@ class WebsiteDialog:
     def clear_verified(self):
         self.checked_token=self.checked_scope=self.checked_at=None
         self.feed=self.feed_at=None
+        self.feed_error=""
         self.render_feed()
 
     def load(self):
-        self.clear_verified()
+        if self.closed or self.future is not None:
+            return
         token,state=self.store.load()
+        if token and token==self.entry.get() and self.verified():
+            self.status.set("Saved credential is already verified.")
+            return
+        self.clear_verified()
         self.entry.delete(0,"end")
         if token:
             self.entry.insert(0,token)
-        self.status.set("Protected credential loaded. Check identity before use." if token else "Credential storage: "+state)
+        if token:
+            self.check()
+        else:
+            self.status.set("Credential storage: "+state)
 
     def check_and_save(self):
         if self.closed or self.future is not None:
@@ -181,6 +197,7 @@ class WebsiteDialog:
     def check(self):
         if self.closed or self.future is not None:
             return
+        self.start_after_check=False
         self.clear_verified()
         token=self.entry.get()
         scope=self.scope()
@@ -214,11 +231,15 @@ class WebsiteDialog:
             if (scope is not None and scope==self.pending_scope and verification.get("status")=="feed_ready"):
                 self.feed=verification
                 self.feed_at=monotonic()
+                self.checked_token=self.pending_token
+                self.checked_scope=scope
                 self.checked_at=self.feed_at
-                self.status.set("Squadron snapshot retrieved. Reporting disabled; expires after two minutes.")
+                self.status.set("Squadron snapshot retrieved. Data expires after two minutes.")
+                self.adopt_saved_verification()
             else:
                 self.clear_verified()
-                self.status.set(MESSAGES.get(verification.get("status"),"Squadron feed unavailable or scope changed.")+" · Reporting disabled.")
+                self.feed_error=MESSAGES.get(verification.get("status"),"Squadron feed unavailable or journal scope changed.")
+                self.status.set(self.feed_error)
             self.render_feed()
         else:
             matched=associate(verification,scope[1] if scope is not None and scope==self.pending_scope else None)
@@ -227,7 +248,10 @@ class WebsiteDialog:
                 self.checked_token=self.pending_token
                 self.checked_scope=scope
                 self.checked_at=monotonic()
-            self.status.set(MESSAGES.get(state,"Identity unavailable.")+" · Reporting disabled.")
+                self.adopt_saved_verification()
+            self.status.set(MESSAGES.get(state,"Identity unavailable."))
+        start=self.start_after_check and self.pending_kind=="identity" and self.checked_token is not None
+        self.start_after_check=False
         save=self.save_after_check and self.pending_kind=="identity" and self.checked_token is not None
         self.save_after_check=False
         self.pending_token=self.pending_scope=self.pending_kind=None
@@ -236,6 +260,13 @@ class WebsiteDialog:
         self.entry.configure(state="normal")
         if save:
             self.save()
+        if start:
+            self.start_reporting()
+
+    def adopt_saved_verification(self):
+        adopt=getattr(self.app,"adopt_deck_website_verification",None)
+        if callable(adopt) and self.store.load()==(self.checked_token,"loaded"):
+            adopt(self.checked_token,self.checked_scope,self.checked_at)
 
     def verified(self):
         return (self.checked_token is not None and self.checked_token==self.entry.get()
@@ -245,14 +276,17 @@ class WebsiteDialog:
     def refresh_feed(self):
         if self.closed or self.future is not None:
             return
-        if not self.verified():
-            self.clear_verified()
-            self.status.set("Check website identity before retrieving squadron data.")
+        token=self.entry.get()
+        scope=self.scope()
+        self.clear_verified()
+        if not valid_token(token) or scope is None:
+            self.feed_error=MESSAGES["invalid_token_format" if not valid_token(token) else "journal_identity_unverified"]
+            self.status.set(self.feed_error)
+            self.render_feed()
             return
-        self.feed=self.feed_at=None
-        self.render_feed()
-        self.pending_token=self.checked_token
-        self.pending_scope=self.checked_scope
+        # fetch_feed validates the token's owner and current commander itself.
+        self.pending_token=token
+        self.pending_scope=scope
         self.pending_kind="feed"
         for button in self.buttons:
             button.configure(state="disabled")
@@ -266,13 +300,23 @@ class WebsiteDialog:
         self.output.delete("1.0","end")
         if self.feed is not None:
             self.output.insert("1.0","\n".join(lines(self.feed,self.section.get())))
+        elif getattr(self,"feed_error",""):
+            self.output.insert("1.0",self.feed_error)
         self.output.configure(state="disabled")
 
     def guard_feed(self):
         if self.closed:
             return
         self.reporting_status.set(getattr(self.app,"reporting_message","Reporting disabled"))
-        if self.future is None and self.checked_token is not None and not self.verified():
+        snapshot=self.app.last_snapshot or {}
+        obs=snapshot.get("observation") or {}
+        at=self.app.last_poll_at
+        same_append=(snapshot.get("liveAppendCatchup") is True
+            and self.checked_scope==(self.app.generation,obs.get("commander"))
+            and self.checked_token==self.entry.get() and self.checked_at is not None
+            and monotonic()-self.checked_at<=300 and at is not None
+            and 0<=(datetime.now(timezone.utc)-at).total_seconds()<=5)
+        if self.future is None and self.checked_token is not None and not self.verified() and not same_append:
             self.clear_verified()
             self.status.set("Identity expired or journal scope changed. Recheck manually.")
         elif self.feed_at is not None and monotonic()-self.feed_at>120:

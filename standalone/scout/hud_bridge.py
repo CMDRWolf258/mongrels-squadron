@@ -379,7 +379,15 @@ class HudBridge:
                 self.navigation.clear()
             if self.raven is not None:
                 scope=(self.session,state["commander"]) if state is not None else None
-                raven=self.raven.publish(scope,snapshot,state)
+                # A known same-file live append can be temporarily incomplete.
+                # Do not discard an armed writer/cursor in that case. The bridge
+                # is unavailable until catch-up, so no new writes or commands run.
+                obs=(snapshot or {}).get("observation") or {}
+                paused_append=(state is None and (snapshot or {}).get("liveAppendCatchup") is True
+                    and epoch==self.reader_epoch and self.raven.scope==(self.session,obs.get("commander"))
+                    and not obs.get("shutdown_observed"))
+                if not paused_append:
+                    raven=self.raven.publish(scope,snapshot,state)
                 if state is not None:
                     state["colonization"]=raven
                     state["supportedCapabilities"].append("ravenRead")

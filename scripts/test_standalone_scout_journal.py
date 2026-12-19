@@ -404,3 +404,55 @@ with TemporaryDirectory() as folder:
     inventory.resolve(root)
     assert inventory.cargo["count"]==35
 print("Same-batch cargo sidecar recovery passed")
+
+# A split current append is live, but only after the complete record arrives.
+# Persistent Surveyor must commit it once; malformed records still stop it.
+from datetime import datetime,timezone
+from unittest.mock import Mock
+from persistent_surveyor import PersistentSurveyor
+class ContinuityShadow:
+    def reset(self,*args): pass
+    def observe(self,*args): pass
+    def snapshot(self): return {}
+
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    path=root/"Journal.2026-12-13T120000.01.log"
+    def current(kind,**fields):
+        return (json.dumps({"timestamp":datetime.now(timezone.utc).isoformat(),"event":kind,**fields})+"\n").encode()
+    def append(raw):
+        with path.open("ab") as stream: stream.write(raw)
+    append(current("Fileheader",gameversion="4.0",part=1)+
+        current("LoadGame",Commander="Synthetic",GameMode="Solo",Ship="sidewinder",ShipID=42)+
+        current("Location",StarSystem="Diaba",SystemAddress=123))
+    reader=JournalReader(root,shadow_surveyor=ContinuityShadow())
+    assert not reader.reporting_evidence(reader.poll())
+    append(current("Cargo",Vessel="Ship",Count=0,Inventory=[]))
+    assert reader.reporting_evidence(reader.poll())
+    surveyor=PersistentSurveyor(root)
+    surveyor.status="active"
+    surveyor.scope=surveyor.context(reader)
+    surveyor.current=("Diaba","123")
+    surveyor.ledger=Mock()
+    surveyor.ledger.SURVEY_EVENTS={"FSSDiscoveryScan"}
+    surveyor.ledger.snapshot.return_value={"system":{"address":"123"}}
+    reader.persistent_surveyor=surveyor
+    raw=current("FSSDiscoveryScan",SystemAddress=123,BodyCount=5,NonBodyCount=0)
+    append(raw[:-3])
+    for _ in range(2):
+        partial=reader.poll()
+        assert partial["liveAppendCatchup"] and partial["unread"]
+        assert not reader.reporting_evidence(partial)
+        assert partial["persistentSurveyor"]["status"]=="catching_up"
+        surveyor.ledger.apply.assert_not_called()
+    append(raw[-3:])
+    complete=reader.poll()
+    assert reader.reporting_evidence(complete)
+    assert surveyor.status=="active"
+    surveyor.ledger.apply.assert_called_once()
+    reader.poll()
+    surveyor.ledger.apply.assert_called_once()
+    append(b"bad record\n")
+    assert not reader.reporting_evidence(reader.poll())
+    assert surveyor.status!="active"
+print("Persistent Surveyor split append continuity and actual gap rejection passed")

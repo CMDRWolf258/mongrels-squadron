@@ -675,6 +675,50 @@ panel.app.request_reporting_start.assert_not_called()
 with patch("website_ui.messagebox.askyesno",return_value=True,create=True):
     panel.start_reporting()
 panel.app.request_reporting_start.assert_called_once_with(token,confirmed=True,resume_pending=True)
+# A loaded saved token is reverified rather than requiring an extra save,
+# and a read-only refresh performs its own identity check.
+panel=WebsiteDialog.__new__(WebsiteDialog)
+panel.closed=False
+panel.future=None
+panel.reporting_available=True
+panel.save_after_check=panel.start_after_check=False
+panel.entry=Mock()
+panel.entry.get.return_value=token
+panel.store=Mock()
+panel.store.load.return_value=(token,"loaded")
+panel.worker=Mock()
+panel.window=Mock()
+panel.status=Mock()
+panel.output=Mock()
+panel.buttons=[]
+panel.section=Mock(return_value="Mission Control")
+panel.app=Mock()
+panel.scope=Mock(return_value=(1,"Pilot"))
+panel.checked_token=panel.checked_scope=panel.checked_at=None
+panel.load()
+from website_identity import check_identity
+panel.worker.submit.assert_called_once_with(check_identity,token)
+panel.future=None
+panel.worker.reset_mock()
+panel.refresh_feed()
+from website_feed import fetch_feed
+panel.worker.submit.assert_called_once_with(fetch_feed,token,"Pilot")
+panel.future=Future()
+panel.future.set_result({"status":"commander_mismatch"})
+panel.poll()
+assert "does not match" in panel.feed_error
+panel.output.insert.assert_called_with("1.0",panel.feed_error)
+panel.worker.reset_mock()
+panel.start_reporting()
+assert panel.start_after_check
+panel.worker.submit.assert_called_once_with(check_identity,token)
+panel.future=Future()
+panel.future.set_result({"status":"website_identity_verified","commander":"Pilot"})
+panel.reporting_status=Mock()
+with patch("website_ui.messagebox.askyesno",return_value=False,create=True):
+    panel.poll()
+panel.app.request_reporting_start.assert_not_called()
+assert panel.verified()
 print("Desktop reporting release gate, explicit handoff, reader ownership and stop controls passed")
 
 
