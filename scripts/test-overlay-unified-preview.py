@@ -8,7 +8,7 @@ import json,subprocess,sys,time,tempfile,io,os,shutil
 root=Path(__file__).resolve().parents[1]
 lab=root/"experiments/overlay-renderer"
 sys.path.insert(0,str(lab))
-from frame_transport import encode,decode,OFFLINE,LatestFrame,read_stream,UNIFIED_MAX_BYTES,MAX_BYTES
+from frame_transport import encode,decode,OFFLINE,LatestFrame,RendererFrameReader,read_stream,UNIFIED_MAX_BYTES,MAX_BYTES
 from host import fixtures
 from live_navigation_bridge import capture_panels
 from studio_layout import defaults,replace_panel,save,PANELS,UNIFIED_LIMIT,bounty_layout_path
@@ -63,7 +63,22 @@ with patch("frame_transport.decode",wraps=decode) as validate:
     for _ in range(32):
         assert box.push(wire) and box.current()==frame
     assert validate.call_count==1
+# The actual ten-panel renderer uses one read-only snapshot for all
+# instrument projections, callbacks and heartbeats.
+reader=RendererFrameReader(box)
+with patch("frame_transport.json.loads",wraps=json.loads) as loads:
+    snapshot=reader.current()
+    for _ in range(32):
+        assert reader.current() is snapshot
+    assert loads.call_count==1
+assert snapshot==frame and json.dumps(snapshot)==json.dumps(frame)
+from takeover_evidence import proof_for,nav_projection
+payload={**nav,**{k:frame[k] for k in keys[1:]}}
+assert box.push(encode(payload,UNIFIED_MAX_BYTES))
+snapshot=reader.current()
+assert proof_for(nav_projection(snapshot))==proof_for(payload)
 assert not box.push(b"x"*(UNIFIED_MAX_BYTES+2)) and box.current()==OFFLINE
+assert reader.current()==OFFLINE
 read_stream(io.BytesIO(encode(frame,UNIFIED_MAX_BYTES)),box)
 assert box.closed
 with tempfile.TemporaryDirectory() as directory:

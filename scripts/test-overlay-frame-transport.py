@@ -87,6 +87,58 @@ print("Overlay transport: bounded frames, revalidation, newest-only state, timeo
 allowed={**frame,"presentationPanels":["cargo","target","cargo","private",{},1]}
 assert decode(encode(allowed))["presentationPanels"]==["target","cargo"]
 assert "presentationPanels" not in decode(encode({**allowed,"connected":False}))
+# Renderer snapshots share one immutable decode, but never a mutable copy.
+from frame_transport import RendererFrameReader
+clock=[0.]
+mailbox=LatestFrame(lambda:clock[0],limit=UNIFIED_MAX_BYTES)
+reader=RendererFrameReader(mailbox)
+assert reader.current()==OFFLINE
+canonical=encode(allowed)
+assert mailbox.push(canonical)
+with patch("frame_transport.json.loads",wraps=json.loads) as loads:
+    view=reader.current()
+    for i in range(100):
+        clock[0]=i*.25
+        assert mailbox.push(canonical) and reader.current() is view
+    assert loads.call_count==1
+    assert json.dumps(view)==json.dumps(decode(canonical))
+    assert view==decode(canonical)
+    # Including nested list/dict mutation, in-place updates and public copies.
+    for attempt in (lambda:view.update(connected=False),
+                    lambda:view.__init__({"connected":False}),
+                    lambda:view["presentationPanels"].__init__(["private"]),
+                    lambda:view["navigation"].__setitem__("nextSystem","bad"),
+                    lambda:view["presentationPanels"].append("private"),
+                    lambda:view["presentationPanels"].__setitem__(0,"bad"),
+                    lambda:view["presentationPanels"].__iadd__(["private"]),
+                    lambda:view["navigation"].__ior__({"nextSystem":"bad"})):
+        try: attempt()
+        except TypeError: pass
+        else: raise AssertionError("renderer view unexpectedly mutable")
+    public=mailbox.current()
+    public["navigation"]["nextSystem"]="changed"
+    assert view["navigation"]["nextSystem"]==frame["navigation"]["nextSystem"]
+    clock[0]+=5.001
+    assert reader.current()==OFFLINE and reader.current() is not view
+    assert mailbox.push(canonical)
+    fresh=reader.current()
+    assert fresh==view and fresh is not view
+    assert mailbox.push(encode({**allowed,"connected":False}))
+    assert reader.current()==OFFLINE and fresh["connected"] is True
+    assert mailbox.push(canonical) and reader.current()==view
+    mailbox.invalidate()
+    assert reader.current()==OFFLINE
+    assert mailbox.push(canonical) and reader.current()==view
+    assert not mailbox.push(b"bad\n") and reader.current()==OFFLINE
+    assert mailbox.push(canonical) and reader.current()==view
+    clock[0]=-1.
+    assert reader.current()==OFFLINE
+    clock[0]=0.
+    assert mailbox.push(canonical) and reader.current()==view
+    mailbox.close()
+    assert reader.closed and reader.current()==OFFLINE
+print("GUI-thread read-only snapshots: one decode per distinct fresh frame, invalidation, expiry, replacement and EOF passed")
+
 # Exercise native visibility policy without importing Qt.
 from qt_live_mining import MiningPanel
 from types import SimpleNamespace

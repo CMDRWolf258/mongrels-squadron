@@ -192,18 +192,73 @@ class LatestFrame:
             self.frame=None
             self.wire=None
             self.received=None
-    def current(self):
+    def _current_canonical(self):
+        """Return an immutable, freshness-checked display snapshot token."""
         with self.lock:
             age=self.clock()-self.received if self.received is not None else None
             if self.closed or self.frame is None or age is None or not math.isfinite(age) or not 0<=age<=MAX_AGE:
                 self.frame=None
                 self.wire=None
                 self.received=None
-                return dict(OFFLINE)
-            # The string is immutable. Decode outside the lock so other readers
-            # and the producer do not contend over a full snapshot copy.
-            canonical=self.frame
-        return json.loads(canonical)
+                return None
+            return self.frame
+
+    def current(self):
+        # Preserve the public, independently mutable copy contract.
+        canonical=self._current_canonical()
+        return json.loads(canonical) if canonical is not None else dict(OFFLINE)
+
+
+def _readonly(*args,**kwargs):
+    raise TypeError("renderer_frame_read_only")
+
+
+class _ReadOnlyDict(dict):
+    """JSON-compatible internal view; disallow ordinary mutation."""
+    __slots__=()
+    __init__=__setitem__=__delitem__=clear=pop=popitem=setdefault=update=__ior__=_readonly
+
+
+class _ReadOnlyList(list):
+    __slots__=()
+    __init__=__setitem__=__delitem__=append=clear=extend=insert=pop=remove=reverse=sort=__iadd__=__imul__=_readonly
+
+
+def _freeze(value):
+    if isinstance(value,dict):
+        result=dict.__new__(_ReadOnlyDict)
+        dict.__init__(result,((key,_freeze(item)) for key,item in value.items()))
+        return result
+    if isinstance(value,list):
+        result=list.__new__(_ReadOnlyList)
+        list.__init__(result,(_freeze(item) for item in value))
+        return result
+    return value
+
+
+class RendererFrameReader:
+    """One GUI-thread reader, sharing just the latest immutable decoded frame.
+
+    Native panel ticks, render callbacks and health pulses use this display-only
+    view. Every read still checks the mailbox's freshness under its lock. No
+    renderer may mutate the shared snapshot; the public LatestFrame.current()
+    method continues returning independent mutable copies for other callers.
+    """
+    def __init__(self,mailbox):
+        self.mailbox=mailbox
+        self._token=None
+        self._view=_freeze(OFFLINE)
+
+    @property
+    def closed(self):
+        return self.mailbox.closed
+
+    def current(self):
+        token=self.mailbox._current_canonical()
+        if token!=self._token:
+            self._view=_freeze(json.loads(token) if token is not None else OFFLINE)
+            self._token=token
+        return self._view
 
 def read_stream(stream,mailbox):
     """Read an inherited binary stream; oversized/truncated/invalid input
