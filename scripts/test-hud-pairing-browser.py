@@ -405,6 +405,15 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.querySelector('#pip0 strong').textContent")=="2.5"
         assert execute("return document.querySelectorAll('#pip0 .pip-bar b')[2].style.width")=="50%"
         assert execute("return document.getElementById('legalStatus').textContent")=="WANTED"
+        assert execute("return document.getElementById('legalStatus').classList.contains('danger')")
+        execute("window.renderShipCombat({...shipCombatFixture,target:{...shipCombatFixture.target,legalStatus:'Warrant'}})")
+        assert execute("return document.getElementById('legalStatus').textContent")=="WARRANT"
+        assert execute("return document.getElementById('legalStatus').classList.contains('caution')")
+        assert not execute("return document.getElementById('legalStatus').classList.contains('danger')")
+        execute("window.renderShipCombat({...shipCombatFixture,target:{...shipCombatFixture.target,legalStatus:'Clean'}})")
+        assert execute("return document.getElementById('legalStatus').textContent")=="CLEAN"
+        assert execute("return document.getElementById('legalStatus').style.color")=="var(--green)"
+        execute("window.renderShipCombat(shipCombatFixture)")
         assert execute("return document.getElementById('bounty').textContent")=="186,000 Cr"
         assert execute("return document.getElementById('voucherTotal').textContent")=="5,321,000 Cr"
         execute("renderBounties({schema:1,connected:true,bounties:{unclaimed:0,runEarned:500,runKills:1,last:500}})")
