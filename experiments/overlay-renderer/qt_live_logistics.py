@@ -72,7 +72,7 @@ class LogisticsPanel(MiningPanel):
         projected=projection(frame)
         d=projected.get("logistics")
         scope=(d["state"],d["projects"],d["projectsOmitted"],d["showShip"],d["showCarrier"]) if d else None
-        if self.widget.isVisible() and scope!=self.body: self.hide()
+        self.begin_presentation(frame,"logistics",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown("logistics_render_timeout",True)
             return
@@ -112,9 +112,6 @@ class LogisticsPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else: self.hide()
+            self.finish_presentation("logistics",same,scope)
             self.report(event="logistics_frame",visible=self.widget.isVisible(),rows=rows,projects=projects,**expected(projected))
         self.page.runJavaScript(script,0,done)

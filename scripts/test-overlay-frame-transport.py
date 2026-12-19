@@ -61,3 +61,36 @@ with patch("frame_transport.json.dumps",wraps=json.dumps) as dumps:
     b.close()
     assert b.current()==OFFLINE
 print("Overlay transport: bounded frames, revalidation, newest-only state, timeout, EOF, malformed input and one serialization per accepted frame passed")
+
+allowed={**frame,"presentationPanels":["cargo","target","cargo","private",{},1]}
+assert decode(encode(allowed))["presentationPanels"]==["target","cargo"]
+assert "presentationPanels" not in decode(encode({**allowed,"connected":False}))
+# Exercise native visibility policy without importing Qt.
+from qt_live_mining import MiningPanel
+from types import SimpleNamespace
+class FakeWidget:
+    def __init__(self): self.visible=False;self.opacity=1;self.hide_count=0
+    def isVisible(self): return self.visible
+    def show(self): self.visible=True
+    def hide(self): self.visible=False;self.hide_count+=1
+    def setWindowOpacity(self,v): self.opacity=v
+panel=MiningPanel.__new__(MiningPanel)
+panel.widget=FakeWidget();panel.base_opacity=.8;panel.body=None;panel.last=None
+panel.presentation_allowed=False;panel.ghost=False
+panel.page=SimpleNamespace(setVisible=lambda v:None,runJavaScript=lambda *args:None)
+current=[allowed];panel.box=SimpleNamespace(current=lambda:current[0])
+panel.begin_presentation(allowed,"cargo",False)
+panel.finish_presentation("cargo",True,("ship","hold"))
+assert panel.widget.visible and not panel.ghost and panel.widget.opacity==.8
+panel.begin_presentation(allowed,"cargo",True)
+assert panel.widget.visible and panel.ghost
+panel.finish_presentation("cargo",True,None)
+assert panel.widget.visible and panel.ghost and abs(panel.widget.opacity-.16)<1e-9
+panel.finish_presentation("cargo",True,("ship","hold"))
+assert panel.widget.visible and not panel.ghost and panel.widget.hide_count==0
+current[0]={**frame,"presentationPanels":[]}
+panel.begin_presentation(current[0],"cargo",True)
+assert not panel.widget.visible
+panel.finish_presentation("cargo",True,None)
+assert not panel.widget.visible
+print("Enabled idle/cargo wait stays visible and dim, explicit disable remains hidden")

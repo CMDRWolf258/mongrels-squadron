@@ -36,6 +36,9 @@ class MiningPanel:
         self.box, self.report, self.shutdown = box, report, shutdown
         self.loaded, self.pending, self.last, self.started = False, False, None, 0
         self.body = None
+        self.ghost = False
+        self.presentation_allowed = False
+        self.base_opacity = placement.get("opacity",1.0) if placement else 1.0
         self.widget = QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
             Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
             Qt.WindowType.WindowDoesNotAcceptFocus)
@@ -80,18 +83,60 @@ class MiningPanel:
         from layout_fit import fit_or_reduce
         return fit_or_reduce(observed,self.view,self.hide,self.report,self.title)
 
+    @staticmethod
+    def allowed(frame,key):
+        return frame.get("connected") is True and key in frame.get("presentationPanels",())
+
+    def dim(self):
+        self.ghost=True
+        self.widget.setWindowOpacity(self.base_opacity*.20)
+
+    def begin_presentation(self,frame,key,changed,*,strict=False):
+        allowed=self.allowed(frame,key)
+        if allowed!=self.presentation_allowed:
+            self.last=None
+            self.presentation_allowed=allowed
+        if self.widget.isVisible() and (changed or self.ghost and not allowed):
+            if allowed and not strict:
+                self.dim()
+            else:
+                self.hide()
+
+    def finish_presentation(self,key,same,scope):
+        latest=self.box.current()
+        allowed=self.allowed(latest,key)
+        if same and scope is not None:
+            self.body=scope
+            self.ghost=False
+            self.widget.setWindowOpacity(self.base_opacity)
+            self.widget.show()
+        elif allowed:
+            if same:
+                # The validated offline projection contains placeholders, not
+                # previous ship/target/cargo values. Clarify idle vs disconnect.
+                self.body=None
+                message={"target":"NO TARGET","cargo":"WAITING FOR CARGO"}.get(key,"STANDBY")
+                self.page.runJavaScript("for(const e of document.querySelectorAll('.state,.status')){if(e.textContent==='OFFLINE')e.textContent="+json.dumps(message)+"}",0)
+                self.dim()
+                self.widget.show()
+            elif self.widget.isVisible():
+                self.dim()
+        else:
+            self.hide()
+
     def hide(self):
         self.widget.hide()
         self.page.setVisible(True)
         self.body = None
+        self.ghost = False
+        self.widget.setWindowOpacity(self.base_opacity)
 
     def tick(self, frame):
         if not self.loaded:
             return
         projected = projection(frame)
         body = projected.get("mining",{}).get("body")
-        if self.widget.isVisible() and body != self.body:
-            self.hide()
+        self.begin_presentation(frame,"mining",body!=self.body)
         if self.pending:
             if time.monotonic()-self.started > 2:
                 self.shutdown("mining_render_timeout",True)
@@ -135,11 +180,7 @@ class MiningPanel:
                 self.last=projected if same and before<=.5 else None
                 return
             self.last = projected if same else None
-            if same and body:
-                self.body = body
-                self.widget.show()
-            else:
-                self.hide()
+            self.finish_presentation("mining",same,body)
             self.report(event="mining_frame",state=observed["state"],visible=self.widget.isVisible(),
                         centerMode=observed["centerMode"],depositMode=observed["depositMode"])
         self.page.runJavaScript(script,0,done)

@@ -60,8 +60,7 @@ class CombatPanel(MiningPanel):
         state,name,shield=expected(projected,self.kind)
         scope=(name,state,frame.get("currentSystem"),
                data.get("ship") if self.kind=="target" else data["ship"].get("type")) if data else None
-        if self.widget.isVisible() and scope!=self.body:
-            self.hide()
+        self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2:
                 self.shutdown(self.kind+"_render_timeout",True)
@@ -102,11 +101,7 @@ class CombatPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else:
-                self.hide()
+            self.finish_presentation(self.kind,same,scope)
             self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible())
         self.page.runJavaScript(script,0,done)
 

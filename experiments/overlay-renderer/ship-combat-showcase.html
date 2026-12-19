@@ -61,6 +61,16 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+
+/* Compact main-tank and vertically stacked power distributor. */
+.primary{display:flex;flex-wrap:nowrap;gap:10px;align-items:center}
+.fuel-gauge{flex:0 0 82px;text-align:center;position:relative}.fuel-gauge svg{width:76px;height:76px;display:block;margin:auto}.fuel-gauge .fuel-percent{position:absolute;top:29px;left:0;right:0;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}.fuel-gauge .label{font-size:9px}
+#fuelArc{stroke:var(--cyan);stroke-linecap:round;transition:stroke-dashoffset var(--chrome-duration,.15s)}
+.pips{display:grid;grid-template-columns:1fr;gap:4px;flex:1;max-width:116px;border:0;padding:0;min-width:70px}
+.pip-head{display:grid;grid-template-columns:26px minmax(20px,1fr) 23px;gap:4px;align-items:center}.pip-head strong{text-align:right;font-size:11px}
+.pip-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;height:5px}.pip-bar i{background:#48657a66;border-radius:1px;overflow:hidden}.pip-bar i b{display:block;height:100%;background:var(--cyan);width:0}
+.shield-box{min-width:43px}.shield{font-size:16px}
+@media(max-width:260px){.primary{flex-wrap:wrap;gap:6px}.fuel-gauge{flex-basis:70px}.fuel-gauge svg{width:66px;height:66px}.fuel-gauge .fuel-percent{top:24px;font-size:13px}}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -72,9 +82,9 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <section class="panel" aria-label="Own ship preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
 <div class="name" id="shipName">—</div>
-<div class="primary"><div><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="hull-report" id="hullReport" hidden><span class="label">LAST REPORTED HULL</span> <strong id="hullValue">—</strong></div></div>
+<div class="primary"><div class="fuel-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="32" stroke="#48657a66" stroke-width="6" fill="none"/><circle id="fuelArc" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 40 40)"/></svg><span class="fuel-percent" id="fuelPercent">—</span><span class="label">MAIN FUEL</span><div class="sub" id="fuelTank">—</div></div><div class="shield-box"><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="pips" id="pips"></div></div>
 <div class="metrics"><div class="metric"><span class="label">CURRENT JUMP</span><strong id="jump">—</strong></div><div class="metric"><span class="label">UNLADEN JUMP</span><strong id="unladen">—</strong></div><div class="metric"><span class="label">FUEL</span><strong id="fuel">—</strong></div><div class="metric"><span class="label">CARGO</span><strong id="cargo">—</strong></div><div class="metric"><span class="label">MASS</span><strong id="mass">—</strong></div></div>
-<div class="pips" id="pips"></div><div class="notice" id="ownNotice">Live ship data unavailable.</div></section>
+<div class="notice" id="ownNotice">Live ship data unavailable.</div></section>
 <section class="panel" aria-label="Target preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
 <div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
@@ -90,7 +100,7 @@ const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFrac
 const measure=(v,u,d)=>valid(v)&&(d!==0||integer(v))?fmt(v,d)+" "+u:"—";
 for(const [i,name] of ["SYS","ENG","WEP"].entries()){
   const cell=document.createElement("div");
-  cell.innerHTML='<div class="pip-head"><span class="label"></span><strong>—</strong></div>';
+  cell.innerHTML='<div class="pip-head"><span class="label"></span><span class="pip-bar" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></span><strong>—</strong></div>';
   cell.querySelector(".label").textContent=name;cell.id="pip"+i;$("pips").append(cell);
 }
 function renderShipCombat(frame){
@@ -100,19 +110,21 @@ function renderShipCombat(frame){
   const telemetryMode=["OBSERVED","LAST OBSERVED","TELEMETRY UNAVAILABLE"].includes(own?.telemetryMode)?own.telemetryMode:null;
   put("ownState",!live?"OFFLINE":own?(telemetryMode||"LOCAL TELEMETRY"):"STANDBY");
   put("shipName",label(ship.name)!=="—"?label(ship.name):label(ship.type));
-  const hull=number(ship.hullHealth,0,100)?ship.hullHealth:null;
-  put("hullValue",hull===null?"—":fmt(hull)+"%");
-  $("hullReport").hidden=hull===null;
   const shield=ship.shieldsUp===true?"up":ship.shieldsUp===false?"down":"unknown";
   $("shieldValue").dataset.state=shield;put("shieldValue",shield==="unknown"?"—":shield.toUpperCase());
   put("jump",measure(ship.currentJumpRange,"LY",2));put("unladen",measure(ship.maxJumpRange,"LY",2));
-  const main=s.fuelMain,reserve=s.fuelReserve;
+  const main=s.fuelMain,reserve=s.fuelReserve,capacity=ship.fuelCapacity;
+  const percent=valid(capacity)&&capacity>0&&number(main,0,capacity)?100*main/capacity:null;
+  put("fuelPercent",percent===null?"—":fmt(percent)+"%");
+  put("fuelTank",percent===null?"—":fmt(main,1)+"/"+fmt(capacity,1)+" t");
+  $("fuelArc").setAttribute("stroke-dashoffset",percent===null?100:100-percent);
   put("fuel",!valid(main)?"—":!valid(reserve)?measure(main,"t",1)+" (main only)":valid(main+reserve)?measure(main+reserve,"t",1):"—");
   put("cargo",measure(s.cargo,"t",0));put("mass",measure(ship.currentMass,"t",1));
   const pips=Array.isArray(s.pips)&&s.pips.length===3&&s.pips.every(v=>number(v,0,4)&&Number.isInteger(v*2))?s.pips:null;
   for(let i=0;i<3;i++){
     const cell=$("pip"+i),v=pips?.[i];
     cell.querySelector("strong").textContent=v===undefined?"—":fmt(v,1);
+    cell.querySelectorAll(".pip-bar b").forEach((bar,j)=>bar.style.width=(v===undefined?0:100*Math.max(0,Math.min(1,v-j)))+"%");
   }
   const warnings=[["massLocked","MASS LOCK"],["silentRunning","SILENT RUNNING"],["lowFuel","LOW FUEL"],["overheating","OVERHEAT"]].filter(([k])=>s[k]===true).map(([,v])=>v);
   put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":telemetryMode==="LAST OBSERVED"?"Retained ship observation · not current flight telemetry.":telemetryMode==="TELEMETRY UNAVAILABLE"?"Live telemetry unavailable · last reported loadout only.":warnings.length?warnings.join(" · "):"");
@@ -135,6 +147,6 @@ function renderShipCombat(frame){
   put("targetNotice",!t?"No current target observation.":"Observed legal amounts are separate · not a combined reward or threat assessment.");
 }
 window.renderShipCombat=renderShipCombat;
-window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",hullHealth:87,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
+window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 renderShipCombat(window.shipCombatFixture);
 </script></body></html>

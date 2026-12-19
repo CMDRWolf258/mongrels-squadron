@@ -131,6 +131,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_session=panel_enabled(app,"miningsession") if want("miningSession",inventory) else False
     surface_mode=not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts)
     show_survey=dss_enabled(app) if want("dss",surface_mode) else False
+    show_mining=panel_enabled(app,"surface") if unified and want("miningCompass",surface_mode) else False
+    show_carrier=panel_enabled(app,"navcarrier") if unified and carrier else False
     show_own=panel_enabled(app,"own") if want("own",combat) else False
     show_target=panel_enabled(app,"target") if want("target",combat) else False
     with app.lock:
@@ -183,6 +185,18 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             observed=alerts_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
             for key,enabled in (("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts)):
                 if enabled and key in observed: frame[key]=observed[key]
+        if unified and frame["connected"] and mapping(app.target_scan_status).get("phase")!="capturing":
+            cart=mapping(mapping(app.snapshot.data).get("colonization"))
+            logistics_idle=(show_logistics and cart.get("enabled") is True and
+                            (cart.get("mode","continuous")=="continuous" or
+                             cart.get("mode")=="automatic" and cart.get("autoVisible") is True))
+            frame["presentationPanels"]=[key for key,enabled in (
+                ("navigation",want("navigation",False)),("mining",show_mining),
+                ("survey",show_survey),("own",show_own),("target",show_target),
+                ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
+                ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
+                ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
+                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts)) if enabled]
         return frame
 
 class NavigationPreview:

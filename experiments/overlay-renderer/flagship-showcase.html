@@ -87,6 +87,15 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+
+.compass-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.compass-pair .target{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0;padding:5px 0;align-content:start}
+.compass-pair .target>div:first-child{display:flex;justify-content:center}
+.compass-pair .compass{width:104px;max-width:100%}
+.compass-pair .range{font-size:20px}
+.compass-pair .details{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.compass-pair .target>div{min-width:0;overflow-wrap:anywhere}
+@media(min-width:540px){.compass-pair .target{grid-template-columns:100px minmax(0,1fr);align-items:center}}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -99,7 +108,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <section class="panel" aria-label="Surface navigation preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-mining-intel"/></svg><div><div class="kicker">MONGREL // SURFACE</div><h1>MINING COMPASS</h1></div><span class="status" id="miningStatus">STANDBY</span></header>
 <div class="scope" id="miningBody">—</div>
-<div id="center" class="target"></div><div id="deposit" class="target"></div>
+<div class="compass-pair"><div id="center" class="target"></div><div id="deposit" class="target"></div></div>
 <div class="notice" id="miningNotice">Waiting for verified surface target data.</div></section>
 <section class="panel" aria-label="Exploration target director preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-surveyor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>DSS TARGET DIRECTOR</h1></div><span class="status" id="surveyStatus">STANDBY</span></header>

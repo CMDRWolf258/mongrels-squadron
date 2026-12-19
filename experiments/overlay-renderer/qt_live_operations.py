@@ -63,7 +63,7 @@ class OperationsPanel(MiningPanel):
         projected=projection(frame,self.kind)
         d=projected.get(self.kind)
         scope=(d["state"],d.get("filter"),d.get("generatedAt")) if d else None
-        if self.widget.isVisible() and scope!=self.body: self.hide()
+        self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
             return
@@ -98,10 +98,7 @@ class OperationsPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else: self.hide()
+            self.finish_presentation(self.kind,same,scope)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),count=n,
                         progress=observed["progress"],profits=observed["profits"],**expected(projected,self.kind))
         self.page.runJavaScript(script,0,done)

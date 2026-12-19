@@ -9,7 +9,7 @@ from host import fixtures
 
 now=datetime(2026,12,15,tzinfo=timezone.utc)
 def stamp(age): return (now-timedelta(seconds=age)).isoformat()
-own={"name":"Triad","type":"Corsair","hullHealth":87,"shieldsUp":True,
+own={"name":"Triad","type":"Corsair","hullHealth":87,"fuelCapacity":16,"shieldsUp":True,
      "currentMass":1000,"currentJumpRange":25,"maxJumpRange":29,"shipId":123}
 status={"fuelMain":10,"fuelReserve":0,"cargo":0,"pips":[2.5,1.5,2],
         "massLocked":True,"overheating":False}
@@ -22,6 +22,7 @@ def project(state=snapshot,**kw):
     return combat_frame(state,**{"connected":True,"age":0,"own":own,"status":status,"now":now,**kw})
 frame=project()
 assert frame["own"]["telemetryMode"]=="OBSERVED"
+assert frame["own"]["ship"]["fuelCapacity"]==16
 assert frame["own"]["ship"]["hullHealth"]==87 and frame["own"]["status"]["cargo"]==0
 assert frame["own"]["status"]["pips"]==[2.5,1.5,2]
 assert "shipId" not in frame["own"]["ship"]

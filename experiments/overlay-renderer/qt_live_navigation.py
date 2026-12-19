@@ -126,7 +126,8 @@ def main():
     box=LatestFrame(limit=UNIFIED_MAX_BYTES) if unified else LatestFrame()
     Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
     timer=QTimer(widget);timer.setInterval(100)
-    state={"pending":False,"last":None,"started":0,"loaded":False,"exit":0}
+    nav_opacity=widget.windowOpacity()
+    state={"ghost":False,"pending":False,"last":None,"started":0,"loaded":False,"exit":0}
     import time
     mining=None
     survey=None
@@ -208,7 +209,7 @@ def main():
                     panel=instruments[key]
                     loaded,pending,last,visible=panel.loaded,panel.pending,panel.last,panel.widget.isVisible()
                 rows[key]={"loaded":bool(loaded),"pending":bool(pending),"visible":bool(visible),
-                    "verified":bool(loaded and visible and not pending and last is not None)}
+                    "verified":bool(loaded and visible and not pending and last is not None and not (state["ghost"] if key=="navigation" else panel.ghost))}
                 if key=="navigation" and rows[key]["verified"] and last==signature(current):
                     proof=proof_for(current)
                     if proof is not None: rows[key]["proof"]=proof
@@ -224,7 +225,7 @@ def main():
         health_timer.timeout.connect(pulse)
         health_timer.start()
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts")}
+        return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels")}
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens
@@ -248,7 +249,11 @@ def main():
         for panel in alerts: panel.tick(full)
         if not state["loaded"] or not enabled("navigation"): return
         frame=nav_only(full)
+        nav_idle="navigation" in full.get("presentationPanels",()) and frame["connected"] and not (frame.get("navigation",{}).get("active") or frame.get("navigation",{}).get("completed") or frame.get("savedNavigation"))
         signature=json.dumps(frame,sort_keys=True)
+        if state["ghost"]!=nav_idle and widget.isVisible():
+            widget.setWindowOpacity(nav_opacity*(.20 if nav_idle else 1))
+            state["ghost"]=nav_idle
         if not frame["connected"] and widget.isVisible():
             widget.hide()
             page.setVisible(True)
@@ -294,6 +299,8 @@ def main():
             same=json.dumps(latest,sort_keys=True)==signature
             state["last"]=signature if same else None
             if latest["connected"] and same:
+                state["ghost"]=nav_idle
+                widget.setWindowOpacity(nav_opacity*(.20 if nav_idle else 1))
                 widget.show()
             else:
                 widget.hide()
