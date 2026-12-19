@@ -7,7 +7,7 @@ import json
 import re
 import time
 from threading import Lock
-from studio_layout import PANELS
+from studio_layout import PANELS,UNIFIED_LIMIT
 
 MAX_HEALTH_BYTES=4096
 HEALTH_TTL=2.0
@@ -21,7 +21,7 @@ def validate(data,expected):
     if type(data["sequence"]) is not int or not 1<=data["sequence"]<=2**53-1:
         raise ValueError("invalid health sequence")
     rows=data["panels"]
-    if not isinstance(rows,dict) or set(rows)!=set(expected) or not 1<=len(rows)<=6 or not set(rows)<=set(PANELS):
+    if not isinstance(rows,dict) or set(rows)!=set(expected) or not 1<=len(rows)<=UNIFIED_LIMIT or not set(rows)<=set(PANELS):
         raise ValueError("invalid health panel inventory")
     flags={"loaded","pending","visible","verified"}
     for key,row in rows.items():
@@ -43,7 +43,7 @@ def encode_health(sequence,panels):
 class HealthLease:
     def __init__(self,expected,clock=time.monotonic):
         self.expected=frozenset(expected)
-        if not 1<=len(self.expected)<=6 or not self.expected<=set(PANELS):
+        if not 1<=len(self.expected)<=UNIFIED_LIMIT or not self.expected<=set(PANELS):
             raise ValueError("invalid expected panels")
         self.clock=clock
         self.lock=Lock()

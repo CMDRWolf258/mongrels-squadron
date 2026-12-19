@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFor
 from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,
-    load,save,replace_panel,rectangle,validate_runtime_profiles)
+    load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT)
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
 from studio_geometry import screen_at,move_panel,resize_panel
@@ -471,6 +471,9 @@ class Studio(QWidget):
         except ValueError as exc: error=str(exc)
         self.status.setText(error+" • Hide an instrument to save" if error else
                             "Unsaved layout changes" if dirty else ("Layout saved · changes apply to the matching active HUD profile" if self.hud_profile else "Saved / unchanged development layout"))
+        enabled=sum(p["visible"] for p in self.draft["profiles"][profile].values())
+        if error is None:
+            self.status.setText(f"{enabled}/{UNIFIED_LIMIT} enabled • "+self.status.text())
         self.status.setToolTip(error or "")
         self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty and error is None)
         self.preview_timer.start()

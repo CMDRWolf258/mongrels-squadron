@@ -11,7 +11,7 @@ sys.path.insert(0,str(lab))
 from frame_transport import encode,decode,OFFLINE,LatestFrame,read_stream,UNIFIED_MAX_BYTES,MAX_BYTES
 from host import fixtures
 from live_navigation_bridge import capture_panels
-from studio_layout import defaults,replace_panel,save,PANELS
+from studio_layout import defaults,replace_panel,save,PANELS,UNIFIED_LIMIT,bounty_layout_path
 from studio_runtime import selected_keys
 from studio_supervisor import StudioSupervisor
 
@@ -28,20 +28,32 @@ state={"system":{"name":name,"address":"123","starPos":[0,0,0]},
                  {"type":"orders","title":"Order revised","severity":"info","acknowledged":False}]},
        "journalSystem":{"system":name,"address":"123","timestamp":stamp,"securityLocalized":"High",
        "governmentLocalized":"Democracy","population":0,"factions":[{"name":"Faction","influence":42.5}]}}
-keys=("navigation","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts")
-layout={"masterVisible":True,"panels":{k:{"visible":True,"profiles":["combat"]} for k in ("scoutboard","scoutnearby","alerts","orderalerts")}}
+own={"name":"Triad","type":"Corsair","shieldsUp":True,"fuelCapacity":16}
+status={"pips":[2.5,1.5,2],"cargo":20,"fuelMain":10}
+state["target"]={"locked":True,"timestamp":stamp,"pilotName":"Synthetic contact","ship":"Chieftain",
+                 "scanStage":3,"legalStatus":"Wanted","bounty":186000}
+state["cargo"]={"vessel":"Ship","updatedAt":stamp,"used":20,"capacity":100,"free":80,"limpets":0,
+                "items":[{"name":"Platinum","count":20,"missionCount":0}],"stolenItems":[],"missionNeeds":[]}
+bounties={"unclaimed":5321000,"runEarned":3210000,"runKills":12,"last":186000,
+          "controllingFaction":{"name":"Example faction","unclaimed":2810000,"runEarned":1320000,"partial":False}}
+# Ten representative instruments spanning live own ship, combat, cargo,
+# bounties, navigation and squadron intelligence, from the same stream.
+keys=("navigation","own","target","cargo","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","bounties")
+assert len(keys)==UNIFIED_LIMIT
+layout={"masterVisible":True,"panels":{k:{"visible":True,"profiles":["combat"]} for k in ("own","target","cargo","scoutboard","scoutnearby","alerts","orderalerts","bounties")}}
 app=SimpleNamespace(lock=RLock(),store=SimpleNamespace(lock=RLock(),data={"profile":"combat"}),
     layout_snapshot=lambda:layout,snapshot=SimpleNamespace(data=state,connected=True),
-    last_scout_success_monotonic=time.monotonic(),target_scan_status={})
+    last_scout_success_monotonic=time.monotonic(),target_scan_status={},
+    own_ship_display=lambda s:(own,status,""),bounty_ledger=lambda s:dict(bounties))
 frame=capture_panels(app,None,selected=keys)
 assert all(k in frame for k in keys[1:])
-assert not any(k in frame for k in ("own","carrier","mining","survey","cargo","mission","trade"))
+assert not any(k in frame for k in ("carrier","mining","survey","miningSession","mission","trade"))
 assert decode(encode(frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==frame
 layout["panels"]["alerts"]["visible"]=False
 assert "factionAlerts" not in capture_panels(app,None,selected=keys)
 layout["panels"]["alerts"]["visible"]=True
 app.target_scan_status={"phase":"capturing"}
-assert not any(k in capture_panels(app,None,selected=keys) for k in keys[1:])
+assert not any(k in capture_panels(app,None,selected=keys) for k in keys[1:] if k!="bounties")
 app.target_scan_status={}
 # Wider transport must be explicit and still fail closed.
 box=LatestFrame(limit=UNIFIED_MAX_BYTES)
@@ -53,10 +65,10 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"layout.json"
     config=defaults();config["enabled"]=True
     for i,key in enumerate(keys):
-        config=replace_panel(config,"combat",key,{"visible":True,"x":(i%3)/3,"y":(i//3)*.5,
+        config=replace_panel(config,"combat",key,{"visible":True,"x":(i%3)/3,"y":(i//3)*.16,
             "width":.32,"height":.49,"scale":.75})
     assert selected_keys(config,"combat")==keys
-    too_many=replace_panel(config,"combat","own",{"visible":True})
+    too_many=replace_panel(config,"combat","carrier",{"visible":True})
     try: selected_keys(too_many,"combat")
     except ValueError: pass
     else: raise AssertionError("window budget ignored")
@@ -68,6 +80,7 @@ with tempfile.TemporaryDirectory() as directory:
     else: raise AssertionError("editor save accepted over-budget profile")
     # Simulate an already-saved legacy invalid file without the corrected API.
     path.write_text(json.dumps(too_many),encoding="utf-8")
+    bounty_layout_path(path).write_text(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in too_many["profiles"].items()}}),encoding="utf-8")
     try: supervisor.desired()
     except ValueError: pass
     else: raise AssertionError("supervisor budget ignored")
@@ -201,17 +214,23 @@ with tempfile.TemporaryDirectory() as directory:
         raise AssertionError("missing "+str((event,fields)))
     def send(f):
         proc.stdin.write(encode(f,UNIFIED_MAX_BYTES));proc.stdin.flush()
+    def observed_fields(k,live):
+        if k=="cargo": return {"cargoState":"OBSERVED HOLD" if live else "OFFLINE"}
+        if k=="bounties": return {"values":["5,321,000 Cr","3,210,000 Cr","12","186,000 Cr"] if live else ["—"]*4}
+        state="OBSERVED" if k in ("own","target") else "JOURNAL OBSERVED" if k=="localIntel" else "CURRENT"
+        return {"state":state if live else "OFFLINE"}
+    payload={**nav,**{k:frame[k] for k in keys[1:]}}
     try:
         applied=wait("studio_layout",profile="combat")["placements"]
         assert set(applied)==set(keys)
-        assert len({tuple(v["rect"]) for v in applied.values()})==6
+        assert len({tuple(v["rect"]) for v in applied.values()})==UNIFIED_LIMIT
         for k in keys[1:]: wait(k+"_ready",visible=False)
         wait("frame",state="OFFLINE",visible=False)
-        for k in keys[1:]: wait(k+"_frame",state="OFFLINE",visible=False)
-        send({**nav,**{k:frame[k] for k in keys[1:]}})
+        for k in keys[1:]: wait(k+"_frame",visible=False,**observed_fields(k,False))
+        send(payload)
         wait("frame",visible=True)
         for k in keys[1:]:
-            wait(k+"_frame",state="JOURNAL OBSERVED" if k=="localIntel" else "CURRENT",visible=True)
+            wait(k+"_frame",visible=True,**observed_fields(k,True))
         # Sample actual child tree during active frames, not an estimate of game FPS.
         rootproc=psutil.Process(proc.pid)
         samples=[]
@@ -219,7 +238,7 @@ with tempfile.TemporaryDirectory() as directory:
         started=time.monotonic()
         for i in range(12):
             changing={**frame['factionAlerts'],'alerts':[ {**frame['factionAlerts']['alerts'][0], 'title':'Critical warning '+str(i)} ]}
-            send({**nav,**{k:frame[k] for k in keys[1:]},'factionAlerts':changing})
+            send({**payload,'factionAlerts':changing})
             processes=[rootproc]+rootproc.children(recursive=True)
             rss=0;cpu=0;current={}
             for p in processes:
@@ -236,17 +255,43 @@ with tempfile.TemporaryDirectory() as directory:
             time.sleep(.25)
         elapsed=time.monotonic()-started
         assert max(s[2] for s in samples)>1 and max(s[0] for s in samples)>0
-        print(json.dumps({"event":"unified_resource_sample","windows":6,"samples":len(samples),
+        print(json.dumps({"event":"unified_resource_sample","windows":UNIFIED_LIMIT,"samples":len(samples),
             "peak_summed_rss_mib":round(max(s[0] for s in samples)/1048576,1),
             "observed_cpu_core_equivalents":round(sum(s[1] for s in samples)/elapsed,3),
             "peak_processes":max(s[2] for s in samples)}),flush=True)
         send(OFFLINE)
         wait("frame",state="OFFLINE",visible=False)
-        for k in keys[1:]: wait(k+"_frame",state="OFFLINE",visible=False)
+        for k in keys[1:]: wait(k+"_frame",visible=False,**observed_fields(k,False))
         proc.stdin.close()
         wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:
         if proc.poll() is None: proc.kill();proc.wait(timeout=10)
         if not proc.stdin.closed: proc.stdin.close()
-print("Unified preview: six cross-mode windows, shared frame, profile budget, resource sample and EOF passed")
+    # Exercise the actual production wire mode as well: the ten configured
+    # windows must all be represented in a fresh verified heartbeat.
+    from renderer_health import HealthLease,read_health
+    from takeover_evidence import proof_for
+    lease=HealthLease(keys)
+    proc=subprocess.Popen(command+["--health","--unified","--studio-layout",str(path),
+        "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    Thread(target=read_health,args=(proc.stdout,lease),daemon=True).start()
+    try:
+        deadline=time.monotonic()+35
+        while time.monotonic()<deadline:
+            if proc.poll() is not None or lease.closed:
+                raise AssertionError("ten-window health child exited")
+            send(payload)
+            rows=lease.snapshot()
+            if (set(rows)==set(keys) and all(r["loaded"] and r["visible"] and r["verified"] and not r["pending"] for r in rows.values())
+                    and rows["navigation"].get("proof")==proof_for(payload)):
+                break
+            time.sleep(.2)
+        else: raise AssertionError(("ten-window health incomplete",lease.snapshot()))
+        print(json.dumps({"event":"unified_verified_health","windows":len(rows)}),flush=True)
+        proc.stdin.close()
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None: proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
+print("Unified preview: ten cross-mode windows, shared frame, profile budget, resource sample, verified health and EOF passed")

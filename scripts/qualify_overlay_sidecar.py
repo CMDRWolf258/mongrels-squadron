@@ -249,7 +249,7 @@ def main():
             prepare(ROOT/"advanced-release-staging",bundle=bundle,hud=candidate,
                 renderer=archive,layout=starter,proof=report,notices=ROOT/"hud-package-notices",
                 evidence=evidence,updater=setup)
-        print("Actual candidate archive, staging, activation, rollback to real executable and six-window installed qualification passed",flush=True)
+        print("Actual candidate archive, staging, activation, rollback to real executable and ten-window installed qualification passed",flush=True)
 
 if __name__=="__main__": main()
 
