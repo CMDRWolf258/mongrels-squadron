@@ -58,9 +58,30 @@ def command_for(powershell,script,scout,hud,pid,*,advanced=False):
     encoded=base64.b64encode(command.encode("utf-16-le")).decode("ascii")
     return [str(powershell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],env
 
-def request_launch(app):
+def startup_available():
+    from release_policy import REPORTING_CAPABLE
+    launcher=advanced_launcher()
+    return REPORTING_CAPABLE is True and available() and launcher is not None and launcher.is_file()
+
+
+def schedule_startup(app):
+    """One attempt on ordinary packaged startup, with no stable picker or writer changes."""
+    from lifecycle import load_hud_startup
+    if app.closed or not startup_available() or not load_hud_startup(app.preferences_root):
+        return False
+    def launch():
+        if (not app.closed and startup_available() and load_hud_startup(app.preferences_root)
+                and getattr(app,"_hud_launch_status","idle")=="idle"):
+            request_launch(app,automatic=True)
+    app.root.after(1000,launch)
+    return True
+
+
+def request_launch(app,*,automatic=False):
     from tkinter import filedialog,messagebox
     if app.closed or not available() or getattr(app,"_hud_launch_status","idle") in ("selecting","launching"):
+        return False
+    if automatic and not startup_available():
         return False
     app._hud_launch_status="selecting"
     try:
@@ -75,6 +96,9 @@ def request_launch(app):
                 app._hud_launch_status="blocked"
                 return False
         else:
+            if automatic:
+                app._hud_launch_status="idle"
+                return False
             app.show_window()
             selected=filedialog.askopenfilename(parent=app.root,title="Select your trusted installed MongrelHUD.exe",
                                                filetypes=[("Mongrel HUD","MongrelHUD.exe"),("Executable","*.exe")])

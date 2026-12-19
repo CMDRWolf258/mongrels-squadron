@@ -159,7 +159,7 @@ function drawSetup(){
  const credential=setup.busy?"Checking saved token…":setup.websiteVerified===true?"Saved token: commander verified":setup.websiteSaved===true?"Saved token: present (identity not verified)":"Website token: "+saved(setup.websiteSaved);
  const hud=rows.find(s=>s.label==="HUD bridge");
  const button=document.querySelector('#page-actions [data-action=hud_control]');
- if(button)text(button,hud.state==="Restore pending"?"Cancel HUD restore":hud.state==="Serving"||hud.state==="Waiting"&&setup.hudConnected===true?"Disconnect HUD":"Connect HUD");
+ if(button)text(button,hud.state==="Restore pending"?"Cancel HUD restore":hud.state==="Receiving"||hud.state==="Serving"||hud.state==="Waiting"&&setup.hudConnected===true?"Disconnect HUD":"Connect HUD");
  const launch=document.querySelector('#page-actions [data-action=hud_application]');
  if(launch)text(launch,setup.hudApplicationChannel==="advanced"?"Launch Advanced HUD":"Launch HUD");
  const sig=JSON.stringify([rows,credential,setup.websiteMessage,setup.ravenSaved,setup.hudApplicationMessage,setup.hudApplicationChannel,setup.sequence,!!window.pywebview?.api?.request]);
@@ -283,7 +283,8 @@ const prefSpecs=[
  ["compact","Compact layout","Reduce spacing to show more information.","compact",null],
  ["closeToTray","Close to system tray","Keep Scout running in the background when its main window closes.","tray","trayAvailable"],
  ["launchMinimized","Launch minimized","Start Scout in the background when the system tray is available.","minimized",null],
- ["startWithWindows","Start with Windows","Use the existing current-user startup registration.","startup","startupAvailable"]
+ ["startWithWindows","Start with Windows","Use the existing current-user startup registration.","startup","startupAvailable"],
+ ["launchAdvancedHud","Launch Advanced HUD with Scout","Start or reuse the installed Advanced HUD when Scout starts. Optional; reporting permissions are unchanged.","hud_start","hudStartupAvailable"]
 ];
 async function requestPreference(key,action){
  if(pendingPreference||!window.pywebview?.api?.request)return;
@@ -319,7 +320,7 @@ function syncPreferences(){
  }
  for(const [key,{control,availability}] of Object.entries(preferenceControls)){
   const known=key==="theme"?["imperial","arctic"].includes(p[key]):typeof p[key]==="boolean";
-  control.disabled=!known||!!pendingPreference||!window.pywebview?.api?.request||(availability&&p[availability]!==true);
+  control.disabled=!known||!!pendingPreference||!window.pywebview?.api?.request||(availability&&p[availability]!==true&&!(key==="launchAdvancedHud"&&p[key]===true));
   if(key==="theme"){if(known)control.value=p[key]}else{control.setAttribute("aria-checked",String(p[key]===true))}
  }
  $("preferences").classList.toggle("hidden",current!=="Settings");

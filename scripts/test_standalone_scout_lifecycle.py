@@ -79,3 +79,19 @@ with TemporaryDirectory() as directory:
     save_background_preferences(root, False, False)
     assert load_preferences(root) == (None, "loaded")
 print("Background preferences persist without losing journal configuration")
+
+from lifecycle import load_hud_startup,save_hud_startup,save_deck_preferences
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    assert not load_hud_startup(root)
+    save_preferences(root,root/"Journals")
+    save_hud_startup(root,True)
+    save_background_preferences(root,True,False)
+    save_deck_preferences(root,"arctic",True,False)
+    assert load_hud_startup(root)
+    assert load_preferences(root)==(root/"Journals","loaded")
+    save_hud_startup(root,False)
+    assert not load_hud_startup(root)
+    (root/"settings.json").write_text('{"schema":1,"launchAdvancedHud":"true"}')
+    assert not load_hud_startup(root)
+print("Advanced HUD startup is opt-in and preserves existing preferences")
