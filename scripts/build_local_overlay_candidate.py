@@ -74,7 +74,7 @@ def build(revision, install):
     run("-m", "pip", "check")
     run("scripts/collect_overlay_package_notices.py", "--profile", "hud", "--output", "hud-package-notices")
     run("-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
-        "--name", "MongrelHUDCandidate", "--paths", "downloads/mongrel-hud",
+        "--name", "MongrelHUDCandidate", "--paths", "downloads/mongrel-hud", "--paths", "standalone/scout",
         "--exclude-module", "PySide6", "--collect-all", "rapidocr_onnxruntime",
         "--collect-all", "onnxruntime", "--collect-all", "zeroconf",
         "--collect-all", "certifi", "--collect-all", "truststore",

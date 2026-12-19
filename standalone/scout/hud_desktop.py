@@ -1,0 +1,225 @@
+"""Bounded same-Windows-account desktop HUD mailbox; never a LAN/controller API.
+
+The HUD owns its settings and executes only named, idempotent desired-state
+operations on its Tk thread. A transient session and request ID prevent replay
+across restart/update. This is local-account IPC, not an authentication boundary
+against other processes already running as that Windows user.
+"""
+from collections import deque
+from pathlib import Path
+import json
+import math
+import os
+import re
+import secrets
+import stat
+import tempfile
+import time
+
+MAX_BYTES=4096
+TTL=6
+PROFILES=("combat","navigation","surface","exploration")
+ACTIONS=frozenset(("window","studio","advanced_on","advanced_off","legacy_on","legacy_off",
+                   "retry","show","hide","lock","unlock","check_update","install_update",
+                   *("profile_"+p for p in PROFILES)))
+BOOLS=("advanced","legacyDisabled","legacyAvailable","masterVisible","locked","studioOpen",
+       "updateBusy","updateOffered","updateReady","scoutConnected")
+RENDERER_STATES=frozenset(("idle","hidden","starting","running","invalid_layout","child_exited",
+    "monitor_changed","start_failed","changed_during_start","failed","stale","unresponsive",
+    "health_timeout","health_closed","health_startup_timeout","health_readiness_lost","health_unavailable","protocol_error","unknown"))
+RESULTS={"accepted":"Request accepted by Advanced HUD.","blocked":"HUD is busy or the option is unavailable.",
+         "failed":"HUD could not apply the request. Check its desktop window."}
+
+def management_root():
+    base=os.environ.get("LOCALAPPDATA")
+    return Path(base)/"MongrelHUD-Candidate"/"desktop-management" if base else None
+
+def _linked(path):
+    try:
+        info=path.lstat()
+        return stat.S_ISLNK(info.st_mode) or bool(getattr(info,"st_file_attributes",0)&0x400)
+    except FileNotFoundError:
+        return False
+
+def _safe_root(root):
+    if root is None or _linked(root) or _linked(root.parent):
+        raise OSError("desktop management directory unavailable")
+
+def _read(root,name):
+    try:
+        _safe_root(root)
+        path=root/name
+        info=path.lstat()
+        if _linked(path) or not stat.S_ISREG(info.st_mode) or info.st_size>MAX_BYTES:
+            return None
+        with path.open("rb") as stream:
+            raw=stream.read(MAX_BYTES+1)
+        if len(raw)>MAX_BYTES:return None
+        value=json.loads(raw)
+        return value if isinstance(value,dict) else None
+    except (OSError,ValueError,TypeError,RecursionError):
+        return None
+
+def _write(root,name,value):
+    _safe_root(root)
+    root.mkdir(parents=True,exist_ok=True)
+    _safe_root(root)
+    path=root/name
+    if _linked(path):raise OSError("desktop management file unavailable")
+    raw=json.dumps(value,allow_nan=False,ensure_ascii=True,separators=(",",":")).encode("ascii")
+    if len(raw)>MAX_BYTES:raise ValueError("desktop management message too large")
+    fd,tmp=tempfile.mkstemp(prefix=".hud-desktop-",suffix=".tmp",dir=root)
+    try:
+        with os.fdopen(fd,"wb") as stream:stream.write(raw)
+        os.replace(tmp,path)
+    finally:
+        try:os.unlink(tmp)
+        except FileNotFoundError:pass
+
+def _identifier(value):
+    return isinstance(value,str) and re.fullmatch(r"[0-9a-f]{32}",value) is not None
+
+def _fresh(at,now):
+    try:return type(at) in (float,int) and math.isfinite(at) and 0<=now-at<=TTL
+    except OverflowError:return False
+
+def public_state(value):
+    """Strict allowlist for native → WebView. IDs and filesystem details never cross."""
+    if not isinstance(value,dict):return None
+    if (type(value.get("build")) is not int or not 1<=value["build"]<=10**9
+            or value.get("profile") not in PROFILES
+            or any(type(value.get(k)) is not bool for k in BOOLS)):
+        return None
+    renderer=value.get("renderer")
+    message=value.get("updateMessage")
+    message=message if isinstance(message,str) and len(message)<=180 and all(c.isprintable() for c in message) else ""
+    return {"build":value["build"],"profile":value["profile"],"renderer":renderer if isinstance(renderer,str) and renderer in RENDERER_STATES else "unknown",
+            "updateMessage":message,**{k:value[k] for k in BOOLS}}
+
+def status_at(root,now):
+    raw=_read(root,"status.json")
+    if (not raw or type(raw.get("schema")) is not int or raw["schema"]!=1 or not _identifier(raw.get("session")) or not _fresh(raw.get("at"),now)):
+        return None
+    state=public_state(raw.get("state"))
+    if state is None:return None
+    ack=raw.get("ack")
+    if ack is not None:
+        if (not isinstance(ack,dict) or not _identifier(ack.get("id"))
+                or not isinstance(ack.get("result"),str) or ack["result"] not in RESULTS):
+            return None
+        ack={"id":ack["id"],"result":ack["result"]}
+    return {"session":raw["session"],"state":state,"ack":ack}
+
+def allowed(state,action):
+    if not isinstance(action,str) or action not in ACTIONS or not state:return False
+    if action=="window":return True
+    if state["updateBusy"]:return False
+    if action=="install_update":return state["updateOffered"] or state["updateReady"]
+    if state["updateReady"]:return False
+    if action=="check_update":return True
+    if action=="retry":return state["advanced"]
+    if action=="studio":return not state["studioOpen"]
+    if action.startswith("legacy_"):return state["legacyAvailable"]
+    return True
+
+class HudEndpoint:
+    """HUD-side, single owner; invoked from the existing UI refresh thread."""
+    def __init__(self,root,*,clock=time.time,monotonic=time.monotonic):
+        self.root=root
+        self.clock=clock
+        self.monotonic=monotonic
+        self.session=secrets.token_hex(16)
+        self.next_tick=0
+        self.ack=None
+        self.seen=deque(maxlen=16)
+        self.closed=False
+
+    def tick(self,observe,apply):
+        if self.closed or self.root is None:return
+        tick=self.monotonic()
+        if tick<self.next_tick:return
+        self.next_tick=tick+1
+        try:
+            now=self.clock()
+            state=public_state(observe())
+            if state is None:return
+            request=_read(self.root,"request.json")
+            if (request and type(request.get("schema")) is int and request["schema"]==1 and request.get("session")==self.session
+                    and _identifier(request.get("id")) and _fresh(request.get("at"),now)
+                    and request["id"] not in self.seen
+                    and isinstance(request.get("action"),str) and request["action"] in ACTIONS):
+                # Consume before invoking any operation, even on failure.
+                self.seen.append(request["id"])
+                result="blocked"
+                try:
+                    if allowed(state,request["action"]):
+                        result="accepted" if apply(request["action"]) is not False else "blocked"
+                except Exception:
+                    result="failed"
+                self.ack={"id":request["id"],"result":result}
+                state=public_state(observe())
+                if state is None:return
+            _write(self.root,"status.json",{"schema":1,"session":self.session,"at":self.clock(),"state":state,"ack":self.ack})
+        except Exception:
+            # Never take down overlay rendering for a damaged local mailbox.
+            pass
+
+    def close(self):
+        self.closed=True
+        try:
+            current=_read(self.root,"status.json")
+            if current and current.get("session")==self.session:
+                (self.root/"status.json").unlink()
+        except (OSError,TypeError):pass
+
+class ScoutClient:
+    """One outstanding explicit request; never replay automatically."""
+    def __init__(self,root,*,clock=time.time):
+        self.root=root
+        self.clock=clock
+        self.pending=None
+        self.message=""
+
+    def _refresh(self):
+        now=self.clock()
+        data=status_at(self.root,now)
+        if self.pending:
+            session,request_id,deadline=self.pending
+            ack=data.get("ack") if data and data["session"]==session else None
+            if ack and ack["id"]==request_id:
+                self.message=RESULTS[ack["result"]]
+                self.pending=None
+            elif (data and data["session"]!=session) or not 0<=deadline-now<=TTL:
+                self.message="HUD changed or did not confirm the request. Check the HUD before retrying."
+                self.pending=None
+        return data
+
+    def view(self):
+        data=self._refresh()
+        return {"available":data is not None,"pending":self.pending is not None,
+                "message":self.message,"state":data["state"] if data else None}
+
+    def request(self,action):
+        data=self._refresh()
+        if self.pending or not data or not isinstance(action,str) or not allowed(data["state"],action):return False
+        now=self.clock()
+        request_id=secrets.token_hex(16)
+        try:
+            _write(self.root,"request.json",{"schema":1,"session":data["session"],"at":now,"id":request_id,"action":action})
+        except (OSError,ValueError):
+            self.message="Could not send the local HUD request."
+            return False
+        self.pending=(data["session"],request_id,now+TTL)
+        self.message="Waiting for Advanced HUD confirmation…"
+        return True
+
+def deck_view(value):
+    """Revalidate even native-projected fields at renderer boundary."""
+    value=value if isinstance(value,dict) else {}
+    state=public_state(value.get("state")) if value.get("available") is True else None
+    message=value.get("message")
+    if message not in ("",*RESULTS.values(),"HUD changed or did not confirm the request. Check the HUD before retrying.",
+                       "Could not send the local HUD request.","Waiting for Advanced HUD confirmation…"):
+        message=""
+    return {"available":state is not None,"pending":value.get("pending") is True,
+            "message":message,"state":state}

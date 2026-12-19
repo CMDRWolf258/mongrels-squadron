@@ -16,6 +16,10 @@ import time
 import threading
 import tkinter as tk
 from types import SimpleNamespace
+# Source-only runner and the Windows packager share the Scout mailbox contract.
+if not getattr(sys,"frozen",False):
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"standalone"/"scout"))
+from hud_desktop import HudEndpoint,management_root
 import mongrel_hud as hud
 from hud_candidate_controls import CandidateControls,CandidateSupervisor
 from studio_layout import defaults,replace_panel,save
@@ -138,6 +142,7 @@ class CandidateHud(hud.MongrelHudApp):
         self.candidate_sidecar=sidecar
         self.candidate_layout=layout
         self.candidate_controls=None
+        self.desktop_management=HudEndpoint(management_root()) if self._advanced_launcher and user_runtime is None else None
         if self._advanced_result and self._advanced_result["resumeAdvanced"] and user_runtime is None:
             self.candidate_supervisor.enabled.set()
         self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
@@ -311,7 +316,57 @@ class CandidateHud(hud.MongrelHudApp):
             gate_window(window,lambda:self.legacy_hidden_for_refresh)
             if self.legacy_hidden_for_refresh: window.withdraw()
 
+    def desktop_management_state(self):
+        controls=self.candidate_controls
+        if controls is None:return None
+        with self.store.lock:
+            profile=self.store.data.get("profile","combat")
+        layout=self.layout_snapshot()
+        with self.lock:
+            connected=self.snapshot.connected
+        with self._advanced_update_lock:
+            busy=self._advanced_busy
+            offer=self._advanced_offer
+            ready=self._advanced_ready
+            message=self._advanced_update_text
+        supervisor=self.candidate_supervisor
+        return {"build":self._advanced_sequence,"profile":profile,
+            "advanced":supervisor.enabled.is_set(),"renderer":supervisor.status,
+            "legacyDisabled":supervisor.legacy_hidden(),"legacyAvailable":supervisor.legacy_hide_available,
+            "masterVisible":layout.get("masterVisible") is True,"locked":layout.get("locked") is True,
+            "studioOpen":self._studio_open(),"scoutConnected":connected is True,
+            "updateBusy":busy,"updateOffered":offer is not None,"updateReady":ready is not None,
+            "updateMessage":message[:180]}
+
+    def desktop_management_action(self,action):
+        # Tk owner dispatch only. Existing methods retain all their validation,
+        # settings preservation, and update/Studio coordination.
+        controls=self.candidate_controls
+        supervisor=self.candidate_supervisor
+        if controls is None:return False
+        if action=="window":
+            self.root.deiconify()
+            self.root.lift()
+        elif action=="studio":controls.request_studio()
+        elif action=="retry":controls.request_retry()
+        elif action in ("advanced_on","advanced_off"):
+            if supervisor.enabled.is_set()!=(action=="advanced_on"):
+                controls.toggle_renderer()
+        elif action in ("legacy_on","legacy_off"):
+            if not supervisor.set_legacy_disabled(action=="legacy_off"):return False
+            controls.refresh_now()
+        elif action in ("show","hide"):self.set_master_overlay(action=="show")
+        elif action in ("lock","unlock"):self.set_layout_locked(action=="lock")
+        elif action.startswith("profile_"):self.set_profile(action.removeprefix("profile_"))
+        elif action=="check_update":self.check_for_update(True)
+        elif action=="install_update":self.install_available_update()
+        else:return False
+        return True
+
     def refresh_ui(self):
+        management=getattr(self,"desktop_management",None)
+        if management is not None:
+            management.tick(self.desktop_management_state,self.desktop_management_action)
         self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
         super().refresh_ui()
         # Withdraw windows that were already visible before the explicit
@@ -330,6 +385,7 @@ class CandidateHud(hud.MongrelHudApp):
             super().start_gui()
         finally:
             try:
+                if self.desktop_management:self.desktop_management.close()
                 if self.candidate_controls: self.candidate_controls.close()
             finally:
                 self.candidate_supervisor.stop()
@@ -513,8 +569,28 @@ def qualify(report,sidecar,*,user_runtime=None):
                 assert legacy.state()=="normal" and not supervisor.legacy_hidden()
                 assert not supervisor.hide_legacy_requested.is_set()
                 legacy.destroy()
-                # The explicit Studio button invokes the verified sidecar.
-                controls.editor.invoke()
+                # The official desktop mailbox invokes the same verified Studio
+                # action from its Tk owner; the user-managed runtime remains separate.
+                if user_runtime is None:
+                    from hud_desktop import ScoutClient,BOOLS
+                    mailbox=Path(tmp)/"desktop-management"
+                    endpoint=HudEndpoint(mailbox)
+                    client=ScoutClient(mailbox)
+                    target=SimpleNamespace(root=root,candidate_controls=controls,candidate_supervisor=supervisor)
+                    def management_state():
+                        return {**{key:False for key in BOOLS},"build":1,"profile":"combat",
+                                "renderer":supervisor.status,"legacyAvailable":True,"masterVisible":True}
+                    endpoint.tick(management_state,lambda action:CandidateHud.desktop_management_action(target,action))
+                    assert client.view()["available"] and client.request("studio")
+                    endpoint.next_tick=0
+                    endpoint.tick(management_state,lambda action:CandidateHud.desktop_management_action(target,action))
+                    assert not client.view()["pending"] and client.view()["message"]=="Request accepted by Advanced HUD."
+                    endpoint.close()
+                    assert not client.view()["available"]
+                    result["desktopManagementTest"]=True
+                else:
+                    controls.editor.invoke()
+                    result["desktopManagementTest"]=False
                 wait(lambda: controls.studio is not None or controls.editor_status.startswith("Studio unavailable"))
                 assert controls.studio is not None and controls.studio.poll() is None
                 editor=controls.studio

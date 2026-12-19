@@ -66,7 +66,7 @@ def local_ship_projection(snapshot):
     manifest={"used":cargo.get("count"),"updatedAt":cargo.get("timestamp")} if cargo and not inv.get("cargoAwaitingSidecar") else None
     return ship,ship_display(snapshot,ship,manifest)
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None):
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
@@ -141,6 +141,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
                       "revision":update["revision"] if type(update.get("revision")) is int and 0<=update["revision"]<=10**9 else 0,
                       "canCheck":update.get("canCheck") is True,"canInstall":update.get("canInstall") is True,
                       "installLabel":"Install and restart" if update.get("installLabel")=="Install and restart" else "Update and restart"}
+    from hud_desktop import deck_view
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
     return {"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
@@ -149,7 +150,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),
             "services":[{k:label(s[k]) for k in ("label","state","tone","detail","recovery","evidence")} for s in view["services"]],
             "queue":{key:label(view[key]) for key in ("pending","review","acknowledged")},"reportDetail":label(view["reportDetail"]),
-            "telemetry":fields,"settings":settings,"connections":connection_state,"updates":update_state,
+            "telemetry":fields,"settings":settings,"connections":connection_state,"updates":update_state,"hudManagement":deck_view(hud_desktop),
             "activity":activity_view(snapshot,fresh),"location":location,"controls":control_state,
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],

@@ -58,6 +58,7 @@ def main(argv=None):
     verified=Event()
     action_verified=Event()
     hud_requested=Event()
+    hud_studio_requested=Event()
     preference_verified=Event()
     identity_requested=Event()
     feed_requested=Event()
@@ -98,6 +99,8 @@ def main(argv=None):
                         action_verified.set()
                     if test and action=="hud_application":
                         hud_requested.set()
+                    if test and action=="hud_desktop_studio":
+                        hud_studio_requested.set()
                     if test and action=="theme_arctic":
                         preference_verified.set()
                     if test and action=="verify_saved_website":
@@ -163,7 +166,7 @@ def main(argv=None):
                 checkpoint("initial_render")
                 window.run_js(script_for(data))
                 window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' && document.getElementById('telemetry').textContent.includes('10.0 t (main only)') && document.getElementById('telemetry').textContent.includes('1,040.3 t') && document.getElementById('telemetry').textContent.includes('25.00 LY') && document.getElementById('telemetry').textContent.includes('0 t') ? document.getElementById('commander').textContent : 'Instrument render failed')")
-                window.run_js("document.querySelectorAll('#nav button')[1].click(); document.querySelector('#page-actions [data-action=website_dialog]').click()")
+                window.run_js("document.querySelector('#nav button[aria-label=Connections]').click(); document.querySelector('#page-actions [data-action=website_dialog]').click()")
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
                 checkpoint("initial_actions")
                 if first:
@@ -181,11 +184,21 @@ def main(argv=None):
                 hud_ok=first and hud_requested.wait(10)
                 if hud_ok:
                     time.sleep(1.1)
-                    window.run_js("document.querySelectorAll(\'#nav button\')[7].click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")
-                second=hud_ok and preference_verified.wait(10)
+                    from hud_desktop import BOOLS,deck_view
+                    data["hudManagement"]=deck_view({"available":True,"state":{
+                        **{key:False for key in BOOLS},"build":68,"profile":"combat","renderer":"running",
+                        "advanced":True,"masterVisible":True,"legacyAvailable":True,"scoutConnected":True,
+                        "updateMessage":"Build 68 · up to date"}})
+                    window.run_js(script_for(data))
+                    window.run_js("""document.querySelector('#nav button[aria-label=HUD]').click();const studio=document.querySelector('#hud-management [data-action=hud_desktop_studio]');if(studio&&!studio.disabled&&document.getElementById('hud-management').textContent.includes('Advanced HUD · Build 68')&&document.getElementById('hud-management').textContent.includes('Advanced renderer: running'))studio.click()""")
+                hud_desktop_ok=hud_ok and hud_studio_requested.wait(10)
+                if hud_desktop_ok:
+                    time.sleep(1.1)
+                    window.run_js("document.querySelector(\'#nav button[aria-label=Settings]\').click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")
+                second=hud_desktop_ok and preference_verified.wait(10)
                 if second:
                     time.sleep(1.1)
-                    window.run_js("document.querySelectorAll('#nav button')[1].click(); document.getElementById('verify-website').click()")
+                    window.run_js("document.querySelector('#nav button[aria-label=Connections]').click(); document.getElementById('verify-website').click()")
                 third=second and identity_requested.wait(10)
                 if third:
                     time.sleep(1.1)
@@ -197,14 +210,14 @@ def main(argv=None):
                     time.sleep(1.1)
                     data["controls"]={"surveyorActive":False,"surveyorBusy":False,"surveyorAvailable":True}
                     window.run_js(script_for(data))
-                    window.run_js("document.querySelectorAll('#nav button')[3].click(); document.getElementById('surveyor-toggle').click()")
+                    window.run_js("document.querySelector('#nav button[aria-label=Exploration]').click(); document.getElementById('surveyor-toggle').click()")
                 fifth=fourth and surveyor_requested.wait(10)
                 if fifth:
                     time.sleep(1.1)
                     data["updates"]={"phase":"current","revision":1,"message":"No newer verified build found",
                         "canCheck":True,"canInstall":False,"installLabel":"Update and restart"}
                     window.run_js(script_for(data))
-                    window.run_js("""document.querySelectorAll('#nav button')[7].click();if(!document.getElementById('update-check').disabled && document.getElementById('update-install').classList.contains('hidden'))document.getElementById('update-check').click()""")
+                    window.run_js("""document.querySelector('#nav button[aria-label=Settings]').click();if(!document.getElementById('update-check').disabled && document.getElementById('update-install').classList.contains('hidden'))document.getElementById('update-check').click()""")
                 sixth=fifth and update_checked.wait(10)
                 if sixth:
                     time.sleep(1.1)
@@ -217,12 +230,12 @@ def main(argv=None):
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
-                        window.run_js("""document.querySelectorAll(\'#nav button\')[3].click();if(document.getElementById(\'commander\').textContent===\'—\' && document.getElementById(\'surveyor-toggle\').disabled)window.pywebview.api.ack(\'stale_verified\')""")
+                        window.run_js("""document.querySelector(\'#nav button[aria-label=Exploration]\').click();if(document.getElementById(\'commander\').textContent===\'—\' && document.getElementById(\'surveyor-toggle\').disabled)window.pywebview.api.ack(\'stale_verified\')""")
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
                     "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set(),
                     "initialInstrument":verified.is_set(),"websiteDialog":action_verified.is_set(),
-                    "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),
+                    "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),"hudDesktopStudio":hud_studio_requested.is_set(),
                     "theme":preference_verified.is_set(),"identity":identity_requested.is_set(),
                     "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set(),
                     "inlineUpdateCheck":update_checked.is_set(),"inlineUpdateInstall":update_requested.is_set()}),encoding="utf-8")

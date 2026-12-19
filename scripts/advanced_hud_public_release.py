@@ -1,6 +1,6 @@
 """Fail-closed public advanced HUD release preparation and publication.
 
-Only a fresh official main-branch Windows dispatch may prepare a public build.
+Only a fresh official main-branch Windows dispatch or exact approval-only push may prepare a public build.
 Qualification PR artifacts are never read. The authorization record is deliberately
 not supplied until the precise third-party scope and publisher review are complete.
 """
@@ -141,8 +141,8 @@ def scope(bundle,notices,evidence,hud):
 def auth_environment():
     revision=os.environ.get("GITHUB_SHA","")
     if (os.environ.get("GITHUB_REPOSITORY")!=REPO or os.environ.get("GITHUB_REF")!="refs/heads/main"
-            or os.environ.get("GITHUB_EVENT_NAME")!="workflow_dispatch" or not REV.fullmatch(revision)):
-        raise RuntimeError("Public release can only run from a fresh official main-branch dispatch")
+            or os.environ.get("GITHUB_EVENT_NAME") not in ("workflow_dispatch","push") or not REV.fullmatch(revision)):
+        raise RuntimeError("Public release requires a fresh official main-branch dispatch or approval-only push")
     actual=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     if actual!=revision:raise RuntimeError("Checked-out revision does not match official build")
     return revision
@@ -176,16 +176,50 @@ def check_review(review,scope_sha):
         raise ValueError("Reviewed source offers omit retained Qt/Python/native sources or Qt notices")
     return review
 
+def approval_push_scope(event,revision,parent,review,paths):
+    """Automatic release requires an explicit, single approval-record commit.
+
+    The reviewed source must be the immediate previous official main commit;
+    no application, packaging, workflow, or unrelated files may change.
+    """
+    record=review.get("reviewRecord")
+    repository=event.get("repository") if isinstance(event,dict) else None
+    if (not isinstance(repository,dict) or repository.get("full_name")!=REPO
+            or event.get("ref")!="refs/heads/main" or event.get("after")!=revision
+            or event.get("before")!=parent or not isinstance(parent,str) or not REV.fullmatch(parent)
+            or any(event.get(flag) is not False for flag in ("created","deleted","forced"))
+            or parent==revision or review.get("reviewedRevision")!=parent
+            or not isinstance(record,str) or not re.fullmatch(r"docs/advanced-hud-release-review-[a-zA-Z0-9-]+[.]md",record)
+            or set(paths)!={"docs/advanced-hud-release-approval.json",record}):
+        raise ValueError("Automatic publication requires one new exact-scope approval and its review record only")
+
+def verify_approval_push(revision,review):
+    path=Path(os.environ["GITHUB_EVENT_PATH"])
+    with path.open("rb") as f:
+        raw=f.read(5*1024*1024+1)
+    if len(raw)>5*1024*1024:raise ValueError("Invalid approval push event")
+    event=json.loads(raw)
+    parents=subprocess.check_output(["git","rev-list","--parents","-n","1",revision],cwd=ROOT,text=True).split()
+    if len(parents)!=2 or parents[0]!=revision:raise ValueError("Automatic publication requires a single-parent approval commit")
+    parent=parents[1]
+    paths=subprocess.check_output(["git","diff","--name-only","--no-renames","-z",parent,revision],cwd=ROOT,text=True).strip("\0").split("\0")
+    approval_push_scope(event,revision,parent,review,paths)
+    record=ROOT/review["reviewRecord"]
+    if not record.is_file() or record.is_symlink() or APPROVAL.is_symlink():
+        raise ValueError("Missing original review record")
+
 def authorized_review(scope_sha):
     revision=auth_environment()
     if not APPROVAL.is_file():raise RuntimeError("Public distribution review has not been completed: "+str(APPROVAL))
     review=check_review(json.loads(APPROVAL.read_text(encoding="utf-8")),scope_sha)
+    if os.environ.get("GITHUB_EVENT_NAME")=="push":
+        verify_approval_push(revision,review)
     # The review itself may be committed after the reviewed app source,
     # but never authorize a change to source, packaging or workflow inputs.
     ancestor=subprocess.run(["git","merge-base","--is-ancestor",review["reviewedRevision"],revision],cwd=ROOT)
     if ancestor.returncode:raise ValueError("Reviewed revision is not in official main history")
     diff=subprocess.run(["git","diff","--quiet",review["reviewedRevision"],revision,"--",
-        "experiments/overlay-renderer","downloads/mongrel-hud","shared/icons","scripts",
+        "experiments/overlay-renderer","downloads/mongrel-hud","shared/icons","scripts","standalone/scout/hud_desktop.py",
         ".github/workflows/build-overlay-candidate.yml"],cwd=ROOT)
     if diff.returncode:raise ValueError("Application or packaging changed after the reviewed revision")
     return revision,review

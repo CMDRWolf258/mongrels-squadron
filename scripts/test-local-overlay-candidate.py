@@ -98,3 +98,35 @@ with patch.object(receipt_app,"confirm_scout_receipt") as receipt,patch.object(h
     receipt.assert_called_once_with(state)
     events.assert_called_once_with(state)
 print("Advanced HUD receipt is capability-gated, rate-bounded and independent of event recovery")
+
+# Actual CandidateHud action dispatcher and mailbox state with inert HUD methods.
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import Mock
+desktop_app=CandidateHud.__new__(CandidateHud)
+desktop_app.root=Mock()
+desktop_app.candidate_controls=Mock()
+desktop_app.candidate_supervisor=SimpleNamespace(enabled=Event(),status="running",legacy_hide_available=True,
+    legacy_hidden=Mock(return_value=False),set_legacy_disabled=Mock(return_value=True))
+desktop_app.set_master_overlay=Mock()
+desktop_app.set_layout_locked=Mock()
+desktop_app.set_profile=Mock()
+desktop_app.check_for_update=Mock()
+desktop_app.install_available_update=Mock()
+for action in ("window","studio","advanced_on","legacy_off","retry","hide","unlock","profile_surface","check_update","install_update"):
+    assert desktop_app.desktop_management_action(action)
+desktop_app.root.deiconify.assert_called_once()
+desktop_app.candidate_controls.request_studio.assert_called_once()
+desktop_app.candidate_controls.toggle_renderer.assert_called_once()
+desktop_app.candidate_supervisor.set_legacy_disabled.assert_called_once_with(True)
+desktop_app.candidate_controls.request_retry.assert_called_once()
+desktop_app.set_master_overlay.assert_called_once_with(False)
+desktop_app.set_layout_locked.assert_called_once_with(False)
+desktop_app.set_profile.assert_called_once_with("surface")
+desktop_app.check_for_update.assert_called_once_with(True)
+desktop_app.install_available_update.assert_called_once()
+assert not desktop_app.desktop_management_action("run_shell")
+desktop_app.candidate_supervisor.enabled.set()
+desktop_app.desktop_management_action("advanced_on")
+desktop_app.candidate_controls.toggle_renderer.assert_called_once() # desired state, no accidental toggle
+print("Actual Advanced HUD desktop command dispatcher reuses the existing overlay, Studio and updater owners")

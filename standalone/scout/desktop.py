@@ -373,6 +373,25 @@ class Desktop:
                 "websiteSaved":CredentialStore(self.preferences_root).path.is_file(),
                 "ravenSaved":RavenCredentialStore(self.preferences_root).path.is_file()}
 
+    def desktop_hud_client(self):
+        from hud_application import available,advanced_launcher
+        from release_policy import REPORTING_CAPABLE
+        from hud_desktop import ScoutClient,management_root
+        if self.closed or REPORTING_CAPABLE is not True or not available() or advanced_launcher() is None:
+            return None
+        client=getattr(self,"_desktop_hud_client",None)
+        if client is None:
+            client=self._desktop_hud_client=ScoutClient(management_root())
+        return client
+
+    def desktop_hud_view(self):
+        client=self.desktop_hud_client()
+        return client.view() if client else {}
+
+    def desktop_hud_request(self,action):
+        client=self.desktop_hud_client()
+        return client.request(action) if client else False
+
     def deck_preferences_view(self):
         from lifecycle import load_hud_startup
         from hud_application import startup_available
@@ -477,7 +496,7 @@ class Desktop:
                 deck.publish(frame(snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
                     restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),
-                    updates=self.update_controller.view(),controls={
+                    updates=self.update_controller.view(),hud_desktop=self.desktop_hud_view(),controls={
                         "surveyorActive":bool(self.surveyor_active),
                         "surveyorBusy":self.surveyor_action is not None,
                         "surveyorAvailable":self.reader is not None and self.reporting_action is None}))
