@@ -508,16 +508,47 @@ class Studio(QWidget):
         self.preview_timer.stop();self.screen_timer.stop()
         event.accept()
 
+def handle_save_close(studio,request):
+    """Consume a single owner request; never discard an invalid draft."""
+    try:
+        with request.open("rb") as stream:
+            if stream.read(11)!=b"save-close":
+                return False
+        request.unlink()
+    except OSError:
+        return False
+    if studio.commit():
+        studio.close()
+        return True
+    return False
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layout",type=Path,default=Path(os.environ.get("LOCALAPPDATA",Path.home()))/"MongrelOverlayLab"/"studio-layout.json")
     parser.add_argument("--profile",choices=PROFILES,help="HUD profile observed at launch")
+    parser.add_argument("--save-close-request",type=Path,help=argparse.SUPPRESS)
     args=parser.parse_args()
     app=QApplication([])
     try: studio=Studio(args.layout,profile=args.profile)
     except (OSError,ValueError,TypeError) as exc:
         QMessageBox.critical(None,"Overlay Studio cannot load layout",str(exc))
         return 2
+    request=args.save_close_request
+    if request is not None:
+        # Only the exact per-launch request in the selected layout directory.
+        import re
+        if (request.parent.resolve()!=args.layout.resolve().parent
+                or not re.fullmatch(r"\.studio-close-[0-9a-f]{32}",request.name)):
+            return 2
+        timer=QTimer(studio)
+        timer.timeout.connect(lambda:handle_save_close(studio,request))
+        timer.start(200)
     studio.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        if request is not None:
+            try: request.unlink(missing_ok=True)
+            except OSError: pass
 if __name__=="__main__": raise SystemExit(main())

@@ -9,9 +9,10 @@ from threading import Thread
 from PySide6.QtCore import QEventLoop,QTimer,QEvent,QPointF,Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
-from overlay_studio import Studio
+from overlay_studio import Studio,handle_save_close
 from studio_preview import TEMPLATES,preview_html
-from studio_layout import default_panel,rectangle
+from studio_layout import default_panel,rectangle,load
+from studio_opacity import load as load_opacity
 from asset_root import asset_root
 from offline_web import runtime_versions,allowed_url
 from PySide6.QtCore import QUrl
@@ -173,9 +174,20 @@ def main():
                 server.server_close()
                 thread.join(timeout=2)
             studio.preview_timer.stop()
-            studio.close()
-            app.processEvents()
             assert not layout.exists()
+            studio.visible.setChecked(True)
+            studio.numbers["width"].setValue(38)
+            studio.opacity.setValue(63)
+            profile,key=studio.selection()
+            request=layout.parent/(".studio-close-"+"a"*32)
+            request.write_bytes(b"save-close")
+            # The real packaged Qt editor must save the unsaved draft and
+            # transparency before closing for an update, without a prompt.
+            assert handle_save_close(studio,request)
+            app.processEvents()
+            assert not request.exists() and not studio.isVisible()
+            assert load(layout)==studio.draft==studio.baseline
+            assert load_opacity(layout)[profile][key]==.63
         result["ok"]=True
     except Exception as exc:
         result["error"]=type(exc).__name__+": "+str(exc)

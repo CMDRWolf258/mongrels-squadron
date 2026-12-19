@@ -29,6 +29,7 @@ class CandidateHud(hud.MongrelHudApp):
         self._advanced_busy=False
         self._advanced_update_text=f"Installed advanced build {self._advanced_sequence}"
         self._advanced_auto_restart=False
+        self._studio_close_deadline=None
         self._advanced_result=None
         if self._advanced_launcher:
             from advanced_setup import take_in_app_result
@@ -113,12 +114,11 @@ class CandidateHud(hud.MongrelHudApp):
             if self._advanced_busy:return
             offer=self._advanced_offer
             ready=self._advanced_ready
-        if self._studio_open() and (ready or offer):
-            with self._advanced_update_lock:
-                self._advanced_update_text="Save and close Overlay Studio first."
-            return
         if ready:
-            self._restart_with_update(ready)
+            self._studio_close_deadline=None
+            with self._advanced_update_lock:
+                self._advanced_auto_restart=True
+            self._apply_update_status_ui()
             return
         if not offer:
             self.check_for_update(True)
@@ -170,7 +170,30 @@ class CandidateHud(hud.MongrelHudApp):
             if not self._studio_open():
                 self._restart_with_update(ready)
                 return
-            message="Save and close Overlay Studio to restart."
+            if self._studio_close_deadline is None:
+                controls=self.candidate_controls
+                with controls.lock:
+                    child=controls.studio
+                    request=getattr(child,"studio_save_request",None)
+                    launching=bool(controls.editor_worker and controls.editor_worker.is_alive())
+                if launching:
+                    message="Waiting for Overlay Studio to finish opening…"
+                elif request is not None:
+                    try:
+                        request.write_bytes(b"save-close")
+                        self._studio_close_deadline=time.monotonic()+20
+                    except OSError:
+                        self._studio_close_deadline=0
+                    message="Saving Overlay Studio and restarting…"
+                else:
+                    self._studio_close_deadline=0
+            elif time.monotonic()<self._studio_close_deadline:
+                message="Saving Overlay Studio and restarting…"
+            if self._studio_close_deadline is not None and time.monotonic()>=self._studio_close_deadline:
+                message="Studio did not finish saving. Resolve its save dialog, then retry."
+                with self._advanced_update_lock:
+                    self._advanced_auto_restart=False
+                    self._advanced_update_text=message
         if self.update_label:
             self.update_label.config(text=message if self._advanced_launcher
                 else "Local candidate · no downloadable update channel",wraplength=310,justify="left")

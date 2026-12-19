@@ -629,7 +629,7 @@ from raven_runtime import core_module,fetch as fetch_raven,read_settings
 module=core_module()
 now=datetime.now(timezone.utc)
 data={"projects":[{"id":"build-1","name":"Port One","buildType":"Coriolis","system":"Diaba",
-    "marketId":"42","complete":False,"need":{"steel":100},"carriers":["123456"]},
+    "marketId":"42","complete":False,"need":{"steel":100},"maxNeed":250,"carriers":["123456"]},
     {"id":"build-2","name":"Port Two","buildType":"Outpost","system":"Diaba",
     "marketId":"43","complete":False,"need":{"steel":50},"carriers":["123456"]}],
     "primary":"","hidden":[],"stocks":{"123456":{"steel":40}},"updatedAt":now.isoformat()}
@@ -641,20 +641,19 @@ with TemporaryDirectory() as tmp:
         calls.append((path,method,body))
         if path.endswith("/active"):
             return [{"buildId":"build-1","buildName":"Port One","buildType":"Coriolis","systemName":"Diaba",
-                "marketId":42,"complete":False,"commodities":{"steel":100},"linkedFC":[{"marketId":123456}]}]
+                "marketId":42,"complete":False,"commodities":{"steel":100},"maxNeed":250,"linkedFC":[{"marketId":123456}]}]
         if path.endswith("/primary"):
             return "build-1"
         if path.endswith("/hiddenIDs"):
             return []
         if path=="/api/fc/123456":
             return {"marketId":123456,"cargo":{"steel":40}}
-        if path=="/api/project/build-1/stats":
-            return {"buildId":"build-1","totalCargo":300}
         raise AssertionError("unexpected Raven read")
     with patch.object(module.RavenClient,"request",request):
         status,result=fetch_raven(directory,"Synthetic",module=module)
         assert status=="ok" and not result["offline"]
-        assert result["reportedProgress"]=={"build-1":75}
+        assert result["snapshot"]["projects"][0]["maxNeed"]==250
+        assert not any(path.endswith("/stats") for path,_,_ in calls)
         assert all(method=="GET" and body is None for _,method,body in calls)
     # Browser-reachable public endpoints may still fail in the installed
     # runtime. Preserve the stage and sanitized reason, not exception data.
@@ -742,7 +741,7 @@ with TemporaryDirectory() as tmp:
 
     hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
     hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
-    hud.raven.worker.fetcher=Mock(return_value=("ok",{"generatedAt":now.isoformat(),"snapshot":data,"offline":False,"reportedProgress":{"build-1":75}}))
+    hud.raven.worker.fetcher=Mock(return_value=("ok",{"generatedAt":now.isoformat(),"snapshot":data,"offline":False}))
     url=hud.start()
     try:
         sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
@@ -761,8 +760,11 @@ with TemporaryDirectory() as tmp:
         raven=state["colonization"]
         assert raven["connected"] and not raven["reportingEnabled"]
         assert raven["remaining"]==150 and raven["toCollect"]==90
-        assert raven["projects"][0]["completionEstimatePct"]==75
-        assert "completionEstimatePct" not in raven["projects"][1]
+        assert raven["projects"][0]["completionPct"]==60
+        assert "completionPct" not in raven["projects"][1]
+        from raven_runtime import construction_progress
+        assert construction_progress({"maxNeed":216030,"need":{"aluminium":38646,"steel":41169,"titanium":4838}})==60
+        assert construction_progress({"maxNeed":10,"need":{"steel":11}}) is None
         assert raven["rows"][0]["ship"]==20 and raven["rows"][0]["carrier"]==40
         assert raven["construction"] and raven["autoVisible"]
         # The same sanitized read diagnostic must reach the real HUD bridge,
@@ -1418,6 +1420,12 @@ store.assert_not_called()
 assert factory.call_args.args[:2]==(ARCHIVE_HOST,443)
 assert conn.request.call_args.args==("GET","/api/mining?systemAddress=123")
 assert "Authorization" not in conn.request.call_args.kwargs["headers"]
+with patch("mining_archive.website_tls_context",return_value=object()) as native_trust:
+    response.read.return_value=json.dumps([row]).encode()
+    assert read_archive(Path("."),"/v1/mining/data?systemAddress=123",connection_factory=factory)["ok"]
+    native_trust.assert_called_once()
+    assert factory.call_args.kwargs["context"] is native_trust.return_value
+
 response.read.return_value=json.dumps([{**row,"systemAddress":"456"}]).encode()
 assert read_archive(Path("."),"/v1/mining/data?systemAddress=123",connection_factory=factory)=={"ok":False,"error":"invalid_mining_payload"}
 response.read.return_value=b"[]"

@@ -133,7 +133,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     control_state={key:controls[key] for key in ("surveyorActive","surveyorBusy","surveyorAvailable") if type(mapping(controls).get(key)) is bool}
     update=mapping(updates)
     update_state={}
-    if update.get("phase") in ("idle","unavailable","checking","current","offered","downloading","ready",
+    if update.get("phase") in ("idle","unavailable","checking","current","offered","downloading","ready","draining",
                                "installing","check_failed","download_failed"):
         update_state={"phase":update["phase"],"message":label(update.get("message")),
                       "revision":update["revision"] if type(update.get("revision")) is int and 0<=update["revision"]<=10**9 else 0,

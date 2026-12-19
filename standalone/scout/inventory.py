@@ -66,7 +66,7 @@ def cargo_projection(event, *, source):
 
 
 def read_cargo(directory: Path, reference: dict):
-    """Only exact journal timestamp, vessel and total can associate a sidecar."""
+    """Match a Cargo event, or a fresh manifest after a known cargo mutation."""
     try:
         with (directory / "Cargo.json").open("rb") as stream:
             before = os.fstat(stream.fileno())
@@ -79,9 +79,24 @@ def read_cargo(directory: Path, reference: dict):
         event = json.loads(raw)
         if not isinstance(event, dict) or event.get("event") != "Cargo" or event.get("Vessel") != "Ship":
             return None
-        if stamp(event.get("timestamp")) != stamp(reference["timestamp"]) or count(event.get("Count")) != reference["count"]:
+        observed, expected=stamp(event.get("timestamp")),stamp(reference["timestamp"])
+        if observed is None or expected is None:
             return None
-        return cargo_projection(event, source="matchedCargoSidecar")
+        projection=cargo_projection(event, source="matchedCargoSidecar")
+        if projection is None:
+            return None
+        if reference.get("mutation"):
+            prior=reference.get("prior")
+            # Same-second observations are common. Require changed manifest
+            # content when timestamps cannot establish ordering.
+            if observed<expected or (observed==expected and (
+                    prior is None or projection["items"]==prior["items"])):
+                return None
+            if prior and observed<stamp(prior["timestamp"]):
+                return None
+        elif observed!=expected or count(event.get("Count"))!=reference["count"]:
+            return None
+        return projection
     except (OSError, ValueError, UnicodeError, RecursionError):
         return None
 
@@ -156,6 +171,7 @@ class ShipInventory:
             self.ship = None
             self.clear_cargo()
         elif kind == "Cargo" and event.get("Vessel") == "Ship":
+            prior=self.cargo or (self.cargo_reference or {}).get("prior")
             self.clear_cargo()
             if self.ship_id is None:
                 return
@@ -165,14 +181,19 @@ class ShipInventory:
             if "Inventory" in event:
                 self.cargo = cargo_projection(event, source="journal")
             else:
-                self.cargo_reference = {"timestamp": timestamp, "count": total}
+                self.cargo_reference = {"timestamp": timestamp, "count": total, "prior": prior}
         elif kind in {"MarketBuy", "MarketSell", "CollectCargo", "EjectCargo", "CargoTransfer",
                       "MiningRefined", "CargoDepot", "ColonisationContribution", "MissionCompleted",
                       "MissionAbandoned", "MissionFailed", "SearchAndRescue", "PowerplayCollect",
                       "PowerplayDeliver", "LaunchSRV", "DockSRV", "Disembark", "Embark",
                       "DatalinkVoucher", "EngineerContribution"}:
-            # Never infer a quantity delta from a partial event.
+            # Never infer a quantity delta. A later verified Ship Cargo.json
+            # can recover even if the game doesn't append another Cargo event.
+            prior=self.cargo or (self.cargo_reference or {}).get("prior")
             self.clear_cargo()
+            if self.ship_id is not None and kind not in {
+                    "LaunchSRV","DockSRV","Disembark","Embark"}:
+                self.cargo_reference={"timestamp":timestamp,"mutation":True,"prior":prior}
         elif kind == "Materials":
             categories = {key: rows(event.get(key)) for key in ("Raw", "Manufactured", "Encoded")}
             self.materials = ({"source": "journal", "timestamp": timestamp, **categories}
