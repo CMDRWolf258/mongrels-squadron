@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1643,3 +1643,17 @@ console.log("✓ Partial local directory source labels");
  assert.equal(h.node("ownPips").textContent,"—");
  assert.equal(h.requests.length,0);
 }
+
+{
+  const h=harness(),c=h.controller;
+  assert.equal(c.dataSecurity("SYSTEM_SECURITY_high"),"High (Lawful)");
+  assert.equal(c.dataSecurity("$GALAXY_MAP_SECURITY_HIGH_CRIMINAL;"),"High (Criminal)");
+  assert.equal(c.dataGovernment("$government_anarchy;","Anarchy"),"Criminal");
+  assert.equal(c.dataShipType("panthermkii"),"Panther Clipper Mk II");
+  // Raw status is missing main fuel; use the same detached presentation as Ship Status.
+  c.setState({connected:true,ownShipDisplay:{ship:{type:"panthermkii"},status:{fuelMain:128}}});
+  const markup=c.dataOperations("ship",{},{},{fuelCapacity:128,type:"panthermkii"},{},{});
+  assert.match(markup,/128 t \/ 128 t/);
+  assert.match(markup,/Panther Clipper Mk II/);
+}
+console.log("✓ Clean government, security, ship type and shared main fuel data");

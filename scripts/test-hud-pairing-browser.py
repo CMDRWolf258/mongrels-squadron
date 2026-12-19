@@ -323,14 +323,6 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert execute("return getComputedStyle(document.querySelector('.controller-tabs')).gridTemplateColumns.split(' ').length===3")
         call(prefix+"/window/rect",{"width":1280,"height":900})
         print("Real Chromium pairing, actual state builder, Scout reconnect, structured HTTP errors and responsive tab geometry passed")
-        assert execute("return dataSecurity('SYSTEM_SECURITY_high')")=="High (Lawful)"
-        assert execute("return dataSecurity('$GALAXY_MAP_SECURITY_HIGH_CRIMINAL;')")=="High (Criminal)"
-        assert execute("return dataGovernment('$government_anarchy;','Anarchy')")=="Criminal"
-        assert execute("return dataShipType('panthermkii')")=="Panther Clipper Mk II"
-        # Raw status missing main fuel; use shared validated overlay presentation.
-        assert execute("""const old=state;try {state={connected:true,ownShipDisplay:{ship:{type:'panthermkii'},status:{fuelMain:128}}};
-          return dataOperations('ship',{},{},{fuelCapacity:128,type:'panthermkii'},{},{}).includes('128 t / 128 t');
-          }finally{state=old;}""")
         # Independent read-only overlay lab; no local server or credentials needed.
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/navigation.html").as_uri()})
         wait("return typeof window.renderOverlay==='function'")
