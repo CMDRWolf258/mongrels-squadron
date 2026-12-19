@@ -4,6 +4,7 @@ No action accepts credentials, arbitrary arguments, shell commands or file paths
 The existing desktop owns all confirmations, preferences and service changes.
 """
 import time
+from hud_desktop import ACTIONS as HUD_DESKTOP_ACTIONS
 
 ACTIONS={
     "connections":"Connections",
@@ -28,6 +29,7 @@ ACTIONS={
     "legacy_window":None,
     "return_to_deck":None,
     "exit_scout":None,
+    **{"hud_desktop_"+action:None for action in HUD_DESKTOP_ACTIONS},
 }
 PREFERENCES={
     "tray_on":("closeToTray",True),"tray_off":("closeToTray",False),
@@ -82,6 +84,8 @@ def dispatch(app,action):
         return app.refresh_deck_squadron()
     if action=="verify_saved_website":
         return app.check_deck_website()
+    if action.startswith("hud_desktop_"):
+        return app.desktop_hud_request(action.removeprefix("hud_desktop_"))
     if action=="hud_application":
         from hud_application import request_launch
         return request_launch(app)

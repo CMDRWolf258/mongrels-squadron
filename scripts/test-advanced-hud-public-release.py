@@ -126,3 +126,22 @@ with TemporaryDirectory() as d:
     path.write_text("library.dll,sha256=aa,7\n../../../Scripts/other.exe,sha256=bb,3\n")
     assert semantic_record(path,root)!=before
 print("Shipped RECORD fields and absent file path identity are qualified independently of stale generated hashes")
+
+# Exact review-only main commit, not an unreviewed source push.
+from advanced_hud_public_release import approval_push_scope,REPO
+parent="a"*40
+revision="b"*40
+record="docs/advanced-hud-release-review-fixture.md"
+approval={**review,"reviewedRevision":parent,"reviewRecord":record}
+paths=["docs/advanced-hud-release-approval.json",record]
+event={"repository":{"full_name":REPO},"ref":"refs/heads/main","before":parent,
+       "after":revision,"created":False,"deleted":False,"forced":False}
+approval_push_scope(event,revision,parent,approval,paths)
+for changed in (paths[:1],paths+["experiments/overlay-renderer/hud_candidate.py"],paths+["standalone/scout/hud_desktop.py"]):
+    reject(lambda:approval_push_scope(event,revision,parent,approval,changed))
+for wrong in ({"forced":True},{"created":True},{"deleted":True},{"before":"c"*40},{"after":"c"*40},
+              {"ref":"refs/heads/other"},{"repository":{"full_name":"other/repo"}}):
+    reject(lambda:approval_push_scope({**event,**wrong},revision,parent,approval,paths))
+reject(lambda:approval_push_scope(event,revision,parent,{**approval,"reviewedRevision":"c"*40},paths))
+reject(lambda:approval_push_scope(event,revision,parent,{**approval,"reviewRecord":"docs/../private.md"},paths))
+print("Automatic approval-only publication rejects unrelated code, stale review revision and forced/non-main pushes")

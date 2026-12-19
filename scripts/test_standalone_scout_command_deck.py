@@ -670,3 +670,76 @@ assert connection_row(frame(snap,state,age=1,bridge_open=True))["state"]=="Servi
 assert connection_row(frame(snap,{**state,"hudReceiptConfirmed":True},age=1,bridge_open=True))["state"]=="Receiving"
 assert connection_row(frame(snap,{**state,"hudReceiptConfirmed":True},age=8,bridge_open=True))["state"]=="Waiting"
 print("Optional startup, local receipt status and stale evidence checks passed")
+
+# Desktop-only management mailbox, independent of journal and reporting.
+from hud_desktop import HudEndpoint,ScoutClient,ACTIONS as DESKTOP_ACTIONS,BOOLS,deck_view
+import json
+clock=[100.]
+state={"build":68,"profile":"combat","renderer":"running","updateMessage":"Build 68 · up to date",
+       **{key:False for key in BOOLS},"advanced":True,"legacyAvailable":True,"masterVisible":True}
+with TemporaryDirectory() as directory:
+    root=Path(directory)/"management"
+    endpoint=HudEndpoint(root,clock=lambda:clock[0],monotonic=lambda:clock[0])
+    client=ScoutClient(root,clock=lambda:clock[0])
+    assert not client.view()["available"] and not client.request("studio")
+    actions=[]
+    def apply(action):
+        actions.append(action)
+        if action=="profile_navigation":state["profile"]="navigation"
+        if action=="legacy_off":state["legacyDisabled"]=True
+        return True
+    endpoint.tick(lambda:state,apply)
+    assert client.view()["available"] and client.view()["state"]["profile"]=="combat"
+    assert not client.request("run_shell") and client.request("profile_navigation")
+    request=(root/"request.json").read_bytes()
+    assert not client.request("legacy_off")
+    clock[0]+=1
+    endpoint.tick(lambda:state,apply)
+    assert client.view()["state"]["profile"]=="navigation" and not client.view()["pending"]
+    assert actions==["profile_navigation"]
+    assert client.request("legacy_off")
+    clock[0]+=1
+    endpoint.tick(lambda:state,apply)
+    assert client.view()["state"]["legacyDisabled"] and actions==["profile_navigation","legacy_off"]
+    # Replay of an earlier, still-fresh request must not execute a second time.
+    (root/"request.json").write_bytes(request)
+    clock[0]+=1
+    endpoint.tick(lambda:state,apply)
+    assert len(actions)==2
+    # The HUD independently blocks a queued request if an update begins.
+    assert client.request("studio")
+    state["updateBusy"]=True
+    clock[0]+=1
+    endpoint.tick(lambda:state,apply)
+    assert not client.view()["pending"] and "busy" in client.view()["message"]
+    assert len(actions)==2
+    assert not client.request("retry")
+    state["updateBusy"]=False
+    clock[0]+=1
+    endpoint.tick(lambda:state,apply)
+    assert client.request("studio")
+    endpoint.close()
+    new_endpoint=HudEndpoint(root,clock=lambda:clock[0],monotonic=lambda:clock[0])
+    new_endpoint.tick(lambda:state,apply)
+    assert not client.view()["pending"] and len(actions)==2 # old session cannot act
+    assert client.request("studio")
+    clock[0]+=7
+    new_endpoint.tick(lambda:state,apply)
+    assert not client.view()["pending"] and len(actions)==2 # expired request cannot act
+    clock[0]+=7
+    assert not client.view()["available"] and not client.request("window")
+    (root/"status.json").write_text('{"schema":1,"at":1e999}')
+    assert not client.view()["available"]
+    (root/"status.json").write_bytes(b"x"*4097)
+    assert not client.view()["available"]
+    new_endpoint.close()
+projected=frame(None,None,age=None,hud_desktop={"available":True,"pending":False,"state":{**state,"credential":"PRIVATE","path":"PRIVATE"},"session":"PRIVATE"})
+assert projected["hudManagement"]["state"]["build"]==68 and b"PRIVATE" not in encode(projected)
+assert not frame(None,None,age=None,hud_desktop={"available":True,"state":{}})["hudManagement"]["available"]
+for action in DESKTOP_ACTIONS:
+    app=Mock();app.closed=False;app.desktop_hud_request.return_value=True
+    with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
+        assert dispatch(app,"hud_desktop_"+action)
+    app.desktop_hud_request.assert_called_once_with(action)
+    app.start_reporting.assert_not_called();app.toggle_hud_bridge.assert_not_called()
+print("Desktop HUD allowlist, same-account handshake, replay expiry, busy state and redacted projection passed")

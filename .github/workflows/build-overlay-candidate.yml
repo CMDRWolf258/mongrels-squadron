@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'experiments/overlay-renderer/**'
+      - 'standalone/scout/hud_desktop.py'
       - 'downloads/mongrel-hud/mongrel_hud.py'
       - 'downloads/mongrel-hud/controller.html'
       - 'shared/icons/**'
@@ -23,10 +24,14 @@ on:
       - 'scripts/build_local_overlay_candidate.py'
       - 'scripts/test-local-overlay-candidate.py'
       - '.github/workflows/build-overlay-candidate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/advanced-hud-release-approval.json'
   workflow_dispatch:
     inputs:
       publish_approved:
-        description: Publish fresh official-main build only with verified distribution review
+        description: Manually publish fresh official-main build only with verified distribution review
         type: boolean
         required: false
         default: false
@@ -46,13 +51,15 @@ jobs:
       - name: Test public release guards and verify explicit request
         shell: pwsh
         env:
-          PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved }}
+          PUBLISH_REQUESTED: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved) }}
         run: |
           python scripts/test-advanced-hud-public-release.py
           if ($LASTEXITCODE -ne 0) { throw "Public release fixture failed" }
           if ($env:PUBLISH_REQUESTED -eq "true") {
             if ($env:GITHUB_REF -ne "refs/heads/main" -or $env:GITHUB_REPOSITORY -ne "CMDRWolf258/mongrels-squadron") { throw "Public release requires official main" }
             if (-not (Test-Path docs/advanced-hud-release-approval.json)) { throw "Required exact-scope distribution review missing; no public release" }
+            python -c "import sys,json; sys.path.insert(0,'scripts'); from advanced_hud_public_release import authorized_review,APPROVAL; authorized_review(json.loads(APPROVAL.read_text(encoding='utf-8'))['scopeSHA256'])"
+            if ($LASTEXITCODE -ne 0) { throw "Official release approval preflight failed; no public release" }
           }
       - name: Verify published upstream Qt source notices
         env:
@@ -107,11 +114,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Runtime terms packaging failed" }
           python scripts/collect_advanced_hud_native_details.py
           if ($LASTEXITCODE -ne 0) { throw "Native component identity collection failed" }
-          python -m PyInstaller --noconfirm --clean --onedir --debug noarchive --windowed --name MongrelHUDCandidate --paths downloads/mongrel-hud --exclude-module PySide6 --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." experiments/overlay-renderer/hud_candidate.py
+          python -m PyInstaller --noconfirm --clean --onedir --debug noarchive --windowed --name MongrelHUDCandidate --paths downloads/mongrel-hud --paths standalone/scout --exclude-module PySide6 --collect-all rapidocr_onnxruntime --collect-all onnxruntime --collect-all zeroconf --collect-all certifi --collect-all truststore --add-data "downloads/mongrel-hud/controller.html;." experiments/overlay-renderer/hud_candidate.py
           if ($LASTEXITCODE -ne 0) { throw "HUD candidate build failed" }
       - name: Qualify actual archive installation, rollback, native windows and frozen HUD controls
         env:
-          MONGREL_HUD_PUBLIC_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
+          MONGREL_HUD_PUBLIC_RELEASE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved)) && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
         run: python scripts/qualify_overlay_sidecar.py dist/MongrelOverlayCandidate dist/MongrelHUDCandidate/MongrelHUDCandidate.exe
       - name: Report candidate bundle size and digest inventory
         shell: pwsh
@@ -141,14 +148,14 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
+        if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved)) && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
         with:
           name: advanced-hud-reviewed-public-staging
           path: advanced-release-staging/*
           retention-days: 1
           if-no-files-found: error
   publish-approved:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_approved && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
+    if: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved)) && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
     needs: package
     runs-on: ubuntu-latest
     permissions:

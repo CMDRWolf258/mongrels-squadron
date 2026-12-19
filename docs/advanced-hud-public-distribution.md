@@ -202,9 +202,13 @@ remains unchanged. Do not instruct squadron members to rebuild its source.
 
 ## Reviewed public release automation
 
-The existing Windows workflow accepts an explicit `publish_approved` input
-on a manual official-main dispatch; the normal action/PR path remains
-qualification-only. No PR artifact is read or promoted. The workflow:
+The Windows workflow starts a fresh **public build only after the exact-scope
+approval and its review record are merged together as a single documentation-only
+commit on official main**. The approval must name that commit's immediate reviewed
+parent. Ordinary source changes and PR runs remain qualification-only. A manual
+official-main dispatch with the explicit `publish_approved` input remains a
+fallback. The automatic path rejects forced or multi-commit pushes and any
+unrelated changed files. No PR artifact is read or promoted. The workflow:
 - Produces a deterministic review-scope receipt from the actual renderer,
   complete loose HUD runtime, dependency notice files and embedded native
   fingerprints.

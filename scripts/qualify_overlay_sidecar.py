@@ -183,6 +183,7 @@ def main():
                 cwd=work,env=env,timeout=180,check=True)
             installed_proof=json.loads(installed_report.read_text(encoding="utf-8"))
             assert installed_proof.get("ok") is True and installed_proof.get("legacyVisibilityTest") is True
+            assert installed_proof.get("desktopManagementTest") is True
             # Runtime must remain intact after the actual application's launch.
             check_installed(Path(args[0]).parent,commit,qualification=True)
             evidence=ROOT/"advanced-frozen-inventory"
