@@ -4,6 +4,8 @@ Live execution is explicit, with separate candidate state and the existing HUD
 port. The qualification mode uses synthetic telemetry and starts no services.
 """
 import argparse
+import http.client
+import re
 import json
 import os
 from pathlib import Path
@@ -56,6 +58,33 @@ def import_stable_voice_settings(store):
 
 
 class CandidateHud(hud.MongrelHudApp):
+    def poll_scout_events(self,state):
+        # The parent stores a successfully parsed snapshot before calling here.
+        # A bounded, loopback-only acknowledgement does not alter reporting,
+        # journal cursors, or source state. Older Scouts do not advertise it.
+        self.confirm_scout_receipt(state)
+        return super().poll_scout_events(state)
+
+    def confirm_scout_receipt(self,state):
+        capabilities=state.get("supportedCapabilities")
+        session=state.get("sessionId")
+        if (not isinstance(capabilities,list) or "hudStateReceipt" not in capabilities
+                or not isinstance(session,str) or not re.fullmatch(r"[0-9a-f]{32}",session)):
+            return
+        now=time.monotonic()
+        previous=getattr(self,"_scout_receipt_attempt",None)
+        if previous is not None and previous[0]==session and 0<=now-previous[1]<3:
+            return
+        self._scout_receipt_attempt=(session,now)
+        connection=http.client.HTTPConnection("127.0.0.1",43857,timeout=0.25)
+        try:
+            connection.request("GET","/v1/state-receipt",headers={"X-Mongrel-HUD-Session":session})
+            connection.getresponse()
+        except (OSError,http.client.HTTPException):
+            pass
+        finally:
+            connection.close()
+
     def _kokoro_read_root(self):
         root=self._kokoro_install_root()
         if root.exists() or self.store.data.get("advancedKokoroReuseDisabled"):

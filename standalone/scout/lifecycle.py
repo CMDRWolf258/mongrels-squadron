@@ -110,6 +110,21 @@ def save_deck_preferences(root,theme,animations,compact):
     _save(root,value)
 
 
+def load_hud_startup(root):
+    value,status=_read_preferences(root)
+    return status=="loaded" and value.get("launchAdvancedHud") is True
+
+
+def save_hud_startup(root,enabled):
+    if type(enabled) is not bool:
+        raise ValueError("Invalid HUD startup preference")
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1,launchAdvancedHud=enabled)
+    _save(root,value)
+
+
 def load_deck_primary(root,*,default=False):
     value,status=_read_preferences(root)
     if status not in ("loaded","missing"):

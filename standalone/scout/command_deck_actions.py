@@ -33,6 +33,7 @@ PREFERENCES={
     "tray_on":("closeToTray",True),"tray_off":("closeToTray",False),
     "minimized_on":("launchMinimized",True),"minimized_off":("launchMinimized",False),
     "startup_on":("startWithWindows",True),"startup_off":("startWithWindows",False),
+    "hud_start_on":("launchAdvancedHud",True),"hud_start_off":("launchAdvancedHud",False),
     "theme_imperial":("theme","imperial"),"theme_arctic":("theme","arctic"),
     "animations_on":("animations",True),"animations_off":("animations",False),
     "primary_on":("primaryDeck",True),"primary_off":("primaryDeck",False),

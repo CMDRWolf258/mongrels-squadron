@@ -374,8 +374,11 @@ class Desktop:
                 "ravenSaved":RavenCredentialStore(self.preferences_root).path.is_file()}
 
     def deck_preferences_view(self):
+        from lifecycle import load_hud_startup
+        from hud_application import startup_available
         startup=self.startup.status()
-        return {**self.deck_preferences,"primaryDeck":self.deck_primary,"closeToTray":bool(self.close_to_tray.get()),
+        return {"launchAdvancedHud":load_hud_startup(self.preferences_root),"hudStartupAvailable":startup_available(),
+                **self.deck_preferences,"primaryDeck":self.deck_primary,"closeToTray":bool(self.close_to_tray.get()),
                 "launchMinimized":bool(self.launch_minimized.get()),
                 "startWithWindows":startup=="enabled","startupAvailable":startup in ("enabled","disabled"),
                 "trayAvailable":bool(self.tray.available()),"result":dict(self.deck_preference_result)}
@@ -383,7 +386,7 @@ class Desktop:
     def apply_deck_preference(self,key,value):
         """Validate desired state, persist before acknowledging, never start reporting."""
         from release_policy import command_deck_available
-        from lifecycle import save_deck_preferences,save_deck_primary
+        from lifecycle import save_deck_preferences,save_deck_primary,save_hud_startup
         if not command_deck_available() or self.closed:
             return False
         ok=False
@@ -404,6 +407,12 @@ class Desktop:
                 self.startup_checkbox.configure(state="normal" if status in ("enabled","disabled") else "disabled")
                 self.startup_text.set("Windows startup: "+status)
                 ok=status==("enabled" if value else "disabled")
+            elif key=="launchAdvancedHud" and type(value) is bool:
+                from hud_application import startup_available
+                if value and not startup_available():
+                    raise ValueError("Advanced HUD installation unavailable")
+                save_hud_startup(self.preferences_root,value)
+                ok=True
             elif key=="primaryDeck" and type(value) is bool:
                 save_deck_primary(self.preferences_root,value)
                 self.deck_primary=value
@@ -438,6 +447,7 @@ class Desktop:
             with bridge.lock:
                 if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
                     state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
+                    state["hudReceiptConfirmed"]=bridge.receipt_confirmed_locked()
                     preview_state={**state,**{k:bridge.state.get(k) for k in ("shipDisplay","ship")}}
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
         dialog=getattr(self,"statistics_dialog",None)
@@ -1344,6 +1354,9 @@ def main():
                 app.open_command_deck(primary=app.deck_primary)
             elif app.deck_primary and not app.pending_launch_hide:
                 app.open_command_deck(primary=True)
+        if not args.dev_bridge and not args.legacy_ui and not args.command_deck_preview:
+            from hud_application import schedule_startup
+            schedule_startup(app)
         root.mainloop()
     finally:
         # Keep the instance lock until the background journal worker has stopped.

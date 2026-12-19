@@ -140,7 +140,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem","hudStateReceipt"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
@@ -182,6 +182,7 @@ class HudBridge:
         self.lock=threading.Lock()
         self.state=None
         self.published=None
+        self.hud_receipt=None
         self.server=None
         self.thread=None
         self.reader_epoch=None
@@ -391,6 +392,10 @@ class HudBridge:
                 if state is not None:
                     state["colonization"]=raven
                     state["supportedCapabilities"].append("ravenRead")
+            if (state is None or self.state is None or
+                    (state.get("sessionId"),state.get("commander")) !=
+                    (self.state.get("sessionId"),self.state.get("commander"))):
+                self.hud_receipt=None
             self.state=state
             self.published=self.clock()
             self._tick_completion()
@@ -778,6 +783,23 @@ class HudBridge:
         return {"epoch":self.reader_epoch,"commander":self.state["commander"],
                 "ownerKey":cached.get("ownerKey"),"missions":[dict(row) for row in cached["missions"]]}
 
+    def receipt_confirmed_locked(self):
+        """Caller holds lock. Local receipt is evidence, not authentication or renderer health."""
+        now=self.clock()
+        return (self.state is not None and self.published is not None
+                and 0<=now-self.published<=MAX_AGE and self.hud_receipt is not None
+                and self.hud_receipt[:2]==(self.state.get("sessionId"),self.state.get("commander"))
+                and 0<=now-self.hud_receipt[2]<=8)
+
+    def record_hud_receipt(self,session):
+        with self.lock:
+            now=self.clock()
+            if (self.state is None or self.published is None or not 0<=now-self.published<=MAX_AGE
+                    or session!=self.state.get("sessionId")):
+                return False
+            self.hud_receipt=(session,self.state.get("commander"),now)
+            return True
+
     def start(self):
         if self.server is not None:
             raise RuntimeError("HUD compatibility already started")
@@ -808,6 +830,12 @@ class HudBridge:
                 if not self.local_client():
                     return self.reply(403,{"ok":False,"error":"local_client_required"})
                 path=urlsplit(self.path)
+                if path.path=="/v1/state-receipt":
+                    sessions=self.headers.get_all("X-Mongrel-HUD-Session") or []
+                    if path.query or len(sessions)!=1 or not re.fullmatch(r"[0-9a-f]{32}",sessions[0]):
+                        return self.reply(400,{"ok":False,"error":"invalid_receipt"})
+                    confirmed=owner.record_hud_receipt(sessions[0])
+                    return self.reply(200 if confirmed else 409,{"ok":confirmed})
                 if path.path in MINING_PATHS:
                     return self.reply(200,owner.mining_read(self.path))
                 if path.path=="/v1/route":
@@ -994,3 +1022,4 @@ class HudBridge:
             self.server=self.thread=None
         with self.lock:
             self.state=self.published=None
+            self.hud_receipt=None

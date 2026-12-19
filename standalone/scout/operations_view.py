@@ -65,7 +65,8 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "Saved connection is waiting for a qualified game session." if restore_pending and not bridge_open else
         "If HUD is wanted, close EDMC before choosing Connect HUD on this page." if hud=="Disconnected" else
         "Wait for qualified journal data; check Journal above if this persists." if hud=="Waiting" else
-        "If the HUD or iPad has no data, check its local connection separately.")
+        "The Advanced HUD has confirmed receipt; check the HUD itself if overlays are missing." if hud=="Receiving" else
+        "Start or reuse Advanced HUD and allow a few seconds for receipt confirmation. Older HUD versions may remain Serving.")
     website=rows["Website reporting"]["state"]
     hints["Website reporting"]=(
         "Stop and drain reporting before reviewing uncertain reports; verify receipts on the website. Do not resend them." if review is not None and review>0 else
@@ -140,7 +141,9 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     else:
         journal=service("Journal","Unavailable","warn",human(snap.get("status"),"Waiting for journal"))
     if bridge_open:
-        hud=service("HUD bridge","Serving" if state else "Waiting","good" if state else "warn",
+        received=state.get("hudReceiptConfirmed") is True
+        hud=service("HUD bridge","Receiving" if received else "Serving" if state else "Waiting","good" if state else "warn",
+                    "Advanced HUD recently confirmed state receipt; overlay rendering not verified" if received else
                     "Local state available; client receipt unverified" if state else "Waiting for qualified state")
     elif restore_pending:
         hud=service("HUD bridge","Restore pending","muted","Waiting for a qualified journal session")

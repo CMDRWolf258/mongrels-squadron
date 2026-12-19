@@ -163,6 +163,28 @@ try:
     assert state["cargo"]["items"][0]["count"]==18 and state["cargo"]["stolenItems"][0]["count"]==2
     assert state["cargo"]["limpets"]==10 and state["station"]["name"]=="Port"
     assert state["status"] is None and state["siteFeed"] is None and "DO NOT SEND" not in json.dumps(state)
+    assert "hudStateReceipt" in state["supportedCapabilities"]
+    receipt="/v1/state-receipt"
+    assert not hud.hud_receipt
+    assert hud_request(receipt)[0]==400
+    assert hud_request(receipt,{"X-Mongrel-HUD-Session":"f"*32})[0]==409
+    headers={"X-Mongrel-HUD-Session":state["sessionId"]}
+    assert hud_request(receipt,{**headers,"Origin":"https://example.com"})[0]==403
+    assert hud_request(receipt,headers)[0]==200
+    with hud.lock:
+        assert hud.receipt_confirmed_locked()
+    clock[0]+=9
+    hud.publish(sample)
+    with hud.lock:
+        assert not hud.receipt_confirmed_locked()
+    assert hud_request(receipt,headers)[0]==200
+    hud.publish({**sample,"hudCompatibilityReady":False})
+    with hud.lock:
+        assert not hud.receipt_confirmed_locked()
+    assert hud_request(receipt,headers)[0]==409
+    hud.publish(sample)
+    with hud.lock:
+        assert not hud.receipt_confirmed_locked()
     assert hud_request("/v1/events?after=0&wait=0")[1]["events"]==[]
     assert hud_request("/v1/route",method="POST")[0]==501
     assert hud_request(headers={"Host":"example.com"})[0]==403

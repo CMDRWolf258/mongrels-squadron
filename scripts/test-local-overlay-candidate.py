@@ -71,3 +71,30 @@ print("Advanced stable voice pack reuse, profile isolation and migration passed"
 # Verify issuer accounting against production methods.
 import runpy
 runpy.run_path(str(LAB.parents[1]/"scripts/test-hud-bounty-factions.py"))
+
+from unittest.mock import patch
+import http.client
+receipt_app=CandidateHud.__new__(CandidateHud)
+state={"sessionId":"a"*32,"supportedCapabilities":["hudStateReceipt"]}
+with patch("hud_candidate.http.client.HTTPConnection") as conn,patch("hud_candidate.time.monotonic",return_value=10) as clock:
+    receipt_app.confirm_scout_receipt({"sessionId":"a"*32})
+    receipt_app.confirm_scout_receipt({**state,"sessionId":"invalid"})
+    conn.assert_not_called()
+    receipt_app.confirm_scout_receipt(state)
+    conn.assert_called_once_with("127.0.0.1",43857,timeout=0.25)
+    conn.return_value.request.assert_called_once_with("GET","/v1/state-receipt",headers={"X-Mongrel-HUD-Session":"a"*32})
+    conn.return_value.close.assert_called_once()
+    receipt_app.confirm_scout_receipt(state)
+    conn.assert_called_once()
+    clock.return_value=14
+    conn.return_value.getresponse.side_effect=http.client.HTTPException("unavailable")
+    receipt_app.confirm_scout_receipt(state)
+    assert conn.call_count==2 and conn.return_value.close.call_count==2
+    clock.return_value=14.1
+    receipt_app.confirm_scout_receipt({**state,"sessionId":"b"*32})
+    assert conn.call_count==3
+with patch.object(receipt_app,"confirm_scout_receipt") as receipt,patch.object(hud.MongrelHudApp,"poll_scout_events") as events:
+    receipt_app.poll_scout_events(state)
+    receipt.assert_called_once_with(state)
+    events.assert_called_once_with(state)
+print("Advanced HUD receipt is capability-gated, rate-bounded and independent of event recovery")

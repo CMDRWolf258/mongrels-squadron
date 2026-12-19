@@ -627,3 +627,46 @@ with TemporaryDirectory() as folder:
     finally:
         reopened.close()
 print("Blocked Raven update drains without replay, restores only healthy website reporting, and retains scoped review across restart")
+
+from hud_application import schedule_startup
+from lifecycle import save_hud_startup
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    app=Mock();app.closed=False;app.preferences_root=root;app._hud_launch_status="idle"
+    with patch("hud_application.startup_available",return_value=True),patch("hud_application.request_launch") as launch:
+        assert not schedule_startup(app)
+        app.root.after.assert_not_called()
+        save_hud_startup(root,True)
+        assert schedule_startup(app)
+        callback=app.root.after.call_args.args[1]
+        callback()
+        launch.assert_called_once_with(app,automatic=True)
+        app._hud_launch_status="requested"
+        callback()
+        launch.assert_called_once()
+        app._hud_launch_status="idle"
+        save_hud_startup(root,False)
+        callback()
+        launch.assert_called_once()
+    with patch("release_policy.REPORTING_CAPABLE",False),patch("hud_application.available",return_value=True):
+        save_hud_startup(root,True)
+        assert not schedule_startup(app)
+    with patch("hud_application.available",return_value=True),patch("hud_application.startup_available",return_value=False),patch("tkinter.filedialog.askopenfilename") as picker:
+        assert not request_launch(app,automatic=True)
+        picker.assert_not_called()
+    app.toggle_hud_bridge.assert_not_called();app.start_reporting.assert_not_called()
+settings=frame(None,None,age=None,preferences={"launchAdvancedHud":True,"hudStartupAvailable":False})["settings"]
+assert settings["launchAdvancedHud"] is True and settings["hudStartupAvailable"] is False
+with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
+    assert dispatch(app,"hud_start_on")
+    app.apply_deck_preference.assert_called_with("launchAdvancedHud",True)
+    assert dispatch(app,"hud_start_off")
+    app.apply_deck_preference.assert_called_with("launchAdvancedHud",False)
+def connection_row(model):
+    return next(row for row in model["services"] if row["label"]=="HUD bridge")
+snap={"status":"observed","unread":False,"hudCompatibilityReady":True}
+state={"ship":{}}
+assert connection_row(frame(snap,state,age=1,bridge_open=True))["state"]=="Serving"
+assert connection_row(frame(snap,{**state,"hudReceiptConfirmed":True},age=1,bridge_open=True))["state"]=="Receiving"
+assert connection_row(frame(snap,{**state,"hudReceiptConfirmed":True},age=8,bridge_open=True))["state"]=="Waiting"
+print("Optional startup, local receipt status and stale evidence checks passed")
