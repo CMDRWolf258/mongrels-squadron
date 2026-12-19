@@ -51,25 +51,6 @@ def main():
     # window must not stop the application event loop.
     app.setQuitOnLastWindowClosed(False)
     root=asset_root()
-    html=(root/"experiments/overlay-renderer/navigation.html").read_text(encoding="utf-8")
-    sprite=(root/"shared/icons/mongrel.svg").read_text(encoding="utf-8")
-    marker="<!-- MONGREL_SHARED_ICON_SPRITE -->"
-    original='<svg xmlns="http://www.w3.org/2000/svg">'
-    if html.count(marker)!=1 or not sprite.startswith(original): return 2
-    html=html.replace(marker,sprite.replace(original,original[:-1]+' width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">',1),1)
-    # Never expose the synthetic route fixture in a live window.
-    html=html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div>', "")
-    start=html.rfind("renderOverlay({schema:1,connected:true,")
-    end=html.find(";",start)
-    if start<0 or end<0: return 2
-    html=html[:start]+"renderOverlay({schema:1,connected:false});"+html[end+1:]
-    widget=QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
-        Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
-        Qt.WindowType.WindowDoesNotAcceptFocus)
-    widget.setWindowTitle("Mongrel HUD | Advanced Navigation Preview")
-    widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-    widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     area=app.primaryScreen().availableGeometry()
     configured=None
     initial_screens=None
@@ -102,33 +83,54 @@ def main():
         return configured.get(key) if configured is not None else None
     if configured is None and (area.width()<(980 if slots==3 or logistics_enabled else 620 if slots==2 else 300) or area.height()<(650 if combat_enabled or carrier_enabled or logistics_enabled or inventory_enabled or operations_enabled or intel_enabled or local_intel_enabled or alerts_enabled else 480)): return 2
     width=min(460,(area.width()-20*(slots+1))//slots) if slots>1 else min(460,area.width()-20)
-    nav_place=placement("navigation")
-    widget.setGeometry(*(nav_place["rect"] if nav_place else (area.x()+20,area.y()+60,width,min(600,area.height()-60))))
-    if nav_place:
-        from appearance import appearance_html
-        html=appearance_html(html,nav_place["appearance"],nav_place["motion"])
-    layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
-    view=QWebEngineView(widget)
-    view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
     from offline_web import offline_profile
     profile=offline_profile(app)
-    page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
-    view.setPage(page);layout.addWidget(view)
-    if nav_place:
-        widget.setWindowOpacity(nav_place.get("opacity",1.0))
-        view.setZoomFactor(nav_place["scale"])
-        report(event="studio_window",title=widget.windowTitle(),rect=widget.geometry().getRect(),scale=view.zoomFactor(),opacity=widget.windowOpacity(),visible=widget.isVisible())
-    layout.activate()
-    view.resize(widget.size())
-    # Keep the document active while its native window is hidden. Qt
-    # otherwise marks the WebEngine page invisible and may defer rendering.
-    page.setVisible(True)
+    widget=view=page=None
+    if enabled("navigation"):
+        html=(root/"experiments/overlay-renderer/navigation.html").read_text(encoding="utf-8")
+        sprite=(root/"shared/icons/mongrel.svg").read_text(encoding="utf-8")
+        marker="<!-- MONGREL_SHARED_ICON_SPRITE -->"
+        original='<svg xmlns="http://www.w3.org/2000/svg">'
+        if html.count(marker)!=1 or not sprite.startswith(original): return 2
+        html=html.replace(marker,sprite.replace(original,original[:-1]+' width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">',1),1)
+        # Never expose the synthetic route fixture in a live window.
+        html=html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div>', "")
+        start=html.rfind("renderOverlay({schema:1,connected:true,")
+        end=html.find(";",start)
+        if start<0 or end<0: return 2
+        html=html[:start]+"renderOverlay({schema:1,connected:false});"+html[end+1:]
+        widget=QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
+            Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
+            Qt.WindowType.WindowDoesNotAcceptFocus)
+        widget.setWindowTitle("Mongrel HUD | Advanced Navigation Preview")
+        widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        nav_place=placement("navigation")
+        widget.setGeometry(*(nav_place["rect"] if nav_place else (area.x()+20,area.y()+60,width,min(600,area.height()-60))))
+        if nav_place:
+            from appearance import appearance_html
+            html=appearance_html(html,nav_place["appearance"],nav_place["motion"])
+        layout=QVBoxLayout(widget); layout.setContentsMargins(0,0,0,0)
+        view=QWebEngineView(widget)
+        view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        page=QWebEnginePage(profile,view); page.setBackgroundColor(QColor(0,0,0,0))
+        view.setPage(page);layout.addWidget(view)
+        if nav_place:
+            widget.setWindowOpacity(nav_place.get("opacity",1.0))
+            view.setZoomFactor(nav_place["scale"])
+            report(event="studio_window",title=widget.windowTitle(),rect=widget.geometry().getRect(),scale=view.zoomFactor(),opacity=widget.windowOpacity(),visible=widget.isVisible())
+        layout.activate()
+        view.resize(widget.size())
+        # Keep the document active while its native window is hidden. Qt
+        # otherwise marks the WebEngine page invisible and may defer rendering.
+        page.setVisible(True)
     box=LatestFrame(limit=UNIFIED_MAX_BYTES) if unified else LatestFrame()
     Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
-    timer=QTimer(widget);timer.setInterval(100)
-    nav_opacity=widget.windowOpacity()
-    state={"ghost":False,"pending":False,"last":None,"started":0,"loaded":False,"exit":0}
+    timer=QTimer(app);timer.setInterval(100)
+    nav_opacity=widget.windowOpacity() if widget is not None else 1.0
+    state={"ghost":False,"pending":False,"last":None,"started":0,"loaded":not enabled("navigation"),"exit":0}
     import time
     mining=None
     survey=None
@@ -140,7 +142,7 @@ def main():
     intel=[]
     alerts=[]
     def shutdown(reason,error=False):
-        widget.hide()
+        if widget is not None: widget.hide()
         if mining is not None: mining.hide()
         if survey is not None: survey.hide()
         for panel in combat: panel.hide()
@@ -151,7 +153,7 @@ def main():
         for panel in intel: panel.hide()
         for panel in alerts: panel.hide()
         state["exit"]=int(error)
-        report(event="exit",reason=reason,visible=widget.isVisible())
+        report(event="exit",reason=reason,visible=bool(widget is not None and widget.isVisible()))
         app.quit()
     if mixed and enabled('miningCompass'):
         from qt_live_mining import MiningPanel
@@ -223,7 +225,7 @@ def main():
             except (OSError,ValueError):
                 health_timer.stop()
                 shutdown("health_pipe_closed",True)
-        health_timer=QTimer(widget)
+        health_timer=QTimer(app)
         health_timer.setInterval(500)
         health_timer.timeout.connect(pulse)
         health_timer.start()
@@ -328,11 +330,15 @@ def main():
         report(event="ready",visible=widget.isVisible())
         if configured is not None: report(event="studio_layout",profile=studio_profile,placements=configured)
         QTimer.singleShot(0,tick)
-    view.loadFinished.connect(loaded)
+    if view is not None:
+        view.loadFinished.connect(loaded)
+    else:
+        report(event="navigation_skipped",visible=False)
+        if configured is not None: report(event="studio_layout",profile=studio_profile,placements=configured)
     timer.timeout.connect(tick)
     timer.start()
     QTimer.singleShot(25000 if unified else 15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts) else None)
-    view.setHtml(html)
+    if view is not None: view.setHtml(html)
     app.exec()
     return state["exit"]
 
