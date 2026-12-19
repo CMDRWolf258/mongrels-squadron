@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "92b9d5029a4d839241e86a159198dd34f71c3a60",
+  "reviewedRevision": "fae2677bbd405bd2e7d2895568db15e9277c9671",
   "scopeSHA256": "91d2f7c4d119688df4d3cf3f9502224e83a58c49d3d80b17f9fca2d29d199f38",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-18-guidance-bounties.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-18-voice-reuse.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
