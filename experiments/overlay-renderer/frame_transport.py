@@ -153,36 +153,51 @@ class LatestFrame:
         self.clock=clock
         self.lock=Lock()
         self.frame=None
+        self.wire=None
         self.received=None
         self.closed=False
     def push(self,raw):
+        # The normal producer emits canonical sanitized bytes. For an exact
+        # repeat of that *validated* wire payload only, refresh receipt time
+        # without parsing/projecting/serializing it again. Noncanonical input
+        # is never retained, even when it projects to the same display frame.
+        with self.lock:
+            if self.closed: return False
+            if type(raw) is bytes and self.wire is not None and raw==self.wire:
+                self.received=self.clock()
+                return True
         try:
             frame=decode(raw,self.limit)
             # Store only the validated canonical display payload. Serialize once
             # per accepted frame, not again for every instrument read.
             canonical=json.dumps(frame,ensure_ascii=True,allow_nan=False,separators=(',',':'))
+            wire=canonical.encode("ascii")+b"\n"
         except (ValueError,TypeError,UnicodeError,RecursionError):
             self.invalidate()
             return False
         with self.lock:
             if self.closed: return False
             self.frame=canonical
+            self.wire=wire if raw==wire else None
             self.received=self.clock()
             return True
     def invalidate(self):
         with self.lock:
             self.frame=None
+            self.wire=None
             self.received=None
     def close(self):
         with self.lock:
             self.closed=True
             self.frame=None
+            self.wire=None
             self.received=None
     def current(self):
         with self.lock:
             age=self.clock()-self.received if self.received is not None else None
             if self.closed or self.frame is None or age is None or not math.isfinite(age) or not 0<=age<=MAX_AGE:
                 self.frame=None
+                self.wire=None
                 self.received=None
                 return dict(OFFLINE)
             # The string is immutable. Decode outside the lock so other readers

@@ -54,13 +54,35 @@ with patch("frame_transport.json.dumps",wraps=json.dumps) as dumps:
         assert current==frame
         current["navigation"]["nextSystem"]="changed"
     assert dumps.call_count==1
-    clock[0]=5.001
+    with patch("frame_transport.decode",wraps=decode) as validate:
+        for i in range(100):
+            clock[0]=i*.25
+            assert b.push(raw)
+            assert b.current()==frame
+        assert validate.call_count==0
+    assert dumps.call_count==1
+    clock[0]+=5.001
     assert b.current()==OFFLINE
     assert b.push(raw)
     assert dumps.call_count==2
+    # A change, noncanonical bytes, or invalidation must revalidate.
+    changed=encode({**frame,"connected":False})
+    noncanonical=json.dumps({**frame,"token":"PRIVATE"}).encode()+b"\n"
+    with patch("frame_transport.decode",wraps=decode) as validate:
+        assert b.push(changed) and b.current()==decode(changed)
+        assert b.push(changed)
+        assert b.push(noncanonical) and b.current()==frame and b.wire is None
+        assert b.push(noncanonical) and validate.call_count==3
+        assert b.push(raw) and validate.call_count==4
+        b.invalidate()
+        assert b.current()==OFFLINE and b.wire is None
+        assert b.push(raw) and validate.call_count==5
+        assert not b.push(raw[:-1])
+        assert b.current()==OFFLINE and b.wire is None
+        assert b.push(raw) and validate.call_count==7
     b.close()
-    assert b.current()==OFFLINE
-print("Overlay transport: bounded frames, revalidation, newest-only state, timeout, EOF, malformed input and one serialization per accepted frame passed")
+    assert b.current()==OFFLINE and b.wire is None and not b.push(raw)
+print("Overlay transport: bounded frames, revalidation, newest-only state, timeout, EOF, malformed input and exact repeat fast path, canonical-only cache, unchanged live receipts and fresh revalidation passed")
 
 allowed={**frame,"presentationPanels":["cargo","target","cargo","private",{},1]}
 assert decode(encode(allowed))["presentationPanels"]==["target","cargo"]

@@ -57,7 +57,12 @@ assert not any(k in capture_panels(app,None,selected=keys) for k in keys[1:] if 
 app.target_scan_status={}
 # Wider transport must be explicit and still fail closed.
 box=LatestFrame(limit=UNIFIED_MAX_BYTES)
-assert box.push(encode(frame,UNIFIED_MAX_BYTES))
+wire=encode(frame,UNIFIED_MAX_BYTES)
+from unittest.mock import patch
+with patch("frame_transport.decode",wraps=decode) as validate:
+    for _ in range(32):
+        assert box.push(wire) and box.current()==frame
+    assert validate.call_count==1
 assert not box.push(b"x"*(UNIFIED_MAX_BYTES+2)) and box.current()==OFFLINE
 read_stream(io.BytesIO(encode(frame,UNIFIED_MAX_BYTES)),box)
 assert box.closed
@@ -270,28 +275,33 @@ with tempfile.TemporaryDirectory() as directory:
         if not proc.stdin.closed: proc.stdin.close()
     # Exercise the actual production wire mode as well: the ten configured
     # windows must all be represented in a fresh verified heartbeat.
+    # Repeat with Navigation excluded: no navigation page or health row is
+    # needed for the remaining nine instruments to qualify.
     from renderer_health import HealthLease,read_health
     from takeover_evidence import proof_for
-    lease=HealthLease(keys)
-    proc=subprocess.Popen(command+["--health","--unified","--studio-layout",str(path),
-        "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
-    Thread(target=read_health,args=(proc.stdout,lease),daemon=True).start()
-    try:
-        deadline=time.monotonic()+35
-        while time.monotonic()<deadline:
-            if proc.poll() is not None or lease.closed:
-                raise AssertionError("ten-window health child exited")
-            send(payload)
-            rows=lease.snapshot()
-            if (set(rows)==set(keys) and all(r["loaded"] and r["visible"] and r["verified"] and not r["pending"] for r in rows.values())
-                    and rows["navigation"].get("proof")==proof_for(payload)):
-                break
-            time.sleep(.2)
-        else: raise AssertionError(("ten-window health incomplete",lease.snapshot()))
-        print(json.dumps({"event":"unified_verified_health","windows":len(rows)}),flush=True)
-        proc.stdin.close()
-        assert proc.wait(timeout=10)==0
-    finally:
-        if proc.poll() is None: proc.kill();proc.wait(timeout=10)
-        if not proc.stdin.closed:proc.stdin.close()
-print("Unified preview: ten cross-mode windows, shared frame, profile budget, resource sample, verified health and EOF passed")
+    for active_keys in (keys,keys[1:]):
+        if "navigation" not in active_keys:
+            save(path,replace_panel(config,"combat","navigation",{"visible":False}))
+        lease=HealthLease(active_keys)
+        proc=subprocess.Popen(command+["--health","--unified","--studio-layout",str(path),
+            "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+        Thread(target=read_health,args=(proc.stdout,lease),daemon=True).start()
+        try:
+            deadline=time.monotonic()+35
+            while time.monotonic()<deadline:
+                if proc.poll() is not None or lease.closed:
+                    raise AssertionError("configured-window health child exited")
+                send(payload)
+                rows=lease.snapshot()
+                if (set(rows)==set(active_keys) and all(r["loaded"] and r["visible"] and r["verified"] and not r["pending"] for r in rows.values())
+                        and ("navigation" not in active_keys or rows["navigation"].get("proof")==proof_for(payload))):
+                    break
+                time.sleep(.2)
+            else: raise AssertionError(("configured-window health incomplete",lease.snapshot()))
+            print(json.dumps({"event":"unified_verified_health","windows":len(rows),"navigation":("navigation" in active_keys)}),flush=True)
+            proc.stdin.close()
+            assert proc.wait(timeout=10)==0
+        finally:
+            if proc.poll() is None: proc.kill();proc.wait(timeout=10)
+            if not proc.stdin.closed:proc.stdin.close()
+print("Unified preview: ten cross-mode windows, shared frame, profile budget, resource sample, verified health with and without Navigation, and EOF passed")
