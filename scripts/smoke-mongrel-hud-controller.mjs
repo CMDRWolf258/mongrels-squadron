@@ -451,6 +451,7 @@ async function drain(h, expected) {
   h.node('carrierDetermineTritium').checked=true;
   const action=h.node('carrierPlot').onclick();
   await tick();
+  assert.match(h.node('carrierPlotStatus').textContent,/Submitting carrier route/);
   assert.equal(h.requests.length,1);
   assert.equal(h.requests[0].path,'/api/route');
   assert.deepEqual(h.requests[0].body,{
@@ -1326,7 +1327,7 @@ console.log("✓ Orbital outpost photos restored; exact Raven matches preserved 
   c.setState({connected:true,scout:{system:{name:"Test",address:"123"}}});
   c.setDataReport({address:"123",status:"available",fetchedAt:Date.now()/1000,data:{security:"Anarchy",stations:[],bodies:[],factions:[]}});
   c.renderDataDisplay();
-  assert.match(h.node("dataSystemMeta").textContent,/Security \(Spansh\): Anarchy/);
+  assert.match(h.node("dataSystemMeta").textContent,/Security: Anarchy/);
 }
 
 {
@@ -1343,8 +1344,8 @@ console.log("✓ Orbital outpost photos restored; exact Raven matches preserved 
       {slot:"<slot>",item:"<unknown>"}]}};
   c.setState({connected:true,scout:sc});
   c.setDataReport({address:scope.address,status:"stale",data:{security:"Anarchy",stations:[station]}});
-  assert.match(h.node("dataSystemMeta").textContent,/Security \(journal\): High Criminal.*00:19:18Z.*Security \(Spansh\): Anarchy/);
-  assert.match(h.node("dataSystem").innerHTML,/Criminal.*government_Anarchy.*GALAXY_MAP_SECURITY_high_criminal/);
+  assert.match(h.node("dataSystemMeta").textContent,/Security: High \(Criminal\).*00:19:18Z/);
+  assert.match(h.node("dataSystem").innerHTML,/Government<\/span><strong>Criminal<\/strong>.*Security<\/span><strong>High \(Criminal\)/);
   assert.match(h.node("dataSystem").innerHTML,/UnderworldContact/);
   assert.match(h.node("dataSystem").innerHTML,/Record Cleaner · UnderworldContact/);
   assert.doesNotMatch(h.node("dataSystem").innerHTML,/<untrusted>|Administrative Contact/);

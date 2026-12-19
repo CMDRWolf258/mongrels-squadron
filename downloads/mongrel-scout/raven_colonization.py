@@ -9,6 +9,7 @@ import json
 import hashlib
 import os
 import sqlite3
+from contextlib import closing
 import tempfile
 from pathlib import Path
 import re
@@ -986,7 +987,7 @@ def report_live_event(client, commander, dock_market, system, entry, ledger_path
     base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share"))
     db = Path(ledger_path) if ledger_path else base / "MongrelScout" / "raven-reporting.sqlite3"
     db.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db, timeout=5) as connection:
+    with closing(sqlite3.connect(db, timeout=5)) as connection, connection:
         connection.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
         inserted = connection.execute("INSERT OR IGNORE INTO events VALUES (?, 'pending')", (fingerprint,)).rowcount
         prior = connection.execute("SELECT status FROM events WHERE id=?", (fingerprint,)).fetchone()
@@ -1005,6 +1006,6 @@ def report_live_event(client, commander, dock_market, system, entry, ledger_path
             raise RavenCompletionUncertain(target) from None
     else:
         client.request(path, method=method, body=body)
-    with sqlite3.connect(db, timeout=5) as connection:
+    with closing(sqlite3.connect(db, timeout=5)) as connection, connection:
         connection.execute("UPDATE events SET status='sent' WHERE id=?", (fingerprint,))
     return "sent"

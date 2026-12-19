@@ -1154,6 +1154,7 @@ with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner
         assert reply["ok"] and "upstream" not in reply and "DO NOT SEND" not in json.dumps(reply)
         assert conn.request.call_args.args[:2]==("POST","/api/hud/route")
         assert json.loads(conn.request.call_args.kwargs["body"])["mode"]=="carrier"
+        assert factory.call_args.kwargs["timeout"]==40
         before=conn.request.call_count
         assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:False,
             store_factory=store,connection_factory=factory)["error"]=="route_context_changed"

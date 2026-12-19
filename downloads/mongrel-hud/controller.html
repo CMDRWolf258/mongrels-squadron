@@ -3996,9 +3996,10 @@ el("carrierPlot").onclick=async function(){
   var determineTritium=el("carrierDetermineTritium").checked;
   if(!confirm("Ask Spansh to calculate a carrier route from "+source+" to "+destination+"? No jumps will be scheduled."))return;
   carrierRouteBusy=true;carrierPlottingNew=true;renderRouteControls();
+  setText(el("carrierPlotStatus"),"Submitting carrier route to Spansh · resolving systems and creating job…");
   try{
     var result=await api("/api/route",{action:"plot",mode:"carrier",source:source,destination:destination,
-      usedCapacity:usedCapacity,tankFuel:tankFuel,storedTritium:storedTritium,determineTritium:determineTritium});
+      usedCapacity:usedCapacity,tankFuel:tankFuel,storedTritium:storedTritium,determineTritium:determineTritium},65000);
     if(!result.ok)throw new Error(String(result.error||"carrier_plot_failed"));
     if(!result.id||result.routeType!=="fleet_carrier"||
        !sameCarrierSystem(result.source,source)||!sameCarrierSystem(result.destination,destination))
@@ -4010,7 +4011,10 @@ el("carrierPlot").onclick=async function(){
     el("carrierRouteJobId").value=carrierPendingSelection.id;
     setText(el("carrierPlotStatus"),"NEW route submitted · "+source+" → "+destination+". Select CHECK / LOAD RESULT for THIS job. Your earlier saved plan is preserved.");
     setText(el("carrierCopyNotice"),"Copy controls will appear for the new route once loaded.");
-  }catch(e){setText(el("carrierPlotStatus"),"Carrier plot failed · "+e.message)}
+  }catch(e){
+    var uncertain=e.name==="AbortError"||e.code==="route_outcome_unknown"||String(e.message).includes("route outcome unknown");
+    setText(el("carrierPlotStatus"),uncertain?"Spansh job submission could not be confirmed. No Route ID received; previous plan kept. No automatic retry.":"Carrier plot failed · "+e.message)
+  }
   finally{carrierPlottingNew=false;carrierRouteBusy=false;renderRouteControls()}
 };
 el("carrierCheck").onclick=async function(){
@@ -4018,10 +4022,11 @@ el("carrierCheck").onclick=async function(){
   var id=String(el("carrierRouteJobId").value||"").trim();
   if(!id){setText(el("carrierPlotStatus"),"Enter or plot a carrier route ID.");return}
   carrierRouteBusy=true;renderRouteControls();
+  setText(el("carrierPlotStatus"),"Checking Spansh job…");
   try{
     var result=await api("/api/route",{action:"check",routeId:id,
       source:String(el("carrierRouteSource").value||"").trim(),
-      destination:String(el("carrierRouteDestination").value||"").trim()});
+      destination:String(el("carrierRouteDestination").value||"").trim()},65000);
     if(!result.ok)throw new Error(String(result.error||"carrier_route_unavailable"));
     if(result.routeType!=="fleet_carrier")throw new Error("This is a ship route, not a carrier route.");
     if(String(result.id||"")!==id)throw new Error("Returned a different route ID; previous plan retained.");
