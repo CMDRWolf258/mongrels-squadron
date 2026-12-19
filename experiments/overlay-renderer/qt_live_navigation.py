@@ -6,7 +6,7 @@ import os
 import sys
 from threading import Thread
 from host import script_for
-from frame_transport import LatestFrame,read_stream,OFFLINE,UNIFIED_MAX_BYTES
+from frame_transport import LatestFrame,RendererFrameReader,read_stream,OFFLINE,UNIFIED_MAX_BYTES
 
 def main():
     if os.name!="nt": return 2
@@ -126,8 +126,11 @@ def main():
         # Keep the document active while its native window is hidden. Qt
         # otherwise marks the WebEngine page invisible and may defer rendering.
         page.setVisible(True)
-    box=LatestFrame(limit=UNIFIED_MAX_BYTES) if unified else LatestFrame()
-    Thread(target=read_stream,args=(sys.stdin.buffer,box),daemon=True).start()
+    mailbox=LatestFrame(limit=UNIFIED_MAX_BYTES) if unified else LatestFrame()
+    Thread(target=read_stream,args=(sys.stdin.buffer,mailbox),daemon=True).start()
+    # All native ticks and JavaScript completion callbacks run on the GUI
+    # thread. Reuse the validated read-only display snapshot for that thread.
+    box=RendererFrameReader(mailbox)
     timer=QTimer(app);timer.setInterval(100)
     nav_opacity=widget.windowOpacity() if widget is not None else 1.0
     state={"ghost":False,"pending":False,"last":None,"started":0,"loaded":not enabled("navigation"),"exit":0}
@@ -195,7 +198,7 @@ def main():
     health_timer=None
     if health:
         from renderer_health import encode_health
-        from takeover_evidence import proof_for,signature
+        from takeover_evidence import proof_for,signature,nav_projection
         instruments={}
         for key,panel in (("miningCompass",mining),("dss",survey),("carrier",carrier),("logistics",logistics)):
             if panel is not None: instruments[key]=panel
@@ -216,7 +219,7 @@ def main():
                 rows[key]={"loaded":bool(loaded),"pending":bool(pending),"visible":bool(visible),
                     "verified":bool(loaded and visible and not pending and last is not None and not (state["ghost"] if key=="navigation" else panel.ghost))}
                 if key=="navigation" and rows[key]["verified"] and last==signature(current):
-                    proof=proof_for(current)
+                    proof=proof_for(nav_projection(current))
                     if proof is not None: rows[key]["proof"]=proof
             health_sequence+=1
             try:
