@@ -142,12 +142,16 @@ function renderTarget(id,title,nav){
 function renderShowcase(frame){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
   const m=live&&f.mining?.verifiedBody===true?f.mining:null;
+  const intent=live?f.miningNavigation:null;
   const center=m?.center?.nav,deposit=m?.deposit?.nav;
-  put("miningStatus",!live?"OFFLINE":m?"BODY VERIFIED":"STANDBY");
-  put("miningBody",label(m?.body));
-  renderTarget("center",m&&integer(m.signal,1,1000000)?"LOCATION CENTER · #"+m.signal:"LOCATION CENTER",center);
-  renderTarget("deposit",label(m?.deposit?.commodity)!=="—"?"DEPOSIT · "+label(m.deposit.commodity).toUpperCase():"SELECTED DEPOSIT",deposit);
-  put("miningNotice",!live?"Live surface guidance unavailable.":!m?"Waiting for verified surface body.":m.localOnly===true?"LOCAL RECORDS · NOT SQUAD SYNCED":"Relative arrow uses heading; north-up arrow uses absolute bearing.");
+  const waiting=intent&&!(center||deposit);
+  put("miningStatus",!live?"OFFLINE":waiting?"NAVIGATE TO SITE":m?"BODY VERIFIED":"STANDBY");
+  put("miningBody",waiting?label(intent.body):label(m?.body));
+  const signal=m?.signal??intent?.signal;
+  const commodity=m?.deposit?.commodity??intent?.commodity;
+  renderTarget("center",integer(signal,1,1000000)?"LOCATION CENTER · #"+signal:"LOCATION CENTER",center);
+  renderTarget("deposit",label(commodity)!=="—"?"DEPOSIT · "+label(commodity).toUpperCase():"SELECTED DEPOSIT",deposit);
+  put("miningNotice",!live?"Live surface guidance unavailable.":waiting?"Navigate to "+intent.body+" · Site #"+intent.signal+(commodity?" · "+commodity:"")+". Waiting for surface coordinates.":!m?"Waiting for verified surface body.":m.localOnly===true?"LOCAL RECORDS · NOT SQUAD SYNCED":"Relative arrow uses heading; north-up arrow uses absolute bearing.");
   const s=live&&f.survey?.verifiedSystem===true?f.survey:null;
   put("surveyStatus",!live?"OFFLINE":s?.historicalOnly===true?"HISTORICAL":s?"LOCAL SCAN":"STANDBY");
   put("surveySystem",label(s?.system));

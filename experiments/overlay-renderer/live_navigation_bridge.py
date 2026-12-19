@@ -13,8 +13,9 @@ import time
 from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
+from mining_frame import sanitize_mining_navigation
 from survey_frame import survey_frame
-from combat_frame import combat_frame
+from combat_frame import combat_frame, sanitize_bounties
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
@@ -101,11 +102,17 @@ def capture_carrier(app):
     if not panel_enabled(app,"navcarrier"):
         return {}
     with app.lock:
-        if app.snapshot is not source or mapping(app.target_scan_status).get("phase")=="capturing":
+        # Snapshot replacement alone is not an owner change. Validate the
+        # current owner and freshness again, rather than dropping every poll.
+        current=app.snapshot
+        current_owner=str(mapping(mapping(current.data).get("ownerCarrier")).get("carrierId") or "")
+        if current_owner!=owner_id or current.connected is not True or mapping(app.target_scan_status).get("phase")=="capturing":
             return {}
         stamp=getattr(app,"last_scout_success_monotonic",None)
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
-        return carrier_frame(connected=source.connected,age=age,owner_id=owner_id,**observed)
+        result=carrier_frame(connected=current.connected,age=age,owner_id=owner_id,**observed)
+        if "carrier" in result: result["_ownerScope"]=owner_id
+        return result
 
 def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None):
     """Capture projected panels against the same Scout observation."""
@@ -114,7 +121,6 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     def want(key,mode):
         return key in selected if unified else mode
     carrier=want("carrier",carrier)
-    carrier_source=app.snapshot if carrier else None
     carrier_observation=capture_carrier(app) if carrier else {}
     show_faction_alerts=panel_enabled(app,"alerts") if want("factionAlerts",alerts) else False
     show_order_alerts=panel_enabled(app,"orderalerts") if want("orderAlerts",alerts) else False
@@ -135,12 +141,25 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_carrier=panel_enabled(app,"navcarrier") if unified and carrier else False
     show_own=panel_enabled(app,"own") if want("own",combat) else False
     show_target=panel_enabled(app,"target") if want("target",combat) else False
+    show_bounties=panel_enabled(app,"bounties") if unified and want("bounties",False) else False
+    bounty=app.bounty_ledger() if show_bounties else None
+    # Read selection outside HUD lock (saved settings acquire store lock).
+    get_mining_intent=getattr(app,"mining_browser_navigation_status",None)
+    intent=get_mining_intent() if want("miningCompass",surface_mode) and callable(get_mining_intent) else None
+    owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
         frame = capture_navigation(app)
         if frame["connected"]:
             mining = surface.current() if want("miningCompass",surface_mode) else {}
+            selected_intent=sanitize_mining_navigation(intent,True)
+            if selected_intent is not None:
+                frame["miningNavigation"]=selected_intent
             if mining.get("connected") is True and "mining" in mining:
-                frame["mining"] = mining["mining"]
+                observed=mining["mining"]
+                if not selected_intent or (selected_intent["status"]=="active"
+                        and observed.get("signal")==selected_intent["signal"]
+                        and str(observed.get("body","")).replace(" ","").casefold()==selected_intent["body"].replace(" ","").casefold()):
+                    frame["mining"]=observed
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
             if show_survey and mapping(app.target_scan_status).get("phase")!="capturing":
@@ -153,12 +172,15 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 for key,enabled in (("own",show_own),("target",show_target)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
+            if show_bounties and mapping(app.target_scan_status).get("phase")!="capturing":
+                clean=sanitize_bounties(bounty,True)
+                if clean is not None: frame["bounties"]=clean
             if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
                 observed=cargo_mining_frame(app.snapshot.data,connected=True,age=age)
                 for key,enabled in (("cargo",show_cargo),("miningSession",show_session)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
-            if carrier and app.snapshot is carrier_source and "carrier" in carrier_observation:
+            if carrier and owner_scope and owner_scope==str(mapping(mapping(app.snapshot.data).get("ownerCarrier")).get("carrierId") or "") and "carrier" in carrier_observation:
                 frame["carrier"]=carrier_observation["carrier"]
         if show_logistics and mapping(app.target_scan_status).get("phase")!="capturing":
             cart=mapping(mapping(app.snapshot.data).get("colonization"))
@@ -196,7 +218,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
                 ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
-                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts)) if enabled]
+                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties)) if enabled]
         return frame
 
 class NavigationPreview:

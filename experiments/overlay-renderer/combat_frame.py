@@ -66,6 +66,13 @@ def sanitize_target(value, connected):
     if name: target["subsystem"]={"name":name}
     return target
 
+def sanitize_bounties(value,connected):
+    row=mapping(value)
+    if connected is not True: return None
+    keys=("unclaimed","runEarned","runKills","last")
+    if any(type(row.get(k)) is not int or not 0<=row[k]<=9007199254740991 for k in keys): return None
+    return {k:row[k] for k in keys}
+
 def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
     """Use the HUD's existing own_ship_display result; never invoke it here."""
     available=fresh(connected,age)

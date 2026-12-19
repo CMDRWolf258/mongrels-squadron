@@ -356,6 +356,14 @@ with tempfile.TemporaryDirectory() as tmp:
         execute("window.renderOverlay(null)")
         assert execute("return document.getElementById('state').textContent")=="OFFLINE"
         print("Overlay Lab: browser geometry, long names, progress, refueling, unknown, saved, arrival and disconnect states passed")
+        assert execute("return dataSecurity('SYSTEM_SECURITY_high')")=="High (Lawful)"
+        assert execute("return dataSecurity('$GALAXY_MAP_SECURITY_HIGH_CRIMINAL;')")=="High (Criminal)"
+        assert execute("return dataGovernment('$government_anarchy;','Anarchy')")=="Criminal"
+        assert execute("return dataShipType('panthermkii')")=="Panther Clipper Mk II"
+        # Raw status missing main fuel; use shared validated overlay presentation.
+        assert execute("""const old=state;try {state={connected:true,ownShipDisplay:{ship:{type:'panthermkii'},status:{fuelMain:128}}};
+          return dataOperations('ship',{},{},{fuelCapacity:128,type:'panthermkii'},{},{}).includes('128 t / 128 t');
+          }finally{state=old;}""")
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/flagship-showcase.html").as_uri()})
         wait("return typeof window.renderShowcase==='function'")
         assert execute("return document.querySelector('#center .range').textContent")=="1.24 km"
@@ -375,6 +383,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.querySelector('#center .turn').textContent")=="—"
         assert execute("return document.querySelector('#deposit .arrow').style.display")=="none"
         assert execute("return document.getElementById('surveyStatus').textContent")=="HISTORICAL"
+        execute("window.renderShowcase({schema:1,connected:true,miningNavigation:{status:'queued',systemName:'Sol',body:'Sol 3 A',signal:2,commodity:'Platinum'}})")
+        assert execute("return document.getElementById('miningStatus').textContent")=="NAVIGATE TO SITE"
+        assert execute("return document.getElementById('miningNotice').textContent").startswith("Navigate to Sol 3 A · Site #2")
+        assert execute("return document.querySelector('#deposit .mode').textContent")=="NO FIX"
         execute("window.renderShowcase({...showcaseFixture,connected:false})")
         assert execute("return document.querySelector('#center .arrow').style.display")=="none"
         assert execute("return document.querySelectorAll('#targets .priority').length")==0
@@ -402,6 +414,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.querySelectorAll('#pip0 .pip-bar b')[2].style.width")=="50%"
         assert execute("return document.getElementById('legalStatus').textContent")=="WANTED"
         assert execute("return document.getElementById('bounty').textContent")=="186,000 Cr"
+        assert execute("return document.getElementById('voucherTotal').textContent")=="5,321,000 Cr"
+        execute("renderBounties({schema:1,connected:true,bounties:{unclaimed:0,runEarned:500,runKills:1,last:500}})")
+        assert execute("return document.getElementById('voucherTotal').textContent")=="0 Cr"
+        execute("renderBounties({schema:1,connected:false})")
+        assert execute("return document.getElementById('voucherTotal').textContent")=="—"
         assert execute("return [...document.querySelectorAll('#legalAmounts .row strong')].map(x=>x.textContent)")==["180,000 Cr","6,000 Cr"]
         execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
           ship:{...shipCombatFixture.own.ship,shieldsUp:false},

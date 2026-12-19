@@ -9,6 +9,7 @@ TEMPLATES={
  "dss":("flagship-showcase.html","Exploration target director preview"),
  "own":("ship-combat-showcase.html","Own ship preview"),
  "target":("ship-combat-showcase.html","Target preview"),
+ "bounties":("ship-combat-showcase.html","Bounties preview"),
  "carrier":("carrier-showcase.html","Fleet carrier director"),
  "logistics":("logistics-showcase.html","Colonization logistics"),
  "cargo":("cargo-mining-showcase.html","Cargo hold preview"),

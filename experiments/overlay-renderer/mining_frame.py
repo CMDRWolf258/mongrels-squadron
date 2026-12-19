@@ -13,6 +13,21 @@ CENTRAL_SYSTEM = "NGC 2546 Sector UZ-G d10-16"
 def number(v, low, high):
     return v if type(v) in (int, float) and low <= v <= high and math.isfinite(v) else None
 
+def sanitize_mining_navigation(value,connected):
+    row=mapping(value)
+    if connected is not True or row.get("status") not in ("queued","active"): return None
+    system=label(row.get("systemName"))
+    body=label(row.get("body"))
+    signal=row.get("signal")
+    if not system or not body or type(signal) is not int or not 1<=signal<=999: return None
+    if not body.casefold().startswith((system+" ").casefold()):
+        if system.casefold()!=CENTRAL_SYSTEM.casefold() or not re.fullmatch(r"[a-z]?\s*\d+(?:\s*[a-z]+)?",body,re.I): return None
+        body=system+" "+body
+    result={"status":row["status"],"systemName":system,"body":body,"signal":signal}
+    commodity=label(row.get("commodity"))
+    if commodity: result["commodity"]=commodity
+    return result
+
 def mining_frame(snapshot, *, connected, age, signal=None, location_nav=None, deposit_nav=None):
     available = fresh(connected, age)
     frame = {"schema": 1, "connected": available}

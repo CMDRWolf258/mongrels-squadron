@@ -959,7 +959,7 @@ def report_target_verified(snapshot, target):
     return False
 
 
-def report_live_event(client, commander, dock_market, system, entry, ledger_path=None, *, require_system=False):
+def report_live_event(client, commander, dock_market, system, entry, ledger_path=None, *, require_system=False, distinguish_duplicate=False):
     """Record before sending: ambiguous HTTP failures must never replay deltas.
 
     Identical journal events can be replayed by EDMC. Retain a durable fingerprint
@@ -989,7 +989,10 @@ def report_live_event(client, commander, dock_market, system, entry, ledger_path
     with sqlite3.connect(db, timeout=5) as connection:
         connection.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
         inserted = connection.execute("INSERT OR IGNORE INTO events VALUES (?, 'pending')", (fingerprint,)).rowcount
+        prior = connection.execute("SELECT status FROM events WHERE id=?", (fingerprint,)).fetchone()
     if not inserted and not target:
+        if distinguish_duplicate:
+            return "already_sent" if prior and prior[0]=="sent" else "pending_duplicate"
         return "duplicate"
     # An error after sending is ambiguous. Leave pending and surface it; do not retry.
     if target:

@@ -88,6 +88,11 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
 <div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
 <div id="legalAmounts"></div><div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
+<section class="panel" aria-label="Bounties preview">
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>BOUNTIES</h1></div><span class="status" id="bountyState">OFFLINE</span></header>
+<div class="name" id="voucherTotal">—</div><div class="label">UNCLAIMED VOUCHERS</div>
+<div class="metrics"><div class="metric"><span class="label">SESSION EARNED</span><strong id="voucherEarned">—</strong></div><div class="metric"><span class="label">SESSION KILLS</span><strong id="voucherKills">—</strong></div><div class="metric"><span class="label">LAST AWARD</span><strong id="voucherLast">—</strong></div></div>
+<div class="notice">Local observed ledger · not a Frontier account balance.</div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
 "use strict";
@@ -146,6 +151,15 @@ function renderShipCombat(frame){
   put("targetNotice",!t?"No current target observation.":"Observed legal amounts are separate · not a combined reward or threat assessment.");
 }
 window.renderShipCombat=renderShipCombat;
+function renderBounties(frame){
+  const b=frame?.schema===1&&frame.connected===true?frame.bounties:null;
+  put("bountyState",b?"OBSERVED":frame?.connected?"STANDBY":"OFFLINE");
+  put("voucherTotal",measure(b?.unclaimed,"Cr",0));
+  put("voucherEarned",measure(b?.runEarned,"Cr",0));
+  put("voucherKills",integer(b?.runKills)?fmt(b.runKills):"—");
+  put("voucherLast",measure(b?.last,"Cr",0));
+}
 window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 renderShipCombat(window.shipCombatFixture);
+renderBounties({schema:1,connected:true,bounties:{unclaimed:5321000,runEarned:3210000,runKills:12,last:186000}});
 </script></body></html>

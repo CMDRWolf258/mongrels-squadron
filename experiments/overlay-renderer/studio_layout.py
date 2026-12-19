@@ -16,7 +16,7 @@ PANELS={
     "logistics":"colonization","cargo":"cargo","miningSession":"miningsession",
     "mission":"mission","trade":"trade","scoutBoard":"scoutboard",
     "scoutNearby":"scoutnearby","localIntel":None,
-    "factionAlerts":"alerts","orderAlerts":"orderalerts",
+    "factionAlerts":"alerts","orderAlerts":"orderalerts","bounties":"bounties",
 }
 MAX_BYTES=65536
 UNIFIED_LIMIT=6
@@ -57,6 +57,8 @@ def validate(value):
     strict(value["profiles"],PROFILES)
     result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
     for profile,panels in value["profiles"].items():
+        if isinstance(panels,dict) and set(panels)==set(PANELS)-{"bounties"}:
+            panels={**panels,"bounties":default_panel()}
         strict(panels,PANELS)
         cleaned={}
         for key,p in panels.items():
@@ -113,6 +115,10 @@ def rectangle(panel,screens,primary,minimum=(300,240)):
     y=sy+min(max(0,round(sh*panel["y"])),sh-h)
     return {"screen":selected,"fallback":fallback,"rect":(x,y,w,h)}
 
+def bounty_layout_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-bounties.json")
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -120,22 +126,41 @@ def load(path):
         with path.open("rb") as stream: raw=stream.read(MAX_BYTES+1)
     except FileNotFoundError: return defaults()
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
-    return validate(json.loads(raw.decode("utf-8")))
+    result=validate(json.loads(raw.decode("utf-8")))
+    try:
+        with bounty_layout_path(path).open("rb") as stream: extension=stream.read(MAX_BYTES+1)
+    except FileNotFoundError: return result
+    if len(extension)>MAX_BYTES: raise ValueError("bounties layout too large")
+    ext=json.loads(extension)
+    strict(ext,("schema","profiles"))
+    if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported bounties layout")
+    strict(ext["profiles"],PROFILES)
+    for profile,panel in ext["profiles"].items():
+        result["profiles"][profile]["bounties"]=panel
+    return validate(result)
 
 def save(path,layout):
     """Atomic replacement in a caller-selected separate development directory."""
     path=Path(path)
     clean=validate_runtime_profiles(validate(layout))
-    raw=(json.dumps(clean,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
+    # Keep the shared base file readable by Build 49 and earlier.
+    legacy={**clean,"profiles":{p:{k:v for k,v in rows.items() if k!="bounties"} for p,rows in clean["profiles"].items()}}
+    raw=(json.dumps(legacy,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
+    extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
-    fd,name=tempfile.mkstemp(prefix=".overlay-studio-",suffix=".tmp",dir=path.parent)
-    try:
-        with os.fdopen(fd,"wb") as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(name,path)
-    finally:
-        if os.path.exists(name): os.unlink(name)
+    # Atomically write each independent settings file; an interrupted save
+    # cannot make the legacy layout structurally unreadable.
+    def write(target,data):
+        fd,name=tempfile.mkstemp(prefix=".overlay-studio-",suffix=".tmp",dir=path.parent)
+        try:
+            with os.fdopen(fd,"wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(name,target)
+        finally:
+            if os.path.exists(name): os.unlink(name)
+    write(bounty_layout_path(path),extension)
+    write(path,raw)
     return clean

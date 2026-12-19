@@ -15,7 +15,7 @@ def rejects(fn):
 
 base=defaults()
 assert validate(base)==base and base["enabled"] is False
-assert len(PANELS)==16 and PANELS["localIntel"] is None
+assert len(PANELS)==17 and PANELS["localIntel"] is None
 assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
 changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
     "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 16 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 17 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -70,3 +70,25 @@ with tempfile.TemporaryDirectory() as directory:
     invalid=replace_panel(valid,"combat",tuple(PANELS)[6],{"visible":True})
     rejects(lambda:save(path,invalid))
     assert load(path)==valid
+
+from studio_opacity import defaults as opacity_defaults,save as save_opacity,load as load_opacity,path_for
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    old=defaults()
+    for rows in old["profiles"].values(): rows.pop("bounties")
+    path.write_text(json.dumps(old),encoding="utf-8")
+    migrated=load(path)
+    assert all(not rows["bounties"]["visible"] for rows in migrated["profiles"].values())
+    next_layout=replace_panel(migrated,"combat","bounties",{"visible":True,"x":.38})
+    save(path,next_layout)
+    assert load(path)==next_layout
+    assert all(set(rows)==set(PANELS)-{"bounties"} for rows in json.loads(path.read_text())["profiles"].values())
+    opacity=opacity_defaults();opacity["combat"]["bounties"]=.45
+    save_opacity(path,opacity)
+    assert load_opacity(path)==opacity
+    assert all(set(rows)==set(PANELS)-{"bounties"} for rows in json.loads(path_for(path).read_text())["profiles"].values())
+    # A prior version may change an existing panel without disturbing bounties.
+    raw=json.loads(path.read_text());raw["profiles"]["combat"]["own"]["x"]=.41
+    path.write_text(json.dumps(raw),encoding="utf-8")
+    assert load(path)["profiles"]["combat"]["own"]["x"]==.41 and load(path)["profiles"]["combat"]["bounties"]["x"]==.38
+print("Bounty extension preserves rollback-compatible layout and opacity files")
