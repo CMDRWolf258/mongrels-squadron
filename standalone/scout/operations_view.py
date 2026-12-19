@@ -84,6 +84,7 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "If a local delivery is pending, allow Raven to verify it; review uncertain deliveries before changing writers." if rs=="Review" else
         "Check network access and request a Raven refresh in HUD if needed; cached progress is unverified." if rs=="Cached" else
         "Allow the current Raven refresh to finish." if rs=="Refreshing" else
+        "Allow Raven to confirm the displayed quantities. Reporting remains armed." if rs=="Armed" and (raven.get("reportError") or raven.get("deliveryPending")) else
         "No action needed for local requirements; a writer being armed is not a server receipt." if rs in ("Armed","Read-only") else
         "Connect HUD, qualify the current journal and wait for project data.")
     sv=rows["Surveyor"]["state"]
@@ -155,14 +156,18 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     else:
         website=service("Website reporting","Not started","muted","Explicit handoff required")
     raven=mapping(state.get("colonization"))
-    if raven.get("reportError"):
+    if raven.get("reportingEnabled") is True:
+        detail=("Local writer armed; "+name(raven["reportError"]) if raven.get("reportError") else
+                "Local writer armed; delivery syncing with Raven" if raven.get("deliveryPending") or raven.get("reportQueue") else
+                "Local writer armed; server receipts separate")
+        rs=service("Raven Colonial","Armed","warn" if raven.get("reportError") else "good",detail)
+    elif raven.get("reportError"):
         rs=service("Raven Colonial","Review","warn",name(raven["reportError"]))
-    elif raven.get("reportingEnabled") is True:
-        rs=service("Raven Colonial","Armed","good","Local writer armed; server receipts separate")
     elif raven.get("offlineSnapshot") or raven.get("stale"):
         rs=service("Raven Colonial","Cached","warn","Offline or stale project data")
     elif raven.get("connected"):
-        rs=service("Raven Colonial","Read-only","good","Project requirements available")
+        rs=service("Raven Colonial","Read-only","good",
+                   "Local delivery estimate; reporting disabled" if raven.get("deliveryPending") else "Project requirements available")
     elif raven.get("refreshing"):
         rs=service("Raven Colonial","Refreshing","muted","Retrieving project requirements")
     else:

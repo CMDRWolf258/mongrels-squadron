@@ -832,6 +832,24 @@ def reporting_request(projects, commander, dock_market, system, entry, *, requir
     return ("PATCH", "/api/fc/" + dock_market + "/cargo", body) if body else None
 
 
+def depot_requirements_match(projects, request):
+    """An exact, unchanged absolute depot observation is not a delivery.
+
+    Compare the total as well as all nonzero requirements. Missing totals
+    and changed quantities still require the existing absolute update.
+    """
+    if not request or request[0] != "PATCH" or not isinstance(request[2], dict):
+        return False
+    body = request[2]
+    if "colonisationConstructionDepot" not in body:
+        return False
+    matches = [p for p in projects if p["id"] == body["buildId"]]
+    if len(matches) != 1 or matches[0].get("maxNeed") != body["maxNeed"]:
+        return False
+    return ({k: v for k, v in matches[0]["need"].items() if v}
+            == {k: v for k, v in body["commodities"].items() if v})
+
+
 def preview_live_event(snapshot, commander, dock_market, system, entry, *, require_system=False):
     """Display confirmed local journal changes before Raven's write/read round trip.
 
@@ -989,6 +1007,16 @@ def report_live_event(client, commander, dock_market, system, entry, ledger_path
     db.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(db, timeout=5)) as connection, connection:
         connection.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
+        # Standalone already read the actual Raven requirements. Do not PATCH
+        # them merely because the player re-opened an unchanged depot menu.
+        # Never skip a previously pending fingerprint (it still needs review).
+        if require_system and depot_requirements_match(projects, request):
+            prior = connection.execute("SELECT status FROM events WHERE id=?", (fingerprint,)).fetchone()
+            if prior is None:
+                return "ignored"
+            if distinguish_duplicate:
+                return "already_sent" if prior[0] == "sent" else "pending_duplicate"
+            return "duplicate"
         inserted = connection.execute("INSERT OR IGNORE INTO events VALUES (?, 'pending')", (fingerprint,)).rowcount
         prior = connection.execute("SELECT status FROM events WHERE id=?", (fingerprint,)).fetchone()
     if not inserted and not target:

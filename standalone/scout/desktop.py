@@ -1302,7 +1302,10 @@ def main():
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
                       show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
         from update_ui import take_resume
-        app.update_resume=take_resume(preferences_root,args.resume_update and not args.dev_bridge)
+        # The protected receipt is minted only by a verified update and is
+        # bound to this exact build. A normal shortcut launch of the new
+        # installed build must not discard it if Setup's launch was interrupted.
+        app.update_resume=take_resume(preferences_root,not args.dev_bridge)
         if app.update_resume:
             app.reporting_message="Restoring previous update connections when the current journal is verified…"
         app.deck_legacy_override=args.legacy_ui
