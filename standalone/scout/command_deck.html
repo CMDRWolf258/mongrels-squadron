@@ -112,8 +112,8 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 "use strict";
 const $=id=>document.getElementById(id), pages=["Dashboard","Connections","Reporting","Exploration","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▤","◎","◇","➤","≡","⚙"];
 let current="Dashboard", model=null, received=0, actionBusy=false, pendingPreference=null;
-const actions={Connections:[["Launch stable HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
-function drawActions(){const host=$("page-actions");host.replaceChildren();text($("action-status"),"");for(const [label,action] of actions[current]||[]){const b=node("button","action",label);b.type="button";b.dataset.action=action;b.disabled=!window.pywebview?.api?.request||actionBusy;b.addEventListener("click",async()=>{if(actionBusy||!window.pywebview?.api?.request)return;actionBusy=true;for(const x of host.children)x.disabled=true;try{const ok=await window.pywebview.api.request(action);text($("action-status"),ok?(["website_dialog","raven_dialog","report_review","statistics","diagnostics","hud_control","exit_scout"].includes(action)?"Scout dialog requested.":action==="journal_dialog"?"Journal folder picker requested.":action==="return_to_deck"?"Command Deck focus requested.":action==="hud_application"?"Stable HUD launch requested.":"Native recovery control requested."):"Request not accepted. Try again.");}catch{text($("action-status"),"Local controls unavailable.");}finally{actionBusy=false;for(const x of host.children)x.disabled=false;}});host.append(b)}}
+const actions={Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
+function drawActions(){const host=$("page-actions");host.replaceChildren();text($("action-status"),"");for(const [label,action] of actions[current]||[]){const b=node("button","action",label);b.type="button";b.dataset.action=action;b.disabled=!window.pywebview?.api?.request||actionBusy;b.addEventListener("click",async()=>{if(actionBusy||!window.pywebview?.api?.request)return;actionBusy=true;for(const x of host.children)x.disabled=true;try{const ok=await window.pywebview.api.request(action);text($("action-status"),ok?(["website_dialog","raven_dialog","report_review","statistics","diagnostics","hud_control","exit_scout"].includes(action)?"Scout dialog requested.":action==="journal_dialog"?"Journal folder picker requested.":action==="return_to_deck"?"Command Deck focus requested.":action==="hud_application"?"HUD launch requested.":"Native recovery control requested."):"Request not accepted. Try again.");}catch{text($("action-status"),"Local controls unavailable.");}finally{actionBusy=false;for(const x of host.children)x.disabled=false;}});host.append(b)}}
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
 window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawUpdates();announceReady()});
@@ -160,7 +160,9 @@ function drawSetup(){
  const hud=rows.find(s=>s.label==="HUD bridge");
  const button=document.querySelector('#page-actions [data-action=hud_control]');
  if(button)text(button,hud.state==="Restore pending"?"Cancel HUD restore":hud.state==="Serving"||hud.state==="Waiting"&&setup.hudConnected===true?"Disconnect HUD":"Connect HUD");
- const sig=JSON.stringify([rows,credential,setup.websiteMessage,setup.ravenSaved,setup.hudApplicationMessage,setup.sequence,!!window.pywebview?.api?.request]);
+ const launch=document.querySelector('#page-actions [data-action=hud_application]');
+ if(launch)text(launch,setup.hudApplicationChannel==="advanced"?"Launch Advanced HUD":"Launch HUD");
+ const sig=JSON.stringify([rows,credential,setup.websiteMessage,setup.ravenSaved,setup.hudApplicationMessage,setup.hudApplicationChannel,setup.sequence,!!window.pywebview?.api?.request]);
  if(grid.dataset.signature===sig)return;grid.dataset.signature=sig;grid.replaceChildren();
  for(const row of rows){
   const item=node("article","card setup-card");item.dataset.service=row.label;
@@ -183,8 +185,8 @@ function drawSetup(){
   grid.append(item);
  }
  const launcher=node("article","card setup-card");
- launcher.append(node("div","step","Stable HUD launcher"),node("strong","",setup.hudApplicationMessage||"Launch status unknown"),
-  node("div","muted","Starts the stable HUD only. The bridge status above is independent of the HUD application."));
+ launcher.append(node("div","step","HUD application"),node("strong","",setup.hudApplicationMessage||"Launch status unknown"),
+  node("div","muted",setup.hudApplicationChannel==="advanced"?"Advanced HUD found. Starts or reuses the installed HUD; the bridge status is separate.":"Choose your installed stable HUD if Advanced is not installed. The bridge status is separate."));
  grid.append(launcher);
 }
 

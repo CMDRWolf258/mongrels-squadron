@@ -306,7 +306,50 @@ command=base64.b64decode(args[-1]).decode("utf-16-le")
 assert args[-2]=="-EncodedCommand" and "-HudOnly" in command and "it's safe" not in command
 assert env["MONGREL_SUITE_HUD_EXE"].endswith("MongrelHUD.exe") and env["MONGREL_SUITE_SCOUT_PID"]=="123"
 assert env["PYINSTALLER_RESET_ENVIRONMENT"]=="1"
-print("Native HUD application request, fixed command and redacted result passed")
+# The browser receives only a bounded channel identifier, not the local path.
+assert frame(None,None,age=None,connections={"hudApplicationChannel":"advanced"})["connections"]["hudApplicationChannel"]=="advanced"
+assert "hudApplicationChannel" not in frame(None,None,age=None,connections={"hudApplicationChannel":"PRIVATE"})["connections"]
+from tempfile import TemporaryDirectory
+from hud_application import advanced_launcher,launch_channel,request_launch
+from unittest.mock import Mock,patch
+import os
+from types import SimpleNamespace
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    launcher=root/"MongrelHUD-Advanced"/"MongrelHUDAdvanced.exe"
+    launcher.parent.mkdir()
+    fixture=root/"Start-Mongrel.ps1";fixture.write_text("param()")
+    app=Mock();app.closed=False;app._hud_launch_status="idle"
+    process=Mock();process.poll.return_value=0
+    with patch.dict(os.environ,{"LOCALAPPDATA":directory,"SystemRoot":"C:/Windows"}),patch("hud_application.available",return_value=True),patch("hud_application.launcher_path",return_value=fixture),patch("hud_application.subprocess.Popen",return_value=process) as popen,patch("tkinter.filedialog.askopenfilename") as picker,patch("tkinter.messagebox.askyesno") as confirm:
+        assert advanced_launcher() is None and launch_channel()=="stable"
+        launcher.write_bytes(b"inert")
+        assert advanced_launcher()==launcher and launch_channel()=="advanced"
+        assert request_launch(app)
+        assert app._hud_launch_status=="launching"
+        assert not request_launch(app)  # concurrent clicks do not launch again
+        picker.assert_not_called();confirm.assert_not_called();app.show_window.assert_not_called()
+        argv=popen.call_args.args[0];env=popen.call_args.kwargs["env"]
+        assert "-AdvancedHud" in base64.b64decode(argv[-1]).decode("utf-16-le")
+        assert env["MONGREL_SUITE_HUD_EXE"]==str(launcher)
+        app.root.after.call_args.args[1]()
+        assert app._hud_launch_status=="requested"
+        # A damaged advanced install must not silently choose stable.
+        launcher.unlink();launcher.mkdir()
+        popen.reset_mock()
+        assert not request_launch(app) and app._hud_launch_status=="blocked"
+        popen.assert_not_called();picker.assert_not_called()
+        launcher.rmdir()
+        stable=root/"MongrelHUD.exe";stable.write_bytes(b"inert")
+        picker.return_value=str(stable);confirm.return_value=True
+        process.poll.return_value=3
+        assert request_launch(app)
+        assert "-AdvancedHud" not in base64.b64decode(popen.call_args.args[0][-1]).decode("utf-16-le")
+        picker.assert_called_once();confirm.assert_called_once()
+        app.root.after.call_args.args[1]()
+        assert app._hud_launch_status=="blocked_port"
+        app.toggle_hud_bridge.assert_not_called();app.start_reporting.assert_not_called()
+print("Native Advanced HUD discovery, fixed invocation, stable fallback, conflict status and redacted result passed")
 
 # Exercise actual Windows PowerShell argument transport with an inert fixture,
 # not the real launcher. No application or writer is started.

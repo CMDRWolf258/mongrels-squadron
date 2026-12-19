@@ -148,7 +148,7 @@ def main(argv=None):
                     data=frame(None,None,age=None)
                     data["commander"]="Synthetic <test>"
                 data["settings"]={"theme":"imperial","animations":True,"compact":False}
-                data["connections"]={"websiteSaved":True,"ravenSaved":False,"hudConnected":False,"hudApplication":"idle","hudApplicationMessage":"Ready for explicit launch / reuse"}
+                data["connections"]={"websiteSaved":True,"ravenSaved":False,"hudConnected":False,"hudApplication":"idle","hudApplicationMessage":"Ready for explicit launch / reuse","hudApplicationChannel":"advanced"}
                 for service in data["services"]:
                     if service["label"]=="HUD bridge":
                         service.update(state="Serving",tone="good",detail="Local state available; client receipt unverified")
@@ -176,7 +176,7 @@ def main(argv=None):
                     for(const t of ['imperial','arctic']){document.documentElement.dataset.theme=t;valid=valid&&color(good,'good')&&color(raven,'good')&&color(warn,'warn')&&color(muted,'muted');}
                     if(theme===undefined)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme;
                     sample.remove();
-                    if(valid && document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse') && good.textContent==='Serving' && raven.textContent==='Read-only') document.querySelector('#page-actions [data-action=hud_application]').click();
+                    if(valid && document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse') && good.textContent==='Serving' && raven.textContent==='Read-only' && document.querySelector('#page-actions [data-action=hud_application]').textContent==='Launch Advanced HUD') document.querySelector('#page-actions [data-action=hud_application]').click();
                     })()""")
                 hud_ok=first and hud_requested.wait(10)
                 if hud_ok:
