@@ -874,6 +874,17 @@ with TemporaryDirectory() as tmp:
         if hud.raven.worker.future is not None:
             hud.raven.worker.future.result(timeout=4)
         hud.publish(sample)
+        # Expire the speculative cart before the server catches up. The
+        # quantities revert to the last authoritative read, but the original
+        # expectation survives, so later confirmation clears the warning.
+        hud.raven.preview_started=hud.raven.clock()-121
+        hud.publish(sample)
+        expired=hud_request()[1]["colonization"]
+        assert expired["remaining"]==150 and not expired["deliveryPending"]
+        assert "progress unverified" in expired["reportError"]
+        assert hud.raven.targets and hud.raven.writer is None
+        hud.publish(sample)
+        assert "progress unverified" in hud_request()[1]["colonization"]["reportError"]
         authoritative=deepcopy(baseline)
         authoritative["projects"][0]["need"]["steel"]=80
         authoritative["updatedAt"]=datetime.now(timezone.utc).isoformat()
@@ -885,6 +896,8 @@ with TemporaryDirectory() as tmp:
         hud.publish(sample)
         raven=hud_request()[1]["colonization"]
         assert raven["remaining"]==130 and not raven["deliveryPending"]
+        assert not raven.get("reportError") and not hud.raven.targets
+        assert not raven["reportingEnabled"]
         # Gated writer uses the actual captured context, never replay or retry.
         with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True),patch.object(
                 hud.raven.module,"report_live_event",return_value="sent") as send:
