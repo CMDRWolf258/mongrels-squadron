@@ -303,9 +303,16 @@ def qualify(report,sidecar,*,user_runtime=None):
                     if predicate(): return
                     time.sleep(.05)
                 raise RuntimeError("candidate control qualification timed out: "+supervisor.status)
-            def ready():
+            def nav_evidence():
                 child=supervisor.child
-                return child is not None and supervisor.status=="running" and child.watchdog is not None and child.watchdog.lease.snapshot().get("navigation",{}).get("verified") is True
+                return (child.watchdog.lease.snapshot().get("navigation",{})
+                        if child is not None and supervisor.status=="running" and child.watchdog is not None else {})
+            def ready():
+                row=nav_evidence()
+                return row.get("verified") is True and bool(row.get("proof"))
+            def standby():
+                row=nav_evidence()
+                return row.get("visible") is True and row.get("pending") is False and row.get("verified") is False
             try:
                 supervisor.start()
                 root.update()
@@ -313,6 +320,20 @@ def qualify(report,sidecar,*,user_runtime=None):
                 assert controls.status.cget("text")=="Legacy renderer active"
                 assert ("USER-MANAGED RUNTIME" in controls.note.cget("text"))==(user_runtime is not None)
                 controls.toggle.invoke()
+                wait(standby)
+                # Confirm the ghost is unverified, then exercise real route
+                # evidence before proceeding with the installed-control tests.
+                from datetime import datetime,timezone
+                with app.lock:
+                    app.snapshot.data.update(updatedAt=datetime.now(timezone.utc).isoformat(),
+                        navigation={"active":True,"completed":False,"routeId":"synthetic-route",
+                            "routeType":"galaxy_exact_jumps","currentSystem":"Synthetic system",
+                            "destination":"Synthetic destination","nextSystem":"Synthetic destination",
+                            "waypointIndex":0,"navigationTargetCount":1,"completedTargets":0,
+                            "remainingTargets":1,"estimatedRemainingJumps":1},
+                        siteFeed={"navigationRoute":{"id":"synthetic-route","routeType":"galaxy_exact_jumps",
+                            "destination":"Synthetic destination","waypoints":[{"system":"Synthetic system"},
+                                {"system":"Synthetic destination"}]}})
                 wait(ready)
                 # The health-verified Qt child must use its own local native
                 # QtCore DLL, including when a separate user runtime is selected.
