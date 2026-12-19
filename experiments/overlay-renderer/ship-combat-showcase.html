@@ -138,6 +138,8 @@ function renderShipCombat(frame){
   put("targetName",label(t?.pilotName)!=="—"?label(t.pilotName):label(t?.ship));
   put("targetShip",label(t?.ship));const legal=label(t?.legalStatus).toUpperCase();put("legalStatus",legal);
   $("legalStatus").classList.toggle("danger",legal==="WANTED");
+  $("legalStatus").classList.toggle("caution",legal==="WARRANT"||legal==="BOUNTY");
+  $("legalStatus").style.color=legal==="CLEAN"?"var(--green)":"";
   put("bounty",measure(t?.bounty,"Cr",0));put("subsystem",label(t?.subsystem?.name));
   $("legalAmounts").replaceChildren();
   for(const [prefix,caption] of [["Global","GLOBAL"],["LocalUnconfirmedFaction","UNCONF. FACTION"],["LocalUnconfirmedPower","UNCONF. POWER"]]){
@@ -148,7 +150,7 @@ function renderShipCombat(frame){
       const val=document.createElement("strong");val.textContent=measure(value,"Cr",0);row.append(key,val);$("legalAmounts").append(row);
     }
   }
-  put("targetNotice",!t?"No current target observation.":"Observed legal amounts are separate · not a combined reward or threat assessment.");
+  put("targetNotice",!t?"No current target observation.":"Total bounty is reported by the journal; local amounts may be included.");
 }
 window.renderShipCombat=renderShipCombat;
 function renderBounties(frame){
