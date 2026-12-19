@@ -94,3 +94,21 @@ assert not panel.widget.visible
 panel.finish_presentation("cargo",True,None)
 assert not panel.widget.visible
 print("Enabled idle/cargo wait stays visible and dim, explicit disable remains hidden")
+
+intent={"status":"queued","systemName":"NGC 2546 Sector UZ-G d10-16","body":"3a","signal":2,"commodity":"Platinum","private":"secret"}
+bounty={"unclaimed":0,"runEarned":100000,"runKills":2,"last":50000,"private":"secret"}
+queued={**frame,"miningNavigation":intent,"bounties":bounty,"presentationPanels":["mining","bounties"]}
+decoded=decode(encode(queued))
+assert decoded["miningNavigation"]["body"]=="NGC 2546 Sector UZ-G d10-16 3a"
+assert "private" not in decoded["miningNavigation"] and decoded["bounties"]=={k:v for k,v in bounty.items() if k!="private"}
+assert "miningNavigation" not in decode(encode({**queued,"miningNavigation":{**intent,"body":"Fake"}}))
+assert "bounties" not in decode(encode({**queued,"bounties":{**bounty,"runKills":-1}}))
+assert "miningNavigation" not in decode(encode({**queued,"connected":False}))
+assert "bounties" not in decode(encode({**queued,"connected":False}))
+from qt_live_mining import projection
+assert projection(decoded)["miningNavigation"]["status"]=="queued"
+current[0]=decoded
+panel.begin_presentation(decoded,"mining",True)
+panel.finish_presentation("mining",True,("body",2,"Platinum"))
+assert panel.widget.visible and panel.widget.opacity==.8 and not panel.ghost
+print("Queued mining destination and bounty ledger are allowlisted; selected mining stays opaque")

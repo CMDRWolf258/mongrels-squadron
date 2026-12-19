@@ -6536,7 +6536,9 @@ class MongrelHudApp:
                 },
                 method="POST",
             )
-        result = request_scout_json(request, "route_control_failed", timeout=18.0)
+        # Scout first verifies the owner, then waits for the remote planner.
+        # Keep the HUD deadline outside the Scout deadline for plot/check.
+        result = request_scout_json(request, "route_control_failed", timeout=55.0 if action in {"plot", "check"} else 18.0)
         if (action == "check" and result.get("ok") is True
                 and result.get("routeType") == "fleet_carrier"):
             # An old job ID must never replace the saved plan just because

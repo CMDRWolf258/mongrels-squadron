@@ -127,7 +127,12 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
     conn=None
     attempted=False
     try:
-        conn=connection_factory(HOST,443,timeout=12,context=ssl.create_default_context())
+        # Carrier plotting first resolves two systems (parallel, up to 12s)
+        # then submits to Spansh (up to 15s). Checking may also spend time
+        # waiting for Spansh and persisting the result. Do not time out the
+        # inner layer before the website's bounded operation can finish.
+        timeout=40 if action in ("plot","check") else 12
+        conn=connection_factory(HOST,443,timeout=timeout,context=ssl.create_default_context())
         conn.connect()
         if not guard():
             return fail("route_context_changed")

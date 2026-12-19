@@ -7,6 +7,9 @@ def combat_html(root,kind):
     if kind not in ("own","target"):
         raise ValueError("invalid_combat_panel")
     html=(root/"experiments/overlay-renderer/ship-combat-showcase.html").read_text(encoding="utf-8")
+    start=html.index('<section class="panel" aria-label="Bounties preview">')
+    end=html.index("</section>",start)+len("</section>")
+    html=html[:start]+html[end:]
     remove="Target preview" if kind=="own" else "Own ship preview"
     start=html.index('<section class="panel" aria-label="'+remove+'">')
     end=html.index("</section>",start)+len("</section>")
@@ -21,7 +24,7 @@ def combat_html(root,kind):
         start=html.index("  const t=live&&")
         end=html.index("\n}\nwindow.renderShipCombat",start)
     html=html[:start]+html[end:]
-    start=html.index("window.shipCombatFixture=")
+    start=html.index("function renderBounties")
     end=html.index("</script>",start)
     html=html[:start]+"renderShipCombat({schema:1,connected:false});\n"+html[end:]
     return html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace("</style>",
@@ -126,3 +129,63 @@ class TargetPanel(CombatPanel):
     kind="target"
     title="Mongrel HUD | Advanced Target Preview"
     template=staticmethod(lambda root:combat_html(root,"target"))
+
+def bounty_html(root):
+    html=(root/"experiments/overlay-renderer/ship-combat-showcase.html").read_text(encoding="utf-8")
+    for label in ("Own ship preview","Target preview"):
+        start=html.index('<section class="panel" aria-label="'+label+'">')
+        end=html.index("</section>",start)+len("</section>")
+        html=html[:start]+html[end:]
+    start=html.index('for(const [i,name] of ["SYS","ENG","WEP"].entries())')
+    end=html.index("function renderBounties",start)
+    html=html[:start]+html[end:]
+    start=html.index("window.shipCombatFixture=")
+    end=html.index("</script>",start)
+    return (html[:start]+"renderBounties({schema:1,connected:false});\n"+html[end:]).replace(
+        '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "")
+
+class BountyPanel(MiningPanel):
+    kind="bounties"
+    title="Mongrel HUD | Advanced Bounties"
+    template=staticmethod(bounty_html)
+
+    def on_load(self,ok):
+        if not ok: self.shutdown("bounties_page_load_failed",True);return
+        self.loaded=True
+        self.page.setVisible(True)
+        self.report(event="bounties_ready",visible=self.widget.isVisible())
+
+    def tick(self,frame):
+        if not self.loaded:return
+        projected=project(frame,self.kind)
+        b=projected.get(self.kind)
+        scope="bounties" if b else None
+        self.begin_presentation(frame,self.kind,scope!=self.body)
+        if self.pending:
+            if time.monotonic()-self.started>2:self.shutdown("bounties_render_timeout",True)
+            return
+        if projected==self.last:return
+        self.pending,self.started=True,time.monotonic()
+        self.page.setVisible(True)
+        raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
+        script="renderBounties(JSON.parse("+json.dumps(raw)+"))"
+        script+="; JSON.stringify({state:document.getElementById('bountyState').textContent,values:['voucherTotal','voucherEarned','voucherKills','voucherLast'].map(k=>document.getElementById(k).textContent),fits:document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1})"
+        def done(raw):
+            self.pending=False
+            if self.box.closed:self.hide();return
+            try:
+                observed=json.loads(raw)
+                expected=[f"{b[k]:,}"+(" Cr" if k!="runKills" else "") for k in ("unclaimed","runEarned","runKills","last")] if b else ["—"]*4
+                if observed.get("state")!=("OBSERVED" if b else "OFFLINE") or observed.get("values")!=expected or type(observed.get("fits")) is not bool:
+                    raise ValueError("bounty render mismatch")
+            except (ValueError,TypeError,AttributeError):
+                self.shutdown("bounties_invalid_render",True);return
+            same=project(self.box.current(),self.kind)==projected
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=projected if same and before<=.5 else None
+                return
+            self.last=projected if same else None
+            self.finish_presentation(self.kind,same,scope)
+            self.report(event="bounties_frame",visible=self.widget.isVisible(),values=observed["values"])
+        self.page.runJavaScript(script,0,done)

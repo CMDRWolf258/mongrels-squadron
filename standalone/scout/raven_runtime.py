@@ -511,17 +511,32 @@ class RavenWriter:
         # Keep the same ledger path as EDMC for a safe local handoff.
         module=self.module
         stop=self.stop
+        mutation_attempted=False
         class GuardedClient(module.RavenClient):
             def request(self,path,method="GET",body=None,missing=None):
                 if stop.is_set() or not RAVEN_WRITE_RELEASE_ENABLED:
                     raise module.RavenSyncError("Reporting stopped")
-                return super().request(path,method=method,body=body,missing=missing)
+                nonlocal mutation_attempted
+                if method!="GET": mutation_attempted=True
+                try:
+                    return super().request(path,method=method,body=body,missing=missing)
+                except module.RavenSyncError as exc:
+                    transient=str(exc)=="Network or TLS connection failed" or bool(re.fullmatch(r"HTTP 5\d\d",str(exc)))
+                    if method!="GET" or mutation_attempted or not transient or stop.wait(.5):
+                        raise
+                    return super().request(path,method=method,body=body,missing=missing)
         try:
             client=GuardedClient(key)
             return module.report_live_event(client,row["commander"],row["market"],row["system"],entry,
-                                            require_system=True)
-        except Exception:
-            # Never replay a delta just because a network response was lost.
+                                            require_system=True,distinguish_duplicate=True)
+        except Exception as exc:
+            # A completion verification can describe an earlier pending write.
+            if isinstance(exc,getattr(module,"RavenCompletionUncertain",())):
+                return "uncertain"
+            # The guarded request can prove no mutation was attempted in this run.
+            # Unexpected adapter failures can follow an earlier pending reservation.
+            if not mutation_attempted and isinstance(exc,module.RavenSyncError):
+                return "preflight_failed"
             return "uncertain"
 
     def tick(self):
@@ -532,12 +547,17 @@ class RavenWriter:
             except Exception:
                 outcome="uncertain"
             self.future=None
-            if outcome=="sent":
+            if outcome in ("sent","already_sent"):
                 refresh=True
             elif outcome!="ignored":
-                # A duplicate might be a pending fingerprint from an
-                # interrupted request; do not label it a successful receipt.
-                self.block("Raven report uncertain or not sent; verify inventory and progress. No automatic replay.")
+                messages={
+                    "preflight_failed":"Raven connection check failed before sending; reporting paused. Check connection, then review and restart reporting.",
+                    "expired":"Raven observation expired before sending; reporting paused. Check delivery progress before restarting.",
+                    "scope_changed":"Raven commander scope changed; reporting paused.",
+                    "stopped":"Raven reporting stopped before sending.",
+                    "pending_duplicate":"Raven has a previously unconfirmed delivery; review inventory and progress before restarting. No automatic replay."
+                }
+                self.block(messages.get(outcome,"Raven delivery acceptance uncertain; verify inventory and progress before restarting. No automatic replay."))
                 refresh=True
         if not self.blocked and self.future is None and self.queue:
             row=self.queue.popleft()

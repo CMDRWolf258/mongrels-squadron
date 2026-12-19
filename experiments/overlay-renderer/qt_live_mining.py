@@ -19,8 +19,12 @@ def mining_html(root):
 
 def projection(frame):
     mining = frame.get("mining")
-    if frame.get("connected") is True and isinstance(mining,dict):
-        return {"schema":1,"connected":True,"mining":mining}
+    intent=frame.get("miningNavigation")
+    if frame.get("connected") is True and (isinstance(mining,dict) or isinstance(intent,dict)):
+        result={"schema":1,"connected":True}
+        if isinstance(mining,dict): result["mining"]=mining
+        if isinstance(intent,dict): result["miningNavigation"]=intent
+        return result
     return {"schema":1,"connected":False}
 
 class MiningPanel:
@@ -135,8 +139,12 @@ class MiningPanel:
         if not self.loaded:
             return
         projected = projection(frame)
-        body = projected.get("mining",{}).get("body")
-        self.begin_presentation(frame,"mining",body!=self.body)
+        mining=projected.get("mining",{})
+        intent=projected.get("miningNavigation",{})
+        body=mining.get("body")
+        waiting=bool(intent and not any(mining.get(k,{}).get("nav") for k in ("center","deposit")))
+        scope=(intent.get("body"),intent.get("signal"),intent.get("commodity")) if intent else body
+        self.begin_presentation(frame,"mining",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started > 2:
                 self.shutdown("mining_render_timeout",True)
@@ -163,8 +171,9 @@ class MiningPanel:
                 return
             try:
                 observed = json.loads(raw)
-                expected = "BODY VERIFIED" if body else "OFFLINE"
-                if (observed.get("state") != expected or observed.get("body") != (body or "—")
+                expected = "NAVIGATE TO SITE" if waiting else "BODY VERIFIED" if body else "OFFLINE"
+                expected_body=intent.get("body") if waiting else body
+                if (observed.get("state") != expected or observed.get("body") != (expected_body or "—")
                         or type(observed.get("fits")) is not bool or observed.get("sideBySide") is not True):
                     raise ValueError("mining_render_mismatch")
                 for field,kind in (("centerMode","center"),("depositMode","deposit")):
@@ -175,13 +184,21 @@ class MiningPanel:
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("mining_invalid_render",True)
                 return
-            same = projection(self.box.current()) == projected
+            latest=projection(self.box.current())
+            same=latest==projected
+            # A fresh position update for the same selected site must not
+            # dim a valid compass while Chromium is finishing the prior frame.
+            newest=latest.get("mining",{})
+            latest_intent=latest.get("miningNavigation",{})
+            newest_waiting=bool(latest_intent and not any(newest.get(k,{}).get("nav") for k in ("center","deposit")))
+            same_site=bool(intent and intent==latest_intent and waiting==newest_waiting
+                           and (waiting or body==newest.get("body")))
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last = projected if same else None
-            self.finish_presentation("mining",same,body)
+            self.finish_presentation("mining",same or same_site,scope)
             self.report(event="mining_frame",state=observed["state"],visible=self.widget.isVisible(),
                         centerMode=observed["centerMode"],depositMode=observed["depositMode"],sideBySide=observed["sideBySide"])
         self.page.runJavaScript(script,0,done)

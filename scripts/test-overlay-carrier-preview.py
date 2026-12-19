@@ -42,7 +42,14 @@ def replace_snapshot(ident):
     app.snapshot=SimpleNamespace(data=state,connected=True)
     return {"live_id":owner,"journey_id":owner,"live":timing,"journey":route}
 app.carrier_preview_observation=replace_snapshot
+assert capture_panels(app,None,carrier=True)["carrier"]==carrier
+def replace_owner(ident):
+    app.snapshot=SimpleNamespace(data={**state,"ownerCarrier":{"carrierId":"654321"}},connected=True)
+    return {"live_id":owner,"journey_id":owner,"live":timing,"journey":route}
+app.carrier_preview_observation=replace_owner
 assert "carrier" not in capture_panels(app,None,carrier=True)
+from qt_live_carrier import carrier_scope
+assert carrier_scope(frame)==carrier_scope({**frame,"carrier":{**carrier,"timing":{**timing,"remainingSeconds":546}}})
 if "--offline" in sys.argv: raise SystemExit(0)
 proc=subprocess.Popen([sys.executable,str(lab/"qt_live_navigation.py"),"--diagnostic","--carrier"],
                       stdin=subprocess.PIPE,stdout=subprocess.PIPE)

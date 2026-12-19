@@ -78,6 +78,7 @@ def main():
         if mixed: keys.append("miningCompass")
         if survey_enabled: keys.append("dss")
         if combat_enabled: keys.extend(("own","target"))
+        if unified: keys.append("bounties")
         if carrier_enabled: keys.append("carrier")
         if logistics_enabled: keys.append("logistics")
         if inventory_enabled: keys.extend(("cargo","miningSession"))
@@ -159,9 +160,11 @@ def main():
         from qt_live_survey import SurveyPanel
         survey=SurveyPanel(root,profile,area,box,report,shutdown,slots=slots,slot=2,placement=placement('dss'))
     if combat_enabled:
-        from qt_live_combat import OwnShipPanel,TargetPanel
+        from qt_live_combat import OwnShipPanel,TargetPanel,BountyPanel
         combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                 for i,(key,cls) in enumerate((('own',OwnShipPanel),('target',TargetPanel)),1) if enabled(key)]
+        if unified and enabled("bounties"):
+            combat.append(BountyPanel(root,profile,area,box,report,shutdown,slots=3,slot=1,placement=placement("bounties")))
     if carrier_enabled and enabled("carrier"):
         from qt_live_carrier import CarrierPanel
         carrier=CarrierPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement("carrier"))
@@ -225,7 +228,7 @@ def main():
         health_timer.timeout.connect(pulse)
         health_timer.start()
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","survey","own","target","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels")}
+        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","bounties","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels")}
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens

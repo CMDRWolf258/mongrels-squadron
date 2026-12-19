@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"]
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass"]
         print(json.dumps(result),flush=True)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),
         "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)

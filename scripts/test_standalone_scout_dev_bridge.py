@@ -1154,6 +1154,7 @@ with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner
         assert reply["ok"] and "upstream" not in reply and "DO NOT SEND" not in json.dumps(reply)
         assert conn.request.call_args.args[:2]==("POST","/api/hud/route")
         assert json.loads(conn.request.call_args.kwargs["body"])["mode"]=="carrier"
+        assert factory.call_args.kwargs["timeout"]==40
         before=conn.request.call_count
         assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:False,
             store_factory=store,connection_factory=factory)["error"]=="route_context_changed"
@@ -1602,3 +1603,43 @@ with TemporaryDirectory() as folder:
     finally:
         hud.close()
 print("Standalone opt-in local intelligence, redacted history, authenticated directory cache and separate storage passed")
+
+# Real adapter with synthetic HTTP replies and an isolated ledger. Same
+# delivery acknowledged twice must not trip the writer or issue a second POST.
+import sqlite3
+from raven_runtime import core_module
+raven_module=core_module()
+class SyntheticRaven:
+    key="fixture"
+    def __init__(self):self.writes=0;self.fail=False
+    def request(self,path,method="GET",body=None,missing=None):
+        if method=="GET":
+            return [{"buildId":"fixture","systemName":"Diaba","marketId":42,"commodities":{"steel":100}}]
+        self.writes+=1
+        if self.fail:raise raven_module.RavenSyncError("Network or TLS connection failed")
+        return True
+with TemporaryDirectory() as tmp:
+    ledger=Path(tmp)/"ledger.sqlite3"
+    client=SyntheticRaven()
+    entry={"event":"ColonisationContribution","MarketID":42,"timestamp":datetime.now(timezone.utc).isoformat(),
+           "Contributions":[{"Name":"Steel","Amount":5}]}
+    def report(e,detail=True):
+        return raven_module.report_live_event(client,"Pilot",42,"Diaba",e,ledger,require_system=True,distinguish_duplicate=detail)
+    assert report(entry)=="sent" and client.writes==1
+    assert report(entry)=="already_sent" and client.writes==1
+    assert report(entry,False)=="duplicate" and client.writes==1
+    client.fail=True
+    other={**entry,"Contributions":[{"Name":"Steel","Amount":6}]}
+    try: report(other)
+    except raven_module.RavenSyncError: pass
+    else: raise AssertionError("ambiguous delivery accepted")
+    assert report(other)=="pending_duplicate" and client.writes==2
+    from concurrent.futures import Future
+    writer=RavenWriter(raven_module,("fixture","Pilot"),"fixture")
+    try:
+        writer.future=Future();writer.future.set_result("already_sent")
+        assert writer.tick() and not writer.blocked
+        writer.future=Future();writer.future.set_result("pending_duplicate")
+        assert writer.tick() and writer.blocked and "unconfirmed" in writer.error
+    finally:writer.close()
+print("Raven acknowledged duplicates continue; pending duplicates remain blocked without replay")

@@ -375,6 +375,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.querySelector('#center .turn').textContent")=="—"
         assert execute("return document.querySelector('#deposit .arrow').style.display")=="none"
         assert execute("return document.getElementById('surveyStatus').textContent")=="HISTORICAL"
+        execute("window.renderShowcase({schema:1,connected:true,miningNavigation:{status:'queued',systemName:'Sol',body:'Sol 3 A',signal:2,commodity:'Platinum'}})")
+        assert execute("return document.getElementById('miningStatus').textContent")=="NAVIGATE TO SITE"
+        assert execute("return document.getElementById('miningNotice').textContent").startswith("Navigate to Sol 3 A · Site #2")
+        assert execute("return document.querySelector('#deposit .mode').textContent")=="NO FIX"
         execute("window.renderShowcase({...showcaseFixture,connected:false})")
         assert execute("return document.querySelector('#center .arrow').style.display")=="none"
         assert execute("return document.querySelectorAll('#targets .priority').length")==0
@@ -402,6 +406,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.querySelectorAll('#pip0 .pip-bar b')[2].style.width")=="50%"
         assert execute("return document.getElementById('legalStatus').textContent")=="WANTED"
         assert execute("return document.getElementById('bounty').textContent")=="186,000 Cr"
+        assert execute("return document.getElementById('voucherTotal').textContent")=="5,321,000 Cr"
+        execute("renderBounties({schema:1,connected:true,bounties:{unclaimed:0,runEarned:500,runKills:1,last:500}})")
+        assert execute("return document.getElementById('voucherTotal').textContent")=="0 Cr"
+        execute("renderBounties({schema:1,connected:false})")
+        assert execute("return document.getElementById('voucherTotal').textContent")=="—"
         assert execute("return [...document.querySelectorAll('#legalAmounts .row strong')].map(x=>x.textContent)")==["180,000 Cr","6,000 Cr"]
         execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
           ship:{...shipCombatFixture.own.ship,shieldsUp:false},
