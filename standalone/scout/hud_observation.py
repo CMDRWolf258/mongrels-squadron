@@ -29,6 +29,23 @@ DASHBOARD_AGE=30
 def mapping(value):
     return value if isinstance(value,dict) else {}
 
+def voucher_issuers(event,rows_key,amount_key,total):
+    """Attribute only fully reconciled issuer lists, never VictimFaction."""
+    rows=event.get(rows_key)
+    if rows_key=="Factions" and (rows is None or rows==[]):
+        rows=[{"Faction":event.get("Faction"),amount_key:total}]
+    if not isinstance(rows,list) or not 0<len(rows)<=64:
+        return None
+    result=[]
+    for row in rows:
+        row=mapping(row)
+        faction=label(row.get("Faction"))
+        value=count(row.get(amount_key))
+        if not faction or len(faction)>180 or not value or value>9007199254740991:
+            return None
+        result.append({"faction":faction,"amount":value})
+    return result if sum(r["amount"] for r in result)==total<=9007199254740991 else None
+
 class HudObservation:
     """Reader-owned state and occurrence cursor; historical events seed state only."""
     def __init__(self):
@@ -163,10 +180,16 @@ class HudObservation:
             payload["totalReward"]=count(event.get("TotalReward"))
             if not payload["totalReward"]:
                 return
+            issuers=voucher_issuers(event,"Rewards","Reward",payload["totalReward"])
+            if issuers is not None:
+                payload["factionRewards"]=issuers
         if kind=="RedeemVoucher":
             payload["amount"]=count(event.get("Amount"))
             if not payload["amount"]:
                 return
+            issuers=voucher_issuers(event,"Factions","Amount",payload["amount"])
+            if issuers is not None:
+                payload["factionRedemptions"]=issuers
         self.seq+=1
         self.events.append({**payload,"readerSeq":self.seq})
 

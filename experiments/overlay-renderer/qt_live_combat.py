@@ -169,14 +169,16 @@ class BountyPanel(MiningPanel):
         self.page.setVisible(True)
         raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
         script="renderBounties(JSON.parse("+json.dumps(raw)+"))"
-        script+="; JSON.stringify({state:document.getElementById('bountyState').textContent,values:['voucherTotal','voucherEarned','voucherKills','voucherLast'].map(k=>document.getElementById(k).textContent),fits:document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1})"
+        script+="; JSON.stringify({state:document.getElementById('bountyState').textContent,values:['voucherTotal','voucherEarned','voucherKills','voucherLast'].map(k=>document.getElementById(k).textContent),faction:['voucherFaction','factionUnclaimed','factionEarned'].map(k=>document.getElementById(k).textContent),fits:document.documentElement.scrollWidth<=innerWidth+1&&document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1})"
         def done(raw):
             self.pending=False
             if self.box.closed:self.hide();return
             try:
                 observed=json.loads(raw)
                 expected=[f"{b[k]:,}"+(" Cr" if k!="runKills" else "") for k in ("unclaimed","runEarned","runKills","last")] if b else ["—"]*4
-                if observed.get("state")!=("OBSERVED" if b else "OFFLINE") or observed.get("values")!=expected or type(observed.get("fits")) is not bool:
+                faction=(b or {}).get("controllingFaction")
+                expected_faction=[faction["name"],f"{faction['unclaimed']:,} Cr",f"{faction['runEarned']:,} Cr"] if faction else ["—"]*3
+                if observed.get("state")!=("OBSERVED" if b else "OFFLINE") or observed.get("values")!=expected or observed.get("faction")!=expected_faction or type(observed.get("fits")) is not bool:
                     raise ValueError("bounty render mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("bounties_invalid_render",True);return

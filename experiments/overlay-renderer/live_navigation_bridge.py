@@ -142,7 +142,9 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_own=panel_enabled(app,"own") if want("own",combat) else False
     show_target=panel_enabled(app,"target") if want("target",combat) else False
     show_bounties=panel_enabled(app,"bounties") if unified and want("bounties",False) else False
-    bounty=app.bounty_ledger() if show_bounties else None
+    with app.lock:
+        bounty_state=dict(app.snapshot.data) if show_bounties else {}
+    bounty=app.bounty_ledger(bounty_state) if show_bounties else None
     # Read selection outside HUD lock (saved settings acquire store lock).
     get_mining_intent=getattr(app,"mining_browser_navigation_status",None)
     intent=get_mining_intent() if want("miningCompass",surface_mode) and callable(get_mining_intent) else None
@@ -172,7 +174,10 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 for key,enabled in (("own",show_own),("target",show_target)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
-            if show_bounties and mapping(app.target_scan_status).get("phase")!="capturing":
+            if show_bounties:
+                # Never attach a previous system/commander's faction to a new frame.
+                if any(bounty_state.get(k)!=app.snapshot.data.get(k) for k in ("commander","system","journalSystem")):
+                    bounty={k:v for k,v in bounty.items() if k!="controllingFaction"}
                 clean=sanitize_bounties(bounty,True)
                 if clean is not None: frame["bounties"]=clean
             if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":

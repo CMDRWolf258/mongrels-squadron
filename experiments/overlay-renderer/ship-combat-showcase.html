@@ -70,6 +70,16 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .pip-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;height:5px}.pip-bar i{background:#48657a66;border-radius:1px;overflow:hidden}.pip-bar i b{display:block;height:100%;background:var(--cyan);width:0}
 .shield-box{min-width:43px}.shield{font-size:16px}
 @media(max-width:260px){.primary{flex-wrap:wrap;gap:6px}.fuel-gauge{flex-basis:70px}.fuel-gauge svg{width:66px;height:66px}.fuel-gauge .fuel-percent{top:24px;font-size:13px}}
+/* Target alert is paint-only; the regular legal label remains in its usual position. */
+.target-alert{position:absolute;inset:1px;z-index:4;display:grid;place-items:center;overflow:hidden;border-radius:inherit;pointer-events:none}
+.target-alert[hidden]{display:none}
+.target-alert-bg{position:absolute;inset:0;background:rgba(8,15,25,.93)}
+.target-alert-word{position:relative;display:block;font-size:18px;font-weight:700;white-space:nowrap;transform-origin:center;text-shadow:0 0 14px currentColor}
+.faction-vouchers{border-top:1px solid #48657a66;padding:9px 0 2px}
+.faction-name{font-size:13px;font-weight:650;color:var(--cyan);overflow-wrap:anywhere;margin:4px 0 6px}
+.faction-vouchers .metrics{border:0;padding:3px 0 7px;gap:8px}
+.faction-vouchers .metric strong{font-size:15px}
+.faction-vouchers .notice{padding:0 0 5px;border:0}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -87,11 +97,14 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <section class="panel" aria-label="Target preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
 <div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
+<div class="target-alert" id="targetAlert" hidden aria-hidden="true"><div class="target-alert-bg"></div><span class="target-alert-word"></span></div>
 <div id="legalAmounts"></div><div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
 <section class="panel" aria-label="Bounties preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>BOUNTIES</h1></div><span class="status" id="bountyState">OFFLINE</span></header>
 <div class="name" id="voucherTotal">—</div><div class="label">UNCLAIMED VOUCHERS</div>
 <div class="metrics"><div class="metric"><span class="label">SESSION EARNED</span><strong id="voucherEarned">—</strong></div><div class="metric"><span class="label">SESSION KILLS</span><strong id="voucherKills">—</strong></div><div class="metric"><span class="label">LAST AWARD</span><strong id="voucherLast">—</strong></div></div>
+<div class="faction-vouchers"><div class="label">CONTROLLING FACTION</div><div id="voucherFaction" class="faction-name">—</div>
+<div class="metrics"><div class="metric"><span class="label">UNCLAIMED</span><strong id="factionUnclaimed">—</strong></div><div class="metric"><span class="label">SESSION EARNED</span><strong id="factionEarned">—</strong></div></div><div id="factionNotice" class="notice"></div></div>
 <div class="notice">Local observed ledger · not a Frontier account balance.</div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
@@ -102,6 +115,38 @@ const valid=v=>number(v,0,Number.MAX_SAFE_INTEGER),integer=v=>Number.isSafeInteg
 const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
 const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
 const measure=(v,u,d)=>valid(v)&&(d!==0||integer(v))?fmt(v,d)+" "+u:"—";
+let lastTargetAlert=null, activeAlert=null;
+function stopTargetAlert(){
+  if(activeAlert){for(const a of activeAlert)a.cancel();activeAlert=null}
+  const layer=$("targetAlert");if(layer)layer.hidden=true;
+}
+function animateTargetAlert(t,legal){
+  const identity=t?JSON.stringify([t.pilotName||"",t.ship||""]):null;
+  if(!identity){stopTargetAlert();lastTargetAlert=null;return}
+  if(lastTargetAlert?.identity!==identity){stopTargetAlert();lastTargetAlert=null}
+  if(!["WANTED","WARRANT"].includes(legal)){stopTargetAlert();return}
+  if(document.documentElement.dataset.motion==="off"||matchMedia("(prefers-reduced-motion: reduce)").matches){
+    stopTargetAlert();lastTargetAlert={identity,legal};return;
+  }
+  if(lastTargetAlert?.identity===identity&&lastTargetAlert.legal===legal)return;
+  stopTargetAlert();lastTargetAlert={identity,legal};
+  const layer=$("targetAlert"),word=layer.querySelector(".target-alert-word"),bg=layer.querySelector(".target-alert-bg");
+  layer.hidden=false;word.textContent=legal;
+  word.className="target-alert-word "+(legal==="WANTED"?"danger":"caution");
+  const w=word.getBoundingClientRect(),destination=$("legalStatus").getBoundingClientRect(),bounds=layer.getBoundingClientRect();
+  const scale=Math.max(1,Math.min(5,(bounds.width-24)/Math.max(w.width,1),(bounds.height-24)/Math.max(w.height,1)));
+  const dx=destination.left+destination.width/2-w.left-w.width/2,dy=destination.top+destination.height/2-w.top-w.height/2;
+  const start="scale("+scale+")",end="translate("+dx+"px,"+dy+"px) scale(1)";
+  // Two gentle, localized pulses over two seconds; no bright full-panel flashing.
+  const pulse=word.animate([
+    {transform:start,opacity:1,offset:0},{transform:start,opacity:.58,offset:.22},
+    {transform:start,opacity:1,offset:.44},{transform:start,opacity:.58,offset:.65},
+    {transform:start,opacity:1,offset:2/2.3},{transform:end,opacity:1,offset:1}
+  ],{duration:2300,fill:"both",easing:"linear"});
+  const fade=bg.animate([{opacity:1,offset:0},{opacity:1,offset:2/2.3},{opacity:0,offset:1}],{duration:2300,fill:"both"});
+  activeAlert=[pulse,fade];
+  pulse.onfinish=()=>{if(activeAlert?.[0]===pulse)stopTargetAlert()};
+}
 for(const [i,name] of ["SYS","ENG","WEP"].entries()){
   const cell=document.createElement("div");
   cell.innerHTML='<div class="pip-head"><span class="label"></span><span class="pip-bar" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></span><strong>—</strong></div>';
@@ -151,6 +196,7 @@ function renderShipCombat(frame){
     }
   }
   put("targetNotice",!t?"No current target observation.":"Total bounty is reported by the journal; local amounts may be included.");
+  animateTargetAlert(t,legal);
 }
 window.renderShipCombat=renderShipCombat;
 function renderBounties(frame){
@@ -160,8 +206,13 @@ function renderBounties(frame){
   put("voucherEarned",measure(b?.runEarned,"Cr",0));
   put("voucherKills",integer(b?.runKills)?fmt(b.runKills):"—");
   put("voucherLast",measure(b?.last,"Cr",0));
+  const faction=b?.controllingFaction;
+  put("voucherFaction",label(faction?.name));
+  put("factionUnclaimed",measure(faction?.unclaimed,"Cr",0));
+  put("factionEarned",measure(faction?.runEarned,"Cr",0));
+  put("factionNotice",!faction?"Current controlling faction unavailable.":faction.partial?"Partial · unattributed vouchers or missing events excluded.":"Vouchers issued by this faction, wherever earned.");
 }
 window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 renderShipCombat(window.shipCombatFixture);
-renderBounties({schema:1,connected:true,bounties:{unclaimed:5321000,runEarned:3210000,runKills:12,last:186000}});
+renderBounties({schema:1,connected:true,bounties:{unclaimed:5321000,runEarned:3210000,runKills:12,last:186000,controllingFaction:{name:"Example faction",unclaimed:2810000,runEarned:1320000,partial:false}}});
 </script></body></html>

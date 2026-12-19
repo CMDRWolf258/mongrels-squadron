@@ -67,3 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (stable/"state.json").read_bytes()==original
     assert (pack/"model.onnx").is_file()
 print("Advanced stable voice pack reuse, profile isolation and migration passed")
+
+# Verify issuer accounting against production methods.
+import runpy
+runpy.run_path(str(LAB.parents[1]/"scripts/test-hud-bounty-factions.py"))
