@@ -363,7 +363,22 @@ if (-not $HudOnly -or $ScoutPid -ne 123 -or $ScoutExe -ne 'C:\Fixture Folder\Mon
     assert subprocess.run(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20).returncode==0
     args,env=command_for(ps,fixture,"wrong","wrong",123)
     assert subprocess.run(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20).returncode!=0
-    print("Native PowerShell invocation transported paths and returned failure safely")
+    # Verify the exact retryable errors, not every conflict mentioning a
+    # running process. These inert throw fixtures never execute a real app.
+    for message,expected in (
+        ("Another Mongrel launcher is already running.",6),
+        ("An Advanced HUD launcher, updater or renderer is busy. Wait or close it before retrying.",6),
+        ("Advanced HUD installation changed during launch. Try again.",6),
+        ("EDMC is running. Complete your manual handoff first; no processes were stopped.",2),
+        ("Port 43858 has an unverified owner. No process will be displaced.",3),
+        ("Another or unverified MongrelHUDCandidate.exe process is running. Resolve the conflict manually.",4),
+        ("A stable HUD is running. Exit it before launching Advanced HUD.",4),
+        ("The requesting Scout is no longer verified. No application will be started.",5),
+        ("Unfamiliar failure",1)):
+        script="param([string]$ScoutExe,[string]$HudExe,[switch]$HudOnly,[int]$ScoutPid)\nthrow '"+message+"'"
+        args,env=command_for(ps,script,"scout","hud",123)
+        assert subprocess.run(args,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20).returncode==expected,message
+    print("Native PowerShell invocation transported paths and classified retryable versus hard failures safely")
 
 # The private renderer gets its own profile and explicitly reports a failed
 # startup, never a success exit after its loaded-event timeout.
@@ -655,6 +670,113 @@ with TemporaryDirectory() as directory:
         assert not request_launch(app,automatic=True)
         picker.assert_not_called()
     app.toggle_hud_bridge.assert_not_called();app.start_reporting.assert_not_called()
+# Exercise the full native startup request / poll / retry state machine
+# with deterministic Tk callbacks, inert exe files and a synthetic clock.
+previous_app=app
+from collections import deque
+from hud_application import observed_launch_status,STARTUP_RETRY_SECONDS,STARTUP_RETRY_DELAY_MS,MANAGEMENT_CONFIRM_SECONDS
+class LaunchTimer:
+    def __init__(self):
+        self.clock=0.
+        self.pending=deque()
+    def after(self,delay,callback):
+        self.pending.append((delay,callback))
+    def next(self):
+        delay,callback=self.pending.popleft()
+        self.clock+=delay/1000.
+        callback()
+
+def launch_fixture(root,timer):
+    return SimpleNamespace(closed=False,preferences_root=root,root=timer,settings_text=Mock(),
+        _hud_launch_status="idle",show_window=Mock(),toggle_hud_bridge=Mock(),start_reporting=Mock())
+
+def process_with(code):
+    proc=Mock()
+    proc.poll.return_value=code
+    return proc
+
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    launcher=root/"MongrelHUD-Advanced"/"MongrelHUDAdvanced.exe"
+    launcher.parent.mkdir()
+    launcher.write_bytes(b"inert")
+    fixture=root/"Start-Mongrel.ps1";fixture.write_text("param()")
+    with patch.dict(os.environ,{"LOCALAPPDATA":directory,"SystemRoot":"C:/Windows"}),patch(
+            "release_policy.REPORTING_CAPABLE",True),patch("hud_application.available",return_value=True),patch(
+            "hud_application.launcher_path",return_value=fixture),patch("tkinter.filedialog.askopenfilename") as picker,patch(
+            "tkinter.messagebox.askyesno") as confirm,patch("hud_desktop.status_at",return_value=None) as status:
+        save_hud_startup(root,True)
+        timer=LaunchTimer();app=launch_fixture(root,timer)
+        with patch("hud_application.time.monotonic",side_effect=lambda:timer.clock),patch(
+                "hud_application.subprocess.Popen",side_effect=[process_with(6),process_with(0)]) as popen:
+            assert schedule_startup(app) and not schedule_startup(app)
+            timer.next()
+            assert app._hud_launch_status=="launching" and popen.call_count==1
+            assert not request_launch(app)
+            timer.next()
+            assert app._hud_launch_status=="waiting_busy" and timer.pending[0][0]==STARTUP_RETRY_DELAY_MS
+            timer.next()
+            assert app._hud_launch_status=="launching" and popen.call_count==2
+            timer.next()
+            assert app._hud_launch_status=="requested" and not timer.pending
+            assert observed_launch_status(app)=="awaiting_confirmation"
+            timer.clock+=MANAGEMENT_CONFIRM_SECONDS
+            assert observed_launch_status(app)=="unconfirmed"
+            status.return_value={"state":{"build":74}}
+            assert observed_launch_status(app)=="responding"
+            status.return_value=None
+            assert observed_launch_status(app)=="unconfirmed" and popen.call_count==2
+        # Hard conflicts and ambiguous outcomes never auto-retry.
+        for code,expected in ((1,"blocked"),(2,"blocked_edmc"),(3,"blocked_port"),(4,"blocked_conflict"),(5,"blocked_scout")):
+            timer=LaunchTimer();app=launch_fixture(root,timer)
+            with patch("hud_application.time.monotonic",side_effect=lambda:timer.clock),patch(
+                    "hud_application.subprocess.Popen",return_value=process_with(code)) as popen:
+                assert request_launch(app,automatic=True)
+                timer.next()
+                assert app._hud_launch_status==expected and not timer.pending and popen.call_count==1
+                status.return_value={"state":{"build":74}}
+                assert observed_launch_status(app)==expected # don't mask ownership failure
+                status.return_value=None
+        timer=LaunchTimer();app=launch_fixture(root,timer)
+        proc=process_with(None)
+        with patch("hud_application.time.monotonic",side_effect=lambda:timer.clock),patch(
+                "hud_application.subprocess.Popen",return_value=proc) as popen:
+            assert request_launch(app,automatic=True)
+            timer.clock=31
+            timer.next()
+            assert app._hud_launch_status=="uncertain" and popen.call_count==1 and not timer.pending
+            proc.terminate.assert_called_once()
+        # Opting out, closing Scout, or exhausting the deadline prevents a
+        # scheduled second invocation; manual launch can supersede the timer.
+        for reason in ("opt_out","close","deadline","manual"):
+            save_hud_startup(root,True)
+            timer=LaunchTimer();app=launch_fixture(root,timer)
+            with patch("hud_application.time.monotonic",side_effect=lambda:timer.clock),patch(
+                    "hud_application.subprocess.Popen",side_effect=[process_with(6),process_with(0)]) as popen:
+                assert request_launch(app,automatic=True);timer.next()
+                assert app._hud_launch_status=="waiting_busy"
+                if reason=="opt_out":save_hud_startup(root,False)
+                elif reason=="close":app.closed=True
+                elif reason=="deadline":timer.clock=STARTUP_RETRY_SECONDS+1
+                else:assert request_launch(app)
+                timer.next()
+                if reason=="manual":
+                    assert popen.call_count==2;timer.next()
+                    assert app._hud_launch_status=="requested" and not timer.pending
+                else:
+                    assert popen.call_count==1 and not timer.pending
+                    if reason=="deadline":assert app._hud_launch_status=="blocked_busy"
+                    if reason=="opt_out":assert app._hud_launch_status=="idle"
+        save_hud_startup(root,True)
+        timer=LaunchTimer();app=launch_fixture(root,timer)
+        with patch("hud_application.time.monotonic",side_effect=lambda:timer.clock),patch(
+                "hud_application.subprocess.Popen",return_value=process_with(6)) as popen:
+            assert request_launch(app);timer.next()
+            assert app._hud_launch_status=="blocked_busy" and not timer.pending and popen.call_count==1
+        picker.assert_not_called();confirm.assert_not_called()
+        app.toggle_hud_bridge.assert_not_called();app.start_reporting.assert_not_called()
+print("Bounded Advanced HUD startup retries, cancellation, manual supersession, hard conflicts, timeout and live management status passed")
+app=previous_app
 settings=frame(None,None,age=None,preferences={"launchAdvancedHud":True,"hudStartupAvailable":False})["settings"]
 assert settings["launchAdvancedHud"] is True and settings["hudStartupAvailable"] is False
 with patch("release_policy.REPORTING_CAPABLE",True),patch("release_policy.COMMAND_DECK_CAPABLE",True):
