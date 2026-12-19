@@ -360,11 +360,17 @@ def project_view(raw):
         market = str(link["marketId"])
         if market not in carriers:
             carriers.append(market)
-    return {"id": raw["buildId"], "name": str(raw.get("buildName") or raw["buildId"]),
+    project = {"id": raw["buildId"], "name": str(raw.get("buildName") or raw["buildId"]),
             "buildType": str(raw.get("buildType") or "").strip(),
             "system": str(raw.get("systemName") or ""), "marketId": str(raw.get("marketId") or ""),
             "complete": raw.get("complete") is True, "need": cargo_map(raw.get("commodities")),
             "carriers": carriers}
+    # maxNeed is Raven's total required cargo, also populated from the
+    # construction depot's absolute RequiredAmount observations.
+    total=raw.get("maxNeed")
+    if type(total) is int and 0<total<=10**9 and sum(project["need"].values())<=total:
+        project["maxNeed"]=total
+    return project
 
 # Single bounded last-good requirements file. No credentials, carrier stock,
 # journal data, delivery previews, or reporting ledger.

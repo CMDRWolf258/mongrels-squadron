@@ -406,21 +406,40 @@ with TemporaryDirectory() as folder:
             assert controller.poll() and controller.view()["phase"]=="offered"
             assert check.call_count==2 and controller.view()["canInstall"]
             assert b"PRIVATE" not in encode(frame(None,None,age=None,updates={**controller.view(),"offer":offer}))
+            # Download while healthy reporting is active, then drain
+            # the Raven queue and stop the website on its existing worker.
+            from threading import RLock
             app.reporting_owned=True
-            assert not controller.install()
-            download.assert_not_called()
-            assert "Stop and drain" in controller.view()["message"]
-            app.reporting_owned=False
+            app.reporting.capture=SimpleNamespace(active=True,send_blocked=False,
+                transport=SimpleNamespace(_token="test-website-token"))
+            app.reporting.telemetry=object()
+            app.integration_scope=Mock(return_value={"commander":"Pilot","directory":"journal"})
+            app.request_reporting_stop=Mock(return_value=True)
+            app.website_dialog=SimpleNamespace(closed=False,close=Mock())
+            writer=SimpleNamespace(blocked=False,queue=[object()],future=None,key="test-raven-key")
+            runtime=SimpleNamespace(writer=writer)
+            runtime.stop_reporting=Mock(side_effect=lambda:setattr(runtime,"writer",None))
+            app.hud_bridge=SimpleNamespace(lock=RLock(),raven=runtime)
             assert controller.install() and not controller.check() and not controller.install()
             controller.future.result(timeout=4)
-            app.reporting_owned=True
-            assert controller.poll()
-            assert controller.view()["phase"]=="ready" and controller.view()["canInstall"]
-            assert not controller.view()["canCheck"]
-            app.close.assert_not_called()
-            assert app.pending_update_setup is None and stage.exists()
-            app.reporting_owned=False
-            assert controller.install()
+            with patch("update_ui.matching_credential",return_value="matching"),patch("update_ui.write_resume") as receipt:
+                assert controller.poll()
+                assert controller.view()["phase"]=="draining" and not controller.view()["canInstall"]
+                assert not controller.view()["canCheck"]
+                app.close.assert_not_called()
+                runtime.stop_reporting.assert_not_called()
+                assert app.pending_update_setup is None and stage.exists()
+                writer.queue.clear()
+                assert not controller.poll()
+                runtime.stop_reporting.assert_called_once()
+                receipt.assert_called_once()
+                assert receipt.call_args.args[3] and receipt.call_args.args[4] and receipt.call_args.args[5] is True
+                app.website_dialog.close.assert_called_once()
+                app.request_reporting_stop.assert_called_once()
+                assert not controller.poll()
+                app.reporting_owned=False
+                app.reporting.capture=None
+                assert controller.poll()
             assert app.pending_update_setup==stage
             app.close.assert_called_once_with()
             controller.close()

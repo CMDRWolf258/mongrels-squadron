@@ -104,6 +104,7 @@ class Desktop:
         self.pending_update_setup = None
         from update_ui import UpdateController
         self.update_controller=UpdateController(self)
+        self.update_resume=None
         self.last_snapshot = None
         self.command_deck_preview = None
         from lifecycle import load_deck_preferences,primary_deck_on_launch
@@ -650,6 +651,10 @@ class Desktop:
                 return
         if getattr(self,"restore_pending",False) or getattr(self,"restore_surveyor_pending",None) is not None:
             self.restore_integrations()
+        if getattr(self,"update_resume",None) is not None:
+            from update_ui import restore_reporting
+            if restore_reporting(self,self.update_resume):
+                self.update_resume=None
         if getattr(self,"surveyor_action",None) is not None:
             self.root.after(POLL_MS,self.tick)
             return
@@ -694,6 +699,7 @@ class Desktop:
         from website_identity import valid_token
         if (not LIVE_RELEASE_ENABLED or confirmed is not True or not valid_token(token)
                 or self.closed or self.reader is None or self.reporting_owned or self.reporting_action is not None
+                or getattr(getattr(self,"update_controller",None),"phase",None)=="draining"
                 or getattr(self,"surveyor_action",None) is not None):
             return False
         args=(self.reporting,self.reader,self.future,token,resume_pending is True)
@@ -1246,6 +1252,7 @@ def main():
     parser.add_argument("--website-tls-probe", type=Path, help="Check the website TLS handshake without credentials or HTTP requests, write result and exit.")
     parser.add_argument("--dev-bridge", action="store_true", help="Explicitly enable isolated local development bridge for this launch.")
     parser.add_argument("--command-deck-preview",action="store_true",help="Open the optional WebView2 interface.")
+    parser.add_argument("--resume-update",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--legacy-ui",action="store_true",help="Use native recovery window for this launch, regardless of preference.")
     parser.add_argument("--command-deck-renderer",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--command-deck-renderer-test",type=Path,help=argparse.SUPPRESS)
@@ -1294,6 +1301,10 @@ def main():
                 messagebox.showwarning("Mongrel Scout", "Development bridge unavailable; continuing without it.", parent=root)
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
                       show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
+        from update_ui import take_resume
+        app.update_resume=take_resume(preferences_root,args.resume_update and not args.dev_bridge)
+        if app.update_resume:
+            app.reporting_message="Restoring previous update connections when the current journal is verified…"
         app.deck_legacy_override=args.legacy_ui
         if not args.legacy_ui:
             if args.command_deck_preview:

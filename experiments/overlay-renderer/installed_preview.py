@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import sys
 import subprocess
+from uuid import uuid4
 from functools import partial
 from live_navigation_bridge import NavigationPreview
 from studio_supervisor import StudioSupervisor
@@ -54,5 +55,14 @@ def open_studio(root,layout,*,user_runtime=None,profile=None):
     # Studio is an explicit user action and writes only the provided layout.
     args=[*command,"--layout",str(Path(layout).resolve())]
     if profile is not None: args.extend(("--profile",profile))
-    return subprocess.Popen(args,
+    # Only the official owner's individually launched Studio may receive
+    # a save-and-close request. A random, local, per-launch path avoids
+    # relying on stdin in Windows GUI executables.
+    request=None
+    if user_runtime is None:
+        request=Path(layout).resolve().parent/(".studio-close-"+uuid4().hex)
+        args.extend(("--save-close-request",str(request)))
+    child=subprocess.Popen(args,
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)
+    child.studio_save_request=request
+    return child

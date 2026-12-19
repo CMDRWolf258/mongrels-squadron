@@ -43,11 +43,17 @@ def install_package(directory,**kwargs):
     return install(exe,manifest["sha256"],**kwargs)
 
 
-def launch(exe):
+def launch(exe,*,resume_update=False):
     env=os.environ.copy()
     env["PYINSTALLER_RESET_ENVIRONMENT"]="1"
     args=[str(exe),"--show-window"] if REPORTING_CAPABLE else [str(exe),"--dev-bridge","--show-window"]
+    if resume_update and REPORTING_CAPABLE:
+        args.append("--resume-update")
     subprocess.Popen(args,env=env,close_fds=True)
+
+
+def launch_updated(exe):
+    launch(exe,resume_update=True)
 
 
 def wait_for_previous(pid):
@@ -76,7 +82,7 @@ def wait_for_previous(pid):
 
 
 def apply_approved_update(folder, pid, *, wait=wait_for_previous,
-                          installer=install_package, launcher=launch):
+                          installer=install_package, launcher=launch_updated):
     wait(pid)
     result = installer(folder)
     launcher(Path(result["executable"]))

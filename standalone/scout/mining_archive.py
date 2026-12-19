@@ -12,7 +12,7 @@ import ssl
 from urllib.parse import parse_qs,urlencode,urlsplit
 
 from website_credentials import CredentialStore
-from website_identity import PATH,MAX_RESPONSE,_get,identity_record,valid_token
+from website_identity import PATH,MAX_RESPONSE,_get,identity_record,valid_token,website_tls_context
 
 HOST="ten16-archive.pages.dev"
 TEN16="560820275507"
@@ -149,7 +149,7 @@ def read_archive(root,value,commander=None,*,guard=lambda:True,store_factory=Cre
         return fail("mining_context_changed")
     conn=None
     try:
-        conn=connection_factory(HOST,443,timeout=8,context=ssl.create_default_context())
+        conn=connection_factory(HOST,443,timeout=8,context=website_tls_context())
         conn.connect()
         if not guard():
             return fail("mining_context_changed")
@@ -256,7 +256,7 @@ def write_archive(root,kind,body,commander,authority,*,guard,store_factory=Crede
     conn=None
     attempted=False
     try:
-        conn=connection_factory(HOST,443,timeout=8,context=ssl.create_default_context())
+        conn=connection_factory(HOST,443,timeout=8,context=website_tls_context())
         conn.connect()
         if not guard() or not LIVE_RELEASE_ENABLED:
             return fail("mining_context_changed")

@@ -202,3 +202,38 @@ with patch("development_updater.BUILD_SEQUENCE",41),patch("development_updater.o
     except updater.UpdateError as exc: assert exc.code=="index_invalid"
     else: raise AssertionError("Invalid index treated as current")
 print("Updater verified TLS, release validation and redacted failure diagnostics passed")
+
+# One-shot update receipt is bound to the installed build and scope; ordinary
+# launches cannot accidentally enable production reporting.
+from update_ui import write_resume,take_resume,credential_digest,restore_reporting,RESUME_NAME
+from unittest.mock import Mock
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Synthetic","directory":"journal"}
+    offer={"sequence":55,"commit":"b"*40}
+    def codec(data,protect):
+        return b"TEST"+data if protect else data[4:]
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40):
+        write_resume(root,offer,scope,credential_digest("website"),credential_digest("raven"),True,codec=codec)
+        assert take_resume(root,False,codec=codec) is None
+        assert not (root/RESUME_NAME).exists()
+        write_resume(root,offer,scope,credential_digest("website"),credential_digest("raven"),True,codec=codec)
+        receipt=take_resume(root,True,codec=codec)
+        assert receipt["scope"]==scope and receipt["telemetry"] is True
+        assert take_resume(root,True,codec=codec) is None
+        app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=object(),
+            reporting_action=None,surveyor_action=None,preferences_root=root,
+            integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
+            hud_bridge=SimpleNamespace(activate_raven_reporting=Mock()),settings_text=Mock())
+        with patch("update_ui.matching_credential",side_effect=["website","raven"]):
+            assert restore_reporting(app,receipt)
+        app.request_reporting_start.assert_called_once_with("website",confirmed=True,resume_pending=True,share_telemetry=True)
+        app.hud_bridge.activate_raven_reporting.assert_called_once_with("raven",confirmed=True)
+        app.integration_scope=lambda:{"commander":"Other","directory":"journal"}
+        app.request_reporting_start.reset_mock()
+        assert restore_reporting(app,receipt)
+        app.request_reporting_start.assert_not_called()
+        write_resume(root,offer,scope,credential_digest("website"),None,False,codec=codec)
+        with patch("update_ui.updater.BUILD_SEQUENCE",56):
+            assert take_resume(root,True,codec=codec) is None
+print("Update-only scoped, one-shot credential restore passed")

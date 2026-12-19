@@ -169,6 +169,13 @@ with TemporaryDirectory() as directory:
     sidecar.write_bytes(event("Cargo", Vessel="Ship", Count=30, Inventory=cargo))
     resolved = reader.poll()["inventory"]
     assert resolved["cargo"]["source"] == "matchedCargoSidecar" and not resolved["cargoAwaitingSidecar"]
+    assert append("MarketBuy", Count=5)["cargoAwaitingSidecar"]
+    # The unchanged same-second manifest is not evidence of the purchase.
+    assert reader.poll()["inventory"]["cargo"] is None
+    updated=[{"Name":"steel","Count":35}]
+    sidecar.write_bytes(event("Cargo", Vessel="Ship", Count=35, Inventory=updated))
+    recovered=reader.poll()["inventory"]
+    assert recovered["cargo"]["count"]==35 and not recovered["cargoAwaitingSidecar"]
     assert append("Cargo", Vessel="Ship", Count=31, Inventory=cargo)["cargo"] is None
     assert append("Cargo", Vessel="Ship", Count=0, Inventory=[])["cargo"]["items"] == []
     assert append("Cargo", Vessel="Ship", Count=30, Inventory=cargo)["cargo"]["count"] == 30
@@ -378,3 +385,22 @@ with TemporaryDirectory() as directory:
         stream.write(event("MarketSell",timestamp=t,Count=1))
     assert reader.poll()["fuelEstimate"]["estimate"] is None
 print("Standalone reader fuel estimate pipeline fixtures passed")
+
+# Cargo journal reference followed by a mutation in the same read batch.
+from inventory import ShipInventory
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    inventory=ShipInventory()
+    def observe(kind,**fields):
+        inventory.observe(json.loads(event(kind,**fields)),"Pilot")
+    observe("Loadout",Ship="Type8",ShipID=8)
+    observe("Cargo",Vessel="Ship",Count=30,Inventory=[{"Name":"steel","Count":30}])
+    observe("Cargo",Vessel="Ship",Count=35)
+    observe("MarketBuy",Count=5)
+    (root/"Cargo.json").write_bytes(event("Cargo",Vessel="Ship",Count=30,Inventory=[{"Name":"steel","Count":30}]))
+    inventory.resolve(root)
+    assert inventory.cargo is None
+    (root/"Cargo.json").write_bytes(event("Cargo",Vessel="Ship",Count=35,Inventory=[{"Name":"steel","Count":35}]))
+    inventory.resolve(root)
+    assert inventory.cargo["count"]==35
+print("Same-batch cargo sidecar recovery passed")

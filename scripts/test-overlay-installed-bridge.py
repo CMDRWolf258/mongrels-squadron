@@ -34,7 +34,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert supervisor.mode=="unified"
         with patch("installed_preview.subprocess.Popen") as popen:
             open_studio(root,layout)
-            assert popen.call_args.args[0]==[str(exe.resolve()),"--studio","--layout",str(layout.resolve())]
+            args=popen.call_args.args[0]
+            assert args[:4]==[str(exe.resolve()),"--studio","--layout",str(layout.resolve())]
+            assert args[4]=="--save-close-request"
+            assert Path(args[5]).parent==layout.resolve().parent
+            assert popen.return_value.studio_save_request==Path(args[5])
         assert verify.call_count==3
     with patch("installed_preview.sys.platform","win32"),patch("installed_preview.active_executable",return_value=None):
         try: sidecar_command(root,"--renderer")

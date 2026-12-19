@@ -85,7 +85,10 @@ with tempfile.TemporaryDirectory() as directory:
     from unittest.mock import patch
     with patch("installed_preview.sidecar_command",return_value=(["fixture.exe","--studio"],{})),patch("installed_preview.subprocess.Popen") as popen:
         open_studio(path.parent,path,profile="combat")
-        assert popen.call_args.args[0][-2:]==["--profile","combat"]
+        args=popen.call_args.args[0]
+        assert args[args.index("--profile")+1]=="combat"
+        assert args[args.index("--save-close-request")+1]==str(popen.return_value.studio_save_request)
+        assert popen.return_value.studio_save_request.parent==path.resolve().parent
         try: open_studio(path.parent,path,profile="nonsense")
         except ValueError: pass
         else: raise AssertionError("Unsupported profile accepted")
