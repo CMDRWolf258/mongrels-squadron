@@ -518,7 +518,7 @@ with TemporaryDirectory() as folder:
     app=SimpleNamespace(preferences_root=root,reporting_owned=True,reporting_action=None,
         reporting=SimpleNamespace(capture=SimpleNamespace(active=True,send_blocked=False,
             transport=SimpleNamespace(_token="test-website-token")),telemetry=object()),
-        hud_bridge=SimpleNamespace(lock=RLock(),raven=runtime,activate_raven_reporting=Mock()),
+        hud_bridge=SimpleNamespace(lock=RLock(),raven=runtime,resume_raven_reporting=Mock()),
         website_dialog=None,raven_dialog=None,report_review_dialog=None,surveyor_action=None,
         pending_update_setup=None,close=Mock(),integration_scope=lambda:scope,
         request_reporting_stop=Mock(return_value=True))
@@ -559,7 +559,7 @@ with TemporaryDirectory() as folder:
             app.request_reporting_start=Mock()
             assert restore_reporting(app,{"created":__import__("time").time(),"scope":scope,
                 "website":None,"raven":"test-digest","telemetry":False})
-            app.hud_bridge.activate_raven_reporting.assert_not_called()
+            app.hud_bridge.resume_raven_reporting.assert_not_called()
         finally:
             controller.close()
             runtime.close()

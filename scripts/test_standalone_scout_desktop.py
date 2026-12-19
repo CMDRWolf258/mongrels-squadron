@@ -821,6 +821,14 @@ assert v["health"][0]=="ATTENTION REQUIRED"
 services={r["label"]:r for r in v["services"]}
 assert services["HUD bridge"]["state"]=="Serving" and "unverified" in services["HUD bridge"]["detail"]
 assert services["Website reporting"]["state"]=="Not started" and services["Raven Colonial"]["state"]=="Read-only"
+for raven,state,tone in (
+    ({"connected":True,"reportingEnabled":True,"deliveryPending":True,"reportQueue":1},"Armed","good"),
+    ({"connected":True,"reportingEnabled":True,"reportError":"Progress not yet verified"},"Armed","warn"),
+    ({"connected":True,"reportingEnabled":False,"reportError":"Uncertain response"},"Review","warn"),
+    ({"connected":True,"reportingEnabled":False,"deliveryPending":True},"Read-only","good"),
+):
+    row=next(r for r in project(snap,{**bridge,"colonization":raven},bridge_open=True,age=1)["services"] if r["label"]=="Raven Colonial")
+    assert row["state"]==state and row["tone"]==tone
 assert v["mining"][1]=="200 t" and v["exploration"][1]=="8" and v["navigation"][1]=="Next"
 assert project({**snap,"dashboardOutbox":{"status":"unavailable","states":{}}},None,age=1)["pending"]=="—"
 assert project(snap,bridge,age=10)["commander"]=="Commander not observed"

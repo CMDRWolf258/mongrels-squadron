@@ -727,6 +727,31 @@ class HudBridge:
                 raise PermissionError("Raven or current journal unavailable")
             self.raven.activate_reporting(key,confirmed=confirmed)
 
+    def resume_raven_reporting(self,key,commander):
+        """A verified update may restore a healthy, drained writer only after
+        the new bridge has a qualified, matching journal and initialized cursor.
+        Never clear a real review marker during automatic restoration.
+        """
+        from raven_runtime import update_review_required
+        with self.lock:
+            runtime=self.raven
+            if runtime is None:
+                return "unavailable"
+            if update_review_required(self.preferences_root,commander):
+                return "review"
+            if (self.state is None or self.published is None
+                    or not 0<=self.clock()-self.published<=MAX_AGE or runtime.cursor is None):
+                return "waiting"
+            if self.state.get("commander")!=commander or runtime.scope!=(self.session,commander):
+                return "scope_changed"
+            if runtime.writer is not None:
+                return "restored" if not runtime.writer.blocked and runtime.writer.key==key else "review"
+            try:
+                runtime.activate_reporting(key,confirmed=True,resume=True)
+                return "restored"
+            except (ValueError,PermissionError):
+                return "review"
+
     def stop_raven_reporting(self):
         with self.lock:
             if self.raven is not None:

@@ -224,11 +224,17 @@ with TemporaryDirectory() as folder:
         app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=object(),
             reporting_action=None,surveyor_action=None,preferences_root=root,
             integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
-            hud_bridge=SimpleNamespace(activate_raven_reporting=Mock()),settings_text=Mock())
-        with patch("update_ui.matching_credential",side_effect=["website","raven"]):
+            hud_bridge=SimpleNamespace(resume_raven_reporting=Mock(side_effect=["waiting","restored"])),settings_text=Mock())
+        with patch("update_ui.matching_credential",side_effect=["website","raven","raven"]):
+            # Website can resume once while the Raven cursor is not ready.
+            # Delayed bridge qualification must not consume Raven authority.
+            assert not restore_reporting(app,receipt) and receipt["raven"]
+            assert receipt["website"] is None
+            assert restore_reporting(app,receipt) and receipt["raven"] is None
             assert restore_reporting(app,receipt)
         app.request_reporting_start.assert_called_once_with("website",confirmed=True,resume_pending=True,share_telemetry=True)
-        app.hud_bridge.activate_raven_reporting.assert_called_once_with("raven",confirmed=True)
+        assert app.hud_bridge.resume_raven_reporting.call_count==2
+        app.hud_bridge.resume_raven_reporting.assert_called_with("raven","Synthetic")
         app.integration_scope=lambda:{"commander":"Other","directory":"journal"}
         app.request_reporting_start.reset_mock()
         assert restore_reporting(app,receipt)

@@ -86,7 +86,7 @@ def matching_credential(root,store,digest):
 
 
 def restore_reporting(app,receipt):
-    """Attempt only once after matching fresh journal/bridge evidence."""
+    """Restore each healthy writer once, waiting for qualified bridge evidence."""
     if time.time()-receipt["created"]>RESUME_SECONDS:
         app.reporting_message="Update reporting restore expired; reconnect when ready."
         return True
@@ -97,23 +97,34 @@ def restore_reporting(app,receipt):
     if app.integration_scope()!=receipt["scope"]:
         app.reporting_message="Update reporting restore skipped: commander or journal folder changed."
         return True
-    if receipt["raven"] and app.hud_bridge is None and getattr(app,"restore_pending",False):
-        return False
     if receipt["website"]:
         token=matching_credential(app.preferences_root,CredentialStore,receipt["website"])
+        # Each writer is restored at most once, even while waiting for the
+        # other bridge to qualify. A website action can complete asynchronously.
+        receipt["website"]=None
         if not token or not app.request_reporting_start(token,confirmed=True,resume_pending=True,
                                               share_telemetry=receipt["telemetry"]):
             app.reporting_message="Update website reporting restore needs review."
     if receipt["raven"]:
         key=matching_credential(app.preferences_root,RavenCredentialStore,receipt["raven"])
         bridge=app.hud_bridge
-        try:
-            from raven_runtime import update_review_required
-            if not key or bridge is None or update_review_required(app.preferences_root,receipt["scope"]["commander"]):
-                raise PermissionError("Raven restore unavailable or review still required")
-            bridge.activate_raven_reporting(key,confirmed=True)
-        except (ValueError,PermissionError):
+        from raven_runtime import update_review_required
+        commander=receipt["scope"]["commander"]
+        if not key or update_review_required(app.preferences_root,commander):
+            outcome="review"
+        elif bridge is None and getattr(app,"restore_pending",False):
+            return False
+        elif bridge is None:
+            outcome="unavailable"
+        else:
+            outcome=bridge.resume_raven_reporting(key,commander)
+            if outcome=="waiting":
+                return False
+        receipt["raven"]=None
+        if outcome!="restored":
             app.settings_text.set("Update Raven restore needs review. Saved key was retained.")
+        else:
+            app.settings_text.set("Raven reporting restored after update.")
     return True
 
 

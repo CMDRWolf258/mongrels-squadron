@@ -39,7 +39,7 @@ class RavenDialog:
         report.pack(fill="x",padx=20,pady=(0,16))
         tk.Label(report,text="RAVEN DELIVERY REPORTING",bg=PANEL,fg=ACCENT,font=("Segoe UI",9,"bold")).pack(anchor="w")
         if RAVEN_WRITE_RELEASE_ENABLED:
-            tk.Label(report,text="Explicit handoff required. Read-only project data is separate.",bg=PANEL,fg=MUTED,wraplength=570,justify="left").pack(anchor="w",pady=(3,8))
+            tk.Label(report,text="Confirm the handoff once. Verified updates restore healthy reporting automatically; stopping or genuine delivery review keeps it paused.",bg=PANEL,fg=MUTED,wraplength=570,justify="left").pack(anchor="w",pady=(3,8))
             row=ttk.Frame(report,style="Scout.Card.TFrame")
             row.pack(fill="x")
             ttk.Button(row,style="Scout.TButton",text="Start Raven reporting",command=self.start).pack(side="left")
@@ -98,13 +98,17 @@ class RavenDialog:
             return
         try:
             bridge.activate_raven_reporting(key,confirmed=True)
-            self.status.set("Raven reporting armed for the current session. Server acceptance is not yet verified.")
+            self.status.set("Raven reporting armed. Healthy reporting will resume after verified updates. Server acceptance is not yet verified.")
         except (ValueError,PermissionError):
             self.status.set("Raven reporting could not start. Check the current journal and handoff.")
         finally:
             self.entry.delete(0,"end")
 
     def stop(self):
+        # A manual stop also cancels a not-yet-qualified update restoration.
+        receipt=getattr(self.app,"update_resume",None)
+        if receipt is not None:
+            receipt["raven"]=None
         bridge=getattr(self.app,"hud_bridge",None)
         if bridge is not None:
             bridge.stop_raven_reporting()

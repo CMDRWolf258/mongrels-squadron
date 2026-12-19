@@ -853,6 +853,19 @@ with TemporaryDirectory() as tmp:
         hud.raven.worker.future.result(timeout=4)
         hud.publish(sample)
         assert hud_request()[1]["colonization"]["remaining"]==150
+        # Repeated menu opens with no change must keep real quantities and
+        # completion visible, not manufacture a provisional delivery.
+        for _ in range(2):
+            add("ColonisationConstructionDepot",MarketID=42,ConstructionComplete=False,
+                ResourcesRequired=[{"Name":"Steel","RequiredAmount":250,"ProvidedAmount":150}])
+            _,sample=desktop.Desktop.read(reader,directory)
+            hud.publish(sample)
+            menu=hud_request()[1]["colonization"]
+            assert menu["remaining"]==150 and not menu["deliveryPending"] and not menu["reportError"]
+            assert not menu["stale"] and menu["projects"][0]["completionPct"]==60
+            assert not hud.raven.targets and hud.raven.preview is None
+            if hud.raven.worker.future is not None: hud.raven.worker.future.result(timeout=4)
+            hud.publish(sample)
         try:
             hud.activate_raven_reporting("test-only",confirmed=True)
             raise AssertionError("Closed Raven release gate accepted")
@@ -861,11 +874,12 @@ with TemporaryDirectory() as tmp:
         add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":20}])
         add("Undocked",StationName="Port One",MarketID=42,StationType="Coriolis")
         _,sample=desktop.Desktop.read(reader,directory)
-        events=sample["hudObservation"]["ravenEvents"]
+        events=[row for row in sample["hudObservation"]["ravenEvents"] if row["entry"]["event"]=="ColonisationContribution"]
         assert len(events)==1 and events[0]["market"]=="42" and events[0]["system"]=="Diaba"
         hud.publish(sample)
         raven=hud_request()[1]["colonization"]
         assert raven["remaining"]==130 and raven["deliveryPending"] and raven["localPreviewOnly"]
+        assert not raven["reportError"] and not raven["stale"]
         assert not raven["reportingEnabled"] and baseline["projects"][0]["need"]["steel"]==100
         assert "ravenEvents" not in hud_request()[1]
         # Repeated publishing does not subtract the same delivery again.
@@ -901,10 +915,35 @@ with TemporaryDirectory() as tmp:
         # Gated writer uses the actual captured context, never replay or retry.
         with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True),patch.object(
                 hud.raven.module,"report_live_event",return_value="sent") as send:
-            hud.activate_raven_reporting("test-only",confirmed=True)
+            # An automatic restore must wait during bridge catch-up, must
+            # not arm a different commander, and must preserve review markers.
+            from raven_runtime import update_review_path
+            marker=update_review_path(directory,"Synthetic")
+            marker.parent.mkdir(parents=True,exist_ok=True)
+            marker.touch()
+            assert hud.resume_raven_reporting("test-only","Synthetic")=="review" and marker.exists()
+            marker.unlink()
+            assert hud.resume_raven_reporting("test-only","Other")=="scope_changed"
+            old_state=hud.state
+            hud.state=None
+            assert hud.resume_raven_reporting("test-only","Synthetic")=="waiting"
+            assert hud.raven.writer is None
+            hud.state=old_state
+            assert hud.resume_raven_reporting("test-only","Synthetic")=="restored"
             hud.publish(sample)
             send.assert_not_called()
             add("Docked",StationName="Port One",StationType="Coriolis",MarketID=42)
+            send.return_value="ignored"
+            add("ColonisationConstructionDepot",MarketID=42,ConstructionComplete=False,
+                ResourcesRequired=[{"Name":"Steel","RequiredAmount":250,"ProvidedAmount":170}])
+            _,sample=desktop.Desktop.read(reader,directory)
+            hud.publish(sample)
+            unchanged=hud_request()[1]["colonization"]
+            assert unchanged["reportingEnabled"] and not unchanged["reportError"] and not unchanged["deliveryPending"]
+            assert hud.raven.writer.future.result(timeout=4)=="ignored"
+            hud.publish(sample)
+            send.reset_mock()
+            send.return_value="sent"
             add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
             _,sample=desktop.Desktop.read(reader,directory)
             hud.publish(sample)
@@ -1685,10 +1724,10 @@ from raven_runtime import core_module
 raven_module=core_module()
 class SyntheticRaven:
     key="fixture"
-    def __init__(self):self.writes=0;self.fail=False
+    def __init__(self):self.writes=0;self.fail=False;self.need=100
     def request(self,path,method="GET",body=None,missing=None):
         if method=="GET":
-            return [{"buildId":"fixture","systemName":"Diaba","marketId":42,"commodities":{"steel":100}}]
+            return [{"buildId":"fixture","systemName":"Diaba","marketId":42,"commodities":{"steel":self.need},"maxNeed":250}]
         self.writes+=1
         if self.fail:raise raven_module.RavenSyncError("Network or TLS connection failed")
         return True
@@ -1699,6 +1738,10 @@ with TemporaryDirectory() as tmp:
            "Contributions":[{"Name":"Steel","Amount":5}]}
     def report(e,detail=True):
         return raven_module.report_live_event(client,"Pilot",42,"Diaba",e,ledger,require_system=True,distinguish_duplicate=detail)
+    menu={"event":"ColonisationConstructionDepot","MarketID":42,"timestamp":entry["timestamp"],
+          "ConstructionComplete":False,"ResourcesRequired":[{"Name":"Steel","RequiredAmount":250,"ProvidedAmount":150}]}
+    assert report(menu)=="ignored" and client.writes==0
+    assert report({**menu,"timestamp":datetime.now(timezone.utc).isoformat()})=="ignored" and client.writes==0
     assert report(entry)=="sent" and client.writes==1
     assert report(entry)=="already_sent" and client.writes==1
     assert report(entry,False)=="duplicate" and client.writes==1
@@ -1708,6 +1751,19 @@ with TemporaryDirectory() as tmp:
     except raven_module.RavenSyncError: pass
     else: raise AssertionError("ambiguous delivery accepted")
     assert report(other)=="pending_duplicate" and client.writes==2
+    # A changed absolute depot still needs its update. A lost response
+    # must remain pending even if a subsequent read now matches it.
+    changed_menu={**menu,"ResourcesRequired":[{"Name":"Steel","RequiredAmount":250,"ProvidedAmount":160}]}
+    try: report(changed_menu)
+    except raven_module.RavenSyncError: pass
+    else: raise AssertionError("ambiguous depot write accepted")
+    assert client.writes==3
+    client.need=90
+    assert report(changed_menu)=="pending_duplicate" and client.writes==3
+    client.fail=False
+    changed_again={**menu,"ResourcesRequired":[{"Name":"Steel","RequiredAmount":250,"ProvidedAmount":170}]}
+    assert report(changed_again)=="sent" and client.writes==4
+    assert report(changed_again)=="already_sent" and client.writes==4
     from concurrent.futures import Future
     writer=RavenWriter(raven_module,("fixture","Pilot"),"fixture")
     try:

@@ -216,7 +216,7 @@ class RavenRuntime:
         targets=tuple(self.targets)
         return tuple(t for t in targets if t[0]=="completion") if scope and scope[1]==commander else ()
 
-    def activate_reporting(self,key,*,confirmed=False):
+    def activate_reporting(self,key,*,confirmed=False,resume=False):
         if not RAVEN_WRITE_RELEASE_ENABLED or confirmed is not True or self.scope is None or self.cursor is None:
             raise PermissionError("Raven reporting release gate is closed or handoff not confirmed")
         if not isinstance(key,str) or not 1<=len(key)<=512 or any(not 33<=ord(c)<=126 for c in key):
@@ -228,10 +228,14 @@ class RavenRuntime:
         # Manual activation already requires explicit confirmation that prior
         # uncertain deliveries were reviewed. Clearing this advisory marker
         # never edits the shared fingerprint ledger or replays any delivery.
-        try:
-            update_review_path(self.root,self.scope[1]).unlink(missing_ok=True)
-        except OSError:
-            raise PermissionError("Could not clear the local review marker") from None
+        if resume:
+            if update_review_required(self.root,self.scope[1]):
+                raise PermissionError("Raven delivery review required")
+        else:
+            try:
+                update_review_path(self.root,self.scope[1]).unlink(missing_ok=True)
+            except OSError:
+                raise PermissionError("Could not clear the local review marker") from None
         self.writer=RavenWriter(self.module,self.scope,key)
 
     def mark_update_review(self):
@@ -248,8 +252,10 @@ class RavenRuntime:
     def stop_reporting(self):
         if self.writer is not None:
             writer,self.writer=self.writer,None
+            unsettled=writer.blocked or bool(writer.queue) or writer.future is not None
             writer.close()
-            self.preview_error="Raven reporting stopped; verify any outstanding deliveries."
+            if unsettled:
+                self.preview_error="Raven reporting stopped; verify any outstanding deliveries."
 
     def _reset_preview(self):
         self.cursor=self.epoch=None
@@ -292,7 +298,9 @@ class RavenRuntime:
         # Do not subtract a delta from a refresh that might already include it.
         base=self.preview or (old_cache or {}).get("snapshot")
         if not isinstance(base,dict) or (old_cache or {}).get("offline") is True:
-            self.preview_error="Raven baseline unavailable; refreshing requirements."
+            # No projection can be justified yet. The existing read status
+            # and any genuine writer failure already describe the situation.
+            # An initial read or offline cache alone is not delivery ambiguity.
             return True
         base_time=stamp(base.get("updatedAt"))
         for row in rows:
@@ -309,6 +317,12 @@ class RavenRuntime:
                 request=self.module.reporting_request(base.get("projects",[]),self.scope[1],market,system,entry,
                                                       require_system=True)
                 if request is None:
+                    continue
+                if self.preview is None and not self.targets and self.module.depot_requirements_match(base.get("projects",[]),request):
+                    # An unchanged depot menu must not ghost out the current
+                    # authoritative progress or consume the preview history.
+                    # The writer independently compares a fresh Raven read.
+                    base=self.module.preview_live_event(base,self.scope[1],market,system,entry,require_system=True)
                     continue
                 fingerprint=digest([self.scope[1].casefold(),market,entry])
                 if fingerprint in self.seen:
@@ -394,11 +408,9 @@ class RavenRuntime:
         if self.scope is None:
             return result
         review=UPDATE_REVIEW_MESSAGE if update_review_required(self.root,self.scope[1]) else ""
+        result["reportError"]=(writer.error if writer else "") or review or self.preview_error
         if writer is not None:
-            result.update(reportQueue=len(writer.queue)+(1 if writer.future is not None else 0),
-                reportError=writer.error or review)
-        elif review:
-            result["reportError"]=review
+            result["reportQueue"]=len(writer.queue)+(1 if writer.future is not None else 0)
         cached,status=self.worker.view()
         if cached is None:
             result["error"]=status.get("error") or "Raven refresh pending"
@@ -410,9 +422,6 @@ class RavenRuntime:
             data=self.preview
         result["deliveryPending"]=pending
         result["pendingCommodityKeys"]=sorted({key for values in data.get("_deliveryPending",{}).values() for key in values})
-        result["reportError"]=(writer.error if writer else "") or review or self.preview_error or (
-            ("Local delivery observed; Raven confirmation pending." if writer else
-            "Local delivery observed; Raven confirmation pending. Reporting disabled.") if pending else "")
         result["localPreviewOnly"]=pending
         cargo=self.state.get("cargo")
         # The shared cart excludes mission-reserved tonnes. Preserve exact
@@ -446,8 +455,9 @@ class RavenRuntime:
                 focus=(self.state.get("status") or {}).get("guiFocus")
                 result.update(connected=True,autoVisible=construction or (market is not None and focus in (None,5)),
                               requirementsObservedAt=cached["snapshot"].get("updatedAt"))
-                if pending:
-                    result["stale"]=True
+                # A fresh read with an explicitly marked local delivery
+                # estimate is not stale. HUD can show DELIVERY ESTIMATE
+                # while retaining its quantities and distinguishing errors.
                 if not pending and not result.get("reportError") and not status.get("error"):
                     by_id={p["id"]:p for p in data["projects"]}
                     for project in result["projects"]:
