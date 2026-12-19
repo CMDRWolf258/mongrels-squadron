@@ -874,6 +874,17 @@ with TemporaryDirectory() as tmp:
         if hud.raven.worker.future is not None:
             hud.raven.worker.future.result(timeout=4)
         hud.publish(sample)
+        # Expire the speculative cart before the server catches up. The
+        # quantities revert to the last authoritative read, but the original
+        # expectation survives, so later confirmation clears the warning.
+        hud.raven.preview_started=hud.raven.clock()-121
+        hud.publish(sample)
+        expired=hud_request()[1]["colonization"]
+        assert expired["remaining"]==150 and not expired["deliveryPending"]
+        assert "progress unverified" in expired["reportError"]
+        assert hud.raven.targets and hud.raven.writer is None
+        hud.publish(sample)
+        assert "progress unverified" in hud_request()[1]["colonization"]["reportError"]
         authoritative=deepcopy(baseline)
         authoritative["projects"][0]["need"]["steel"]=80
         authoritative["updatedAt"]=datetime.now(timezone.utc).isoformat()
@@ -885,6 +896,8 @@ with TemporaryDirectory() as tmp:
         hud.publish(sample)
         raven=hud_request()[1]["colonization"]
         assert raven["remaining"]==130 and not raven["deliveryPending"]
+        assert not raven.get("reportError") and not hud.raven.targets
+        assert not raven["reportingEnabled"]
         # Gated writer uses the actual captured context, never replay or retry.
         with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True),patch.object(
                 hud.raven.module,"report_live_event",return_value="sent") as send:
@@ -1119,6 +1132,7 @@ print("Qualified ship snapshot projection, freshness, optional owner telemetry a
 # Route Director transport: owner verification, no writes before handoff,
 # fixed endpoint, sanitized response, no automatic retry.
 from route_controls import normalize_request,route_request,response_projection,carrier_preview
+import ssl
 from hashlib import sha256
 token="mscout_"+"x"*43
 authority=sha256(token.encode("ascii")).hexdigest()
@@ -1159,8 +1173,13 @@ with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner
             guard=lambda:True,store_factory=store,connection_factory=factory)["error"]=="route_reporting_handoff_required"
         # Explicit carrier preview needs verified site admin and current
         # protected credential, not the production writer or ship sharing.
-        reply=route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
-            store_factory=store,connection_factory=factory)
+        # Use the same verified website TLS policy as identity and reporting.
+        native_context=object()
+        with patch("route_controls.website_tls_context",return_value=native_context) as tls:
+            reply=route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
+                store_factory=store,connection_factory=factory)
+            tls.assert_called_once_with()
+            assert factory.call_args.kwargs["context"] is native_context
         assert reply["ok"] and "upstream" not in reply and "DO NOT SEND" not in json.dumps(reply)
         assert conn.request.call_args.args[:2]==("POST","/api/hud/route")
         assert json.loads(conn.request.call_args.kwargs["body"])["mode"]=="carrier"
@@ -1182,6 +1201,17 @@ with patch("route_controls._get",return_value=({"status":"ok"},{"ownerId":"owner
         assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:False,
             store_factory=store,connection_factory=factory)["error"]=="route_context_changed"
         assert conn.request.call_count==before
+        # A rejected certificate or inaccessible host before POST must not
+        # send the bearer or submit a job; distinguish it from a lost reply.
+        conn.connect.side_effect=ssl.SSLCertVerificationError("test untrusted")
+        assert route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="route_tls_failed"
+        assert conn.request.call_count==before
+        conn.connect.side_effect=OSError("test offline")
+        assert route_request(Path("."),"Synthetic",command,None,guard=lambda:True,
+            store_factory=store,connection_factory=factory)["error"]=="route_connection_unavailable"
+        assert conn.request.call_count==before
+        conn.connect.side_effect=None
         conn.getresponse.side_effect=OSError("lost response")
         assert route_request(Path("."),"Synthetic",command,authority,guard=lambda:True,
             store_factory=store,connection_factory=factory)["error"]=="route_outcome_unknown"

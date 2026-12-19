@@ -343,7 +343,10 @@ class RavenRuntime:
         return True
 
     def _reconcile_preview(self,cached):
-        if self.preview_started is None:
+        # Expiring a provisional display does not expire its verification
+        # targets. A later authoritative read can still confirm the delivery.
+        # No write, retry, or writer review marker is affected.
+        if not self.targets:
             return
         if (isinstance(cached,dict) and cached is not self.preview_base and not cached.get("offline")
                 and self.targets and all(self.module.report_target_verified(cached["snapshot"],t) for t in self.targets)):
@@ -352,11 +355,9 @@ class RavenRuntime:
             self.preview_started=None
             self.preview_base=None
             self.preview_error=""
-        elif self.clock()-self.preview_started>=PREVIEW_SECONDS:
+        elif self.preview_started is not None and self.clock()-self.preview_started>=PREVIEW_SECONDS:
             self.preview=None
-            self.targets=[]
             self.preview_started=None
-            self.preview_base=None
             self.preview_error="Raven progress unverified; check authoritative requirements."
 
     def publish(self,scope,snapshot,state):

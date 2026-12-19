@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from hashlib import sha256
 
 from website_credentials import CredentialStore
-from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token
+from website_identity import HOST,PATH,MAX_RESPONSE,_get,identity_record,valid_token,website_tls_context
 from hud_navigation import ROUTE_ID,number
 from navigation_observation import label
 from inventory import stamp
@@ -159,7 +159,7 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
         # waiting for Spansh and persisting the result. Do not time out the
         # inner layer before the website's bounded operation can finish.
         timeout=40 if action in ("plot","check") else 12
-        conn=connection_factory(HOST,443,timeout=timeout,context=ssl.create_default_context())
+        conn=connection_factory(HOST,443,timeout=timeout,context=website_tls_context())
         conn.connect()
         if not current():
             return fail("route_context_changed")
@@ -190,7 +190,11 @@ def route_request(root,commander,command,authority,*,guard,store_factory=Credent
                 or (action=="check" and projected.get("id")!=command["routeId"])):
             return fail("carrier_route_system_mismatch")
         return projected
-    except (OSError,http.client.HTTPException,ValueError,TypeError,RecursionError):
+    except ssl.SSLError:
+        return fail("route_outcome_unknown" if writes and attempted else "route_tls_failed")
+    except (OSError,http.client.HTTPException):
+        return fail("route_outcome_unknown" if writes and attempted else "route_connection_unavailable")
+    except (ValueError,TypeError,RecursionError):
         return fail("route_outcome_unknown" if writes and attempted else "route_unavailable")
     finally:
         if conn is not None:
