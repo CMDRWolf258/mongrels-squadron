@@ -59,3 +59,11 @@ raw=encode({**nav,"logistics":bounded})
 assert len(raw)<=MAX_BYTES+1
 assert decode(raw)["logistics"]==bounded
 print("Raven logistics: exact quantities, unknowns, saved/stale states, pending flags, omission and transport budget passed")
+
+progress={**data,"projects":[{**data["projects"][0],"completionEstimatePct":62}]}
+assert project_logistics(progress,True)["projects"][0]["completionEstimatePct"]==62
+for flag in ("reportError","stale","offlineSnapshot","deliveryPending"):
+    assert "completionEstimatePct" not in project_logistics({**progress,flag:True},True)["projects"][0]
+for bad in (True,-1,101,62.5,"62"):
+    invalid={**data,"projects":[{**data["projects"][0],"completionEstimatePct":bad}]}
+    assert "completionEstimatePct" not in project_logistics(invalid,True)["projects"][0]

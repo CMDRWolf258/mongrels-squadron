@@ -73,7 +73,7 @@ class IntelPanel(MiningPanel):
         d=projected.get(self.kind)
         scope=(d.get("state"),d.get("origin"),d.get("originSource"),d.get("system"),
                d.get("timestamp"),d.get("generatedAt")) if d else None
-        if self.widget.isVisible() and scope!=self.body: self.hide()
+        self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
             return
@@ -120,10 +120,7 @@ class IntelPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else: self.hide()
+            self.finish_presentation(self.kind,same,scope)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),state=state,count=n,
                         available=observed["available"],origin=observed["origin"],system=observed["system"])
         self.page.runJavaScript(script,0,done)

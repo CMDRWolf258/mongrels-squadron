@@ -70,7 +70,7 @@ class AlertPanel(MiningPanel):
         d=projected.get(self.kind)
         # Hide changed alert evidence before rendering, so an old critical notice
         # or acknowledgment cannot survive a source change during a pending callback.
-        if self.widget.isVisible() and projected!=self.last: self.hide()
+        self.begin_presentation(frame,self.kind,projected!=self.last,strict=d is not None)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
             return
@@ -106,9 +106,7 @@ class AlertPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            if same and d:
-                self.widget.show()
-            else: self.hide()
+            self.finish_presentation(self.kind,same,d)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),count=n,critical=critical,**wanted)
         self.page.runJavaScript(script,0,done)
 

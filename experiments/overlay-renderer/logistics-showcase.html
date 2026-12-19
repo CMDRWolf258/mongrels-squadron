@@ -58,6 +58,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+.project-progress{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--cyan);margin-top:4px;flex-wrap:wrap}.project-progress-track{height:4px;border-radius:2px;background:#48657a66;flex:1;min-width:35px;overflow:hidden}.project-progress-track i{height:100%;display:block;background:var(--cyan)}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -88,7 +89,7 @@ function cell(parent,cls,text){const el=document.createElement("div");el.classNa
 function renderLogistics(frame){
  const d=frame?.schema===1&&frame.logistics&&(frame.connected===true||frame.logistics.state==="SAVED / UNVERIFIED")?frame.logistics:null;
  const warning=!!d&&d.state!=="CURRENT";put("state",d?.state||"OFFLINE");$("state").dataset.warning=String(warning);
- $("projects").replaceChildren();for(const p of (d?.projects||[])){const e=cell($("projects"),"project",p.name);const sub=document.createElement("small");sub.textContent=[p.buildType,p.system].filter(Boolean).join(" · ");e.append(sub)}
+ $("projects").replaceChildren();for(const p of (d?.projects||[])){const e=cell($("projects"),"project",p.name);const sub=document.createElement("small");sub.textContent=[p.buildType,p.system].filter(Boolean).join(" · ");e.append(sub);const progress=p.completionEstimatePct;if(d.state==="CURRENT"&&Number.isInteger(progress)&&progress>=0&&progress<=100){const row=cell(e,"project-progress","RAVEN PROGRESS EST. "+progress+"%");const bar=document.createElement("span");bar.className="project-progress-track";const fill=document.createElement("i");fill.style.width=progress+"%";bar.append(fill);row.append(bar)}}
  if(d?.projectsOmitted)cell($("projects"),"label","+ "+d.projectsOmitted+" ADDITIONAL PROJECTS");
  put("remaining",qty(d?.remaining)==="—"?"—":qty(d.remaining)+" t");for(const k of ["collectionTrips","deliveryTrips"])put(k,qty(d?.[k]));
  const m=$("manifest");m.replaceChildren();const cols=[["need","NEED"],...(d?.showShip?[["ship","SHIP"]]:[]),...(d?.showCarrier?[["carrier","FC"]]:[])];m.style.setProperty("--cols",String(cols.length));cell(m,"head label","MATERIAL");for(const [,name] of cols)cell(m,"head label",name);
@@ -98,6 +99,6 @@ function renderLogistics(frame){
  put("notice",notes.join(" "));$("notice").dataset.warning=String(warning);
 }
 window.renderLogistics=renderLogistics;
-window.logisticsFixture={schema:1,connected:true,logistics:{state:"CURRENT",projects:[{name:"King’s Mountain View",buildType:"Orbital construction",system:"Example system"}],projectsOmitted:0,rowsOmitted:0,showShip:true,showCarrier:true,construction:false,remaining:3680,collectionTrips:2,deliveryTrips:3,rows:[{name:"Aluminium",category:"Metals",need:1280,ship:0,carrier:900,fulfilled:false,available:true},{name:"Steel",category:"Metals",need:1200,ship:1234,carrier:0,fulfilled:true,available:true},{name:"Computer Components",category:"Technology",need:800,ship:0,carrier:null,fulfilled:false,available:null},{name:"Insulating Membrane",category:"Technology",need:400,ship:0,carrier:0,fulfilled:false,available:false}]}};
+window.logisticsFixture={schema:1,connected:true,logistics:{state:"CURRENT",projects:[{name:"King’s Mountain View",completionEstimatePct:62,buildType:"Orbital construction",system:"Example system"}],projectsOmitted:0,rowsOmitted:0,showShip:true,showCarrier:true,construction:false,remaining:3680,collectionTrips:2,deliveryTrips:3,rows:[{name:"Aluminium",category:"Metals",need:1280,ship:0,carrier:900,fulfilled:false,available:true},{name:"Steel",category:"Metals",need:1200,ship:1234,carrier:0,fulfilled:true,available:true},{name:"Computer Components",category:"Technology",need:800,ship:0,carrier:null,fulfilled:false,available:null},{name:"Insulating Membrane",category:"Technology",need:400,ship:0,carrier:0,fulfilled:false,available:false}]}};
 renderLogistics(window.logisticsFixture);
 </script></body></html>

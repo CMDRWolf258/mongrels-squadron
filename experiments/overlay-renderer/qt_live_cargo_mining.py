@@ -84,7 +84,7 @@ class InstrumentPanel(MiningPanel):
         projected=projection(frame,self.kind)
         d=projected.get(self.kind)
         scope=(frame.get("currentSystem"),d.get("status"),d.get("system")) if d else None
-        if self.widget.isVisible() and scope!=self.body: self.hide()
+        self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
             return
@@ -122,11 +122,8 @@ class InstrumentPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else: self.hide()
-            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),counts=counts,**expected(projected,self.kind))
+            self.finish_presentation(self.kind,same,scope)
+            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),ghost=self.ghost,counts=counts,**expected(projected,self.kind))
         self.page.runJavaScript(script,0,done)
 
 class CargoPanel(InstrumentPanel):

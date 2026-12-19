@@ -58,7 +58,7 @@ class CarrierPanel(MiningPanel):
         r=(c or {}).get("route",{})
         scope=(t.get("status"),t.get("destinationSystem"),t.get("estimated"),
                r.get("destination"),r.get("completedJumps"),r.get("paused")) if c else None
-        if self.widget.isVisible() and scope!=self.body: self.hide()
+        self.begin_presentation(frame,"carrier",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown("carrier_render_timeout",True)
             return
@@ -90,9 +90,6 @@ class CarrierPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else: self.hide()
+            self.finish_presentation("carrier",same,scope)
             self.report(event="carrier_frame",visible=self.widget.isVisible(),**expected(projected))
         self.page.runJavaScript(script,0,done)

@@ -11,6 +11,7 @@ import time
 from threading import Event
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
+from urllib.parse import quote
 
 from hud_website_feed import HudFeedWorker
 from inventory import stamp
@@ -63,6 +64,38 @@ def _read_error(exc,module):
     return "Raven unavailable: unexpected read failure"
 
 
+def reported_progress(client,snapshot,settings,started):
+    """Optional Raven delivery-stat estimate, not journal completion truth.
+    Only selected projects, bounded GETs, no writes or changes to requirements.
+    Never trust stats belonging to another project or retain them offline.
+    """
+    if settings.get("mode")=="off":
+        return {}
+    projects=snapshot.get("projects",[])
+    primary=snapshot.get("primary")
+    selected=(set(settings.get("selected",[])) if settings.get("source")=="manual" else
+              {primary} if primary else {p["id"] for p in projects}-set(snapshot.get("hidden",[])))
+    results={}
+    for project in [p for p in projects if p["id"] in selected][:4]:
+        if time.monotonic()-started>=25:
+            break
+        ident=project["id"]
+        try:
+            stats=client.request("/api/project/"+quote(ident,safe="")+"/stats")
+            if not isinstance(stats,dict) or str(stats.get("buildId"))!=ident:
+                continue
+            delivered=stats.get("totalCargo")
+            remaining=sum(project["need"].values())
+            if (type(delivered) is not int or not 0<=delivered<=10**9 or
+                    type(remaining) is not int or not 0<=remaining<=10**9 or delivered+remaining==0):
+                continue
+            results[ident]=100*delivered//(delivered+remaining)
+        except Exception:
+            # This optional GET cannot invalidate otherwise valid requirements.
+            break
+    return results
+
+
 def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
     module=module or core_module()
     started=time.monotonic()
@@ -91,7 +124,9 @@ def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
         module._offline_requirements(snapshot)
         if stop is None or not stop.is_set():
             module.save_offline_requirements(commander,snapshot,path=cache)
-        return "ok",{"generatedAt":snapshot["updatedAt"],"snapshot":snapshot,"offline":False}
+        progress=reported_progress(client,snapshot,read_settings(root,commander),started)
+        return "ok",{"generatedAt":snapshot["updatedAt"],"snapshot":snapshot,"offline":False,
+                     "reportedProgress":progress}
     except Exception as exc:
         error=_read_error(exc,module)
         saved=module.load_offline_requirements(commander,path=cache)
@@ -405,6 +440,13 @@ class RavenRuntime:
                               requirementsObservedAt=cached["snapshot"].get("updatedAt"))
                 if pending:
                     result["stale"]=True
+                if not pending and not result.get("reportError") and not status.get("error"):
+                    progress=cached.get("reportedProgress",{})
+                    if isinstance(progress,dict):
+                        for project in result["projects"]:
+                            estimate=progress.get(project["id"])
+                            if type(estimate) is int and 0<=estimate<=100:
+                                project["completionEstimatePct"]=estimate
         except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
             result.update(error="Raven logistics unavailable",stale=True,connected=False)
         return result

@@ -32,6 +32,8 @@ def project_logistics(data,connected):
         for key in ("buildType","system"):
             val=display_label(p.get(key))
             if val: result[key]=val
+        estimate=quantity(p.get("completionEstimatePct"))
+        if estimate is not None and estimate<=100: result["completionEstimatePct"]=estimate
         projects.append(result)
     if data.get("offlineSnapshot") is True: state="SAVED / UNVERIFIED"
     elif connected is not True: state="OFFLINE"
@@ -89,6 +91,9 @@ def sanitize_logistics(value,connected):
         for key in ("buildType","system"):
             val=display_label(p.get(key))
             if val: item[key]=val
+        estimate=quantity(p.get("completionEstimatePct"))
+        if state=="CURRENT" and estimate is not None and estimate<=100:
+            item["completionEstimatePct"]=estimate
         clean_projects.append(item)
     show_ship=row.get("showShip") is True
     show_carrier=row.get("showCarrier") is True

@@ -78,6 +78,14 @@ def sanitize(frame):
     for kind,key in (("faction","factionAlerts"),("orders","orderAlerts")):
         value=sanitize_alerts(frame.get(key),result["connected"],kind)
         if value is not None: result[key]=value
+    # Optional rendering permission is independent of data presence. Older
+    # preview clients omit it and retain their existing hide-on-idle behavior.
+    allowed=frame.get("presentationPanels")
+    if result["connected"] and isinstance(allowed,list):
+        keys=("navigation","mining","survey","own","target","carrier","logistics","cargo",
+              "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
+              "factionAlerts","orderAlerts")
+        result["presentationPanels"]=[k for k in keys if k in allowed]
     return result
 
 def sanitize_mining(value, frame):

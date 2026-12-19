@@ -84,6 +84,12 @@ try:
     wait("frame",state="ROUTE ACTIVE",visible=True)
     wait("cargo_frame",cargoState="OBSERVED HOLD",hold="284 / 395 t",free="111 t",visible=True)
     wait("miningSession_frame",miningState="ACTIVE",refined="220 t",rate="146.7 t/h",output="55,000,000 Cr",visible=True)
+    # Simulate the real Scout sidecar transition: a selected instrument
+    # remains visible with neutral placeholders until the next manifest.
+    send({**nav,"presentationPanels":["cargo"]})
+    wait("cargo_frame",cargoState="OFFLINE",visible=True,ghost=True)
+    send({**both,"presentationPanels":["cargo"]})
+    wait("cargo_frame",cargoState="OBSERVED HOLD",hold="284 / 395 t",visible=True,ghost=False)
     large=cargo_mining_frame({**state,"cargo":{**cargo,"items":[{"name":"Material "+str(i),"count":1,"missionCount":0} for i in range(12)],
             "missionNeeds":[{"name":"Material "+str(i),"faction":"Example","inHold":0,"remaining":1,"stillNeeded":1} for i in range(12)]}},connected=True,age=0,now=now)
     send({**both,"cargo":large["cargo"]})

@@ -20,7 +20,7 @@ def sanitize_own(value, connected):
     own={key:v for key,v in own.items() if v}
     if not own:
         return None
-    for key,bound in (("hullHealth",100),("maxJumpRange",1000000)):
+    for key,bound in (("hullHealth",100),("maxJumpRange",1000000),("fuelCapacity",1000000000)):
         v=number(ship.get(key),0,bound)
         if v is not None: own[key]=v
     clean={}

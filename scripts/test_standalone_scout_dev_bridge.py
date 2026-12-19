@@ -648,10 +648,13 @@ with TemporaryDirectory() as tmp:
             return []
         if path=="/api/fc/123456":
             return {"marketId":123456,"cargo":{"steel":40}}
+        if path=="/api/project/build-1/stats":
+            return {"buildId":"build-1","totalCargo":300}
         raise AssertionError("unexpected Raven read")
     with patch.object(module.RavenClient,"request",request):
         status,result=fetch_raven(directory,"Synthetic",module=module)
         assert status=="ok" and not result["offline"]
+        assert result["reportedProgress"]=={"build-1":75}
         assert all(method=="GET" and body is None for _,method,body in calls)
     # Browser-reachable public endpoints may still fail in the installed
     # runtime. Preserve the stage and sanitized reason, not exception data.
@@ -739,7 +742,7 @@ with TemporaryDirectory() as tmp:
 
     hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
     hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
-    hud.raven.worker.fetcher=Mock(return_value=("ok",{"generatedAt":now.isoformat(),"snapshot":data,"offline":False}))
+    hud.raven.worker.fetcher=Mock(return_value=("ok",{"generatedAt":now.isoformat(),"snapshot":data,"offline":False,"reportedProgress":{"build-1":75}}))
     url=hud.start()
     try:
         sample={"status":"observed","unread":False,"hudCompatibilityReady":True,
@@ -758,6 +761,8 @@ with TemporaryDirectory() as tmp:
         raven=state["colonization"]
         assert raven["connected"] and not raven["reportingEnabled"]
         assert raven["remaining"]==150 and raven["toCollect"]==90
+        assert raven["projects"][0]["completionEstimatePct"]==75
+        assert "completionEstimatePct" not in raven["projects"][1]
         assert raven["rows"][0]["ship"]==20 and raven["rows"][0]["carrier"]==40
         assert raven["construction"] and raven["autoVisible"]
         # The same sanitized read diagnostic must reach the real HUD bridge,

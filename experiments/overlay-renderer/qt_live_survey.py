@@ -44,8 +44,7 @@ class SurveyPanel(MiningPanel):
         projected = projection(frame)
         survey = projected.get("survey")
         scope = (survey["system"],survey["historicalOnly"]) if survey else None
-        if self.widget.isVisible() and scope != self.body:
-            self.hide()
+        self.begin_presentation(frame,"survey",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2:
                 self.shutdown("survey_render_timeout",True)
@@ -90,11 +89,7 @@ class SurveyPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            if same and scope:
-                self.body=scope
-                self.widget.show()
-            else:
-                self.hide()
+            self.finish_presentation("survey",same,scope)
             self.report(event="survey_frame",state=observed["state"],
                         visible=self.widget.isVisible(),count=len(rows))
         self.page.runJavaScript(script,0,done)

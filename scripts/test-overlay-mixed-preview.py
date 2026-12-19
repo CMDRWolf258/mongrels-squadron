@@ -62,7 +62,7 @@ try:
     wait("mining_frame",state="OFFLINE",visible=False)
     send(both)
     wait("frame",state="ROUTE ACTIVE",visible=True)
-    wait("mining_frame",state="BODY VERIFIED",visible=True,centerMode="RELATIVE",depositMode="NORTH-UP")
+    wait("mining_frame",state="BODY VERIFIED",visible=True,centerMode="RELATIVE",depositMode="NORTH-UP",sideBySide=True)
     send(nav)
     wait("mining_frame",state="OFFLINE",visible=False)
     # Reuse unchanged navigation, independently recover surface guidance.
