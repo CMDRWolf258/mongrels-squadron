@@ -115,6 +115,18 @@ def default_settings():
 def settings_path(root,commander):
     return Path(root)/("raven-settings-"+digest([commander.casefold()])[:24]+".json")
 
+UPDATE_REVIEW_MESSAGE="Raven reporting paused by an update; review outstanding deliveries before restarting. No automatic replay."
+
+
+def update_review_path(root,commander):
+    return Path(root)/("raven-update-review-"+digest([commander.casefold()])[:24]+".flag")
+
+
+def update_review_required(root,commander):
+    # The marker contains no key, delivery payload, or authorization to resend.
+    return update_review_path(root,commander).exists()
+
+
 def read_settings(root,commander):
     try:
         with settings_path(root,commander).open("rb") as stream:
@@ -213,7 +225,25 @@ class RavenRuntime:
             raise ValueError("Raven reporting already started")
         if self.state is None or not self.state.get("commander"):
             raise PermissionError("Current Raven commander unavailable")
+        # Manual activation already requires explicit confirmation that prior
+        # uncertain deliveries were reviewed. Clearing this advisory marker
+        # never edits the shared fingerprint ledger or replays any delivery.
+        try:
+            update_review_path(self.root,self.scope[1]).unlink(missing_ok=True)
+        except OSError:
+            raise PermissionError("Could not clear the local review marker") from None
         self.writer=RavenWriter(self.module,self.scope,key)
+
+    def mark_update_review(self):
+        if self.scope is None or self.writer is None or not self.writer.blocked:
+            raise ValueError("No blocked Raven scope")
+        if self.writer.future is not None or self.writer.queue:
+            raise ValueError("Raven reporting is not drained")
+        path=update_review_path(self.root,self.scope[1])
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open("ab") as stream:
+            stream.flush()
+            os.fsync(stream.fileno())
 
     def stop_reporting(self):
         if self.writer is not None:
@@ -362,9 +392,12 @@ class RavenRuntime:
                 "offlineSnapshot":False,"stale":False,"error":"","rows":[],"projects":[],"availableProjects":[]}
         if self.scope is None:
             return result
+        review=UPDATE_REVIEW_MESSAGE if update_review_required(self.root,self.scope[1]) else ""
         if writer is not None:
             result.update(reportQueue=len(writer.queue)+(1 if writer.future is not None else 0),
-                reportError=writer.error)
+                reportError=writer.error or review)
+        elif review:
+            result["reportError"]=review
         cached,status=self.worker.view()
         if cached is None:
             result["error"]=status.get("error") or "Raven refresh pending"
@@ -376,7 +409,7 @@ class RavenRuntime:
             data=self.preview
         result["deliveryPending"]=pending
         result["pendingCommodityKeys"]=sorted({key for values in data.get("_deliveryPending",{}).values() for key in values})
-        result["reportError"]=(writer.error if writer else "") or self.preview_error or (
+        result["reportError"]=(writer.error if writer else "") or review or self.preview_error or (
             ("Local delivery observed; Raven confirmation pending." if writer else
             "Local delivery observed; Raven confirmation pending. Reporting disabled.") if pending else "")
         result["localPreviewOnly"]=pending

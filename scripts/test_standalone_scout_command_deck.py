@@ -491,3 +491,96 @@ with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUI
     finally:
         controller.close()
 print("Distinct inline check and download failure states passed")
+
+# A previously blocked Raven writer must not prevent installing the very
+# update that fixes the reporting issue. Preserve the ledger and review flag,
+# wait for an in-flight request, and restore only the healthy website writer.
+from raven_runtime import RavenRuntime,RavenWriter,update_review_required,UPDATE_REVIEW_MESSAGE
+from update_ui import restore_reporting
+from threading import RLock
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Pilot","directory":"journal"}
+    offer={"sequence":200,"commit":"b"*40}
+    stage=root/"stage"/"MongrelScoutSetup.exe"
+    stage.parent.mkdir()
+    stage.touch()
+    old_ledger=root/"raven-reporting.sqlite3"
+    old_ledger.write_bytes(b"synthetic preserved ledger")
+    runtime=RavenRuntime(root,module=Mock(),fetcher=Mock())
+    runtime.scope=("fixture","Pilot")
+    runtime.state={"commander":"Pilot"}
+    runtime.cursor=0
+    writer=RavenWriter(runtime.module,runtime.scope,"test-raven-key")
+    runtime.writer=writer
+    writer.block("Synthetic uncertain Raven delivery")
+    writer.future=Future()
+    app=SimpleNamespace(preferences_root=root,reporting_owned=True,reporting_action=None,
+        reporting=SimpleNamespace(capture=SimpleNamespace(active=True,send_blocked=False,
+            transport=SimpleNamespace(_token="test-website-token")),telemetry=object()),
+        hud_bridge=SimpleNamespace(lock=RLock(),raven=runtime,activate_raven_reporting=Mock()),
+        website_dialog=None,raven_dialog=None,report_review_dialog=None,surveyor_action=None,
+        pending_update_setup=None,close=Mock(),integration_scope=lambda:scope,
+        request_reporting_stop=Mock(return_value=True))
+    with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199),patch(
+            "update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.matching_credential",return_value="matching"),patch(
+            "update_ui.write_resume") as receipt:
+        controller=UpdateController(app)
+        try:
+            controller.offer=offer
+            controller.staged=stage
+            assert controller.install()
+            assert controller.view()["phase"]=="draining"
+            assert not update_review_required(root,"Pilot")
+            app.close.assert_not_called()
+            receipt.assert_not_called()
+            # No marker or shutdown until the prior request has settled.
+            writer.future.set_result("uncertain")
+            assert writer.tick() and writer.blocked
+            assert not controller.poll()
+            assert runtime.writer is None
+            assert update_review_required(root,"Pilot")
+            assert not update_review_required(root,"Other")
+            assert runtime.view()["reportError"]==UPDATE_REVIEW_MESSAGE
+            receipt.assert_called_once()
+            assert receipt.call_args.args[3] and receipt.call_args.args[4] is None
+            app.request_reporting_stop.assert_called_once()
+            assert not controller.poll()
+            app.reporting_owned=False
+            app.reporting.capture=None
+            assert controller.poll() and app.pending_update_setup==stage
+            app.close.assert_called_once()
+            assert old_ledger.read_bytes()==b"synthetic preserved ledger"
+            # Even an otherwise valid previous resume receipt may not re-arm
+            # Raven while the durable scoped marker exists.
+            app.last_snapshot={"hudCompatibilityReady":True}
+            app.reader=object()
+            app.settings_text=Mock()
+            app.request_reporting_start=Mock()
+            assert restore_reporting(app,{"created":__import__("time").time(),"scope":scope,
+                "website":None,"raven":"test-digest","telemetry":False})
+            app.hud_bridge.activate_raven_reporting.assert_not_called()
+        finally:
+            controller.close()
+            runtime.close()
+    reopened=RavenRuntime(root,module=Mock(),fetcher=Mock())
+    try:
+        reopened.scope=("fixture","Pilot")
+        reopened.state={"commander":"Pilot"}
+        reopened.cursor=0
+        assert reopened.view()["reportError"]==UPDATE_REVIEW_MESSAGE
+        with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True):
+            try:
+                reopened.activate_reporting("test-raven-key",confirmed=False)
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("Unconfirmed activation cleared the review marker")
+            assert update_review_required(root,"Pilot")
+            reopened.activate_reporting("test-raven-key",confirmed=True)
+            assert not update_review_required(root,"Pilot")
+            assert reopened.writer is not None and reopened.writer.future is None
+        assert old_ledger.read_bytes()==b"synthetic preserved ledger"
+    finally:
+        reopened.close()
+print("Blocked Raven update drains without replay, restores only healthy website reporting, and retains scoped review across restart")
