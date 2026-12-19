@@ -21,30 +21,51 @@ FAILURE_INTERVAL=120
 def number(value,low,high):
     return value if type(value) in (int,float) and low<=value<=high and math.isfinite(value) else None
 
-def payload(snapshot,commander,now=None):
+# These messages contain no raw journal values or credentials.
+WAIT_REASONS={
+    "journal":"Waiting for the qualified current journal.",
+    "ship":"Waiting for the current ship's Loadout and system.",
+    "cargo":"Waiting for the current ship's cargo manifest.",
+    "status":"Waiting for fresh main-ship fuel and cargo status.",
+    "range":"Waiting for a verified current jump range and fuel capacity.",
+    "model":"Waiting for verified FSD and fuel-scoop loadout details.",
+}
+
+def evaluate(snapshot,commander,now=None):
     now=now or datetime.now(timezone.utc)
     if (not isinstance(snapshot,dict) or snapshot.get("hudCompatibilityReady") is not True
             or snapshot.get("status")!="observed" or snapshot.get("unread") is not False):
-        return None
+        return None,"journal"
     dev=project(snapshot)
     if dev["shutdownObserved"] or dev["commander"].casefold()!=commander.casefold():
-        return None
+        return None,"journal"
     ship=dict(dev["ship"])
-    raw=(snapshot.get("inventory") or {}).get("ship") or {}
+    inv=snapshot.get("inventory") or {}
+    raw=inv.get("ship") or {}
     nav=dev["navigationObservation"]["system"]
     if (not nav or not nav.get("name") or not ship["name"] or ship["shipId"] is None
-            or raw.get("source")!="Loadout" or dev["cargoCount"] is None
-            or (snapshot.get("inventory") or {}).get("cargoAwaitingSidecar")):
-        return None
-    cargo={"used":dev["cargoCount"],"updatedAt":dev["cargoObservedAt"]}
+            or raw.get("source")!="Loadout"):
+        return None,"ship"
+    if inv.get("cargoAwaitingSidecar"):
+        return None,"cargo"
+    if dev["cargoCount"] is not None:
+        cargo={"used":dev["cargoCount"],"updatedAt":dev["cargoObservedAt"]}
+    elif type(raw.get("CargoCapacity")) is int and raw["CargoCapacity"]==0 and inv.get("cargo") is None:
+        # A Loadout with no cargo racks can legitimately have no Cargo event
+        # after ShipyardSwap. Zero capacity proves an empty hold only when
+        # the same current Status independently reports zero. This projection
+        # is private to owner telemetry; don't invent a journal manifest.
+        cargo={"used":0,"updatedAt":raw.get("timestamp")}
+    else:
+        return None,"cargo"
     status=dashboard_projection(snapshot,ship,cargo,now=now)
     if not status or status.get("cargo")!=cargo["used"]:
-        return None
+        return None,"status"
     observed=stamp(status.get("timestamp"))
     arrival=stamp(nav.get("observedAt"))
     if (observed is None or arrival is None or arrival>observed
             or not 0<=(now-observed).total_seconds()<=30):
-        return None
+        return None,"status"
     fields={"currentJumpRange":number(ship.get("currentJumpRange"),0.001,1000),
         "fuel":number(status.get("fuelMain"),0,2000),
         "fuelCapacity":number(ship.get("fuelCapacity"),0.001,2000),
@@ -52,22 +73,25 @@ def payload(snapshot,commander,now=None):
         "cargo":number(cargo["used"],0,100000),
         "unladenMass":number(ship.get("unladenMass"),0.001,100000)}
     if any(v is None for v in fields.values()) or type(fields["cargo"]) is not int:
-        return None
+        return None,"range"
     model=raw.get("jumpModel") or {}
     kind=model.get("kind")
     if kind not in ("standard","sco","mkii"):
-        return None
+        return None,"model"
     model_fields={k:number(model.get(k),a,b) for k,a,b in (
-        ("optimalMass",1,1000000),("maxFuelPerJump",.01,1000),
-        ("ratingConstant",.001,1000),("powerConstant",.001,10),("guardianBoost",0,50))}
+        ("optimalMass",1,1000000),("maxFuelPerJump",.01,1000),("ratingConstant",.001,1000),
+        ("powerConstant",.001,10),("guardianBoost",0,50))}
     if any(v is None for v in model_fields.values()):
-        return None
+        return None,"model"
     scoop=ship.get("fuelScoopInstalled")
     if type(scoop) is not bool:
-        return None
+        return None,"model"
     return {"version":1,"observedAt":observed.isoformat(),"system":label(nav["name"]),
             "ship":label(ship["name"]),"shipType":label(ship["type"]),**fields,
-            "fuelScoopInstalled":scoop,"jumpModel":{"kind":kind,**model_fields}}
+            "fuelScoopInstalled":scoop,"jumpModel":{"kind":kind,**model_fields}},None
+
+def payload(snapshot,commander,now=None):
+    return evaluate(snapshot,commander,now)[0]
 
 class TelemetryPublisher:
     """Single in-flight current snapshot; shutdown joins before owner release."""
@@ -82,6 +106,7 @@ class TelemetryPublisher:
         self.pending=None
         self.confirmed=None
         self.status="waiting_for_current_ship"
+        self.waiting_reason="journal"
         self.closed=False
 
     def tick(self,snapshot):
@@ -101,7 +126,7 @@ class TelemetryPublisher:
             self.next_at=now+(INTERVAL if self.status in ("stored","older_observation") else FAILURE_INTERVAL)
         if now<self.next_at:
             return
-        data=payload(snapshot,self.transport.commander)
+        data,self.waiting_reason=evaluate(snapshot,self.transport.commander)
         if data is None:
             self.status="waiting_for_current_ship"
             return

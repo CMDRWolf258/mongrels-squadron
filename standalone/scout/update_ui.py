@@ -29,7 +29,9 @@ def update_blocker(app):
     return None
 
 # A short-lived, protected, single-use receipt from an explicit verified update.
-# Normal restarts never re-arm a reporting writer. No token is stored here.
+# Ordinary restarts never create writer authority. An unclaimed explicit
+# update receipt may survive startup interruption within its original expiry.
+# No token is stored here.
 RESUME_NAME="update-resume-v1.bin"
 RESUME_SECONDS=900
 
@@ -39,12 +41,17 @@ def credential_digest(token):
 
 
 def write_resume(root,offer,scope,website,raven,telemetry,*,codec=dpapi):
-    path=Path(root)/RESUME_NAME
-    if not (website or raven):
-        path.unlink(missing_ok=True)
-        return
     payload={"sequence":offer["sequence"],"commit":offer["commit"],"scope":scope,
              "website":website,"raven":raven,"telemetry":telemetry is True,"created":time.time()}
+    save_resume(root,payload,codec=codec)
+
+
+def save_resume(root,payload,*,codec=dpapi):
+    """Atomically retain only unclaimed services, without extending consent."""
+    path=Path(root)/RESUME_NAME
+    if not (payload["website"] or payload["raven"]):
+        path.unlink(missing_ok=True)
+        return
     raw=codec(json.dumps(payload,separators=(",",":")).encode("utf-8"),True)
     if not 0<len(raw)<=16384:
         raise OSError("Update receipt could not be protected")
@@ -61,66 +68,149 @@ def write_resume(root,offer,scope,website,raven,telemetry,*,codec=dpapi):
             temp.unlink(missing_ok=True)
 
 
-def take_resume(root,approved,*,codec=dpapi):
+def take_resume(root,approved,*,codec=dpapi,retain=False):
     path=Path(root)/RESUME_NAME
     try:
         with path.open("rb") as f:
             raw=f.read(16385)
-        path.unlink()
-        if not (approved and updater.REPORTING_CAPABLE and 0<len(raw)<=16384):
-            return None
-        data=json.loads(codec(raw,False))
-        if (data["sequence"]!=updater.BUILD_SEQUENCE or data["commit"]!=updater.BUILD_COMMIT
-                or not 0<=time.time()-data["created"]<=RESUME_SECONDS
-                or not isinstance(data["scope"],dict)
-                or not (data["website"] or data["raven"])):
-            return None
+    except OSError:
+        return None
+    data=None
+    try:
+        if approved and updater.REPORTING_CAPABLE and 0<len(raw)<=16384:
+            candidate=json.loads(codec(raw,False))
+            if (candidate["sequence"]==updater.BUILD_SEQUENCE and candidate["commit"]==updater.BUILD_COMMIT
+                    and 0<=time.time()-candidate["created"]<=RESUME_SECONDS
+                    and isinstance(candidate["scope"],dict)
+                    and (candidate["website"] or candidate["raven"])):
+                data=candidate
+        # An interrupted initial startup must not discard the still-valid
+        # receipt. The desktop instance lock prevents concurrent consumers.
+        # Each service claims its portion durably immediately before arming.
+        if data is None or not retain:
+            path.unlink(missing_ok=True)
         return data
     except (OSError,ValueError,TypeError,KeyError,UnicodeError):
+        try: path.unlink(missing_ok=True)
+        except OSError: pass
         return None
 
+
+def claim_resume(root,receipt,service,*,persist,codec=dpapi):
+    """Clear a service before granting authority, not after an external write."""
+    if receipt.get(service) is None:
+        return True
+    remaining={**receipt,service:None}
+    if persist:
+        try:
+            save_resume(root,remaining,codec=codec)
+        except (OSError,ValueError):
+            return False
+    receipt[service]=None
+    return True
+
+
+def cancel_resume(app,service,*,codec=dpapi):
+    receipt=getattr(app,"update_resume",None)
+    if receipt is None or not receipt.get(service):
+        return True
+    if claim_resume(app.preferences_root,receipt,service,persist=True,codec=codec):
+        if service=="raven":
+            app.raven_restore_status="cancelled"
+        return True
+    # A failed durable cancellation must never grant authority in this run.
+    receipt[service]=None
+    try:
+        (app.preferences_root/RESUME_NAME).unlink(missing_ok=True)
+        receipt["website"]=receipt["raven"]=None
+        return True
+    except OSError:
+        receipt["invalidated"]="cancelled"
+        if service=="raven":
+            app.raven_restore_status="storage_failed"
+        return False
 
 def matching_credential(root,store,digest):
     token,state=store(root).load()
     return token if state=="loaded" and digest and credential_digest(token)==digest else None
 
 
-def restore_reporting(app,receipt):
-    """Restore each healthy writer once, waiting for qualified bridge evidence."""
-    if time.time()-receipt["created"]>RESUME_SECONDS:
-        app.reporting_message="Update reporting restore expired; reconnect when ready."
+def restore_reporting(app,receipt,*,persist=False,codec=dpapi):
+    """Restore each healthy writer once after a settled, scoped journal read."""
+    def claim(service):
+        return claim_resume(app.preferences_root,receipt,service,persist=persist,codec=codec)
+
+    def finish(reason):
+        if receipt.get("raven"):
+            app.raven_restore_status=reason
+        if persist:
+            try:
+                (app.preferences_root/RESUME_NAME).unlink(missing_ok=True)
+            except OSError:
+                receipt["invalidated"]=reason
+                app.raven_restore_status="storage_failed"
+                return False
+        receipt["website"]=receipt["raven"]=None
         return True
+
+    if receipt.get("invalidated"):
+        return finish(receipt["invalidated"])
+    if not 0<=time.time()-receipt["created"]<=RESUME_SECONDS:
+        app.reporting_message="Update reporting restore expired; reconnect when ready."
+        return finish("expired")
+    if not (receipt.get("website") or receipt.get("raven")):
+        return True
+    if receipt.get("raven"):
+        app.raven_restore_status="waiting"
     snap=app.last_snapshot or {}
     if (not snap.get("hudCompatibilityReady") or app.reader is None
-            or app.reporting_action is not None or app.surveyor_action is not None):
+            or app.reporting_action is not None or app.surveyor_action is not None
+            or getattr(app,"future",None) is not None):
         return False
     if app.integration_scope()!=receipt["scope"]:
         app.reporting_message="Update reporting restore skipped: commander or journal folder changed."
-        return True
+        return finish("scope_changed")
     if receipt["website"]:
         token=matching_credential(app.preferences_root,CredentialStore,receipt["website"])
-        # Each writer is restored at most once, even while waiting for the
-        # other bridge to qualify. A website action can complete asynchronously.
-        receipt["website"]=None
+        if not claim("website"):
+            app.reporting_message="Waiting to protect update reporting restore."
+            return False
         if not token or not app.request_reporting_start(token,confirmed=True,resume_pending=True,
                                               share_telemetry=receipt["telemetry"]):
             app.reporting_message="Update website reporting restore needs review."
+        # Starting website ownership polls the same reader. Do not arm Raven
+        # until that transition has finished and the next bridge is qualified.
+        if app.reporting_action is not None:
+            return False
     if receipt["raven"]:
         key=matching_credential(app.preferences_root,RavenCredentialStore,receipt["raven"])
         bridge=app.hud_bridge
         from raven_runtime import update_review_required
         commander=receipt["scope"]["commander"]
-        if not key or update_review_required(app.preferences_root,commander):
+        if not key:
+            outcome="credential_changed"
+        elif update_review_required(app.preferences_root,commander):
             outcome="review"
         elif bridge is None and getattr(app,"restore_pending",False):
             return False
         elif bridge is None:
             outcome="unavailable"
         else:
-            outcome=bridge.resume_raven_reporting(key,commander)
+            # Claim only when the bridge has verified the current session and
+            # cursor. Do not consume the protected permission on a wait.
+            if persist:
+                outcome=bridge.resume_raven_reporting(key,commander,claim=lambda:claim("raven"))
+            else:
+                outcome=bridge.resume_raven_reporting(key,commander)
             if outcome=="waiting":
                 return False
-        receipt["raven"]=None
+            if outcome=="storage_failed":
+                app.raven_restore_status=outcome
+                return False
+        if not claim("raven"):
+            app.raven_restore_status="storage_failed"
+            return False
+        app.raven_restore_status=outcome
         if outcome!="restored":
             app.settings_text.set("Update Raven restore needs review. Saved key was retained.")
         else:
@@ -325,7 +415,8 @@ class UpdateController:
         if self.staged is not None:
             shutil.rmtree(self.staged.parent,ignore_errors=True)
             self.staged=None
-        if not getattr(self.app,"pending_update_setup",None):
+        pending=getattr(self.app,"update_resume",None)
+        if not getattr(self.app,"pending_update_setup",None) and not (pending and (pending.get("website") or pending.get("raven"))):
             try: (self.app.preferences_root/RESUME_NAME).unlink(missing_ok=True)
             except OSError: pass
         self.offer=None

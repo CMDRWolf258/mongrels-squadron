@@ -96,8 +96,13 @@ class RavenDialog:
                 "and previous uncertain deliveries have been reviewed. Only new observations will be sent.",
                 parent=self.window):
             return
+        from update_ui import cancel_resume
+        if not cancel_resume(self.app,"raven"):
+            self.status.set("Could not clear the saved update restore receipt; check local storage.")
+            return
         try:
             bridge.activate_raven_reporting(key,confirmed=True)
+            self.app.raven_restore_status=None
             self.status.set("Raven reporting armed. Healthy reporting will resume after verified updates. Server acceptance is not yet verified.")
         except (ValueError,PermissionError):
             self.status.set("Raven reporting could not start. Check the current journal and handoff.")
@@ -106,13 +111,14 @@ class RavenDialog:
 
     def stop(self):
         # A manual stop also cancels a not-yet-qualified update restoration.
-        receipt=getattr(self.app,"update_resume",None)
-        if receipt is not None:
-            receipt["raven"]=None
+        from update_ui import cancel_resume
+        cancelled=cancel_resume(self.app,"raven")
         bridge=getattr(self.app,"hud_bridge",None)
         if bridge is not None:
             bridge.stop_raven_reporting()
-        self.status.set("Raven reporting stopped and drained. Review any uncertain deliveries before changing owners.")
+        self.app.raven_restore_status=None if cancelled else "storage_failed"
+        self.status.set("Raven reporting stopped and drained. Review any uncertain deliveries before changing owners." if cancelled
+                        else "Raven stopped, but the update receipt could not be removed. Check local storage before restarting.")
 
     def close(self):
         if not self.closed:

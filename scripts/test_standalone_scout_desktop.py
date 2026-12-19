@@ -882,6 +882,13 @@ for raven,state,tone in (
 ):
     row=next(r for r in project(snap,{**bridge,"colonization":raven},bridge_open=True,age=1)["services"] if r["label"]=="Raven Colonial")
     assert row["state"]==state and row["tone"]==tone
+waiting={**snap,"ravenUpdateRestore":"waiting","reportingRuntime":{"shipTelemetry":{
+    "enabled":True,"status":"waiting_for_current_ship","waitingReason":"cargo"}}}
+rows={r["label"]:r for r in project(waiting,bridge,bridge_open=True,age=1)["services"]}
+assert rows["Raven Colonial"]["state"]=="Restoring"
+assert "cargo manifest" in rows["Scout Link"]["detail"]
+rows={r["label"]:r for r in project({**waiting,"ravenUpdateRestore":"scope_changed"},bridge,bridge_open=True,age=1)["services"]}
+assert rows["Raven Colonial"]["state"]=="Review" and "changed" in rows["Raven Colonial"]["detail"]
 assert v["mining"][1]=="200 t" and v["exploration"][1]=="8" and v["navigation"][1]=="Next"
 assert project({**snap,"dashboardOutbox":{"status":"unavailable","states":{}}},None,age=1)["pending"]=="—"
 assert project(snap,bridge,age=10)["commander"]=="Commander not observed"

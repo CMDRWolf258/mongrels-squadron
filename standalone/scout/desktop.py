@@ -105,6 +105,7 @@ class Desktop:
         from update_ui import UpdateController
         self.update_controller=UpdateController(self)
         self.update_resume=None
+        self.raven_restore_status=None
         self.last_snapshot = None
         self.command_deck_preview = None
         from lifecycle import load_deck_preferences,primary_deck_on_launch
@@ -444,7 +445,11 @@ class Desktop:
             from statistics_ui import scope_for
             if age is None or age>5 or scope_for(self)!=dialog.scope:
                 dialog.close()
-        shell.refresh(self.last_snapshot,state,age)
+        snapshot=self.last_snapshot
+        restore_status=getattr(self,"raven_restore_status",None)
+        if restore_status is not None:
+            snapshot={**(snapshot or {}),"ravenUpdateRestore":restore_status}
+        shell.refresh(snapshot,state,age)
         deck=getattr(self,"command_deck_preview",None)
         self.advance_deck_focus()
         if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
@@ -459,7 +464,7 @@ class Desktop:
             # Same detached bridge publication as the native summary; avoid mixing revisions.
             action=getattr(self,"reporting_action",None)
             try:
-                deck.publish(frame(self.last_snapshot,preview_state,age=age,bridge_open=bridge is not None,
+                deck.publish(frame(snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
                     restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),
                     updates=self.update_controller.view(),controls={
@@ -484,6 +489,9 @@ class Desktop:
                 or getattr(self,"surveyor_active",False) or getattr(self,"surveyor_action",None) is not None):
             self.settings_text.set("Stop reporting and persistent Surveyor before changing the journal folder.")
             return
+        from update_ui import cancel_resume
+        cancel_resume(self,"website")
+        cancel_resume(self,"raven")
         if self.dev_bridge is not None:
             self.dev_bridge.commands.disable()
         self.directory = Path(directory).absolute()
@@ -655,7 +663,7 @@ class Desktop:
             self.restore_integrations()
         if getattr(self,"update_resume",None) is not None:
             from update_ui import restore_reporting
-            if restore_reporting(self,self.update_resume):
+            if restore_reporting(self,self.update_resume,persist=True):
                 self.update_resume=None
         if getattr(self,"surveyor_action",None) is not None:
             self.root.after(POLL_MS,self.tick)
@@ -709,6 +717,10 @@ class Desktop:
                 or getattr(getattr(self,"update_controller",None),"phase",None)=="draining"
                 or getattr(self,"surveyor_action",None) is not None):
             return False
+        from update_ui import cancel_resume
+        if not cancel_resume(self,"website"):
+            self.reporting_message="Could not clear the saved update restore receipt; check local storage."
+            return False
         args=(self.reporting,self.reader,self.future,token,resume_pending is True)
         if share_telemetry is True:
             args+=(True,)
@@ -717,6 +729,10 @@ class Desktop:
         return True
 
     def request_reporting_stop(self):
+        from update_ui import cancel_resume
+        cancelled=cancel_resume(self,"website")
+        if not cancelled:
+            self.reporting_message="Could not clear the saved update restore receipt; check local storage."
         if self.closed or self.reporting_action is not None or not self.reporting_owned:
             return False
         self.reporting.request_stop()
@@ -970,6 +986,8 @@ class Desktop:
         if warn is None:
             warn=lambda title,message:messagebox.showwarning(title,message,parent=self.root)
         if getattr(self,"restore_pending",False) and self.hud_bridge is None:
+            from update_ui import cancel_resume
+            cancel_resume(self,"raven")
             self.restore_pending=False
             self.restore_surveyor_pending=None
             self.remember_integrations(False)
@@ -978,6 +996,8 @@ class Desktop:
         self.restore_pending=False
         self.restore_surveyor_pending=None
         if self.hud_bridge is not None:
+            from update_ui import cancel_resume
+            cancel_resume(self,"raven")
             self.remember_integrations(False)
             self.close_hud_bridge()
             return
@@ -1309,12 +1329,15 @@ def main():
         app = Desktop(root, args.journal_dir or saved or default_directory(), preferences_root, status,
                       show_window=args.show_window, dev_bridge=dev_bridge, bridge_url=bridge_url)
         from update_ui import take_resume
-        # The protected receipt is minted only by a verified update and is
-        # bound to this exact build. A normal shortcut launch of the new
-        # installed build must not discard it if Setup's launch was interrupted.
-        app.update_resume=take_resume(preferences_root,not args.dev_bridge)
+        # Retain unclaimed portions until their current writer scope is ready;
+        # a restart during initial journal catch-up must not lose consent.
+        app.update_resume=take_resume(preferences_root,not args.dev_bridge,retain=True)
         if app.update_resume:
             app.reporting_message="Restoring previous update connections when the current journal is verified…"
+            if app.update_resume.get("raven"):
+                app.raven_restore_status="waiting"
+        if args.resume_update and app.raven_restore_status is None:
+            app.raven_restore_status="not_carried"
         app.deck_legacy_override=args.legacy_ui
         if not args.legacy_ui:
             if args.command_deck_preview:

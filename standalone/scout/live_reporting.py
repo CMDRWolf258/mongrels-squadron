@@ -665,5 +665,6 @@ class ReportingWorker:
     def summary(self):
         result=self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
         result["shipTelemetry"]={"enabled":self.telemetry is not None,
-            "status":self.telemetry.status if self.telemetry is not None else "disabled"}
+            "status":self.telemetry.status if self.telemetry is not None else "disabled",
+            "waitingReason":getattr(self.telemetry,"waiting_reason",None)}
         return result
