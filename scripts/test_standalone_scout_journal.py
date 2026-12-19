@@ -456,3 +456,62 @@ with TemporaryDirectory() as directory:
     assert not reader.reporting_evidence(reader.poll())
     assert surveyor.status!="active"
 print("Persistent Surveyor split append continuity and actual gap rejection passed")
+
+# A future-stamped record is held at its exact live cursor until Windows UTC
+# catches up; neither cached identity, Surveyor nor reporting is advanced.
+from datetime import timedelta
+from unittest.mock import patch
+from report_cutover import CutoverCapture
+with TemporaryDirectory() as directory:
+    root=Path(directory)
+    path=root/"Journal.2026-12-13T120000.01.log"
+    wall=[datetime.now(timezone.utc)]
+    class Clock(datetime):
+        @classmethod
+        def now(cls,tz=None):
+            return wall[0] if tz else wall[0].replace(tzinfo=None)
+    def row(kind,when=None,**fields):
+        return (json.dumps({"event":kind,"timestamp":(when or wall[0]).isoformat(),**fields})+"\n").encode()
+    def append(raw):
+        with path.open("ab") as f:f.write(raw)
+    append(row("Fileheader",gameversion="4.5.0.2",part=1)+row("LoadGame",Commander="Synthetic",
+        GameMode="Open",Ship="sidewinder",ShipID=42)+row("Location",StarSystem="Diaba",SystemAddress=123))
+    reader=JournalReader(root,shadow_surveyor=ContinuityShadow())
+    with patch("journal_reader.datetime",Clock),patch("hud_observation.datetime",Clock),patch("persistent_surveyor.datetime",Clock):
+        reader.poll()
+        append(row("Cargo",Vessel="Ship",Count=0,Inventory=[]))
+        initial=reader.poll()
+        assert reader.reporting_evidence(initial)
+        cap=CutoverCapture(root/"prefs",clock=lambda:wall[0])
+        cap.arm(reader,initial)
+        surveyor=PersistentSurveyor(root)
+        surveyor.status="active";surveyor.scope=surveyor.context(reader);surveyor.current=("Diaba","123")
+        surveyor.ledger=Mock();surveyor.ledger.SURVEY_EVENTS={"FSSDiscoveryScan"}
+        surveyor.ledger.snapshot.return_value={"system":{"address":"123"}}
+        reader.persistent_surveyor=surveyor
+        cursor=reader.offset
+        award=row("Bounty",when=wall[0]+timedelta(seconds=2),TotalReward=150)
+        append(award+row("FSSDiscoveryScan",when=wall[0]+timedelta(seconds=2),SystemAddress=123,BodyCount=2))
+        for _ in range(2):
+            result=reader.poll()
+            assert result["journalClock"]=="waiting" and result["liveAppendCatchup"]
+            assert not reader.reporting_evidence(result) and cap.active and cap.offset==cursor==reader.offset
+            assert not [e for e in result["hudObservation"]["events"] if e["type"]=="bounty.awarded"]
+            surveyor.ledger.apply.assert_not_called()
+        wall[0]+=timedelta(seconds=3)
+        result=reader.poll()
+        assert cap.active and result["journalClock"] is None and reader.reporting_evidence(result,now=wall[0])
+        rewards=[e["totalReward"] for e in result["hudObservation"]["events"] if e["type"]=="bounty.awarded"]
+        assert rewards==[150]
+        surveyor.ledger.apply.assert_called_once()
+        assert cap.offset==reader.offset
+        reader.poll();surveyor.ledger.apply.assert_called_once()
+        # Large clock violations remain a blocker; no future bounty is sent,
+        # and no legitimate writer learns authority from the clock adjustment.
+        append(row("Bounty",when=wall[0]+timedelta(seconds=90),TotalReward=999))
+        result=reader.poll()
+        assert result["journalClock"]=="ahead" and not result["liveAppendCatchup"]
+        assert cap.reason=="journal_clock_ahead" and not cap.active
+        assert surveyor.status=="journal_clock_ahead"
+        cap.close()
+print("Bounded journal clock wait preserves live capture and Surveyor without accepting future rewards")

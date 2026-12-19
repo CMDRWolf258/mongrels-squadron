@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from time import monotonic
 from datetime import datetime, timezone
 from inventory import ShipInventory
 from shadow_intelligence import ShadowIntelligence
@@ -29,6 +30,7 @@ MAX_STATUS = 64 * 1024
 MAX_REPLAY_PARTS = 16
 MAX_PRIOR_BYTES = 64 * 1024 * 1024
 MAX_CLI_POLLS = 64
+MAX_CLOCK_WAIT = 30
 JOURNAL_NAME = re.compile(r"Journal\.\d{4}-\d{2}-\d{2}T\d{6}\.\d+\.log\Z", re.I)
 
 
@@ -200,6 +202,8 @@ class JournalReader:
         self.local_intelligence=None
         self._caught_up=False
         self._append_continuity=False
+        self._clock_wait=None
+        self._clock_blocked=False
         self._fresh_append=None
         self.hud=HudObservation()
         self.mission_intelligence=MissionIntelligence()
@@ -210,6 +214,8 @@ class JournalReader:
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self._caught_up=False
         self._append_continuity=False
+        self._clock_wait=None
+        self._clock_blocked=False
         if not preserve_surveyor:
             self._fresh_append=None
             self.hud.reset()
@@ -452,6 +458,26 @@ class JournalReader:
                         if self.report_capture is not None:
                             self.report_capture.halt("journal_gap")
                     if isinstance(event, dict):
+                        # Elite can stamp a complete record slightly ahead of the
+                        # local PC. Wait at the exact append cursor before *any*
+                        # observation or capture; never accept future reports.
+                        when=stamp(event.get("timestamp"))
+                        ahead=(when-datetime.now(timezone.utc)).total_seconds() if when else 0
+                        if appending and newest==latest and ahead>0:
+                            key=(identity,start,sha256(line).hexdigest())
+                            if self._clock_wait is None or self._clock_wait[0]!=key:
+                                self._clock_wait=(key,monotonic())
+                            self._clock_blocked=(ahead>MAX_CLOCK_WAIT
+                                or monotonic()-self._clock_wait[1]>=MAX_CLOCK_WAIT)
+                            if self._clock_blocked:
+                                if self.report_capture is not None:
+                                    self.report_capture.halt("journal_clock_ahead")
+                                if self.persistent_surveyor is not None and self.persistent_surveyor.status=="active":
+                                    self.persistent_surveyor.pause("journal_clock_ahead")
+                            self.offset=start
+                            break
+                        self._clock_wait=None
+                        self._clock_blocked=False
                         previous_commander = self.observation.commander
                         self.observation.accept(event)
                         if previous_commander != self.observation.commander:
@@ -564,13 +590,15 @@ class JournalReader:
                         self.snapshot_preview.resolve(self.directory)
                         if self.report_capture is not None and self.report_capture.active and "market" in self.snapshot_preview.latest:
                             self.report_capture.delayed_market(self.snapshot_preview.sources.get("market"),self.snapshot_preview.latest["market"])
-                self._caught_up=not replaying and size==self.offset and not self.partial_line and not self.discarding
+                self._caught_up=not replaying and size==self.offset and not self.partial_line and not self.discarding and self._clock_wait is None
                 self._append_continuity=bool(appending and not replaying and not self.discarding
                     and not self.observation.shutdown_observed and not (self.activity and self.activity.gap))
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
         except OSError:
             self._caught_up=False
             self._append_continuity=False
+            self._clock_wait=None
+            self._clock_blocked=False
             self._fresh_append=None
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
@@ -607,7 +635,9 @@ class JournalReader:
         result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
                 "unread": unread, "replayingPriorPart": replaying,
                 "liveAppendCatchup": bool(status=="observed" and unread and not replaying
-                    and self._append_continuity and self._fresh_append), "observation": asdict(self.observation)
+                    and self._append_continuity and self._fresh_append and not self._clock_blocked),
+                "journalClock": ("ahead" if self._clock_blocked else "waiting" if self._clock_wait else None),
+                "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
                 "hudObservation":self.hud.view() if status=="observed" else None,
