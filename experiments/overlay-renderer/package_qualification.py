@@ -103,19 +103,29 @@ def main():
                         earned:document.getElementById('factionEarned').textContent
                     })""" if key=="bounties" else """(() => {
                         const f={schema:1,connected:true,target:{verifiedTarget:true,pilotName:'Qualification contact',ship:'Chieftain',legalStatus:'Warrant',bounty:1000}};
+                        // Simulate Windows Animation effects OFF on every runner.
+                        const originalMatchMedia=window.matchMedia;
+                        window.matchMedia=()=>({matches:true});
+                        document.documentElement.dataset.motion='system';
                         renderShipCombat(f);
-                        const first=activeAlert?.[0], reduced=matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='off';
-                        const started=reduced?!first:!!first&&!document.getElementById('targetAlert').hidden;
+                        const suppressed=!activeAlert&&document.getElementById('targetAlert').hidden;
+                        document.documentElement.dataset.motion='on';
+                        f.target.pilotName='Override contact';
+                        renderShipCombat(f,true);
+                        const deferred=targetAlertPending()&&!activeAlert&&document.getElementById('targetAlert').hidden;
+                        const started=presentTargetAlert()==='animated';
+                        const first=activeAlert?.[0];
                         const duration=first?.effect.getTiming().duration??null;
-                        f.target.bounty=1100;renderShipCombat(f);
+                        f.target.bounty=1100;renderShipCombat(f,true);presentTargetAlert();
                         const same=activeAlert?.[0]===first;
                         stopTargetAlert();renderShipCombat(f);
                         const quiet=document.getElementById('targetAlert').hidden;
                         f.target.legalStatus='Wanted';renderShipCombat(f);
-                        const next=reduced?!activeAlert:!!activeAlert;
+                        const next=!!activeAlert;
                         document.documentElement.dataset.motion='off';renderShipCombat(f);
                         const off=document.getElementById('targetAlert').hidden;
-                        return JSON.stringify({reduced,started,duration,same,quiet,next,off,status:document.getElementById('legalStatus').textContent});
+                        window.matchMedia=originalMatchMedia;
+                        return JSON.stringify({suppressed,deferred,started,duration,same,quiet,next,off,status:document.getElementById('legalStatus').textContent});
                     })()"""
                     timer.start(5000)
                     studio.page.runJavaScript(test_script,0,done)
@@ -127,11 +137,73 @@ def main():
                         assert checked=={"name":"Example faction","unclaimed":"2,810,000 Cr","earned":"1,320,000 Cr"},checked
                         result["issuerBountyPreview"]=True
                     else:
-                        assert checked["duration"]==(None if checked["reduced"] else 2300),checked
-                        assert all(checked[k] for k in ("started","same","quiet","next","off")),checked
+                        assert checked["duration"]==2300,checked
+                        assert all(checked[k] for k in ("suppressed","deferred","started","same","quiet","next","off")),checked
                         assert checked["status"]=="WANTED",checked
                         result["targetAlertPreview"]=True
                 result["rendered"].append(key)
+            # Exercise the live renderer, not just the already-visible Studio
+            # preview. A compact, initially oversized window must fit before
+            # a real alert is consumed, even with OS reduced motion enabled.
+            from types import SimpleNamespace
+            from qt_live_combat import TargetPanel
+            from studio_layout import defaults,replace_panel,save as save_layout
+            from studio_runtime import placements
+            assert studio.selection()[1]=="target" and studio.motion.findData("on")>=0
+            studio.motion.setCurrentIndex(studio.motion.findData("on"))
+            assert studio.panel()["motion"]=="on"
+            studio.revert();studio.preview_timer.stop()
+            target_layout=Path(tmp)/"target-test.json"
+            cfg=defaults();cfg["enabled"]=True
+            cfg=replace_panel(cfg,"combat","target",{"visible":True,"width":.10,"height":.10,
+                                                     "scale":1.5,"motion":"on"})
+            save_layout(target_layout,cfg)
+            area=app.primaryScreen().availableGeometry()
+            screen_rect=(area.x(),area.y(),area.width(),area.height())
+            placement=placements(target_layout,"combat",["target"],{"wide":screen_rect},"wide")["target"]
+            assert placement["motion"]=="on"
+            # Be deterministic even on runners with unusually large displays.
+            placement["rect"]=(area.x(),area.y(),min(300,area.width()),min(240,area.height()))
+            payload={"schema":1,"connected":True,"currentSystem":"Synthetic system","presentationPanels":["target"],
+                     "target":{"verifiedTarget":True,"pilotName":"Synthetic live contact","ship":"Chieftain",
+                               "legalStatus":"Wanted","bounty":1000}}
+            box=SimpleNamespace(closed=False,current=lambda:payload)
+            native_events=[];errors=[]
+            panel=TargetPanel(root,studio.web_profile,area,box,lambda **row:native_events.append(row),
+                              lambda *args:errors.append(args),placement=placement)
+            def pump(predicate,tick=False):
+                deadline=time.monotonic()+12
+                while time.monotonic()<deadline and not errors:
+                    app.processEvents()
+                    if tick: panel.tick(payload)
+                    if predicate(): return
+                    time.sleep(.015)
+                raise AssertionError({"nativeTargetErrors":errors,"events":native_events[-12:]})
+            try:
+                pump(lambda:panel.loaded)
+                assert not panel.widget.isVisible()
+                # Override the browser preference inside this isolated test page.
+                replies=[]
+                panel.page.runJavaScript("window.matchMedia=()=>({matches:true});document.documentElement.dataset.motion",
+                                        0,replies.append)
+                pump(lambda:bool(replies))
+                assert replies==["on"],replies
+                def alerts(): return [e for e in native_events if e.get("event")=="target_alert"]
+                pump(lambda:len(alerts())==1,tick=True)
+                assert alerts()[0]["status"]=="animated" and alerts()[0]["visible"] and not alerts()[0]["ghost"],native_events
+                first_index=native_events.index(alerts()[0])
+                assert any(e.get("event")=="studio_auto_fit" for e in native_events[:first_index]),native_events
+                assert any(e.get("event")=="target_frame" and e.get("visible") and not e.get("ghost")
+                           for e in native_events[:first_index]),native_events
+                payload["target"]={**payload["target"],"bounty":1200}
+                pump(lambda:panel.last is not None and panel.last[0].get("target",{}).get("bounty")==1200,tick=True)
+                assert len(alerts())==1
+                payload["target"]={**payload["target"],"legalStatus":"Warrant"}
+                pump(lambda:len(alerts())==2,tick=True)
+                assert all(e["status"]=="animated" and e["visible"] and not e["ghost"] for e in alerts()),alerts()
+                result["targetAlertLive"]=True
+            finally:
+                panel.hide();panel.widget.deleteLater();app.processEvents()
             # Exercise the packaged on-desktop guide with actual QWidget
             # geometry and native mouse-event handlers, then revert the draft.
             studio.instrument.setCurrentIndex(studio.instrument.findData("navigation"))

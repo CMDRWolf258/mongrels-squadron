@@ -1,6 +1,6 @@
 """Allowlisted renderer appearance; no config persistence or production settings."""
 APPEARANCES=("standard","glass","contrast")
-MOTION=("system","off")
+MOTION=("system","off","on")
 
 def appearance_html(html,appearance="standard",motion="system"):
     if appearance not in APPEARANCES or motion not in MOTION:

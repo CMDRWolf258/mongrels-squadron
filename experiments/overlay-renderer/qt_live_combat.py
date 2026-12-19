@@ -52,8 +52,32 @@ class CombatPanel(MiningPanel):
             self.shutdown(self.kind+"_page_load_failed",True)
             return
         self.loaded=True
+        self.alert_pending=False
         self.page.setVisible(True)
         self.report(event=self.kind+"_ready",visible=self.widget.isVisible())
+
+    def present_alert(self):
+        if (self.kind!="target" or not self.alert_pending or self.pending
+                or not self.widget.isVisible() or self.ghost or self.body is None):
+            return
+        latest=self.box.current()
+        if self.last!=(project(latest,self.kind),latest.get("currentSystem")):
+            return
+        # Run only after the verified native window has been shown. A hidden
+        # viewport returns "waiting" and retries without consuming this alert.
+        self.pending,self.started=True,time.monotonic()
+        def done(status):
+            self.pending=False
+            if self.box.closed:
+                self.hide()
+                return
+            self.alert_pending=status=="waiting"
+            if status in ("animated","reduced-motion"):
+                self.report(event="target_alert",status=status,
+                            visible=self.widget.isVisible(),ghost=self.ghost)
+            elif status not in ("none","waiting"):
+                self.report(event="target_alert_unavailable")
+        self.page.runJavaScript("presentTargetAlert()",0,done)
 
     def tick(self,frame):
         if not self.loaded:
@@ -70,11 +94,12 @@ class CombatPanel(MiningPanel):
             return
         signature=(projected,frame.get("currentSystem"))
         if signature==self.last:
+            self.present_alert()
             return
         self.page.setVisible(True)
         self.pending,self.started=True,time.monotonic()
         raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
-        script="window.renderShipCombat(JSON.parse("+json.dumps(raw)+"))"
+        script="window.renderShipCombat(JSON.parse("+json.dumps(raw)+"),true)"
         name_id="shipName" if self.kind=="own" else "targetName"
         script+=f"""; JSON.stringify({{
             state:document.getElementById('{self.kind}State').textContent,
@@ -82,6 +107,8 @@ class CombatPanel(MiningPanel):
             shield:document.getElementById('shieldValue')?.dataset.state??null,
             fuelPercent:document.getElementById('fuelPercent')?.textContent??null,
             pipWidths:Array.from(document.querySelectorAll('.pip-bar b'),e=>e.style.width),
+            alertPending:targetAlertPending(),
+            legalStatus:document.getElementById('legalStatus')?.textContent??null,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1
         }})"""
@@ -104,11 +131,14 @@ class CombatPanel(MiningPanel):
                         raise ValueError("combat_gauge_mismatch")
                 if (observed.get("state")!=state or observed.get("name")!=name
                         or type(observed.get("fits")) is not bool
+                        or type(observed.get("alertPending")) is not bool
+                        or self.kind=="target" and observed.get("legalStatus")!=str((data or {}).get("legalStatus") or "—").strip().upper()
                         or self.kind=="own" and observed.get("shield")!=(shield or "unknown")):
                     raise ValueError("combat_render_mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
+            self.alert_pending=self.kind=="target" and observed["alertPending"]
             latest=self.box.current()
             same=project(latest,self.kind)==projected and latest.get("currentSystem")==frame.get("currentSystem")
             before=self.view.zoomFactor()
@@ -118,6 +148,8 @@ class CombatPanel(MiningPanel):
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
             self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost)
+            if same:
+                self.present_alert()
         self.page.runJavaScript(script,0,done)
 
 class OwnShipPanel(CombatPanel):
