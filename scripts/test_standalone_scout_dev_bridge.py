@@ -871,7 +871,24 @@ with TemporaryDirectory() as tmp:
             raise AssertionError("Closed Raven release gate accepted")
         except PermissionError:
             pass
-        add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":20}])
+        # A partially written live record must neither publish HUD state nor
+        # discard the Raven cursor, and the completed record is processed once.
+        same_scope=hud.raven.scope
+        cursor=hud.raven.cursor
+        writer=Mock()
+        hud.raven.writer=writer
+        record=(json.dumps({"event":"ColonisationContribution","timestamp":datetime.now(timezone.utc).isoformat(),
+            "MarketID":42,"Contributions":[{"Name":"Steel","Amount":20}]})+"\n").encode()
+        with journal.open("ab") as stream: stream.write(record[:-5])
+        for _ in range(2):
+            _,partial=desktop.Desktop.read(reader,directory)
+            assert partial["unread"] and partial["liveAppendCatchup"] and not partial["hudCompatibilityReady"]
+            hud.publish(partial)
+            assert hud.state is None and hud.raven.scope==same_scope and hud.raven.cursor==cursor
+            assert hud.raven.writer is writer
+            writer.tick.assert_not_called()
+        hud.raven.writer=None
+        with journal.open("ab") as stream: stream.write(record[-5:])
         add("Undocked",StationName="Port One",MarketID=42,StationType="Coriolis")
         _,sample=desktop.Desktop.read(reader,directory)
         events=[row for row in sample["hudObservation"]["ravenEvents"] if row["entry"]["event"]=="ColonisationContribution"]

@@ -199,6 +199,7 @@ class JournalReader:
         self.report_capture=None
         self.local_intelligence=None
         self._caught_up=False
+        self._append_continuity=False
         self._fresh_append=None
         self.hud=HudObservation()
         self.mission_intelligence=MissionIntelligence()
@@ -208,6 +209,7 @@ class JournalReader:
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self._caught_up=False
+        self._append_continuity=False
         if not preserve_surveyor:
             self._fresh_append=None
             self.hud.reset()
@@ -360,7 +362,9 @@ class JournalReader:
                 prior_complete=self._caught_up
                 stat = os.fstat(stream.fileno())
                 identity = (stat.st_dev, stat.st_ino)
-                appending=prior_complete and newest==self.path and identity==self.identity and stat.st_size>=self.offset
+                # A split record or bounded batch is still an append at the
+                # same verified cursor. Do not misclassify its remainder as replay.
+                appending=(prior_complete or self._append_continuity) and newest==self.path and identity==self.identity and stat.st_size>=self.offset
                 if newest != self.path:
                     surveyor_resumed=False
                     if self.persistent_surveyor is not None and self.persistent_surveyor.status=="session_ended":
@@ -561,9 +565,12 @@ class JournalReader:
                         if self.report_capture is not None and self.report_capture.active and "market" in self.snapshot_preview.latest:
                             self.report_capture.delayed_market(self.snapshot_preview.sources.get("market"),self.snapshot_preview.latest["market"])
                 self._caught_up=not replaying and size==self.offset and not self.partial_line and not self.discarding
+                self._append_continuity=bool(appending and not replaying and not self.discarding
+                    and not self.observation.shutdown_observed and not (self.activity and self.activity.gap))
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
         except OSError:
             self._caught_up=False
+            self._append_continuity=False
             self._fresh_append=None
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
@@ -598,7 +605,9 @@ class JournalReader:
 
     def snapshot(self, status: str, unread: bool = False, replaying: bool = False) -> dict:
         result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
-                "unread": unread, "replayingPriorPart": replaying, "observation": asdict(self.observation)
+                "unread": unread, "replayingPriorPart": replaying,
+                "liveAppendCatchup": bool(status=="observed" and unread and not replaying
+                    and self._append_continuity and self._fresh_append), "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": status_snapshot(self.directory),
                 "hudObservation":self.hud.view() if status=="observed" else None,
