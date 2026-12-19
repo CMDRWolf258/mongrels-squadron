@@ -83,6 +83,7 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
     hints["Raven Colonial"]=(
         "If a local delivery is pending, allow Raven to verify it; review uncertain deliveries before changing writers." if rs=="Review" else
         "Check network access and request a Raven refresh in HUD if needed; cached progress is unverified." if rs=="Cached" else
+        "Wait for the same current journal and HUD connection; no manual re-arm is needed while restoring." if rs=="Restoring" else
         "Allow the current Raven refresh to finish." if rs=="Refreshing" else
         "Allow Raven to confirm the displayed quantities. Reporting remains armed." if rs=="Armed" and (raven.get("reportError") or raven.get("deliveryPending")) else
         "No action needed for local requirements; a writer being armed is not a server receipt." if rs in ("Armed","Read-only") else
@@ -163,11 +164,22 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         rs=service("Raven Colonial","Armed","warn" if raven.get("reportError") else "good",detail)
     elif raven.get("reportError"):
         rs=service("Raven Colonial","Review","warn",name(raven["reportError"]))
+    elif snap.get("ravenUpdateRestore")=="waiting":
+        rs=service("Raven Colonial","Restoring","muted","Previously armed; waiting for the same qualified journal and bridge.")
+    elif snap.get("ravenUpdateRestore") in ("expired","scope_changed","credential_changed","review","unavailable","storage_failed"):
+        messages={"expired":"Update restoration expired before the journal qualified.",
+            "scope_changed":"Update restore skipped: commander or journal folder changed.",
+            "credential_changed":"Update restore skipped: saved delivery key changed or is unavailable.",
+            "review":"Update restoration needs delivery review; no reports replayed.",
+            "unavailable":"Update restore skipped: HUD bridge unavailable.",
+            "storage_failed":"Could not protect the update restore receipt; no automatic activation."}
+        rs=service("Raven Colonial","Review","warn",messages[snap["ravenUpdateRestore"]])
     elif raven.get("offlineSnapshot") or raven.get("stale"):
         rs=service("Raven Colonial","Cached","warn","Offline or stale project data")
     elif raven.get("connected"):
         rs=service("Raven Colonial","Read-only","good",
-                   "Local delivery estimate; reporting disabled" if raven.get("deliveryPending") else "Project requirements available")
+                   "Local delivery estimate; reporting disabled" if raven.get("deliveryPending") else
+                   "No armed writer carried over by this update; project requirements available" if snap.get("ravenUpdateRestore")=="not_carried" else "Project requirements available")
     elif raven.get("refreshing"):
         rs=service("Raven Colonial","Refreshing","muted","Retrieving project requirements")
     else:
@@ -178,7 +190,10 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     sv=survey.get("status")
     ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor","Waiting" if sv=="active" else human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")
     telemetry=mapping(runtime.get("shipTelemetry"))
-    ts=service("Scout Link",human(telemetry.get("status"),"Disabled"),"good" if telemetry.get("status")=="stored" and current else "muted","Owner ship telemetry; status is last observed")
+    from ship_link import WAIT_REASONS
+    reason=telemetry.get("waitingReason")
+    detail=(WAIT_REASONS.get(reason) if isinstance(reason,str) and telemetry.get("status")=="waiting_for_current_ship" else None)
+    ts=service("Scout Link",human(telemetry.get("status"),"Disabled"),"good" if telemetry.get("status")=="stored" and current else "muted",detail or "Owner ship telemetry; status is last observed")
     from hud_navigation import route_navigation_verified
     raw_nav=mapping(state.get("navigation"))
     route=mapping(mapping(state.get("siteFeed")).get("navigationRoute"))

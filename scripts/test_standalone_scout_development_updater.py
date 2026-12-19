@@ -243,3 +243,70 @@ with TemporaryDirectory() as folder:
         with patch("update_ui.updater.BUILD_SEQUENCE",56):
             assert take_resume(root,True,codec=codec) is None
 print("Update-only scoped, one-shot credential restore passed")
+
+# The new installed build retains unclaimed authorization through interrupted
+# startup; website and Raven claim independently, once, before arming.
+from update_ui import cancel_resume, UpdateController
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Synthetic","directory":"journal"}
+    offer={"sequence":55,"commit":"b"*40}
+    def codec(data,protect): return b"TEST"+data if protect else data[4:]
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40):
+        write_resume(root,offer,scope,credential_digest("website"),credential_digest("raven"),True,codec=codec)
+        first=take_resume(root,True,codec=codec,retain=True)
+        assert first and (root/RESUME_NAME).exists()
+        app=SimpleNamespace(last_snapshot={},reader=None,reporting_action=None,surveyor_action=None,
+            preferences_root=root,integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
+            hud_bridge=None,restore_pending=True,settings_text=Mock(),update_resume=first,pending_update_setup=None)
+        assert not restore_reporting(app,first,persist=True,codec=codec)
+        controller=UpdateController(app)
+        controller.close()
+        assert (root/RESUME_NAME).exists()
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        assert receipt==first and receipt["created"]==first["created"]
+        app.update_resume=receipt
+        app.reader=object()
+        app.last_snapshot={"hudCompatibilityReady":True}
+        def start_website(*a,**kw):
+            # Website claims before arming, preserving only Raven with the original expiry.
+            pending=take_resume(root,True,codec=codec,retain=True)
+            assert pending["website"] is None and pending["raven"]==first["raven"]
+            assert pending["created"]==first["created"]
+            app.reporting_action=("start",object())
+            return True
+        app.request_reporting_start.side_effect=start_website
+        with patch("update_ui.matching_credential",return_value="matching"):
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert receipt["website"] is None and receipt["raven"]
+            assert app.raven_restore_status=="waiting"
+            app.reporting_action=None
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert (root/RESUME_NAME).exists()
+            # The renderer/bridge qualifies later. At that instant, consume
+            # the durable Raven portion BEFORE any writer is created.
+            def restore_raven(key,commander,*,claim):
+                assert key=="matching" and commander=="Synthetic"
+                assert claim()
+                assert not (root/RESUME_NAME).exists()
+                return "restored"
+            app.hud_bridge=SimpleNamespace(resume_raven_reporting=Mock(side_effect=restore_raven))
+            assert restore_reporting(app,receipt,persist=True,codec=codec)
+            assert app.raven_restore_status=="restored"
+            assert take_resume(root,True,codec=codec,retain=True) is None
+            app.request_reporting_start.assert_called_once()
+            app.hud_bridge.resume_raven_reporting.assert_called_once()
+        # Manual stop cancels remaining update-only authority durably.
+        write_resume(root,offer,scope,None,credential_digest("raven"),False,codec=codec)
+        app.update_resume=take_resume(root,True,codec=codec,retain=True)
+        assert cancel_resume(app,"raven",codec=codec)
+        assert take_resume(root,True,codec=codec,retain=True) is None
+        # Expiry/scope mismatch is final, never arm a changed identity.
+        write_resume(root,offer,scope,None,credential_digest("raven"),False,codec=codec)
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        app.integration_scope=lambda:{"commander":"Other","directory":"journal"}
+        app.hud_bridge.resume_raven_reporting.reset_mock()
+        assert restore_reporting(app,receipt,persist=True,codec=codec)
+        assert app.raven_restore_status=="scope_changed" and not (root/RESUME_NAME).exists()
+        app.hud_bridge.resume_raven_reporting.assert_not_called()
+print("Interrupted startup, per-writer durable update claims, cancellation and scope checks passed")
