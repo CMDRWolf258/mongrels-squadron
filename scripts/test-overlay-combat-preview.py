@@ -15,8 +15,8 @@ from live_navigation_bridge import capture_panels
 
 nav=fixtures()[0][0]
 own={"verifiedShip":True,"telemetryMode":"OBSERVED",
-     "ship":{"name":"Triad","type":"Corsair","hullHealth":87,"shieldsUp":True},
-     "status":{"pips":[2.5,1.5,2],"cargo":0}}
+     "ship":{"name":"Triad","type":"Corsair","hullHealth":87,"shieldsUp":True,"fuelCapacity":16},
+     "status":{"pips":[2.5,1.5,2],"cargo":0,"fuelMain":10}}
 target={"verifiedTarget":True,"pilotName":"Contact","ship":"Chieftain",
         "legalStatus":"Wanted","bounty":186000}
 both={**nav,"own":own,"target":target}
@@ -72,7 +72,7 @@ try:
         wait(event,state="OFFLINE",visible=False)
     send(both)
     wait("frame",state="ROUTE ACTIVE",visible=True)
-    wait("own_frame",state="OBSERVED",visible=True)
+    wait("own_frame",state="OBSERVED",visible=True,fuelPercent="63%")
     wait("target_frame",state="OBSERVED",visible=True)
     send({**nav,"own":{**own,"telemetryMode":"LAST OBSERVED"}})
     wait("own_frame",state="LAST OBSERVED",visible=True)

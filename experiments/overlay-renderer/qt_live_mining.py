@@ -152,6 +152,7 @@ class MiningPanel:
             body:document.getElementById('miningBody').textContent,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1,
+            sideBySide:(()=>{const c=document.getElementById('center').getBoundingClientRect(),d=document.getElementById('deposit').getBoundingClientRect();return d.left>=c.right-1&&Math.abs(d.top-c.top)<=1})(),
             centerMode:document.querySelector('#center .mode').textContent,
             depositMode:document.querySelector('#deposit .mode').textContent
         })"""
@@ -164,7 +165,7 @@ class MiningPanel:
                 observed = json.loads(raw)
                 expected = "BODY VERIFIED" if body else "OFFLINE"
                 if (observed.get("state") != expected or observed.get("body") != (body or "—")
-                        or type(observed.get("fits")) is not bool):
+                        or type(observed.get("fits")) is not bool or observed.get("sideBySide") is not True):
                     raise ValueError("mining_render_mismatch")
                 for field,kind in (("centerMode","center"),("depositMode","deposit")):
                     nav = projected.get("mining",{}).get(kind,{}).get("nav",{})
@@ -182,5 +183,5 @@ class MiningPanel:
             self.last = projected if same else None
             self.finish_presentation("mining",same,body)
             self.report(event="mining_frame",state=observed["state"],visible=self.widget.isVisible(),
-                        centerMode=observed["centerMode"],depositMode=observed["depositMode"])
+                        centerMode=observed["centerMode"],depositMode=observed["depositMode"],sideBySide=observed["sideBySide"])
         self.page.runJavaScript(script,0,done)

@@ -123,7 +123,7 @@ class InstrumentPanel(MiningPanel):
                 return
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
-            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),counts=counts,**expected(projected,self.kind))
+            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),ghost=self.ghost,counts=counts,**expected(projected,self.kind))
         self.page.runJavaScript(script,0,done)
 
 class CargoPanel(InstrumentPanel):

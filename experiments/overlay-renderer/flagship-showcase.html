@@ -90,7 +90,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 
 .compass-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .compass-pair .target{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0;padding:5px 0;align-content:start}
-.compass-pair .target>div:first-child{display:flex;justify-content:center}
+.compass-pair .target>div:first-child{display:flex;flex-direction:column;align-items:center;justify-content:center}
 .compass-pair .compass{width:104px;max-width:100%}
 .compass-pair .range{font-size:20px}
 .compass-pair .details{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}

@@ -77,6 +77,8 @@ class CombatPanel(MiningPanel):
             state:document.getElementById('{self.kind}State').textContent,
             name:document.getElementById('{name_id}').textContent,
             shield:document.getElementById('shieldValue')?.dataset.state??null,
+            fuelPercent:document.getElementById('fuelPercent')?.textContent??null,
+            pipWidths:Array.from(document.querySelectorAll('.pip-bar b'),e=>e.style.width),
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1
         }})"""
@@ -87,6 +89,16 @@ class CombatPanel(MiningPanel):
                 return
             try:
                 observed=json.loads(raw)
+                if self.kind=="own":
+                    import math
+                    ship=(data or {}).get("ship",{})
+                    status=(data or {}).get("status",{})
+                    main,capacity=status.get("fuelMain"),ship.get("fuelCapacity")
+                    fuel="—" if main is None or capacity is None or not 0<capacity or not 0<=main<=capacity else f"{math.floor(100*main/capacity+.5)}%"
+                    pips=status.get("pips")
+                    bars=[str(int(max(0,min(1,pip-j))*100))+"%" for pip in (pips if pips is not None else [0,0,0]) for j in range(4)]
+                    if observed.get("fuelPercent")!=fuel or observed.get("pipWidths")!=bars:
+                        raise ValueError("combat_gauge_mismatch")
                 if (observed.get("state")!=state or observed.get("name")!=name
                         or type(observed.get("fits")) is not bool
                         or self.kind=="own" and observed.get("shield")!=(shield or "unknown")):
@@ -102,7 +114,7 @@ class CombatPanel(MiningPanel):
                 return
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
-            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible())
+            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost)
         self.page.runJavaScript(script,0,done)
 
 class OwnShipPanel(CombatPanel):
