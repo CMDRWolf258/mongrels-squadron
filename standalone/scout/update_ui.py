@@ -108,8 +108,9 @@ def restore_reporting(app,receipt):
         key=matching_credential(app.preferences_root,RavenCredentialStore,receipt["raven"])
         bridge=app.hud_bridge
         try:
-            if not key or bridge is None:
-                raise PermissionError("Raven restore unavailable")
+            from raven_runtime import update_review_required
+            if not key or bridge is None or update_review_required(app.preferences_root,receipt["scope"]["commander"]):
+                raise PermissionError("Raven restore unavailable or review still required")
             bridge.activate_raven_reporting(key,confirmed=True)
         except (ValueError,PermissionError):
             app.settings_text.set("Update Raven restore needs review. Saved key was retained.")
@@ -201,13 +202,22 @@ class UpdateController:
                         runtime=bridge.raven
                         writer=runtime.writer if runtime is not None else None
                         if writer is not None:
-                            if writer.blocked:
-                                return self._handoff_blocked("Raven delivery needs review before this update.")
+                            # A blocked writer already stopped sending; let
+                            # any in-flight operation finish, keep its original
+                            # ledger and persist a scoped review notice. Update
+                            # installation is independent of delivery review.
                             if writer.queue or writer.future is not None:
                                 return False
-                            raven=credential_digest(writer.key)
-                            if not matching_credential(app.preferences_root,RavenCredentialStore,raven):
-                                return self._handoff_blocked("Save the active Raven credential before updating to restore the connection.")
+                            if writer.blocked:
+                                try:
+                                    runtime.mark_update_review()
+                                except (OSError,ValueError):
+                                    return self._handoff_blocked("Could not preserve Raven review status. Current installation unchanged.")
+                                self.message="Verified update. Raven reporting will remain paused for delivery review."
+                            else:
+                                raven=credential_digest(writer.key)
+                                if not matching_credential(app.preferences_root,RavenCredentialStore,raven):
+                                    return self._handoff_blocked("Save the active Raven credential before updating to restore the connection.")
                         try:
                             self._prepare_receipt(website,raven,reporting)
                         except (OSError,ValueError):
