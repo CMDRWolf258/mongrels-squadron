@@ -8,7 +8,7 @@ sys.path.insert(0,str(LAB))
 from renderer_health import HealthLease,encode_health,read_health,MAX_HEALTH_BYTES
 from frame_transport import encode,OFFLINE
 from host import fixtures
-from studio_layout import defaults,replace_panel,save
+from studio_layout import defaults,replace_panel,save,PANELS,UNIFIED_LIMIT
 from takeover_evidence import proof_for
 
 ready={"loaded":True,"pending":False,"visible":True,"verified":True}
@@ -34,6 +34,19 @@ for bad in (b"x"*(MAX_HEALTH_BYTES+2),raw[:-1],b'{"schema":1,"sequence":1,"panel
 l=HealthLease(["navigation"])
 read_health(io.BytesIO(raw),l)
 assert l.closed and l.snapshot()=={}
+# Ten real instrument identifiers fit the existing bounded wire schema;
+# the eleventh is rejected by both sender and consumer.
+keys=tuple(PANELS)[:UNIFIED_LIMIT]
+all_ready={key:ready for key in keys}
+wide=HealthLease(keys)
+packet=encode_health(1,all_ready)
+assert len(packet)<=MAX_HEALTH_BYTES and wide.push(packet) and wide.snapshot()==all_ready
+for fn in (lambda:HealthLease(tuple(PANELS)[:UNIFIED_LIMIT+1]),
+           lambda:encode_health(1,{key:ready for key in tuple(PANELS)[:UNIFIED_LIMIT+1]})):
+    try: fn()
+    except ValueError: pass
+    else: raise AssertionError("eleven-panel health inventory accepted")
+print("Ten-panel bounded health protocol passed")
 if "--offline" in sys.argv: raise SystemExit(0)
 
 with tempfile.TemporaryDirectory() as tmp:

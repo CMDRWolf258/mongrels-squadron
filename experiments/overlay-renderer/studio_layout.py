@@ -20,7 +20,8 @@ PANELS={
     "factionAlerts":"alerts","orderAlerts":"orderalerts","bounties":"bounties",
 }
 MAX_BYTES=65536
-UNIFIED_LIMIT=6
+UNIFIED_LIMIT=10
+ROLLBACK_LIMIT=6
 
 def finite(value,lo,hi):
     if type(value) not in (int,float) or not math.isfinite(value) or not lo<=value<=hi:
@@ -124,6 +125,10 @@ def target_motion_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-target-motion.json")
 
+def extra_visibility_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-extra-visibility.json")
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -159,19 +164,54 @@ def load(path):
             if type(enabled) is not bool: raise ValueError("invalid target motion setting")
             if enabled and result["profiles"][profile]["target"]["motion"]=="system":
                 result["profiles"][profile]["target"]["motion"]="on"
+    # Older installers retain their original six-window budget. Keep their
+    # readable base selection and restore up to four additional enabled
+    # instruments on current builds. If an older editor changes the base
+    # selection, do not resurrect a stale extra selection on re-upgrade.
+    try:
+        with extra_visibility_path(path).open("rb") as stream: visibility=stream.read(4097)
+    except FileNotFoundError: visibility=None
+    if visibility is not None:
+        if len(visibility)>4096: raise ValueError("extra visibility settings too large")
+        ext=json.loads(visibility)
+        strict(ext,("schema","profiles"))
+        if type(ext["schema"]) is not int or ext["schema"]!=1:
+            raise ValueError("unsupported extra visibility settings")
+        strict(ext["profiles"],PROFILES)
+        for profile,row in ext["profiles"].items():
+            strict(row,("base","extra"))
+            base,extra=row["base"],row["extra"]
+            if (not isinstance(base,list) or not isinstance(extra,list)
+                    or len(base)>ROLLBACK_LIMIT or len(extra)>UNIFIED_LIMIT-ROLLBACK_LIMIT
+                    or any(type(k) is not str or k not in PANELS for k in base+extra)
+                    or len(set(base+extra))!=len(base+extra)
+                    or extra and len(base)!=ROLLBACK_LIMIT):
+                raise ValueError("invalid extra visibility settings")
+            panels=result["profiles"][profile]
+            if set(base)=={k for k,p in panels.items() if p["visible"]}:
+                for key in extra: panels[key]["visible"]=True
     return validate(result)
 
 def save(path,layout):
     """Atomic replacement in a caller-selected separate development directory."""
     path=Path(path)
     clean=validate_runtime_profiles(validate(layout))
-    # Keep the shared base file readable by Build 49 and earlier.
+    # Keep the shared base selection runnable by previous six-window builds;
+    # the complete ten-window layout is reconstructed by the current reader.
+    rollback_profiles={}
+    visibility={}
+    for p,rows in clean["profiles"].items():
+        active=[k for k in PANELS if rows[k]["visible"]]
+        baseline,extra=active[:ROLLBACK_LIMIT],active[ROLLBACK_LIMIT:]
+        visibility[p]={"base":baseline,"extra":extra}
+        rollback_profiles[p]={k:{**v,"visible":k in baseline} for k,v in rows.items()}
     legacy={**clean,"profiles":{p:{k:({**v,"motion":"system"} if k=="target" and v["motion"]=="on" else v)
-                                  for k,v in rows.items() if k!="bounties"} for p,rows in clean["profiles"].items()}}
+                                  for k,v in rows.items() if k!="bounties"} for p,rows in rollback_profiles.items()}}
     target_motion=(json.dumps({"schema":1,"profiles":{p:rows["target"]["motion"]=="on"
                        for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     raw=(json.dumps(legacy,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
-    extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
+    extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in rollback_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
+    extra_visibility=(json.dumps({"schema":1,"profiles":visibility},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
     # Atomically write each independent settings file; an interrupted save
@@ -188,5 +228,6 @@ def save(path,layout):
             if os.path.exists(name): os.unlink(name)
     write(bounty_layout_path(path),extension)
     write(target_motion_path(path),target_motion)
+    write(extra_visibility_path(path),extra_visibility)
     write(path,raw)
     return clean

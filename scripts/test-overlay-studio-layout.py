@@ -64,12 +64,43 @@ print("Studio layout: 17 instruments, four isolated profiles, monitor fallback, 
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     valid=defaults()
-    for key in tuple(PANELS)[:6]:
+    for key in tuple(PANELS)[:UNIFIED_LIMIT]:
         valid=replace_panel(valid,"combat",key,{"visible":True})
     save(path,valid)
-    invalid=replace_panel(valid,"combat",tuple(PANELS)[6],{"visible":True})
+    invalid=replace_panel(valid,"combat",tuple(PANELS)[UNIFIED_LIMIT],{"visible":True})
     rejects(lambda:save(path,invalid))
     assert load(path)==valid
+    assert len(visible_keys(valid,"combat"))==10
+    # Verify the on-disk selection that a previous six-window build reads,
+    # including Bounties when it resides outside the original budget.
+    valid=replace_panel(valid,"combat",tuple(PANELS)[UNIFIED_LIMIT-1],{"visible":False})
+    valid=replace_panel(valid,"combat","bounties",{"visible":True,"x":.35,"scale":1.2})
+    valid=replace_panel(valid,"exploration","target",{"visible":True})
+    save(path,valid)
+    import json
+    raw=json.loads(path.read_text())
+    extension=json.loads(bounty_layout_path(path).read_text())
+    original=tuple(k for k in PANELS if (extension["profiles"]["combat"] if k=="bounties" else raw["profiles"]["combat"][k])["visible"])
+    assert len(original)==ROLLBACK_LIMIT
+    assert load(path)==valid and len(visible_keys(load(path),"combat"))==UNIFIED_LIMIT
+    assert load(path)["profiles"]["combat"]["bounties"]["x"]==.35
+    # An older editor may move a window with the same visibility selection.
+    raw["profiles"]["combat"]["navigation"]["x"]=.23
+    path.write_text(json.dumps(raw),encoding="utf-8")
+    assert len(visible_keys(load(path),"combat"))==UNIFIED_LIMIT
+    # A changed old selection supersedes stale additional visibility.
+    raw["profiles"]["combat"]["navigation"]["visible"]=False
+    path.write_text(json.dumps(raw),encoding="utf-8")
+    restored=load(path)
+    assert len(visible_keys(restored,"combat"))==ROLLBACK_LIMIT-1
+    assert restored["profiles"]["combat"]["bounties"]["x"]==.35
+    assert restored["profiles"]["exploration"]["target"]["visible"]
+    save(path,valid)
+    extra=json.loads(extra_visibility_path(path).read_text())
+    extra["profiles"]["combat"]["extra"].append("unknown")
+    extra_visibility_path(path).write_text(json.dumps(extra),encoding="utf-8")
+    rejects(lambda:load(path))
+print("Ten-window layout and six-window rollback compatibility passed")
 
 from studio_opacity import defaults as opacity_defaults,save as save_opacity,load as load_opacity,path_for
 with tempfile.TemporaryDirectory() as directory:

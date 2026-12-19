@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from PySide6.QtWidgets import QApplication
 from overlay_studio import Studio
-from studio_layout import default_panel,load,PANELS
+from studio_layout import default_panel,load,PANELS,UNIFIED_LIMIT
 from studio_preview import preview_html,TEMPLATES
 
 for key in PANELS:
@@ -136,14 +136,17 @@ with tempfile.TemporaryDirectory() as directory:
     assert studio.save_button.isVisible()
     assert studio.save_button.mapTo(studio,footer.topLeft()-footer.topLeft()).y()+studio.save_button.height()<=studio.height()
     assert studio.controls_scroll.verticalScrollBar().maximum()>0
-    # All profiles share the same budget, even if the seventh instrument
+    # All profiles share the same budget, even if the eleventh instrument
     # is edited in a different tab. The existing layout stays on disk.
     studio.profile.setCurrentIndex(studio.profile.findData("combat"))
-    for key in tuple(PANELS)[:7]:
+    for key in tuple(PANELS)[:UNIFIED_LIMIT]:
         studio.instrument.setCurrentIndex(studio.instrument.findData(key))
         studio.visible.setChecked(True)
+    assert studio.save_button.isEnabled() and "10/10 enabled" in studio.status.text()
+    studio.instrument.setCurrentIndex(studio.instrument.findData(tuple(PANELS)[UNIFIED_LIMIT]))
+    studio.visible.setChecked(True)
     assert not studio.save_button.isEnabled()
-    assert "maximum is 6" in studio.status.text()
+    assert f"maximum is {UNIFIED_LIMIT}" in studio.status.text()
     assert load(path)==saved
     studio.profile.setCurrentIndex(studio.profile.findData("navigation"))
     assert not studio.save_button.isEnabled()
