@@ -64,7 +64,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -95,6 +95,42 @@ def main():
                 if not values: loop.exec()
                 timer.stop()
                 assert values and json.loads(values[0])=={"appearance":"standard","sections":[TEMPLATES[key][1]],"synthetic":True}
+                if key in ("bounties","target"):
+                    values.clear()
+                    test_script = """JSON.stringify({
+                        name:document.getElementById('voucherFaction').textContent,
+                        unclaimed:document.getElementById('factionUnclaimed').textContent,
+                        earned:document.getElementById('factionEarned').textContent
+                    })""" if key=="bounties" else """(() => {
+                        const f={schema:1,connected:true,target:{verifiedTarget:true,pilotName:'Qualification contact',ship:'Chieftain',legalStatus:'Warrant',bounty:1000}};
+                        renderShipCombat(f);
+                        const first=activeAlert?.[0], reduced=matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.dataset.motion==='off';
+                        const started=reduced?!first:!!first&&!document.getElementById('targetAlert').hidden;
+                        const duration=first?.effect.getTiming().duration??null;
+                        f.target.bounty=1100;renderShipCombat(f);
+                        const same=activeAlert?.[0]===first;
+                        stopTargetAlert();renderShipCombat(f);
+                        const quiet=document.getElementById('targetAlert').hidden;
+                        f.target.legalStatus='Wanted';renderShipCombat(f);
+                        const next=reduced?!activeAlert:!!activeAlert;
+                        document.documentElement.dataset.motion='off';renderShipCombat(f);
+                        const off=document.getElementById('targetAlert').hidden;
+                        return JSON.stringify({reduced,started,duration,same,quiet,next,off,status:document.getElementById('legalStatus').textContent});
+                    })()"""
+                    timer.start(5000)
+                    studio.page.runJavaScript(test_script,0,done)
+                    if not values: loop.exec()
+                    timer.stop()
+                    assert values
+                    checked=json.loads(values[0])
+                    if key=="bounties":
+                        assert checked=={"name":"Example faction","unclaimed":"2,810,000 Cr","earned":"1,320,000 Cr"},checked
+                        result["issuerBountyPreview"]=True
+                    else:
+                        assert checked["duration"]==(None if checked["reduced"] else 2300),checked
+                        assert all(checked[k] for k in ("started","same","quiet","next","off")),checked
+                        assert checked["status"]=="WANTED",checked
+                        result["targetAlertPreview"]=True
                 result["rendered"].append(key)
             # Exercise the packaged on-desktop guide with actual QWidget
             # geometry and native mouse-event handlers, then revert the draft.
