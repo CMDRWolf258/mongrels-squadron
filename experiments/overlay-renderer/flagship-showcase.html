@@ -87,6 +87,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+:root[data-motion="on"] .compass .arrow{transition:transform 180ms linear!important}
+.range[data-near="true"]{color:var(--green)}
 .compass-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .compass-pair .target{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0;padding:5px 0;align-content:start}
 .compass-pair .target>div:first-child{display:flex;flex-direction:column;align-items:center;justify-content:center}
@@ -123,9 +125,12 @@ const integer=(v,min,max)=>Number.isSafeInteger(v)&&num(v,min,max);
 const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
 const fmt=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
 const distance=v=>num(v,0,1e10)?v<1000?fmt(v)+" m":fmt(v/1000,v<100000?2:1)+" km":"—";
-const compass='<div><svg class="compass" viewBox="0 0 126 126" aria-hidden="true"><circle cx="63" cy="63" r="50" fill="#091522" stroke="#48657a"/><circle cx="63" cy="63" r="39" fill="none" stroke="#48657a" stroke-dasharray="2 5"/><circle cx="63" cy="63" r="46" fill="none" stroke="#7bdcff" opacity=".35" stroke-dasharray="1 8"/><path d="M63 13v8M113 63h-8M63 113v-8M13 63h8M28 28l6 6M98 28l-6 6M28 98l6-6M98 98l-6-6" stroke="#a6b6c6" fill="none"/><text class="top" x="63" y="10" font-size="8" text-anchor="middle" fill="#a6b6c6">—</text><g class="arrow" style="display:none"><path d="M63 24L77 79 63 70 49 79Z" fill="currentColor" stroke="#091522" stroke-width="1.5"/><path d="M63 28v42" stroke="#d8f2ff" opacity=".7"/></g><circle cx="63" cy="63" r="2" fill="#e9f1f8"/></svg><div class="mode">—</div></div><div><div class="name"></div><div class="range">—</div><div class="details"><div><span class="label">BEARING</span><strong class="bearing">—</strong></div><div><span class="label">TURN</span><strong class="turn">—</strong></div></div></div>';
+const compass='<div><svg class="compass" viewBox="0 0 126 126" aria-hidden="true"><circle cx="63" cy="63" r="50" fill="#091522" stroke="#48657a"/><circle cx="63" cy="63" r="39" fill="none" stroke="#48657a" stroke-dasharray="2 5"/><circle cx="63" cy="63" r="46" fill="none" stroke="#7bdcff" opacity=".35" stroke-dasharray="1 8"/><path d="M63 13v8M113 63h-8M63 113v-8M13 63h8M28 28l6 6M98 28l-6 6M28 98l6-6M98 98l-6-6" stroke="#a6b6c6" fill="none"/><text class="top" x="63" y="10" font-size="8" text-anchor="middle" fill="#a6b6c6">—</text><circle class="fix-ring" cx="63" cy="63" r="54" fill="none" stroke="currentColor" stroke-width="2" opacity="0"/><g class="arrow" style="display:none"><path d="M63 24L77 79 63 70 49 79Z" fill="currentColor" stroke="#091522" stroke-width="1.5"/><path d="M63 28v42" stroke="#d8f2ff" opacity=".7"/></g><circle cx="63" cy="63" r="2" fill="#e9f1f8"/></svg><div class="mode">—</div></div><div><div class="name"></div><div class="range">—</div><div class="details"><div><span class="label">BEARING</span><strong class="bearing">—</strong></div><div><span class="label">TURN</span><strong class="turn">—</strong></div></div></div>';
 for(const id of ["center","deposit"]) $(id).innerHTML=compass; // fixed local template, no data interpolation
-function renderTarget(id,title,nav){
+const compassHistory=new Map();
+const compassMotion=()=>document.documentElement.dataset.motion==="on"||
+ (document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+function renderTarget(id,title,nav,scope){
   const el=$(id),get=s=>el.querySelector(s);
   const bearing=num(nav?.bearing,0,360)&&nav.bearing<360?nav.bearing:null;
   const relative=num(nav?.relative,-180,180)?nav.relative:null;
@@ -134,8 +139,28 @@ function renderTarget(id,title,nav){
   get(".range").textContent=distance(nav?.distance);
   get(".bearing").textContent=bearing===null?"—":(Math.round(bearing)%360).toString().padStart(3,"0")+"°";
   get(".turn").textContent=relative===null?"—":Math.abs(relative)<=5?"AHEAD":Math.round(Math.abs(relative))+"° "+(relative>0?"RIGHT":"LEFT");
-  get(".arrow").style.display=angle===null?"none":"";
-  get(".arrow").style.transform=angle===null?"none":"rotate("+angle+"deg)";
+  const mode=relative!==null?"relative":"north",prev=compassHistory.get(id);
+  const same=scope!==null&&prev?.scope===scope,allowed=compassMotion();
+  const continuous=allowed&&same&&prev.angle!==null&&angle!==null&&prev.mode===mode;
+  const rotation=continuous?prev.rotation+((angle-prev.angle+540)%360)-180:angle;
+  const arrow=get(".arrow"),ring=get(".fix-ring");
+  if(continuous)arrow.style.removeProperty("transition");
+  else arrow.style.setProperty("transition","none","important");
+  arrow.style.display=angle===null?"none":"";
+  arrow.style.transform=angle===null?"none":"rotate("+rotation+"deg)";
+  const valid=scope!==null&&angle!==null&&num(nav?.distance,0,1e10);
+  const near=id==="deposit"&&valid&&nav.distance<=(same&&prev.near?350:250);
+  get(".range").dataset.near=String(near);
+  let cue=same?prev.cue:null;
+  if(!same||!allowed||angle===null){prev?.cue?.cancel();cue=null}
+  const acquired=same&&prev.angle===null&&angle!==null;
+  const approached=same&&prev.valid&&!prev.near&&near;
+  if(allowed&&(acquired||approached)){
+    cue?.cancel();
+    ring.style.stroke=near?"var(--green)":"var(--cyan)";
+    cue=ring.animate([{opacity:.85},{opacity:0}],{duration:800,easing:"ease-out"});
+  }
+  compassHistory.set(id,{scope,mode,angle,rotation,near,valid,cue});
   get(".top").textContent=relative!==null?"AHEAD":bearing!==null?"N":"—";
   get(".mode").textContent=relative!==null?"RELATIVE":bearing!==null?"NORTH-UP":"NO FIX";
 }
@@ -149,8 +174,11 @@ function renderShowcase(frame){
   put("miningBody",waiting?label(intent.body):label(m?.body));
   const signal=m?.signal??intent?.signal;
   const commodity=m?.deposit?.commodity??intent?.commodity;
-  renderTarget("center",integer(signal,1,1000000)?"LOCATION CENTER · #"+signal:"LOCATION CENTER",center);
-  renderTarget("deposit",label(commodity)!=="—"?"DEPOSIT · "+label(commodity).toUpperCase():"SELECTED DEPOSIT",deposit);
+  const body=label(m?.body??intent?.body);
+  const scope=live&&body!=="—"&&integer(signal,1,1000000)?JSON.stringify([body,signal]):null;
+  const depositScope=scope&&label(commodity)!=="—"?JSON.stringify([scope,label(commodity)]):null;
+  renderTarget("center",integer(signal,1,1000000)?"LOCATION CENTER · #"+signal:"LOCATION CENTER",center,scope);
+  renderTarget("deposit",label(commodity)!=="—"?"DEPOSIT · "+label(commodity).toUpperCase():"SELECTED DEPOSIT",deposit,depositScope);
   put("miningNotice",!live?"Live surface guidance unavailable.":waiting?"Navigate to "+intent.body+" · Site #"+intent.signal+(commodity?" · "+commodity:"")+". Waiting for surface coordinates.":!m?"Waiting for verified surface body.":m.localOnly===true?"LOCAL RECORDS · NOT SQUAD SYNCED":"Relative arrow uses heading; north-up arrow uses absolute bearing.");
   const s=live&&f.survey?.verifiedSystem===true?f.survey:null;
   put("surveyStatus",!live?"OFFLINE":s?.historicalOnly===true?"HISTORICAL":s?"LOCAL SCAN":"STANDBY");

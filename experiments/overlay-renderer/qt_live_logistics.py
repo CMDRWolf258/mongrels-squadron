@@ -19,18 +19,21 @@ def logistics_html(root):
           rows:d.rows.slice(0,rows),projects:d.projects.slice(0,projects),
           rowsOmitted:d.rowsOmitted+d.rows.length-rows,
           projectsOmitted:d.projectsOmitted+d.projects.length-projects}}:frame;
-        window.renderLogistics(view);
+        window.renderLogistics(view,false);
         if(fits()||!d||(!rows&&projects<=1)) break;
         if(rows>1) rows--;
         else if(projects>1) projects--;
         else rows--;
       }
+      const fitted=fits();
+      if(fitted)animateLogistics(frame);
+      else {previousLogistics=null;clearLogisticsMotion();}
       return JSON.stringify({
         state:document.getElementById('state').textContent,
         remaining:document.getElementById('remaining').textContent,
         collectionTrips:document.getElementById('collectionTrips').textContent,
         deliveryTrips:document.getElementById('deliveryTrips').textContent,
-        rows,projects,fits:fits(),
+        rows,projects,fits:fitted,
         notice:document.getElementById('notice').textContent,
         projectText:document.getElementById('projects').textContent
       });
@@ -71,7 +74,8 @@ class LogisticsPanel(MiningPanel):
         if not self.loaded: return
         projected=projection(frame)
         d=projected.get("logistics")
-        scope=(d["state"],d["projects"],d["projectsOmitted"],d["showShip"],d["showCarrier"]) if d else None
+        scope=(d["state"],tuple((p["name"],p.get("system"),p.get("buildType")) for p in d["projects"]),
+               d["projectsOmitted"],d["showShip"],d["showCarrier"]) if d else None
         self.begin_presentation(frame,"logistics",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown("logistics_render_timeout",True)

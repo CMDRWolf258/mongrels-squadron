@@ -80,6 +80,10 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .faction-vouchers .metrics{border:0;padding:3px 0 7px;gap:8px}
 .faction-vouchers .metric strong{font-size:15px}
 .faction-vouchers .notice{padding:0 0 5px;border:0}
+.bounty-total-wrap{position:relative;min-width:0}
+.bounty-countup{position:absolute;inset:0;pointer-events:none}
+.bounty-gain-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
+#voucherGain{color:var(--green);font-size:11px;font-weight:700;opacity:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -101,7 +105,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div id="legalAmounts"></div><div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
 <section class="panel" aria-label="Bounties preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>BOUNTIES</h1></div><span class="status" id="bountyState">OFFLINE</span></header>
-<div class="name" id="voucherTotal">—</div><div class="label">UNCLAIMED VOUCHERS</div>
+<div class="bounty-total-wrap"><div class="name" id="voucherTotal">—</div><div class="name bounty-countup" id="voucherCountup" hidden aria-hidden="true"></div></div>
+<div class="bounty-gain-row"><span class="label">UNCLAIMED VOUCHERS</span><span id="voucherGain" aria-hidden="true"></span></div>
 <div class="metrics"><div class="metric"><span class="label">SESSION EARNED</span><strong id="voucherEarned">—</strong></div><div class="metric"><span class="label">SESSION KILLS</span><strong id="voucherKills">—</strong></div><div class="metric"><span class="label">LAST AWARD</span><strong id="voucherLast">—</strong></div></div>
 <div class="faction-vouchers"><div class="label">CONTROLLING FACTION</div><div id="voucherFaction" class="faction-name">—</div>
 <div class="metrics"><div class="metric"><span class="label">UNCLAIMED</span><strong id="factionUnclaimed">—</strong></div><div class="metric"><span class="label">SESSION EARNED</span><strong id="factionEarned">—</strong></div></div><div id="factionNotice" class="notice"></div></div>
@@ -262,6 +267,55 @@ function renderBounties(frame){
   put("factionUnclaimed",measure(faction?.unclaimed,"Cr",0));
   put("factionEarned",measure(faction?.runEarned,"Cr",0));
   put("factionNotice",!faction?"Current controlling faction unavailable.":faction.partial?"Partial · unattributed vouchers or missing events excluded.":"Vouchers issued by this faction, wherever earned.");
+  updateBountyMotion(b);
+}
+let previousBounty=null,bountyCue=null,bountyCountFrame=0;
+function stopBountyCount(){
+  if(bountyCountFrame)cancelAnimationFrame(bountyCountFrame);
+  bountyCountFrame=0;
+  $("voucherCountup").hidden=true;
+  $("voucherTotal").style.opacity="";
+}
+function stopBountyMotion(){
+  stopBountyCount();
+  if(bountyCue)bountyCue.cancel();
+  bountyCue=null;
+  put("voucherGain","");
+}
+function updateBountyMotion(b){
+  const last=previousBounty;
+  previousBounty=b&&integer(b.unclaimed)&&integer(b.runEarned)&&integer(b.runKills)?
+    {unclaimed:b.unclaimed,earned:b.runEarned,kills:b.runKills}:null;
+  const next=previousBounty;
+  if(!next||!last||!alertMotionAllowed()||next.earned<last.earned||next.kills<last.kills){
+    stopBountyMotion();return;
+  }
+  if(next.unclaimed!==last.unclaimed)stopBountyCount();
+  // The ledger's session-earned delta is the only gain signal. Initial
+  // snapshots, repeat refreshes, redemptions and resets never invent awards.
+  if(next.earned<=last.earned)return;
+  if(bountyCue)bountyCue.cancel();
+  put("voucherGain","+"+fmt(next.earned-last.earned)+" Cr");
+  const gain=$("voucherGain");
+  bountyCue=gain.animate([{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.72},{opacity:0}],
+    {duration:1800,easing:"ease-out"});
+  const cue=bountyCue;
+  cue.onfinish=()=>{if(bountyCue===cue){bountyCue=null;put("voucherGain","")}};
+  // Keep the DOM's authoritative, immediately verified total intact; the
+  // bounded aria-hidden visual copy is purely a transient count-up.
+  if(next.unclaimed<=last.unclaimed)return;
+  const visual=$("voucherCountup"),start=performance.now(),duration=440;
+  visual.textContent=measure(last.unclaimed,"Cr",0);
+  visual.hidden=false;
+  $("voucherTotal").style.opacity="0";
+  function step(now){
+    if(!alertMotionAllowed()){stopBountyCount();return}
+    const t=Math.max(0,Math.min(1,(now-start)/duration));
+    const shown=Math.min(next.unclaimed,Math.max(last.unclaimed,Math.round(last.unclaimed+(next.unclaimed-last.unclaimed)*(1-Math.pow(1-t,3)))));
+    visual.textContent=measure(shown,"Cr",0);
+    if(t<1)bountyCountFrame=requestAnimationFrame(step);else stopBountyCount();
+  }
+  bountyCountFrame=requestAnimationFrame(step);
 }
 window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 renderShipCombat(window.shipCombatFixture);
