@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from threading import Thread
 from PySide6.QtCore import QEventLoop,QTimer,QEvent,QPointF,Qt
@@ -64,7 +65,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","target"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -146,6 +147,111 @@ def main():
                         assert all(checked[k] for k in ("suppressed","deferred","started","same","enriched","quiet","next","off")),checked
                         assert checked["status"]=="WANTED",checked
                         result["targetAlertPreview"]=True
+                motion_scripts={
+                    "bounties": """(() => {
+                        const f={schema:1,connected:true,bounties:{unclaimed:200000,runEarned:100000,runKills:1}};
+                        const off={schema:1,connected:false},root=document.documentElement;
+                        window.matchMedia=()=>({matches:true});
+                        root.dataset.motion='on';renderBounties(off);renderBounties(f);renderBounties(f);
+                        const baseline=!bountyCue;
+                        f.bounties.unclaimed=250000;f.bounties.runEarned=150000;f.bounties.runKills=2;renderBounties(f);
+                        const first=bountyCue,award=!!first&&$('voucherGain').textContent==='+50,000 Cr'&&
+                            $('voucherTotal').textContent==='250,000 Cr'&&!$('voucherCountup').hidden;
+                        renderBounties(f);const repeat=bountyCue===first;
+                        f.bounties.unclaimed=0;renderBounties(f);const redemption=bountyCue===first&&$('voucherCountup').hidden;
+                        renderBounties(off);renderBounties(f);const reconnect=!bountyCue;
+                        root.dataset.motion='system';f.bounties.runEarned+=100;renderBounties(f);const system=!bountyCue;
+                        root.dataset.motion='off';f.bounties.runEarned+=100;renderBounties(f);const disabled=!bountyCue;
+                        root.dataset.motion='on';f.bounties.runEarned+=100;renderBounties(f);const override=!!bountyCue;
+                        f.bounties.runEarned=0;f.bounties.runKills=0;renderBounties(f);const reset=!bountyCue;
+                        return JSON.stringify({baseline,award,repeat,redemption,reconnect,system,disabled,override,reset});
+                    })()""",
+                    "logistics": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.logisticsFixture)),d=f.logistics,root=document.documentElement;
+                        const off={schema:1,connected:false},fill=()=>document.querySelector('.project-progress-track i');
+                        window.matchMedia=()=>({matches:true});root.dataset.motion='on';
+                        renderLogistics(off);renderLogistics(f);const baseline=!fill().getAnimations().length;
+                        d.projects[0].completionPct=65;d.rows[1].need-=200;d.remaining-=200;renderLogistics(f);
+                        const first=fill().getAnimations()[0],material=document.querySelectorAll('[data-material-key]')[2];
+                        const progress=!!first&&fill().style.width==='65%'&&$('remaining').textContent==='3,480 t';
+                        const delivery=!!material.getAnimations().length;
+                        d.updatedAt='2026-12-19T00:00:00Z';renderLogistics(f);const repeat=fill().getAnimations()[0]===first;
+                        d.state='REPORT UNCERTAIN';renderLogistics(f);
+                        const uncertain=!document.querySelector('.project-progress')&&!$('remaining').getAnimations().length;
+                        d.state='CURRENT';renderLogistics(f);const reconnect=!fill().getAnimations().length;
+                        d.projects[0].completionPct=100;renderLogistics(f);
+                        const completed=document.querySelector('.project-progress').dataset.complete==='true'&&
+                            document.querySelector('.project-progress').getAnimations().length===1;
+                        d.projects[0].name='Another project';d.projects[0].completionPct=30;renderLogistics(f);
+                        const switched=!fill().getAnimations().length;
+                        root.dataset.motion='system';d.projects[0].completionPct=40;renderLogistics(f);const system=!fill().getAnimations().length;
+                        root.dataset.motion='off';d.projects[0].completionPct=50;renderLogistics(f);const disabled=!fill().getAnimations().length;
+                        return JSON.stringify({baseline,progress,delivery,repeat,uncertain,reconnect,completed,switched,system,disabled});
+                    })()""",
+                    "miningCompass": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.showcaseFixture)),m=f.mining,root=document.documentElement;
+                        const off={schema:1,connected:false},arrow=()=>document.querySelector('#center .arrow');
+                        const ring=()=>document.querySelector('#deposit .fix-ring'),range=()=>document.querySelector('#deposit .range');
+                        window.matchMedia=()=>({matches:true});root.dataset.motion='on';
+                        renderShowcase(off);delete m.center.nav.relative;m.center.nav.bearing=359; renderShowcase(f);
+                        m.center.nav.bearing=1;renderShowcase(f);const wrap=arrow().style.transform==='rotate(361deg)'&&
+                            document.querySelector('#center .bearing').textContent==='001°';
+                        const intent={body:m.body,signal:m.signal,commodity:m.deposit.commodity};
+                        renderShowcase({schema:1,connected:true,miningNavigation:intent});renderShowcase(f);
+                        const first=ring().getAnimations()[0],acquire=!!first;
+                        renderShowcase(f);const repeat=ring().getAnimations()[0]===first;
+                        m.deposit.nav.distance=240;renderShowcase(f);
+                        const approach=range().dataset.near==='true'&&ring().getAnimations()[0]!==first&&range().textContent==='240 m';
+                        const second=ring().getAnimations()[0];m.deposit.nav.distance=260;renderShowcase(f);
+                        const hysteresis=range().dataset.near==='true'&&ring().getAnimations()[0]===second;
+                        m.deposit.nav.distance=360;renderShowcase(f);const exit=range().dataset.near==='false';
+                        m.center.nav.relative=-12;renderShowcase(f);const mode=arrow().style.transform==='rotate(-12deg)'&&getComputedStyle(arrow()).transitionProperty==='none'&&getComputedStyle(arrow()).transitionDuration==='0s';
+                        root.dataset.motion='off';m.deposit.nav.distance=200;renderShowcase(f);const disabled=!ring().getAnimations().length;
+                        root.dataset.motion='system';m.center.nav.relative=12;renderShowcase(f);const system=getComputedStyle(arrow()).transitionProperty==='none'&&getComputedStyle(arrow()).transitionDuration==='0s';
+                        renderShowcase(off);const lost=range().dataset.near==='false'&&arrow().style.display==='none';
+                        return JSON.stringify({wrap,acquire,repeat,approach,hysteresis,exit,mode,disabled,system,lost});
+                    })()"""
+                }
+                if key in motion_scripts:
+                    values.clear()
+                    timer.start(5000)
+                    studio.page.runJavaScript(motion_scripts[key],0,done)
+                    if not values: loop.exec()
+                    timer.stop()
+                    assert values and values[0],key
+                    motion_checks=json.loads(values[0])
+                    assert motion_checks and all(motion_checks.values()),(key,motion_checks)
+                    result[key+"Motion"]=motion_checks
+                if key=="logistics":
+                    # Qualify the actual fitting renderer too. Repeated fit
+                    # passes must not consume or restart the progress cue.
+                    from appearance import appearance_html
+                    loaded.clear();studio.view.loadFinished.connect(finished)
+                    timer.start(15000)
+                    studio.view.setZoomFactor(.65)
+                    studio.view.setHtml(appearance_html(logistics_html(root),"standard","on"))
+                    if not loaded: loop.exec()
+                    timer.stop();studio.view.loadFinished.disconnect(finished)
+                    assert loaded and loaded[-1]
+                    values.clear();timer.start(5000)
+                    studio.page.runJavaScript("""(() => {
+                        const f={schema:1,connected:true,logistics:{state:'CURRENT',projects:[{name:'Facility',completionPct:62}],
+                          projectsOmitted:0,rowsOmitted:0,remaining:3680,showShip:false,showCarrier:false,construction:true,
+                          rows:[{name:'Steel',need:3680}]}};
+                        renderFittedLogistics(f);
+                        f.logistics.projects[0].completionPct=65;f.logistics.rows[0].need=3480;f.logistics.remaining=3480;
+                        const observed=JSON.parse(renderFittedLogistics(f)),fill=document.querySelector('.project-progress-track i');
+                        const first=fill?.getAnimations()[0];f.logistics.updatedAt='2026-12-19T00:00:00Z';
+                        renderFittedLogistics(f);
+                        return JSON.stringify({fits:observed.fits,exact:observed.remaining==='3,480 t',
+                          progress:!!first,repeat:!!first&&document.querySelector('.project-progress-track i')?.getAnimations()[0]===first});
+                    })()""",0,done)
+                    if not values: loop.exec()
+                    timer.stop()
+                    assert values and values[0]
+                    live_checks=json.loads(values[0])
+                    assert live_checks and all(live_checks.values()),live_checks
+                    result["logisticsMotionLive"]=live_checks
                 result["rendered"].append(key)
             # Exercise the live renderer, not just the already-visible Studio
             # preview. A compact, initially oversized window must fit before
@@ -307,5 +413,6 @@ def main():
         result["ok"]=True
     except Exception as exc:
         result["error"]=type(exc).__name__+": "+str(exc)
+        result["traceback"]=traceback.format_exc(limit=4)
     report.write_text(json.dumps(result,indent=2),encoding="utf-8")
     return 0 if result["ok"] else 1

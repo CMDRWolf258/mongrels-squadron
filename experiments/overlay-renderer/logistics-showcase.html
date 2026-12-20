@@ -58,7 +58,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
-.project-progress{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--cyan);margin-top:4px;flex-wrap:wrap}.project-progress-track{height:4px;border-radius:2px;background:#48657a66;flex:1;min-width:35px;overflow:hidden}.project-progress-track i{height:100%;display:block;background:var(--cyan)}
+.project-progress{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--cyan);margin-top:4px;flex-wrap:wrap}.project-progress-track{height:4px;border-radius:2px;background:#48657a66;flex:1;min-width:35px;overflow:hidden}.project-progress-track i{height:100%;display:block;background:var(--cyan)}.project-progress[data-complete="true"]{color:var(--green)}.project-progress[data-complete="true"] .project-progress-track i{background:var(--green)}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -86,17 +86,87 @@ const svgNS="http://www.w3.org/2000/svg";
 const marks={"Metals":"commodity-metals","Minerals":"commodity-minerals","Technology":"commodity-technology","Machinery":"commodity-machinery","Chemicals":"commodity-chemicals","Foods":"commodity-food","Medicines":"commodity-medicine","Textiles":"commodity-textiles"};
 function mark(category){const svg=document.createElementNS(svgNS,"svg");svg.setAttribute("viewBox","0 0 32 32");svg.setAttribute("class","category-icon");svg.setAttribute("aria-hidden","true");const use=document.createElementNS(svgNS,"use");use.setAttribute("href","#mongrel-"+(Object.hasOwn(marks,category)?marks[category]:"commodity-other"));svg.append(use);return svg}
 function cell(parent,cls,text){const el=document.createElement("div");el.className=cls;el.textContent=text;parent.append(el);return el}
-function renderLogistics(frame){
+const projectKey=p=>JSON.stringify([p.name,p.system||"",p.buildType||""]);
+const materialKey=r=>JSON.stringify([r.category||"",r.name]);
+const motionAllowed=()=>document.documentElement.dataset.motion==="on"||
+ (document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+let previousLogistics=null,projectSignature=null,manifestSignature=null;
+const validProgress=v=>Number.isInteger(v)&&v>=0&&v<=100;
+function currentObservation(frame){
+ const d=frame?.schema===1&&frame.connected===true&&frame.logistics?.state==="CURRENT"?frame.logistics:null;
+ if(!d||!Array.isArray(d.projects)||!Array.isArray(d.rows))return null;
+ const keys=d.projects.map(projectKey);
+ if(new Set(keys).size!==keys.length)return null;
+ const progress=new Map(d.projects.filter(p=>validProgress(p.completionPct)).map(p=>[projectKey(p),p.completionPct]));
+ const needs=new Map();
+ for(const row of d.rows){const key=materialKey(row);needs.set(key,needs.has(key)?null:row.need)}
+ return {scope:JSON.stringify([keys.sort(),d.projectsOmitted,d.construction]),progress,needs,remaining:d.remaining,completeScope:!d.projectsOmitted&&keys.length>0};
+}
+function clearLogisticsMotion(){
+ for(const el of [$("projects"),$("manifest"),$("remaining")])
+  for(const animation of el.getAnimations({subtree:true}))animation.cancel();
+}
+function cueLogistics(el,frames,options){
+ for(const animation of el.getAnimations())animation.cancel();
+ return el.animate(frames,options);
+}
+function animateLogistics(frame){
+ const prev=previousLogistics,next=currentObservation(frame);previousLogistics=next;
+ if(!prev||!next||prev.scope!==next.scope||!motionAllowed()){clearLogisticsMotion();return}
+ // Fit trials never call this function. Animate only displayed rows once
+ // from consecutive authoritative observations for the same project scope.
+ for(const row of $("projects").querySelectorAll(".project-progress[data-project-key]")){
+  const key=row.dataset.projectKey,before=prev.progress.get(key),after=next.progress.get(key);
+  if(!validProgress(before)||!validProgress(after)||before===after)continue;
+  cueLogistics(row.querySelector("i"),[{width:before+"%"},{width:after+"%"}],{duration:480,easing:"ease-out"});
+  if(before<100&&after===100)
+   cueLogistics(row,[{backgroundColor:"rgba(136,226,192,.32)"},{backgroundColor:"transparent"}],{duration:1200,easing:"ease-out"});
+ }
+ // A row that vanished could have been fitted out or truncated upstream;
+ // never infer delivery or completion from disappearance. An observed
+ // reduction in need is a useful cue, not a new delivery transaction.
+ if(!prev.completeScope||!next.completeScope)return;
+ let count=0;const reduced=new Set();
+ for(const [key,need] of next.needs){
+  const before=prev.needs.get(key);
+  if(Number.isSafeInteger(before)&&Number.isSafeInteger(need)&&need<before)reduced.add(key);
+ }
+ for(const el of $("manifest").querySelectorAll("[data-material-key]")){
+  if(reduced.has(el.dataset.materialKey)&&count++<12)
+   cueLogistics(el,[{backgroundColor:"rgba(136,226,192,.23)"},{backgroundColor:"transparent"}],{duration:850,easing:"ease-out"});
+ }
+ if(Number.isSafeInteger(prev.remaining)&&Number.isSafeInteger(next.remaining)&&next.remaining<prev.remaining)
+  cueLogistics($("remaining"),[{color:"var(--green)"},{color:"var(--ink)"}],{duration:850,easing:"ease-out"});
+}
+function renderLogistics(frame,animate=true){
  const d=frame?.schema===1&&frame.logistics&&(frame.connected===true||frame.logistics.state==="SAVED / UNVERIFIED")?frame.logistics:null;
  const warning=!!d&&d.state!=="CURRENT";put("state",d?.state||"OFFLINE");$("state").dataset.warning=String(warning);
- $("projects").replaceChildren();for(const p of (d?.projects||[])){const e=cell($("projects"),"project",p.name);const sub=document.createElement("small");sub.textContent=[p.buildType,p.system].filter(Boolean).join(" · ");e.append(sub);const progress=p.completionPct;if(d.state==="CURRENT"&&Number.isInteger(progress)&&progress>=0&&progress<=100){const row=cell(e,"project-progress","BUILD COMPLETION "+progress+"%");const bar=document.createElement("span");bar.className="project-progress-track";const fill=document.createElement("i");fill.style.width=progress+"%";bar.append(fill);row.append(bar)}}
- if(d?.projectsOmitted)cell($("projects"),"label","+ "+d.projectsOmitted+" ADDITIONAL PROJECTS");
+ const ps=JSON.stringify([d?.state,d?.projects,d?.projectsOmitted]);
+ if(ps!==projectSignature){
+  projectSignature=ps;
+  $("projects").replaceChildren();for(const p of (d?.projects||[])){
+   const e=cell($("projects"),"project",p.name);const sub=document.createElement("small");sub.textContent=[p.buildType,p.system].filter(Boolean).join(" · ");e.append(sub);
+   const progress=p.completionPct;if(d.state==="CURRENT"&&validProgress(progress)){
+    const row=cell(e,"project-progress","BUILD COMPLETION "+progress+"%");row.dataset.projectKey=projectKey(p);row.dataset.complete=String(progress===100);
+    const bar=document.createElement("span");bar.className="project-progress-track";const fill=document.createElement("i");fill.style.width=progress+"%";bar.append(fill);row.append(bar)
+   }
+  }
+  if(d?.projectsOmitted)cell($("projects"),"label","+ "+d.projectsOmitted+" ADDITIONAL PROJECTS");
+ }
  put("remaining",qty(d?.remaining)==="—"?"—":qty(d.remaining)+" t");for(const k of ["collectionTrips","deliveryTrips"])put(k,qty(d?.[k]));
- const m=$("manifest");m.replaceChildren();const cols=[["need","NEED"],...(d?.showShip?[["ship","SHIP"]]:[]),...(d?.showCarrier?[["carrier","FC"]]:[])];m.style.setProperty("--cols",String(cols.length));cell(m,"head label","MATERIAL");for(const [,name] of cols)cell(m,"head label",name);
- let category=null;for(const row of (d?.rows||[])){if(!d.construction&&category!==row.category){category=row.category;const g=cell(m,"group","");g.append(mark(category),document.createTextNode(category.toUpperCase()))}
- const tone=row.fulfilled?" fulfilled":row.available===false?" unavailable":"";cell(m,"cell"+tone,(row.fulfilled?"✓ ":"")+row.name);for(const [key] of cols)cell(m,"cell num"+tone+(key==="need"&&row.pending?" pending":""),qty(row[key]))}
+ const m=$("manifest"),ms=JSON.stringify([d?.showShip,d?.showCarrier,d?.construction,d?.rows]);
+ if(ms!==manifestSignature){
+  manifestSignature=ms;m.replaceChildren();const cols=[["need","NEED"],...(d?.showShip?[["ship","SHIP"]]:[]),...(d?.showCarrier?[["carrier","FC"]]:[])];m.style.setProperty("--cols",String(cols.length));cell(m,"head label","MATERIAL");for(const [,name] of cols)cell(m,"head label",name);
+  let category=null;for(const row of (d?.rows||[])){
+   if(!d.construction&&category!==row.category){category=row.category;const g=cell(m,"group","");g.append(mark(category),document.createTextNode(category.toUpperCase()))}
+   const tone=row.fulfilled?" fulfilled":row.available===false?" unavailable":"",key=materialKey(row);
+   cell(m,"cell"+tone,(row.fulfilled?"✓ ":"")+row.name).dataset.materialKey=key;
+   for(const [col] of cols){const el=cell(m,"cell num"+tone+(col==="need"&&row.pending?" pending":""),qty(row[col]));if(col==="need")el.dataset.materialKey=key}
+  }
+ }
  const notes=[];if(!d)notes.push("Awaiting qualified logistics data.");else{if(!d.rows.length)notes.push(d.state==="CURRENT"&&d.remaining===0?"All materials delivered.":"No displayed material rows · verify Raven.");if(d.rowsOmitted)notes.push(d.rowsOmitted+" additional material rows not shown.");if(warning)notes.push("Progress is provisional · check Raven / Scout.");if(d.updatedAt)notes.push("Source: "+d.updatedAt)}
  put("notice",notes.join(" "));$("notice").dataset.warning=String(warning);
+ if(animate)animateLogistics(frame);
 }
 window.renderLogistics=renderLogistics;
 window.logisticsFixture={schema:1,connected:true,logistics:{state:"CURRENT",projects:[{name:"King’s Mountain View",completionPct:62,buildType:"Orbital construction",system:"Example system"}],projectsOmitted:0,rowsOmitted:0,showShip:true,showCarrier:true,construction:false,remaining:3680,collectionTrips:2,deliveryTrips:3,rows:[{name:"Aluminium",category:"Metals",need:1280,ship:0,carrier:900,fulfilled:false,available:true},{name:"Steel",category:"Metals",need:1200,ship:1234,carrier:0,fulfilled:true,available:true},{name:"Computer Components",category:"Technology",need:800,ship:0,carrier:null,fulfilled:false,available:null},{name:"Insulating Membrane",category:"Technology",need:400,ship:0,carrier:0,fulfilled:false,available:false}]}};
