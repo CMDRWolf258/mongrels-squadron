@@ -93,8 +93,11 @@ def public_state(value):
     renderer=value.get("renderer")
     message=value.get("updateMessage")
     message=message if isinstance(message,str) and len(message)<=180 and all(c.isprintable() for c in message) else ""
-    return {"build":value["build"],"profile":value["profile"],"renderer":renderer if isinstance(renderer,str) and renderer in RENDERER_STATES else "unknown",
+    result={"build":value["build"],"profile":value["profile"],"renderer":renderer if isinstance(renderer,str) and renderer in RENDERER_STATES else "unknown",
             "updateMessage":message,**{k:value[k] for k in BOOLS}}
+    # Optional field preserves compatibility with prior HUD/Scout builds.
+    if type(value.get("studioLaunching")) is bool:result["studioLaunching"]=value["studioLaunching"]
+    return result
 
 def status_at(root,now):
     raw=_read(root,"status.json")

@@ -532,8 +532,31 @@ assert centered_rect((-1920,0,0,1040),(800,760))==(-1360,140,800,760)
 assert centered_rect((0,-1080,1920,0),(2400,1500))==(0,-1080,1920,1080)
 print("Signed-monitor dialog placement and work-area bounds passed")
 
-# Explicit update phases must not conflate an already-current build and an error.
+# Pending transfer feedback must reach the shared owner state before the
+# download Future finishes, without triggering installation or exposing URLs.
 from concurrent.futures import Future
+with TemporaryDirectory() as folder:
+    progress_app=SimpleNamespace(preferences_root=Path(folder),pending_update_setup=None,close=Mock())
+    with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199):
+        controller=UpdateController(progress_app)
+        try:
+            controller.phase="downloading"
+            controller.future=Future()
+            previous=controller.revision
+            controller._download_progress("Downloading update · 42% · 84.0 / 200.0 MiB")
+            assert controller.poll() and controller.revision==previous+1
+            view=controller.view()
+            projected=frame(None,None,age=None,updates=view)["updates"]
+            assert "42%" in projected["message"] and not view["canInstall"] and not view["canCheck"]
+            assert not controller.poll()
+            controller._download_progress("Download complete · verifying and extracting package…")
+            assert controller.poll() and "verifying" in controller.view()["message"]
+            progress_app.close.assert_not_called()
+        finally:
+            controller.close()
+print("Live owner-thread and Command Deck update progress passed")
+
+# Explicit update phases must not conflate an already-current build and an error.
 from urllib.error import URLError
 with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199):
     controller=UpdateController(app)
@@ -794,11 +817,14 @@ assert connection_row(frame(snap,{**state,"hudReceiptConfirmed":True},age=8,brid
 print("Optional startup, local receipt status and stale evidence checks passed")
 
 # Desktop-only management mailbox, independent of journal and reporting.
-from hud_desktop import HudEndpoint,ScoutClient,ACTIONS as DESKTOP_ACTIONS,BOOLS,deck_view
+from hud_desktop import HudEndpoint,ScoutClient,ACTIONS as DESKTOP_ACTIONS,BOOLS,deck_view,public_state
 import json
 clock=[100.]
 state={"build":68,"profile":"combat","renderer":"running","updateMessage":"Build 68 · up to date",
        **{key:False for key in BOOLS},"advanced":True,"legacyAvailable":True,"masterVisible":True}
+assert "studioLaunching" not in public_state(state)
+assert public_state({**state,"studioLaunching":True})["studioLaunching"] is True
+assert "studioLaunching" not in public_state({**state,"studioLaunching":"invalid"})
 with TemporaryDirectory() as directory:
     root=Path(directory)/"management"
     endpoint=HudEndpoint(root,clock=lambda:clock[0],monotonic=lambda:clock[0])

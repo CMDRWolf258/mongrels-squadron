@@ -170,7 +170,7 @@ def unpack(archive,directory,offer):
             raise ValueError("Candidate qualification mismatch")
     return directory/"MongrelScoutSetup.exe"
 
-def download(offer,root):
+def download(offer,root,*,progress=None):
     tag=TAG_PREFIX+offer["commit"][:12]
     expected="https://github.com/"+REPO+"/releases/download/"+tag+"/"+ARCHIVE
     if offer["url"]!=expected or offer["sequence"]<=BUILD_SEQUENCE:
@@ -181,12 +181,23 @@ def download(offer,root):
     try:
         archive=directory/ARCHIVE
         written=0
+        def report():
+            if progress:
+                progress(f"Downloading update · {written*100//offer['size']}% · {written/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB")
+        # The offer is selected by the verified same-channel release check.
+        if type(offer.get('size')) is not int or not 0<offer['size']<=MAX_ZIP:
+            raise ValueError("Download size mismatch")
+        report()
         with open_url(expected) as response,archive.open("xb") as stream:
-            while chunk:=response.read(1024*1024):
+            while chunk:=response.read(256*1024):
                 written+=len(chunk)
                 if written>offer["size"] or written>MAX_ZIP:
                     raise ValueError("Download size mismatch")
                 stream.write(chunk)
+                report()
+        if written!=offer['size']:
+            raise ValueError("Download size mismatch")
+        if progress: progress("Download complete · verifying and extracting package…")
         setup=unpack(archive,directory,offer)
         archive.unlink()
         return setup

@@ -190,7 +190,7 @@ function drawHudManagement(){
  overlays.append(node("p","muted",data.legacyDisabled?"Legacy overlays are disabled.":"Legacy overlays are enabled."));
  const profile=panel("Overlay profile","Active: "+({combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration"}[data.profile]||"Unknown"));
  row(profile,Object.entries({combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration"}).map(([key,label])=>button(label,"profile_"+key,blocked||data.profile===key,data.profile===key)));
- row(profile,[button(data.studioOpen?"Overlay Studio open":"Open Overlay Studio","studio",blocked||data.studioOpen),
+ row(profile,[button(data.studioLaunching?"Opening Overlay Studio…":data.studioOpen?"Overlay Studio running":"Open Overlay Studio","studio",blocked||data.studioOpen),
  button(data.locked?"Unlock legacy layout":"Lock legacy layout",data.locked?"unlock":"lock",blocked)]);
  const updates=panel("HUD updates",data.updateMessage||"Check for a new advanced build.");
  row(updates,[button("Check for update","check_update",busy||data.updateReady),

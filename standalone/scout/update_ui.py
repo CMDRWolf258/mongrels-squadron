@@ -1,5 +1,6 @@
 """Explicit same-channel updates, with stopped reporting before candidate install."""
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 import shutil
 import sys
 import json
@@ -309,6 +310,12 @@ class UpdateController:
         self.revision=0
         self.handoff_prepared=False
         self.drain_deadline=None
+        self._progress_lock=Lock()
+        self._progress_message=None
+
+    def _download_progress(self,message):
+        # Workers must never mutate Tk/WebView or the owner-thread state.
+        with self._progress_lock:self._progress_message=message
 
     def view(self):
         return {"phase":self.phase,"message":self.message,"revision":self.revision,
@@ -337,8 +344,9 @@ class UpdateController:
             self._advance_handoff()
             return True
         self.phase="downloading"
-        self.message="Downloading and verifying the update…"
-        self.future=self.executor.submit(updater.download,self.offer,self.app.preferences_root/"updates")
+        self.message="Preparing verified update…"
+        with self._progress_lock:self._progress_message=None
+        self.future=self.executor.submit(updater.download,self.offer,self.app.preferences_root/"updates",progress=self._download_progress)
         return True
 
     def _handoff_blocked(self,message):
@@ -436,7 +444,15 @@ class UpdateController:
             return False
         if self.phase=="draining":
             return self._advance_handoff()
-        if self.future is None or not self.future.done():
+        if self.future is None:
+            return False
+        if not self.future.done():
+            if self.phase=="downloading":
+                with self._progress_lock: message=self._progress_message
+                if message is not None and message!=self.message:
+                    self.message=message
+                    self.revision+=1
+                    return True
             return False
         self.revision+=1
         future,self.future=self.future,None
