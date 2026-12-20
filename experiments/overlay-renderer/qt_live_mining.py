@@ -143,7 +143,7 @@ class MiningPanel:
         intent=projected.get("miningNavigation",{})
         body=mining.get("body")
         waiting=bool(intent and not any(mining.get(k,{}).get("nav") for k in ("center","deposit")))
-        scope=(intent.get("body"),intent.get("signal"),intent.get("commodity")) if intent else body
+        scope=(intent.get("body"),intent.get("signal"),intent.get("commodity")) if intent else (body,mining.get("signal"),mining.get("deposit",{}).get("commodity")) if body else None
         self.begin_presentation(frame,"mining",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started > 2:
@@ -171,7 +171,7 @@ class MiningPanel:
                 return
             try:
                 observed = json.loads(raw)
-                expected = "NAVIGATE TO SITE" if waiting else "BODY VERIFIED" if body else "OFFLINE"
+                expected = ("ACQUIRING FIX" if intent.get("status")=="active" else "NAVIGATE TO SITE") if waiting else "BODY VERIFIED" if body else "OFFLINE"
                 expected_body=intent.get("body") if waiting else body
                 if (observed.get("state") != expected or observed.get("body") != (expected_body or "—")
                         or type(observed.get("fits")) is not bool or observed.get("sideBySide") is not True):
@@ -191,8 +191,10 @@ class MiningPanel:
             newest=latest.get("mining",{})
             latest_intent=latest.get("miningNavigation",{})
             newest_waiting=bool(latest_intent and not any(newest.get(k,{}).get("nav") for k in ("center","deposit")))
-            same_site=bool(intent and intent==latest_intent and waiting==newest_waiting
-                           and (waiting or body==newest.get("body")))
+            same_site=bool(scope is not None and waiting==newest_waiting and
+                           ((intent and intent==latest_intent and (waiting or body==newest.get("body")))
+                            or (not intent and not latest_intent and scope==(newest.get("body"),newest.get("signal"),newest.get("deposit",{}).get("commodity"))))
+                           and all(bool(mining.get(k,{}).get("nav"))==bool(newest.get(k,{}).get("nav")) for k in ("center","deposit")))
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None

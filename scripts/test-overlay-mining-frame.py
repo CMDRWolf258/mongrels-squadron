@@ -33,7 +33,7 @@ assert "deposit" not in project(signal=None)["mining"]
 no_heading = {**state,"status":{**state["status"],"heading":None}}
 assert project(no_heading)["mining"]["deposit"]["nav"] == {"distance":0,"bearing":0}
 no_radius = {**state,"status":{**state["status"],"planetRadius":None}}
-assert project(no_radius)["mining"]["deposit"] == {"commodity":"Platinum"}
+assert project(no_radius)["mining"]["deposit"] == {"commodity":"Platinum","nav":{"bearing":0,"relative":0}}
 assert "nav" not in project(n={**nav,"distance":float("nan"),"bearing":360})["mining"]["deposit"]
 local = {"system":{"name":"Other","address":"123"},"status":{**state["status"],"bodyName":"Other 3 A"}}
 local_nav = {**nav,"target":{**target,"systemName":"Other","systemAddress":"123","body":"Other 3 A"}}
@@ -41,3 +41,76 @@ assert project(local,local_nav)["mining"]["localOnly"] is True
 assert project(local,local_nav)["mining"]["deposit"]["nav"]["distance"] == 0
 assert "deposit" not in project(local,{**local_nav,"target":{**local_nav["target"],"body":"3a"}})["mining"]
 print("Mining frame contract: scope, signal, zero, freshness, heading, privacy and unknown observations passed")
+
+
+# Reproduce laptop case: compact archive body 9a, live body 9 A, a
+# pinned browser row without private system metadata, and new polls between
+# each renderer tick. Both pointers are recomputed directly, not reused
+# from a legacy canvas. No need for a current Cargo event or HUD draw.
+from mining_frame import target_projection
+from live_navigation_bridge import capture_mining_selection,capture_panels
+from frame_transport import encode,decode
+from threading import RLock
+from types import SimpleNamespace
+from datetime import datetime,timezone
+from copy import deepcopy
+import time
+
+state={"system":{"address":CENTRAL_ADDRESS,"name":CENTRAL_SYSTEM},
+       "status":{"bodyName":CENTRAL_SYSTEM+" 9 A","systemAddress":CENTRAL_ADDRESS,
+                 "hasLatLong":True,"latitude":-55.2468,"longitude":-157.3512,
+                 "heading":43,"planetRadius":1000000},
+       "updatedAt":datetime.now(timezone.utc).isoformat(),"sessionId":"fixture"}
+chosen={"status":"queued","systemAddress":CENTRAL_ADDRESS,"systemName":CENTRAL_SYSTEM,
+        "body":"9a","signal":3,
+        "center":{"id":51,"body":"9 a","signal":3,"latitude":-55.25,"longitude":-157.3},
+        "deposit":{"id":52,"body":"9a","signal":3,"latitude":-55.24,"longitude":-157.35,
+                   "commodity":"Monazite","notes":"PRIVATE"}}
+app=SimpleNamespace(lock=RLock(),store=SimpleNamespace(lock=RLock(),data={
+    "miningBrowserPendingNavigation":chosen,"profile":"surface"}),
+    snapshot=SimpleNamespace(connected=True,data=state),last_scout_success_monotonic=time.monotonic(),
+    target_scan_status={},layout_snapshot=lambda:{"masterVisible":True,"panels":{"surface":{"visible":True,"profiles":["surface"]}}})
+f0=decode(encode(capture_panels(app,None,selected=("miningCompass",))))
+assert f0["miningNavigation"]["status"]=="active"
+assert f0["mining"]["signal"]==3 and f0["mining"]["deposit"]["commodity"]=="Monazite"
+for kind in ("center","deposit"):
+    assert set(f0["mining"][kind]["nav"])=={"distance","bearing","relative"}
+assert "PRIVATE" not in json.dumps(f0) and '"latitude"' not in json.dumps(f0)
+for i in range(1,20):
+    observed=deepcopy(state)
+    observed["status"]["heading"]=43+i
+    app.snapshot=SimpleNamespace(connected=True,data=observed)
+    app.last_scout_success_monotonic=time.monotonic()
+    f=decode(encode(capture_panels(app,None,selected=("miningCompass",))))
+    assert "nav" in f["mining"]["center"] and "nav" in f["mining"]["deposit"]
+    assert f["mining"]["deposit"]["nav"]["relative"]!=f0["mining"]["deposit"]["nav"]["relative"]
+assert app.store.data["miningBrowserPendingNavigation"]==chosen # no settings mutation
+for changed in (
+    {"system":{**state["system"],"address":"999"}},
+    {"status":{**state["status"],"bodyName":CENTRAL_SYSTEM+" 8 A"}},
+    {"status":{**state["status"],"systemAddress":"999"}},
+):
+    wrong=target_projection({**state,**changed},chosen,connected=True,age=0,browser=True)
+    assert wrong["miningNavigation"]["status"]=="queued" and "mining" not in wrong
+for changed_status in (
+    {"latitude":None},{"hasLatLong":False},{"longitude":float("nan")},
+):
+    partial=target_projection({**state,"status":{**state["status"],**changed_status}},chosen,connected=True,age=0,browser=True)
+    assert all("nav" not in partial["mining"][k] for k in ("center","deposit"))
+partial=target_projection({**state,"status":{**state["status"],"planetRadius":None}},chosen,connected=True,age=0,browser=True)
+assert set(partial["mining"]["deposit"]["nav"])=={"bearing","relative"}
+assert target_projection(state,chosen,connected=True,age=6,browser=True)=={"schema":1,"connected":False}
+center_only={**chosen,"deposit":None}
+f=target_projection(state,center_only,connected=True,age=0,browser=True)
+assert "nav" in f["mining"]["center"] and "deposit" not in f["mining"]
+wrong_row={**chosen,"deposit":{**chosen["deposit"],"body":"8a"}}
+f=target_projection(state,wrong_row,connected=True,age=0,browser=True)
+assert "deposit" not in f["mining"] and "nav" in f["mining"]["center"]
+# A manual selection also uses the actual newest status, with no legacy render.
+app.store.data.pop("miningBrowserPendingNavigation")
+app.sites_for_current_body=lambda state:[chosen["deposit"]]
+app.centers_for_current_body=lambda state:[chosen["center"]]
+app._mining_selection=lambda state:(3,52)
+f=decode(encode(capture_panels(app,None,selected=("miningCompass",))))
+assert "miningNavigation" not in f and "nav" in f["mining"]["center"] and "nav" in f["mining"]["deposit"]
+print("Live pinned/manual compass: 20 replaced snapshots, current heading, independent targeting, absent radius, scope guards, and no renderer dependency passed")

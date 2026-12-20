@@ -1,7 +1,7 @@
-"""Read-only projection of precomputed HUD compass observations.
+"""Read-only compass projection from a single current Scout snapshot.
 
-Caller must supply the same stable snapshot used for the navigation results.
-Never call selection helpers, compute new bearings or perform I/O here.
+Selected record coordinates stay in the producer; only display values leave it.
+No settings writes, remote reads, or dependency on legacy canvas rendering.
 """
 import math
 import re
@@ -44,16 +44,18 @@ def mining_frame(snapshot, *, connected, age, signal=None, location_nav=None, de
     if not body.casefold().startswith((name + " ").casefold()):
         return frame
     central = address == CENTRAL_ADDRESS
-    if central != (name.casefold() == CENTRAL_SYSTEM.casefold()):
+    if (str(status.get("systemAddress") or address)!=address
+            or central != (name.casefold() == CENTRAL_SYSTEM.casefold())):
         return frame
     mining = {"verifiedBody": True, "body": body, "localOnly": not central}
     frame["mining"] = mining
     if type(signal) is not int or not 1 <= signal <= 1000000:
         return frame
     mining["signal"] = signal
-    position = (number(status.get("latitude"), -90, 90) is not None
-                and number(status.get("longitude"), -180, 180) is not None
-                and number(status.get("planetRadius"), 1, 1e10) is not None)
+    position = (status.get("hasLatLong") is not False
+                and number(status.get("latitude"), -90, 90) is not None
+                and number(status.get("longitude"), -180, 180) is not None)
+    radius_known=number(status.get("planetRadius"),1,1e10) is not None
     for kind, raw in (("center", location_nav), ("deposit", deposit_nav)):
         nav = mapping(raw)
         target = mapping(nav.get("target"))
@@ -83,7 +85,7 @@ def mining_frame(snapshot, *, connected, age, signal=None, location_nav=None, de
         distance = number(nav.get("distance"), 0, 1e10)
         bearing = number(nav.get("bearing"), 0, 360)
         relative = number(nav.get("relative"), -180, 180)
-        if distance is not None:
+        if distance is not None and radius_known:
             values["distance"] = distance
         if bearing is not None and bearing < 360:
             values["bearing"] = bearing
@@ -91,4 +93,98 @@ def mining_frame(snapshot, *, connected, age, signal=None, location_nav=None, de
                 values["relative"] = relative
         if values:
             result["nav"] = values
+    return frame
+
+
+def body_key(body,system,central):
+    """Central archive uses short labels, including 9a vs 9 A."""
+    body=label(body)
+    if not body or not system:
+        return None
+    if central:
+        suffix=body[len(system):].strip() if body.casefold().startswith((system+" ").casefold()) else body
+        match=re.fullmatch(r"(\d+)\s*([a-z]*)",suffix,re.I)
+        return "".join(match.groups()).casefold() if match else None
+    return body.casefold() if body.casefold().startswith((system+" ").casefold()) else None
+
+
+def target_projection(snapshot,selection,*,connected,age,browser=False):
+    """Calculate both pointers from the same live status, not an earlier draw.
+
+    Browser records are validated/pinned by the HUD; their public rows omit
+    systemName/address. Use the scoped envelope, rejecting contradictory
+    record metadata. Never calculate a bearing for a different body/system.
+    """
+    frame={"schema":1,"connected":fresh(connected,age)}
+    if not frame["connected"]:
+        return frame
+    selection=mapping(selection)
+    system=mapping(snapshot.get("system"))
+    status=mapping(snapshot.get("status"))
+    name=label(system.get("name"))
+    addr=str(system.get("address") or "")
+    wanted_name=label(selection.get("systemName"))
+    wanted_addr=str(selection.get("systemAddress") or "")
+    signal=selection.get("signal")
+    central=addr==CENTRAL_ADDRESS
+    wanted_body=body_key(selection.get("body"),wanted_name,wanted_addr==CENTRAL_ADDRESS)
+    current_body=body_key(status.get("bodyName"),name,central)
+    matched=bool(
+        name and wanted_name and name.casefold()==wanted_name.casefold()
+        and addr==wanted_addr and re.fullmatch(r"[0-9]{1,20}",addr) and int(addr)>0
+        and central==(name.casefold()==CENTRAL_SYSTEM.casefold())
+        and str(status.get("systemAddress") or addr)==addr
+        and label(status.get("bodyName"))
+        and status["bodyName"].casefold().startswith((name+" ").casefold())
+        and wanted_body and wanted_body==current_body
+        and type(signal) is int and 1<=signal<=999)
+    if browser:
+        intent=sanitize_mining_navigation({
+            **selection,"status":"active" if matched else "queued",
+            "commodity":mapping(selection.get("deposit")).get("commodity")},True)
+        if intent:
+            frame["miningNavigation"]=intent
+    if not matched:
+        # A pinned selection never borrows another body's pointers.
+        if not browser and not selection:
+            frame.update(mining_frame(snapshot,connected=connected,age=age))
+        return frame
+    lat=number(status.get("latitude"),-90,90)
+    lon=number(status.get("longitude"),-180,180)
+    radius=number(status.get("planetRadius"),1,1e10)
+    heading=number(status.get("heading"),0,360)
+    navs={}
+    for kind in ("center","deposit"):
+        row=mapping(selection.get(kind))
+        if not row or type(row.get("signal")) is not int or row["signal"]!=signal:
+            continue
+        if ((row.get("systemName") and (label(row["systemName"]) or "").casefold()!=name.casefold())
+                or (row.get("systemAddress") and str(row["systemAddress"])!=addr)
+                or body_key(row.get("body"),name,central)!=current_body):
+            continue
+        target_lat=number(row.get("latitude"),-90,90)
+        target_lon=number(row.get("longitude"),-180,180)
+        if target_lat is None or target_lon is None:
+            continue
+        target={"systemName":name,"systemAddress":addr,"body":status["bodyName"],
+                "signal":signal,"latitude":target_lat,"longitude":target_lon,
+                "commodity":row.get("commodity")}
+        nav={"targetType":kind,"target":target}
+        if lat is not None and lon is not None and status.get("hasLatLong") is not False:
+            p1,p2=math.radians(lat),math.radians(target_lat)
+            dlat=p2-p1
+            dlon=math.radians(target_lon-lon)
+            a=math.sin(dlat/2)**2+math.cos(p1)*math.cos(p2)*math.sin(dlon/2)**2
+            central_angle=2*math.asin(math.sqrt(max(0.,min(1.,a))))
+            y=math.sin(dlon)*math.cos(p2)
+            x=math.cos(p1)*math.sin(p2)-math.sin(p1)*math.cos(p2)*math.cos(dlon)
+            bearing=(math.degrees(math.atan2(y,x))+360.)%360.
+            nav["bearing"]=bearing
+            if radius is not None:
+                nav["distance"]=radius*central_angle
+            if heading is not None:
+                nav["relative"]=(bearing-heading+540.)%360.-180.
+        navs[kind]=nav
+    frame.update(mining_frame(snapshot,connected=connected,age=age,signal=signal,
+                             location_nav=navs.get("center"),deposit_nav=navs.get("deposit")))
     return frame

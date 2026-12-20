@@ -377,8 +377,12 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.getElementById('surveyStatus').textContent")=="HISTORICAL"
         execute("window.renderShowcase({schema:1,connected:true,miningNavigation:{status:'queued',systemName:'Sol',body:'Sol 3 A',signal:2,commodity:'Platinum'}})")
         assert execute("return document.getElementById('miningStatus').textContent")=="NAVIGATE TO SITE"
-        assert execute("return document.getElementById('miningNotice').textContent").startswith("Navigate to Sol 3 A · Site #2")
+        assert execute("return document.getElementById('miningSelection').textContent")=="SITE #2 · PLATINUM"
+        assert execute("return document.getElementById('miningNotice')===null")
+        assert execute("return document.querySelector('#deposit .name').textContent")=="DEPOSIT"
         assert execute("return document.querySelector('#deposit .mode').textContent")=="NO FIX"
+        execute("window.renderShowcase({schema:1,connected:true,miningNavigation:{status:'active',systemName:'Sol',body:'Sol 3 A',signal:2,commodity:'Platinum'}})")
+        assert execute("return document.getElementById('miningStatus').textContent")=="ACQUIRING FIX"
         execute("window.renderShowcase({...showcaseFixture,connected:false})")
         assert execute("return document.querySelector('#center .arrow').style.display")=="none"
         assert execute("return document.querySelectorAll('#targets .priority').length")==0

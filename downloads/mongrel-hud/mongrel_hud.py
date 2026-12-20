@@ -7197,12 +7197,15 @@ class MongrelHudApp:
             if not (math.isfinite(lat) and math.isfinite(lon)
                     and abs(lat) <= 90 and abs(lon) <= 180):
                 return None
-            return {**item, "latitude": lat, "longitude": lon}
+            return {**item, "systemName": system_name, "systemAddress": addr, "latitude": lat, "longitude": lon}
         chosen = valid_point(row)
         if chosen is None:
             raise ValueError("invalid_mining_navigation_coordinates")
+        def body_key(value):
+            text = str(value or "").casefold()
+            return text.replace(" ", "") if addr == TEN16_ID64 else text
         candidates = [item for item in data["centers"]
-                      if str(item.get("body") or "").casefold() == body.casefold()
+                      if body_key(item.get("body")) == body_key(body)
                       and int(item.get("signal") or 0) == sig]
         # Prefer the approved shared center when a commander also has a
         # different local-only center for the same signal.
@@ -7242,8 +7245,8 @@ class MongrelHudApp:
             or str(system.get("address") or "").strip() == TEN16_ID64
         )
 
-    def sites_for_current_body(self) -> list[dict[str, Any]]:
-        state = self.scout_state()
+    def sites_for_current_body(self, state=None) -> list[dict[str, Any]]:
+        state = state if isinstance(state,dict) else self.scout_state()
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
             if scope is None:
@@ -7294,8 +7297,8 @@ class MongrelHudApp:
             ),
         )
 
-    def centers_for_current_body(self) -> list[dict[str, Any]]:
-        state = self.scout_state()
+    def centers_for_current_body(self, state=None) -> list[dict[str, Any]]:
+        state = state if isinstance(state,dict) else self.scout_state()
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
             if scope is None:
@@ -7354,9 +7357,9 @@ class MongrelHudApp:
             })
         return out
 
-    def _mining_selection(self) -> tuple[int, int]:
+    def _mining_selection(self, state=None) -> tuple[int, int]:
         """Keep 10-16's legacy selection and separate other system/body picks."""
-        state = self.scout_state()
+        state = state if isinstance(state,dict) else self.scout_state()
         with self.store.lock:
             if self._in_ten16(state):
                 row = {"signal": self.store.data.get("activeMiningLocationSignal"),
