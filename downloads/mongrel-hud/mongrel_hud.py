@@ -7249,6 +7249,8 @@ class MongrelHudApp:
 
     def sites_for_current_body(self, state=None) -> list[dict[str, Any]]:
         state = state if isinstance(state,dict) else self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
             if scope is None:
@@ -7301,6 +7303,8 @@ class MongrelHudApp:
 
     def centers_for_current_body(self, state=None) -> list[dict[str, Any]]:
         state = state if isinstance(state,dict) else self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
             if scope is None:
@@ -7362,6 +7366,8 @@ class MongrelHudApp:
     def _mining_selection(self, state=None) -> tuple[int, int]:
         """Keep 10-16's legacy selection and separate other system/body picks."""
         state = state if isinstance(state,dict) else self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
             if self._in_ten16(state):
                 row = {"signal": self.store.data.get("activeMiningLocationSignal"),
@@ -7380,6 +7386,8 @@ class MongrelHudApp:
     def _select_mining(self, *, signal: int | None = None,
                        site_id: int | None = None) -> None:
         state = self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
             if self._in_ten16(state):
                 if signal is not None:
@@ -7491,7 +7499,7 @@ class MongrelHudApp:
 
     def _nav_to_point(self, latitude: float, longitude: float, target: dict[str, Any], target_type: str) -> dict[str, Any] | None:
         state = self.scout_state()
-        status = state.get("status") or {}
+        status = state.get("surfaceDisplay") or state.get("status") or {}
         lat, lon, radius = status.get("latitude"), status.get("longitude"), status.get("planetRadius")
         if lat is None or lon is None or radius is None:
             return None
