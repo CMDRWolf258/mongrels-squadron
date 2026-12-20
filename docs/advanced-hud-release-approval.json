@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "15e6b0e22cb61b3cb7cc59b4fe824e57222dd929",
+  "reviewedRevision": "4b2581ad57cf13d81c6d241c1b37cb4e83ce93fa",
   "scopeSHA256": "fb8ebe9c986d17f370844de5e746402ab6c69c374d4a3aac19e5200ad25aa8d0",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-20-rhino-stationary-mining.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-20-cargo-render-hotfix.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
