@@ -172,6 +172,11 @@ class CandidateHud(hud.MongrelHudApp):
             pass
         return None
 
+    def _update_progress(self,message):
+        # Worker publishes text only. The Tk owner renders it on its normal tick.
+        with self._advanced_update_lock:
+            if self._advanced_busy:self._advanced_update_text=message
+
     def _update_finished(self,text,*,offer=None,ready=None):
         with self._advanced_update_lock:
             self._advanced_update_text=text
@@ -188,12 +193,13 @@ class CandidateHud(hud.MongrelHudApp):
             self._advanced_busy=True
             self._advanced_offer=None
             self._advanced_update_text="Checking for advanced updates…"
+        self._apply_update_status_ui()
         def check_worker():
             try:
                 from advanced_setup import current_sequence
                 from advanced_update import check
                 sequence=current_sequence(self._advanced_launcher.parent)
-                offer=check(sequence)
+                offer=check(sequence,progress=self._update_progress)
                 message=(f"Build {offer['sequence']} available ({round(offer['size']/1024**2)} MB)."
                          if offer else f"Build {sequence} · up to date")
                 self._update_finished(message,offer=offer)
@@ -225,11 +231,12 @@ class CandidateHud(hud.MongrelHudApp):
             return
         with self._advanced_update_lock:
             self._advanced_busy=True
-            self._advanced_update_text="Downloading and verifying update…"
+            self._advanced_update_text="Preparing verified update…"
+        self._apply_update_status_ui()
         def prepare_worker():
             try:
                 from advanced_setup import prepare_in_app
-                ready=prepare_in_app(self._advanced_launcher.parent,offer)
+                ready=prepare_in_app(self._advanced_launcher.parent,offer,progress=self._update_progress)
                 self._update_finished("Verified update ready. Restart HUD to apply.",ready=ready)
             except Exception as exc:
                 self._update_finished("Update download failed ("+type(exc).__name__+").",offer=offer)
@@ -298,7 +305,7 @@ class CandidateHud(hud.MongrelHudApp):
             self.update_label.config(text=message if self._advanced_launcher
                 else "Local candidate · no downloadable update channel",wraplength=310,justify="left")
         if self.update_button:
-            text="Restart to update" if ready else f"Update & restart ({offer['sequence']})" if offer else "Check for Update"
+            text="Working…" if busy else "Restart to update" if ready else f"Update & restart ({offer['sequence']})" if offer else "Check for Update"
             self.update_button.config(text=text,state="normal" if self._advanced_launcher and not busy else "disabled",
                 command=self.install_available_update)
 
@@ -330,11 +337,13 @@ class CandidateHud(hud.MongrelHudApp):
             ready=self._advanced_ready
             message=self._advanced_update_text
         supervisor=self.candidate_supervisor
+        with controls.lock:
+            studio_launching=bool(controls.editor_worker and controls.editor_worker.is_alive())
         return {"build":self._advanced_sequence,"profile":profile,
             "advanced":supervisor.enabled.is_set(),"renderer":supervisor.status,
             "legacyDisabled":supervisor.legacy_hidden(),"legacyAvailable":supervisor.legacy_hide_available,
             "masterVisible":layout.get("masterVisible") is True,"locked":layout.get("locked") is True,
-            "studioOpen":self._studio_open(),"scoutConnected":connected is True,
+            "studioOpen":self._studio_open(),"studioLaunching":studio_launching,"scoutConnected":connected is True,
             "updateBusy":busy,"updateOffered":offer is not None,"updateReady":ready is not None,
             "updateMessage":message[:180]}
 
@@ -591,6 +600,8 @@ def qualify(report,sidecar,*,user_runtime=None):
                 else:
                     controls.editor.invoke()
                     result["desktopManagementTest"]=False
+                assert str(controls.editor.cget("state"))=="disabled"
+                assert controls.editor.cget("text")=="Opening Studio…"
                 wait(lambda: controls.studio is not None or controls.editor_status.startswith("Studio unavailable"))
                 assert controls.studio is not None and controls.studio.poll() is None
                 editor=controls.studio

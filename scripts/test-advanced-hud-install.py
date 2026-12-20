@@ -5,7 +5,7 @@ from hashlib import sha256
 import json,sys,zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
 from advanced_install import (pack_qualification,install_archive,launch_arguments,rollback,
-    validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL,UPDATER,updater_arguments)
+    validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL,UPDATER,updater_arguments,verified_updater)
 from sidecar_install import CHANNEL as SIDE_CHANNEL,EXE,MANIFEST as SIDE_MANIFEST,sha,pointer,filesystem_path
 from studio_layout import defaults,replace_panel,save,load
 
@@ -65,6 +65,7 @@ with TemporaryDirectory() as d:
         "--sidecar-root",str(folder/"sidecar"),"--layout",str(install/"studio-layout.json")]
     assert pointer(install)["active"]==first["commit"]
     assert updater_arguments(install,qualification=True)==[str(folder/UPDATER),"--updates"]
+    assert verified_updater(install,qualification=True)==(str(folder/UPDATER),10)
     shared=install/"studio-layout.json"
     newer=replace_panel(edited,"combat","own",{"x":.61})
     save(shared,newer)
@@ -125,13 +126,20 @@ rejected(lambda:select([{**release,"body":release["body"].replace("approved","qu
 rejected(lambda:select([release,release],11))
 rejected(lambda:select([{**release,"assets":[]}],11))
 with TemporaryDirectory() as d:
-    with patch("advanced_update.open_url",return_value=BytesIO(payload)) as request:
-        staged=download(offer,d,11)
+    class SlowChunks(BytesIO):
+        def read(self,size=-1):return super().read(min(size,4))
+    progress=[]
+    with patch("advanced_update.open_url",return_value=SlowChunks(payload)) as request:
+        staged=download(offer,d,11,progress=progress.append)
         assert staged.read_bytes()==payload
         request.assert_called_once_with(url)
+    assert "0%" in progress[0] and any("100%" not in p and "0%" not in p for p in progress[1:-1])
+    assert "100%" in progress[-2] and "verifying package SHA-256" in progress[-1]
     staged.unlink()
+    progress.clear()
     with patch("advanced_update.open_url",return_value=BytesIO(b"x")):
-        rejected(lambda:download(offer,d,11))
+        rejected(lambda:download(offer,d,11,progress=progress.append))
+    assert not any("100%" in p or "verifying" in p for p in progress)
     assert not list(Path(d).iterdir())
     rejected(lambda:download({**offer,"url":"https://example.com/unsafe.zip"},d,11))
 print("Separate approved advanced release selection and verified download passed")
@@ -140,8 +148,10 @@ print("Separate approved advanced release selection and verified download passed
 from advanced_update import check as check_index,API,PAGE_SIZE
 stable={"draft":False,"prerelease":False,"tag_name":"mongrel-hud-latest"}
 pages=[BytesIO(json.dumps([stable]*PAGE_SIZE).encode()),BytesIO(json.dumps([release]).encode())]
+progress=[]
 with patch("advanced_update.open_url",side_effect=pages) as request:
-    assert check_index(11)==offer
+    assert check_index(11,progress=progress.append)==offer
+    assert progress==["Checking official releases · page 1…","Checking official releases · page 2…"]
     assert [call.args[0] for call in request.call_args_list]==[API+"&page=1",API+"&page=2"]
 with patch("advanced_update.MAX_PAGES",1),patch("advanced_update.open_url",return_value=BytesIO(json.dumps([stable]*PAGE_SIZE).encode())):
     rejected(lambda:check_index(11))
@@ -173,15 +183,18 @@ from unittest.mock import patch
 with TemporaryDirectory() as d:
     root=Path(d)
     updater=root/"active-updater.exe";updater.write_bytes(b"fixture")
-    def staged_download(selected,folder,current):
+    def staged_download(selected,folder,current,*,progress=None):
         assert selected==offer and current==11
+        if progress:progress("Downloading fixture · 100%")
         archive=Path(folder)/"advanced-test.zip";archive.write_bytes(payload)
         return archive
     with patch.object(setup,"require_accepted"),patch.object(setup,"operation",side_effect=lambda _:nullcontext()),\
-         patch.object(setup,"current_sequence",return_value=11),patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),\
+         patch.object(setup,"verified_updater",return_value=(str(updater),11)),\
          patch.object(setup,"download",side_effect=staged_download),patch.object(setup,"ensure_closed") as closed:
-        executable,request=setup.prepare_in_app(root,offer)
+        progress=[]
+        executable,request=setup.prepare_in_app(root,offer,progress=progress.append)
         assert executable==str(updater) and request.is_file() and not closed.called
+        assert progress==["Verifying current installation and updater…","Downloading fixture · 100%","Package verified · preparing restart…"]
     assert setup.read_in_app_request(root,request)[0]==offer
     original=request.read_text()
     request.write_text(json.dumps({"offer":offer,"archive":"../unsafe.zip"}))
@@ -198,7 +211,7 @@ with TemporaryDirectory() as d:
     assert result["resumeAdvanced"] and result["message"].startswith("Updated to build")
     assert not request.parent.exists() and setup.take_in_app_result(root) is None
     with patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"require_accepted"),\
-         patch.object(setup,"current_sequence",return_value=11),patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),\
+         patch.object(setup,"verified_updater",return_value=(str(updater),11)),\
          patch.object(setup,"download",side_effect=staged_download):
         _,request=setup.prepare_in_app(root,offer)
     with patch.object(setup.sys,"executable",str(updater)),patch.object(setup,"require_accepted"),\

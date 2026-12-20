@@ -89,12 +89,13 @@ def select(releases,current=0):
         raise ValueError("Newer advanced release is not verified and approved")
     return rows[0]
 
-def check(current=0):
+def check(current=0,*,progress=None):
     # Stable and source-retention releases share this repository; a single
     # recent page can silently hide the advanced channel. Scan all pages (or
     # fail explicitly rather than claim that an incomplete index is current).
     releases=[]
     for page in range(1,MAX_PAGES+1):
+        if progress: progress(f"Checking official releases · page {page}…")
         with open_url(API+"&page="+str(page)) as response:
             raw=response.read(MAX_INDEX+1)
         if len(raw)>MAX_INDEX: raise ValueError("Advanced release index too large")
@@ -105,7 +106,7 @@ def check(current=0):
         if len(rows)<PAGE_SIZE:return select(releases,current)
     raise ValueError("Advanced release discovery limit reached")
 
-def download(offer,directory,current=0):
+def download(offer,directory,current=0,*,progress=None):
     validate_offer(offer)
     expected="https://github.com/"+REPO+"/releases/download/"+PREFIX+offer["commit"][:12]+"/"+ASSET
     if offer.get("url")!=expected or offer["sequence"]<=current:
@@ -117,13 +118,21 @@ def download(offer,directory,current=0):
         with tempfile.NamedTemporaryFile(prefix="advanced-",suffix=".zip",dir=directory,delete=False) as dst:
             path=Path(dst.name)
             count=0
+            def report():
+                if progress:
+                    progress(f"Downloading update · {count*100//offer['size']}% · {count/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB")
+            report()
             with open_url(expected) as src:
-                while chunk:=src.read(1024*1024):
+                while chunk:=src.read(256*1024):
                     count+=len(chunk)
                     if count>offer["size"] or count>MAX_BYTES:
                         raise ValueError("Unexpected advanced download size")
                     dst.write(chunk)
-        if count!=offer["size"] or sha(path)!=offer["sha256"]:
+                    report()
+        if count!=offer["size"]:
+            raise ValueError("Advanced download integrity failure")
+        if progress: progress("Download complete · verifying package SHA-256…")
+        if sha(path)!=offer["sha256"]:
             raise ValueError("Advanced download integrity failure")
         return path
     except BaseException:

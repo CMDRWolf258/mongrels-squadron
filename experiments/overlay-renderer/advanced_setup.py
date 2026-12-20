@@ -6,6 +6,7 @@ installation accepts only a verified offer from the official download channel.
 import argparse
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from contextlib import contextmanager
 import json
 import os
@@ -18,7 +19,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments, validate_offer
+from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments, validate_offer, verified_updater
 from advanced_update import check, download
 from sidecar_install import pointer,sha
 from advanced_runtime_terms import TERMS,accepted,record_acceptance,require_accepted,ACCEPTANCE_FILE
@@ -155,15 +156,17 @@ def install_step(phase):
         if lengths:parts.append("path length "+str(max(lengths)))
         raise InstallStepError("Installation failed during "+phase+" ("+"; ".join(parts)+"). Check for updates and retry.") from error
 
-def apply(root,offer,import_layout):
+def apply(root,offer,import_layout,*,progress=None):
     with operation(root):
         require_accepted(root)
         ensure_closed()
+        if progress: progress("Verifying current installation…")
         with install_step("existing installation verification"):
             sequence=current_sequence(root)
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
             with install_step("download and archive verification"):
-                archive=download(offer,d,sequence)
+                archive=download(offer,d,sequence,progress=progress) if progress else download(offer,d,sequence)
+            if progress: progress("Package verified · extracting and installing…")
             ensure_closed()
             with install_step("launcher staging"):
                 launcher=stage_launcher(root,replace_uninstalled=not sequence)
@@ -178,16 +181,18 @@ def apply(root,offer,import_layout):
             warning="Installed successfully, but Windows shortcuts could not be created. Launch HUD here."
     return current_sequence(root),warning
 
-def prepare_in_app(root,offer):
+def prepare_in_app(root,offer,*,progress=None):
     """Download/verify while the existing HUD stays visible. No activation."""
     root=Path(root)
     require_accepted(root)
     with operation(root):
-        sequence=current_sequence(root)
-        target=updater_arguments(root)[0]
+        if progress: progress("Verifying current installation and updater…")
+        # One full package verification provides both the sequence and updater identity.
+        target,sequence=verified_updater(root)
         folder=Path(tempfile.mkdtemp(prefix="in-app-update-",dir=root))
         try:
-            archive=download(offer,folder,sequence)
+            archive=download(offer,folder,sequence,progress=progress) if progress else download(offer,folder,sequence)
+            if progress: progress("Package verified · preparing restart…")
             request=folder/"request.json"
             request.write_text(json.dumps({"offer":offer,"archive":archive.name}),encoding="utf-8")
             return target,request
@@ -331,6 +336,11 @@ def setup_ui(root):
     import_layout=None
     busy=False
     sequence=0
+    progress_lock=Lock()
+    latest_progress=None
+    def report(message):
+        nonlocal latest_progress
+        with progress_lock: latest_progress=message
     def refresh():
         version.set("Installed build "+str(sequence) if sequence else "Not installed")
         launch_button.config(state="normal" if sequence and not busy else "disabled")
@@ -344,13 +354,16 @@ def setup_ui(root):
             install_button.pack(side="left",padx=(8,0))
         else: install_button.pack_forget()
     def task(work,done,what):
-        nonlocal busy
+        nonlocal busy,latest_progress
         if busy:return
+        with progress_lock: latest_progress=None
         busy=True;status.set(what);refresh()
         future=executor.submit(work)
         def poll():
             nonlocal busy
             if not future.done():
+                with progress_lock: message=latest_progress
+                if message is not None and status.get()!=message:status.set(message)
                 window.after(100,poll);return
             busy=False
             try: done(future.result())
@@ -370,7 +383,7 @@ def setup_ui(root):
             if offer:
                 status.set("Build "+str(offer["sequence"])+" available ("+str(round(offer["size"]/1024**2))+" MB).")
             else:status.set("You're up to date." if sequence else "No approved advanced HUD release is available yet.")
-        task(lambda:check(sequence),done,"Checking for updates…")
+        task(lambda:check(sequence,progress=report),done,"Checking for updates…")
     def confirm_runtime_terms():
         if accepted(root):return True
         # A single explicit acceptance dialog only on first use (or changed
@@ -392,7 +405,7 @@ def setup_ui(root):
             nonlocal sequence,offer
             sequence,warning=result;offer=None
             status.set(warning or "Installation complete. Launch HUD when ready.")
-        task(lambda:apply(root,selected,import_layout),done,
+        task(lambda:apply(root,selected,import_layout,progress=report),done,
              "Downloading, verifying and installing. Close HUD and Studio; leave Scout running.")
     def choose_layout():
         nonlocal import_layout

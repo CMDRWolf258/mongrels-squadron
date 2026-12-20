@@ -138,6 +138,9 @@ class CandidateControls:
             self.editor_status="Verifying Studio package…"
             self.editor_worker=Thread(target=self.launch_editor,name="CandidateStudioLaunch",daemon=True)
             self.editor_worker.start()
+        # This request originates on the Tk owner thread; acknowledge the click
+        # immediately, before the worker finishes reading the installed files.
+        self.editor.config(text="Opening Studio…",state="disabled")
 
     def active_profile(self):
         with self.supervisor.app.store.lock:
@@ -150,7 +153,7 @@ class CandidateControls:
             child=self.studio_launcher(self.sidecar,self.layout,profile=profile)
             with self.lock:
                 self.studio=child
-                self.editor_status="Studio opened for "+profile.title() if profile else "Studio opened"
+                self.editor_status="Studio process started for "+profile.title() if profile else "Studio process started"
         except Exception as exc:
             with self.lock: self.editor_status="Studio unavailable: "+type(exc).__name__
 
@@ -167,7 +170,16 @@ class CandidateControls:
             state="normal" if self.supervisor.legacy_hide_available else "disabled")
         legacy_note=("Legacy disabled (including unmatched panels). Select Enable legacy overlays to restore. " if hidden else
                      "Legacy overlays enabled. ")
-        with self.lock: note=self.editor_status
+        with self.lock:
+            launching=bool(self.editor_worker and self.editor_worker.is_alive())
+            exit_code=self.studio.poll() if self.studio is not None else None
+            running=self.studio is not None and exit_code is None
+            if not launching and self.studio is not None and not running:
+                self.editor_status="Studio closed" if exit_code==0 else "Studio exited · retry opening"
+                self.studio=None
+            note=self.editor_status
+        self.editor.config(text="Opening Studio…" if launching else "Studio running" if running else "Overlay Studio",
+                           state="disabled" if launching or running else "normal")
         self.note.config(text=self.runtime_note+(note+" · " if note else "")+
                          (self.legacy_error+" " if self.legacy_error else "")+legacy_note+
                          "Edit advanced positions in Studio.")

@@ -289,19 +289,24 @@ def launch_arguments(root,*,qualification=False):
     return [str(directory/HUD),"--run","--sidecar-root",str(directory/"sidecar"),
             "--layout",str(root/"studio-layout.json")]
 
-def updater_arguments(root,*,qualification=False):
-    """Resolve the updater shipped with the verified active package.
-
-    The immutable initial shortcut target delegates here; updates never
-    overwrite the currently executing updater on Windows.
-    """
+def verified_updater(root,*,qualification=False):
+    """Return the updater path and sequence from the same full verification."""
     root=Path(root)
     revision=pointer(root)["active"]
     if revision is None:raise ValueError("No advanced HUD installed")
     directory=root/"versions"/revision
     manifest=check_installed(directory,revision,qualification=qualification)
     if UPDATER not in manifest["files"]:raise ValueError("Versioned updater missing")
-    return [str(directory/UPDATER),"--updates"]
+    return str(directory/UPDATER),manifest["sequence"]
+
+def updater_arguments(root,*,qualification=False):
+    """Resolve the updater shipped with the verified active package.
+
+    The immutable initial shortcut target delegates here; updates never
+    overwrite the currently executing updater on Windows.
+    """
+    target,_=verified_updater(root,qualification=qualification)
+    return [target,"--updates"]
 
 def rollback(root,*,qualification=False):
     root=Path(root)
