@@ -13,6 +13,13 @@ ACTIONS={
     "activity":"Activity",
     "settings":"Settings",
     "website_dialog":None,
+    "reporting_start":None,
+    "reporting_start_share":None,
+    "reporting_stop":None,
+    "scout_link_on":None,
+    "scout_link_off":None,
+    "raven_start":None,
+    "raven_stop":None,
     "verify_saved_website":None,
     "refresh_squadron":None,
     "surveyor_enable":None,
@@ -76,6 +83,8 @@ def dispatch(app,action):
     encode_action(action)
     if action in ("surveyor_enable","surveyor_pause"):
         return app.request_deck_surveyor(action=="surveyor_enable")
+    if action in ("reporting_start","reporting_start_share","reporting_stop","scout_link_on","scout_link_off","raven_start","raven_stop"):
+        return app.request_deck_reporting(action)
     if action=="updates":
         return app.show_updates()
     if action=="update_install":

@@ -393,7 +393,7 @@ class FakeEvent:
     def wait(self,timeout): return False
 class FakeWindow:
     def __init__(self):
-        self.events=SimpleNamespace(**{k:FakeEvent() for k in ("shown","before_load","loaded")})
+        self.events=SimpleNamespace(**{k:FakeEvent() for k in ("shown","before_load","loaded","closing")})
         self.gui=SimpleNamespace(renderer="edgechromium")
         self.destroyed=Event()
     def destroy(self): self.destroyed.set()
@@ -865,3 +865,50 @@ for action in DESKTOP_ACTIONS:
     app.desktop_hud_request.assert_called_once_with(action)
     app.start_reporting.assert_not_called();app.toggle_hud_bridge.assert_not_called()
 print("Desktop HUD allowlist, same-account handshake, replay expiry, busy state and redacted projection passed")
+
+# New inline reporting actions remain fixed, with all credential/owner checks
+# delegated to the engine. No arbitrary token or telemetry value is accepted.
+app=Mock(closed=False)
+with patch("release_policy.COMMAND_DECK_CAPABLE",True):
+    for action in ("reporting_start","reporting_start_share","reporting_stop","scout_link_on","scout_link_off","raven_start","raven_stop"):
+        assert dispatch(app,action)
+        app.request_deck_reporting.assert_called_with(action)
+for bad in ("reporting_start token","reporting_start_share=true","renderer_close"):
+    try:
+        encode_action(bad)
+        raise AssertionError("Arbitrary reporting action accepted")
+    except ValueError:
+        pass
+m=frame(None,None,age=None,controls={"websiteCapable":True,"websiteOwned":False,"websiteBusy":False,"surveyorRestoring":True,"credential":"secret"})
+assert m["controls"]=={"websiteCapable":True,"websiteOwned":False,"websiteBusy":False,"surveyorRestoring":True}
+print("Inline connection controls and secret-free action boundary passed")
+
+from desktop import show_initial_presentation
+for primary,minimized,legacy,preview in ((True,False,False,False),(True,True,False,False),
+        (True,True,False,True),(True,False,True,False),(False,False,False,True),(False,True,False,False)):
+    app=Mock(deck_primary=primary,pending_launch_hide=minimized,deck_hidden=False)
+    show_initial_presentation(app,legacy=legacy,preview=preview)
+    if legacy:
+        app.show_window.assert_called_once_with()
+        app.open_command_deck.assert_not_called()
+    elif primary and (not minimized or preview):
+        assert app.deck_hidden
+        app.open_command_deck.assert_called_once_with(primary=True)
+        app.show_window.assert_not_called()
+    elif minimized and not preview:
+        app.show_window.assert_not_called()
+        app.open_command_deck.assert_not_called()
+    else:
+        app.show_window.assert_called_once_with()
+        app.open_command_deck.assert_called_once_with(primary=False)
+from command_deck_pipe import DeckPublisher
+from io import BytesIO
+publisher=DeckPublisher.__new__(DeckPublisher)
+publisher.process=Mock(stdout=BytesIO(b"renderer_ready\nrenderer_close\n"))
+publisher.stop=Event()
+publisher.ready=Event()
+publisher.close_requested=Event()
+publisher.channel_closed=Event()
+publisher._read_actions()
+assert publisher.ready.is_set() and publisher.close_requested.is_set() and publisher.channel_closed.is_set()
+print("Direct primary startup, tray/recovery modes and real native close signal passed")

@@ -157,6 +157,8 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         website=service("Website reporting","Active","good","Qualified local writer; see receipts")
     elif runtime:
         website=service("Website reporting","Paused","warn",human(runtime.get("status"),"Review reporting"))
+    elif snap.get("websiteRestorePending") is True:
+        website=service("Website reporting","Restoring","muted","Waiting for the same qualified journal.")
     else:
         website=service("Website reporting","Not started","muted","Explicit handoff required")
     raven=mapping(state.get("colonization"))
@@ -170,12 +172,12 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     elif snap.get("ravenUpdateRestore")=="waiting":
         rs=service("Raven Colonial","Restoring","muted","Previously armed; waiting for the same qualified journal and bridge.")
     elif snap.get("ravenUpdateRestore") in ("expired","scope_changed","credential_changed","review","unavailable","storage_failed"):
-        messages={"expired":"Update restoration expired before the journal qualified.",
-            "scope_changed":"Update restore skipped: commander or journal folder changed.",
-            "credential_changed":"Update restore skipped: saved delivery key changed or is unavailable.",
-            "review":"Update restoration needs delivery review; no reports replayed.",
-            "unavailable":"Update restore skipped: HUD bridge unavailable.",
-            "storage_failed":"Could not protect the update restore receipt; no automatic activation."}
+        messages={"expired":"Reporting restoration expired before the journal qualified.",
+            "scope_changed":"Restore skipped: commander or journal folder changed.",
+            "credential_changed":"Restore skipped: saved delivery key changed or is unavailable.",
+            "review":"Restoration needs delivery review; no reports replayed.",
+            "unavailable":"Restore skipped: HUD bridge unavailable.",
+            "storage_failed":"Could not protect the restore receipt; no automatic activation."}
         rs=service("Raven Colonial","Review","warn",messages[snap["ravenUpdateRestore"]])
     elif raven.get("offlineSnapshot") or raven.get("stale"):
         rs=service("Raven Colonial","Cached","warn","Offline or stale project data")
@@ -192,11 +194,15 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     survey=mapping(snap.get("persistentSurveyor")) if fresh else {}
     sv=survey.get("status")
     ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor","Waiting" if sv=="active" else human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")
+    if snap.get("surveyorRestorePending") is True and sv!="active":
+        ss=service("Surveyor","Restoring","muted","Waiting for a current system and qualified journal.")
     telemetry=mapping(runtime.get("shipTelemetry"))
     from ship_link import WAIT_REASONS
     reason=telemetry.get("waitingReason")
     detail=(WAIT_REASONS.get(reason) if isinstance(reason,str) and telemetry.get("status")=="waiting_for_current_ship" else None)
     ts=service("Scout Link",human(telemetry.get("status"),"Disabled"),"good" if telemetry.get("status")=="stored" and current else "muted",detail or "Owner ship telemetry; status is last observed")
+    if snap.get("scoutLinkRestorePending") is True and not telemetry:
+        ts=service("Scout Link","Restoring","muted","Remembered owner ship sharing; waiting for reporting.")
     from hud_navigation import route_navigation_verified
     raw_nav=mapping(state.get("navigation"))
     route=mapping(mapping(state.get("siteFeed")).get("navigationRoute"))

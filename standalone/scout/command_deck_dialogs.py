@@ -24,6 +24,12 @@ def _windows():
     user.FindWindowW.argtypes=[w.LPCWSTR,w.LPCWSTR]
     user.FindWindowW.restype=w.HWND
     user.GetForegroundWindow.restype=w.HWND
+    user.SetForegroundWindow.argtypes=[w.HWND]
+    user.SetForegroundWindow.restype=w.BOOL
+    user.IsIconic.argtypes=[w.HWND]
+    user.IsIconic.restype=w.BOOL
+    user.ShowWindow.argtypes=[w.HWND,ctypes.c_int]
+    user.ShowWindow.restype=w.BOOL
     user.MonitorFromWindow.argtypes=[w.HWND,w.DWORD]
     user.MonitorFromWindow.restype=w.HMONITOR
     user.GetAncestor.argtypes=[w.HWND,w.UINT]
@@ -37,6 +43,37 @@ def _windows():
     user.GetMonitorInfoW.argtypes=[w.HMONITOR,ctypes.POINTER(MonitorInfo)]
     user.GetMonitorInfoW.restype=w.BOOL
     return ctypes,user,w,MonitorInfo
+
+
+def focus_deck():
+    """Restore/focus the existing Deck rather than mapping its native owner."""
+    if os.name!="nt":
+        return
+    try:
+        _,user,_,_=_windows()
+        hwnd=user.FindWindowW(None,TITLE)
+        if hwnd:
+            if user.IsIconic(hwnd):
+                user.ShowWindow(hwnd,9)
+            user.SetForegroundWindow(hwnd)
+    except (AttributeError,OSError,ValueError):
+        pass
+
+
+def grant_engine_foreground():
+    # The foreground WebView2 process grants only its real engine process
+    # permission to activate the requested native dialog.
+    if os.name!="nt":
+        return
+    try:
+        import ctypes
+        pid=int(os.environ.get("MONGREL_DECK_ENGINE_PID","0"))
+        if 0<pid<2**32-1:
+            user=ctypes.WinDLL("user32",use_last_error=True)
+            user.AllowSetForegroundWindow.argtypes=[ctypes.c_ulong]
+            user.AllowSetForegroundWindow(pid)
+    except (AttributeError,OSError,ValueError):
+        pass
 
 
 def deck_work_area():
@@ -90,6 +127,18 @@ def present(window,work=None):
     _place(window,work)
     window.lift()
     window.focus_force()
+    if os.name=="nt":
+        try:
+            _,user,_,_=_windows()
+            hwnd=user.GetAncestor(window.winfo_id(),2) or window.winfo_id()
+            # Bring the requested dialog above other windows once, then
+            # immediately restore normal z-order behavior.
+            flags=0x0001|0x0002|0x0040
+            user.SetWindowPos(hwnd,-1,0,0,0,0,flags)
+            user.SetForegroundWindow(hwnd)
+            user.SetWindowPos(hwnd,-2,0,0,0,0,flags|0x0010)
+        except (AttributeError,OSError,ValueError):
+            pass
     return window
 
 

@@ -4,6 +4,7 @@ from queue import Queue, Empty, Full
 from threading import Thread, Event
 import subprocess
 import sys
+import os
 from command_deck_model import encode
 from command_deck_actions import decode_action,MAX_ACTION,ActionGate
 
@@ -14,10 +15,12 @@ class DeckPublisher:
         else:
             command=[sys.executable,"-u",str(Path(__file__).with_name("command_deck_host.py"))]
         self.process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
-                                      stderr=subprocess.DEVNULL,close_fds=True)
+                                      stderr=subprocess.DEVNULL,close_fds=True,
+                                      env={**os.environ,"MONGREL_DECK_ENGINE_PID":str(os.getpid())})
         self.queue=Queue(maxsize=1)
         self.stop=Event()
         self.ready=Event()
+        self.close_requested=Event()
         self.channel_closed=Event()
         self.worker=Thread(target=self._write,name="CommandDeckPreview",daemon=True)
         self.worker.start()
@@ -32,6 +35,9 @@ class DeckPublisher:
                 raw=self.process.stdout.readline(MAX_ACTION+1)
                 if not raw:
                     break
+                if raw==b"renderer_close\n":
+                    self.close_requested.set()
+                    continue
                 if raw==b"renderer_ready\n":
                     self.ready.set()
                     continue

@@ -804,6 +804,10 @@ with TemporaryDirectory() as tmp:
     app.last_snapshot={"observation":{"commander":"Pilot"},"hudCompatibilityReady":False}
     app.future=None
     app.reader=Mock()
+    app.reader.reporting_evidence.return_value=True
+    app.reader.navigation.system={"address":123}
+    app.surveyor_action=None
+    app.reporting_action=None
     app.executor=Mock()
     app.settings_text=Mock()
     app.hud_button=Mock()
@@ -827,6 +831,16 @@ with TemporaryDirectory() as tmp:
     app.executor.submit.assert_not_called()
     app.restore_surveyor_pending=scope
     app.last_snapshot["observation"]["commander"]="Pilot"
+    app.reader.reporting_evidence.return_value=False
+    app.restore_integrations()
+    assert app.restore_surveyor_pending==scope
+    app.executor.submit.assert_not_called()
+    app.reader.reporting_evidence.return_value=True
+    app.reader.navigation.system={}
+    app.restore_integrations()
+    assert app.restore_surveyor_pending==scope
+    app.executor.submit.assert_not_called()
+    app.reader.navigation.system={"address":123}
     app.restore_integrations()
     app.executor.submit.assert_called_once_with(app._change_surveyor,app.reader,None,root,True,scope)
     assert app.restore_surveyor_pending is None
@@ -1079,3 +1093,32 @@ with patch("command_deck_dialogs.deck_work_area",return_value=(-1920,0,0,1040)),
     assert callable(app.toggle_hud_bridge.call_args.kwargs["confirm"])
     assert callable(app.toggle_hud_bridge.call_args.kwargs["warn"])
 print("Dedicated Deck dialog presentation and explicit bridge confirmation passed")
+
+# Owner telemetry may toggle without stopping the existing report capture.
+from live_reporting import ReportingWorker
+with TemporaryDirectory() as folder:
+    reporting=ReportingWorker(Path(folder))
+    transport=Mock(admin=True)
+    capture=Mock(active=True,send_blocked=False,transport=transport)
+    capture._delivery_allowed.return_value=True
+    capture.summary.return_value={}
+    reporting.capture=capture
+    with patch("ship_link.TelemetryPublisher") as factory:
+        telemetry=factory.return_value
+        assert reporting.set_ship_telemetry(True)["shipTelemetry"]["enabled"]
+        assert reporting.capture is capture and reporting.telemetry is telemetry
+        reporting.set_ship_telemetry(True)
+        factory.assert_called_once_with(transport)
+        assert not reporting.set_ship_telemetry(False)["shipTelemetry"]["enabled"]
+        telemetry.close.assert_called_once_with()
+        assert reporting.capture is capture
+        for block,admin in ((True,True),(False,False)):
+            capture.send_blocked=block
+            transport.admin=admin
+            try:
+                reporting.set_ship_telemetry(True)
+                raise AssertionError("Non-owner or blocked telemetry activated")
+            except PermissionError:
+                pass
+        factory.assert_called_once_with(transport)
+print("Scout Link changes share one existing owner and do not restart capture")
