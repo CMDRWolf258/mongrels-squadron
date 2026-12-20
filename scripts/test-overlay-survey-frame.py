@@ -182,10 +182,18 @@ print("Discovery alerts, scoped body intelligence, biological genus certainty, n
 # Scan does not set personallyMapped=False; the derived mappingStatus is
 # the source of that distinction. Do not require a made-up explicit flag.
 import tempfile
+from contextlib import ExitStack
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"downloads/mongrel-scout"))
 from surveyor import Surveyor
-with tempfile.TemporaryDirectory() as tmp:
-    ledger=Surveyor(Path(tmp)/"fixture.sqlite3")
+with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+    # SQLite's transaction context manager does not close the connection.
+    # Deterministically close fixture handles before Windows removes the DB.
+    class FixtureSurveyor(Surveyor):
+        def _connect(self):
+            connection=super()._connect()
+            stack.callback(connection.close)
+            return connection
+    ledger=FixtureSurveyor(Path(tmp)/"fixture.sqlite3")
     addr=1234567;sysname="Synthetic test system";worldname=sysname+" 1"
     def apply(event,second,**fields):
         return ledger.apply("Synthetic commander",{"event":event,"timestamp":f"2026-12-14T23:59:{second:02}Z",
