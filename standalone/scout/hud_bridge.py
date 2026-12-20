@@ -741,7 +741,7 @@ class HudBridge:
             self.raven.activate_reporting(key,confirmed=confirmed)
 
     def resume_raven_reporting(self,key,commander,*,claim=None):
-        """A verified update may restore a healthy, drained writer only after
+        """A protected clean-exit/update receipt may restore a healthy, drained writer only after
         the new bridge has a qualified, matching journal and initialized cursor.
         Never clear a real review marker during automatic restoration.
         """

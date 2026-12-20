@@ -24,7 +24,7 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
     # Only a synthetic isolated run: expose fixed stage/readiness evidence on
     # failure, not a screenshot, arbitrary stdout or personal data.
     expected={b"renderer_ready",b"website_dialog",b"hud_application",b"hud_desktop_studio",b"theme_arctic",
-              b"verify_saved_website",b"refresh_squadron",b"surveyor_enable",b"updates",b"update_install"}
+              b"verify_saved_website",b"refresh_squadron",b"reporting_start_share",b"surveyor_enable",b"updates",b"update_install"}
     print("Renderer exit:",result.returncode,"actions:",
           [line.decode("ascii") for line in result.stdout.splitlines() if line in expected],
           "stderr bytes:",len(result.stderr),flush=True)
@@ -36,4 +36,4 @@ with TemporaryDirectory(prefix="scout-deck-package-") as folder:
         raise RuntimeError("Packaged Command Deck renderer exited unsuccessfully at "+str(data.get("stage","unknown")))
     assert data.get("ok") is True and data.get("renderer")=="edgechromium"
     assert result.stdout.splitlines().count(b"renderer_ready")==1, "Missing or duplicate readiness handshake"
-    assert [line for line in result.stdout.splitlines() if line!=b"renderer_ready"]==[b"website_dialog",b"hud_application",b"hud_desktop_studio",b"theme_arctic",b"verify_saved_website",b"refresh_squadron",b"surveyor_enable",b"updates",b"update_install"], "Expected exactly nine allowlisted UI requests"
+    assert [line for line in result.stdout.splitlines() if line!=b"renderer_ready"]==[b"website_dialog",b"hud_application",b"hud_desktop_studio",b"theme_arctic",b"verify_saved_website",b"refresh_squadron",b"reporting_start_share",b"surveyor_enable",b"updates",b"update_install"], "Expected exactly ten allowlisted UI requests"

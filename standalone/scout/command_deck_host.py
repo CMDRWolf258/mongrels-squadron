@@ -68,6 +68,8 @@ def main(argv=None):
     layout_verified=Event()
     stale_verified=Event()
     renderer_ready=Event()
+    engine_shutdown=Event()
+    reporting_requested=Event()
     checkpoint("output_pipe")
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
@@ -93,6 +95,8 @@ def main(argv=None):
                     if not gate.accept(action):
                         return False
                     if output is not None:
+                        from command_deck_dialogs import grant_engine_foreground
+                        grant_engine_foreground()
                         output.write(raw)
                         output.flush()
                     if test and action=="website_dialog":
@@ -107,6 +111,8 @@ def main(argv=None):
                         identity_requested.set()
                     if test and action=="refresh_squadron":
                         feed_requested.set()
+                    if test and action=="reporting_start_share":
+                        reporting_requested.set()
                     if test and action=="surveyor_enable":
                         surveyor_requested.set()
                     if test and action=="updates":
@@ -130,6 +136,19 @@ def main(argv=None):
     window=webview.create_window("Mongrel Scout | Command Deck",html=html,width=1250,height=800,
                                  min_size=(880,560),background_color="#070c14",text_select=True,
                                  js_api=TestAck() if test else RequestAPI())
+    def closing():
+        # Real native window close, not a renderer-supplied arbitrary command.
+        # Keep the window until the engine applies its normal exit/tray policy.
+        if test or engine_shutdown.is_set():
+            return
+        try:
+            with lock:
+                output.write(b"renderer_close\n")
+                output.flush()
+            return False
+        except (OSError,ValueError):
+            return
+    window.events.closing += closing
     for name,event in observed.items():
         getattr(window.events,name).__iadd__(lambda *args, event=event: event.set())
     def worker():
@@ -208,10 +227,15 @@ def main(argv=None):
                 fourth=third and feed_requested.wait(10)
                 if fourth:
                     time.sleep(1.1)
-                    data["controls"]={"surveyorActive":False,"surveyorBusy":False,"surveyorAvailable":True}
+                    data["controls"]={"surveyorActive":False,"surveyorBusy":False,"surveyorAvailable":True,
+                        "websiteOwned":False,"websiteBusy":False,"websiteCapable":True,"ravenCapable":True}
                     window.run_js(script_for(data))
-                    window.run_js("document.querySelector('#nav button[aria-label=Exploration]').click(); document.getElementById('surveyor-toggle').click()")
-                fifth=fourth and surveyor_requested.wait(10)
+                    window.run_js("""document.querySelector('#nav button[aria-label=Connections]').click();const start=document.querySelector('#reporting-controls [data-action=reporting_start_share]');const raven=document.querySelector('#reporting-controls [data-action=raven_start]');if(start&&!start.disabled&&raven&&raven.disabled&&!document.getElementById('surveyor-control').classList.contains('hidden'))start.click()""")
+                inline_reporting=fourth and reporting_requested.wait(10)
+                if inline_reporting:
+                    time.sleep(1.1)
+                    window.run_js("document.getElementById('surveyor-toggle').click()")
+                fifth=inline_reporting and surveyor_requested.wait(10)
                 if fifth:
                     time.sleep(1.1)
                     data["updates"]={"phase":"current","revision":1,"message":"No newer verified build found",
@@ -237,7 +261,7 @@ def main(argv=None):
                     "initialInstrument":verified.is_set(),"websiteDialog":action_verified.is_set(),
                     "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),"hudDesktopStudio":hud_studio_requested.is_set(),
                     "theme":preference_verified.is_set(),"identity":identity_requested.is_set(),
-                    "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set(),
+                    "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set(),"inlineReporting":reporting_requested.is_set(),
                     "inlineUpdateCheck":update_checked.is_set(),"inlineUpdateInstall":update_requested.is_set()}),encoding="utf-8")
                 return
             with input_stream() as stream:
@@ -255,6 +279,7 @@ def main(argv=None):
             # A diagnostic stage is enough for qualification. Never print
             # arbitrary renderer or frame data from the production pipe.
         finally:
+            engine_shutdown.set()
             try:
                 window.destroy()
             except Exception:

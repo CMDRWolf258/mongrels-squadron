@@ -512,8 +512,8 @@ class RavenRuntime:
 class RavenWriter:
     """Single live writer, using the legacy adapter's shared durable fingerprint ledger.
 
-    Normal launches never auto-arm. A verified update may restore the same
-    drained scope and protected credential. No historical import or
+    A one-shot receipt from a clean deliberate exit or verified update may
+    restore the same healthy, drained scope and protected credential. No historical import or
     automatic retry on uncertain outcomes; stopping invalidates queued work.
     The credential stays in process memory only for the explicitly armed run.
     """

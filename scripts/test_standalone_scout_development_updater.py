@@ -310,3 +310,68 @@ with TemporaryDirectory() as folder:
         assert app.raven_restore_status=="scope_changed" and not (root/RESUME_NAME).exists()
         app.hud_bridge.resume_raven_reporting.assert_not_called()
 print("Interrupted startup, per-writer durable update claims, cancellation and scope checks passed")
+
+# Healthy normal-exit ownership is saved only after both old writers close.
+from update_ui import close_reporting_for_restart,stop_raven_for_restart,save_clean_restart,RESTART_SECONDS
+from threading import Event,Lock
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Synthetic","directory":str(root.resolve())}
+    token="inert-token"
+    key="inert-key"
+    def codec(data,protect): return b"TEST"+data if protect else data[4:]
+    from update_ui import credential_digest,claim_resume
+    def reporting_fixture():
+        return SimpleNamespace(capture=SimpleNamespace(commander="Synthetic",_delivery_allowed=lambda:True,send_blocked=False,transport=SimpleNamespace(_token=token)),
+            reader=SimpleNamespace(directory=root),stopping=Event(),telemetry=object(),request_stop=Mock(),close=Mock())
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40),patch("update_ui.matching_credential",return_value=token):
+        reporting=reporting_fixture()
+        site,share=close_reporting_for_restart(reporting,root,scope)
+        assert site==credential_digest(token) and share is True
+        reporting.request_stop.assert_called_once()
+        reporting.close.assert_called_once()
+        for mode in ("blocked","stopping","wrong_scope","no_credential"):
+            r=reporting_fixture()
+            if mode=="blocked": r.capture.send_blocked=True
+            if mode=="stopping": r.stopping.set()
+            if mode=="wrong_scope": r.capture.commander="Other"
+            with patch("update_ui.matching_credential",return_value=None if mode=="no_credential" else token):
+                assert close_reporting_for_restart(r,root,scope)==(None,False)
+            r.close.assert_called_once()
+        runtime=SimpleNamespace(scope=("session","Synthetic"),writer=SimpleNamespace(blocked=False,queue=[],future=None,key=key),stop_reporting=Mock())
+        bridge=SimpleNamespace(lock=Lock(),raven=runtime)
+        raven=stop_raven_for_restart(bridge,root,scope)
+        assert raven==credential_digest(key)
+        runtime.stop_reporting.assert_called_once()
+        for field,value in (("blocked",True),("queue",[object()]),("future",object())):
+            old=getattr(runtime.writer,field)
+            setattr(runtime.writer,field,value)
+            assert stop_raven_for_restart(bridge,root,scope) is None
+            setattr(runtime.writer,field,old)
+        assert not (root/RESUME_NAME).exists()
+        save_clean_restart(root,scope,site,raven,share,codec=codec)
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        assert receipt["kind"]=="restart" and receipt["scope"]==scope and receipt["telemetry"] is True
+        assert token.encode() not in (root/RESUME_NAME).read_bytes() and key.encode() not in (root/RESUME_NAME).read_bytes()
+        # Wait for a genuinely recent append and then consume each permission
+        # before granting it. Stop/credential change still cancel restoration.
+        reader=Mock()
+        reader.reporting_evidence.return_value=False
+        app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=reader,
+            reporting_action=None,surveyor_action=None,preferences_root=root,
+            integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
+            hud_bridge=SimpleNamespace(resume_raven_reporting=Mock(return_value="restored")),settings_text=Mock())
+        assert not restore_reporting(app,receipt,persist=True,codec=codec)
+        app.request_reporting_start.assert_not_called()
+        reader.reporting_evidence.return_value=True
+        with patch("update_ui.matching_credential",side_effect=[token,key]):
+            assert restore_reporting(app,receipt,persist=True,codec=codec)
+        app.request_reporting_start.assert_called_once_with(token,confirmed=True,resume_pending=True,share_telemetry=True)
+        assert not (root/RESUME_NAME).exists()
+        save_clean_restart(root,scope,site,None,True,codec=codec)
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        with patch("update_ui.time.time",return_value=receipt["created"]+86400):
+            assert take_resume(root,True,codec=codec,retain=True)["kind"]=="restart"
+        with patch("update_ui.time.time",return_value=receipt["created"]+RESTART_SECONDS+1):
+            assert take_resume(root,True,codec=codec,retain=True) is None
+print("Clean normal-exit receipt, healthy-only website/Raven restore, Scout Link consent, expiry and actual one-shot claim passed")

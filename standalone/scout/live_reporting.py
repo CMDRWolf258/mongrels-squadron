@@ -597,6 +597,23 @@ class ReportingWorker:
             self.telemetry=TelemetryPublisher(transport)
         return self.summary()
 
+    def set_ship_telemetry(self,enabled):
+        """Change owner-only sharing without stopping capture or opening a
+        second reporting writer. Called only on the existing journal executor."""
+        if type(enabled) is not bool or self.capture is None or self.stopping.is_set():
+            raise PermissionError("Reporting owner unavailable")
+        if enabled:
+            if (not self.capture.active or self.capture.send_blocked
+                    or not self.capture._delivery_allowed() or not self.capture.transport.admin):
+                raise PermissionError("Qualified owner reporting required")
+            if self.telemetry is None:
+                from ship_link import TelemetryPublisher
+                self.telemetry=TelemetryPublisher(self.capture.transport)
+        elif self.telemetry is not None:
+            self.telemetry.close()
+            self.telemetry=None
+        return self.summary()
+
     def before_poll(self,reader):
         if self.capture is not None and (self.stopping.is_set() or reader is not self.reader):
             self.close()
@@ -656,7 +673,8 @@ class ReportingWorker:
         # Private desktop-to-bridge context, never included in an HTTP response.
         capture=self.capture
         if (self.stopping.is_set() or capture is None or not capture.active or capture.send_blocked
-                or not capture._delivery_allowed() or not capture.transport.admin or self.telemetry is None):
+                or not capture._delivery_allowed() or not capture.transport.admin or self.telemetry is None
+                or self.telemetry.stop.is_set()):
             return None
         from hashlib import sha256
         return {"credential":sha256(capture.transport._token.encode("ascii")).hexdigest(),

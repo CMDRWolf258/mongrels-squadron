@@ -112,6 +112,8 @@ class Desktop:
         self.deck_preferences=load_deck_preferences(preferences_root)
         self.deck_primary=primary_deck_on_launch(preferences_root,packaged=bool(getattr(sys,"frozen",False)))
         self.deck_hidden=False
+        self.clean_restart_scope=None
+        self.clean_restart_raven=None
         self.deck_focus_deadline=None
         self.deck_legacy_override=False
         self.deck_preference_result={"sequence":0,"key":"","ok":False,"message":""}
@@ -243,7 +245,8 @@ class Desktop:
             self.refresh_command_shell()
         except (OSError,RuntimeError,ImportError):
             self.command_deck_preview=None
-            messagebox.showwarning("Command Deck preview","Preview unavailable. Existing Scout is unchanged.",parent=self.root)
+            self.show_window()
+            messagebox.showwarning("Command Deck","New interface unavailable. Native recovery is ready.",parent=self.root)
 
     def request_deck_focus(self):
         deck=getattr(self,"command_deck_preview",None)
@@ -256,6 +259,9 @@ class Desktop:
             return False
         self.deck_focus_deadline=time.monotonic()+35
         self.advance_deck_focus()
+        if deck.ready.is_set():
+            from command_deck_dialogs import focus_deck
+            focus_deck()
         return True
 
     def advance_deck_focus(self):
@@ -305,7 +311,13 @@ class Desktop:
             window=self.show_diagnostics()
         elif action=="journal_dialog":
             position_hidden_owner(self.root,work)
-            self.choose()
+            # The system folder picker needs an owner on the Deck monitor but
+            # never needs to reveal the old main window.
+            self.root.attributes("-topmost",True)
+            try:
+                self.choose()
+            finally:
+                self.root.attributes("-topmost",False)
         elif action=="hud_control":
             # The renderer requests a dialog, not a bridge ownership change.
             if self.hud_bridge is not None or self.restore_pending:
@@ -319,6 +331,78 @@ class Desktop:
             return False
         if window is not None:
             present(window,work)
+        return True
+
+    def request_deck_reporting(self,action):
+        """Routine controls use saved credentials. First ownership transfer
+        still requires the same protected native handoff confirmation."""
+        from release_policy import command_deck_available
+        from command_deck_dialogs import deck_work_area,prompt
+        from website_credentials import CredentialStore,RavenCredentialStore
+        from live_reporting import LIVE_RELEASE_ENABLED
+        from raven_runtime import RAVEN_WRITE_RELEASE_ENABLED
+        from update_ui import cancel_resume
+        if (not command_deck_available() or self.closed
+                or self.update_controller.phase in ("draining","installing")):
+            return False
+        if action=="reporting_stop":
+            self.request_reporting_stop()
+            return True
+        if action in ("scout_link_on","scout_link_off"):
+            if not self.reporting_owned or self.reporting_action is not None or self.reporting.capture is None:
+                return False
+            enabled=action=="scout_link_on"
+            if not enabled:
+                if self.reporting.telemetry is not None:
+                    self.reporting.telemetry.stop.set()
+                if self.hud_bridge is not None:
+                    self.hud_bridge.invalidate_route_authority()
+            self.reporting_action=("telemetry",self.executor.submit(self.reporting.set_ship_telemetry,enabled))
+            return True
+        if action in ("reporting_start","reporting_start_share"):
+            if (not LIVE_RELEASE_ENABLED or self.reporting_owned or self.reporting_action is not None
+                    or self.reader is None or self.surveyor_action is not None):
+                return False
+            token,status=CredentialStore(self.preferences_root).load()
+            if status!="loaded" or not token:
+                self.reporting_message="Save your website token first."
+                return False
+            if not prompt(self.root,deck_work_area(),"Transfer reporting to Mongrel Scout",
+                    "Close EDMC Scout, finish its outgoing reports, revoke its old Scout credential and use a separate standalone credential. "
+                    "Scout captures new observations and resumes only definitely unsent reports. Uncertain submissions require review. "
+                    "Healthy reporting and your Scout Link choice will be remembered after a normal Scout exit. Confirm the handoff?"):
+                return False
+            if CredentialStore(self.preferences_root).load()!=(token,"loaded"):
+                return False
+            share=action=="reporting_start_share"
+            return self.request_reporting_start(token,confirmed=True,resume_pending=True,share_telemetry=share)
+        if action=="raven_stop":
+            cancelled=cancel_resume(self,"raven")
+            if self.hud_bridge is not None:
+                self.hud_bridge.stop_raven_reporting()
+            self.raven_restore_status=None if cancelled else "storage_failed"
+            return cancelled
+        if action!="raven_start" or not RAVEN_WRITE_RELEASE_ENABLED or self.hud_bridge is None:
+            return False
+        with self.hud_bridge.lock:
+            if self.hud_bridge.raven is None or self.hud_bridge.raven.writer is not None:
+                return False
+        key,status=RavenCredentialStore(self.preferences_root).load()
+        if status!="loaded" or not key:
+            return False
+        if not prompt(self.root,deck_work_area(),"Transfer Raven delivery reporting",
+                "Confirm EDMC Raven reporting is stopped and drained, this key belongs to the observed commander, "
+                "and previous uncertain deliveries have been reviewed. Only new observations will be sent. "
+                "Healthy, drained reporting will be remembered on a normal Scout exit."):
+            return False
+        if RavenCredentialStore(self.preferences_root).load()!=(key,"loaded") or not cancel_resume(self,"raven"):
+            return False
+        try:
+            self.hud_bridge.activate_raven_reporting(key,confirmed=True)
+        except (ValueError,PermissionError):
+            self.raven_restore_status="review"
+            return False
+        self.raven_restore_status=None
         return True
 
     def deck_identity_scope(self):
@@ -460,10 +544,12 @@ class Desktop:
         bridge=getattr(self,"hud_bridge",None)
         state=None
         preview_state={}
+        raven_owned=False
         if bridge is not None:
             # Only detached display fields; never hand a widget a credential,
             # route authority or the raw event journal.
             with bridge.lock:
+                raven_owned=bool(bridge.raven and bridge.raven.writer is not None)
                 if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
                     state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
                     state["hudReceiptConfirmed"]=bridge.receipt_confirmed_locked()
@@ -478,8 +564,24 @@ class Desktop:
         restore_status=getattr(self,"raven_restore_status",None)
         if restore_status is not None:
             snapshot={**(snapshot or {}),"ravenUpdateRestore":restore_status}
+        pending=getattr(self,"update_resume",None)
+        if pending and pending.get("website"):
+            snapshot={**(snapshot or {}),"websiteRestorePending":True,"scoutLinkRestorePending":pending.get("telemetry") is True}
+        if getattr(self,"restore_surveyor_pending",None) is not None:
+            snapshot={**(snapshot or {}),"surveyorRestorePending":True}
         shell.refresh(snapshot,state,age)
         deck=getattr(self,"command_deck_preview",None)
+        # Consume a genuine Deck close before treating EOF as a renderer crash.
+        if deck is not None and getattr(deck,"close_requested",None) is not None and deck.close_requested.is_set():
+            primary=self.deck_hidden and self.deck_primary and not self.deck_legacy_override
+            self.command_deck_preview=None
+            self.deck_hidden=False
+            self.deck_focus_deadline=None
+            deck.close()
+            self.close_deck_identity()
+            if primary:
+                self.root.after(0,self.window_close)
+            return
         self.advance_deck_focus()
         if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
             deck.close()
@@ -492,6 +594,7 @@ class Desktop:
             from live_reporting import LIVE_RELEASE_ENABLED
             # Same detached bridge publication as the native summary; avoid mixing revisions.
             action=getattr(self,"reporting_action",None)
+            capture=self.reporting.capture
             try:
                 deck.publish(frame(snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
@@ -499,7 +602,16 @@ class Desktop:
                     updates=self.update_controller.view(),hud_desktop=self.desktop_hud_view(),controls={
                         "surveyorActive":bool(self.surveyor_active),
                         "surveyorBusy":self.surveyor_action is not None,
-                        "surveyorAvailable":self.reader is not None and self.reporting_action is None}))
+                        "surveyorAvailable":self.reader is not None and self.reporting_action is None,
+                        "surveyorRestoring":self.restore_surveyor_pending is not None,
+                        "websiteOwned":bool(self.reporting_owned),
+                        "websiteBusy":self.reporting_action is not None,
+                        "websiteCapable":LIVE_RELEASE_ENABLED,
+                        "websiteRestoring":bool(self.update_resume and self.update_resume.get("website")),
+                        "scoutLinkEnabled":self.reporting.telemetry is not None,
+                        "scoutLinkAvailable":bool(capture and capture.transport.admin),
+                        "ravenOwned":raven_owned,
+                        "ravenCapable":LIVE_RELEASE_ENABLED and bridge is not None}))
             except (ValueError,OSError):
                 pass
 
@@ -675,9 +787,10 @@ class Desktop:
                 self.reporting_action=None
                 try:
                     result=future.result()
-                    if kind=="start":
+                    if kind in ("start","telemetry"):
                         self.reporting_owned=True
                         self.reporting_message=self.format_reporting(result)
+                        self.website_share_telemetry_requested=(result.get("shipTelemetry") or {}).get("enabled") is True
                     else:
                         from live_reporting import ReportingWorker
                         self.reporting=ReportingWorker(self.preferences_root)
@@ -827,29 +940,37 @@ class Desktop:
     def request_deck_surveyor(self,enable):
         """Explicit desired state; retain existing native handoff and journal checks."""
         from release_policy import command_deck_available
-        if not command_deck_available() or self.closed or type(enable) is not bool or self.reader is None or self.surveyor_action is not None or self.reporting_action is not None:
+        if not command_deck_available() or self.closed or type(enable) is not bool or self.surveyor_action is not None or self.reporting_action is not None:
+            return False
+        if not enable and self.restore_surveyor_pending is not None:
+            self.restore_surveyor_pending=None
+            self.remember_integrations(bool(self.integration_restore["hud"]))
+            return True
+        if self.reader is None:
             return False
         if bool(self.surveyor_active)==enable:
             return True
-        self.show_window()
-        if not enable and not messagebox.askyesno("Pause persistent Surveyor",
-                "Pause local Surveyor observations? The saved ledger is retained.",parent=self.root):
+        from command_deck_dialogs import deck_work_area,prompt
+        confirm=lambda title,message:prompt(self.root,deck_work_area(),title,message)
+        if not enable and not confirm("Pause persistent Surveyor",
+                "Pause local Surveyor observations? The saved ledger is retained."):
             return False
-        self.toggle_persistent_surveyor()
+        self.toggle_persistent_surveyor(confirm=confirm)
         return self.surveyor_action is not None
 
-    def toggle_persistent_surveyor(self):
+    def toggle_persistent_surveyor(self,*,confirm=None):
         if (self.closed or self.reader is None or self.surveyor_action is not None
                 or self.reporting_action is not None):
             return
         enable=not self.surveyor_active
-        self.restore_surveyor_pending=None
-        if enable and not messagebox.askyesno("Persistent Surveyor handoff",
+        if confirm is None:
+            confirm=lambda title,message:messagebox.askyesno(title,message,parent=self.root)
+        if enable and not confirm("Persistent Surveyor handoff",
                 "Close EDMC Scout first. Your existing Surveyor ledger will be copied only if no standalone copy exists. "
                 "New observations will be saved locally; the original ledger will not be modified. "
-                "Missing periods are not imported automatically. When HUD is connected, remember this local ledger for the same commander and journal folder on future normal Scout launches. Confirm this handoff?",
-                parent=self.root):
+                "Missing periods are not imported automatically. Remember this local ledger for the same commander and journal folder on future normal Scout launches when HUD is connected. Confirm this handoff?"):
             return
+        self.restore_surveyor_pending=None
         self.surveyor_remember=enable
         if not enable and getattr(self,"integration_restore",{}).get("surveyor") is not None:
             self.remember_integrations(bool(self.integration_restore["hud"]))
@@ -1002,10 +1123,18 @@ class Desktop:
         scope=self.restore_surveyor_pending
         if scope is None:
             return
-        self.restore_surveyor_pending=None
         if self.hud_bridge is None or scope!=self.integration_scope():
+            self.restore_surveyor_pending=None
             self.settings_text.set("Surveyor restore skipped: commander or journal folder changed. Enable manually.")
             return
+        # A fully observed snapshot may not yet have the recent append or
+        # current system address required by the actual arm operation.
+        from navigation_observation import address
+        if (self.reader is None or self.surveyor_action is not None or self.reporting_action is not None
+                or not self.reader.reporting_evidence(snap)
+                or not address((self.reader.navigation.system or {}).get("address"))):
+            return
+        self.restore_surveyor_pending=None
         self.persistent_surveyor_button.configure(state="disabled")
         self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,scope)
 
@@ -1234,9 +1363,13 @@ class Desktop:
             self.close()
             return
         if action == "open":
-            self.show_window()
-            if self.deck_primary and not self.deck_legacy_override and getattr(self,"command_deck_preview",None) is None:
+            self.hidden=False
+            self.pending_launch_hide=False
+            if self.deck_primary and not self.deck_legacy_override:
+                self.deck_hidden=True
                 self.open_command_deck(primary=True)
+            else:
+                self.show_window()
         ready = self.tray.available()
         if self.pending_launch_hide:
             if ready and time.monotonic() < self.launch_deadline:
@@ -1245,7 +1378,10 @@ class Desktop:
             elif time.monotonic() >= self.launch_deadline:
                 self.pending_launch_hide = False
                 if self.deck_primary and not self.deck_legacy_override:
+                    self.deck_hidden=True
                     self.open_command_deck(primary=True)
+                else:
+                    self.show_window()
         if self.hidden and not ready:
             self.show_window()
         self.hide_button.configure(state="normal" if ready else "disabled")
@@ -1269,6 +1405,13 @@ class Desktop:
         self.root.after(200, self.tray_tick)
 
     def close(self):
+        # A regular deliberate exit may remember healthy ownership, but not a
+        # crash, diagnostic launch, in-progress handoff or installer restart.
+        remember=(getattr(self,"dev_bridge",None) is None and not self.pending_update_setup
+                  and self.reporting_action is None
+                  and self.update_controller.phase not in ("draining","installing"))
+        if remember:
+            self.clean_restart_scope=self.integration_scope()
         self.closed = True
         self.update_controller.close()
         self.close_deck_identity()
@@ -1288,8 +1431,17 @@ class Desktop:
         if getattr(self,"raven_dialog",None) is not None:
             self.raven_dialog.close()
         self.tray.close()
-        self.close_hud_bridge()
-        self.stop_reporting()
+        if self.clean_restart_scope:
+            from update_ui import stop_raven_for_restart,close_reporting_for_restart
+            try:
+                self.clean_restart_raven=stop_raven_for_restart(self.hud_bridge,self.preferences_root,self.clean_restart_scope)
+            except (OSError,ValueError,RuntimeError):
+                self.clean_restart_raven=None
+            self.close_hud_bridge()
+            self.reporting_stop_future=self.executor.submit(close_reporting_for_restart,self.reporting,self.preferences_root,self.clean_restart_scope)
+        else:
+            self.close_hud_bridge()
+            self.stop_reporting()
         self.root.destroy()
 
     def stop_reporting(self):
@@ -1298,6 +1450,20 @@ class Desktop:
         if getattr(self,"reporting",None) is not None and self.reporting_stop_future is None:
             self.reporting.request_stop()
             self.reporting_stop_future = self.executor.submit(self.reporting.close)
+
+
+def show_initial_presentation(app,*,legacy=False,preview=False):
+    """Native root is already withdrawn. Map it only for explicit recovery
+    or when no primary Deck is requested; a minimized launch waits for tray."""
+    if legacy:
+        app.show_window()
+    elif app.deck_primary and (not app.pending_launch_hide or preview):
+        app.deck_hidden=True
+        app.open_command_deck(primary=True)
+    elif not app.pending_launch_hide or preview:
+        app.show_window()
+        if preview:
+            app.open_command_deck(primary=False)
 
 
 def main():
@@ -1347,6 +1513,7 @@ def main():
             return 1
         saved, status = load_preferences(preferences_root)
         root = tk.Tk()
+        root.withdraw()  # Do not map the native shell while the Deck initializes.
         if args.dev_bridge:
             from dev_bridge import Bridge
             try:
@@ -1360,19 +1527,15 @@ def main():
         from update_ui import take_resume
         # Retain unclaimed portions until their current writer scope is ready;
         # a restart during initial journal catch-up must not lose consent.
-        app.update_resume=take_resume(preferences_root,not args.dev_bridge,retain=True)
+        app.update_resume=take_resume(preferences_root,True,retain=True) if not args.dev_bridge else None
         if app.update_resume:
-            app.reporting_message="Restoring previous update connections when the current journal is verified…"
+            app.reporting_message="Restoring previous connections when the current journal is verified…"
             if app.update_resume.get("raven"):
                 app.raven_restore_status="waiting"
         if args.resume_update and app.raven_restore_status is None:
             app.raven_restore_status="not_carried"
         app.deck_legacy_override=args.legacy_ui
-        if not args.legacy_ui:
-            if args.command_deck_preview:
-                app.open_command_deck(primary=app.deck_primary)
-            elif app.deck_primary and not app.pending_launch_hide:
-                app.open_command_deck(primary=True)
+        show_initial_presentation(app,legacy=args.legacy_ui,preview=args.command_deck_preview)
         if not args.dev_bridge and not args.legacy_ui and not args.command_deck_preview:
             from hud_application import schedule_startup
             schedule_startup(app)
@@ -1394,6 +1557,15 @@ def main():
             bridge=getattr(app,"hud_bridge",None)
             if bridge is not None:
                 bridge.close()
+            if app.clean_restart_scope and app.reporting_stop_future is not None:
+                from update_ui import save_clean_restart
+                try:
+                    website,telemetry=app.reporting_stop_future.result()
+                    save_clean_restart(app.preferences_root,app.clean_restart_scope,website,app.clean_restart_raven,telemetry)
+                except (OSError,ValueError,RuntimeError,TypeError):
+                    # Nothing is armed unless the protected receipt was saved
+                    # after successful closure. Existing update consent remains.
+                    pass
         if dev_bridge is not None:
             dev_bridge.close()
         lock.close()

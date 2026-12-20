@@ -146,7 +146,7 @@ class WebsiteDialog:
             "Before continuing, close EDMC Scout, confirm its outgoing reports have finished, "
             "revoke its old Scout credential and use a separate standalone credential. "
             "Scout will capture new events and resume only definitely unsent reports belonging to this account. "
-            "Uncertain submissions require review. Confirm that these handoff steps are complete.",
+            "Uncertain submissions require review. Healthy reporting and your Scout Link choice will be remembered after a normal Scout exit. Confirm that these handoff steps are complete.",
             parent=self.window):
             return
         # Other integrations use the saved protected credential. Require it

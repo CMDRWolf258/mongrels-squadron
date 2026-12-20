@@ -106,8 +106,8 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <article class="tactical"><div class="eyebrow">02 / Local navigation</div><div class="tactical-screen"><svg viewBox="0 0 340 220" role="img" aria-label="Abstract navigation instrument, not a spatial map"><g fill="none" stroke="currentColor"><circle cx="170" cy="105" r="84" opacity=".22"/><circle cx="170" cy="105" r="62" opacity=".45" stroke-dasharray="3 6"/><circle cx="170" cy="105" r="42" opacity=".65"/><path d="M170 7V35 M170 175V205 M64 105H91 M249 105H276" opacity=".6"/><path d="M170 83L188 117L170 111L152 117Z" fill="currentColor" fill-opacity=".16" stroke-width="2"/><path d="M91 34H113 M91 34V52 M249 34H227 M249 34V52 M91 176H113 M91 176V158 M249 176H227 M249 176V158" opacity=".35"/></g><g fill="currentColor" font-size="9" letter-spacing="2"><text x="170" y="22" text-anchor="middle">NAV</text><text x="170" y="198" text-anchor="middle">LOCAL FRAME</text></g></svg><div class="tactical-caption">SCHEMATIC · NOT A STAR MAP</div></div><div class="tactical-info"><div><span class="muted">Observed system</span><strong id="tactical-system">—</strong></div><div><span class="muted">Galactic XYZ (LY)</span><strong id="tactical-coords">—</strong></div><div><span class="muted">In-game FSD target</span><strong id="tactical-target">—</strong></div><div><span class="muted">Target star class</span><strong id="tactical-class">—</strong></div><div><span class="muted">Remaining game jumps</span><strong id="tactical-jumps">—</strong></div></div></article></div>
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
-<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
-<div class="notice">Protected credentials and confirmations open in dedicated Scout dialogs. Settings → Native recovery opens the old interface; Exit Scout stops the application.</div></main>
+<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div><section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
+<div class="notice">Manage connections here. Protected credential entry and first reporting handoff confirmations use native dialogs.</div></main>
 <script>
 "use strict";
 const $=id=>document.getElementById(id), pages=["Dashboard","Connections","HUD","Reporting","Exploration","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▣","▤","◎","◇","➤","≡","⚙"];
@@ -276,28 +276,67 @@ let surveyorPending=false;
 function initOperations(){
  $("surveyor-toggle").addEventListener("click",async()=>{
   const state=model?.controls||{};
-  if(surveyorPending||state.surveyorAvailable!==true||state.surveyorBusy===true||typeof state.surveyorActive!=="boolean"||!window.pywebview?.api?.request)return;
+  if(surveyorPending||(!state.surveyorRestoring&&state.surveyorAvailable!==true)||state.surveyorBusy===true||typeof state.surveyorActive!=="boolean"||!window.pywebview?.api?.request)return;
   surveyorPending=true;drawOperations();
   try{
-   const ok=await window.pywebview.api.request(state.surveyorActive?"surveyor_pause":"surveyor_enable");
-   text($("surveyor-feedback"),ok?"Request sent. Complete the native confirmation; the ledger status updates after the engine completes the operation.":"Request not accepted. Check the journal and retry.");
+   const ok=await window.pywebview.api.request(state.surveyorActive||state.surveyorRestoring?"surveyor_pause":"surveyor_enable");
+   text($("surveyor-feedback"),ok?"Confirm the handoff if requested. Scout will update the journal status.":"Request not accepted. Check the journal and retry.");
   }catch{text($("surveyor-feedback"),"Local controls unavailable.")}
   finally{surveyorPending=false;drawOperations()}
  });
 }
 function drawOperations(){
- const m=model||{},state=m.controls||{},visible=current==="Exploration",button=$("surveyor-toggle");
+ const m=model||{},state=m.controls||{},visible=current==="Exploration"||current==="Connections",button=$("surveyor-toggle");
  $("surveyor-control").classList.toggle("hidden",!visible);
  if(visible){
-  text($("surveyor-state"),state.surveyorBusy?"Transition in progress":typeof state.surveyorActive!=="boolean"?"Waiting for engine":state.surveyorActive?"Persistent ledger enabled":"Persistent ledger paused or not enabled");
-  text(button,state.surveyorActive?"Pause persistent Surveyor":"Enable persistent Surveyor");
-  button.disabled=surveyorPending||state.surveyorBusy===true||state.surveyorAvailable!==true||typeof state.surveyorActive!=="boolean"||!window.pywebview?.api?.request;
+  text($("surveyor-state"),state.surveyorBusy?"Transition in progress":state.surveyorRestoring?"Restoring · waiting for current journal":typeof state.surveyorActive!=="boolean"?"Waiting for engine":state.surveyorActive?"Persistent ledger enabled":"Persistent ledger paused or not enabled");
+  text(button,state.surveyorRestoring?"Cancel Surveyor restore":state.surveyorActive?"Pause persistent Surveyor":"Enable persistent Surveyor");
+  button.disabled=surveyorPending||state.surveyorBusy===true||(!state.surveyorRestoring&&state.surveyorAvailable!==true)||typeof state.surveyorActive!=="boolean"||!window.pywebview?.api?.request;
  }
+ drawReportingControls();
  const list=$("recovery-list"),groups={Connections:["Journal","HUD bridge","Squadron feed","Raven Colonial"],Reporting:["Website reporting","Raven Colonial","Scout Link"],Exploration:["Surveyor"],Navigation:["Navigation"]};
  const rows=(m.services||[]).filter(s=>(groups[current]||[]).includes(s.label));
  list.classList.toggle("hidden",!groups[current]);
  const signature=JSON.stringify(rows);if(list.dataset.signature===signature)return;list.dataset.signature=signature;list.replaceChildren();
  for(const s of rows){const card=node("article","card");card.append(node("strong","",s.label+" · "+s.state),node("p","muted",s.recovery));if(s.evidence&&s.evidence!=="—")card.append(node("p","evidence","Source evidence: "+s.evidence));list.append(card)}
+}
+let connectionRequestUntil=0,connectionFeedback="";
+function drawReportingControls(){
+ const host=$("reporting-controls"),visible=current==="Connections"||current==="Reporting";
+ host.classList.toggle("hidden",!visible);if(!visible)return;
+ const state=model?.controls||{},setup=model?.connections||{},services=model?.services||[];
+ const service=name=>services.find(x=>x.label===name)?.state||"Waiting";
+ const busy=performance.now()<connectionRequestUntil||state.websiteBusy===true;
+ const blocked=["draining","installing"].includes(model?.updates?.phase);
+ const values=[state,setup.websiteSaved,setup.ravenSaved,service("Website reporting"),service("Raven Colonial"),service("Scout Link"),busy,blocked,connectionFeedback,!!window.pywebview?.api?.request];
+ const sig=JSON.stringify(values);if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();
+ function panel(title,status){const box=node("article","card");box.append(node("h2","",title),node("p","muted",status));return box}
+ function button(label,action,disabled){
+  const b=node("button","action",label);b.type="button";b.dataset.action=action;
+  b.disabled=disabled||blocked||busy||!window.pywebview?.api?.request;
+  b.addEventListener("click",async()=>{
+   if(b.disabled)return;
+   connectionRequestUntil=performance.now()+4000;connectionFeedback="Request sent to Scout.";drawReportingControls();
+   try{if(!await window.pywebview.api.request(action)){connectionRequestUntil=0;connectionFeedback="Request not accepted. Check the connection and try again."}}
+   catch{connectionRequestUntil=0;connectionFeedback="Local controls unavailable."}
+   drawReportingControls();
+  });return b;
+ }
+ function row(box,buttons){const bar=node("div","actionbar");bar.append(...buttons);box.append(bar)}
+ const website=panel("Website reporting",state.websiteRestoring?"Restoring after restart · waiting for current journal":service("Website reporting")+" · Scout Link: "+service("Scout Link"));
+ if(state.websiteOwned||state.websiteRestoring){
+  const buttons=[button("Stop reporting","reporting_stop",false)];
+  if(state.websiteOwned&&state.scoutLinkAvailable===true)buttons.unshift(button(state.scoutLinkEnabled?"Disable Scout Link":"Enable Scout Link",state.scoutLinkEnabled?"scout_link_off":"scout_link_on",false));
+  row(website,buttons);
+ }else{
+  row(website,[button("Start reporting + Scout Link","reporting_start_share",state.websiteCapable!==true||setup.websiteSaved!==true),
+   button("Start reporting only","reporting_start",state.websiteCapable!==true||setup.websiteSaved!==true)]);
+ }
+ const raven=panel("Raven delivery reporting",service("Raven Colonial"));
+ if(state.ravenOwned||service("Raven Colonial")==="Restoring")row(raven,[button("Stop and drain","raven_stop",false)]);
+ else row(raven,[button("Start Raven reporting","raven_start",state.ravenCapable!==true||setup.ravenSaved!==true)]);
+ host.append(website,raven);
+ if(connectionFeedback){const feedback=node("p","action-status",connectionFeedback);feedback.setAttribute("role","status");host.append(feedback)}
 }
 let pendingUpdate=null;
 function drawUpdates(){

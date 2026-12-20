@@ -132,7 +132,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     location={"name":label(system.get("name")),"coordinates":system.get("coordinates"),
               "target":label(target.get("name")),"starClass":label(target.get("starClass")),
               "remainingJumps":target.get("remainingJumps")}
-    control_state={key:controls[key] for key in ("surveyorActive","surveyorBusy","surveyorAvailable") if type(mapping(controls).get(key)) is bool}
+    control_state={key:controls[key] for key in ("surveyorActive","surveyorBusy","surveyorAvailable","surveyorRestoring","websiteOwned","websiteBusy","websiteCapable","websiteRestoring","scoutLinkEnabled","scoutLinkAvailable","ravenOwned","ravenCapable") if type(mapping(controls).get(key)) is bool}
     update=mapping(updates)
     update_state={}
     if update.get("phase") in ("idle","unavailable","checking","current","offered","downloading","ready","draining",
