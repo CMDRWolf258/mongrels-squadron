@@ -1176,7 +1176,8 @@ assert ship_payload(sample,"Synthetic",now+timedelta(seconds=31)) is None
 assert ship_payload({**sample,"hudCompatibilityReady":False},"Synthetic",now) is None
 wrong=deepcopy(sample)
 wrong["dashboard"]["cargo"]=9
-assert ship_payload(wrong,"Synthetic",now) is None
+assert ship_payload(wrong,"Synthetic",now)["cargo"]==9
+assert ship_payload(wrong,"Synthetic",now)["currentJumpRange"]>data["currentJumpRange"]
 
 # Real journal shape: shipyard swap to a zero-capacity combat loadout,
 # no Cargo event for the new ship, matching fresh main-ship Status.
@@ -1190,17 +1191,28 @@ zero_payload,reason=evaluate_ship(zero,"Synthetic",now)
 assert zero_payload["cargo"]==0 and zero_payload["currentJumpRange"]>0 and reason is None
 assert "cargo" not in zero["inventory"] # don't fabricate an inventory manifest
 for change,reason in (
-    (lambda x:x["inventory"]["ship"].update(CargoCapacity=16),"cargo"),
-    (lambda x:x["inventory"].update(cargoAwaitingSidecar=True),"cargo"),
-    (lambda x:x["dashboard"].update(cargo=1),"status"),
-    (lambda x:x["dashboard"].update(timestamp=earlier,Flags=0),"range"),
+    (lambda x:x["dashboard"].update(cargo=1),"cargo"),
+    (lambda x:x["dashboard"].pop("cargo"),"cargo"),
+    (lambda x:x["dashboard"].update(timestamp=earlier,Flags=0),"status"),
+    (lambda x:x["dashboard"].update(Flags=1<<26),"status"),
+    (lambda x:x["dashboard"].update(Flags2=1),"status"),
+    (lambda x:x["inventory"]["ship"].update(timestamp=now.isoformat()),"range"),
     (lambda x:x["dashboard"].update(timestamp=(now-timedelta(seconds=31)).isoformat()),"status"),
     (lambda x:x["inventory"]["ship"].update(source="LoadGame"),"ship")):
     bad=deepcopy(zero)
     change(bad)
     value,why=evaluate_ship(bad,"Synthetic",now)
     assert value is None and why==reason,(value,why,reason)
-print("Zero-capacity combat ship without a Cargo event qualifies only with matching live Status")
+for weight in (0,10,16):
+    for awaiting in (False,True):
+        empty=deepcopy(zero)
+        empty["inventory"]["ship"]["CargoCapacity"]=16
+        empty["inventory"]["cargoAwaitingSidecar"]=awaiting
+        empty["dashboard"]["cargo"]=weight
+        value,why=evaluate_ship(empty,"Synthetic",now)
+        assert value and value["cargo"]==weight and why is None
+        assert "cargo" not in empty["inventory"]
+print("Fresh main-ship Status supplies total cargo with or without a manifest, including empty rack-equipped ships")
 
 clock=[100.]
 transport=Mock()

@@ -13,6 +13,7 @@ from lifecycle import InstanceLock, load_preferences, save_preferences, settings
 from tray import Tray
 from lifecycle import load_background_preferences, save_background_preferences
 from lifecycle import load_integration_restore,save_integration_restore,load_intelligence_preference,save_intelligence_preference
+from lifecycle import load_surveyor_startup,save_surveyor_startup
 from startup import Startup
 import time
 import json
@@ -68,7 +69,14 @@ class Desktop:
         self.integration_restore,_=load_integration_restore(preferences_root)
         # Diagnostic comparison launches must not take over the EDMC port.
         self.restore_pending=bool(self.integration_restore["hud"] and dev_bridge is None)
-        self.restore_surveyor_pending=self.integration_restore["surveyor"] if self.restore_pending else None
+        from release_policy import REPORTING_CAPABLE
+        surveyor_startup=load_surveyor_startup(preferences_root)
+        self.restore_surveyor_pending=None
+        if dev_bridge is None and (REPORTING_CAPABLE or surveyor_startup["scope"] is not None) and surveyor_startup["enabled"]:
+            # Empty scope means a new standalone ledger; never an unrestricted
+            # restoration of an existing remembered ledger.
+            self.restore_surveyor_pending=surveyor_startup["scope"] or {}
+        self.surveyor_startup_issue=None
         self.surveyor_remember=False
         self.bridge_url = bridge_url
         self.comparison_dialog = None
@@ -203,7 +211,9 @@ class Desktop:
             view=(snapshot or {}).get("persistentSurveyor") or {}
             status=view.get("status")
             self.surveyor_active=status in ("active","catching_up","current_system_unavailable","resuming","session_ended")
-            self.persistent_surveyor_button.configure(text="Pause persistent Surveyor" if self.surveyor_active else "Enable persistent Surveyor")
+            self.persistent_surveyor_button.configure(text="Pause persistent Surveyor" if self.surveyor_active else
+                "Pause automatic Surveyor" if getattr(self,"restore_surveyor_pending",None) is not None else
+                "Import and enable Surveyor" if getattr(self,"surveyor_startup_issue",None)=="import_required" else "Enable persistent Surveyor")
         if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
             if getattr(self,"expedition",None) is not None:
@@ -569,6 +579,8 @@ class Desktop:
             snapshot={**(snapshot or {}),"websiteRestorePending":True,"scoutLinkRestorePending":pending.get("telemetry") is True}
         if getattr(self,"restore_surveyor_pending",None) is not None:
             snapshot={**(snapshot or {}),"surveyorRestorePending":True}
+        if getattr(self,"surveyor_startup_issue",None):
+            snapshot={**(snapshot or {}),"surveyorStartupIssue":self.surveyor_startup_issue}
         shell.refresh(snapshot,state,age)
         deck=getattr(self,"command_deck_preview",None)
         # Consume a genuine Deck close before treating EOF as a renderer crash.
@@ -604,6 +616,7 @@ class Desktop:
                         "surveyorBusy":self.surveyor_action is not None,
                         "surveyorAvailable":self.reader is not None and self.reporting_action is None,
                         "surveyorRestoring":self.restore_surveyor_pending is not None,
+                        "surveyorImportRequired":getattr(self,"surveyor_startup_issue",None)=="import_required",
                         "websiteOwned":bool(self.reporting_owned),
                         "websiteBusy":self.reporting_action is not None,
                         "websiteCapable":LIVE_RELEASE_ENABLED,
@@ -639,7 +652,12 @@ class Desktop:
         if getattr(self,"hud_bridge",None) is not None and getattr(self,"intelligence_enabled",None) is not None:
             self.hud_bridge.configure_intelligence(self.directory,bool(self.intelligence_enabled.get()),APP_VERSION)
         self.restore_pending=False
-        self.restore_surveyor_pending=None
+        # Keep fresh-install auto-start when choosing the initial journal
+        # directory; a remembered ledger must never silently change scope.
+        if getattr(self,"restore_surveyor_pending",None):
+            self.restore_surveyor_pending=None
+            self.remember_surveyor(False)
+        self.surveyor_startup_issue=None
         if getattr(self,"hud_button",None) is not None and self.hud_bridge is None:
             self.hud_button.configure(text="Connect HUD")
         if getattr(self,"integration_restore",{}).get("surveyor") is not None:
@@ -773,10 +791,14 @@ class Desktop:
                     self.settings_text.set("Persistent Surveyor: "+str(view.get("status","unavailable")))
                     if getattr(self,"surveyor_remember",False):
                         self.surveyor_remember=False
-                        if self.surveyor_active and self.hud_bridge is not None:
-                            self.remember_integrations(True,self.integration_scope())
+                        if self.surveyor_active:
+                            self.surveyor_startup_issue=None
+                            self.remember_surveyor(True,self.integration_scope())
+                            if self.hud_bridge is not None:
+                                self.remember_integrations(True,self.integration_scope())
             except Exception:
                 self.surveyor_remember=False
+                self.surveyor_startup_issue="handoff_unavailable"
                 self.settings_text.set("Surveyor handoff unavailable. Verify current journal and original ledger.")
             if getattr(self,"persistent_surveyor_button",None) is not None:
                 self.persistent_surveyor_button.configure(state="normal")
@@ -912,7 +934,7 @@ class Desktop:
         self.startup_text.set("Windows startup: " + status)
 
     @staticmethod
-    def _change_surveyor(reader,pending,root,enable,restore_scope=None):
+    def _change_surveyor(reader,pending,root,enable,restore_scope=None,allow_new=False,allow_migration=False):
         from persistent_surveyor import PersistentSurveyor
         if pending is not None and pending.result()[0] is not reader:
             raise ValueError("Reader changed")
@@ -920,11 +942,12 @@ class Desktop:
         if enable:
             if restore_scope is not None:
                 from surveyor_migration import destination
-                if (not destination(root).is_file() or str(reader.directory.resolve())!=restore_scope["directory"]
+                if ((destination(root).exists() if allow_new else not destination(root).is_file()) or str(reader.directory.resolve())!=restore_scope["directory"]
                         or reader.observation.commander!=restore_scope["commander"]):
                     raise PermissionError("Remembered Surveyor context changed")
             runtime=PersistentSurveyor(root)
-            view=runtime.arm(reader,snapshot,confirmed=True)
+            view=runtime.arm(reader,snapshot,confirmed=True,allow_migration=restore_scope is None and allow_migration,
+                             allow_new=restore_scope is None or allow_new)
             reader.persistent_surveyor=runtime
         else:
             if reader.persistent_surveyor is None:
@@ -944,6 +967,8 @@ class Desktop:
             return False
         if not enable and self.restore_surveyor_pending is not None:
             self.restore_surveyor_pending=None
+            self.surveyor_startup_issue=None
+            self.remember_surveyor(False)
             self.remember_integrations(bool(self.integration_restore["hud"]))
             return True
         if self.reader is None:
@@ -959,23 +984,35 @@ class Desktop:
         return self.surveyor_action is not None
 
     def toggle_persistent_surveyor(self,*,confirm=None):
+        if not self.closed and getattr(self,"restore_surveyor_pending",None) is not None and self.surveyor_action is None:
+            self.restore_surveyor_pending=None
+            self.surveyor_startup_issue=None
+            self.remember_surveyor(False)
+            self.remember_integrations(bool(self.integration_restore["hud"]))
+            self.persistent_surveyor_button.configure(text="Enable persistent Surveyor")
+            return
         if (self.closed or self.reader is None or self.surveyor_action is not None
                 or self.reporting_action is not None):
             return
         enable=not self.surveyor_active
         if confirm is None:
             confirm=lambda title,message:messagebox.askyesno(title,message,parent=self.root)
-        if enable and not confirm("Persistent Surveyor handoff",
-                "Close EDMC Scout first. Your existing Surveyor ledger will be copied only if no standalone copy exists. "
-                "New observations will be saved locally; the original ledger will not be modified. "
-                "Missing periods are not imported automatically. Remember this local ledger for the same commander and journal folder on future normal Scout launches when HUD is connected. Confirm this handoff?"):
+        from surveyor_migration import destination,legacy_path
+        import_required=enable and not destination(self.preferences_root).exists() and legacy_path(self.preferences_root).is_file()
+        if import_required and not confirm("Import existing Surveyor ledger",
+                "Close EDMC Scout first. Copy its Surveyor ledger into standalone Scout? The original ledger is retained. "
+                "Only new live observations will be recorded; missing periods will not be imported automatically."):
             return
         self.restore_surveyor_pending=None
+        self.surveyor_startup_issue=None
         self.surveyor_remember=enable
-        if not enable and getattr(self,"integration_restore",{}).get("surveyor") is not None:
-            self.remember_integrations(bool(self.integration_restore["hud"]))
+        if not enable:
+            self.remember_surveyor(False)
+            if getattr(self,"integration_restore",{}).get("surveyor") is not None:
+                self.remember_integrations(bool(self.integration_restore["hud"]))
         self.persistent_surveyor_button.configure(state="disabled")
-        self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,self.future,self.preferences_root,enable)
+        self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,self.future,self.preferences_root,enable,
+                                                  None,False,import_required)
 
     def show_expedition(self):
         if self.expedition is None:
@@ -1106,6 +1143,12 @@ class Desktop:
         except (OSError,ValueError):
             self.settings_text.set("Integration preference not saved; applies to this run only.")
 
+    def remember_surveyor(self,enabled,scope=None):
+        try:
+            save_surveyor_startup(self.preferences_root,enabled,scope)
+        except (OSError,ValueError):
+            self.settings_text.set("Surveyor preference not saved; applies to this run only.")
+
     def restore_integrations(self):
         # Start only after fresh named current-session evidence, never during
         # historical catch-up. Failed port ownership is a one-shot blocker.
@@ -1115,7 +1158,10 @@ class Desktop:
         if self.restore_pending:
             self.restore_pending=False
             if not self.connect_hud_bridge():
+                if self.restore_surveyor_pending:
+                    self.remember_surveyor(True,self.restore_surveyor_pending)
                 self.restore_surveyor_pending=None
+                self.surveyor_startup_issue="handoff_unavailable"
                 self.remember_integrations(False)
                 self.hud_button.configure(text="Connect HUD")
                 self.settings_text.set("HUD restore blocked: port occupied or bridge unavailable. Disconnect EDMC before reconnecting.")
@@ -1123,8 +1169,9 @@ class Desktop:
         scope=self.restore_surveyor_pending
         if scope is None:
             return
-        if self.hud_bridge is None or scope!=self.integration_scope():
+        if scope and scope!=self.integration_scope():
             self.restore_surveyor_pending=None
+            self.surveyor_startup_issue="scope_changed"
             self.settings_text.set("Surveyor restore skipped: commander or journal folder changed. Enable manually.")
             return
         # A fully observed snapshot may not yet have the recent append or
@@ -1134,9 +1181,26 @@ class Desktop:
                 or not self.reader.reporting_evidence(snap)
                 or not address((self.reader.navigation.system or {}).get("address"))):
             return
+        current_scope=self.integration_scope()
+        if current_scope is None:
+            return
         self.restore_surveyor_pending=None
+        from surveyor_migration import destination,legacy_path
+        target=destination(self.preferences_root)
+        if not scope and target.exists():
+            # A previously unscoped automatic start may create a new ledger
+            # but must not silently claim an existing one.
+            self.surveyor_startup_issue="handoff_unavailable"
+            return
+        if not target.exists() and legacy_path(self.preferences_root).is_file():
+            self.surveyor_startup_issue="import_required" if not scope else "handoff_unavailable"
+            return
+        self.surveyor_remember=True
         self.persistent_surveyor_button.configure(state="disabled")
-        self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,scope)
+        if scope:
+            self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,scope)
+        else:
+            self.surveyor_action=self.executor.submit(self._change_surveyor,self.reader,None,self.preferences_root,True,current_scope,True)
 
     def toggle_hud_bridge(self,*,confirm=None,warn=None):
         if confirm is None:
@@ -1147,12 +1211,10 @@ class Desktop:
             from update_ui import cancel_resume
             cancel_resume(self,"raven")
             self.restore_pending=False
-            self.restore_surveyor_pending=None
             self.remember_integrations(False)
             self.hud_button.configure(text="Connect HUD")
             return
         self.restore_pending=False
-        self.restore_surveyor_pending=None
         if self.hud_bridge is not None:
             from update_ui import cancel_resume
             cancel_resume(self,"raven")

@@ -844,12 +844,12 @@ with TemporaryDirectory() as tmp:
     app.restore_integrations()
     app.executor.submit.assert_called_once_with(app._change_surveyor,app.reader,None,root,True,scope)
     assert app.restore_surveyor_pending is None
-    # Cancelling the remembered connection works before any live journal.
+    # Cancelling the remembered HUD connection leaves independent Surveyor pending.
     app.hud_bridge=None
     app.restore_pending=True
     app.restore_surveyor_pending=scope
     app.toggle_hud_bridge()
-    assert not app.restore_pending and app.restore_surveyor_pending is None
+    assert not app.restore_pending and app.restore_surveyor_pending==scope
     assert load_integration_restore(root)[0]=={"hud":False,"surveyor":None}
     # Restore worker will not create a ledger if the existing file disappears.
     reader=Mock()
@@ -860,6 +860,99 @@ with TemporaryDirectory() as tmp:
         raise AssertionError("Automatic Surveyor migration accepted")
     except PermissionError:
         pass
+from lifecycle import load_surveyor_startup,save_surveyor_startup
+from surveyor_migration import destination,legacy_path
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)/"Standalone"
+    folder=root/"journals"
+    scope={"commander":"Pilot","directory":str(folder.resolve())}
+    assert load_surveyor_startup(root)=={"enabled":True,"scope":None}
+    app.preferences_root=root
+    app.directory=folder
+    app.restore_pending=False
+    app.restore_surveyor_pending={}
+    app.hud_bridge=None
+    app.integration_restore={"hud":False,"surveyor":None}
+    app.surveyor_action=None
+    app.executor.reset_mock()
+    app.last_snapshot={"observation":{"commander":"Pilot"},"hudCompatibilityReady":True}
+    app.restore_integrations()
+    app.executor.submit.assert_called_once_with(app._change_surveyor,app.reader,None,root,True,scope,True)
+    assert app.surveyor_remember and app.restore_surveyor_pending is None
+    save_surveyor_startup(root,False)
+    assert load_surveyor_startup(root)=={"enabled":False,"scope":None}
+    save_integration_restore(root,True,scope)
+    assert load_surveyor_startup(root)=={"enabled":False,"scope":None}
+    save_surveyor_startup(root,True,scope)
+    assert load_surveyor_startup(root)=={"enabled":True,"scope":scope}
+    save_integration_restore(root,False)
+    assert load_surveyor_startup(root)=={"enabled":True,"scope":scope}
+    # Legacy copy needs explicit action; no new ledger or migration.
+    source=legacy_path(root)
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"legacy fixture")
+    app.restore_surveyor_pending={}
+    app.surveyor_action=None
+    app.executor.reset_mock()
+    app.restore_integrations()
+    app.executor.submit.assert_not_called()
+    assert app.surveyor_startup_issue=="import_required"
+    assert source.read_bytes()==b"legacy fixture" and not destination(root).exists()
+    # Cancelling pending Surveyor alone persists the opt-out.
+    app.restore_surveyor_pending={}
+    app.closed=False
+    assert app.request_deck_surveyor(False)
+    assert load_surveyor_startup(root)=={"enabled":False,"scope":None}
+# Actual reader + SQLite worker: no Cargo event, no HUD or network writer.
+from shadow_surveyor import ShadowSurveyor
+from journal_reader import JournalReader
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)/"Standalone"
+    folder=Path(tmp)/"Journals"
+    folder.mkdir()
+    log=folder/"Journal.2026-12-13T120000.01.log"
+    def current(kind,**fields):
+        return json.dumps({"timestamp":datetime.now(timezone.utc).isoformat(),"event":kind,**fields})+"\n"
+    log.write_text(current("Fileheader",gameversion="4.0",part=1)
+        +current("LoadGame",Commander="Pilot",GameMode="Solo",Ship="sidewinder",ShipID=42)
+        +current("Location",StarSystem="Diaba",SystemAddress=123),encoding="utf-8")
+    shadow=ShadowSurveyor()
+    try:
+        reader=JournalReader(folder,shadow_surveyor=shadow)
+        scope={"commander":"Pilot","directory":str(folder.resolve())}
+        assert not reader.reporting_evidence(reader.poll())
+        try:
+            Desktop._change_surveyor(reader,None,root,True,scope,True)
+            raise AssertionError("Automatic historical activation")
+        except PermissionError:
+            pass
+        assert not destination(root).exists()
+        with log.open("a",encoding="utf-8") as stream:
+            stream.write(current("Music",MusicTrack="NoTrack"))
+        assert reader.reporting_evidence(reader.poll())
+        source=legacy_path(root)
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"legacy")
+        try:
+            Desktop._change_surveyor(reader,None,root,True,scope,True)
+            raise AssertionError("Automatic legacy import")
+        except PermissionError:
+            pass
+        assert source.read_bytes()==b"legacy" and not destination(root).exists()
+        source.unlink()
+        _,result=Desktop._change_surveyor(reader,None,root,True,scope,True)
+        assert result["persistentSurveyor"]["status"] in ("active","current_system_unavailable")
+        assert destination(root).is_file()
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(destination(root))) as db:
+            assert db.execute("SELECT COUNT(*) FROM events").fetchone()==(0,)
+        _,result=Desktop._change_surveyor(reader,None,root,False)
+        assert result["persistentSurveyor"]["status"]=="stopped"
+        _,result=Desktop._change_surveyor(reader,None,root,True,scope)
+        assert result["persistentSurveyor"]["status"] in ("active","current_system_unavailable")
+    finally:
+        shadow.close()
 print("Remembered local integration scope, cancellation, occupied-port blocker and no automatic migration passed")
 
 
@@ -900,7 +993,7 @@ waiting={**snap,"ravenUpdateRestore":"waiting","reportingRuntime":{"shipTelemetr
     "enabled":True,"status":"waiting_for_current_ship","waitingReason":"cargo"}}}
 rows={r["label"]:r for r in project(waiting,bridge,bridge_open=True,age=1)["services"]}
 assert rows["Raven Colonial"]["state"]=="Restoring"
-assert "cargo manifest" in rows["Scout Link"]["detail"]
+assert "cargo weight" in rows["Scout Link"]["detail"]
 rows={r["label"]:r for r in project({**waiting,"ravenUpdateRestore":"scope_changed"},bridge,bridge_open=True,age=1)["services"]}
 assert rows["Raven Colonial"]["state"]=="Review" and "changed" in rows["Raven Colonial"]["detail"]
 assert v["mining"][1]=="200 t" and v["exploration"][1]=="8" and v["navigation"][1]=="Next"
