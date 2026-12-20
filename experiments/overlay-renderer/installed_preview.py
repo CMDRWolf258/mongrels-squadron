@@ -22,10 +22,10 @@ def user_runtime_executable(official_root, runtime):
         raise ValueError("Select a local executable in the user runtime directory")
     return exe
 
-def sidecar_command(root,mode,*,user_runtime=None):
+def sidecar_command(root,mode,*,user_runtime=None,verify_progress=None):
     if sys.platform!="win32": raise RuntimeError("installed preview requires Windows")
     if mode not in ("--renderer","--studio"): raise ValueError("invalid sidecar mode")
-    exe=(active_executable(Path(root)) if user_runtime is None
+    exe=(active_executable(Path(root),progress=verify_progress) if user_runtime is None
          else user_runtime_executable(root,user_runtime))
     if exe is None: raise ValueError("no active verified sidecar")
     exe=exe.resolve(strict=True)
@@ -49,9 +49,13 @@ def installed_supervisor(app,layout,root):
     return StudioSupervisor(app,layout,mode="unified",
         factory=partial(InstalledPreview,sidecar_root=root))
 
-def open_studio(root,layout,*,user_runtime=None,profile=None):
+def open_studio(root,layout,*,user_runtime=None,profile=None,progress=None):
     if profile is not None and profile not in PROFILES: raise ValueError("invalid HUD profile")
-    command,options=sidecar_command(root,"--studio",user_runtime=user_runtime)
+    def verified(done,total,files,all_files):
+        if progress is not None: progress("verify",done,total,files,all_files)
+    command,options=sidecar_command(root,"--studio",user_runtime=user_runtime,
+        verify_progress=verified if progress is not None else None)
+    if progress is not None: progress("launch",0,0,0,0)
     # Studio is an explicit user action and writes only the provided layout.
     args=[*command,"--layout",str(Path(layout).resolve())]
     if profile is not None: args.extend(("--profile",profile))
@@ -60,7 +64,9 @@ def open_studio(root,layout,*,user_runtime=None,profile=None):
     # relying on stdin in Windows GUI executables.
     request=None
     if user_runtime is None:
-        request=Path(layout).resolve().parent/(".studio-close-"+uuid4().hex)
+        directory=Path(layout).resolve().parent
+        directory.mkdir(parents=True,exist_ok=True)
+        request=directory/(".studio-close-"+uuid4().hex)
         args.extend(("--save-close-request",str(request)))
     child=subprocess.Popen(args,
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**options)

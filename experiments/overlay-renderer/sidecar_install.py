@@ -95,7 +95,7 @@ def validate_manifest(m):
     if sum(r["size"] for r in rows.values())>MAX_EXPANDED: raise ValueError("expanded size limit")
     return m
 
-def verify(directory,expected_commit=None):
+def verify(directory,expected_commit=None,*,progress=None):
     directory=filesystem_path(directory)
     info=directory.lstat()
     if directory.is_symlink() or getattr(info,"st_file_attributes",0)&0x400: raise ValueError("unsafe version directory")
@@ -106,6 +106,12 @@ def verify(directory,expected_commit=None):
     if expected_commit is not None and manifest["commit"]!=expected_commit:
         raise ValueError("candidate revision mismatch")
     actual=set()
+    # Report completed digest work, not trust: the final exact-inventory check
+    # below still has to succeed before any caller may launch the renderer.
+    total_bytes=sum(row["size"] for row in manifest["files"].values())
+    total_files=len(manifest["files"])
+    checked_bytes=0
+    if progress is not None: progress(0,total_bytes,0,total_files)
     for current,dirs,files in os.walk(directory,followlinks=False):
         for name in dirs+files:
             path=Path(current)/name
@@ -120,6 +126,8 @@ def verify(directory,expected_commit=None):
             row=manifest["files"].get(rel)
             if row is None or path.stat().st_size!=row["size"] or sha(path)!=row["sha256"]:
                 raise ValueError("candidate file mismatch")
+            checked_bytes+=row["size"]
+            if progress is not None: progress(checked_bytes,total_bytes,len(actual),total_files)
     if actual!=set(manifest["files"]): raise ValueError("missing candidate files")
     return manifest
 
@@ -219,10 +227,10 @@ def rollback(root):
     verify(root/"versions"/p["previous"],p["previous"])
     return write_pointer(root,{"schema":1,"active":p["previous"],"previous":p["active"]})
 
-def active_executable(root):
+def active_executable(root,*,progress=None):
     root=Path(root)
     commit=pointer(root)["active"]
     if commit is None: return None
     directory=root/"versions"/commit
-    verify(directory,commit)
+    verify(directory,commit,progress=progress)
     return directory/EXE

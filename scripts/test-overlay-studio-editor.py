@@ -21,6 +21,31 @@ for key in PANELS:
              if not m[0].endswith(" hidden>")]
     assert visible==[TEMPLATES[key][1]]
 
+# Exercise the desktop controls without opening another real window. Idle
+# refreshes must not send unchanged labels and buttons through Tk.
+from hud_candidate_controls import CandidateControls
+from threading import Lock,Event
+from types import SimpleNamespace
+class CountingWidget:
+    def __init__(self):self.calls=[]
+    def config(self,**kwargs):self.calls.append(kwargs)
+controls=CandidateControls.__new__(CandidateControls)
+controls.supervisor=SimpleNamespace(enabled=Event(),status="running",legacy_hidden=lambda:False,
+    legacy_hide_available=True,app=SimpleNamespace(store=SimpleNamespace(lock=Lock(),data={"profile":"combat"})))
+controls.lock=Lock()
+controls.studio=controls.editor_worker=None
+controls.editor_status=controls.runtime_note=controls.legacy_error=""
+controls._widget_values={}
+widgets=[CountingWidget() for _ in range(6)]
+(controls.toggle,controls.retry,controls.status,controls.legacy_toggle,controls.editor,controls.note)=widgets
+controls.refresh_now()
+assert [len(w.calls) for w in widgets]==[1]*6
+for _ in range(20):controls.refresh_now()
+assert [len(w.calls) for w in widgets]==[1]*6
+controls.supervisor.enabled.set()
+controls.refresh_now()
+assert [len(w.calls) for w in widgets]==[2,2,2,1,1,1]
+
 app=QApplication([])
 app.setQuitOnLastWindowClosed(False)
 def until(test,timeout=12):
@@ -61,7 +86,7 @@ with tempfile.TemporaryDirectory() as directory:
         import json
         assert json.loads(result[0])==expected
     verify_preview({"appearance":"standard","motion":"system","sections":["Navigation overlay preview"],"synthetic":True})
-    # Movement, resize, monitor and scale must preserve the loaded document.
+    # Movement, resize, monitor, opacity and scale must preserve the loaded document.
     started=[]
     def preview_started():started.append(True)
     studio.view.loadStarted.connect(preview_started)
@@ -73,6 +98,13 @@ with tempfile.TemporaryDirectory() as directory:
     studio.render_preview()
     app.processEvents()
     assert not started and abs(studio.view.zoomFactor()-1.1)<.01
+    studio.opacity.setValue(42)
+    studio.preview_timer.stop()
+    studio.render_preview()
+    result=[]
+    studio.page.runJavaScript("getComputedStyle(document.querySelector('main,.shell')).opacity",0,result.append)
+    until(lambda:bool(result))
+    assert not started and abs(float(result[0])-.42)<.01
     studio.view.loadStarted.disconnect(preview_started)
     studio.revert()
     studio.preview_timer.stop()

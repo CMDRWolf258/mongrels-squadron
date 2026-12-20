@@ -34,6 +34,27 @@ with tempfile.TemporaryDirectory() as tmp:
     rejects(lambda:stage(first,root,sha(first),a))
     assert activate(root,a)["previous"] is None
     assert active_executable(root)==d/EXE
+    completed=[]
+    assert active_executable(root,progress=lambda *row:completed.append(row))==d/EXE
+    assert completed[0]==(0,16,0,2) and completed[-1]==(16,16,2,2)
+    assert all(a[0]<=b[0] and a[2]<b[2] for a,b in zip(completed,completed[1:]))
+    assert all(row[1]==16 and row[3]==2 for row in completed)
+    (d/EXE).write_bytes(b"tampering")
+    rejects(lambda:verify(d,a,progress=lambda *row:None))
+    (d/EXE).write_bytes(b"synthetic")
+    # The per-launch receipt is a bounded presentation hint, not an authorization.
+    from studio_startup import ready_path,announce_ready,consume_ready
+    request=base/(".studio-close-"+"1"*32)
+    marker=ready_path(request)
+    assert marker==base/(".studio-ready-"+"1"*32)
+    assert ready_path(None) is None and ready_path(base/"other") is None
+    assert not consume_ready(request)
+    marker.write_bytes(b"not ready")
+    assert not consume_ready(request) and not announce_ready(request)
+    assert marker.read_bytes()==b"not ready"
+    marker.unlink()
+    assert announce_ready(request) and not announce_ready(request)
+    assert consume_ready(request) and not consume_ready(request)
     second=archive(b,b"second")
     e=stage(second,root,sha(second),b)
     before=(root/"active.json").read_bytes()

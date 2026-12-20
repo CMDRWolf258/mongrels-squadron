@@ -359,11 +359,13 @@ class CandidateHud(hud.MongrelHudApp):
         supervisor=self.candidate_supervisor
         with controls.lock:
             studio_launching=bool(controls.editor_worker and controls.editor_worker.is_alive())
+            studio_message=controls.editor_status[:180]
+            studio_percent=controls.editor_progress if studio_launching else None
         return {"build":self._advanced_sequence,"profile":profile,
             "advanced":supervisor.enabled.is_set(),"renderer":supervisor.status,
             "legacyDisabled":supervisor.legacy_hidden(),"legacyAvailable":supervisor.legacy_hide_available,
             "masterVisible":layout.get("masterVisible") is True,"locked":layout.get("locked") is True,
-            "studioOpen":self._studio_open(),"studioLaunching":studio_launching,"scoutConnected":connected is True,
+            "studioOpen":self._studio_open(),"studioLaunching":studio_launching,"studioMessage":studio_message,"studioPercent":studio_percent,"scoutConnected":connected is True,
             "updateBusy":busy,"updateOffered":offer is not None,"updateReady":ready is not None,
             "updateMessage":message[:180],"downloadPercent":percent if busy else None}
 
@@ -645,6 +647,13 @@ def qualify(report,sidecar,*,user_runtime=None):
                 editor=controls.studio
                 controls.editor.invoke()
                 assert controls.studio is editor
+                if user_runtime is None:
+                    wait(lambda:controls.editor_ready_ms is not None)
+                    assert "Studio ready" in controls.editor_status
+                    assert controls.editor_verified_files>0 and controls.editor_verify_ms is not None
+                    assert controls.editor_ready_ms>=controls.editor_verify_ms
+                    result.update(studioReadyReceipt=True,studioVerificationProgress=True,
+                        studioVerifyMs=controls.editor_verify_ms,studioReadyMs=controls.editor_ready_ms)
                 result.update(ok=True,legacyDefault=True,enabled=True,retry=True,disabled=True,
                     studioLaunch=True,duplicateStudioPrevented=True,legacyVisibilityTest=True,stableVersion=hud.APP_VERSION,
                     userManagedRuntime=user_runtime is not None)

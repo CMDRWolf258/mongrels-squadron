@@ -826,6 +826,14 @@ state={"build":68,"profile":"combat","renderer":"running","updateMessage":"Build
 assert "studioLaunching" not in public_state(state)
 assert public_state({**state,"studioLaunching":True})["studioLaunching"] is True
 assert "studioLaunching" not in public_state({**state,"studioLaunching":"invalid"})
+assert "studioMessage" not in public_state(state)
+progress=public_state({**state,"studioLaunching":True,"studioMessage":"Checking 42%","studioPercent":42})
+assert progress["studioMessage"]=="Checking 42%" and progress["studioPercent"]==42
+assert "studioPercent" not in public_state({**state,"studioLaunching":False,"studioPercent":42})
+for malformed in (-1,101,True,"42"):
+    assert "studioPercent" not in public_state({**state,"studioLaunching":True,"studioPercent":malformed})
+for bad in ("bad\nmessage","x"*181):
+    assert "studioMessage" not in public_state({**state,"studioMessage":bad})
 assert public_state({**state,"updateBusy":True,"downloadPercent":42})["downloadPercent"]==42
 assert "downloadPercent" not in public_state({**state,"updateBusy":True,"downloadPercent":101})
 assert "downloadPercent" not in public_state({**state,"updateBusy":False,"downloadPercent":42})
