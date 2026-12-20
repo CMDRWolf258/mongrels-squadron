@@ -68,6 +68,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .pips{display:grid;grid-template-columns:1fr;gap:4px;flex:1;max-width:116px;border:0;padding:0;min-width:70px}
 .pip-head{display:grid;grid-template-columns:26px minmax(20px,1fr) 23px;gap:4px;align-items:center}.pip-head strong{text-align:right;font-size:11px}
 .pip-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;height:5px}.pip-bar i{background:#48657a66;border-radius:1px;overflow:hidden}.pip-bar i b{display:block;height:100%;background:var(--cyan);width:0}
+#fuelArc[data-low="true"]{stroke:var(--amber)}.fuel-percent[data-low="true"]{color:var(--amber)}
 .shield-box{min-width:43px}.shield{font-size:16px}
 @media(max-width:260px){.primary{flex-wrap:wrap;gap:6px}.fuel-gauge{flex-basis:70px}.fuel-gauge svg{width:66px;height:66px}.fuel-gauge .fuel-percent{top:24px;font-size:13px}}
 /* Target alert is paint-only; the regular legal label remains in its usual position. */
@@ -207,6 +208,35 @@ for(const [i,name] of ["SYS","ENG","WEP"].entries()){
   cell.innerHTML='<div class="pip-head"><span class="label"></span><span class="pip-bar" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i><i><b></b></i></span><strong>—</strong></div>';
   cell.querySelector(".label").textContent=name;cell.id="pip"+i;$("pips").append(cell);
 }
+let lastOwn=null;
+function ownCue(el,keyframes,duration){
+  for(const a of el.getAnimations())a.cancel();
+  el.animate(keyframes,{duration,easing:"ease-out"});
+}
+function ownMotion(own,ship,s,mode,percent,shield,pips){
+  // Suppress on startup, stale telemetry, ship changes and disabled motion.
+  const scope=own&&mode==="OBSERVED"?JSON.stringify([ship.name||"",ship.type||"",ship.fuelCapacity??null]):null;
+  const previous=lastOwn;
+  lastOwn=scope?{scope,percent,shield,pips:pips?.slice()??null,low:s.lowFuel===true}:null;
+  const allowed=alertMotionAllowed()&&!!lastOwn&&previous?.scope===scope;
+  const arc=$("fuelArc"),bars=[...$("pips").querySelectorAll(".pip-bar b")];
+  // Native CSS transitions interpolate only between qualified values. Reset
+  // immediately on unknown samples or a different ship, never animate to zero.
+  for(const [el,property,continuous] of [[arc,"stroke-dashoffset",allowed&&previous.percent!==null&&percent!==null],
+     ...bars.map(el=>[el,"width",allowed&&!!previous.pips&&!!pips])]){
+    el.style.setProperty("transition",continuous?property+" 220ms ease-out":"none","important");
+  }
+  for(const el of [$("shieldValue"),$("fuelPercent")]){
+    if(!allowed||(el.id==="shieldValue"&&shield==="unknown")||(el.id==="fuelPercent"&&s.lowFuel!==true))for(const a of el.getAnimations())a.cancel();
+  }
+  const low=mode==="OBSERVED"&&s.lowFuel===true;
+  arc.dataset.low=$("fuelPercent").dataset.low=String(low);
+  if(!allowed)return;
+  if(previous.shield!==shield&&previous.shield!=="unknown"&&shield!=="unknown")
+    ownCue($("shieldValue"),[{backgroundColor:shield==="up"?"rgba(136,226,192,.30)":"rgba(255,156,156,.30)"},{backgroundColor:"transparent"}],800);
+  if(low&&!previous.low)
+    ownCue($("fuelPercent"),[{textShadow:"0 0 12px var(--amber)"},{textShadow:"none"}],1000);
+}
 function renderShipCombat(frame,deferTargetAlert=false){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
   const own=live&&f.own?.verifiedShip===true?f.own:null;
@@ -219,12 +249,13 @@ function renderShipCombat(frame,deferTargetAlert=false){
   put("jump",measure(ship.currentJumpRange,"LY",2));put("unladen",measure(ship.maxJumpRange,"LY",2));
   const main=s.fuelMain,reserve=s.fuelReserve,capacity=ship.fuelCapacity;
   const percent=valid(capacity)&&capacity>0&&number(main,0,capacity)?100*main/capacity:null;
+  const pips=Array.isArray(s.pips)&&s.pips.length===3&&s.pips.every(v=>number(v,0,4)&&Number.isInteger(v*2))?s.pips:null;
+  ownMotion(own,ship,s,telemetryMode,percent,shield,pips);
   put("fuelPercent",percent===null?"—":fmt(percent)+"%");
   put("fuelTank",percent===null?"—":fmt(main,1)+"/"+fmt(capacity,1)+" t");
   $("fuelArc").setAttribute("stroke-dashoffset",percent===null?100:100-percent);
   put("fuel",!valid(main)?"—":!valid(reserve)?measure(main,"t",1)+" (main only)":valid(main+reserve)?measure(main+reserve,"t",1):"—");
   put("cargo",measure(s.cargo,"t",0));put("mass",measure(ship.currentMass,"t",1));
-  const pips=Array.isArray(s.pips)&&s.pips.length===3&&s.pips.every(v=>number(v,0,4)&&Number.isInteger(v*2))?s.pips:null;
   for(let i=0;i<3;i++){
     const cell=$("pip"+i),v=pips?.[i];
     cell.querySelector("strong").textContent=v===undefined?"—":fmt(v,1);
@@ -317,7 +348,7 @@ function updateBountyMotion(b){
   }
   bountyCountFrame=requestAnimationFrame(step);
 }
-window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
+window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,telemetryMode:"OBSERVED",ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 renderShipCombat(window.shipCombatFixture);
 renderBounties({schema:1,connected:true,bounties:{unclaimed:5321000,runEarned:3210000,runKills:12,last:186000,controllingFaction:{name:"Example faction",unclaimed:2810000,runEarned:1320000,partial:false}}});
 </script></body></html>

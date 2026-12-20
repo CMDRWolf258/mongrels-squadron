@@ -43,8 +43,10 @@ def carrier_scope(projected):
     if not c: return None
     t=c.get("timing",{})
     r=c.get("route",{})
-    return (t.get("status"),t.get("destinationSystem"),t.get("estimated"),
-            r.get("destination"),r.get("completedJumps"),r.get("paused"))
+    # A timer phase, verification badge or completed-jump counter is a
+    # data update, not a different carrier route; keep the panel steady.
+    if r:return ("route",r.get("destination"),r.get("totalJumps"))
+    return ("timing",t.get("source"),t.get("destinationSystem"))
 
 class CarrierPanel(MiningPanel):
     title="Mongrel HUD | Advanced Carrier Preview"

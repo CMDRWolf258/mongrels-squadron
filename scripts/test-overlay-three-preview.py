@@ -90,6 +90,13 @@ try:
     wait("frame",state="ROUTE ACTIVE",visible=True)
     wait("mining_frame",state="BODY VERIFIED",visible=True)
     wait("survey_frame",state="LOCAL SCAN",visible=True,count=3)
+    enriched={**survey,"overview":{"known":14,"reported":21,"scanned":12,"mapped":3,"estimate":4650000,"fssComplete":False},
+              "biology":{"body":system+" 4","focus":"surface","signals":3,"species":"Stratum Tectonicas","samples":2,
+                          "requiredMeters":500,"nearestMeters":320,"baseEstimate":19010800}}
+    send({**all_panels,"survey":enriched})
+    wait("survey_frame",state="LOCAL SCAN",visible=True,count=3,
+         overview={"known":"14 / 21","scanned":"12","mapped":"3","estimate":"~4,650,000 Cr"},
+         biology={"body":system+" 4","species":"Stratum Tectonicas","samples":"2 / 3","met":"false"})
     send({**all_panels,"survey":{**survey,"historicalOnly":True}})
     wait("survey_frame",state="HISTORICAL",visible=True,count=3)
     send({**nav,"mining":mining})

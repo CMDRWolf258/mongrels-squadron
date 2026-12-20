@@ -64,6 +64,12 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+.phase[data-stage="lockdown"] .clock,.phase[data-stage="cooldown"] .clock{color:var(--amber)}
+.phase[data-stage="transit"] .clock{color:var(--cyan)}
+.phase[data-stage="ready"] .clock{color:var(--green)}
+.phase[data-stage="estimated-ready"] .clock{color:var(--amber)}
+.route[data-complete="true"] .track i{background:var(--green)}
+
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -89,6 +95,33 @@ const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
 const fmt=v=>v.toLocaleString("en-US",{maximumFractionDigits:0});
 const clock=v=>whole(v,21600)?(v>=3600?String(Math.floor(v/3600)).padStart(2,"0")+":":"")+String(Math.floor(v/60)%60).padStart(2,"0")+":"+String(v%60).padStart(2,"0"):"—";
 const phases={plotted:"JUMP PLOTTED",scheduled:"JUMP PLOTTED",lockdown:"PAD LOCKDOWN",transit:"IN TRANSIT (EST.)",jump_expected:"IN TRANSIT (EST.)",estimated_cooldown:"COOLDOWN (EST.)",cooldown:"CARRIER COOLDOWN",ready:"READY TO JUMP",estimated_ready:"ESTIMATED READY",cancelled:"JUMP CANCELLED",unverified:"JUMP UNVERIFIED"};
+let carrierHistory=null,phaseCue=null,carrierProgressCue=null;
+const stageFor=p=>({plotted:"preparation",scheduled:"preparation",lockdown:"lockdown",transit:"transit",jump_expected:"transit",estimated_cooldown:"cooldown",cooldown:"cooldown",ready:"ready",estimated_ready:"estimated-ready",cancelled:"cancelled",unverified:"unknown"}[p]||"unknown");
+function carrierMotion(c,r,t,phase,valid){
+ const prev=carrierHistory,stage=stageFor(phase);
+ const next=c?{phase,stage,estimated:t?.estimated,source:t?.source,target:t?.destinationSystem||r?.nextSystem||null,
+   route:valid?JSON.stringify([r.destination,r.totalJumps]):null,done:valid?r.completedJumps:null}:null;
+ carrierHistory=next;
+ $("phase").dataset.stage=stage;
+ $("route").dataset.complete=String(!!valid&&r.status==="completed");
+ const allowed=document.documentElement.dataset.motion==="on"||
+  (document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+ const sameRoute=allowed&&!!prev&&!!next&&prev.route!==null&&prev.route===next.route&&next.done>=prev.done;
+ $("bar").style.setProperty("transition",sameRoute?"width 300ms ease-out":"none","important");
+ if(!allowed||!next||!prev){phaseCue?.cancel();carrierProgressCue?.cancel();phaseCue=carrierProgressCue=null;return}
+ if(!sameRoute){carrierProgressCue?.cancel();carrierProgressCue=null}
+ const sameJump=prev.phase&&phase&&prev.source===next.source&&prev.target!==null&&prev.target===next.target;
+ if(!sameJump){phaseCue?.cancel();phaseCue=null}
+ // Countdown ticks never retrigger an effect; anticipated arrival stays estimated.
+ if(sameJump&&prev.stage!==stage&&stage!=="unknown"&&stage!=="cancelled"){
+   phaseCue?.cancel();
+   phaseCue=$("phaseName").animate([{textShadow:"0 0 13px "+(stage==="ready"&&!t.estimated?"#88e2c0":"#7bdcff")},{textShadow:"none"}],{duration:900,easing:"ease-out"});
+ }
+ if(sameRoute&&next.done>prev.done){
+   carrierProgressCue?.cancel();
+   carrierProgressCue=$("progress").animate([{color:"var(--green)"},{color:"var(--ink)"}],{duration:900,easing:"ease-out"});
+ }
+}
 function renderCarrier(frame){
  const live=frame?.schema===1&&frame.connected===true;
  const c=live&&frame.carrier?.verifiedOwner===true?frame.carrier:null;
@@ -107,6 +140,7 @@ function renderCarrier(frame){
  const valid=r&&whole(r.totalJumps,511)&&r.totalJumps>0&&whole(r.completedJumps,r.totalJumps)&&r.remainingJumps===r.totalJumps-r.completedJumps;
  put("routeState",valid?r.status==="completed"?"ROUTE COMPLETED":r.paused===true?"ROUTE PAUSED":"ROUTE ACTIVE":"NO ACTIVE ROUTE");
  put("progress",valid?r.completedJumps+" / "+r.totalJumps:"—");
+ carrierMotion(c,r,t,phase,valid);
  $("bar").style.width=valid?r.completedJumps/r.totalJumps*100+"%":"0%";
  put("next",valid?r.status==="completed"?"DESTINATION REACHED":label(r.nextSystem):"—");
  put("destination",valid?"DESTINATION · "+label(r.destination):"—");

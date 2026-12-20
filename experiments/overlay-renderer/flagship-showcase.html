@@ -97,6 +97,22 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .compass-pair .details{grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
 .compass-pair .target>div{min-width:0;overflow-wrap:anywhere}
 @media(min-width:540px){.compass-pair .target{grid-template-columns:100px minmax(0,1fr);align-items:center}}
+/* Compact, evidence-labelled exploration summary; no new window geometry. */
+.survey-overview,.bio-card{border-top:1px solid #48657a66;padding:8px 0}
+.survey-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;align-items:start}
+.survey-metrics strong{font-size:14px;display:block;overflow-wrap:anywhere}
+.survey-meter,.bio-meter{height:4px;border-radius:2px;background:#48657a66;margin:6px 0;overflow:hidden}
+.survey-meter i,.bio-meter i{display:block;width:0;height:100%;background:var(--cyan)}
+.survey-meter[data-complete="true"] i,.bio-meter[data-met="true"] i{background:var(--green)}
+.survey-estimate,.bio-line{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px;font-size:11px}
+.survey-estimate strong,.bio-line strong{color:var(--cyan);overflow-wrap:anywhere}
+.bio-name{font-size:12px;font-weight:600;overflow-wrap:anywhere;margin:4px 0}
+.bio-segments{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0;height:8px}
+.bio-segments i{background:#48657a66;border-radius:2px}.bio-segments i[data-filled="true"]{background:var(--cyan)}
+.bio-segments[data-complete="true"] i[data-filled="true"]{background:var(--green)}
+#bioDistance[data-met="true"]{color:var(--green)}#bioDistance{font-size:11px;color:var(--amber);overflow-wrap:anywhere}
+#bioReference{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+#surveyFss{font-size:10px;color:var(--green);font-weight:700}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -113,7 +129,21 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div class="notice" id="miningNotice">Waiting for verified surface target data.</div></section>
 <section class="panel" aria-label="Exploration target director preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-surveyor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>DSS TARGET DIRECTOR</h1></div><span class="status" id="surveyStatus">STANDBY</span></header>
-<div class="scope" id="surveySystem">—</div><div class="label">ESTIMATED MAPPING GAIN / ARRIVAL DISTANCE</div>
+<div class="scope" id="surveySystem">—</div>
+<div class="survey-overview" id="surveyOverview" hidden>
+ <div class="survey-metrics"><div><span class="label">KNOWN / REPORTED</span><strong id="surveyKnown">—</strong></div><div><span class="label">SCANNED</span><strong id="surveyScanned">—</strong></div><div><span class="label">MAPPED</span><strong id="surveyMapped">—</strong></div></div>
+ <div class="survey-meter" id="surveyMeter" hidden><i id="surveyFill"></i></div>
+ <div class="survey-estimate"><span id="surveyFss"></span><span id="surveyBioWorlds"></span></div>
+ <div class="survey-estimate"><span class="label">SYSTEM ESTIMATE</span><strong id="surveyEstimate">—</strong></div>
+</div>
+<div class="bio-card" id="bioCard" hidden>
+ <div class="bio-line"><span class="label">EXOBIOLOGY</span><span id="bioFocus"></span></div>
+ <div class="bio-name" id="bioBody">—</div>
+ <div class="bio-line"><span id="bioSpecies">—</span><strong id="bioSamples">—</strong></div>
+ <div class="bio-segments" id="bioSegments" hidden><i></i><i></i><i></i></div>
+ <div class="bio-meter" id="bioMeter" hidden><i id="bioFill"></i></div>
+ <div id="bioDistance"></div><div id="bioReference"></div>
+</div><div class="label">ESTIMATED MAPPING GAIN / ARRIVAL DISTANCE</div>
 <div id="targets"></div><div id="more"></div><div class="notice" id="surveyNotice">Waiting for local scan observations.</div>
 </section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>
 </main>
@@ -183,6 +213,7 @@ function renderShowcase(frame){
   const s=live&&f.survey?.verifiedSystem===true?f.survey:null;
   put("surveyStatus",!live?"OFFLINE":s?.historicalOnly===true?"HISTORICAL":s?"LOCAL SCAN":"STANDBY");
   put("surveySystem",label(s?.system));
+  renderExploration(s);
   $("targets").replaceChildren();
   const rows=Array.isArray(s?.targets)?s.targets.filter(r=>r&&integer(r.rank,1,1000000)&&label(r.name)!=="—").slice(0,3):[];
   for(const row of rows){
@@ -196,11 +227,56 @@ function renderShowcase(frame){
     }
     el.append(info);$("targets").append(el);
   }
-  if(!rows.length){const el=document.createElement("div");el.className="empty";el.textContent=!live?"Live scan unavailable":!s?"Waiting for verified system":"No displayed mapping targets";$("targets").append(el)}
+  if(!rows.length){const el=document.createElement("div");el.className="empty";el.textContent=!live?"Live scan unavailable":!s?"Waiting for verified system":s.advisorAvailable===false?"Mapping advisor unavailable":"No displayed mapping targets";$("targets").append(el)}
   put("more",rows.length===3&&integer(s?.eligibleCount,3,1000000)&&s.eligibleCount>3?"+ "+(s.eligibleCount-3)+" FURTHER CANDIDATES":"");
   put("surveyNotice",!live?"No live guidance.":s?.historicalOnly===true?"HISTORICAL REPLAY · ESTIMATES ONLY": "Estimated incremental DSS gains · not confirmed credits.");
 }
+let previousExploration=null;
+function renderExploration(s){
+ const overview=s?.overview,bio=s?.biology,validCount=v=>integer(v,0,1000000);
+ const show=!!overview;
+ $("surveyOverview").hidden=!show;
+ const known=validCount(overview?.known)?overview.known:null,reported=validCount(overview?.reported)?overview.reported:null;
+ const pct=known!==null&&reported>0&&known<=reported?100*known/reported:null;
+ put("surveyKnown",(known===null?"—":fmt(known))+" / "+(reported===null?"—":fmt(reported)));
+ put("surveyScanned",validCount(overview?.scanned)?fmt(overview.scanned):"—");
+ put("surveyMapped",validCount(overview?.mapped)?fmt(overview.mapped):"—");
+ put("surveyEstimate",integer(overview?.estimate,0,Number.MAX_SAFE_INTEGER)?"~"+fmt(overview.estimate)+" Cr":"—");
+ put("surveyFss",overview?.fssComplete===true?"FSS COMPLETE":"");
+ put("surveyBioWorlds",validCount(overview?.bioWorlds)?fmt(overview.bioWorlds)+" BIO WORLDS":"");
+ $("surveyMeter").hidden=pct===null;$("surveyMeter").dataset.complete=String(overview?.fssComplete===true);
+ const prev=previousExploration,scope=s&&!s.historicalOnly?s.system:null;
+ const allowed=document.documentElement.dataset.motion==="on"||
+  (document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+ const same=allowed&&scope!==null&&prev?.scope===scope;
+ $("surveyFill").style.setProperty("transition",same&&prev.pct!==null&&pct!==null?"width 320ms ease-out":"none","important");
+ $("surveyFill").style.width=(pct??0)+"%";
+ $("bioCard").hidden=!bio;
+ const samples=integer(bio?.samples,1,3)?bio.samples:null;
+ const bioScope=bio&&samples!==null?JSON.stringify([bio.body,bio.species]):null;
+ put("bioFocus",!bio?"":(bio.focus==="surface"?"SURFACE BODY":"LAST OBSERVED")+(validCount(bio.signals)?" · "+fmt(bio.signals)+" SIGNALS":""));
+ put("bioBody",label(bio?.body));put("bioSpecies",samples!==null?label(bio.species):"No active recorded specimen");
+ put("bioSamples",samples===null?"—":samples+" / 3");
+ $("bioSegments").hidden=samples===null;$("bioSegments").dataset.complete=String(samples===3);
+ $("bioSegments").querySelectorAll("i").forEach((el,i)=>{
+   el.dataset.filled=String(samples!==null&&i<samples);
+   if(!same||prev.bioScope!==bioScope){for(const a of el.getAnimations())a.cancel()}
+   if(same&&bioScope&&prev.bioScope===bioScope&&prev.samples!==null&&i>=prev.samples&&i<samples)
+      el.animate([{opacity:.35},{opacity:1}],{duration:600,easing:"ease-out"});
+ });
+ const required=num(bio?.requiredMeters,1,100000)?bio.requiredMeters:null;
+ const nearest=required!==null&&num(bio?.nearestMeters,0,1e10)?bio.nearestMeters:null;
+ const met=nearest!==null&&nearest>=required;
+ $("bioMeter").hidden=nearest===null;$("bioMeter").dataset.met=String(met);
+ $("bioFill").style.setProperty("transition",same&&prev.bioScope===bioScope&&prev.nearest!==null&&nearest!==null?"width 200ms linear":"none","important");
+ $("bioFill").style.width=nearest===null?"0%":Math.min(100,nearest/required*100)+"%";
+ $("bioDistance").dataset.met=String(met);
+ put("bioDistance",samples===3?"SAMPLE COMPLETE":nearest!==null?met?"DISTANCE MET · FIND NEXT SPECIMEN":"MOVE "+fmt(Math.ceil(required-nearest))+" m FARTHER":required!==null?"SPACING REQUIRED · "+fmt(required)+" m · POSITION UNAVAILABLE":"");
+ const reference=integer(bio?.baseEstimate,0,Number.MAX_SAFE_INTEGER)?"BASE EST. ~"+fmt(bio.baseEstimate)+" Cr":"";
+ put("bioReference",[nearest!==null?fmt(nearest,1)+" / "+fmt(required)+" m FROM NEAREST RECORDED SAMPLE":"",reference].filter(Boolean).join(" · "));
+ previousExploration=scope?{scope,pct,bioScope,samples,nearest}:null;
+}
 window.renderShowcase=renderShowcase;
-window.showcaseFixture={schema:1,connected:true,mining:{verifiedBody:true,body:"NGC 2546 Sector UZ-G d10-16 3 A",signal:2,center:{nav:{distance:1240,bearing:72,relative:-24}},deposit:{commodity:"Platinum",nav:{distance:380,bearing:118,relative:22}}},survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",eligibleCount:4,targets:[{rank:1,name:"Synuefe EN-H d11-96 4",planetClass:"Water world",distanceLs:420,dssGainMin:610000,dssGainMax:920000},{rank:2,name:"Synuefe EN-H d11-96 7",planetClass:"High metal content world",distanceLs:860,dssGainMin:180000,dssGainMax:260000},{rank:3,name:"Synuefe EN-H d11-96 8",planetClass:"Rocky body",distanceLs:null,dssGainMin:null,dssGainMax:null}]}};
+window.showcaseFixture={schema:1,connected:true,mining:{verifiedBody:true,body:"NGC 2546 Sector UZ-G d10-16 3 A",signal:2,center:{nav:{distance:1240,bearing:72,relative:-24}},deposit:{commodity:"Platinum",nav:{distance:380,bearing:118,relative:22}}},survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",historicalOnly:false,eligibleCount:4,overview:{known:14,reported:21,scanned:12,mapped:3,estimate:4650000,bioWorlds:2,fssComplete:false},biology:{body:"Synuefe EN-H d11-96 4",focus:"surface",signals:3,species:"Stratum Tectonicas",samples:2,baseEstimate:19010800,requiredMeters:500,nearestMeters:320},targets:[{rank:1,name:"Synuefe EN-H d11-96 4",planetClass:"Water world",distanceLs:420,dssGainMin:610000,dssGainMax:920000},{rank:2,name:"Synuefe EN-H d11-96 7",planetClass:"High metal content world",distanceLs:860,dssGainMin:180000,dssGainMax:260000},{rank:3,name:"Synuefe EN-H d11-96 8",planetClass:"Rocky body",distanceLs:null,dssGainMin:null,dssGainMax:null}]}};
 renderShowcase(window.showcaseFixture);
 </script></body></html>
