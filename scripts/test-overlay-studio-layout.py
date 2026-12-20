@@ -15,7 +15,7 @@ def rejects(fn):
 
 base=defaults()
 assert validate(base)==base and base["enabled"] is False
-assert len(PANELS)==17 and PANELS["localIntel"] is None
+assert len(PANELS)==19 and PANELS["localIntel"] is None
 assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
 changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
     "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 17 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 19 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as directory:
     import json
     raw=json.loads(path.read_text())
     extension=json.loads(bounty_layout_path(path).read_text())
-    original=tuple(k for k in PANELS if (extension["profiles"]["combat"] if k=="bounties" else raw["profiles"]["combat"][k])["visible"])
+    original=tuple(k for k in LEGACY_KEYS if (extension["profiles"]["combat"] if k=="bounties" else raw["profiles"]["combat"][k])["visible"])
     assert len(original)==ROLLBACK_LIMIT
     assert load(path)==valid and len(visible_keys(load(path),"combat"))==UNIFIED_LIMIT
     assert load(path)["profiles"]["combat"]["bounties"]["x"]==.35
@@ -106,18 +106,19 @@ from studio_opacity import defaults as opacity_defaults,save as save_opacity,loa
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     old=defaults()
-    for rows in old["profiles"].values(): rows.pop("bounties")
+    for rows in old["profiles"].values():
+        for k in ("bounties",*SURVEY_KEYS): rows.pop(k)
     path.write_text(json.dumps(old),encoding="utf-8")
     migrated=load(path)
     assert all(not rows["bounties"]["visible"] for rows in migrated["profiles"].values())
     next_layout=replace_panel(migrated,"combat","bounties",{"visible":True,"x":.38})
     save(path,next_layout)
     assert load(path)==next_layout
-    assert all(set(rows)==set(PANELS)-{"bounties"} for rows in json.loads(path.read_text())["profiles"].values())
+    assert all(set(rows)==set(LEGACY_KEYS)-{"bounties"} for rows in json.loads(path.read_text())["profiles"].values())
     opacity=opacity_defaults();opacity["combat"]["bounties"]=.45
     save_opacity(path,opacity)
     assert load_opacity(path)==opacity
-    assert all(set(rows)==set(PANELS)-{"bounties"} for rows in json.loads(path_for(path).read_text())["profiles"].values())
+    assert all(set(rows)==set(LEGACY_KEYS)-{"bounties"} for rows in json.loads(path_for(path).read_text())["profiles"].values())
     # A prior version may change an existing panel without disturbing bounties.
     raw=json.loads(path.read_text());raw["profiles"]["combat"]["own"]["x"]=.41
     path.write_text(json.dumps(raw),encoding="utf-8")
@@ -147,3 +148,38 @@ with tempfile.TemporaryDirectory() as directory:
     save(path,saved)
     assert load(path)==saved
 print("Target alert override is opt-in, profile-local, and rollback compatible")
+
+# Both new instruments are independent, opt-in settings. Their sidecars
+# must never make Build 80's base, bounty, transparency or six-window
+# compatibility files unreadable.
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    config=defaults();config["enabled"]=True
+    for key in LEGACY_KEYS[:8]:
+        config=replace_panel(config,"exploration",key,{"visible":True})
+    for key in SURVEY_KEYS:
+        config=replace_panel(config,"exploration",key,{"visible":True,"x":.73,"motion":"off"})
+    save(path,config)
+    assert load(path)==config and len(visible_keys(load(path),"exploration"))==10
+    disk=json.loads(path.read_text())
+    assert all(set(rows)==set(LEGACY_KEYS)-{"bounties"} for rows in disk["profiles"].values())
+    ext=json.loads(extra_visibility_path(path).read_text())
+    assert all(k in LEGACY_KEYS for row in ext["profiles"].values() for k in row["base"]+row["extra"])
+    op=opacity_defaults();op["exploration"]["exobiology"]=.36;op["exploration"]["explorationSummary"]=.65
+    save_opacity(path,op);assert load_opacity(path)==op
+    assert all(set(rows)==set(LEGACY_KEYS)-{"bounties"} for rows in json.loads(path_for(path).read_text())["profiles"].values())
+    # A rollback editor can move an existing window without losing either new panel.
+    disk["profiles"]["exploration"]["navigation"]["x"]=.25
+    path.write_text(json.dumps(disk))
+    assert load(path)["profiles"]["exploration"]["exobiology"]["visible"]
+    # Changing an old visibility selection supersedes stale new selections.
+    disk["profiles"]["exploration"]["navigation"]["visible"]=False
+    path.write_text(json.dumps(disk))
+    restored=load(path)
+    assert all(not restored["profiles"]["exploration"][k]["visible"] and restored["profiles"]["exploration"][k]["x"]==.73 for k in SURVEY_KEYS)
+    assert load_opacity(path)==op
+    save(path,config)
+    bad=json.loads(survey_layout_path(path).read_text());bad["profiles"]["exploration"]["panels"]["exobiology"]["visible"]=1
+    survey_layout_path(path).write_text(json.dumps(bad))
+    rejects(lambda:load(path))
+print("Survey instruments preserve Build 80 format, ten-window limit, profile-local placement, opacity and rollback edits")

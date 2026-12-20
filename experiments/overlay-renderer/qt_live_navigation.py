@@ -59,7 +59,7 @@ def main():
         if mixed: keys.append("miningCompass")
         if survey_enabled: keys.append("dss")
         if combat_enabled: keys.extend(("own","target"))
-        if unified: keys.append("bounties")
+        if unified: keys.extend(("bounties","explorationSummary","exobiology"))
         if carrier_enabled: keys.append("carrier")
         if logistics_enabled: keys.append("logistics")
         if inventory_enabled: keys.extend(("cargo","miningSession"))
@@ -137,6 +137,7 @@ def main():
     import time
     mining=None
     survey=None
+    survey_instruments=[]
     combat=[]
     carrier=None
     logistics=None
@@ -148,6 +149,7 @@ def main():
         if widget is not None: widget.hide()
         if mining is not None: mining.hide()
         if survey is not None: survey.hide()
+        for panel in survey_instruments: panel.hide()
         for panel in combat: panel.hide()
         if carrier is not None: carrier.hide()
         if logistics is not None: logistics.hide()
@@ -164,6 +166,10 @@ def main():
     if survey_enabled and enabled('dss'):
         from qt_live_survey import SurveyPanel
         survey=SurveyPanel(root,profile,area,box,report,shutdown,slots=slots,slot=2,placement=placement('dss'))
+    if unified:
+        from qt_live_survey_instruments import ExplorationPanel,ExobiologyPanel
+        survey_instruments=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
+                for i,(key,cls) in enumerate((("explorationSummary",ExplorationPanel),("exobiology",ExobiologyPanel)),1) if enabled(key)]
     if combat_enabled:
         from qt_live_combat import OwnShipPanel,TargetPanel,BountyPanel
         combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
@@ -202,7 +208,7 @@ def main():
         instruments={}
         for key,panel in (("miningCompass",mining),("dss",survey),("carrier",carrier),("logistics",logistics)):
             if panel is not None: instruments[key]=panel
-        for panel in combat+inventory+operations+intel+alerts:
+        for panel in combat+inventory+operations+intel+alerts+survey_instruments:
             instruments[panel.kind]=panel
         health_sequence=0
         def pulse():
@@ -248,6 +254,7 @@ def main():
         full=box.current()
         if mining is not None: mining.tick(full)
         if survey is not None: survey.tick(full)
+        for panel in survey_instruments: panel.tick(full)
         for panel in combat: panel.tick(full)
         if carrier is not None: carrier.tick(full)
         if logistics is not None: logistics.tick(full)

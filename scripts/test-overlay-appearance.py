@@ -18,4 +18,4 @@ for name in sync["TEMPLATES"]:
         except ValueError: pass
         else: raise AssertionError("unqualified appearance")
 assert not sync["sync"]()
-print("All nine templates accept only reviewed appearance/motion presets and synchronized styling.")
+print("All ten templates accept only reviewed appearance/motion presets and synchronized styling.")

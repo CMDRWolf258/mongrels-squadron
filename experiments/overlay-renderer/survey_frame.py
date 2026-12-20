@@ -61,6 +61,9 @@ def sanitize_biology(value,historical):
             nearest=number(row.get("nearestMeters"),0,1e10)
             if row["focus"]=="surface" and nearest is not None:
                 result["nearestMeters"]=nearest
+                bearing=number(row.get("nearestBearing"),0,360)
+                if bearing is not None and bearing<360 and nearest>0:
+                    result["nearestBearing"]=bearing
     return result
 
 def _position(row):
@@ -91,13 +94,20 @@ def _nearest_sample(sample,status,now):
             or abs((times[-1]-stamp).total_seconds())>15):
         return None
     lat,lon,radius=cur
-    nearest=float("inf")
+    nearest=float("inf"); bearing=None
     for a,b,_ in points:
         dlat,dlon=math.radians(a-lat),math.radians(b-lon)
         h=math.sin(dlat/2)**2+math.cos(math.radians(a))*math.cos(math.radians(lat))*math.sin(dlon/2)**2
-        nearest=min(nearest,2*radius*math.asin(math.sqrt(max(0,min(1,h)))))
+        distance=2*radius*math.asin(math.sqrt(max(0,min(1,h))))
+        if distance<nearest:
+            nearest=distance
+            y=math.sin(dlon)*math.cos(math.radians(a))
+            x=math.cos(math.radians(lat))*math.sin(math.radians(a))-math.sin(math.radians(lat))*math.cos(math.radians(a))*math.cos(dlon)
+            # Initial great-circle bearing is undefined at coincident or
+            # antipodal fixes (and at the geographic poles).
+            bearing=(math.degrees(math.atan2(y,x))+360)%360 if abs(lat)<90 and math.hypot(x,y)>1e-12 else None
     # Floor measured distance so rounding never declares a premature threshold.
-    return math.floor(nearest*10)/10
+    return math.floor(nearest*10)/10,bearing
 
 def _biology(survey,snapshot,system,historical,now):
     bio=mapping(survey.get("exobiology"))
@@ -138,8 +148,53 @@ def _biology(survey,snapshot,system,historical,now):
         out.update(species=sample.get("species"),samples=sample["samples"],baseEstimate=sample.get("estimatedBaseValue"),
                    requiredMeters=sample.get("geneticDistanceMeters"))
         if focus=="surface" and status.get("onFootOnPlanet") is True and sample["samples"]<3:
-            out["nearestMeters"]=_nearest_sample(sample,status,now)
+            fix=_nearest_sample(sample,status,now)
+            if fix is not None:
+                out["nearestMeters"],out["nearestBearing"]=fix
     return sanitize_biology(out,historical)
+
+def sanitize_expedition(value,historical):
+    """Allow only bounded, separately labelled ledger estimates and receipts."""
+    row=mapping(value)
+    if historical or type(row.get("active")) is not bool:
+        return None
+    if not row["active"]:
+        return {"active":False}
+    stamp=observed_time(row.get("startedAt"))
+    if stamp is None:return None
+    result={"active":True,"startedAt":stamp.isoformat()}
+    for key in ("estimate","countedScans","countedMaps"):
+        v=integer(row.get(key),0,MAX_SAFE)
+        if v is not None:result[key]=v
+    bio=mapping(row.get("exobiology"))
+    clean={}
+    for key in ("completedSpecies","estimatedBase","potentialFirstLoggedBonus","confirmedVistaSales","uncertainValues"):
+        v=integer(bio.get(key),0,MAX_SAFE)
+        if v is not None:clean[key]=v
+    if clean:result["exobiology"]=clean
+    return result
+
+def _expedition(survey,historical,now):
+    row=mapping(survey.get("expedition"))
+    if historical:return None
+    if row.get("active") is False:return {"active":False}
+    stamp=observed_time(row.get("startedAt"))
+    if row.get("active") is not True or stamp is None or stamp>now:return None
+    # Source semantics distinguish observed gains from sales, not an
+    # unsold balance or guaranteed first-logged awards.
+    data={"active":True,"startedAt":row["startedAt"]}
+    if row.get("valueMeaning")=="estimated_new_scan_and_mapping_gains_not_guaranteed_unsold":
+        data.update({k:row.get(k) for k in ("estimate","countedScans","countedMaps")})
+    bio=mapping(row.get("exobiology"))
+    clean={}
+    if bio.get("basis")=="completed_since_start_not_proof_of_unsold":
+        clean.update({k:bio.get(k) for k in ("completedSpecies","estimatedBase","uncertainValues")})
+        if bio.get("bonusBasis")=="possible_first_logged_if_eligible":
+            clean["potentialFirstLoggedBonus"]=bio.get("potentialFirstLoggedBonus")
+    if bio.get("salesBasis")=="sold_during_expedition_not_origin_reconciled":
+        clean["confirmedVistaSales"]=bio.get("confirmedVistaSales")
+    data["exobiology"]=clean
+    return sanitize_expedition(data,historical)
 
 def sanitize_survey(value, frame):
     """Receiver-side allowlist. Source verifies system ID and provenance."""
@@ -176,6 +231,8 @@ def sanitize_survey(value, frame):
     biology=sanitize_biology(value.get("biology"),value["historicalOnly"])
     if overview:out["overview"]=overview
     if biology:out["biology"]=biology
+    expedition=sanitize_expedition(value.get("expedition"),value["historicalOnly"])
+    if expedition is not None:out["expedition"]=expedition
     if value.get("advisorAvailable") is False:
         if total!=0 or targets:return None
         out["advisorAvailable"]=False
@@ -221,8 +278,9 @@ def survey_frame(snapshot, *, connected, age, now=None):
         "estimate":survey.get("currentSystemEstimate") if coverage is not None else None,
         "fssComplete":system.get("fssComplete"),"bioWorlds":bio_worlds})
     biology=_biology(survey,snapshot,system,historical,now)
+    expedition=_expedition(survey,historical,now)
     advisor_available=bool(advisor)
-    if not advisor_available and not (overview or biology):return frame
+    if not advisor_available and not (overview or biology or expedition):return frame
     if advisor_available and advisor.get("rankingBasis")!=BASIS:return frame
     rows = advisor.get("targets") if advisor_available else []
     total = integer(advisor.get("eligibleCount"),0,1000000) if advisor_available else 0
@@ -237,7 +295,7 @@ def survey_frame(snapshot, *, connected, age, now=None):
             if row.get("distanceStatus")=="journal_confirmed_from_arrival" else None})
     clean = sanitize_survey({"verifiedSystem":True,"system":system_name,
                             "historicalOnly":historical,"eligibleCount":total,"targets":projected,
-                            "overview":overview,"biology":biology,"advisorAvailable":advisor_available},
+                            "overview":overview,"biology":biology,"expedition":expedition,"advisorAvailable":advisor_available},
                            {"connected":True,"currentSystem":current_name})
     if clean is not None:
         frame["survey"] = clean

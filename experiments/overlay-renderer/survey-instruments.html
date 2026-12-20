@@ -1,0 +1,160 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mongrel Overlay Lab | Exploration & Exobiology</title>
+<style>
+:root{color-scheme:dark;--ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;--amber:#f0c77d;--green:#88e2c0}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font-family:"Segoe UI",sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:5px;max-width:100%}
+.panel{position:relative;border:1px solid var(--line);border-radius:12px;padding:12px;background:linear-gradient(145deg,#1b3144ec,#09121deb 48%);min-width:0;overflow-wrap:anywhere}
+.panel::before,.panel::after{content:"";position:absolute;width:24px;height:12px;border:solid var(--cyan)}
+.panel::before{top:-1px;left:-1px;border-width:2px 0 0 2px;border-radius:12px 0 0 0}
+.panel::after{bottom:-1px;right:-1px;border-width:0 2px 2px 0;border-radius:0 0 12px 0}
+header{display:flex;gap:9px;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mark{width:28px;height:28px;color:var(--cyan);flex:none}h1{margin:1px 0;font-size:15px;letter-spacing:.10em}
+.kicker,.label{font-size:10px;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.status{margin-left:auto;font-size:10px;letter-spacing:.06em;color:var(--cyan);font-weight:700}
+.scope{font-weight:650;font-size:14px;margin:9px 0}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.metrics strong{display:block;font-size:17px;color:var(--cyan)}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap;padding:4px 0}
+.row strong{font-size:14px;color:var(--cyan);text-align:right}
+.rule{border-top:1px solid #48657a66;margin-top:8px;padding-top:6px}
+.meter{height:5px;border-radius:3px;background:#48657a66;margin:7px 0;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--cyan)}
+.meter[data-met="true"] i,.segments[data-complete="true"] i[data-filled="true"]{background:var(--green)}
+.segments{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:7px 0}
+.segments i{height:6px;border-radius:2px;background:#48657a66}.segments i[data-filled="true"]{background:var(--cyan)}
+#bioDistance{font-weight:700;color:var(--amber);font-size:12px}
+#bioDistance[data-met="true"]{color:var(--green)}
+.detail,.notice{font-size:11px;color:var(--muted);line-height:1.35}
+.notice{padding-top:8px;border-top:1px solid #48657a66;margin-top:8px}
+.preview{font-size:10px;color:var(--muted);letter-spacing:.10em}
+[hidden]{display:none!important}
+@media(max-width:320px){.panel{padding:8px}.metrics strong{font-size:14px}.row strong{font-size:12px}.status{margin-left:0}}
+/* MONGREL_SHARED_STYLE_START */
+/* Mongrel cockpit design system; generated into offline templates. */
+:root{
+  color-scheme:dark;
+  --ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;
+  --amber:#f0c77d;--green:#88e2c0;--red:#ff9c9c;
+  --panel-top:rgba(27,49,68,.94);--panel:rgba(9,18,29,.92);
+  --chrome-radius:12px 3px 12px 3px;
+  --chrome-shadow:0 3px 14px #0005;
+  --chrome-rule:#48657a88;--chrome-divider:#48657a66;
+  --chrome-font:"Segoe UI",system-ui,sans-serif;
+  --chrome-icon:28px;--chrome-title:15px;
+  --chrome-label:10px;--chrome-detail:11px;
+  --chrome-heading-tracking:.10em;--chrome-label-tracking:.08em;
+  --chrome-duration:180ms;
+}
+/* Presets alter paint only, not window geometry or telemetry. */
+:root[data-appearance="glass"]{
+  --panel-top:rgba(27,49,68,.78);--panel:rgba(9,18,29,.70);
+  --chrome-shadow:0 2px 10px #0004;
+}
+:root[data-appearance="contrast"]{
+  --panel-top:rgba(17,34,48,.99);--panel:rgba(5,11,18,.98);
+  --muted:#c4d1db;--line:#7895a8;--chrome-rule:#7895a8;--chrome-divider:#48657a;
+}
+body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
+.panel,.instrument{
+  background:linear-gradient(145deg,var(--panel-top),var(--panel) 48%);
+  border-color:var(--line);border-radius:var(--chrome-radius);
+  box-shadow:var(--chrome-shadow);
+}
+.panel::before,.instrument::before,.panel::after,.instrument::after{pointer-events:none}
+.panel header,.instrument .head{border-bottom-color:var(--chrome-rule)}
+.panel .mark,.instrument .emblem{width:var(--chrome-icon);height:var(--chrome-icon)}
+.panel h1,.instrument .head strong{
+  font-size:var(--chrome-title);letter-spacing:var(--chrome-heading-tracking);
+}
+.label,.kicker,.panel .state,.panel .status{
+  font-size:var(--chrome-label);letter-spacing:var(--chrome-label-tracking);
+}
+.detail,.notice,.note{font-size:var(--chrome-detail)}
+.preview{font-size:9px;letter-spacing:.10em}
+.track i,#arc,#hullArc,.compass .arrow{transition-duration:var(--chrome-duration)}
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after{
+  animation:none!important;transition:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+/* MONGREL_SHARED_STYLE_END */
+</style></head><body>
+<main>
+<section class="panel" aria-label="Exploration summary preview">
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="16" cy="16" rx="5" ry="11" fill="none" stroke="currentColor"/><path d="M5 16h22M16 1v5M16 26v5M1 16h5M26 16h5" fill="none" stroke="currentColor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>EXPLORATION SUMMARY</h1></div><span class="status" id="expState">OFFLINE</span></header>
+<div id="expSystem" class="scope">—</div>
+<div class="metrics"><div><span class="label">KNOWN / REPORTED</span><strong id="expKnown">—</strong></div><div><span class="label">SCANNED</span><strong id="expScanned">—</strong></div><div><span class="label">MAPPED</span><strong id="expMapped">—</strong></div></div>
+<div id="expMeter" class="meter" hidden><i id="expFill"></i></div>
+<div class="row detail"><span id="expFss"></span><span id="expBioWorlds"></span></div>
+<div class="row"><span class="label">SYSTEM ESTIMATE</span><strong id="expSystemValue">—</strong></div>
+<div class="rule"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="expSession">UNAVAILABLE</span></div>
+<div class="row"><span class="label">SCAN &amp; MAP GAINS (EST.)</span><strong id="expTotal">—</strong></div>
+<div class="detail" id="expCounts">—</div></div>
+<div class="notice">Estimates are observed gains, not a confirmed unsold balance.</div>
+</section>
+<section class="panel" aria-label="Exobiology preview">
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3c0 12 16 14 16 26M24 3C24 15 8 17 8 29M9 7h14M12 12h8M12 20h8M9 25h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>EXOBIOLOGY</h1></div><span class="status" id="bioState">OFFLINE</span></header>
+<div class="scope" id="bioBody">—</div>
+<div class="detail" id="bioFocus">—</div>
+<div class="row"><span id="bioSpecies">—</span><strong id="bioSamples">—</strong></div>
+<div class="segments" id="bioSegments" hidden><i></i><i></i><i></i></div>
+<div id="bioDistance">—</div>
+<div class="meter" id="bioMeter" hidden><i id="bioFill"></i></div>
+<div class="detail" id="bioSpacing">—</div>
+<div class="detail" id="bioBearing">—</div>
+<div class="row"><span class="label">SPECIES BASE EST.</span><strong id="bioValue">—</strong></div>
+<div class="rule"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="bioSession">UNAVAILABLE</span></div>
+<div class="row"><span class="label">COMPLETED SPECIES</span><strong id="bioDone">—</strong></div>
+<div class="row"><span class="label">BASE ESTIMATE</span><strong id="bioTotal">—</strong></div>
+<div class="row"><span class="label">POSSIBLE FIRST-LOGGED BONUS</span><strong id="bioBonus">—</strong></div>
+<div class="row"><span class="label">VISTA SALES (RECORDED)</span><strong id="bioSold">—</strong></div>
+<div class="detail" id="bioUncertain"></div></div>
+<div class="notice">Sales during the expedition may include earlier samples. Bonuses are not guaranteed.</div>
+</section>
+<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),put=(id,v)=>{$(id).textContent=v};
+const count=v=>Number.isSafeInteger(v)&&v>=0,number=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+const fmt=v=>Number(v).toLocaleString("en-US",{maximumFractionDigits:1}), n=v=>count(v)?fmt(v):"—", money=(v,estimate=true)=>count(v)?(estimate?"~":"")+fmt(v)+" Cr":"—";
+const label=v=>typeof v==="string"&&v.length?v:"—";
+const session=e=>e?.active===true?"ACTIVE":e?.active===false?"NOT STARTED":"UNAVAILABLE";
+let prev=null;
+function renderSurveyInstruments(frame){
+ const s=frame?.connected===true&&frame.survey?.verifiedSystem===true?frame.survey:null;
+ const o=s?.overview,b=s?.biology,e=s?.expedition,eb=e?.active===true?e.exobiology:null;
+ const live=!!s&&!s.historicalOnly;
+ const scope=live?s.system:null, bioScope=b?JSON.stringify([b.body,b.species]):null;
+ const same=scope!==null&&prev?.scope===scope&&document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const state=s?s.historicalOnly?"HISTORICAL":"LOCAL SCAN":"OFFLINE";
+ put("expState",state);put("expSystem",label(s?.system));
+ put("expKnown",o?n(o.known)+" / "+n(o.reported):"—");put("expScanned",n(o?.scanned));put("expMapped",n(o?.mapped));
+ const pct=count(o?.known)&&count(o?.reported)&&o.reported>0&&o.known<=o.reported?100*o.known/o.reported:null;
+ $("expMeter").hidden=pct===null;$("expMeter").dataset.met=String(o?.fssComplete===true);
+ $("expFill").style.setProperty("transition",same&&prev.pct!==null&&pct!==null?"width 320ms ease-out":"none","important");$("expFill").style.width=(pct??0)+"%";
+ put("expFss",o?.fssComplete===true?"FSS COMPLETE":"");put("expBioWorlds",count(o?.bioWorlds)?fmt(o.bioWorlds)+" BIO WORLDS":"");
+ put("expSystemValue",money(o?.estimate));put("expSession",session(e));put("expTotal",money(e?.active===true?e.estimate:null));
+ put("expCounts",e?.active===true?n(e.countedScans)+" SCANS · "+n(e.countedMaps)+" MAPS":"—");
+ put("bioState",state);put("bioBody",label(b?.body));put("bioFocus",b?(b.focus==="surface"?"SURFACE BODY":"LAST OBSERVED")+(count(b.signals)?" · "+fmt(b.signals)+" SIGNALS":""):"—");
+ const samples=count(b?.samples)&&b.samples>=1&&b.samples<=3?b.samples:null;
+ put("bioSpecies",b?samples!==null?label(b.species):"No active recorded specimen":"—");put("bioSamples",samples!==null?samples+" / 3":"—");
+ $("bioSegments").hidden=samples===null;$("bioSegments").dataset.complete=String(samples===3);
+ $("bioSegments").querySelectorAll("i").forEach((el,i)=>{el.dataset.filled=String(samples!==null&&i<samples);
+   if(!same||prev.bioScope!==bioScope)for(const a of el.getAnimations())a.cancel();
+   if(same&&prev.bioScope===bioScope&&prev.samples!==null&&i>=prev.samples&&i<samples)el.animate([{opacity:.35},{opacity:1}],{duration:600,easing:"ease-out"});
+ });
+ const required=number(b?.requiredMeters)&&b.requiredMeters>0?b.requiredMeters:null,nearest=required!==null&&number(b?.nearestMeters)?b.nearestMeters:null,met=nearest!==null&&nearest>=required;
+ $("bioMeter").hidden=nearest===null;$("bioMeter").dataset.met=String(met);$("bioDistance").dataset.met=String(met);
+ $("bioFill").style.setProperty("transition",same&&prev.bioScope===bioScope&&prev.nearest!==null&&nearest!==null?"width 200ms linear":"none","important");$("bioFill").style.width=nearest===null?"0%":Math.min(100,100*nearest/required)+"%";
+ put("bioDistance",samples===3?"SAMPLE COMPLETE":nearest!==null?met?"DISTANCE MET · FIND NEXT SPECIMEN":"MOVE "+fmt(Math.ceil(required-nearest))+" m FARTHER":required!==null?"SPACING REQUIRED · "+fmt(required)+" m · POSITION UNAVAILABLE":"—");
+ put("bioSpacing",nearest!==null?fmt(nearest)+" / "+fmt(required)+" m FROM NEAREST RECORDED SAMPLE":"—");
+ put("bioBearing",nearest!==null&&number(b?.nearestBearing)&&b.nearestBearing<360?"NEAREST SAMPLE BEARING "+String(Math.round(b.nearestBearing)%360).padStart(3,"0")+"° · NORTH REFERENCE":"—");
+ put("bioValue",money(b?.baseEstimate));put("bioSession",session(e));put("bioDone",n(eb?.completedSpecies));put("bioTotal",money(eb?.estimatedBase));put("bioBonus",money(eb?.potentialFirstLoggedBonus));put("bioSold",money(eb?.confirmedVistaSales,false));put("bioUncertain",count(eb?.uncertainValues)&&eb.uncertainValues>0?fmt(eb.uncertainValues)+" SPECIES WITH UNCERTAIN VALUE":"");
+ prev=scope?{scope,pct,bioScope,samples,nearest}:null;
+}
+window.renderSurveyInstruments=renderSurveyInstruments;
+window.surveyInstrumentFixture={schema:1,connected:true,survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",historicalOnly:false,overview:{known:14,reported:21,scanned:12,mapped:3,estimate:4650000,bioWorlds:2,fssComplete:false},biology:{body:"Synuefe EN-H d11-96 4",focus:"surface",signals:3,species:"Stratum Tectonicas",samples:2,baseEstimate:19010800,requiredMeters:500,nearestMeters:320,nearestBearing:270},expedition:{active:true,startedAt:"2026-12-19T20:00:00+00:00",estimate:12500000,countedScans:42,countedMaps:9,exobiology:{completedSpecies:4,estimatedBase:25000000,potentialFirstLoggedBonus:100000000,confirmedVistaSales:1200000,uncertainValues:1}}}};
+renderSurveyInstruments(window.surveyInstrumentFixture);
+</script></body></html>

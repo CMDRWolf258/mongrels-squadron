@@ -137,6 +137,12 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_session=panel_enabled(app,"miningsession") if want("miningSession",inventory) else False
     surface_mode=not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts)
     show_survey=dss_enabled(app) if want("dss",surface_mode) else False
+    with app.store.lock:
+        master=app.layout_snapshot().get("masterVisible") is True
+    # New instruments are configured only in Studio; don't require enabling
+    # their overlapping legacy windows in the old layout as well.
+    show_exploration=master and want("explorationSummary",False)
+    show_biology=master and want("exobiology",False)
     show_mining=panel_enabled(app,"surface") if unified and want("miningCompass",surface_mode) else False
     show_carrier=panel_enabled(app,"navcarrier") if unified and carrier else False
     show_own=panel_enabled(app,"own") if want("own",combat) else False
@@ -164,7 +170,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                     frame["mining"]=observed
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
-            if show_survey and mapping(app.target_scan_status).get("phase")!="capturing":
+            if (show_survey or show_exploration or show_biology) and mapping(app.target_scan_status).get("phase")!="capturing":
                 survey=survey_frame(app.snapshot.data,connected=True,age=age)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
@@ -223,7 +229,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
                 ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
-                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties)) if enabled]
+                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties),("explorationSummary",show_exploration),("exobiology",show_biology)) if enabled]
         return frame
 
 class NavigationPreview:

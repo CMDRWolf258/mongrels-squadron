@@ -163,6 +163,35 @@ with tempfile.TemporaryDirectory() as directory:
     gate.legacy_preference.unlink()
     assert app.layout_snapshot()==layout
     app.store.data["profile"]="combat"
+    from survey_frame import BASIS
+    from qt_live_survey_instruments import projection as survey_projection
+    from qt_live_survey import projection as dss_projection
+    system={**state["system"],"bodyCount":21,"fssComplete":False,"lastObservedAt":stamp}
+    body=name+" 4"
+    sample={"species":"Stratum Tectonicas","speciesId":"stratum","samples":1,"completed":False,"lastScanAt":stamp,
+            "estimatedBaseValue":19010800,"geneticDistanceMeters":500,
+            "samplePositions":[{"latitude":0,"longitude":0,"radius":1000000,"observedAt":stamp}]}
+    state["exploration"]={"system":system,"persistentLedger":True,"historicalOnly":False,
+        "knownBodies":14,"personallyScannedBodies":12,"personallyMappedBodies":3,"currentSystemEstimate":4650000,"currentSystemValueCoverage":12,
+        "mappingAdvisor":{"rankingBasis":BASIS,"eligibleCount":0,"targets":[]},
+        "exobiology":{"biologicalBodies":[{"bodyName":body,"signals":3,"activeSpeciesId":"stratum","sampledSpecies":[sample]}],"biologicalBodiesTruncated":0},
+        "expedition":{"active":True,"startedAt":stamp,"valueMeaning":"estimated_new_scan_and_mapping_gains_not_guaranteed_unsold",
+            "estimate":12500000,"countedScans":42,"countedMaps":9,"exobiology":{"basis":"completed_since_start_not_proof_of_unsold",
+            "completedSpecies":4,"estimatedBase":25000000,"bonusBasis":"possible_first_logged_if_eligible","potentialFirstLoggedBonus":100000000,
+            "salesBasis":"sold_during_expedition_not_origin_reconciled","confirmedVistaSales":1200000}}}
+    state["status"]={"bodyName":body,"systemAddress":"123","timestamp":stamp,"hasLatLong":True,"onFootOnPlanet":True,"latitude":0,"longitude":.01,"planetRadius":1000000}
+    survey_keys=("explorationSummary","exobiology")
+    survey_payload=capture_panels(app,None,selected=survey_keys)
+    assert survey_payload["presentationPanels"]==list(survey_keys)
+    assert survey_payload["survey"]["overview"]["estimate"]==4650000 and survey_payload["survey"]["biology"]["nearestBearing"]==270
+    assert decode(encode(survey_payload,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==survey_payload
+    layout["panels"]["surveyor_dss"]={"visible":True,"profiles":["combat"]}
+    combined=capture_panels(app,None,selected=("dss",*survey_keys))
+    assert "biology" not in dss_projection(combined)["survey"] and "overview" not in dss_projection(combined)["survey"]
+    layout["masterVisible"]=False
+    assert "survey" not in capture_panels(app,None,selected=survey_keys)
+    layout["masterVisible"]=True
+    del state["exploration"];del state["status"]
     if "--offline" in sys.argv: raise SystemExit(0)
     # Exercise the actual Qt editor without requiring gameplay.
     from PySide6.QtWidgets import QApplication
@@ -207,9 +236,9 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","target"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","target"]
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
-        assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion"))
+        assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion"))
         print(json.dumps(result),flush=True)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),
         "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
@@ -320,4 +349,28 @@ with tempfile.TemporaryDirectory() as directory:
         finally:
             if proc.poll() is None: proc.kill();proc.wait(timeout=10)
             if not proc.stdin.closed:proc.stdin.close()
+    # Two dedicated instruments alone (no DSS or Navigation) must render,
+    # verify health and clear on disconnect using the actual native child.
+    cfg=defaults();cfg["enabled"]=True
+    for i,key in enumerate(survey_keys):
+        cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.1+i*.42,"y":.1,"width":.40,"height":.65,"scale":.9})
+    save(path,cfg)
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","exploration"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    events=Queue();backlog=[]
+    Thread(target=read,daemon=True).start()
+    try:
+        wait("studio_layout",profile="exploration")
+        for key in survey_keys:wait(key+"_ready",visible=False)
+        send(survey_payload)
+        wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21")
+        wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE")
+        send(OFFLINE)
+        wait("explorationSummary_frame",visible=False,expTotal="—",expState="OFFLINE")
+        wait("exobiology_frame",visible=False,bioSold="—",bioBearing="—",bioState="OFFLINE")
+        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
 print("Unified preview: ten cross-mode windows, shared frame, profile budget, resource sample, verified health with and without Navigation, and EOF passed")
