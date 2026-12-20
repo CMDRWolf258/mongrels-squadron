@@ -56,6 +56,9 @@ def main(argv=None):
     # No generic engine access: only fixed UI-opening requests over a pipe.
     # The synthetic test uses the same API but records the action locally.
     verified=Event()
+    stable_cards_verified=Event()
+    scout_progress_verified=Event()
+    hud_progress_verified=Event()
     action_verified=Event()
     hud_requested=Event()
     hud_studio_requested=Event()
@@ -126,6 +129,9 @@ def main(argv=None):
         def ack(self,value):
             if value=="Synthetic <test>":
                 verified.set()
+            elif value=="stable_cards_verified":stable_cards_verified.set()
+            elif value=="scout_progress_verified":scout_progress_verified.set()
+            elif value=="hud_progress_verified":hud_progress_verified.set()
             elif value=="layout_verified":
                 layout_verified.set()
             elif value=="stale_verified":
@@ -187,6 +193,12 @@ def main(argv=None):
                 window.run_js("window.pywebview.api.ack(document.getElementById('tactical-target').textContent==='Synthetic Target' && document.querySelectorAll('.power-segments .on').length===12 && document.querySelector('.shield-indicator').dataset.state==='up' && document.getElementById('telemetry').textContent.includes('10.0 t (main only)') && document.getElementById('telemetry').textContent.includes('1,040.3 t') && document.getElementById('telemetry').textContent.includes('25.00 LY') && document.getElementById('telemetry').textContent.includes('0 t') ? document.getElementById('commander').textContent : 'Instrument render failed')")
                 window.run_js("document.querySelector('#nav button[aria-label=Connections]').click(); document.querySelector('#page-actions [data-action=website_dialog]').click()")
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
+                if first:
+                    window.run_js("window.qaFuelDial=document.querySelector('#telemetry .dial');window.qaMass=document.querySelectorAll('#telemetry .card')[2]")
+                    data["telemetry"].update(fuelReserve=5,fuelCapacity=20,fuelReserveCapacity=10)
+                    window.run_js(script_for(data))
+                    window.run_js("if(window.qaFuelDial===document.querySelector('#telemetry .dial')&&window.qaMass===document.querySelectorAll('#telemetry .card')[2]&&window.qaFuelDial.textContent==='50%'&&document.getElementById('telemetry').textContent.includes('15.0 t'))window.pywebview.api.ack('stable_cards_verified')")
+                    first=stable_cards_verified.wait(5)
                 checkpoint("initial_actions")
                 if first:
                     time.sleep(1.1)
@@ -212,8 +224,14 @@ def main(argv=None):
                     window.run_js("""document.querySelector('#nav button[aria-label=HUD]').click();const studio=document.querySelector('#hud-management [data-action=hud_desktop_studio]');if(studio&&!studio.disabled&&document.getElementById('hud-management').textContent.includes('Advanced HUD · Build 68')&&document.getElementById('hud-management').textContent.includes('Advanced renderer: running'))studio.click()""")
                 hud_desktop_ok=hud_ok and hud_studio_requested.wait(10)
                 if hud_desktop_ok:
+                    data["hudManagement"]["state"].update(updateBusy=True,downloadPercent=52,updateMessage="Downloading · 52%")
+                    window.run_js(script_for(data))
+                    window.run_js("if(document.getElementById('hud-update-progress')?.value===52)window.pywebview.api.ack('hud_progress_verified')")
+                    hud_desktop_ok=hud_progress_verified.wait(5)
+                    data["hudManagement"]["state"].update(updateBusy=False,downloadPercent=None)
+                    window.run_js(script_for(data))
                     time.sleep(1.1)
-                    window.run_js("document.querySelector(\'#nav button[aria-label=Settings]\').click(); const select=document.getElementById(\'pref-theme\'); select.value=\'arctic\'; select.dispatchEvent(new Event(\'change\'))")
+                    window.run_js("document.querySelector('#nav button[aria-label=Settings]').click(); const select=document.getElementById('pref-theme'); select.value='arctic'; select.dispatchEvent(new Event('change'))")
                 second=hud_desktop_ok and preference_verified.wait(10)
                 if second:
                     time.sleep(1.1)
@@ -244,6 +262,11 @@ def main(argv=None):
                     window.run_js("""document.querySelector('#nav button[aria-label=Settings]').click();if(!document.getElementById('update-check').disabled && document.getElementById('update-install').classList.contains('hidden'))document.getElementById('update-check').click()""")
                 sixth=fifth and update_checked.wait(10)
                 if sixth:
+                    data["updates"]={"phase":"downloading","revision":2,"message":"Downloading · 42%","downloadPercent":42,
+                        "canCheck":False,"canInstall":False,"installLabel":"Update and restart"}
+                    window.run_js(script_for(data))
+                    window.run_js("if(document.getElementById('scout-update-progress').value===42&&!document.getElementById('scout-update-progress').classList.contains('hidden'))window.pywebview.api.ack('scout_progress_verified')")
+                    sixth=scout_progress_verified.wait(5)
                     time.sleep(1.1)
                     data["updates"]={"phase":"offered","revision":3,"message":"Build 200 available",
                         "canCheck":True,"canInstall":True,"installLabel":"Update and restart"}
@@ -258,7 +281,8 @@ def main(argv=None):
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
                     "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set(),
-                    "initialInstrument":verified.is_set(),"websiteDialog":action_verified.is_set(),
+                    "initialInstrument":verified.is_set(),"stableCards":stable_cards_verified.is_set(),
+                    "scoutProgress":scout_progress_verified.is_set(),"hudProgress":hud_progress_verified.is_set(),"websiteDialog":action_verified.is_set(),
                     "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),"hudDesktopStudio":hud_studio_requested.is_set(),
                     "theme":preference_verified.is_set(),"identity":identity_requested.is_set(),
                     "feed":feed_requested.is_set(),"surveyor":surveyor_requested.is_set(),"inlineReporting":reporting_requested.is_set(),

@@ -141,6 +141,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
                       "revision":update["revision"] if type(update.get("revision")) is int and 0<=update["revision"]<=10**9 else 0,
                       "canCheck":update.get("canCheck") is True,"canInstall":update.get("canInstall") is True,
                       "installLabel":"Install and restart" if update.get("installLabel")=="Install and restart" else "Update and restart"}
+        percent=update.get("downloadPercent")
+        if update["phase"]=="downloading" and type(percent) is int and 0<=percent<=100:
+            update_state["downloadPercent"]=percent
     from hud_desktop import deck_view
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.

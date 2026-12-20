@@ -183,7 +183,8 @@ def download(offer,root,*,progress=None):
         written=0
         def report():
             if progress:
-                progress(f"Downloading update · {written*100//offer['size']}% · {written/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB")
+                percent=written*100//offer['size']
+                progress(f"Downloading update · {percent}% · {written/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB",percent)
         # The offer is selected by the verified same-channel release check.
         if type(offer.get('size')) is not int or not 0<offer['size']<=MAX_ZIP:
             raise ValueError("Download size mismatch")

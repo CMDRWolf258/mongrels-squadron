@@ -331,14 +331,22 @@ class Studio(QWidget):
         split.addWidget(self.controls_scroll)
         right=QWidget();preview=QVBoxLayout(right)
         preview.addWidget(QLabel("INSTRUMENT PREVIEW • Synthetic observations"))
-        self.view=QWebEngineView()
-        from offline_web import offline_profile
-        self.web_profile=offline_profile(self)
-        self.page=QWebEnginePage(self.web_profile,self.view)
-        self.page.setBackgroundColor(QColor("#17283a"))
-        self.view.setPage(self.page)
-        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        preview.addWidget(self.view,1);split.addWidget(right)
+        # Show the editor controls first. Creating the QWebEngine view/profile
+        # is expensive on some Windows systems, so initialize it on the first
+        # deferred synthetic-preview render, not in the window constructor.
+        self.preview_layout=preview
+        self.preview_loading=QLabel("Loading instrument preview…")
+        self.preview_loading.setWordWrap(True)
+        preview.addWidget(self.preview_loading)
+        preview.addStretch(1)
+        self.view=None
+        self.page=None
+        self._preview_signature=None
+        self.preview_retry=QPushButton("Retry preview")
+        self.preview_retry.clicked.connect(self.retry_preview)
+        self.preview_retry.hide()
+        preview.addWidget(self.preview_retry)
+        split.addWidget(right)
         split.setSizes([430,620])
         buttons=QHBoxLayout();outer.addLayout(buttons)
         self.status=QLabel();self.status.setWordWrap(True);buttons.addWidget(self.status,1)
@@ -478,13 +486,52 @@ class Studio(QWidget):
         self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty and error is None)
         self.preview_timer.start()
 
+    def ensure_preview_view(self):
+        if self.view is not None:return
+        self.view=QWebEngineView()
+        from offline_web import offline_profile
+        self.web_profile=offline_profile(self)
+        self.page=QWebEnginePage(self.web_profile,self.view)
+        self.page.setBackgroundColor(QColor("#17283a"))
+        self.view.setPage(self.page)
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.view.loadFinished.connect(self._preview_loaded)
+        # Replace the initial stretch with the independently loaded preview.
+        self.preview_layout.takeAt(2)
+        self.preview_layout.insertWidget(2,self.view,1)
+
+    def _preview_loaded(self,ok):
+        if ok:
+            self.preview_loading.hide()
+            self.preview_retry.hide()
+        else:
+            self._preview_signature=None
+            self.preview_loading.setText("Instrument preview could not load. Layout controls remain available.")
+            self.preview_loading.show()
+            self.preview_retry.show()
+
+    def retry_preview(self):
+        self._preview_signature=None
+        self.render_preview()
+
     def render_preview(self):
         p=self.panel()
-        self.view.setZoomFactor(p["scale"])
+        self.ensure_preview_view()
+        if abs(self.view.zoomFactor()-p["scale"])>.001:
+            self.view.setZoomFactor(p["scale"])
         profile,key=self.selection()
-        html=preview_html(self.root,key,p)
         opacity=self.draft_opacity[profile][key]
+        # Position, dimensions, monitor and visibility affect the desktop
+        # geometry, not the synthetic HTML. Keep the live preview DOM when
+        # only those (or zoom) change; load a new document for actual content.
+        signature=(key,p["appearance"],p["motion"],opacity)
+        if signature==self._preview_signature:return
+        html=preview_html(self.root,key,p)
         html=html.replace("</style>",f"\nmain,.shell {{opacity:{opacity:.2f}}}\n</style>")
+        self._preview_signature=signature
+        self.preview_loading.setText("Loading instrument preview…")
+        self.preview_loading.show()
+        self.preview_retry.hide()
         self.view.setHtml(html)
 
     def reset_selected(self):

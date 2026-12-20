@@ -120,7 +120,8 @@ def download(offer,directory,current=0,*,progress=None):
             count=0
             def report():
                 if progress:
-                    progress(f"Downloading update · {count*100//offer['size']}% · {count/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB")
+                    percent=count*100//offer['size']
+                    progress(f"Downloading update · {percent}% · {count/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB",percent)
             report()
             with open_url(expected) as src:
                 while chunk:=src.read(256*1024):
