@@ -49,6 +49,28 @@ frame=capture_panels(app,None,selected=keys)
 assert all(k in frame for k in keys[1:])
 assert not any(k in frame for k in ("carrier","mining","survey","miningSession","mission","trade"))
 assert decode(encode(frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==frame
+
+# Real SRV transfer shape: the main ship manifest is absent, while the
+# independently qualified display records a lower bound or complete hold.
+# Keep both flags through the producer, sanitizer and receiver, and verify
+# the renderer's own DOM acknowledgement contract before launching Qt.
+from cargo_mining_frame import cargo_mining_frame
+from qt_live_cargo_mining import expected as cargo_expected
+transfer_variants=[]
+for partial in (True,False):
+    known={"vessel":"Ship","updatedAt":stamp,"used":135,
+           "capacity":None if partial else 200,"free":None if partial else 65,
+           "limpets":None if partial else 0,
+           "items":[{"key":"monazite","name":"monazite","count":135}],
+           "partial":partial,"transferTracked":True}
+    cargo=cargo_mining_frame({**state,"cargo":None,"cargoDisplay":known},connected=True,age=0,now=now)["cargo"]
+    transfer={**frame,"cargo":cargo}
+    assert decode(encode(transfer,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==transfer
+    expected={"cargoState":"KNOWN SHIP CARGO" if partial else "TRANSFER TRACKED",
+              "hold":"≥ 135 t" if partial else "135 / 200 t",
+              "free":"—" if partial else "65 t","limpets":"—" if partial else "0 t"}
+    assert cargo_expected(transfer,"cargo")==expected, (cargo_expected(transfer,"cargo"),expected)
+    transfer_variants.append((cargo,expected))
 layout["panels"]["alerts"]["visible"]=False
 assert "factionAlerts" not in capture_panels(app,None,selected=keys)
 layout["panels"]["alerts"]["visible"]=True
@@ -288,6 +310,15 @@ with tempfile.TemporaryDirectory() as directory:
         wait("frame",visible=True)
         for k in keys[1:]:
             wait(k+"_frame",visible=True,**observed_fields(k,True))
+        # These live transfer records must receive the exact DOM acknowledgement
+        # without terminating the shared ten-window renderer. Return to a fully
+        # observed manifest to exercise all three transitions.
+        for cargo,expected in transfer_variants:
+            send({**payload,"cargo":cargo})
+            wait("cargo_frame",visible=True,ghost=False,**expected)
+            assert proc.poll() is None
+        send(payload)
+        wait("cargo_frame",visible=True,cargoState="OBSERVED HOLD",hold="20 / 100 t")
         # Sample actual child tree during active frames, not an estimate of game FPS.
         rootproc=psutil.Process(proc.pid)
         samples=[]

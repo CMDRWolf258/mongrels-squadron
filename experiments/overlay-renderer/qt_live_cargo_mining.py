@@ -58,8 +58,13 @@ def expected(frame,kind):
     if kind=="cargo":
         if not d: return dict.fromkeys(FIELDS[kind],"—")|{"cargoState":"OFFLINE"}
         used,capacity=d["used"],d.get("capacity")
-        hold=qty(used)+(" / "+qty(capacity," t") if capacity is not None else " t")
-        return {"cargoState":"OBSERVED HOLD","hold":hold,"free":qty(d.get("free")," t"),"limpets":qty(d.get("limpets")," t")}
+        # Match the actual cargo template for observed manifests, qualified
+        # transfers, and lower-bound observations. A contradictory expected
+        # label would reject a correctly rendered frame and retire ALL windows.
+        partial=d.get("partial") is True
+        state="KNOWN SHIP CARGO" if partial else "TRANSFER TRACKED" if d.get("transferTracked") is True else "OBSERVED HOLD"
+        hold=("≥ " if partial else "")+qty(used)+(" / "+qty(capacity," t") if capacity is not None else " t")
+        return {"cargoState":state,"hold":hold,"free":qty(d.get("free")," t"),"limpets":qty(d.get("limpets")," t")}
     if not d: return dict.fromkeys(FIELDS[kind],"—")|{"miningState":"OFFLINE"}
     h,rem=divmod(d["elapsedSeconds"],3600)
     m,s=divmod(rem,60)
