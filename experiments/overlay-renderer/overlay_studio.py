@@ -16,6 +16,7 @@ from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_p
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
 from studio_geometry import screen_at,move_panel,resize_panel
+from studio_startup import announce_ready,ready_path
 
 ROOT=asset_root()
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","DSS Target Director",
@@ -342,6 +343,8 @@ class Studio(QWidget):
         self.view=None
         self.page=None
         self._preview_signature=None
+        self._preview_ready=False
+        self._preview_opacity=None
         self.preview_retry=QPushButton("Retry preview")
         self.preview_retry.clicked.connect(self.retry_preview)
         self.preview_retry.hide()
@@ -501,11 +504,14 @@ class Studio(QWidget):
         self.preview_layout.insertWidget(2,self.view,1)
 
     def _preview_loaded(self,ok):
+        self._preview_ready=bool(ok)
         if ok:
             self.preview_loading.hide()
             self.preview_retry.hide()
+            self.update_preview_opacity()
         else:
             self._preview_signature=None
+            self._preview_opacity=None
             self.preview_loading.setText("Instrument preview could not load. Layout controls remain available.")
             self.preview_loading.show()
             self.preview_retry.show()
@@ -513,6 +519,14 @@ class Studio(QWidget):
     def retry_preview(self):
         self._preview_signature=None
         self.render_preview()
+
+    def update_preview_opacity(self):
+        profile,key=self.selection()
+        opacity=self.draft_opacity[profile][key]
+        if not self._preview_ready or opacity==self._preview_opacity:return
+        # Only a validated numeric opacity is interpolated, never user text.
+        self.page.runJavaScript(f"document.documentElement.style.setProperty('--studio-opacity','{opacity:.2f}')")
+        self._preview_opacity=opacity
 
     def render_preview(self):
         p=self.panel()
@@ -524,11 +538,15 @@ class Studio(QWidget):
         # Position, dimensions, monitor and visibility affect the desktop
         # geometry, not the synthetic HTML. Keep the live preview DOM when
         # only those (or zoom) change; load a new document for actual content.
-        signature=(key,p["appearance"],p["motion"],opacity)
-        if signature==self._preview_signature:return
+        signature=(key,p["appearance"],p["motion"])
+        if signature==self._preview_signature:
+            self.update_preview_opacity()
+            return
         html=preview_html(self.root,key,p)
-        html=html.replace("</style>",f"\nmain,.shell {{opacity:{opacity:.2f}}}\n</style>")
+        html=html.replace("</style>",f"\n:root {{--studio-opacity:{opacity:.2f}}} main,.shell {{opacity:var(--studio-opacity)}}\n</style>")
         self._preview_signature=signature
+        self._preview_ready=False
+        self._preview_opacity=opacity
         self.preview_loading.setText("Loading instrument preview…")
         self.preview_loading.show()
         self.preview_retry.hide()
@@ -604,10 +622,20 @@ def main():
         timer.timeout.connect(lambda:handle_save_close(studio,request))
         timer.start(200)
     studio.show()
+    ready=[False]
+    if request is not None:
+        # A running Qt event loop with the Studio shell shown, not a claim
+        # that its deferred WebEngine preview or desktop compositor is ready.
+        def ready_when_shown():
+            if studio.isVisible(): ready[0]=announce_ready(request)
+        QTimer.singleShot(0,ready_when_shown)
     try:
         return app.exec()
     finally:
         if request is not None:
             try: request.unlink(missing_ok=True)
             except OSError: pass
+            if ready[0]:
+                try: ready_path(request).unlink(missing_ok=True)
+                except OSError: pass
 if __name__=="__main__": raise SystemExit(main())

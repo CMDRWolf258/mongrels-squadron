@@ -3,12 +3,14 @@ import tkinter as tk
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from threading import Event,Thread,Lock
 from functools import partial
 from installed_preview import InstalledPreview,open_studio
 from studio_supervisor import StudioSupervisor
 from studio_layout import PROFILES
+from studio_startup import consume_ready,ready_path
 
 def legacy_preference_path(layout):
     # Adjacent to the shared Studio layout, not inside a version directory.
@@ -88,6 +90,12 @@ class CandidateControls:
         self.studio=None
         self.editor_worker=None
         self.editor_status=""
+        self.editor_progress=None
+        self.editor_verified_files=0
+        self.editor_started=None
+        self.editor_verify_ms=None
+        self.editor_ready_ms=None
+        self._widget_values={}
         self.legacy_error=""
         self.closed=False
         self.frame=tk.LabelFrame(root,text="ADVANCED OVERLAYS",
@@ -135,38 +143,86 @@ class CandidateControls:
             if self.closed or (self.editor_worker and self.editor_worker.is_alive()): return
             if self.studio is not None and self.studio.poll() is None:
                 self.editor_status="Studio already open";return
-            self.editor_status="Verifying Studio package…"
+            self.editor_status="Starting user-managed Studio…" if self.runtime_note else "Verifying Studio package…"
+            self.editor_progress=None
+            self.editor_verified_files=0
+            self.editor_started=time.monotonic()
+            self.editor_verify_ms=self.editor_ready_ms=None
             self.editor_worker=Thread(target=self.launch_editor,name="CandidateStudioLaunch",daemon=True)
             self.editor_worker.start()
         # This request originates on the Tk owner thread; acknowledge the click
         # immediately, before the worker finishes reading the installed files.
-        self.editor.config(text="Opening Studio…",state="disabled")
+        self.configure_changed(self.editor,text="Opening Studio…",state="disabled")
 
     def active_profile(self):
         with self.supervisor.app.store.lock:
             profile=self.supervisor.app.store.data.get("profile","combat")
         return profile if profile in PROFILES else None
 
+    def editor_launch_progress(self,phase,done,total,files,all_files):
+        # Worker thread only. Tk sees a detached status at its usual tick.
+        with self.lock:
+            if phase=="verify":
+                percent=min(99,int(100*done/total) if total else int(100*files/max(1,all_files)))
+                self.editor_progress=percent
+                self.editor_verified_files=files
+                self.editor_status=f"Verifying Studio package · {percent}% · {files:,}/{all_files:,} files"
+            elif phase=="launch":
+                self.editor_progress=None
+                if self.editor_verified_files and self.editor_started is not None:
+                    self.editor_verify_ms=round((time.monotonic()-self.editor_started)*1000)
+                self.editor_status="Opening Studio window…"
+
     def launch_editor(self):
         try:
             profile=self.active_profile()
-            child=self.studio_launcher(self.sidecar,self.layout,profile=profile)
+            child=self.studio_launcher(self.sidecar,self.layout,profile=profile,progress=self.editor_launch_progress)
+            request=getattr(child,"studio_save_request",None)
             with self.lock:
                 self.studio=child
-                self.editor_status="Studio process started for "+profile.title() if profile else "Studio process started"
+                self.editor_progress=None
+                self.editor_status="Studio process started · waiting for editor window…" if ready_path(request) else "Studio process started"
+            # Old/rollback renderers may have no readiness receipt; keep the
+            # editor available and report the distinction instead of killing it.
+            if ready_path(request) is not None:
+                deadline=time.monotonic()+30
+                while time.monotonic()<deadline:
+                    if self.closed or child.poll() is not None:return
+                    if consume_ready(request):
+                        with self.lock:
+                            self.editor_ready_ms=round((time.monotonic()-self.editor_started)*1000)
+                            total=self.editor_ready_ms/1000
+                            if self.editor_verify_ms is not None:
+                                checks=self.editor_verify_ms/1000
+                                self.editor_status=f"Studio ready · {total:.1f}s total · {checks:.1f}s verification"
+                            else:
+                                self.editor_status=f"Studio ready · {total:.1f}s total"
+                        return
+                    time.sleep(.1)
+                with self.lock:
+                    self.editor_status="Studio process running · window readiness not confirmed"
         except Exception as exc:
-            with self.lock: self.editor_status="Studio unavailable: "+type(exc).__name__
+            with self.lock:
+                self.editor_progress=None
+                self.editor_status="Studio unavailable: "+type(exc).__name__
+
+    def configure_changed(self,widget,**values):
+        # Tk's config call crosses into the GUI toolkit. Avoid invalidating
+        # unchanged labels/buttons four times per second during idle periods.
+        if self._widget_values.get(widget)!=values:
+            widget.config(**values)
+            self._widget_values[widget]=dict(values)
 
     def refresh_now(self):
         enabled=self.supervisor.enabled.is_set()
         status=self.supervisor.status
-        self.toggle.config(text="Disable advanced overlays" if enabled else "Enable advanced overlays")
-        self.retry.config(state="normal" if enabled else "disabled")
+        self.configure_changed(self.toggle,text="Disable advanced overlays" if enabled else "Enable advanced overlays")
+        self.configure_changed(self.retry,state="normal" if enabled else "disabled")
         profile=self.active_profile()
         hidden=self.supervisor.legacy_hidden()
-        self.status.config(text=("Advanced: "+status.replace("_"," ")+(" · "+profile.title() if profile else "") if enabled else
+        self.configure_changed(self.status,text=("Advanced: "+status.replace("_"," ")+(" · "+profile.title() if profile else "") if enabled else
                                  "Advanced renderer off · Legacy disabled" if hidden else "Legacy renderer active"))
-        self.legacy_toggle.config(text="Enable legacy overlays" if hidden else "Disable legacy overlays",
+        self.configure_changed(self.legacy_toggle,text="Enable legacy overlays" if hidden else "Disable legacy overlays",
             state="normal" if self.supervisor.legacy_hide_available else "disabled")
         legacy_note=("Legacy disabled (including unmatched panels). Select Enable legacy overlays to restore. " if hidden else
                      "Legacy overlays enabled. ")
@@ -176,11 +232,12 @@ class CandidateControls:
             running=self.studio is not None and exit_code is None
             if not launching and self.studio is not None and not running:
                 self.editor_status="Studio closed" if exit_code==0 else "Studio exited · retry opening"
+                self.editor_progress=None
                 self.studio=None
             note=self.editor_status
-        self.editor.config(text="Opening Studio…" if launching else "Studio running" if running else "Overlay Studio",
+        self.configure_changed(self.editor,text="Opening Studio…" if launching else "Studio running" if running else "Overlay Studio",
                            state="disabled" if launching or running else "normal")
-        self.note.config(text=self.runtime_note+(note+" · " if note else "")+
+        self.configure_changed(self.note,text=self.runtime_note+(note+" · " if note else "")+
                          (self.legacy_error+" " if self.legacy_error else "")+legacy_note+
                          "Edit advanced positions in Studio.")
 

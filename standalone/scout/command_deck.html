@@ -237,8 +237,13 @@ function drawHudManagement(){
  overlays.append(node("p","muted",data.legacyDisabled?"Legacy overlays are disabled.":"Legacy overlays are enabled."));
  const profile=panel("Overlay profile","Active: "+({combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration"}[data.profile]||"Unknown"));
  row(profile,Object.entries({combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration"}).map(([key,label])=>button(label,"profile_"+key,blocked||data.profile===key,data.profile===key)));
- row(profile,[button(data.studioLaunching?"Opening Overlay Studio…":data.studioOpen?"Overlay Studio running":"Open Overlay Studio","studio",blocked||data.studioOpen),
+ row(profile,[button(data.studioLaunching?"Opening Overlay Studio…":data.studioOpen?"Overlay Studio running":"Open Overlay Studio","studio",blocked||data.studioOpen||data.studioLaunching),
  button(data.locked?"Unlock legacy layout":"Lock legacy layout",data.locked?"unlock":"lock",blocked)]);
+ if(data.studioMessage)profile.append(node("p","muted",data.studioMessage));
+ if(data.studioLaunching&&Number.isInteger(data.studioPercent)&&data.studioPercent>=0&&data.studioPercent<=100){
+   const bar=node("progress","transfer-progress");bar.id="studio-verify-progress";bar.max=100;bar.value=data.studioPercent;
+   bar.setAttribute("aria-label","Studio package verification progress");profile.append(bar)
+ }
  const updates=panel("HUD updates",data.updateMessage||"Check for a new advanced build.");
  const progress=node("progress","transfer-progress");progress.id="hud-update-progress";progress.max=100;progress.setAttribute("aria-label","HUD update download progress");
  const percent=data.downloadPercent;if(data.updateBusy&&Number.isInteger(percent)&&percent>=0&&percent<=100){progress.value=percent;updates.append(progress)}

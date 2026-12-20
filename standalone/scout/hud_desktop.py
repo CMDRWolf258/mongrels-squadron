@@ -97,6 +97,12 @@ def public_state(value):
             "updateMessage":message,**{k:value[k] for k in BOOLS}}
     # Optional field preserves compatibility with prior HUD/Scout builds.
     if type(value.get("studioLaunching")) is bool:result["studioLaunching"]=value["studioLaunching"]
+    studio_message=value.get("studioMessage")
+    if isinstance(studio_message,str) and len(studio_message)<=180 and all(c.isprintable() for c in studio_message):
+        result["studioMessage"]=studio_message
+    studio_percent=value.get("studioPercent")
+    if result.get("studioLaunching") is True and type(studio_percent) is int and 0<=studio_percent<=100:
+        result["studioPercent"]=studio_percent
     percent=value.get("downloadPercent")
     if value["updateBusy"] and type(percent) is int and 0<=percent<=100:result["downloadPercent"]=percent
     return result
