@@ -7499,7 +7499,7 @@ class MongrelHudApp:
 
     def _nav_to_point(self, latitude: float, longitude: float, target: dict[str, Any], target_type: str) -> dict[str, Any] | None:
         state = self.scout_state()
-        status = state.get("surfaceDisplay") or state.get("status") or {}
+        status = (state.get("surfaceDisplay") if "surfaceDisplay" in state else state.get("status")) or {}
         lat, lon, radius = status.get("latitude"), status.get("longitude"), status.get("planetRadius")
         if lat is None or lon is None or radius is None:
             return None

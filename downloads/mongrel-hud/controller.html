@@ -3215,8 +3215,9 @@ function render(){
   el("combatPanel").classList.toggle("hidden",profile!=="combat");el("surfacePanel").classList.toggle("hidden",profile!=="surface");el("navigationPanel").classList.toggle("hidden",profile!=="navigation");el("explorationPanel").classList.toggle("hidden",profile!=="exploration");
   if(profile==="surface"&&!miningBrowser.loaded&&!miningBrowser.loading)loadMiningBrowserCatalog(false);
   if(profile==="surface"){
-    syncMiningNavigationButtons();
     var target=state.miningBrowserNavigation;
+    miningBrowser.navigation=target;
+    syncMiningNavigationButtons();
     if(target&&target.systemName){
       var label=target.commodity?target.commodity+" · ":"";
       el("browseNavNotice").textContent=target.status==="active"
@@ -3429,8 +3430,8 @@ function renderSavedDepositGroups(sites,activeSignal,active,scope){
       }).join("")+"</div></details>";
   }).join("");
   var nextHtml=activeSignal?(sites.length?groupedHtml:'<span class="muted">No deposits recorded for this mining location.</span>'):'<span class="muted">Select a mining location first.</span>';
-  if(container.dataset.depositMarkup===nextHtml)return;
-  container.dataset.depositMarkup=nextHtml;
+  if(container._miningDepositMarkup===nextHtml)return;
+  container._miningDepositMarkup=nextHtml;
   container.innerHTML=nextHtml;
   container.querySelectorAll("[data-site]").forEach(function(b){b.onclick=async function(){b.disabled=true;b.classList.add("active");try{await api("/api/site-select",{siteId:b.getAttribute("data-site")});await load();var a=state.activeSite||{};if(a.commodity){var choices=Array.isArray(state.miningCommodities)?state.miningCommodities:[];if(choices.includes(a.commodity)){el("depositCommodity").value=a.commodity;el("depositCommodityOther").classList.add("hidden")}else{el("depositCommodity").value="__other";el("depositCommodityOther").value=a.commodity;el("depositCommodityOther").classList.remove("hidden")}}if(a.signal){el("depositSignal").value=a.signal;el("centerSignal").value=a.signal}}catch(e){b.classList.remove("active");el("depositNotice").textContent=e.message}finally{b.disabled=false}}});
 }
@@ -3595,6 +3596,7 @@ async function navigateMiningSearchResult(kind,id){
     if(response.navigation){
       state=state||{};
       state.miningBrowserNavigation=response.navigation;
+      miningBrowser.navigation=response.navigation;
       var nav=response.navigation;
       notice.className="notice "+(nav.status==="active"?"success":"review");
       notice.textContent=nav.status==="active"
@@ -3611,10 +3613,10 @@ async function navigateMiningSearchResult(kind,id){
   }
 }
 function syncMiningNavigationButtons(){
-  var nav=state&&state.miningBrowserNavigation;
+  var nav=miningBrowser.navigation;
   el("browseResults").querySelectorAll("[data-browse-navigate]").forEach(function(b){
     var selected=!!(nav&&String(nav.systemAddress)===String(miningBrowser.selected)&&
-      b.dataset.browseNavigate==="deposit"&&String(nav.depositId)===b.dataset.browseNavId);
+      b.getAttribute("data-browse-navigate")==="deposit"&&String(nav.depositId)===b.getAttribute("data-browse-nav-id"));
     if(!b.disabled){
       b.classList.toggle("active",selected);b.setAttribute("aria-pressed",String(selected));
     }
@@ -4177,8 +4179,8 @@ el("browseSystemInput").oninput=function(){miningBrowser.data=null;el("browseRes
 el("browseSystemInput").onfocus=function(){showMiningSuggestions(true)};
 el("browseSystemClear").onclick=function(){
   el("browseSystemInput").value="";
+  showMiningSuggestions();
   el("browseSystemInput").focus();
-  showMiningSuggestions(true);
 };
 el("browseSystemInput").onkeydown=function(event){
   if(event.key==="Escape"){el("browseSystemSuggestions").classList.add("hidden");el("browseSystemInput").setAttribute("aria-expanded","false")}

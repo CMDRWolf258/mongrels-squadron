@@ -254,3 +254,38 @@ test("Health check reports failure reason and does not imply writing or permissi
   assert.equal(el("browseHealth").disabled,false);
   assert.deepEqual(calls,["/api/mining-browser/health","/api/mining-browser/health"]);
 });
+
+test('All saved systems remain searchable and confirmed deposit navigation has persistent feedback',()=>{
+  const systems=context.miningBrowser.systems;
+  context.miningBrowser.systems=Array.from({length:45},(_,i)=>({systemAddress:String(i+1),systemName:'System '+(i+1)}));
+  try{
+    assert.equal(context.browserMatches('').length,45);
+    assert.equal(context.browserMatches('System 45')[0].systemAddress,'45');
+    const navButton=(id)=>({disabled:false,selected:false,pressed:null,
+      getAttribute(k){return k==='data-browse-navigate'?'deposit':id},
+      classList:{toggle(k,on){assert.equal(k,'active');this.owner.selected=on},owner:null},
+      setAttribute(k,v){if(k==='aria-pressed')this.pressed=v}});
+    const chosen=navButton('a'),other=navButton('b');
+    chosen.classList.owner=chosen;other.classList.owner=other;
+    const container=el('browseResults'),original=container.querySelectorAll;
+    container.querySelectorAll=()=>[chosen,other];
+    context.miningBrowser.navigation={systemAddress:context.miningBrowser.selected,depositId:'a'};
+    try{
+      vm.runInContext('syncMiningNavigationButtons()',context);
+      assert.equal(chosen.pressed,'true');assert.equal(other.pressed,'false');
+      assert.equal(chosen.selected,true);assert.equal(other.selected,false);
+    }finally{container.querySelectorAll=original;context.miningBrowser.navigation=null}
+  }finally{context.miningBrowser.systems=systems}
+});
+
+test('Ordinary polling does not replace unchanged deposit buttons',()=>{
+  let writes=0,html='';
+  const node={get innerHTML(){return html},set innerHTML(value){writes++;html=value},querySelectorAll(){return []}};
+  const scope={el(){return node},escapeHtml,escapeAttr:escapeHtml,savedDepositScope:'',savedDepositOpen:{}};
+  vm.createContext(scope);
+  vm.runInContext(pick('function renderSavedDepositGroups','function browserMatches')+'this.renderSavedDepositGroups=renderSavedDepositGroups;',scope);
+  const rows=[{id:'one',commodity:'Monazite',rigs:4,signal:3}];
+  scope.renderSavedDepositGroups(rows,3,{id:'one'},'sys|body|3');
+  scope.renderSavedDepositGroups(rows,3,{id:'one'},'sys|body|3');
+  assert.equal(writes,1,'retain focused/hovered buttons across ordinary polls');
+});
