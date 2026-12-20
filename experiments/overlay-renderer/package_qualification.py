@@ -44,7 +44,7 @@ def main():
         from qt_live_scout_intel import intel_html
         from qt_live_alerts import alerts_html
         for html in (mining_html(root),survey_html(root),carrier_html(root),logistics_html(root),
-                     *(survey_instrument_html(root,k) for k in ("explorationSummary","exobiology")),
+                     *(survey_instrument_html(root,k) for k in ("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts")),
                      *(combat_html(root,k) for k in ("own","target")),bounty_html(root),
                      *(instrument_html(root,k) for k in ("cargo","miningSession")),
                      *(operations_html(root,k) for k in ("mission","trade")),
@@ -67,7 +67,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","target"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -218,6 +218,7 @@ def main():
                         window.matchMedia=()=>({matches:false});root.dataset.motion='system';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
                         const estimates=$('bioTotal').textContent==='~25,000,000 Cr'&&$('bioBonus').textContent==='~100,000,000 Cr'&&$('bioSold').textContent==='1,200,000 Cr';
                         const bearing=$('bioBearing').textContent==='NEAREST SAMPLE BEARING 270° · NORTH REFERENCE';
+                        const rosterOk=$('bioRoster').textContent.includes('Stratum Tectonicas · SAMPLING')&&$('bioRoster').textContent.includes('DSS GENUS · SPECIES UNKNOWN');
                         b.nearestMeters=510;renderSurveyInstruments(f);const met=$('bioDistance').dataset.met==='true';
                         delete b.nearestMeters;delete b.nearestBearing;renderSurveyInstruments(f);
                         const missing=$('bioMeter').hidden&&$('bioBearing').textContent==='—'&&$('bioDistance').textContent.includes('POSITION UNAVAILABLE');
@@ -225,7 +226,30 @@ def main():
                         const complete=!!cue&&$('bioDistance').textContent==='SAMPLE COMPLETE';renderSurveyInstruments(f);
                         const repeat=seg.getAnimations()[0]===cue;root.dataset.motion='off';renderSurveyInstruments(f);const disabled=!seg.getAnimations().length;
                         renderSurveyInstruments({schema:1,connected:false});const offline=$('bioSamples').textContent==='—'&&$('bioSold').textContent==='—';
-                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline});
+                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline,roster:rosterOk});
+                    })()""",
+                    "bodyIntelligence": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),b=f.survey.bodyIntel;
+                        renderSurveyInstruments(f);
+                        const figures=$('bodyGravity').textContent==='0.42 g'&&$('bodyTemp').textContent==='189 K'&&$('bodySignals').textContent==='3'&&$('bodyGain').textContent==='250,000 – 320,000 Cr (est.)';
+                        f.survey.bodyIntel={name:'Unscanned destination',focus:'destination'};renderSurveyInstruments(f);
+                        const waiting=$('bodyClass').textContent==='Waiting for local scan'&&$('bodyFocus').textContent==='SELECTED DESTINATION'&&$('bodyGravity').textContent==='—';
+                        f.survey.bodyIntel=b;f.survey.historicalOnly=true;renderSurveyInstruments(f);const historical=$('bodyName').textContent==='—'&&$('bodyValue').textContent==='—';
+                        renderSurveyInstruments({schema:1,connected:false});const offline=$('bodyState').textContent==='OFFLINE';
+                        return JSON.stringify({figures,waiting,historical,offline});
+                    })()""",
+                    "discoveryAlerts": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,d=s.discoveries,el=$('discoveryRows');
+                        document.documentElement.dataset.motion='system';window.matchMedia=()=>({matches:false});
+                        renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
+                        const baseline=!el.getAnimations().length&&el.textContent.includes('SPECIES UNKNOWN')&&$('discoveryGain').textContent==='250,000 – 320,000 Cr (est.)';
+                        d.events.unshift({kind:'first_discovery_body',name:'New body',timestamp:'2026-12-19T21:00:01+00:00'});d.count++;renderSurveyInstruments(f);
+                        const cue=el.getAnimations()[0],newEvent=!!cue&&el.textContent.includes('POTENTIAL FIRST DISCOVERY');
+                        renderSurveyInstruments(f);const repeat=el.getAnimations()[0]===cue;
+                        document.documentElement.dataset.motion='off';renderSurveyInstruments(f);const disabled=!el.getAnimations().length;
+                        document.documentElement.dataset.motion='system';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
+                        const reconnect=!el.getAnimations().length;s.historicalOnly=true;renderSurveyInstruments(f);const historical=!el.textContent.includes('New body')&&!el.getAnimations().length;
+                        return JSON.stringify({baseline,newEvent,repeat,disabled,reconnect,historical});
                     })()""",
                     "dss": """(() => {
                         const f=JSON.parse(JSON.stringify(window.showcaseFixture)),s=f.survey,o=s.overview,b=s.biology,root=document.documentElement;

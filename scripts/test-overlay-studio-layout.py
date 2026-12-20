@@ -15,7 +15,7 @@ def rejects(fn):
 
 base=defaults()
 assert validate(base)==base and base["enabled"] is False
-assert len(PANELS)==19 and PANELS["localIntel"] is None
+assert len(PANELS)==21 and PANELS["localIntel"] is None
 assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
 changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
     "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 19 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 21 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     old=defaults()
     for rows in old["profiles"].values():
-        for k in ("bounties",*SURVEY_KEYS): rows.pop(k)
+        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS): rows.pop(k)
     path.write_text(json.dumps(old),encoding="utf-8")
     migrated=load(path)
     assert all(not rows["bounties"]["visible"] for rows in migrated["profiles"].values())
@@ -183,3 +183,33 @@ with tempfile.TemporaryDirectory() as directory:
     survey_layout_path(path).write_text(json.dumps(bad))
     rejects(lambda:load(path))
 print("Survey instruments preserve Build 80 format, ten-window limit, profile-local placement, opacity and rollback edits")
+
+# Build 82 can read every file it already understood and ignore the two
+# new sidecars. Editing its visibility intentionally invalidates stale new
+# selection on re-upgrade, but preserves geometry and opacity.
+from studio_opacity import survey_opacity_path,discovery_opacity_path
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    cfg=defaults()
+    for key in BUILD82_KEYS[:6]+SURVEY_KEYS+DISCOVERY_KEYS:
+        cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.67})
+    save(path,cfg)
+    assert load(path)==cfg and len(visible_keys(cfg,"exploration"))==10
+    assert all(set(r["panels"])==set(SURVEY_KEYS) for r in json.loads(survey_layout_path(path).read_text())["profiles"].values())
+    assert all(set(r["panels"])==set(DISCOVERY_KEYS) for r in json.loads(discovery_layout_path(path).read_text())["profiles"].values())
+    op=opacity_defaults();op["exploration"]["bodyIntelligence"]=.35;op["exploration"]["discoveryAlerts"]=.42
+    save_opacity(path,op)
+    assert load_opacity(path)==op
+    assert set(json.loads(survey_opacity_path(path).read_text())["profiles"]["exploration"])==set(SURVEY_KEYS)
+    old=json.loads(survey_layout_path(path).read_text())
+    old["profiles"]["exploration"]["panels"]["exobiology"]["visible"]=False
+    survey_layout_path(path).write_text(json.dumps(old))
+    restored=load(path)
+    assert all(not restored["profiles"]["exploration"][k]["visible"] and restored["profiles"]["exploration"][k]["x"]==.67 for k in DISCOVERY_KEYS)
+    assert load_opacity(path)==op
+    save(path,cfg)
+    # Simulate deleting only the new files (Build 82 had none).
+    discovery_layout_path(path).unlink();discovery_opacity_path(path).unlink()
+    assert all(not load(path)["profiles"]["exploration"][k]["visible"] for k in DISCOVERY_KEYS)
+    assert all(load_opacity(path)["exploration"][k]==1.0 for k in DISCOVERY_KEYS)
+print("Build 82 rollback: added instruments remain opt-in; positions, opacity and ten-window cap preserved")

@@ -59,7 +59,7 @@ def main():
         if mixed: keys.append("miningCompass")
         if survey_enabled: keys.append("dss")
         if combat_enabled: keys.extend(("own","target"))
-        if unified: keys.extend(("bounties","explorationSummary","exobiology"))
+        if unified: keys.extend(("bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts"))
         if carrier_enabled: keys.append("carrier")
         if logistics_enabled: keys.append("logistics")
         if inventory_enabled: keys.extend(("cargo","miningSession"))
@@ -167,9 +167,9 @@ def main():
         from qt_live_survey import SurveyPanel
         survey=SurveyPanel(root,profile,area,box,report,shutdown,slots=slots,slot=2,placement=placement('dss'))
     if unified:
-        from qt_live_survey_instruments import ExplorationPanel,ExobiologyPanel
+        from qt_live_survey_instruments import ExplorationPanel,ExobiologyPanel,BodyIntelligencePanel,DiscoveryAlertsPanel
         survey_instruments=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
-                for i,(key,cls) in enumerate((("explorationSummary",ExplorationPanel),("exobiology",ExobiologyPanel)),1) if enabled(key)]
+                for i,(key,cls) in enumerate((("explorationSummary",ExplorationPanel),("exobiology",ExobiologyPanel),("bodyIntelligence",BodyIntelligencePanel),("discoveryAlerts",DiscoveryAlertsPanel)),1) if enabled(key)]
     if combat_enabled:
         from qt_live_combat import OwnShipPanel,TargetPanel,BountyPanel
         combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
@@ -347,7 +347,7 @@ def main():
         if configured is not None: report(event="studio_layout",profile=studio_profile,placements=configured)
     timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(25000 if unified else 15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts) else None)
+    QTimer.singleShot(25000 if unified else 15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts+survey_instruments) else None)
     if view is not None: view.setHtml(html)
     app.exec()
     return state["exit"]

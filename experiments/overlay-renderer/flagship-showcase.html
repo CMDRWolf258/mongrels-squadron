@@ -254,7 +254,7 @@ function renderExploration(s){
  $("bioCard").hidden=!bio;
  const samples=integer(bio?.samples,1,3)?bio.samples:null;
  const bioScope=bio&&samples!==null?JSON.stringify([bio.body,bio.species]):null;
- put("bioFocus",!bio?"":(bio.focus==="surface"?"SURFACE BODY":"LAST OBSERVED")+(validCount(bio.signals)?" · "+fmt(bio.signals)+" SIGNALS":""));
+ put("bioFocus",!bio?"":(bio.focus==="surface"?"SURFACE BODY":bio.focus==="destination"?"SELECTED DESTINATION":"LAST OBSERVED")+(validCount(bio.signals)?" · "+fmt(bio.signals)+" SIGNALS":""));
  put("bioBody",label(bio?.body));put("bioSpecies",samples!==null?label(bio.species):"No active recorded specimen");
  put("bioSamples",samples===null?"—":samples+" / 3");
  $("bioSegments").hidden=samples===null;$("bioSegments").dataset.complete=String(samples===3);

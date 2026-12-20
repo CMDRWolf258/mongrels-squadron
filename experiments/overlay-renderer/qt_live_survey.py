@@ -24,7 +24,7 @@ def projection(frame):
     survey = frame.get("survey")
     if frame.get("connected") is True and isinstance(survey,dict):
         if "survey" in frame.get("presentationPanels",()):
-            survey={k:v for k,v in survey.items() if k!="expedition"
+            survey={k:v for k,v in survey.items() if k not in ("expedition","bodyIntel","discoveries")
                     and not (k=="overview" and "explorationSummary" in frame["presentationPanels"])
                     and not (k=="biology" and "exobiology" in frame["presentationPanels"])}
         return {"schema":1,"connected":True,"survey":survey}

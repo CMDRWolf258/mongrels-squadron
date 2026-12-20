@@ -5,10 +5,12 @@ import time
 from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
 
-LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview"}
+LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview"}
 FIELDS={
     "explorationSummary":("expState","expSystem","expKnown","expScanned","expMapped","expSystemValue","expSession","expTotal","expCounts"),
-    "exobiology":("bioState","bioBody","bioFocus","bioSpecies","bioSamples","bioDistance","bioSpacing","bioBearing","bioValue","bioSession","bioDone","bioTotal","bioBonus","bioSold","bioUncertain"),
+    "exobiology":("bioState","bioBody","bioFocus","bioSpecies","bioSamples","bioDistance","bioSpacing","bioBearing","bioValue","bioSession","bioDone","bioTotal","bioBonus","bioSold","bioUncertain","bioRoster"),
+    "bodyIntelligence":("bodyState","bodyName","bodyFocus","bodyClass","bodyFlags","bodyGravity","bodyTemp","bodyDistance","bodyAtmosphere","bodySignals","bodyValue","bodyGain"),
+    "discoveryAlerts":("discoveryState","discoverySystem","discoveryRows","discoveryMore","discoveryTarget","discoveryGain"),
 }
 
 def survey_instrument_html(root,kind):
@@ -31,6 +33,10 @@ def projection(frame,kind):
         if not s.get("overview") and not s.get("expedition"):
             return {"schema":1,"connected":False}
         keys=("verifiedSystem","system","historicalOnly","overview","expedition")
+    elif kind in ("bodyIntelligence","discoveryAlerts"):
+        field="bodyIntel" if kind=="bodyIntelligence" else "discoveries"
+        if field not in s:return {"schema":1,"connected":False}
+        keys=("verifiedSystem","system","historicalOnly",field)
     else:
         if not s.get("biology") and not (s.get("expedition") or {}).get("active"):
             return {"schema":1,"connected":False}
@@ -42,6 +48,22 @@ def qty(value):
 
 def credits(value,estimate=True):
     return ("~" if estimate else "")+qty(value)+" Cr" if value is not None else "—"
+
+def metric(value,places=1):
+    if value is None:return "—"
+    result=format(Decimal(str(value)).quantize(Decimal("1").scaleb(-places),rounding=ROUND_HALF_UP),f",.{places}f")
+    return result.rstrip("0").rstrip(".") if "." in result else result
+
+def gain(row,lo,hi):
+    a,b=row.get(lo),row.get(hi)
+    return credits(a) if a==b else qty(a)+" – "+qty(b)+" Cr (est.)" if a is not None and b is not None else "—"
+
+def roster_text(bio):
+    states={"completed":"COMPLETE","sampling":"SAMPLING","identified":"IDENTIFIED","genus_confirmed":"DSS GENUS · SPECIES UNKNOWN","possible_genus":"POSSIBLE GENUS"}
+    coverage={"identified_species":"","partial_habitat_catalog":" · PARTIAL MODEL","unfiltered_published_genus":" · PUBLISHED GENUS RANGE","unmodeled_genus":" · VALUE UNKNOWN"}
+    rows=[r.get("species",r["genus"])+" · "+states[r["status"]]+coverage[r["coverage"]]+" · "+gain(r,"minBase","maxBase") for r in bio.get("roster",[])]
+    if bio.get("rosterMore",0):rows.append("+"+qty(bio["rosterMore"])+" more genera")
+    return "\n".join(rows)
 
 def expected(frame,kind):
     s=frame.get("survey") or {}
@@ -56,29 +78,45 @@ def expected(frame,kind):
             qty(overview.get("scanned")),qty(overview.get("mapped")),credits(overview.get("estimate")),
             status,credits(session.get("estimate")) if active else "—",
             qty(session.get("countedScans"))+" SCANS · "+qty(session.get("countedMaps"))+" MAPS" if active else "—")))
+    if kind=="bodyIntelligence":
+        r=s.get("bodyIntel") or {}
+        focus={"surface":"SURFACE BODY","destination":"SELECTED DESTINATION","last_observed":"LAST AVAILABLE SCAN"}.get(r.get("focus"),"—")
+        flags=[]
+        if r.get("personallyScanned") is True:flags.append("SCANNED BY YOU")
+        if r.get("personallyMapped") is True:flags.append("MAPPED BY YOU")
+        if r.get("landable") is True:flags.append("LANDABLE")
+        if r.get("terraformState")=="Terraformable":flags.append("TERRAFORMABLE")
+        def unit(key,suffix,places=1):
+            return metric(r[key],places)+suffix if key in r else "—"
+        return dict(zip(FIELDS[kind],(state,r.get("name","—"),focus,r.get("planetClass",r.get("starType","Waiting for local scan" if r else "—")),
+            " · ".join(flags) or "—",unit("gravityG"," g",2),unit("temperatureK"," K"),unit("distanceLs"," ls"),
+            r.get("atmosphere","—"),qty(r.get("bioSignals")),credits(r.get("currentValue")),gain(r,"mappingGainMin","mappingGainMax"))))
+    if kind=="discoveryAlerts":
+        r=s.get("discoveries") or {};events=r.get("events",[])
+        names={"first_discovery_system":"POTENTIAL FIRST ARRIVAL","first_discovery_body":"POTENTIAL FIRST DISCOVERY","hmc_bio":"HMC · BIO SIGNALS"}
+        rows=[names[v["kind"]]+" · "+v["name"]+(" · "+qty(v["signals"])+" SIGNALS · SPECIES UNKNOWN" if v["kind"]=="hmc_bio" else "") for v in events]
+        more=max(0,r.get("count",len(events))-len(events));target=r.get("valuable") or {}
+        return dict(zip(FIELDS[kind],(state,s.get("system","—"),"\n".join(rows) or ("No discovery alerts this visit" if s else "—"),
+            "+"+qty(more)+" earlier alerts" if more else "",target.get("name","No high-value target" if s else "—"),gain(target,"dssGainMin","dssGainMax"))))
     bio=s.get("biology") or {}
     totals=(session.get("exobiology") or {}) if active else {}
     sample=bio.get("samples")
     req,near=bio.get("requiredMeters"),bio.get("nearestMeters")
     met=near is not None and req is not None and near>=req
-    def metric(v):
-        # Source distance is floored to one decimal place. JS locale
-        # formatting is equivalent for the bounded values in this field.
-        return format(Decimal(str(v)).quantize(Decimal("0.1"),rounding=ROUND_HALF_UP),",.1f").removesuffix(".0")
     spacing=metric(near)+" / "+metric(req)+" m FROM NEAREST RECORDED SAMPLE" if near is not None else "—"
     distance=("SAMPLE COMPLETE" if sample==3 else
               ("DISTANCE MET · FIND NEXT SPECIMEN" if met else f"MOVE {math.ceil(req-near):,} m FARTHER") if near is not None else
               f"SPACING REQUIRED · {metric(req)} m · POSITION UNAVAILABLE" if req is not None else "—")
     bearing=bio.get("nearestBearing")
     direction=f"NEAREST SAMPLE BEARING {math.floor(bearing+.5)%360:03d}° · NORTH REFERENCE" if near is not None and bearing is not None else "—"
-    focus=(("SURFACE BODY" if bio["focus"]=="surface" else "LAST OBSERVED")+
+    focus=(({"surface":"SURFACE BODY","destination":"SELECTED DESTINATION","last_observed":"LAST OBSERVED"}[bio["focus"]])+
            (" · "+qty(bio["signals"])+" SIGNALS" if "signals" in bio else "")) if bio else "—"
     return dict(zip(FIELDS[kind],(state,bio.get("body","—"),focus,
         bio.get("species","No active recorded specimen") if bio else "—",
         f"{sample} / 3" if sample is not None else "—",distance,spacing,direction,
         credits(bio.get("baseEstimate")),status,qty(totals.get("completedSpecies")),credits(totals.get("estimatedBase")),
         credits(totals.get("potentialFirstLoggedBonus")),credits(totals.get("confirmedVistaSales"),False),
-        qty(totals["uncertainValues"])+" SPECIES WITH UNCERTAIN VALUE" if totals.get("uncertainValues",0)>0 else "")))
+        qty(totals["uncertainValues"])+" SPECIES WITH UNCERTAIN VALUE" if totals.get("uncertainValues",0)>0 else "",roster_text(bio))))
 
 class SurveyInstrumentPanel(MiningPanel):
     def on_load(self,ok):
@@ -95,9 +133,10 @@ class SurveyInstrumentPanel(MiningPanel):
         def scope_for(projected):
             s=projected.get("survey")
             if not s:return None
+            if self.kind=="discoveryAlerts" and not (s["discoveries"].get("events") or s["discoveries"].get("valuable")):return None
             e=s.get("expedition",{})
             b=s.get("biology",{})
-            return (s["system"],s["historicalOnly"],e.get("startedAt"),b.get("body"),b.get("species"))
+            return (s["system"],s["historicalOnly"],e.get("startedAt"),b.get("body"),b.get("species"),(s.get("bodyIntel") or {}).get("name"))
         scope=scope_for(projected)
         self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
@@ -142,3 +181,14 @@ class ExobiologyPanel(SurveyInstrumentPanel):
     kind="exobiology"
     title="Mongrel HUD | Exobiology"
     template=staticmethod(lambda root:survey_instrument_html(root,"exobiology"))
+
+
+class BodyIntelligencePanel(SurveyInstrumentPanel):
+    kind="bodyIntelligence"
+    title="Mongrel HUD | Body Intelligence"
+    template=staticmethod(lambda root:survey_instrument_html(root,"bodyIntelligence"))
+
+class DiscoveryAlertsPanel(SurveyInstrumentPanel):
+    kind="discoveryAlerts"
+    title="Mongrel HUD | Discovery Alerts"
+    template=staticmethod(lambda root:survey_instrument_html(root,"discoveryAlerts"))

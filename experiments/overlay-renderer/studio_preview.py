@@ -7,6 +7,8 @@ TEMPLATES={
  "navigation":("navigation.html","Navigation overlay preview"),
  "miningCompass":("flagship-showcase.html","Surface navigation preview"),
  "dss":("flagship-showcase.html","Exploration target director preview"),
+ "bodyIntelligence":("survey-instruments.html","Body intelligence preview"),
+ "discoveryAlerts":("survey-instruments.html","Discovery alerts preview"),
  "explorationSummary":("survey-instruments.html","Exploration summary preview"),
  "exobiology":("survey-instruments.html","Exobiology preview"),
  "own":("ship-combat-showcase.html","Own ship preview"),
