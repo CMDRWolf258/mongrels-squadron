@@ -103,6 +103,61 @@ assert not box.push(b"x"*(UNIFIED_MAX_BYTES+2)) and box.current()==OFFLINE
 assert reader.current()==OFFLINE
 read_stream(io.BytesIO(encode(frame,UNIFIED_MAX_BYTES)),box)
 assert box.closed
+
+# Compare exactly the ten loaded panels against the old all-panel 10Hz
+# dispatch count using real sanitized immutable receiver snapshots. Only a
+# faction-alert title changes; unrelated panels must not be reprojected.
+from render_dispatch import RenderDispatch,PANEL_INPUTS,inputs,settled
+from frame_transport import MAX_AGE
+assert set(PANEL_INPUTS)==set(PANELS)
+clock=[100.]
+mailbox=LatestFrame(limit=UNIFIED_MAX_BYTES,clock=lambda:clock[0])
+view=RendererFrameReader(mailbox)
+dispatch=RenderDispatch(diagnostic=True)
+panels={key:SimpleNamespace(loaded=True,pending=False,last=True,alert_pending=False) for key in keys}
+def visit(key,current):
+    return dispatch.visit(key,current,lambda f:None,lambda:settled(panels[key]))
+for tick in range(100):
+    clock[0]=100.+tick/10
+    if tick%8==0:
+        changed={**payload["factionAlerts"],"alerts":[{**payload["factionAlerts"]["alerts"][0],"title":f"Synthetic change {tick}"}]}
+        assert mailbox.push(encode({**payload,"factionAlerts":changed},UNIFIED_MAX_BYTES))
+    current=view.current()
+    for key in keys: visit(key,current)
+counts=dispatch.summary()
+assert counts["factionAlerts"]=={"dispatched":13,"skipped":87},counts
+assert all(counts[key]=={"dispatched":1,"skipped":99} for key in keys if key!="factionAlerts"),counts
+assert sum(row["dispatched"] for row in counts.values())==22
+print("Ten-panel dispatch fixture: 22/1000 projection opportunities executed, 978 skipped",flush=True)
+
+# Expiration and return to an identical live payload must reach every panel.
+clock[0]+=MAX_AGE+1
+stale=view.current()
+assert stale==OFFLINE
+for key in keys:
+    assert visit(key,stale) and not visit(key,stale)
+assert mailbox.push(encode(payload,UNIFIED_MAX_BYTES))
+current=view.current()
+for key in keys:assert visit(key,current)
+assert not visit("target",current)
+panels["target"].pending=True
+assert visit("target",current) and visit("target",current)
+panels["target"].pending=False
+panels["target"].last=None
+assert visit("target",current) and visit("target",current)
+panels["target"].last=True
+panels["target"].alert_pending=True
+assert visit("target",current) and visit("target",current)
+panels["target"].alert_pending=False
+assert visit("target",current) and not visit("target",current)
+assert inputs("dss",{"schema":1,"connected":True,"survey":{"system":"Example"},"presentationPanels":["survey"]})!=inputs(
+    "dss",{"schema":1,"connected":True,"survey":{"system":"Example"},"presentationPanels":["survey","explorationSummary"]})
+assert inputs("future",current) is None and inputs("own",{**current,"future":2}) is None
+# No-qualification or future data falls open to the existing tick path.
+assert dispatch.visit("future",current,lambda f:None,lambda:True)
+assert dispatch.visit("future",current,lambda f:None,lambda:True)
+print("Dispatch preserves timeout/fit/alert retries, stale clearing, recovery and presentation dependencies",flush=True)
+
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"layout.json"
     config=defaults();config["enabled"]=True
@@ -352,10 +407,23 @@ with tempfile.TemporaryDirectory() as directory:
             "peak_summed_rss_mib":round(max(s[0] for s in samples)/1048576,1),
             "observed_cpu_core_equivalents":round(sum(s[1] for s in samples)/elapsed,3),
             "peak_processes":max(s[2] for s in samples)}),flush=True)
+        # No replacement frame: the real receiver must expire the last
+        # immutable snapshot and hide all ten panels, then recover on data.
+        wait("frame",state="OFFLINE",visible=False)
+        for k in keys[1:]: wait(k+"_frame",visible=False,**observed_fields(k,False))
+        send(payload)
+        wait("frame",visible=True)
+        for k in keys[1:]: wait(k+"_frame",visible=True,**observed_fields(k,True))
         send(OFFLINE)
         wait("frame",state="OFFLINE",visible=False)
         for k in keys[1:]: wait(k+"_frame",visible=False,**observed_fields(k,False))
         proc.stdin.close()
+        rows=wait("render_dispatch")["panels"]
+        assert set(rows)==set(keys) and all(rows[k]["dispatched"]>0 for k in keys),rows
+        assert all(rows[k]["skipped"]>=12 for k in keys if k!="factionAlerts"),rows
+        print(json.dumps({"event":"unified_dispatch_sample","windows":len(rows),
+            "dispatched":sum(r["dispatched"] for r in rows.values()),
+            "skipped":sum(r["skipped"] for r in rows.values()),"panels":rows}),flush=True)
         wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:

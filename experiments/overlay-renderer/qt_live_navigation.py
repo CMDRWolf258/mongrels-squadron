@@ -7,6 +7,7 @@ import sys
 from threading import Thread
 from host import script_for
 from frame_transport import LatestFrame,RendererFrameReader,read_stream,OFFLINE,UNIFIED_MAX_BYTES
+from render_dispatch import RenderDispatch,settled
 
 def main():
     if os.name!="nt": return 2
@@ -145,6 +146,7 @@ def main():
     operations=[]
     intel=[]
     alerts=[]
+    dispatch=RenderDispatch(diagnostic=diagnostic)
     def shutdown(reason,error=False):
         if widget is not None: widget.hide()
         if mining is not None: mining.hide()
@@ -158,6 +160,7 @@ def main():
         for panel in intel: panel.hide()
         for panel in alerts: panel.hide()
         state["exit"]=int(error)
+        if diagnostic:report(event="render_dispatch",panels=dispatch.summary())
         report(event="exit",reason=reason,visible=bool(widget is not None and widget.isVisible()))
         app.quit()
     if mixed and enabled('miningCompass'):
@@ -201,15 +204,20 @@ def main():
         from qt_live_alerts import FactionAlertsPanel,OrderAlertsPanel
         alerts=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                 for i,(key,cls) in enumerate((("factionAlerts",FactionAlertsPanel),("orderAlerts",OrderAlertsPanel)),1) if enabled(key)]
+    # Preserve the existing dispatch order and instrument instances. Do not
+    # create more WebEngine pages, alter their geometry, or change motion.
+    instruments={}
+    for key,panel in (("miningCompass",mining),("dss",survey)):
+        if panel is not None:instruments[key]=panel
+    for panel in survey_instruments+combat:instruments[panel.kind]=panel
+    for key,panel in (("carrier",carrier),("logistics",logistics)):
+        if panel is not None:instruments[key]=panel
+    for panel in inventory+operations+intel+alerts:instruments[panel.kind]=panel
+    checks={key:(lambda panel=panel: settled(panel)) for key,panel in instruments.items()}
     health_timer=None
     if health:
         from renderer_health import encode_health
         from takeover_evidence import proof_for,signature,nav_projection
-        instruments={}
-        for key,panel in (("miningCompass",mining),("dss",survey),("carrier",carrier),("logistics",logistics)):
-            if panel is not None: instruments[key]=panel
-        for panel in combat+inventory+operations+intel+alerts+survey_instruments:
-            instruments[panel.kind]=panel
         health_sequence=0
         def pulse():
             nonlocal health_sequence
@@ -251,18 +259,15 @@ def main():
         if box.closed:
             shutdown("stream_closed")
             return
+        # Check freshness and EOF every 100ms even when no DOM work is needed.
         full=box.current()
-        if mining is not None: mining.tick(full)
-        if survey is not None: survey.tick(full)
-        for panel in survey_instruments: panel.tick(full)
-        for panel in combat: panel.tick(full)
-        if carrier is not None: carrier.tick(full)
-        if logistics is not None: logistics.tick(full)
-        for panel in inventory: panel.tick(full)
-        for panel in operations: panel.tick(full)
-        for panel in intel: panel.tick(full)
-        for panel in alerts: panel.tick(full)
-        if not state["loaded"] or not enabled("navigation"): return
+        for key,panel in instruments.items():
+            if panel.loaded:dispatch.visit(key,full,panel.tick,checks[key])
+        if state["loaded"] and enabled("navigation"):
+            dispatch.visit("navigation",full,render_navigation,nav_settled)
+    def nav_settled():
+        return state["loaded"] and not state["pending"] and state["last"] is not None
+    def render_navigation(full):
         frame=nav_only(full)
         nav_idle="navigation" in full.get("presentationPanels",()) and frame["connected"] and not (frame.get("navigation",{}).get("active") or frame.get("navigation",{}).get("completed") or frame.get("savedNavigation"))
         signature=json.dumps(frame,sort_keys=True)
