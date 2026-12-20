@@ -131,12 +131,20 @@ def present(window,work=None):
         try:
             _,user,_,_=_windows()
             hwnd=user.GetAncestor(window.winfo_id(),2) or window.winfo_id()
-            # Bring the requested dialog above other windows once, then
-            # immediately restore normal z-order behavior.
+            # Keep the active dialog above overlay windows while it has
+            # foreground focus, but don't pin it over gameplay after Alt-Tab.
             flags=0x0001|0x0002|0x0040
             user.SetWindowPos(hwnd,-1,0,0,0,0,flags)
             user.SetForegroundWindow(hwnd)
-            user.SetWindowPos(hwnd,-2,0,0,0,0,flags|0x0010)
+            def sync_z_order():
+                if window.winfo_exists():
+                    active=user.GetForegroundWindow()==hwnd
+                    user.SetWindowPos(hwnd,-1 if active else -2,0,0,0,0,0x0001|0x0002|0x0010)
+            if not getattr(window,"_scout_foreground_bound",False):
+                window._scout_foreground_bound=True
+                window.bind("<FocusOut>",lambda _:window.after_idle(sync_z_order),add="+")
+                window.bind("<FocusIn>",lambda _:window.after_idle(sync_z_order),add="+")
+            window.after_idle(sync_z_order)
         except (AttributeError,OSError,ValueError):
             pass
     return window
