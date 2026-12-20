@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory() as directory:
         report=cwd/"qualification.json"
         check=subprocess.run([str(exe),"--qualify-package",str(report)],cwd=cwd,env=env,timeout=90)
         result=json.loads(report.read_text(encoding="utf-8"))
-        assert check.returncode==0 and result["ok"] and result["packaged"]
+        assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
         assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","target"]
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]

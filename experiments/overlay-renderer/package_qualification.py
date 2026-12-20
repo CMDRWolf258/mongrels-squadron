@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from threading import Thread
 from PySide6.QtCore import QEventLoop,QTimer,QEvent,QPointF,Qt
@@ -227,6 +228,7 @@ def main():
                     from appearance import appearance_html
                     loaded.clear();studio.view.loadFinished.connect(finished)
                     timer.start(15000)
+                    studio.view.setZoomFactor(.65)
                     studio.view.setHtml(appearance_html(logistics_html(root),"standard","on"))
                     if not loaded: loop.exec()
                     timer.stop();studio.view.loadFinished.disconnect(finished)
@@ -411,5 +413,6 @@ def main():
         result["ok"]=True
     except Exception as exc:
         result["error"]=type(exc).__name__+": "+str(exc)
+        result["traceback"]=traceback.format_exc(limit=4)
     report.write_text(json.dumps(result,indent=2),encoding="utf-8")
     return 0 if result["ok"] else 1
