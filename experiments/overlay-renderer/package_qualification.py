@@ -59,7 +59,9 @@ def main():
             studio=Studio(layout)
             studio.screen_timer.stop()
             studio.preview_timer.stop()
+            assert studio.view is None, "Studio should show its controls before creating WebEngine"
             studio.show()
+            studio.ensure_preview_view()
             assert studio.web_profile.isOffTheRecord()
             attr=QWebEngineSettings.WebAttribute
             for flag in (attr.LocalContentCanAccessRemoteUrls,attr.LocalContentCanAccessFileUrls,
