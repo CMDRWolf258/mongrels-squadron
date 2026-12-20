@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 
 from sidecar_install import (HEX,REV,safe_name,sha,stage,activate,verify,
-                             pointer,write_pointer,active_executable,read_json)
+                             pointer,write_pointer,active_executable,read_json,filesystem_path)
 from studio_layout import load,save,validate_runtime_profiles
 
 CHANNEL="mongrel-hud-advanced"
@@ -127,7 +127,7 @@ def validate_offer(offer):
 
 def extract_verified(archive,destination,offer,*,qualification=False):
     """Check outer digest and exact inventory before extracting any content."""
-    archive,destination=Path(archive),Path(destination)
+    archive,destination=filesystem_path(archive),filesystem_path(destination)
     validate_offer(offer)
     if archive.stat().st_size!=offer["size"] or sha(archive)!=offer["sha256"]:
         raise ValueError("Advanced HUD archive checksum mismatch")
@@ -166,7 +166,7 @@ def extract_verified(archive,destination,offer,*,qualification=False):
         return m
 
 def check_installed(folder,commit,*,qualification=False):
-    folder=Path(folder)
+    folder=filesystem_path(folder)
     m=valid_release(read_json(folder/MANIFEST,MAX_MANIFEST),qualification=qualification)
     if m["commit"]!=commit:raise ValueError("Installed HUD revision mismatch")
     # All official installed runtime files, not only the small launcher, are
@@ -209,7 +209,8 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
     This function deliberately does not launch anything or mutate the stable HUD.
     """
     validate_offer(offer)
-    root=Path(root)
+    original_root=Path(root)
+    archive,root=filesystem_path(archive),filesystem_path(root)
     versions=root/"versions"
     versions.mkdir(parents=True,exist_ok=True)
     current=pointer(root)
@@ -229,12 +230,12 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
         if not shared.exists(): raise ValueError("Shared Studio layout missing")
         validate_runtime_profiles(load(shared))
         write_pointer(root,{"schema":1,"active":m["commit"],"previous":current["active"]})
-        return target
+        return original_root/"versions"/offer["commit"]
     imported=None
     if shared.exists():
         validate_runtime_profiles(load(shared))
     elif import_layout is not None:
-        source=Path(import_layout)
+        source=filesystem_path(import_layout)
         if not source.is_file():
             raise ValueError("Selected previous Studio layout not found")
         imported=validate_runtime_profiles(load(source))
@@ -267,7 +268,7 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
         if not shared.exists():
             save(shared,starter)
         write_pointer(root,{"schema":1,"active":m["commit"],"previous":current["active"]})
-        return target
+        return original_root/"versions"/offer["commit"]
     except BaseException:
         if staged:
             try: still_inactive=pointer(root)["active"]!=offer["commit"]

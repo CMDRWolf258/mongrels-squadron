@@ -15,7 +15,7 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from sidecar_install import (CHANNEL,EXE,MANIFEST,MAX_ARCHIVE,MAX_MANIFEST,
-    REV,activate,active_executable,pointer,rollback,sha,stage,validate_manifest,verify)
+    REV,activate,active_executable,pointer,rollback,sha,stage,validate_manifest,verify,filesystem_path)
 
 from advanced_install import pack_qualification, launch_arguments, check_installed
 from studio_layout import defaults,save
@@ -159,6 +159,10 @@ def main():
             offer_file=work/"advanced-offer.json"
             offer_file.write_text(json.dumps(offer),encoding="utf-8")
             advanced_root=work/"advanced-installed"
+            advanced_root.mkdir()
+            # Model the actual owner's failed first install: a copied but
+            # obsolete launcher with no active build. It must be replaced.
+            (advanced_root/"MongrelHUDAdvanced.exe").write_bytes(b"Inert previous first-install launcher fixture")
             subprocess.run([str(setup),"--qualify-package",str(advanced),"--offer",
                 str(offer_file),"--root",str(advanced_root)],check=True,timeout=300,cwd=work,env=env)
             terms_proof=json.loads((advanced_root/"runtime-acceptance-qualification"/"proof.json").read_text(encoding="utf-8"))
@@ -166,6 +170,18 @@ def main():
             shortcuts=advanced_root/"shortcut-qualification"
             assert (advanced_root/"MongrelHUDAdvanced.exe").is_file()
             assert sha(advanced_root/"MongrelHUDAdvanced.exe")==sha(setup)
+            installed_sidecar=advanced_root/"versions"/commit/"sidecar"
+            side_root=active_executable(installed_sidecar).parent
+            side_manifest=verify(side_root,commit)
+            longest=max((side_root/n for n in side_manifest["files"]),key=lambda p:len(str(p)))
+            max_path_length=len(str(longest))
+            if sys.platform=="win32":
+                assert max_path_length>260
+                assert str(filesystem_path(longest)).startswith("\\\\?\\")
+            assert sha(longest)==side_manifest["files"][longest.relative_to(side_root).as_posix()]["sha256"]
+            long_path_proof={"maxInstalledPath":max_path_length,"extendedFilesystemPaths":sys.platform=="win32",
+                             "inactiveLauncherReplaced":True}
+            print(json.dumps({"longPathQualification":long_path_proof}),flush=True)
             updater_proof=json.loads((advanced_root/"updater-qualification.json").read_text(encoding="utf-8"))
             assert updater_proof=={"ok":True,"versionedUpdater":True,"sha256":sha(setup)}
             assert (shortcuts/"desktop"/"Mongrel HUD Advanced.lnk").is_file()
@@ -193,6 +209,7 @@ def main():
                 "artifacts":[frozen_inventory(candidate,evidence),frozen_inventory(setup,evidence)],
                 "qualificationOffer":offer,
                 "shortcutQualification":True,
+                "longPathQualification":long_path_proof,
                 "runtimeAcceptanceQualification":terms_proof,
                 "separateHudRuntimeQualification":True,
                 "versionedUpdaterQualification":True,

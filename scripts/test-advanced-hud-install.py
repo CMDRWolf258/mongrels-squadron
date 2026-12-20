@@ -6,7 +6,7 @@ import json,sys,zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
 from advanced_install import (pack_qualification,install_archive,launch_arguments,rollback,
     validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL,UPDATER,updater_arguments)
-from sidecar_install import CHANNEL as SIDE_CHANNEL,EXE,MANIFEST as SIDE_MANIFEST,sha,pointer
+from sidecar_install import CHANNEL as SIDE_CHANNEL,EXE,MANIFEST as SIDE_MANIFEST,sha,pointer,filesystem_path
 from studio_layout import defaults,replace_panel,save,load
 
 def rejected(action):
@@ -24,13 +24,17 @@ with TemporaryDirectory() as d:
     proof=src/"qualification.json"
     proof.write_text(json.dumps({**{k:True for k in PROOF_FLAGS},"userManagedRuntime":False}))
     notices=src/"notices";notices.mkdir();(notices/"fixture.txt").write_text("fixture notices")
+    LONG_MEMBER="_internal/"+("a"*85)+"/"+("b"*95)+".dat"
     def package(commit,sequence):
         renderer=src/(commit[:12]+".zip")
         content=("renderer-"+commit).encode()
+        # A deeply nested dependency mimics actual Qt QML paths. Its
+        # full installed path exceeds 260 chars on normal Windows profiles.
+        assets={EXE:content,LONG_MEMBER:b"long-path dependency fixture"}
         manifest={"schema":1,"commit":commit,"channel":SIDE_CHANNEL,
-                  "files":{EXE:{"size":len(content),"sha256":sha256(content).hexdigest()}}}
+                  "files":{name:{"size":len(data),"sha256":sha256(data).hexdigest()} for name,data in assets.items()}}
         with zipfile.ZipFile(renderer,"w") as z:
-            z.writestr(EXE,content)
+            for name,data in assets.items():z.writestr(name,data)
             z.writestr(SIDE_MANIFEST,json.dumps(manifest))
         outer=root/(commit[:12]+"-advanced.zip")
         updater=src/(commit[:12]+"-setup.exe");updater.write_bytes(("setup-"+commit).encode())
@@ -52,6 +56,10 @@ with TemporaryDirectory() as d:
     folder=install_archive(one,install,first,import_layout=old_layout,qualification=True)
     assert folder==install/"versions"/first["commit"]
     assert (folder/"_internal"/"library.dll").read_bytes()==b"replaceable runtime fixture"
+    long_file=folder/"sidecar"/"versions"/first["commit"]/LONG_MEMBER
+    assert len(str(long_file.absolute()))>260
+    assert filesystem_path(long_file).read_bytes()==b"long-path dependency fixture"
+    if sys.platform=="win32":assert str(filesystem_path(long_file)).startswith("\\\\?\\")
     assert load(install/"studio-layout.json")==edited
     assert launch_arguments(install,qualification=True)==[str(folder/HUD),"--run",
         "--sidecar-root",str(folder/"sidecar"),"--layout",str(install/"studio-layout.json")]
@@ -95,6 +103,9 @@ with TemporaryDirectory() as d:
     rejected(lambda:install_archive(bad,root/"bad-install",
         {**first,"sha256":sha(bad),"size":bad.stat().st_size},qualification=True))
     assert not (root/"escape").exists()
+    import shutil
+    # Clean the deep fixture through the same long-path-aware spelling.
+    shutil.rmtree(filesystem_path(install))
 print("Prebuilt archive verification, no compilation, owner layout import, update preservation, rollback and publication guard passed")
 
 from advanced_update import select,download,REPO,PREFIX,ASSET
@@ -199,3 +210,26 @@ with TemporaryDirectory() as d:
         assert not install.called;launch.assert_called_once_with(root)
     assert setup.take_in_app_result(root)["message"].startswith("Update not completed")
 print("In-app update preparation, verified headless handoff, restart and changed-offer rejection passed")
+
+
+# A copied bootstrap left by a failed first installation must not survive the
+# repaired install. Never replace the active installation's launcher.
+with TemporaryDirectory() as d:
+    root=Path(d);source=root/"new-setup.exe";source.write_bytes(b"new installer fixture")
+    target=root/setup.LAUNCHER;target.write_bytes(b"old inactive launcher fixture")
+    with patch.object(setup.sys,"frozen",True,create=True),patch.object(setup.sys,"executable",str(source)):
+        assert setup.stage_launcher(root,replace_uninstalled=True)==target
+        assert target.read_bytes()==source.read_bytes()
+        target.write_bytes(b"active launcher fixture")
+        from sidecar_install import write_pointer
+        write_pointer(root,{"schema":1,"active":"c"*40,"previous":None})
+        assert setup.stage_launcher(root,replace_uninstalled=True)==target
+        assert target.read_bytes()==b"active launcher fixture"
+try:
+    with setup.install_step("package extraction and verification"):
+        raise FileNotFoundError(2,"missing",r"C:\Users\Private Name\a\package.bin")
+except setup.InstallStepError as e:
+    assert "package extraction and verification" in str(e) and "FileNotFoundError" in str(e)
+    assert "path length" in str(e) and "Private Name" not in str(e)
+else:raise AssertionError("Installer did not report the failure phase")
+print("Inactive bootstrap repair, active bootstrap preservation and private phase-specific error passed")
