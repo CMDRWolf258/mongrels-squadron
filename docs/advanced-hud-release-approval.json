@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "d81762b3f7672a17e96d5c1404c2ba22a1f58a87",
-  "scopeSHA256": "2f8d20a1813691a74dacf209bc17af890704826446055bee9b76b4ce866bd476",
+  "reviewedRevision": "00372a41e4ae304610f6c1e6f4bc773b0b4e09dc",
+  "scopeSHA256": "f1976dc4c666b7649af76066c9eddc542318f2e33fc5cedb8f09de94d2b220f7",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-19-flight-survey-motion.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-19-independent-survey.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
