@@ -1490,6 +1490,10 @@ console.log("✓ Context Intelligence: explicit local signals, no automatic layo
  const sc={miningSession:s};
  const out=c.dataMiningSession(sc,true);
  assert.match(out,/Platinum/);assert.match(out,/SRV CARGO PICKUPS · ORIGIN UNVERIFIED/);assert.match(out,/Unknown/);assert.match(out,/&lt;Ring&gt;/);
+ assert.doesNotMatch(out,/Surface refinery/);
+ const mixed=c.dataMiningSession({miningSession:{...s,shipRefinedTons:1,surfaceRefinedTons:1}},true);
+ assert.match(mixed,/Ship refinery/);assert.match(mixed,/Surface refinery/);
+ assert.doesNotMatch(c.dataMiningSession({miningSession:{...s,shipRefinedTons:1,surfaceRefinedTons:2}},true),/Surface refinery/);
  assert.doesNotMatch(c.dataMiningSession(sc,false),/Platinum/);
  assert.match(c.dataMiningSession({},true),/Scout update required/);
  assert.equal(c.dataContext({connected:true,scout:sc}).suggestion,"Mining");

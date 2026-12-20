@@ -2219,6 +2219,7 @@ function dataMiningSession(sc,connected){
   var html='<h4>'+dataText(s.status==="active"?"ACTIVE MINING SESSION":"LAST MINING SESSION")+'</h4>'+
     dataRows([["System",s.system],["Started",s.startedAt],["Last collection",s.lastAt],["Ended by",s.endReason]])+
     dataMetrics([["Elapsed",duration(s.elapsedSeconds)],["Refined output",fmt(s.refinedTons," t")],["Refined rate",fmt(s.refinedPerHour," t/hr")]])+
+    (Number.isSafeInteger(s.shipRefinedTons)&&s.shipRefinedTons>=0&&Number.isSafeInteger(s.surfaceRefinedTons)&&s.surfaceRefinedTons>=0&&s.shipRefinedTons+s.surfaceRefinedTons===s.refinedTons&&s.refinedTons>0?dataRows([["Ship refinery",fmt(s.shipRefinedTons," t")],["Surface refinery",fmt(s.surfaceRefinedTons," t")]]):"")+
     '<h5>REFINED COMMODITIES</h5>'+ (dataArray(s.refined).length?dataRows(dataArray(s.refined).map(v=>[v.name,fmt(v.count," t")])):'<div class="data-sub">No refined commodities observed.</div>');
   if(dataArray(s.surfacePickups).length)html+='<h5>SRV CARGO PICKUPS · ORIGIN UNVERIFIED</h5>'+dataRows(s.surfacePickups.map(v=>[v.name,fmt(v.count," t")]))+'<div class="data-sub">Excluded from refined totals, rate and valuation; transfers are not new collection.</div>';
   var h=s.hold;

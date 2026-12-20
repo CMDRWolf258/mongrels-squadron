@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
 
 LISTS={"cargo":("items","missionNeeds","stolenItems"),"miningSession":("refined","surfacePickups")}
-FIELDS={"cargo":("cargoState","hold","free","limpets"),"miningSession":("miningState","elapsed","refined","rate","output","revenue")}
+FIELDS={"cargo":("cargoState","hold","free","limpets"),"miningSession":("miningState","elapsed","refined","rate","output","revenue","refinedSource")}
 
 def instrument_html(root,kind):
     if kind not in LISTS: raise ValueError("invalid_instrument")
@@ -65,13 +65,18 @@ def expected(frame,kind):
         state="KNOWN SHIP CARGO" if partial else "TRANSFER TRACKED" if d.get("transferTracked") is True else "OBSERVED HOLD"
         hold=("≥ " if partial else "")+qty(used)+(" / "+qty(capacity," t") if capacity is not None else " t")
         return {"cargoState":state,"hold":hold,"free":qty(d.get("free")," t"),"limpets":qty(d.get("limpets")," t")}
-    if not d: return dict.fromkeys(FIELDS[kind],"—")|{"miningState":"OFFLINE"}
+    if not d: return dict.fromkeys(FIELDS[kind],"—")|{"miningState":"OFFLINE","refinedSource":""}
     h,rem=divmod(d["elapsedSeconds"],3600)
     m,s=divmod(rem,60)
     revenue=d.get("revenuePerHour")
+    ship,surface=d.get("shipRefinedTons"),d.get("surfaceRefinedTons")
+    source=""
+    if type(ship) is int and type(surface) is int and ship>=0 and surface>=0 and ship+surface==d["refinedTons"] and ship+surface>0:
+        source=" · ".join(v for v in ("SHIP "+qty(ship," t") if ship else "",
+                                     "SURFACE "+qty(surface," t") if surface else "") if v)
     return {"miningState":"ACTIVE" if d["status"]=="active" else "LAST SESSION",
         "elapsed":f"{h:02d}:{m:02d}:{s:02d}","refined":qty(d["refinedTons"]," t"),
-        "rate":qty(d.get("refinedPerHour")," t/h"),
+        "rate":qty(d.get("refinedPerHour")," t/h"),"refinedSource":source,
         "output":qty(d.get("outputValue")," Cr") if d.get("priceSource") else "—",
         "revenue":qty(revenue," Cr/h")+" · estimated" if d.get("priceSource") and revenue is not None else "—"}
 

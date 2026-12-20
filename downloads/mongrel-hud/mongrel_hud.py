@@ -8801,6 +8801,10 @@ class MongrelHudApp:
         duration = f"{elapsed//3600:02}:{elapsed//60%60:02}:{elapsed%60:02}" if type(elapsed) is int and elapsed >= 0 else "Unknown"
         lines = [("ACTIVE" if s["status"]=="active" else "LAST SESSION") + " · " + duration,
                  f"Refined: {number(s.get('refinedTons'),' t')} · {number(s.get('refinedPerHour'),' t/h')}"]
+        ship,surface=s.get("shipRefinedTons"),s.get("surfaceRefinedTons")
+        if type(ship) is int and type(surface) is int and ship>=0 and surface>=0 and ship+surface==s.get("refinedTons") and ship+surface>0:
+            lines.append(" · ".join(v for v in (f"Ship {ship:,} t" if ship else "",
+                                                 f"Surface {surface:,} t" if surface else "") if v))
         for item in (s.get("refined") or [])[:4]:
             if isinstance(item,dict):
                 lines.append(f"{str(item.get('name') or 'Commodity')[:38]} · {number(item.get('count'),' t')}")

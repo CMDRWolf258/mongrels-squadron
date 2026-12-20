@@ -26,7 +26,7 @@ except Exception:  # EDMC supplies this; fallback keeps settings usable if impor
     monitor = None
 
 PLUGIN_NAME = "Mongrel Scout"
-PLUGIN_VERSION = "1.14.42"
+PLUGIN_VERSION = "1.14.43"
 VERSION = PLUGIN_VERSION
 MONGREL = "Regiment of Imperial Mongrels"
 DEFAULT_ENDPOINT = "https://mongrels-squadron.pages.dev/api/operations/scout-ingest"
@@ -3539,7 +3539,9 @@ class MiningSession:
                 s["active"] = False
                 s["ended"] = at
                 s["reason"] = "Scope changed" if changed_system or changed_ship else str(kind)
-        refined = kind == "MiningRefined" and not in_srv
+        # MiningRefined represents production in the ship or an SRV refinery.
+        # Transfers and raw material collection are never refinery output.
+        refined = kind == "MiningRefined"
         pickup = kind == "CollectCargo" and in_srv
         if not (refined or pickup) or not owner or not system or not address or not ship:
             return
@@ -3549,7 +3551,7 @@ class MiningSession:
         if not key or key in {"drones","limpet","limpets"} or qty is None:
             return
         if not self.session or not self.session["active"]:
-            self.session = {"active":True,"start":at,"last":at,"startedAt":entry["timestamp"],"lastAt":entry["timestamp"],"ended":None,"reason":"","system":str(system)[:140],"address":str(address or ""),"ship":str(ship or ""),"refined":{},"surface":{}}
+            self.session = {"active":True,"start":at,"last":at,"startedAt":entry["timestamp"],"lastAt":entry["timestamp"],"ended":None,"reason":"","system":str(system)[:140],"address":str(address or ""),"ship":str(ship or ""),"refined":{},"surface":{},"shipRefinedTons":0,"surfaceRefinedTons":0}
         s = self.session
         group = s["refined"] if refined else s["surface"]
         if key not in group and len(group) >= 128:
@@ -3562,6 +3564,8 @@ class MiningSession:
             s["reason"]="Observation limit reached"
             return
         item["count"] += qty
+        if refined:
+            s["surfaceRefinedTons" if in_srv else "shipRefinedTons"] += qty
         s["last"], s["lastAt"] = at, entry["timestamp"]
 
     def snapshot(self, cargo, now):
@@ -3573,14 +3577,14 @@ class MiningSession:
         total = sum(v["count"] for v in rows)
         elapsed = max(0, int((max(s["last"],now) if s["active"] else s["ended"]) - s["start"]))
         rate = round(total * 3600 / elapsed, 1) if total and elapsed >= 60 else None
-        result = {"status":"active" if s["active"] else "ended","startedAt":s["startedAt"],"lastAt":s["lastAt"],"endReason":s["reason"],"system":s["system"],"elapsedSeconds":elapsed,"refined":rows,"surfacePickups":surface,"refinedTons":total,"refinedPerHour":rate,"hold":None,"fillSeconds":None,"holdValue":None,"outputValue":None,"revenuePerHour":None,"priceSource":None}
+        result = {"status":"active" if s["active"] else "ended","startedAt":s["startedAt"],"lastAt":s["lastAt"],"endReason":s["reason"],"system":s["system"],"elapsedSeconds":elapsed,"refined":rows,"surfacePickups":surface,"refinedTons":total,"shipRefinedTons":s["shipRefinedTons"],"surfaceRefinedTons":s["surfaceRefinedTons"],"refinedPerHour":rate,"hold":None,"fillSeconds":None,"holdValue":None,"outputValue":None,"revenuePerHour":None,"priceSource":None}
         # Current ship inventory is not the session's mined output.
         cargo_at = self.stamp(cargo.get("updatedAt")) if isinstance(cargo, Mapping) else None
         if cargo_at is not None and s["last"] <= cargo_at <= now and s["active"] and cargo.get("vessel") == "Ship":
             used, capacity, free, limpets = (cargo.get(k) for k in ("used","capacity","free","limpets"))
             if all(type(v) is int and v >= 0 for v in (used,capacity,free,limpets)) and used <= capacity and free == capacity-used and limpets <= used:
                 result["hold"] = {"used":used,"capacity":capacity,"free":free,"limpets":limpets,"at":cargo["updatedAt"]}
-                if rate and not surface:
+                if rate and not surface and not s["surfaceRefinedTons"]:
                     result["fillSeconds"] = round(free / rate * 3600)
         q = self.quote
         if q and 0 <= now-q["at"] <= 21600:
