@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "3fb2e2c47b50a579d4421440ca4301fb264d6e76",
-  "scopeSHA256": "47dc0ef8ea98e4b5e424d7c393978c390cccffc1c525d004510369e9897d10e7",
+  "reviewedRevision": "b2c974f6a5d4e490b575f0118a19597521ee8959",
+  "scopeSHA256": "558ac9cc041ebaecc47106ba373a50d12a70c496cc16e6bb37507b637aabe47f",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-20-rhino-productivity.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-20-studio-responsiveness.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
