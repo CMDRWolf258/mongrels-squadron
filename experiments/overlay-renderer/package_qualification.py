@@ -35,6 +35,7 @@ def main():
             result["templates"].append(key)
         from qt_live_mining import mining_html
         from qt_live_survey import survey_html
+        from qt_live_survey_instruments import survey_instrument_html
         from qt_live_combat import combat_html,bounty_html
         from qt_live_carrier import carrier_html
         from qt_live_logistics import logistics_html
@@ -43,6 +44,7 @@ def main():
         from qt_live_scout_intel import intel_html
         from qt_live_alerts import alerts_html
         for html in (mining_html(root),survey_html(root),carrier_html(root),logistics_html(root),
+                     *(survey_instrument_html(root,k) for k in ("explorationSummary","exobiology")),
                      *(combat_html(root,k) for k in ("own","target")),bounty_html(root),
                      *(instrument_html(root,k) for k in ("cargo","miningSession")),
                      *(operations_html(root,k) for k in ("mission","trade")),
@@ -65,7 +67,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","target"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -199,6 +201,31 @@ def main():
                         t.status='ready';t.estimated=false;renderCarrier(f);const ready=$('phase').dataset.stage==='ready'&&$('evidence').textContent==='JOURNAL OBSERVED';
                         root.dataset.motion='off';t.status='cooldown';t.remainingSeconds=180;renderCarrier(f);const disabled=!phaseCue&&!carrierProgressCue;
                         return JSON.stringify({baseline,tick,locked,repeat,transit,estimated,ready,disabled});
+                    })()""",
+                    "explorationSummary": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,o=s.overview;
+                        renderSurveyInstruments(f);
+                        const figures=$('expKnown').textContent==='14 / 21'&&$('expSystemValue').textContent==='~4,650,000 Cr'&&$('expTotal').textContent==='~12,500,000 Cr';
+                        o.known=21;o.fssComplete=true;renderSurveyInstruments(f);
+                        const complete=$('expMeter').dataset.met==='true'&&$('expFss').textContent==='FSS COMPLETE';
+                        s.historicalOnly=true;delete s.expedition;delete s.biology;renderSurveyInstruments(f);
+                        const historical=$('expState').textContent==='HISTORICAL'&&$('expTotal').textContent==='—';
+                        renderSurveyInstruments({schema:1,connected:false});const offline=$('expSystem').textContent==='—'&&$('expMeter').hidden;
+                        return JSON.stringify({figures,complete,historical,offline});
+                    })()""",
+                    "exobiology": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,b=s.biology,root=document.documentElement;
+                        window.matchMedia=()=>({matches:false});root.dataset.motion='system';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
+                        const estimates=$('bioTotal').textContent==='~25,000,000 Cr'&&$('bioBonus').textContent==='~100,000,000 Cr'&&$('bioSold').textContent==='1,200,000 Cr';
+                        const bearing=$('bioBearing').textContent==='NEAREST SAMPLE BEARING 270° · NORTH REFERENCE';
+                        b.nearestMeters=510;renderSurveyInstruments(f);const met=$('bioDistance').dataset.met==='true';
+                        delete b.nearestMeters;delete b.nearestBearing;renderSurveyInstruments(f);
+                        const missing=$('bioMeter').hidden&&$('bioBearing').textContent==='—'&&$('bioDistance').textContent.includes('POSITION UNAVAILABLE');
+                        b.samples=3;delete b.requiredMeters;renderSurveyInstruments(f);const seg=$('bioSegments').querySelectorAll('i')[2],cue=seg.getAnimations()[0];
+                        const complete=!!cue&&$('bioDistance').textContent==='SAMPLE COMPLETE';renderSurveyInstruments(f);
+                        const repeat=seg.getAnimations()[0]===cue;root.dataset.motion='off';renderSurveyInstruments(f);const disabled=!seg.getAnimations().length;
+                        renderSurveyInstruments({schema:1,connected:false});const offline=$('bioSamples').textContent==='—'&&$('bioSold').textContent==='—';
+                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline});
                     })()""",
                     "dss": """(() => {
                         const f=JSON.parse(JSON.stringify(window.showcaseFixture)),s=f.survey,o=s.overview,b=s.biology,root=document.documentElement;

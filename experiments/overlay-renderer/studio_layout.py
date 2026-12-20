@@ -18,7 +18,10 @@ PANELS={
     "mission":"mission","trade":"trade","scoutBoard":"scoutboard",
     "scoutNearby":"scoutnearby","localIntel":None,
     "factionAlerts":"alerts","orderAlerts":"orderalerts","bounties":"bounties",
+    "explorationSummary":"surveyor","exobiology":"surveyor_bio",
 }
+SURVEY_KEYS=("explorationSummary","exobiology")
+LEGACY_KEYS=tuple(k for k in PANELS if k not in SURVEY_KEYS)
 MAX_BYTES=65536
 UNIFIED_LIMIT=10
 ROLLBACK_LIMIT=6
@@ -59,8 +62,8 @@ def validate(value):
     strict(value["profiles"],PROFILES)
     result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
     for profile,panels in value["profiles"].items():
-        if isinstance(panels,dict) and set(panels)==set(PANELS)-{"bounties"}:
-            panels={**panels,"bounties":default_panel()}
+        if isinstance(panels,dict) and set(panels) in (set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
+            panels={**panels,**{k:default_panel() for k in PANELS if k not in panels}}
         strict(panels,PANELS)
         cleaned={}
         for key,p in panels.items():
@@ -129,6 +132,10 @@ def extra_visibility_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-extra-visibility.json")
 
+def survey_layout_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-survey.json")
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -183,13 +190,38 @@ def load(path):
             base,extra=row["base"],row["extra"]
             if (not isinstance(base,list) or not isinstance(extra,list)
                     or len(base)>ROLLBACK_LIMIT or len(extra)>UNIFIED_LIMIT-ROLLBACK_LIMIT
-                    or any(type(k) is not str or k not in PANELS for k in base+extra)
+                    or any(type(k) is not str or k not in LEGACY_KEYS for k in base+extra)
                     or len(set(base+extra))!=len(base+extra)
                     or extra and len(base)!=ROLLBACK_LIMIT):
                 raise ValueError("invalid extra visibility settings")
             panels=result["profiles"][profile]
             if set(base)=={k for k,p in panels.items() if p["visible"]}:
                 for key in extra: panels[key]["visible"]=True
+    # Preserve the exact Build 80 settings format. New instruments are
+    # opt-in, and an older editor's changed selection wins on re-upgrade.
+    try:
+        with survey_layout_path(path).open("rb") as stream: raw=stream.read(MAX_BYTES+1)
+    except FileNotFoundError: raw=None
+    if raw is not None:
+        if len(raw)>MAX_BYTES: raise ValueError("survey layout too large")
+        ext=json.loads(raw)
+        strict(ext,("schema","profiles"))
+        if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported survey layout")
+        strict(ext["profiles"],PROFILES)
+        for profile,row in ext["profiles"].items():
+            strict(row,("base","panels"))
+            base=row["base"]
+            if (not isinstance(base,list) or len(base)>UNIFIED_LIMIT
+                    or any(type(k) is not str or k not in LEGACY_KEYS for k in base)
+                    or len(set(base))!=len(base)):
+                raise ValueError("invalid survey layout selection")
+            strict(row["panels"],SURVEY_KEYS)
+            panels=result["profiles"][profile]
+            matches=set(base)=={k for k in LEGACY_KEYS if panels[k]["visible"]}
+            for key,panel in row["panels"].items():
+                strict(panel,default_panel())
+                if type(panel["visible"]) is not bool: raise ValueError("invalid survey visibility")
+                panels[key]={**panel,"visible":panel["visible"] and matches}
     return validate(result)
 
 def save(path,layout):
@@ -201,16 +233,17 @@ def save(path,layout):
     rollback_profiles={}
     visibility={}
     for p,rows in clean["profiles"].items():
-        active=[k for k in PANELS if rows[k]["visible"]]
+        active=[k for k in LEGACY_KEYS if rows[k]["visible"]]
         baseline,extra=active[:ROLLBACK_LIMIT],active[ROLLBACK_LIMIT:]
         visibility[p]={"base":baseline,"extra":extra}
         rollback_profiles[p]={k:{**v,"visible":k in baseline} for k,v in rows.items()}
     legacy={**clean,"profiles":{p:{k:({**v,"motion":"system"} if k=="target" and v["motion"]=="on" else v)
-                                  for k,v in rows.items() if k!="bounties"} for p,rows in rollback_profiles.items()}}
+                                  for k,v in rows.items() if k in LEGACY_KEYS and k!="bounties"} for p,rows in rollback_profiles.items()}}
     target_motion=(json.dumps({"schema":1,"profiles":{p:rows["target"]["motion"]=="on"
                        for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     raw=(json.dumps(legacy,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
     extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in rollback_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
+    survey_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in LEGACY_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in SURVEY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     extra_visibility=(json.dumps({"schema":1,"profiles":visibility},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -230,4 +263,5 @@ def save(path,layout):
     write(target_motion_path(path),target_motion)
     write(extra_visibility_path(path),extra_visibility)
     write(path,raw)
+    write(survey_layout_path(path),survey_extension)
     return clean

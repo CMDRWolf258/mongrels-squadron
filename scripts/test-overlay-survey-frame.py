@@ -90,3 +90,37 @@ noadvisor=project({**data,"exploration":{**data["exploration"],"mappingAdvisor":
 assert noadvisor["advisorAvailable"] is False and not noadvisor["targets"] and noadvisor["overview"]
 assert "estimate" not in project({**data,"exploration":{**data["exploration"],"currentSystemValueCoverage":0}})["survey"]["overview"]
 print("Exploration figures, biological sample/nearest-distance scope, missing fixes, historical and advisory guards passed")
+
+from qt_live_survey_instruments import projection as instrument_projection,expected
+from qt_live_survey import projection as dss_projection
+assert b["nearestBearing"]==270
+assert "nearestBearing" not in project({**data,"status":{**data["status"],"timestamp":"2026-12-14T23:59:00Z"}})["survey"]["biology"]
+expedition={"active":True,"startedAt":"2026-12-14T20:00:00Z","estimate":12500000,"countedScans":42,"countedMaps":9,
+    "valueMeaning":"estimated_new_scan_and_mapping_gains_not_guaranteed_unsold",
+    "exobiology":{"completedSpecies":4,"estimatedBase":25000000,"potentialFirstLoggedBonus":100000000,"confirmedVistaSales":1200000,"uncertainValues":1,
+        "basis":"completed_since_start_not_proof_of_unsold","bonusBasis":"possible_first_logged_if_eligible","salesBasis":"sold_during_expedition_not_origin_reconciled"}}
+d={**data,"exploration":{**data["exploration"],"expedition":expedition}}
+s=project(d)["survey"]
+assert s["expedition"]["estimate"]==12500000 and s["expedition"]["exobiology"]["confirmedVistaSales"]==1200000
+packet={**nav,"survey":s,"presentationPanels":["survey","explorationSummary","exobiology"]}
+assert decode(encode(packet))==packet
+assert "overview" not in dss_projection(packet)["survey"] and "biology" not in dss_projection(packet)["survey"]
+assert "overview" in dss_projection({**packet,"presentationPanels":["survey"]})["survey"]
+ex=expected(instrument_projection(packet,"explorationSummary"),"explorationSummary")
+bio_values=expected(instrument_projection(packet,"exobiology"),"exobiology")
+assert ex["expTotal"]=="~12,500,000 Cr" and ex["expKnown"]=="14 / 21"
+assert bio_values["bioSamples"]=="2 / 3" and bio_values["bioBearing"]=="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE"
+assert bio_values["bioSold"]=="1,200,000 Cr" and bio_values["bioBonus"]=="~100,000,000 Cr"
+for bad in ({"startedAt":"2027-01-01T00:00:00Z"},{"active":True,"startedAt":None}):
+    assert "expedition" not in project({**d,"exploration":{**d["exploration"],"expedition":{**expedition,**bad}}})["survey"]
+no_basis={**expedition,"valueMeaning":"unknown","exobiology":{**expedition["exobiology"],"bonusBasis":"unknown","salesBasis":"unknown"}}
+safe=project({**d,"exploration":{**d["exploration"],"expedition":no_basis}})["survey"]["expedition"]
+assert "estimate" not in safe and "potentialFirstLoggedBonus" not in safe["exobiology"] and "confirmedVistaSales" not in safe["exobiology"]
+assert "expedition" not in project({**d,"exploration":{**d["exploration"],"historicalOnly":True}})["survey"]
+# Receiver rejects bogus raw values/coordinates even if the frame is otherwise valid.
+forged={**s,"biology":{**s["biology"],"nearestBearing":360,"samplePositions":[{"latitude":0}]},
+    "expedition":{**s["expedition"],"estimate":True,"exobiology":{"confirmedVistaSales":-1,"estimatedBase":9007199254740992}}}
+sanitized=decode(encode({**packet,"survey":forged}))["survey"]
+assert "nearestBearing" not in sanitized["biology"] and "samplePositions" not in sanitized["biology"]
+assert "estimate" not in sanitized["expedition"] and "exobiology" not in sanitized["expedition"]
+print("Dedicated survey projections, nearest return bearing, separate expedition gains/sales, history and receiver validation passed")
