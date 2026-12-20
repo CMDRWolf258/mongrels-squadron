@@ -13,7 +13,7 @@ import time
 from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
-from mining_frame import sanitize_mining_navigation
+from mining_frame import target_projection
 from survey_frame import survey_frame
 from combat_frame import combat_frame, sanitize_bounties
 from carrier_frame import carrier_frame
@@ -114,6 +114,50 @@ def capture_carrier(app):
         if "carrier" in result: result["_ownerScope"]=owner_id
         return result
 
+def capture_mining_selection(app):
+    """Snapshot pinned target or current manual selection outside the HUD lock.
+
+    Never call active_* or render callbacks: those mutate selection and depend
+    on separate legacy canvases. A new Scout poll cannot invalidate a target;
+    its scope is checked again when guidance is calculated.
+    """
+    from copy import deepcopy
+    with app.store.lock:
+        data=app.store.data
+        target=data.get("miningBrowserPendingNavigation")
+        if not isinstance(target,dict):
+            target=data.get("miningBrowserNavigation")
+        if isinstance(target,dict) and target:
+            return deepcopy(target),True
+    with app.lock:
+        state=app.snapshot.data
+        if not app.snapshot.connected:
+            return {},False
+        # Immutable detached scope; helpers never consult a second system.
+        state={key:deepcopy(state.get(key)) for key in ("system","status")}
+    if not mapping(state.get("status")).get("bodyName"):
+        return {},False
+    methods=[getattr(app,key,None) for key in ("sites_for_current_body","centers_for_current_body","_mining_selection")]
+    if not all(callable(method) for method in methods):
+        return {},False
+    sites,centers,selection=[method(state) for method in methods]
+    signal,site_id=selection
+    signals={row.get("signal") for row in sites+centers if type(row.get("signal")) is int and 1<=row["signal"]<=999}
+    if signal not in signals:
+        signal=next(iter(signals)) if len(signals)==1 else None
+    if signal is None:
+        return {},False
+    deposits=[row for row in sites if row.get("signal")==signal]
+    deposit=next((row for row in deposits if row.get("id")==site_id),None)
+    if deposit is None and len(deposits)==1:
+        deposit=deposits[0]
+    center=next((row for row in centers if row.get("signal")==signal),None)
+    system=mapping(state.get("system"))
+    return {"systemAddress":system.get("address"),"systemName":system.get("name"),
+            "body":mapping(state.get("status")).get("bodyName"),"signal":signal,
+            "center":center,"deposit":deposit},False
+
+
 def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None):
     """Capture projected panels against the same Scout observation."""
     unified=selected is not None
@@ -153,25 +197,20 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     with app.lock:
         bounty_state=dict(app.snapshot.data) if show_bounties else {}
     bounty=app.bounty_ledger(bounty_state) if show_bounties else None
-    # Read selection outside HUD lock (saved settings acquire store lock).
-    get_mining_intent=getattr(app,"mining_browser_navigation_status",None)
-    intent=get_mining_intent() if want("miningCompass",surface_mode) and callable(get_mining_intent) else None
+    # Selection and coordinates are separate: read the selected record once,
+    # then compute both bearings against the latest single Scout snapshot.
+    mining_selection,from_browser=capture_mining_selection(app) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
         frame = capture_navigation(app)
         if frame["connected"]:
-            mining = surface.current() if want("miningCompass",surface_mode) else {}
-            selected_intent=sanitize_mining_navigation(intent,True)
-            if selected_intent is not None:
-                frame["miningNavigation"]=selected_intent
-            if mining.get("connected") is True and "mining" in mining:
-                observed=mining["mining"]
-                if not selected_intent or (selected_intent["status"]=="active"
-                        and observed.get("signal")==selected_intent["signal"]
-                        and str(observed.get("body","")).replace(" ","").casefold()==selected_intent["body"].replace(" ","").casefold()):
-                    frame["mining"]=observed
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+            if (show_mining if unified else want("miningCompass",surface_mode)):
+                mining=target_projection(app.snapshot.data,mining_selection,connected=True,age=age,browser=from_browser)
+                for key in ("mining","miningNavigation"):
+                    if key in mining:
+                        frame[key]=mining[key]
             if (show_survey or show_exploration or show_biology or show_body or show_discoveries) and mapping(app.target_scan_status).get("phase")!="capturing":
                 survey=survey_frame(app.snapshot.data,connected=True,age=age)
                 if "survey" in survey:
@@ -302,8 +341,6 @@ class NavigationPreview:
         if self.watchdog is not None:
             self.health_reader=Thread(target=read_health,args=(self.proc.stdout,self.watchdog.lease),name='MongrelRendererHealth',daemon=True)
             self.health_reader.start()
-        if (self.unified and "miningCompass" in self.selected) or (not self.unified and not (self.combat or self.carrier or self.logistics or self.inventory or self.operations or self.intel or self.local_intel or self.alerts)):
-            self.app.surface_preview_observer=self.surface
         self.worker=Thread(target=self._produce,name="MongrelAdvancedOverlayPreview",daemon=True)
         self.worker.start()
     def _produce(self):
