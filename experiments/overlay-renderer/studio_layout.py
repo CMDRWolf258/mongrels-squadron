@@ -19,9 +19,12 @@ PANELS={
     "scoutNearby":"scoutnearby","localIntel":None,
     "factionAlerts":"alerts","orderAlerts":"orderalerts","bounties":"bounties",
     "explorationSummary":"surveyor","exobiology":"surveyor_bio",
+    "bodyIntelligence":None,"discoveryAlerts":None,
 }
 SURVEY_KEYS=("explorationSummary","exobiology")
-LEGACY_KEYS=tuple(k for k in PANELS if k not in SURVEY_KEYS)
+DISCOVERY_KEYS=("bodyIntelligence","discoveryAlerts")
+BUILD82_KEYS=tuple(k for k in PANELS if k not in DISCOVERY_KEYS)
+LEGACY_KEYS=tuple(k for k in BUILD82_KEYS if k not in SURVEY_KEYS)
 MAX_BYTES=65536
 UNIFIED_LIMIT=10
 ROLLBACK_LIMIT=6
@@ -62,7 +65,7 @@ def validate(value):
     strict(value["profiles"],PROFILES)
     result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
     for profile,panels in value["profiles"].items():
-        if isinstance(panels,dict) and set(panels) in (set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
+        if isinstance(panels,dict) and set(panels) in (set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
             panels={**panels,**{k:default_panel() for k in PANELS if k not in panels}}
         strict(panels,PANELS)
         cleaned={}
@@ -136,6 +139,10 @@ def survey_layout_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-survey.json")
 
+def discovery_layout_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-discovery.json")
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -199,29 +206,31 @@ def load(path):
                 for key in extra: panels[key]["visible"]=True
     # Preserve the exact Build 80 settings format. New instruments are
     # opt-in, and an older editor's changed selection wins on re-upgrade.
-    try:
-        with survey_layout_path(path).open("rb") as stream: raw=stream.read(MAX_BYTES+1)
-    except FileNotFoundError: raw=None
-    if raw is not None:
-        if len(raw)>MAX_BYTES: raise ValueError("survey layout too large")
-        ext=json.loads(raw)
-        strict(ext,("schema","profiles"))
-        if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported survey layout")
-        strict(ext["profiles"],PROFILES)
-        for profile,row in ext["profiles"].items():
-            strict(row,("base","panels"))
-            base=row["base"]
-            if (not isinstance(base,list) or len(base)>UNIFIED_LIMIT
-                    or any(type(k) is not str or k not in LEGACY_KEYS for k in base)
-                    or len(set(base))!=len(base)):
-                raise ValueError("invalid survey layout selection")
-            strict(row["panels"],SURVEY_KEYS)
-            panels=result["profiles"][profile]
-            matches=set(base)=={k for k in LEGACY_KEYS if panels[k]["visible"]}
-            for key,panel in row["panels"].items():
-                strict(panel,default_panel())
-                if type(panel["visible"]) is not bool: raise ValueError("invalid survey visibility")
-                panels[key]={**panel,"visible":panel["visible"] and matches}
+    for extension_path,base_keys,extension_keys in ((survey_layout_path(path),LEGACY_KEYS,SURVEY_KEYS),
+            (discovery_layout_path(path),BUILD82_KEYS,DISCOVERY_KEYS)):
+        try:
+            with extension_path.open("rb") as stream: raw=stream.read(MAX_BYTES+1)
+        except FileNotFoundError: raw=None
+        if raw is not None:
+            if len(raw)>MAX_BYTES: raise ValueError("instrument layout too large")
+            ext=json.loads(raw)
+            strict(ext,("schema","profiles"))
+            if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported instrument layout")
+            strict(ext["profiles"],PROFILES)
+            for profile,row in ext["profiles"].items():
+                strict(row,("base","panels"))
+                base=row["base"]
+                if (not isinstance(base,list) or len(base)>UNIFIED_LIMIT
+                        or any(type(k) is not str or k not in base_keys for k in base)
+                        or len(set(base))!=len(base)):
+                    raise ValueError("invalid instrument layout selection")
+                strict(row["panels"],extension_keys)
+                panels=result["profiles"][profile]
+                matches=set(base)=={k for k in base_keys if panels[k]["visible"]}
+                for key,panel in row["panels"].items():
+                    strict(panel,default_panel())
+                    if type(panel["visible"]) is not bool: raise ValueError("invalid instrument visibility")
+                    panels[key]={**panel,"visible":panel["visible"] and matches}
     return validate(result)
 
 def save(path,layout):
@@ -244,6 +253,7 @@ def save(path,layout):
     raw=(json.dumps(legacy,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
     extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in rollback_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
     survey_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in LEGACY_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in SURVEY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
+    discovery_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD82_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     extra_visibility=(json.dumps({"schema":1,"profiles":visibility},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -264,4 +274,5 @@ def save(path,layout):
     write(extra_visibility_path(path),extra_visibility)
     write(path,raw)
     write(survey_layout_path(path),survey_extension)
+    write(discovery_layout_path(path),discovery_extension)
     return clean

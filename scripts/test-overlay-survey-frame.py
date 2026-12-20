@@ -124,3 +124,97 @@ sanitized=decode(encode({**packet,"survey":forged}))["survey"]
 assert "nearestBearing" not in sanitized["biology"] and "samplePositions" not in sanitized["biology"]
 assert "estimate" not in sanitized["expedition"] and "exobiology" not in sanitized["expedition"]
 print("Dedicated survey projections, nearest return bearing, separate expedition gains/sales, history and receiver validation passed")
+
+# New body and discovery projections are bounded and scope-checked. Reuse the
+# actual persistent ledger body/alert/genus field names, not community hints.
+from copy import deepcopy
+world={"bodyId":"3","systemAddress":system["address"],"name":bio_body,"planetClass":"High metal content body",
+       "lastDataAcquiredAt":"2026-12-14T23:59:30Z","personallyScanned":True,"personallyMapped":False,
+       "landable":True,"terraformState":"Terraformable","surfaceGravity":9.80665*.42,"surfaceTemperature":189,
+       "distanceLs":420,"signals":[{"type":"Biological","count":3}],"atmosphere":"Thin carbon dioxide atmosphere",
+       "currentValue":91000,"mappingGainMin":250000,"mappingGainMax":320000}
+alert={"kind":"hmc_bio","name":bio_body,"timestamp":"2026-12-14T23:59:30Z","biologicalSignals":3,"bodyId":"3"}
+x=deepcopy(d);x["exploration"].update(bodies=[world],explorationAlerts=[alert,alert],
+    explorationAlertCounts={"first_discovery_system":0,"first_discovery_body":0,"hmc_bio":1})
+x["exploration"]["mappingAdvisor"]["targets"][2]["tier"]="high"
+br=x["exploration"]["exobiology"]["biologicalBodies"][0]
+br["confirmedGenuses"]=[{"name":"Bacterium"}]
+br["genusOverview"]=[
+    {"genus":"Stratum","species":"Stratum Tectonicas","exact":True,"sampleStatus":"sampling","rangeCoverage":"identified_species","minBase":19010800,"maxBase":19010800},
+    {"genus":"Bacterium","exact":False,"rangeCoverage":"partial_habitat_catalog","minBase":1000000,"maxBase":4000000},
+    {"genus":"Tussock","exact":False,"rangeCoverage":"unfiltered_published_genus","minBase":1000000,"maxBase":9000000},
+    {"genus":"Falsely claimed","exact":True,"sampleStatus":"completed","rangeCoverage":"identified_species"}]
+p=project(x)["survey"]
+assert p["bodyIntel"]["focus"]=="surface" and p["bodyIntel"]["gravityG"]==.42 and p["bodyIntel"]["bioSignals"]==3
+assert p["discoveries"]["count"]==1 and len(p["discoveries"]["events"])==1 and p["discoveries"]["valuable"]["dssGainMin"]==300000
+assert [r["status"] for r in p["biology"]["roster"]]==["sampling","genus_confirmed","possible_genus"]
+assert "species" not in p["biology"]["roster"][1] and "bodyId" not in str(p["bodyIntel"])
+packet={**nav,"survey":p,"presentationPanels":["bodyIntelligence","discoveryAlerts"]}
+assert decode(encode(packet))==packet
+assert expected(instrument_projection(packet,"bodyIntelligence"),"bodyIntelligence")["bodyGravity"]=="0.42 g"
+assert "SPECIES UNKNOWN" in expected(instrument_projection(packet,"discoveryAlerts"),"discoveryAlerts")["discoveryRows"]
+assert "DSS GENUS · SPECIES UNKNOWN" in expected(instrument_projection(packet,"exobiology"),"exobiology")["bioRoster"]
+dest={"name":bio_body,"bodyId":3,"systemAddress":system["address"]}
+transit={**x,"status":{**x["status"],"hasLatLong":False,"onFootOnPlanet":False,"destination":dest}}
+assert project(transit)["survey"]["bodyIntel"]["focus"]=="destination"
+assert project(transit)["survey"]["biology"]["focus"]=="destination"
+assert "nearestMeters" not in project(transit)["survey"]["biology"]
+unknown={**transit,"status":{**transit["status"],"destination":{**dest,"name":"Unscanned station"}}}
+assert project(unknown)["survey"]["bodyIntel"]=={"name":"Unscanned station","focus":"destination"}
+assert project({**transit,"status":{**transit["status"],"timestamp":"2026-12-14T23:00:00Z"}})["survey"]["bodyIntel"]["focus"]=="last_observed"
+foreign=deepcopy(x);foreign["exploration"]["bodies"][0]["systemAddress"]="123"
+assert project(foreign)["survey"]["bodyIntel"]=={"name":bio_body,"focus":"surface"}
+historic=deepcopy(x);historic["exploration"]["historicalOnly"]=True
+assert not {"bodyIntel","discoveries","biology"}.intersection(project(historic)["survey"])
+bad=deepcopy(x);bad["exploration"]["explorationAlerts"]=[{**alert,"timestamp":"2027-01-01T00:00:00Z"},{**alert,"biologicalSignals":False}]
+bad["exploration"]["explorationAlertCounts"]={}
+assert not project(bad)["survey"]["discoveries"]["events"]
+unsafe=deepcopy(packet);unsafe["survey"]["bodyIntel"]["personallyScanned"]=False
+unsafe["survey"]["bodyIntel"]["gravityG"]=float("nan")
+# Receiver strips unjustified credit / scan estimates and raw data.
+from survey_frame import sanitize_survey
+clean=sanitize_survey(unsafe["survey"],unsafe)["bodyIntel"]
+assert not {"gravityG","currentValue","mappingGainMin"}.intersection(clean)
+assert not {"bodyIntel","discoveries"}.intersection(dss_projection({**packet,"presentationPanels":["survey","bodyIntelligence","discoveryAlerts"]})["survey"])
+print("Discovery alerts, scoped body intelligence, biological genus certainty, native display strings, and receiver validation passed")
+
+# Exercise the actual Scout-produced payload. In particular, an unmapped
+# Scan does not set personallyMapped=False; the derived mappingStatus is
+# the source of that distinction. Do not require a made-up explicit flag.
+import tempfile
+from contextlib import ExitStack
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"downloads/mongrel-scout"))
+from surveyor import Surveyor
+with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+    # SQLite's transaction context manager does not close the connection.
+    # Deterministically close fixture handles before Windows removes the DB.
+    class FixtureSurveyor(Surveyor):
+        def _connect(self):
+            connection=super()._connect()
+            stack.callback(connection.close)
+            return connection
+    ledger=FixtureSurveyor(Path(tmp)/"fixture.sqlite3")
+    addr=1234567;sysname="Synthetic test system";worldname=sysname+" 1"
+    def apply(event,second,**fields):
+        return ledger.apply("Synthetic commander",{"event":event,"timestamp":f"2026-12-14T23:59:{second:02}Z",
+            "StarSystem":sysname,"SystemAddress":addr,**fields})
+    apply("FSDJump",30)
+    apply("Scan",31,BodyID=1,BodyName=worldname,ScanType="Detailed",PlanetClass="High metal content body",
+          Landable=True,SurfaceGravity=4.118793,SurfaceTemperature=189,Atmosphere="thin carbon dioxide atmosphere",
+          MassEM=1.2,TerraformState="Terraformable",DistanceFromArrivalLS=420,WasDiscovered=False,WasMapped=False)
+    apply("FSSBodySignals",32,BodyID=1,BodyName=worldname,Signals=[{"Type":"$SAA_SignalType_Biological;","Count":3}])
+    observed=apply("SAASignalsFound",33,BodyID=1,BodyName=worldname,
+        Signals=[{"Type":"$SAA_SignalType_Biological;","Count":3}],
+        Genuses=[{"Genus":"$Codex_Ent_Bacterial_Genus_Name;","Genus_Localised":"Bacterium"}])
+    status={"timestamp":"2026-12-14T23:59:55Z","systemAddress":str(addr),
+        "destination":{"bodyId":1,"systemAddress":str(addr),"name":worldname}}
+    def display(payload):return project({"system":payload["system"],"exploration":payload,"status":status})["survey"]
+    assert "personallyMapped" not in observed["bodies"][0]
+    projected=display(observed)
+    assert projected["bodyIntel"]["mappingGainMin"]==observed["bodies"][0]["mappingGainMin"]>0
+    assert projected["bodyIntel"]["personallyMapped"] is False and projected["bodyIntel"]["focus"]=="destination"
+    assert {r["kind"] for r in projected["discoveries"]["events"]}=={"first_discovery_body","hmc_bio"}
+    assert projected["biology"]["roster"][0]["status"]=="genus_confirmed"
+    mapped=display(apply("SAAScanComplete",34,BodyID=1,BodyName=worldname,ProbesUsed=2,EfficiencyTarget=3))
+    assert mapped["bodyIntel"]["personallyMapped"] is True and "mappingGainMin" not in mapped["bodyIntel"]
+print("Actual Scout journal-to-ledger-to-HUD replay: scan, first-discovery, HMC, DSS genus, mapped transition passed")

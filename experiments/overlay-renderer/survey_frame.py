@@ -40,11 +40,183 @@ def sanitize_overview(value):
     if type(row.get("fssComplete")) is bool: clean["fssComplete"]=row["fssComplete"]
     return clean or None
 
+# Only explicit local journal observations are shown. This layer never
+# infers a first footfall, a purchaseable payout or the identity of a species.
+DISCOVERY_KINDS=("first_discovery_system","first_discovery_body","hmc_bio")
+ROSTER_STATUS=("completed","sampling","identified","genus_confirmed","possible_genus")
+ROSTER_COVERAGE=("identified_species","partial_habitat_catalog","unfiltered_published_genus","unmodeled_genus")
+def sanitize_roster(value):
+    if not isinstance(value,list) or len(value)>4:return []
+    result=[]
+    for raw in value:
+        r=mapping(raw); genus=label(r.get("genus")); species=label(r.get("species"))
+        state=r.get("status"); coverage=r.get("coverage")
+        if not genus or state not in ROSTER_STATUS or coverage not in ROSTER_COVERAGE:continue
+        exact=state in ROSTER_STATUS[:3]
+        if exact!=(species is not None) or exact!=(coverage=="identified_species"):continue
+        out={"genus":genus,"status":state,"coverage":coverage}
+        if exact:out["species"]=species
+        lo=integer(r.get("minBase"),0,MAX_SAFE);hi=integer(r.get("maxBase"),0,MAX_SAFE)
+        if lo is not None and hi is not None and lo<=hi and (not exact or lo==hi):
+            out.update(minBase=lo,maxBase=hi)
+        if genus.casefold() not in {v["genus"].casefold() for v in result}:result.append(out)
+    return result
+
+def _roster(body):
+    raw=body.get("genusOverview")
+    if not isinstance(raw,list) or len(raw)>200:return [],0
+    confirmed=body.get("confirmedGenuses")
+    confirmed={v.casefold() for r in confirmed if (v:=label(mapping(r).get("name")))} if isinstance(confirmed,list) else set()
+    rows=[]
+    for item in raw:
+        r=mapping(item);genus=label(r.get("genus"))
+        if not genus:continue
+        if r.get("exact") is True:
+            state=r.get("sampleStatus")
+        elif r.get("exact") is False:
+            state="genus_confirmed" if genus.casefold() in confirmed else "possible_genus"
+        else:continue
+        cleaned=sanitize_roster([{"genus":genus,"species":r.get("species"),"status":state,
+           "coverage":r.get("rangeCoverage"),"minBase":r.get("minBase"),"maxBase":r.get("maxBase")}])
+        if cleaned and genus.casefold() not in {v["genus"].casefold() for v in rows}:rows+=cleaned
+    # Active and identified specimens first, then outstanding confirmed
+    # genera, then predictions, then completed specimens.
+    priority={"sampling":0,"identified":1,"genus_confirmed":2,"possible_genus":3,"completed":4}
+    rows.sort(key=lambda r:(priority[r["status"]],r["genus"].casefold()))
+    return rows[:4],max(0,len(rows)-4)
+
+def body_id(value):
+    if type(value) not in (int,str):return None
+    raw=str(value)
+    return int(raw) if re.fullmatch(r"[0-9]{1,10}",raw) and int(raw)<=2**31-1 else None
+
+def _gain(row,low_key,high_key):
+    lo=integer(row.get(low_key),1,MAX_SAFE);hi=integer(row.get(high_key),1,MAX_SAFE)
+    return (lo,hi) if lo is not None and hi is not None and lo<=hi else None
+
+def sanitize_body(value,historical):
+    r=mapping(value); name=label(r.get("name")); focus=r.get("focus")
+    if historical or not name or focus not in ("surface","destination","last_observed"):return None
+    out={"name":name,"focus":focus}
+    for key in ("planetClass","atmosphere","starType","terraformState"):
+        v=label(r.get(key))
+        if v:out[key]=v
+    for key in ("landable","personallyScanned","personallyMapped"):
+        if type(r.get(key)) is bool:out[key]=r[key]
+    for key,hi in (("gravityG",100000),("temperatureK",1e9),("distanceLs",1e12)):
+        v=number(r.get(key),0,hi)
+        if v is not None:out[key]=v
+    signals=integer(r.get("bioSignals"),0,1000000)
+    if signals is not None:out["bioSignals"]=signals
+    if out.get("personallyMapped") is True or out.get("personallyScanned") is True:
+        value=integer(r.get("currentValue"),0,MAX_SAFE)
+        if value is not None:out["currentValue"]=value
+    if out.get("personallyScanned") is True and out.get("personallyMapped") is False:
+        gain=_gain(r,"mappingGainMin","mappingGainMax")
+        if gain:out.update(mappingGainMin=gain[0],mappingGainMax=gain[1])
+    return out
+
+def _body_intel(survey,snapshot,system,historical,now):
+    if historical:return None
+    raw=survey.get("bodies")
+    if not isinstance(raw,list) or len(raw)>1000:return None
+    scoped=[]
+    for item in raw:
+        r=mapping(item);stamp=observed_time(r.get("lastDataAcquiredAt"))
+        if (address(r.get("systemAddress"))==address(system.get("address")) and body_id(r.get("bodyId")) is not None
+                and label(r.get("name")) and stamp is not None and stamp<=now
+                and (r.get("personallyScanned") is True or r.get("personallyMapped") is True)):
+            scoped.append((r,stamp))
+    status=mapping(snapshot.get("status"));when=observed_time(status.get("timestamp"))
+    fresh_status=when is not None and 0<=(now-when).total_seconds()<=30
+    current=label(status.get("bodyName"))
+    dest=mapping(status.get("destination")); selected=None;focus="last_observed"
+    if fresh_status and status.get("hasLatLong") is True and current and address(status.get("systemAddress"))==address(system.get("address")):
+        matches=[r for r,_ in scoped if r["name"].casefold()==current.casefold()]
+        if len(matches)==1:selected=matches[0];focus="surface"
+        else:return {"name":current,"focus":"surface"}
+    elif fresh_status and address(dest.get("systemAddress"))==address(system.get("address")) and body_id(dest.get("bodyId")) is not None:
+        did=body_id(dest.get("bodyId"));dn=label(dest.get("name"))
+        matches=[r for r,_ in scoped if body_id(r["bodyId"])==did]
+        # Destinations can also be stations or installations. Do not
+        # associate one with a planet just because the ID is reused.
+        if len(matches)==1 and dn and matches[0]["name"].casefold()==dn.casefold():
+            selected=matches[0];focus="destination"
+        elif dn:return {"name":dn,"focus":"destination"}
+    if selected is None:
+        if not scoped:return None
+        selected=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold()))[0]
+    r=selected
+    out={**r,"focus":focus}
+    # Scout omits personallyMapped entirely until a personal DSS completes.
+    # Its computed mappingStatus distinguishes that absence from a mapped
+    # record; mirror the existing ledger's own ownership interpretation.
+    if "personallyMapped" not in r and r.get("mappingStatus") in ("previously_mapped","potential_first_mapping","unknown","not_applicable"):
+        out["personallyMapped"]=False
+    g=number(r.get("surfaceGravity"),0,980665)
+    if g is not None:out["gravityG"]=round(g/9.80665,2)
+    out["temperatureK"]=r.get("surfaceTemperature")
+    signals=r.get("signals")
+    if isinstance(signals,list) and len(signals)<=100:
+        counts=[integer(mapping(x).get("count"),0,1000000) for x in signals
+            if "biolog" in str(mapping(x).get("type","")).casefold()]
+        if None not in counts:out["bioSignals"]=sum(counts)
+    return sanitize_body(out,False)
+
+def sanitize_discoveries(value,historical):
+    if historical:return None
+    r=mapping(value);raw=r.get("events")
+    if not isinstance(raw,list) or len(raw)>3:return None
+    events=[];seen=set()
+    for item in raw:
+        v=mapping(item);kind=v.get("kind");name=label(v.get("name"));stamp=observed_time(v.get("timestamp"))
+        if kind not in DISCOVERY_KINDS or not name or stamp is None or (kind,name.casefold()) in seen:continue
+        out={"kind":kind,"name":name,"timestamp":stamp.isoformat()};seen.add((kind,name.casefold()))
+        if kind=="hmc_bio":
+            signals=integer(v.get("signals"),1,1000000)
+            if signals is None:continue
+            out["signals"]=signals
+        events.append(out)
+    result={"events":events}
+    count=integer(r.get("count"),len(events),1000000)
+    if count is not None:result["count"]=count
+    target=mapping(r.get("valuable"))
+    name=label(target.get("name")); gain=_gain(target,"dssGainMin","dssGainMax")
+    if name and gain and gain[0]>=200000:result["valuable"]={"name":name,"dssGainMin":gain[0],"dssGainMax":gain[1]}
+    return result
+
+def _discoveries(survey,advisor,historical,now):
+    if historical:return None
+    raw=survey.get("explorationAlerts")
+    events=[];seen=set()
+    if isinstance(raw,list) and len(raw)<=512:
+        for item in raw:
+            r=mapping(item); stamp=observed_time(r.get("timestamp"))
+            if stamp is None or stamp>now or r.get("kind") not in DISCOVERY_KINDS:continue
+            row=sanitize_discoveries({"events":[{"kind":r["kind"],"name":r.get("name"),"timestamp":stamp.isoformat(),
+                "signals":r.get("biologicalSignals")}]},False)["events"]
+            if row:
+                key=(row[0]["kind"],row[0]["name"].casefold())
+                if key not in seen:events+=row;seen.add(key)
+    events.sort(key=lambda x:observed_time(x["timestamp"]),reverse=True)
+    totals=mapping(survey.get("explorationAlertCounts"))
+    nums=[integer(totals.get(k),0,1000000) for k in DISCOVERY_KINDS]
+    count=max(len(events),sum(nums)) if None not in nums else len(events)
+    targets=advisor.get("targets")
+    valuable=None
+    if advisor.get("rankingBasis")==BASIS and isinstance(targets,list) and len(targets)<=8:
+        for item in targets:
+            r=mapping(item); gain=_gain(r,"dssGainMin","dssGainMax")
+            if r.get("tier")=="high" and label(r.get("name")) and gain and gain[0]>=200000:
+                valuable=r;break
+    if not isinstance(raw,list) and valuable is None:return None
+    return sanitize_discoveries({"events":events[:3],"count":count,"valuable":valuable},False)
+
 def sanitize_biology(value,historical):
     if historical:return None
     row=mapping(value)
     body=label(row.get("body"))
-    if not body or row.get("focus") not in ("surface","last_observed"):
+    if not body or row.get("focus") not in ("surface","destination","last_observed"):
         return None
     result={"body":body,"focus":row["focus"]}
     signals=integer(row.get("signals"),0,1000000)
@@ -64,6 +236,11 @@ def sanitize_biology(value,historical):
                 bearing=number(row.get("nearestBearing"),0,360)
                 if bearing is not None and bearing<360 and nearest>0:
                     result["nearestBearing"]=bearing
+    roster=sanitize_roster(row.get("roster"))
+    if roster:
+        result["roster"]=roster
+        more=integer(row.get("rosterMore"),0,1000000)
+        if more is not None:result["rosterMore"]=more
     return result
 
 def _position(row):
@@ -125,6 +302,10 @@ def _biology(survey,snapshot,system,historical,now):
     if len(scoped)>1:return None
     body=scoped[0] if scoped else None
     focus="surface" if body else "last_observed"
+    dest=mapping(status.get("destination"));dn=label(dest.get("name"));did=body_id(dest.get("bodyId"))
+    if body is None and not historical and not fix and dn and did is not None and when is not None and 0<=(now-when).total_seconds()<=30 and address(dest.get("systemAddress"))==address(system.get("address")):
+        matches=[r for r in rows if body_id(r.get("bodyId"))==did and r["bodyName"].casefold()==dn.casefold()]
+        if len(matches)==1:body=matches[0];focus="destination"
     # In transit a unique explicitly active specimen is useful, but never
     # claim a live surface position or select a guessed biological world.
     if body is None and not historical:
@@ -132,6 +313,7 @@ def _biology(survey,snapshot,system,historical,now):
         if len(active)==1:body=active[0]
     if body is None:return None
     out={"body":body["bodyName"],"focus":focus,"signals":body.get("signals")}
+    out["roster"],out["rosterMore"]=_roster(body)
     specimens=body.get("sampledSpecies")
     if not isinstance(specimens,list) or len(specimens)>2000:return sanitize_biology(out,historical)
     aid=label(body.get("activeSpeciesId"))
@@ -233,6 +415,10 @@ def sanitize_survey(value, frame):
     if biology:out["biology"]=biology
     expedition=sanitize_expedition(value.get("expedition"),value["historicalOnly"])
     if expedition is not None:out["expedition"]=expedition
+    body=sanitize_body(value.get("bodyIntel"),value["historicalOnly"])
+    if body:out["bodyIntel"]=body
+    discoveries=sanitize_discoveries(value.get("discoveries"),value["historicalOnly"])
+    if discoveries is not None:out["discoveries"]=discoveries
     if value.get("advisorAvailable") is False:
         if total!=0 or targets:return None
         out["advisorAvailable"]=False
@@ -279,8 +465,10 @@ def survey_frame(snapshot, *, connected, age, now=None):
         "fssComplete":system.get("fssComplete"),"bioWorlds":bio_worlds})
     biology=_biology(survey,snapshot,system,historical,now)
     expedition=_expedition(survey,historical,now)
+    body_intel=_body_intel(survey,snapshot,system,historical,now)
+    discoveries=_discoveries(survey,advisor,historical,now)
     advisor_available=bool(advisor)
-    if not advisor_available and not (overview or biology or expedition):return frame
+    if not advisor_available and not (overview or biology or expedition or body_intel or discoveries is not None):return frame
     if advisor_available and advisor.get("rankingBasis")!=BASIS:return frame
     rows = advisor.get("targets") if advisor_available else []
     total = integer(advisor.get("eligibleCount"),0,1000000) if advisor_available else 0
@@ -295,7 +483,7 @@ def survey_frame(snapshot, *, connected, age, now=None):
             if row.get("distanceStatus")=="journal_confirmed_from_arrival" else None})
     clean = sanitize_survey({"verifiedSystem":True,"system":system_name,
                             "historicalOnly":historical,"eligibleCount":total,"targets":projected,
-                            "overview":overview,"biology":biology,"expedition":expedition,"advisorAvailable":advisor_available},
+                            "overview":overview,"biology":biology,"expedition":expedition,"bodyIntel":body_intel,"discoveries":discoveries,"advisorAvailable":advisor_available},
                            {"connected":True,"currentSystem":current_name})
     if clean is not None:
         frame["survey"] = clean

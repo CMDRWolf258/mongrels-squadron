@@ -180,14 +180,21 @@ with tempfile.TemporaryDirectory() as directory:
             "completedSpecies":4,"estimatedBase":25000000,"bonusBasis":"possible_first_logged_if_eligible","potentialFirstLoggedBonus":100000000,
             "salesBasis":"sold_during_expedition_not_origin_reconciled","confirmedVistaSales":1200000}}}
     state["status"]={"bodyName":body,"systemAddress":"123","timestamp":stamp,"hasLatLong":True,"onFootOnPlanet":True,"latitude":0,"longitude":.01,"planetRadius":1000000}
-    survey_keys=("explorationSummary","exobiology")
+    state["exploration"]["bodies"]=[{"bodyId":"4","systemAddress":system["address"],"name":body,"planetClass":"High metal content body",
+        "lastDataAcquiredAt":stamp,"personallyScanned":True,"personallyMapped":False,"landable":True,"surfaceGravity":4.118793,
+        "surfaceTemperature":189,"distanceLs":420,"signals":[{"type":"Biological","count":3}],"currentValue":91000}]
+    state["exploration"]["explorationAlerts"]=[{"kind":"hmc_bio","name":body,"timestamp":stamp,"biologicalSignals":3}]
+    state["exploration"]["exobiology"]["biologicalBodies"][0].update(confirmedGenuses=[{"name":"Bacterium"}],
+        genusOverview=[{"genus":"Stratum","species":"Stratum Tectonicas","exact":True,"sampleStatus":"sampling","rangeCoverage":"identified_species","minBase":19010800,"maxBase":19010800},
+                       {"genus":"Bacterium","exact":False,"rangeCoverage":"partial_habitat_catalog","minBase":1000000,"maxBase":4000000}])
+    survey_keys=("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts")
     survey_payload=capture_panels(app,None,selected=survey_keys)
     assert survey_payload["presentationPanels"]==list(survey_keys)
     assert survey_payload["survey"]["overview"]["estimate"]==4650000 and survey_payload["survey"]["biology"]["nearestBearing"]==270
     assert decode(encode(survey_payload,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==survey_payload
     layout["panels"]["surveyor_dss"]={"visible":True,"profiles":["combat"]}
     combined=capture_panels(app,None,selected=("dss",*survey_keys))
-    assert "biology" not in dss_projection(combined)["survey"] and "overview" not in dss_projection(combined)["survey"]
+    assert not {"biology","overview","bodyIntel","discoveries"}.intersection(dss_projection(combined)["survey"])
     layout["masterVisible"]=False
     assert "survey" not in capture_panels(app,None,selected=survey_keys)
     layout["masterVisible"]=True
@@ -236,9 +243,9 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","target"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","target"]
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
-        assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion"))
+        assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion"))
         print(json.dumps(result),flush=True)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),
         "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
@@ -349,11 +356,11 @@ with tempfile.TemporaryDirectory() as directory:
         finally:
             if proc.poll() is None: proc.kill();proc.wait(timeout=10)
             if not proc.stdin.closed:proc.stdin.close()
-    # Two dedicated instruments alone (no DSS or Navigation) must render,
+    # Four dedicated instruments alone (no DSS or Navigation) must render,
     # verify health and clear on disconnect using the actual native child.
     cfg=defaults();cfg["enabled"]=True
     for i,key in enumerate(survey_keys):
-        cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.1+i*.42,"y":.1,"width":.40,"height":.65,"scale":.9})
+        cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.03+(i%2)*.48,"y":.03+(i//2)*.48,"width":.46,"height":.46,"scale":.75})
     save(path,cfg)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","exploration"],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
@@ -365,7 +372,11 @@ with tempfile.TemporaryDirectory() as directory:
         send(survey_payload)
         wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21")
         wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE")
+        wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High metal content body")
+        wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS · "+body+" · 3 SIGNALS · SPECIES UNKNOWN")
         send(OFFLINE)
+        wait("bodyIntelligence_frame",visible=False,bodyGravity="—",bodyState="OFFLINE")
+        wait("discoveryAlerts_frame",visible=False,discoveryRows="—",discoveryState="OFFLINE")
         wait("explorationSummary_frame",visible=False,expTotal="—",expState="OFFLINE")
         wait("exobiology_frame",visible=False,bioSold="—",bioBearing="—",bioState="OFFLINE")
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
