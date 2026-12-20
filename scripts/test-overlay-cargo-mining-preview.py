@@ -84,6 +84,9 @@ try:
     wait("frame",state="ROUTE ACTIVE",visible=True)
     wait("cargo_frame",cargoState="OBSERVED HOLD",hold="284 / 395 t",free="111 t",visible=True)
     wait("miningSession_frame",miningState="ACTIVE",refined="220 t",rate="146.7 t/h",output="55,000,000 Cr",visible=True)
+    # New additive split is optional on the wire but must render accurately.
+    send({**both,"miningSession":{**projected["miningSession"],"shipRefinedTons":85,"surfaceRefinedTons":135}})
+    wait("miningSession_frame",miningState="ACTIVE",refined="220 t",refinedSource="SHIP 85 t · SURFACE 135 t",visible=True)
     # Simulate the real Scout sidecar transition: a selected instrument
     # remains visible with neutral placeholders until the next manifest.
     send({**nav,"presentationPanels":["cargo"]})

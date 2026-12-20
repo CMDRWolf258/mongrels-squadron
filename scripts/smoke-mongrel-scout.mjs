@@ -1294,6 +1294,7 @@ execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_scout
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/package-scout-test.py'], {stdio:'inherit'});
 // Independent Scout foundation must work without EDMC or provider access.
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_journal.py'], {stdio:'inherit'});
+  execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_scout_mining_productivity.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_shadow_intelligence.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_shadow_surveyor.py'], {stdio:'inherit'});
 execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test_standalone_ship_model.py'], {stdio:'inherit'});

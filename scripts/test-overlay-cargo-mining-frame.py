@@ -25,6 +25,14 @@ assert "missionId" not in f["cargo"]["items"][1]
 assert f["miningSession"]["refinedTons"]==220 and f["miningSession"]["surfacePickups"][0]["count"]==5
 assert "holdValue" not in f["miningSession"]
 assert f["miningSession"]["outputValue"]==55000000
+assert "shipRefinedTons" not in f["miningSession"]  # older Scout
+split=project({**snapshot,"miningSession":{**session,"shipRefinedTons":85,"surfaceRefinedTons":135}})["miningSession"]
+assert split["shipRefinedTons"]==85 and split["surfaceRefinedTons"]==135
+for invalid in ({"shipRefinedTons":85,"surfaceRefinedTons":136},
+                {"shipRefinedTons":True,"surfaceRefinedTons":219},
+                {"surfaceRefinedTons":220}):
+    valid=project({**snapshot,"miningSession":{**session,**invalid}})["miningSession"]
+    assert valid["refinedTons"]==220 and "surfaceRefinedTons" not in valid
 assert "cargo" not in project({**snapshot,"cargo":{**cargo,"vessel":"SRV"}})
 assert "cargo" not in project({**snapshot,"cargo":{**cargo,"updatedAt":stamp(-1)}})
 assert "miningSession" not in project({**snapshot,"system":{"name":"Other"}})
@@ -40,6 +48,8 @@ assert project(age=6)=={"schema":1,"connected":False}
 nav=fixtures()[0][0]
 combined={**nav,"cargo":f["cargo"],"miningSession":f["miningSession"]}
 assert decode(encode(combined))==combined
+mixed={**nav,"miningSession":split}
+assert decode(encode(mixed))==mixed
 off=decode(encode({**combined,"connected":False}))
 assert "cargo" not in off and "miningSession" not in off
 long="𐐀"*180

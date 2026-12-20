@@ -1,3 +1,7 @@
+## Scout 1.14.43 — Rhino refinery productivity
+
+Count observed ship and SRV `MiningRefined` output once, distinguish its source, and exclude unrelated pickups and transfers from refinery totals. Ship-fill forecasts are withheld when surface refinery output contributes to the session. No cargo ownership, shared reporting or reward-policy changes.
+
 ## Scout 1.14.42 — Bound manual waypoint copy
 
 A paired Copy Next must match the displayed session, route activation and waypoint. The owner-thread callback revalidates that context before writing. Older HUDs must be updated for manual Copy Next.

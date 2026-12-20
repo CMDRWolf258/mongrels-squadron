@@ -80,6 +80,12 @@ def sanitize_session(value,connected):
     if elapsed is None or total is None: return None
     result={"status":row["status"],"elapsedSeconds":elapsed,"refinedTons":total,
             "refinedPerHour":number(row.get("refinedPerHour"),0,MAX_COUNT) if elapsed>=60 else None}
+    # Additive source breakdown: old Scout versions have only the aggregate.
+    # Never hide valid aggregate output because an optional split is absent
+    # or inconsistent; the renderer simply omits the split.
+    ship, surface = (count(row.get(k)) for k in ("shipRefinedTons","surfaceRefinedTons"))
+    if ship is not None and surface is not None and ship + surface == total:
+        result.update(shipRefinedTons=ship,surfaceRefinedTons=surface)
     for k in ("system","endReason"):
         v=display_label(row.get(k))
         if v: result[k]=v

@@ -71,7 +71,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div id="hold" class="headline">—</div><div class="track"><i id="fill"></i></div><div class="metrics"><div><div class="label">FREE SPACE</div><strong id="free">—</strong></div><div><div class="label">LIMPETS</div><strong id="limpets">—</strong></div></div><div id="cargoRows"></div><div id="cargoNote" class="detail"></div></section>
 <section class="panel" aria-label="Mining session preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-mining-intel"/></svg><div><div class="label">MONGREL // EXTRACTION</div><h1>MINING SESSION</h1></div><span id="miningState" class="state">OFFLINE</span></header>
 <div id="elapsed" class="headline">—</div><div id="miningSystem" class="detail">—</div><div class="metrics"><div><div class="label">REFINED OUTPUT</div><strong id="refined">—</strong></div><div><div class="label">PRODUCTIVITY</div><strong id="rate">—</strong></div></div>
-<div id="miningRows"></div><div class="group">QUOTED SESSION OUTPUT · ESTIMATE</div><div id="output" class="headline">—</div><div id="revenue" class="detail">—</div><div id="price" class="detail"></div></section>
+<div id="refinedSource" class="detail" hidden></div><div id="miningRows"></div><div class="group">QUOTED SESSION OUTPUT · ESTIMATE</div><div id="output" class="headline">—</div><div id="revenue" class="detail">—</div><div id="price" class="detail"></div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
 "use strict";
@@ -94,6 +94,10 @@ function renderCargoMining(f){
  group(cr,"STOLEN CARGO",c?.stolenItems,c?.stolenItemsOmitted,n=>row(cr,label(n.name),qty(n.count," t"),"","illegal"));
  put("cargoNote",c?c.partial?"Full ship manifest not yet observed.":c.used===0?"Hold empty.":c.updatedAt?"Observed "+c.updatedAt:"Observed inventory · timestamp unavailable.":"Awaiting qualified ship inventory.");
  put("miningState",!live?"OFFLINE":s?s.status==="active"?"ACTIVE":"LAST SESSION":"STANDBY");put("elapsed",duration(s?.elapsedSeconds));put("miningSystem",label(s?.system));put("refined",qty(s?.refinedTons," t"));put("rate",qty(s?.refinedPerHour," t/h"));
+ const ship=s?.shipRefinedTons,surface=s?.surfaceRefinedTons;
+ const split=Number.isSafeInteger(ship)&&ship>=0&&Number.isSafeInteger(surface)&&surface>=0&&ship+surface===s?.refinedTons&&ship+surface>0;
+ const sources=split?[ship>0?"SHIP "+qty(ship," t"):"",surface>0?"SURFACE "+qty(surface," t"):""].filter(Boolean).join(" · "):"";
+ put("refinedSource",sources);$("refinedSource").hidden=!sources;
  const mr=$("miningRows");mr.replaceChildren();
  group(mr,"REFINED COMMODITIES",s?.refined,s?.refinedOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
  group(mr,"SRV PICKUPS · ORIGIN UNKNOWN",s?.surfacePickups,s?.surfacePickupsOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
