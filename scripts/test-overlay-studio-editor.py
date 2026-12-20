@@ -35,9 +35,11 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     screens={"wide":(0,0,5120,1400),"vertical":(-1080,-400,1080,1880)}
     studio=Studio(path,screens=lambda:(dict(screens),"wide"))
+    assert studio.view is None, "Heavy browser initialized before Studio shell could show"
     studio.show()
     studio.screen_timer.stop()
     studio.preview_timer.stop()
+    studio.ensure_preview_view()
     def verify_preview(expected):
         studio.preview_timer.stop()
         loaded=[]
@@ -59,6 +61,21 @@ with tempfile.TemporaryDirectory() as directory:
         import json
         assert json.loads(result[0])==expected
     verify_preview({"appearance":"standard","motion":"system","sections":["Navigation overlay preview"],"synthetic":True})
+    # Movement, resize, monitor and scale must preserve the loaded document.
+    started=[]
+    def preview_started():started.append(True)
+    studio.view.loadStarted.connect(preview_started)
+    studio.numbers["x"].setValue(20)
+    studio.numbers["width"].setValue(55)
+    studio.numbers["scale"].setValue(110)
+    studio.monitor.setCurrentIndex(studio.monitor.findData("vertical"))
+    studio.preview_timer.stop()
+    studio.render_preview()
+    app.processEvents()
+    assert not started and abs(studio.view.zoomFactor()-1.1)<.01
+    studio.view.loadStarted.disconnect(preview_started)
+    studio.revert()
+    studio.preview_timer.stop()
     studio.visible.setChecked(True)
     studio.monitor.setCurrentIndex(studio.monitor.findData("vertical"))
     studio.numbers["x"].setValue(90)

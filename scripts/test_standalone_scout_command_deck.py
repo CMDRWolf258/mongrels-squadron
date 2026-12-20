@@ -543,14 +543,15 @@ with TemporaryDirectory() as folder:
             controller.phase="downloading"
             controller.future=Future()
             previous=controller.revision
-            controller._download_progress("Downloading update · 42% · 84.0 / 200.0 MiB")
+            controller._download_progress("Downloading update · 42% · 84.0 / 200.0 MiB",42)
             assert controller.poll() and controller.revision==previous+1
             view=controller.view()
             projected=frame(None,None,age=None,updates=view)["updates"]
-            assert "42%" in projected["message"] and not view["canInstall"] and not view["canCheck"]
+            assert "42%" in projected["message"] and projected["downloadPercent"]==42 and not view["canInstall"] and not view["canCheck"]
             assert not controller.poll()
             controller._download_progress("Download complete · verifying and extracting package…")
             assert controller.poll() and "verifying" in controller.view()["message"]
+            assert "downloadPercent" not in frame(None,None,age=None,updates=controller.view())["updates"]
             progress_app.close.assert_not_called()
         finally:
             controller.close()
@@ -825,6 +826,9 @@ state={"build":68,"profile":"combat","renderer":"running","updateMessage":"Build
 assert "studioLaunching" not in public_state(state)
 assert public_state({**state,"studioLaunching":True})["studioLaunching"] is True
 assert "studioLaunching" not in public_state({**state,"studioLaunching":"invalid"})
+assert public_state({**state,"updateBusy":True,"downloadPercent":42})["downloadPercent"]==42
+assert "downloadPercent" not in public_state({**state,"updateBusy":True,"downloadPercent":101})
+assert "downloadPercent" not in public_state({**state,"updateBusy":False,"downloadPercent":42})
 with TemporaryDirectory() as directory:
     root=Path(directory)/"management"
     endpoint=HudEndpoint(root,clock=lambda:clock[0],monotonic=lambda:clock[0])

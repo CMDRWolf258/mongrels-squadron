@@ -323,6 +323,9 @@ def setup_ui(root):
     for variable in (version,status):
         tk.Label(panel,textvariable=variable,bg="#0c1521",fg=foreground,
             justify="left",wraplength=590,font=("Segoe UI",10)).pack(anchor="w",pady=(12,0))
+    progress_bar=tk.Frame(panel,height=7,bg="#253b50")
+    progress_bar.pack_propagate(False)
+    progress_fill=tk.Frame(progress_bar,bg="#62c8ff")
     buttons=tk.Frame(panel,bg="#0c1521")
     buttons.pack(fill="x",pady=20)
     secondary=tk.Frame(panel,bg="#0c1521")
@@ -338,9 +341,9 @@ def setup_ui(root):
     sequence=0
     progress_lock=Lock()
     latest_progress=None
-    def report(message):
+    def report(message,percent=None):
         nonlocal latest_progress
-        with progress_lock: latest_progress=message
+        with progress_lock: latest_progress=(message,percent)
     def refresh():
         version.set("Installed build "+str(sequence) if sequence else "Not installed")
         launch_button.config(state="normal" if sequence and not busy else "disabled")
@@ -362,10 +365,17 @@ def setup_ui(root):
         def poll():
             nonlocal busy
             if not future.done():
-                with progress_lock: message=latest_progress
-                if message is not None and status.get()!=message:status.set(message)
+                with progress_lock: progress=latest_progress
+                if progress is not None:
+                    message,percent=progress
+                    if status.get()!=message:status.set(message)
+                    if type(percent) is int and 0<=percent<=100:
+                        progress_fill.place(relx=0,rely=0,relwidth=percent/100,relheight=1)
+                        if not progress_bar.winfo_manager():progress_bar.pack(fill="x",pady=(8,0),before=buttons)
+                    elif progress_bar.winfo_manager():progress_bar.pack_forget()
                 window.after(100,poll);return
             busy=False
+            progress_bar.pack_forget()
             try: done(future.result())
             except Exception as error:
                 if isinstance(error,RuntimeError):

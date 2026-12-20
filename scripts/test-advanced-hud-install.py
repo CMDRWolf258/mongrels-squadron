@@ -128,17 +128,20 @@ rejected(lambda:select([{**release,"assets":[]}],11))
 with TemporaryDirectory() as d:
     class SlowChunks(BytesIO):
         def read(self,size=-1):return super().read(min(size,4))
-    progress=[]
+    progress=[];percentages=[]
+    def capture(message,percent=None):
+        progress.append(message);percentages.append(percent)
     with patch("advanced_update.open_url",return_value=SlowChunks(payload)) as request:
-        staged=download(offer,d,11,progress=progress.append)
+        staged=download(offer,d,11,progress=capture)
         assert staged.read_bytes()==payload
         request.assert_called_once_with(url)
     assert "0%" in progress[0] and any("100%" not in p and "0%" not in p for p in progress[1:-1])
     assert "100%" in progress[-2] and "verifying package SHA-256" in progress[-1]
+    assert percentages[0]==0 and percentages[-2:]==[100,None] and percentages[:-1]==sorted(percentages[:-1])
     staged.unlink()
     progress.clear()
     with patch("advanced_update.open_url",return_value=BytesIO(b"x")):
-        rejected(lambda:download(offer,d,11,progress=progress.append))
+        rejected(lambda:download(offer,d,11,progress=lambda message,percent=None:progress.append(message)))
     assert not any("100%" in p or "verifying" in p for p in progress)
     assert not list(Path(d).iterdir())
     rejected(lambda:download({**offer,"url":"https://example.com/unsafe.zip"},d,11))
@@ -150,7 +153,7 @@ stable={"draft":False,"prerelease":False,"tag_name":"mongrel-hud-latest"}
 pages=[BytesIO(json.dumps([stable]*PAGE_SIZE).encode()),BytesIO(json.dumps([release]).encode())]
 progress=[]
 with patch("advanced_update.open_url",side_effect=pages) as request:
-    assert check_index(11,progress=progress.append)==offer
+    assert check_index(11,progress=lambda message,percent=None:progress.append(message))==offer
     assert progress==["Checking official releases · page 1…","Checking official releases · page 2…"]
     assert [call.args[0] for call in request.call_args_list]==[API+"&page=1",API+"&page=2"]
 with patch("advanced_update.MAX_PAGES",1),patch("advanced_update.open_url",return_value=BytesIO(json.dumps([stable]*PAGE_SIZE).encode())):
@@ -192,7 +195,7 @@ with TemporaryDirectory() as d:
          patch.object(setup,"verified_updater",return_value=(str(updater),11)),\
          patch.object(setup,"download",side_effect=staged_download),patch.object(setup,"ensure_closed") as closed:
         progress=[]
-        executable,request=setup.prepare_in_app(root,offer,progress=progress.append)
+        executable,request=setup.prepare_in_app(root,offer,progress=lambda message,percent=None:progress.append(message))
         assert executable==str(updater) and request.is_file() and not closed.called
         assert progress==["Verifying current installation and updater…","Downloading fixture · 100%","Package verified · preparing restart…"]
     assert setup.read_in_app_request(root,request)[0]==offer

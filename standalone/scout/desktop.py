@@ -186,6 +186,7 @@ class Desktop:
         self.command_shell.section(frame,"Scout updates")
         self.update_text=tk.StringVar(value="")
         tk.Label(frame,textvariable=self.update_text,bg=BG,fg=MUTED,wraplength=620,justify="left").pack(anchor="w",pady=4)
+        self.update_progress=ttk.Progressbar(frame,mode="determinate",maximum=100)
         update_buttons=tk.Frame(frame,bg=BG)
         update_buttons.pack(anchor="w",pady=4)
         self.update_check_button=ttk.Button(update_buttons,text="Check for Scout updates",style="Scout.TButton",command=self.show_updates)
@@ -1344,6 +1345,13 @@ class Desktop:
             return
         view=self.update_controller.view()
         self.update_text.set(view["message"])
+        bar=getattr(self,"update_progress",None)
+        if bar is not None:
+            percent=view.get("downloadPercent")
+            if type(percent) is int and 0<=percent<=100:
+                bar.configure(value=percent)
+                if not bar.winfo_manager():bar.pack(fill="x",pady=(0,4),before=self.update_check_button.master)
+            elif bar.winfo_manager():bar.pack_forget()
         self.update_check_button.configure(state="normal" if view["canCheck"] else "disabled")
         if view["canInstall"]:
             self.update_install_button.configure(text=view["installLabel"])

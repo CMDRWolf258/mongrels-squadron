@@ -312,13 +312,15 @@ class UpdateController:
         self.drain_deadline=None
         self._progress_lock=Lock()
         self._progress_message=None
+        self.download_percent=None
 
-    def _download_progress(self,message):
+    def _download_progress(self,message,percent=None):
         # Workers must never mutate Tk/WebView or the owner-thread state.
-        with self._progress_lock:self._progress_message=message
+        with self._progress_lock:self._progress_message=(message,percent)
 
     def view(self):
         return {"phase":self.phase,"message":self.message,"revision":self.revision,
+                "downloadPercent":self.download_percent if self.phase=="downloading" else None,
                 "canCheck":self.available and not self.closed and self.future is None and self.staged is None,
                 "canInstall":not self.closed and self.future is None and self.phase not in ("draining","installing") and (self.offer is not None or self.staged is not None),
                 "installLabel":"Install and restart" if self.staged is not None else "Update and restart"}
@@ -346,6 +348,7 @@ class UpdateController:
         self.phase="downloading"
         self.message="Preparing verified update…"
         with self._progress_lock:self._progress_message=None
+        self.download_percent=None
         self.future=self.executor.submit(updater.download,self.offer,self.app.preferences_root/"updates",progress=self._download_progress)
         return True
 
@@ -448,9 +451,9 @@ class UpdateController:
             return False
         if not self.future.done():
             if self.phase=="downloading":
-                with self._progress_lock: message=self._progress_message
-                if message is not None and message!=self.message:
-                    self.message=message
+                with self._progress_lock: progress=self._progress_message
+                if progress is not None and progress!=(self.message,self.download_percent):
+                    self.message,self.download_percent=progress
                     self.revision+=1
                     return True
             return False

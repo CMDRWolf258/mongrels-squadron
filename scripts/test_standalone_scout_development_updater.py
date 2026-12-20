@@ -46,15 +46,18 @@ with TemporaryDirectory() as tmp:
     from development_updater import download
     class SlowChunks(BytesIO):
         def read(self,size=-1):return super().read(min(size,67))
-    progress=[]
+    progress=[];percentages=[]
+    def capture(message,percent=None):
+        progress.append(message);percentages.append(percent)
     with patch("development_updater.BUILD_SEQUENCE",41),patch("development_updater.open_url",return_value=SlowChunks(archive.read_bytes())):
-        staged=download({**offer,"url":url},root/"updates",progress=progress.append)
+        staged=download({**offer,"url":url},root/"updates",progress=capture)
         assert staged.read_bytes()==b"setup fixture"
         assert "0%" in progress[0] and any("100%" not in m and "0%" not in m for m in progress[1:-1])
         assert "100%" in progress[-2] and "verifying and extracting" in progress[-1]
+    assert percentages[0]==0 and percentages[-2:]==[100,None] and percentages[:-1]==sorted(percentages[:-1])
     progress.clear()
     with patch("development_updater.BUILD_SEQUENCE",41),patch("development_updater.open_url",return_value=SlowChunks(b"short")):
-        try:download({**offer,"url":url},root/"failed",progress=progress.append)
+        try:download({**offer,"url":url},root/"failed",progress=lambda message,percent=None:progress.append(message))
         except ValueError:pass
         else:raise AssertionError("Short download accepted")
     assert not list((root/"failed").iterdir()) and not any("100%" in p or "verifying" in p for p in progress)

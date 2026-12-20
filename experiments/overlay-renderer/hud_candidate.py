@@ -126,6 +126,8 @@ class CandidateHud(hud.MongrelHudApp):
         self._advanced_ready=None
         self._advanced_busy=False
         self._advanced_update_text=f"Installed advanced build {self._advanced_sequence}"
+        self._advanced_download_percent=None
+        self._advanced_progress_bar=None
         self._advanced_auto_restart=False
         self._studio_close_deadline=None
         self._advanced_result=None
@@ -172,14 +174,17 @@ class CandidateHud(hud.MongrelHudApp):
             pass
         return None
 
-    def _update_progress(self,message):
+    def _update_progress(self,message,percent=None):
         # Worker publishes text only. The Tk owner renders it on its normal tick.
         with self._advanced_update_lock:
-            if self._advanced_busy:self._advanced_update_text=message
+            if self._advanced_busy:
+                self._advanced_update_text=message
+                self._advanced_download_percent=percent
 
     def _update_finished(self,text,*,offer=None,ready=None):
         with self._advanced_update_lock:
             self._advanced_update_text=text
+            self._advanced_download_percent=None
             self._advanced_offer=offer
             self._advanced_ready=ready
             self._advanced_auto_restart=ready is not None
@@ -193,6 +198,7 @@ class CandidateHud(hud.MongrelHudApp):
             self._advanced_busy=True
             self._advanced_offer=None
             self._advanced_update_text="Checking for advanced updates…"
+            self._advanced_download_percent=None
         self._apply_update_status_ui()
         def check_worker():
             try:
@@ -232,6 +238,7 @@ class CandidateHud(hud.MongrelHudApp):
         with self._advanced_update_lock:
             self._advanced_busy=True
             self._advanced_update_text="Preparing verified update…"
+            self._advanced_download_percent=None
         self._apply_update_status_ui()
         def prepare_worker():
             try:
@@ -272,6 +279,7 @@ class CandidateHud(hud.MongrelHudApp):
             offer=self._advanced_offer
             ready=self._advanced_ready
             message=self._advanced_update_text
+            percent=self._advanced_download_percent
             auto=self._advanced_auto_restart
         if auto and ready and not busy:
             if not self._studio_open():
@@ -304,6 +312,17 @@ class CandidateHud(hud.MongrelHudApp):
         if self.update_label:
             self.update_label.config(text=message if self._advanced_launcher
                 else "Local candidate · no downloadable update channel",wraplength=310,justify="left")
+        if self.update_label and self._advanced_launcher:
+            bar=self._advanced_progress_bar
+            if busy and type(percent) is int and 0<=percent<=100:
+                if bar is None:
+                    update_box=self.update_label.master
+                    bar=self._advanced_progress_bar=tk.Frame(update_box.master,height=7,bg="#253b50")
+                    bar.pack_propagate(False)
+                    bar.fill_bar=tk.Frame(bar,bg="#62c8ff")
+                bar.fill_bar.place(relx=0,rely=0,relwidth=percent/100,relheight=1)
+                if not bar.winfo_manager():bar.pack(fill="x",padx=18,pady=(3,0),after=self.update_label.master)
+            elif bar is not None and bar.winfo_manager():bar.pack_forget()
         if self.update_button:
             text="Working…" if busy else "Restart to update" if ready else f"Update & restart ({offer['sequence']})" if offer else "Check for Update"
             self.update_button.config(text=text,state="normal" if self._advanced_launcher and not busy else "disabled",
@@ -336,6 +355,7 @@ class CandidateHud(hud.MongrelHudApp):
             offer=self._advanced_offer
             ready=self._advanced_ready
             message=self._advanced_update_text
+            percent=self._advanced_download_percent
         supervisor=self.candidate_supervisor
         with controls.lock:
             studio_launching=bool(controls.editor_worker and controls.editor_worker.is_alive())
@@ -345,7 +365,7 @@ class CandidateHud(hud.MongrelHudApp):
             "masterVisible":layout.get("masterVisible") is True,"locked":layout.get("locked") is True,
             "studioOpen":self._studio_open(),"studioLaunching":studio_launching,"scoutConnected":connected is True,
             "updateBusy":busy,"updateOffered":offer is not None,"updateReady":ready is not None,
-            "updateMessage":message[:180]}
+            "updateMessage":message[:180],"downloadPercent":percent if busy else None}
 
     def desktop_management_action(self,action):
         # Tk owner dispatch only. Existing methods retain all their validation,
@@ -478,6 +498,24 @@ def qualify(report,sidecar,*,user_runtime=None):
             root=tk.Tk()
             root.title("Mongrel HUD candidate qualification")
             controls=CandidateControls(root,supervisor,sidecar,layout,user_runtime=user_runtime)
+            # Exercise the actual update control on Tk's owner thread without
+            # network access, installation, or any game data.
+            update_box=tk.Frame(root);update_box.pack(fill="x")
+            label=tk.Label(update_box);label.pack(side="left")
+            button=tk.Button(update_box);button.pack(side="right")
+            update_ui=SimpleNamespace(_advanced_update_lock=threading.Lock(),_advanced_busy=True,
+                _advanced_offer=None,_advanced_ready=None,_advanced_update_text="Downloading · 42%",
+                _advanced_download_percent=42,_advanced_auto_restart=False,_advanced_launcher=True,
+                _advanced_progress_bar=None,update_label=label,update_button=button,install_available_update=lambda:None)
+            CandidateHud._apply_update_status_ui(update_ui)
+            assert update_ui._advanced_progress_bar.winfo_manager()=="pack"
+            assert abs(float(update_ui._advanced_progress_bar.fill_bar.place_info()["relwidth"])-.42)<.001
+            assert "42%" in label.cget("text")
+            update_ui._advanced_download_percent=None
+            update_ui._advanced_update_text="Verifying package SHA-256…"
+            CandidateHud._apply_update_status_ui(update_ui)
+            assert not update_ui._advanced_progress_bar.winfo_manager()
+            update_ui._advanced_progress_bar.destroy();update_box.destroy()
             def wait(predicate,timeout=40):
                 deadline=time.monotonic()+timeout
                 while time.monotonic()<deadline:
