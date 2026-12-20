@@ -4,6 +4,7 @@ This is not the full EDMC plugin replacement. Unsupported routes fail closed.
 The old bridge port is exclusively owned; no forwarding to EDMC or website.
 """
 from datetime import datetime,timezone,timedelta
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 import json
@@ -18,7 +19,8 @@ from collections import deque
 from concurrent.futures import Future,TimeoutError,ThreadPoolExecutor
 from route_controls import RouteControls,normalize_request,fail,carrier_preview
 from ship_link import payload as current_ship_payload
-from hud_observation import dashboard_projection,ship_display,MAX_EVENTS
+from hud_observation import dashboard_projection,ship_display,MAX_EVENTS,DASHBOARD_AGE
+from journal_reader import status_snapshot
 from system_intelligence import project_system
 from combat_observation import project_target
 from mission_observation import merged_requirements,cargo_priority_view
@@ -36,6 +38,44 @@ from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 PORT=43857
 MAX_AGE=5
 MAX_BODY=3*1024*1024
+SURFACE_FIELDS=("latitude","longitude","heading","altitude","planetRadius")
+SURFACE_GRACE=.65
+
+def surface_scope(snapshot,state,directory):
+    """A faster status read is permitted only within a journal-qualified body."""
+    if directory is None or not state or not state.get("status"):
+        return None
+    system=state["system"]
+    status=state["status"]
+    body=status.get("bodyName")
+    hud=(snapshot or {}).get("hudObservation") or {}
+    loaded=stamp(hud.get("loadAt"))
+    invalidated=stamp(hud.get("dashboardInvalidatedAt"))
+    if (not loaded or not invalidated or not system.get("address") or not system.get("name")
+            or not isinstance(body,str) or not body.casefold().startswith((system["name"]+" ").casefold())):
+        return None
+    return (Path(directory),state["sessionId"],state["commander"],hud.get("epoch"),
+            system["address"],body.casefold(),state["ship"].get("shipId"),max(loaded,invalidated))
+
+def surface_status(base,source,scope,now):
+    """Replace only display coordinates. Never refresh journal/ship authority."""
+    result={k:v for k,v in base.items() if k not in SURFACE_FIELDS}
+    result["hasLatLong"]=False
+    result["flags"]=base["flags"]&~(1<<21)
+    when=stamp(source.get("timestamp"))
+    baseline=stamp(base.get("timestamp"))
+    if (source.get("status")!="observed" or when is None or baseline is None
+            or when<max(baseline,scope[-1]) or not 0<=(now-when).total_seconds()<=DASHBOARD_AGE
+            or str(source.get("bodyName","")).casefold()!=scope[5]):
+        result.pop("bodyName",None)
+        return result
+    result["surfaceObservedAt"]=source["timestamp"]
+    if (source["Flags"]&(1<<21) and "latitude" in source and "longitude" in source):
+        result.update({key:source[key] for key in SURFACE_FIELDS if key in source})
+        result["hasLatLong"]=True
+        result["flags"]|=1<<21
+    return result
+
 
 def _route_copy_context(state):
     nav = state.get("navigation") or {}
@@ -183,6 +223,9 @@ class HudBridge:
         self.state=None
         self.published=None
         self.hud_receipt=None
+        self.surface_scope=None
+        self.surface_lock=threading.Lock()
+        self.surface_sample=None
         self.server=None
         self.thread=None
         self.reader_epoch=None
@@ -247,7 +290,7 @@ class HudBridge:
             self.intelligence=service
         return True
 
-    def publish(self,snapshot,*,route_authority=None,mining_authority=None):
+    def publish(self,snapshot,*,route_authority=None,mining_authority=None,surface_directory=None):
         try:
             state=project_state(snapshot,self.session)
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
@@ -396,9 +439,47 @@ class HudBridge:
                     (state.get("sessionId"),state.get("commander")) !=
                     (self.state.get("sessionId"),self.state.get("commander"))):
                 self.hud_receipt=None
+            self.surface_scope=surface_scope(snapshot,state,surface_directory)
             self.state=state
             self.published=self.clock()
             self._tick_completion()
+
+    def read_state(self):
+        # /state is read by the HUD every 200 ms. Read the tiny Status.json
+        # here, independently of the 1 s GUI/journal/reporting poll. Separate
+        # lock serializes display reads; no disk I/O inside the authority lock.
+        with self.surface_lock:
+            with self.lock:
+                scope=self.surface_scope
+                base=self.state
+                age=self.clock()-self.published if self.published is not None else None
+            if scope is not None and base is not None and age is not None and 0<=age<=MAX_AGE:
+                source=status_snapshot(scope[0])
+                observed=self.clock()
+                if source.get("status")=="observed":
+                    self.surface_sample=(scope,observed,source)
+                elif (source.get("status") in ("changing","invalid","unavailable")
+                        and self.surface_sample is not None and self.surface_sample[0]==scope
+                        and 0<=observed-self.surface_sample[1]<=SURFACE_GRACE):
+                    # A partial game file rewrite must not rewind the pointer.
+                    source=self.surface_sample[2]
+                else:
+                    self.surface_sample=None
+                with self.lock:
+                    # A new session, body, invalidated dashboard or folder
+                    # supersedes an in-flight file read immediately.
+                    base=self.state
+                    age=self.clock()-self.published if self.published is not None else None
+                    if (scope==self.surface_scope and base is not None and age is not None
+                            and 0<=age<=MAX_AGE):
+                        base={**base,"status":surface_status(base["status"],source,scope,datetime.now(timezone.utc))}
+                    else:
+                        self.surface_sample=None
+            else:
+                self.surface_sample=None
+            if base is not None and not route_observation_fresh(base):
+                base={**base,"navigation":unverified_navigation(base)}
+            return base,age
 
     def set_cargo_priority(self,body):
         # Called on the local HTTP thread under the same lock as publish.
@@ -849,11 +930,14 @@ class HudBridge:
                         return self.reply(400,fail("invalid_route_id"))
                 if path.path not in ("/v1/state","/v1/events"):
                     return self.reply(501,{"ok":False,"error":"standalone_capability_unavailable"})
+                if path.path=="/v1/state":
+                    state,age=owner.read_state()
+                    if state is None or age is None or not 0<=age<=MAX_AGE:
+                        return self.reply(503,{"ok":False,"error":"standalone_state_unavailable"})
+                    return self.reply(200,state)
                 with owner.lock:
                     state=owner.state
                     age=owner.clock()-owner.published if owner.published is not None else None
-                    if path.path=="/v1/state" and state is not None and not route_observation_fresh(state):
-                        state={**state,"navigation":unverified_navigation(state)}
                     if path.path=="/v1/events" and state is not None:
                         try:
                             query=parse_qs(path.query,strict_parsing=True,max_num_fields=2)
@@ -1022,4 +1106,5 @@ class HudBridge:
             self.server=self.thread=None
         with self.lock:
             self.state=self.published=None
+            self.surface_scope=None
             self.hud_receipt=None
