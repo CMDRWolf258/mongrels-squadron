@@ -6916,6 +6916,7 @@ class MongrelHudApp:
             "ok": True, "systems": sorted(systems.values(), key=lambda row: row["systemName"].casefold()),
             "selected": selected,
             "remoteDirectoryEnabled": bool(MULTI_MINING_REMOTE_READS_ENABLED),
+            "directoryWarning": "Shared directory unavailable; showing saved local systems." if getattr(self,"mining_browser_directory_error","") else "",
             "currentSystemAddress": address,
         }
 
@@ -7083,7 +7084,8 @@ class MongrelHudApp:
         """Only activate a chosen target after verified system AND body match."""
         state = self.scout_state()
         system = state.get("system") or {}
-        status = state.get("status") or {}
+        status = (state.get("surfaceDisplay") if "surfaceDisplay" in state else state.get("status")) or {}
+        state={**state,"status":status}
         address = str(system.get("address") or "").strip()
         name = str(system.get("name") or "").strip()
         body = str(status.get("bodyName") or "").strip()
@@ -7247,6 +7249,8 @@ class MongrelHudApp:
 
     def sites_for_current_body(self, state=None) -> list[dict[str, Any]]:
         state = state if isinstance(state,dict) else self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
             if scope is None:
@@ -7299,6 +7303,8 @@ class MongrelHudApp:
 
     def centers_for_current_body(self, state=None) -> list[dict[str, Any]]:
         state = state if isinstance(state,dict) else self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
             if scope is None:
@@ -7360,6 +7366,8 @@ class MongrelHudApp:
     def _mining_selection(self, state=None) -> tuple[int, int]:
         """Keep 10-16's legacy selection and separate other system/body picks."""
         state = state if isinstance(state,dict) else self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
             if self._in_ten16(state):
                 row = {"signal": self.store.data.get("activeMiningLocationSignal"),
@@ -7378,6 +7386,8 @@ class MongrelHudApp:
     def _select_mining(self, *, signal: int | None = None,
                        site_id: int | None = None) -> None:
         state = self.scout_state()
+        if isinstance(state.get("surfaceDisplay"),dict):
+            state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
             if self._in_ten16(state):
                 if signal is not None:
@@ -7489,7 +7499,7 @@ class MongrelHudApp:
 
     def _nav_to_point(self, latitude: float, longitude: float, target: dict[str, Any], target_type: str) -> dict[str, Any] | None:
         state = self.scout_state()
-        status = state.get("status") or {}
+        status = (state.get("surfaceDisplay") if "surfaceDisplay" in state else state.get("status")) or {}
         lat, lon, radius = status.get("latitude"), status.get("longitude"), status.get("planetRadius")
         if lat is None or lon is None or radius is None:
             return None
@@ -8145,14 +8155,20 @@ class MongrelHudApp:
             age = (datetime.now(timezone.utc) - when).total_seconds()
         except (KeyError, ValueError, TypeError, AttributeError):
             return unavailable()
-        if not 0 <= age <= 300:
+        if age<0 or (age>300 and display.get("mothership") is not True):
             return unavailable()
-        for key in ("fuelMain", "fuelReserve", "cargo", "pips"):
+        for key in ("fuelMain", "fuelReserve", "cargo", "pips", "cargoPartial"):
             if key in display:
                 status[key] = display[key]
         for key in ("shieldsUp", "currentMass", "currentJumpRange"):
             if key in display:
                 own[key] = display[key]
+        if display.get("mothership") is True:
+            # Never borrow the active SRV dashboard for the mothership.
+            for key in ("fuelMain","fuelReserve","cargo","pips"):
+                if key not in display: status.pop(key,None)
+            for key in ("shieldsUp","currentMass","currentJumpRange"):
+                if key not in display: own.pop(key,None)
         if age > 30 or display.get("lastObserved") is True:
             for key in ("massLocked", "silentRunning", "lowFuel", "overheating"):
                 status.pop(key, None)
@@ -8163,7 +8179,7 @@ class MongrelHudApp:
         """Detached presentation only: never overwrite the raw Scout payload."""
         own,status,_=self.own_ship_display(state)
         return {"ship":{key:own.get(key) for key in ("name","type","shieldsUp","hullHealth","currentJumpRange","maxJumpRange","currentMass")},
-                "status":{key:status.get(key) for key in ("fuelMain","fuelReserve","cargo","pips")}}
+                "status":{key:status.get(key) for key in ("fuelMain","fuelReserve","cargo","pips","cargoPartial")}}
 
     def combat_panel_texts(self) -> dict[str, str]:
         state = self.scout_state()
@@ -9509,7 +9525,7 @@ class MongrelHudApp:
 
     def _render_cargo_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
-        cargo = state.get("cargo") if isinstance(state.get("cargo"), dict) else {}
+        cargo = state.get("cargo") or state.get("cargoDisplay") or {}
         width = round(410 * scale)
         y = self._draw_title(canvas, "CARGO", scale, width)
 
@@ -9521,7 +9537,7 @@ class MongrelHudApp:
             if isinstance(free, int):
                 summary += f"  ·  {free:,} t FREE"
         elif isinstance(used, int):
-            summary = f"{used:,} t"
+            summary = f"{'≥ ' if cargo.get('partial') else ''}{used:,} t"
         else:
             summary = "WAITING FOR CARGO DATA"
         self._draw_text(canvas, 8 * scale, y, summary, scale, 12, HUD_WHITE, True)

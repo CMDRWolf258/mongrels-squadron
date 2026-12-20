@@ -134,7 +134,8 @@ def capture_mining_selection(app):
         if not app.snapshot.connected:
             return {},False
         # Immutable detached scope; helpers never consult a second system.
-        state={key:deepcopy(state.get(key)) for key in ("system","status")}
+        state={"system":deepcopy(state.get("system")),
+               "status":deepcopy(state.get("surfaceDisplay") if "surfaceDisplay" in state else state.get("status"))}
     if not mapping(state.get("status")).get("bodyName"):
         return {},False
     methods=[getattr(app,key,None) for key in ("sites_for_current_body","centers_for_current_body","_mining_selection")]

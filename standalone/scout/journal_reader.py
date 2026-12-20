@@ -632,6 +632,9 @@ class JournalReader:
         return not require_recent or (now-proof[3]).total_seconds()<=120
 
     def snapshot(self, status: str, unread: bool = False, replaying: bool = False) -> dict:
+        dashboard=status_snapshot(self.directory)
+        if status=="observed" and not unread and not self.observation.shutdown_observed:
+            self.inventory.observe_dashboard(dashboard,self.hud.view())
         result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
                 "unread": unread, "replayingPriorPart": replaying,
                 "liveAppendCatchup": bool(status=="observed" and unread and not replaying
@@ -639,7 +642,7 @@ class JournalReader:
                 "journalClock": ("ahead" if self._clock_blocked else "waiting" if self._clock_wait else None),
                 "observation": asdict(self.observation)
                 if status == "observed" else None,
-                "dashboard": status_snapshot(self.directory),
+                "dashboard": dashboard,
                 "hudObservation":self.hud.view() if status=="observed" else None,
                 "missionIntelligence":self.mission_intelligence.snapshot(datetime.now(timezone.utc).timestamp()) if status=="observed" else None,
                 "cargoMissions":self.cargo_missions.view() if status=="observed" else None,

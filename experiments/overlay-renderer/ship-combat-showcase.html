@@ -241,7 +241,7 @@ function renderShipCombat(frame,deferTargetAlert=false){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
   const own=live&&f.own?.verifiedShip===true?f.own:null;
   const ship=own?.ship||{},s=own?.status||{};
-  const telemetryMode=["OBSERVED","LAST OBSERVED","TELEMETRY UNAVAILABLE"].includes(own?.telemetryMode)?own.telemetryMode:null;
+  const telemetryMode=["OBSERVED","LAST OBSERVED","MOTHERSHIP","TELEMETRY UNAVAILABLE"].includes(own?.telemetryMode)?own.telemetryMode:null;
   put("ownState",!live?"OFFLINE":own?(telemetryMode||"LOCAL TELEMETRY"):"STANDBY");
   put("shipName",label(ship.name)!=="—"?label(ship.name):label(ship.type));
   const shield=ship.shieldsUp===true?"up":ship.shieldsUp===false?"down":"unknown";
@@ -255,14 +255,14 @@ function renderShipCombat(frame,deferTargetAlert=false){
   put("fuelTank",percent===null?"—":fmt(main,1)+"/"+fmt(capacity,1)+" t");
   $("fuelArc").setAttribute("stroke-dashoffset",percent===null?100:100-percent);
   put("fuel",!valid(main)?"—":!valid(reserve)?measure(main,"t",1)+" (main only)":valid(main+reserve)?measure(main+reserve,"t",1):"—");
-  put("cargo",measure(s.cargo,"t",0));put("mass",measure(ship.currentMass,"t",1));
+  put("cargo",(s.cargoPartial===true&&valid(s.cargo)?"≥ ":"")+measure(s.cargo,"t",0));put("mass",measure(ship.currentMass,"t",1));
   for(let i=0;i<3;i++){
     const cell=$("pip"+i),v=pips?.[i];
     cell.querySelector("strong").textContent=v===undefined?"—":fmt(v,1);
     cell.querySelectorAll(".pip-bar b").forEach((bar,j)=>bar.style.width=(v===undefined?0:100*Math.max(0,Math.min(1,v-j)))+"%");
   }
   const warnings=[["massLocked","MASS LOCK"],["silentRunning","SILENT RUNNING"],["lowFuel","LOW FUEL"],["overheating","OVERHEAT"]].filter(([k])=>s[k]===true).map(([,v])=>v);
-  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":telemetryMode==="LAST OBSERVED"?"Retained ship observation · not current flight telemetry.":telemetryMode==="TELEMETRY UNAVAILABLE"?"Live telemetry unavailable · last reported loadout only.":warnings.length?warnings.join(" · "):"");
+  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":telemetryMode==="MOTHERSHIP"?"Last ship readings while in SRV.":telemetryMode==="LAST OBSERVED"?"Retained ship observation · not current flight telemetry.":telemetryMode==="TELEMETRY UNAVAILABLE"?"Live telemetry unavailable · last reported loadout only.":warnings.length?warnings.join(" · "):"");
   $("ownNotice").classList.toggle("caution",warnings.length>0);
   const t=live&&f.target?.verifiedTarget===true?f.target:null;
   put("targetState",!live?"OFFLINE":t?"OBSERVED":"NO TARGET");

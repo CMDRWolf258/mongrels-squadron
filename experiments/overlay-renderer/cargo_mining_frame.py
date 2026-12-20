@@ -45,6 +45,8 @@ def sanitize_cargo(value,connected):
     hold=clean_hold(row)
     if hold is None: return None
     result={"verifiedShipHold":True,**hold}
+    if row.get("transferTracked") is True:
+        result.update(transferTracked=True,partial=row.get("partial") is True)
     stamp=display_label(row.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     for key,kind in (("items","cargo"),("stolenItems","stolen")):
@@ -110,7 +112,7 @@ def cargo_mining_frame(snapshot,*,connected,age,now=None):
     if not available: return frame
     now=now or datetime.now(timezone.utc)
     snapshot=mapping(snapshot)
-    cargo=mapping(snapshot.get("cargo"))
+    cargo=mapping(snapshot.get("cargo") or snapshot.get("cargoDisplay"))
     stamp=observed_time(cargo.get("updatedAt"))
     if cargo.get("vessel")=="Ship" and stamp is not None and stamp<=now:
         clean=sanitize_cargo({**cargo,"verifiedShipHold":True},True)

@@ -1966,3 +1966,108 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Fast live surface compass HTTP updates, same-second fixes, scope and reporting isolation passed")
+
+# Stationary Status.json is not rewritten by Elite. Keep the surface
+# presentation in the fresh, journal-qualified scope even after dashboard
+# authority is 30+ seconds old. Neither cargo nor route authority is refreshed.
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    now=datetime.now(timezone.utc)
+    old=(now-timedelta(minutes=8)).isoformat()
+    loaded=(now-timedelta(minutes=9)).isoformat()
+    raw={"event":"Status","timestamp":old,"Flags":(1<<26)|(1<<21),"BodyName":"Diaba A 1",
+         "Latitude":-22.0,"Longitude":-41.0,"Heading":20,"PlanetRadius":1000000}
+    (directory/"Status.json").write_text(json.dumps(raw),encoding="utf-8")
+    snap={**surface_snapshot,"dashboard":status_snapshot(directory),
+        "hudObservation":{"loadAt":loaded,"dashboardInvalidatedAt":loaded,"surfaceInvalidatedAt":loaded}}
+    hud=HudBridge(port=0)
+    url=hud.start()
+    try:
+        hud.publish(snap,surface_directory=directory)
+        state=hud_request()[1]
+        assert state["status"] is None and hud.state["status"] is None
+        assert state["surfaceDisplay"]["heading"]==20
+        assert target_projection(state,selection,connected=True,age=0,browser=True)["mining"]["deposit"]["nav"]["relative"] is not None
+        hud.publish(snap,surface_directory=directory)
+        assert hud_request()[1]["surfaceDisplay"]["heading"]==20
+        hud.publish({**snap,"hudObservation":{**snap["hudObservation"],
+            "surfaceInvalidatedAt":now.isoformat()}},surface_directory=directory)
+        state=hud_request()[1]
+        assert state["surfaceDisplay"] is None and "mining" not in target_projection(state,selection,connected=True,age=0,browser=True)
+    finally:
+        hud.close()
+
+# Actual Rhino journal shape: no Ship Cargo event after ship swap, two
+# transfers of 67 and 68 and SRV-only Cargo events. Replaying those entries
+# reconstructs the observed 135t without pretending the earlier hold was empty.
+from inventory import ShipInventory
+from hud_bridge import project_state
+inv=ShipInventory()
+when=datetime.now(timezone.utc)-timedelta(minutes=3)
+def observe_rhino(kind,**fields):
+    global when
+    when+=timedelta(seconds=1)
+    inv.observe({"timestamp":when.isoformat(),"event":kind,**fields},"Synthetic")
+observe_rhino("LoadGame",Ship="Corsair",ShipID=114)
+load=when.isoformat()
+observe_rhino("Cargo",Vessel="Ship",Count=0,Inventory=[])
+observe_rhino("ShipyardSwap",ShipID=122)
+observe_rhino("Loadout",Ship="anacondamkii",ShipID=122,ShipName="Test",CargoCapacity=480,
+    UnladenMass=2047.7,MaxJumpRange=34.32,FuelCapacity={"Main":64,"Reserve":1.08})
+observe_rhino("LaunchSRV",SRVType="mev_rhino",PlayerControlled=True)
+for n in (67,68):
+    observe_rhino("MiningRefined",Type="monazite")
+    observe_rhino("Cargo",Vessel="SRV",Count=n)
+    observe_rhino("CargoTransfer",Transfers=[{"Type":"monazite","Count":n,"Direction":"toship"}])
+    observe_rhino("Cargo",Vessel="SRV",Count=0)
+assert inv.cargo is None and inv.snapshot()["mothershipCargo"]["items"]=={"monazite":135}
+snap={**surface_snapshot,"inventory":inv.snapshot(),"dashboard":{"status":"observed",
+    "timestamp":when.isoformat(),"Flags":1<<26,"cargo":0},
+    "hudObservation":{"loadAt":load,"dashboardInvalidatedAt":load}}
+state=project_state(snap,"test")
+assert state["cargo"] is None and state["cargoDisplay"]["used"]==135
+assert state["cargoDisplay"]["partial"] and state["cargoDisplay"]["free"] is None
+assert state["shipDisplay"]["mothership"] and state["shipDisplay"]["cargo"]==135
+from cargo_mining_frame import cargo_mining_frame
+from combat_frame import combat_frame
+assert cargo_mining_frame(state,connected=True,age=0)["cargo"]["partial"] is True
+assert combat_frame(state,connected=True,age=0,own=state["ship"],status=state["status"])["own"]["status"]["cargoPartial"]
+observe_rhino("DockSRV")
+observe_rhino("Cargo",Vessel="Ship",Count=135,Inventory=[{"Name":"monazite","Count":135}])
+assert inv.cargo["count"]==135 and inv.snapshot()["mothershipCargo"] is None
+observe_rhino("LaunchSRV",SRVType="mev_rhino",PlayerControlled=True)
+observe_rhino("CargoTransfer",Transfers=[{"Type":"monazite","Count":10,"Direction":"toship"}])
+assert inv.snapshot()["mothershipCargo"]=={"timestamp":when.isoformat(),"items":{"monazite":145},"partial":False}
+assert inv.cargo is None
+observe_rhino("CargoTransfer",Transfers=[{"Type":"monazite","Count":5,"Direction":"tosrv"}])
+assert inv.snapshot()["mothershipCargo"]["items"]=={"monazite":140}
+observe_rhino("ShipyardSwap",ShipID=123)
+assert inv.snapshot()["mothershipCargo"] is None
+print("Parked compass, Rhino transfer replay, full/partial hold and authority isolation passed")
+
+# Restart persistence is only a private, scope-matched display observation.
+# No saved cargo, current mass or route authority can be restored from it.
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    now=datetime.now(timezone.utc)
+    stamp_=(now-timedelta(seconds=1)).isoformat()
+    base={"commander":"Synthetic","system":{"address":"123"},"ship":{"shipId":122,
+        "timestamp":stamp_,"fuelCapacity":64,"fuelReserveCapacity":1.08},
+        "shipDisplay":{"timestamp":stamp_,"fuelMain":61,"fuelReserve":.4,"pips":[2,4,0],
+                       "cargo":123,"currentMass":999,"shieldsUp":True}}
+    snap={"hudObservation":{"loadAt":stamp_}}
+    hud=HudBridge(port=0,preferences_root=directory)
+    hud.retain_mothership_readings(snap,base,directory)
+    hud.close()
+    restarted=HudBridge(port=0,preferences_root=directory)
+    try:
+        detached={**base,"shipDisplay":{"timestamp":stamp_,"mothership":True,"cargo":135}}
+        restarted.retain_mothership_readings(snap,detached,directory)
+        assert detached["shipDisplay"]["fuelMain"]==61 and detached["shipDisplay"]["cargo"]==135
+        assert "currentMass" not in detached["shipDisplay"]
+        other={**base,"ship":{**base["ship"],"shipId":123},"shipDisplay":{"timestamp":stamp_,"mothership":True}}
+        restarted.retain_mothership_readings(snap,other,directory)
+        assert "fuelMain" not in other["shipDisplay"]
+    finally:
+        restarted.close()
+print("Private mothership reading cache survives restart without restoring authority")

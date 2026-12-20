@@ -8,6 +8,8 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 import json
+import os
+import tempfile
 import re
 import secrets
 import socket
@@ -42,20 +44,41 @@ SURFACE_FIELDS=("latitude","longitude","heading","altitude","planetRadius")
 SURFACE_GRACE=.65
 
 def surface_scope(snapshot,state,directory):
-    """A faster status read is permitted only within a journal-qualified body."""
-    if directory is None or not state or not state.get("status"):
+    """Qualify a stationary display fix without extending flight authority."""
+    if directory is None or not state:
         return None
     system=state["system"]
-    status=state["status"]
-    body=status.get("bodyName")
+    dashboard=(snapshot or {}).get("dashboard") or {}
+    body=dashboard.get("bodyName")
     hud=(snapshot or {}).get("hudObservation") or {}
     loaded=stamp(hud.get("loadAt"))
     invalidated=stamp(hud.get("dashboardInvalidatedAt"))
-    if (not loaded or not invalidated or not system.get("address") or not system.get("name")
+    surface_boundary=stamp(hud.get("surfaceInvalidatedAt")) or loaded
+    when=stamp(dashboard.get("timestamp"))
+    if (dashboard.get("status")!="observed" or not loaded or not invalidated or not when
+            or when<max(loaded,invalidated,surface_boundary) or when>datetime.now(timezone.utc)
+            or not system.get("address") or not system.get("name")
             or not isinstance(body,str) or not body.casefold().startswith((system["name"]+" ").casefold())):
         return None
     return (Path(directory),state["sessionId"],state["commander"],hud.get("epoch"),
-            system["address"],body.casefold(),state["ship"].get("shipId"),max(loaded,invalidated))
+            system["address"],body.casefold(),state["ship"].get("shipId"),max(loaded,invalidated,surface_boundary))
+
+
+def surface_display(source,scope,now):
+    """Status may not change while parked; only an in-scope observed fix is retained.
+    
+    The journal session must remain qualified, and this field is never a write
+    or route authority. Explicit loss of body/coordinates clears it immediately.
+    """
+    when=stamp(source.get("timestamp"))
+    if (source.get("status")!="observed" or when is None or not scope[-1]<=when<=now
+            or str(source.get("bodyName","")).casefold()!=scope[5]
+            or not source.get("Flags",0)&(1<<21)
+            or "latitude" not in source or "longitude" not in source):
+        return None
+    return {"bodyName":source["bodyName"],"systemAddress":scope[4],"hasLatLong":True,
+            "surfaceObservedAt":source["timestamp"],**{key:source[key] for key in SURFACE_FIELDS if key in source}}
+
 
 def surface_status(base,source,scope,now):
     """Replace only display coordinates. Never refresh journal/ship authority."""
@@ -99,6 +122,55 @@ def ship_type(value):
     if re.sub(r"[^a-z0-9]","",value.casefold())=="anacondamkii":
         return "Anaconda Mk II"
     return value
+
+def mothership_cargo(inventory,ship):
+    raw=inventory.get("mothershipCargo")
+    if not inventory.get("inSrv") or not isinstance(raw,dict) or not isinstance(raw.get("items"),dict):
+        return None
+    if ship.get("shipId") is None or stamp(raw.get("timestamp")) is None:
+        return None
+    items=raw["items"]
+    if not all(isinstance(k,str) and quantity(v) is not None for k,v in items.items()):
+        return None
+    used=sum(items.values())
+    capacity=quantity(ship.get("cargoCapacity"))
+    if capacity is not None and used>capacity:
+        return None
+    partial=raw.get("partial") is True
+    return {"vessel":"Ship","used":used,"capacity":None if partial else capacity,
+            "free":None if partial or capacity is None else capacity-used,
+            "limpets":None if partial else items.get("drones",0),
+            "items":[{"key":k,"name":k,"count":v} for k,v in sorted(items.items()) if k!="drones"],
+            "updatedAt":raw["timestamp"],"partial":partial,"transferTracked":True}
+
+
+def mothership_display(snapshot,ship,cargo):
+    inventory=snapshot.get("inventory") or {}
+    if not inventory.get("inSrv") or ship.get("shipId") is None:
+        return None
+    inv=inventory.get("ship") or {}
+    observed=stamp(inv.get("timestamp"))
+    if observed is None or observed>datetime.now(timezone.utc):
+        return None
+    retained=inventory.get("mothershipDashboard")
+    # The saved main-ship Status was captured before leaving the cockpit.
+    # Never use SRV dashboard fuel, shield or pips for the mothership.
+    display={}
+    if isinstance(retained,dict):
+        copy={**snapshot,"dashboard":retained,
+            "hudObservation":{**(snapshot.get("hudObservation") or {}),
+              "dashboardInvalidatedAt":inv["timestamp"]}}
+        seen=stamp(retained.get("timestamp"))
+        if seen is not None and seen>=observed:
+            display=ship_display(copy,ship,None,now=seen) or {}
+    result={**display,"timestamp":(cargo or {}).get("updatedAt") or display.get("timestamp") or inv["timestamp"],
+            "lastObserved":True,"mothership":True}
+    if cargo is not None:
+        result.update(cargo=cargo["used"],cargoPartial=cargo.get("partial",False))
+        result.pop("currentMass",None)
+        result.pop("currentJumpRange",None)
+    return result
+
 
 def project_state(snapshot,session):
     if (not isinstance(snapshot,dict) or snapshot.get("status")!="observed"
@@ -163,6 +235,7 @@ def project_state(snapshot,session):
         station=dict(hud["station"])
     elif station:
         station["marketId"]=station.pop("market",None)
+    cargo_display=mothership_cargo(inventory,ship)
     status=dashboard_projection(snapshot,ship,cargo)
     if status is not None:
         ship["shieldsUp"]=status.get("shieldsUp")
@@ -171,7 +244,7 @@ def project_state(snapshot,session):
             "bridgeVersion":1,"pluginVersion":"","commander":dev["commander"],
             "updatedAt":dev["observedAt"],"system":{"name":system["name"],"address":system["address"],
             "starPos":system["coordinates"]},"ship":ship,"cargo":cargo,"station":station,
-            "status":status,"shipDisplay":ship_display(snapshot,ship,cargo),"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
+            "status":status,"shipDisplay":mothership_display(snapshot,ship,cargo_display) or ship_display(snapshot,ship,cargo),"cargoDisplay":cargo_display,"siteFeed":None,"navigation":None,"exploration":exploration_state(snapshot,system),
             "missionIntelligence":snapshot.get("missionIntelligence"),
             "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "target":project_target(hud.get("target"),system),
@@ -234,6 +307,8 @@ class HudBridge:
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
         self.preferences_root=preferences_root
+        self.mothership_cache=None
+        self.mothership_cache_written=None
         self.intelligence=None
         self.community=CommunityLookup()
         self.mining_reader=read_archive
@@ -295,6 +370,8 @@ class HudBridge:
             state=project_state(snapshot,self.session)
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
             state=None
+        if state is not None and surface_directory is not None:
+            self.retain_mothership_readings(snapshot,state,surface_directory)
         with self.lock:
             hud=(snapshot or {}).get("hudObservation") or {}
             epoch=hud.get("epoch")
@@ -444,6 +521,83 @@ class HudBridge:
             self.published=self.clock()
             self._tick_completion()
 
+    def retain_mothership_readings(self,snapshot,state,directory):
+        """Private display cache for Scout restart while the commander is in an SRV.
+        
+        Scope includes the current journal session, ship, loadout, system and
+        folder. Never restore cargo, mass, route estimates or writer authority.
+        """
+        if self.preferences_root is None:
+            return
+        ship=state.get("ship") or {}
+        hud=snapshot.get("hudObservation") or {}
+        scope=[str(Path(directory).absolute()),state.get("commander"),hud.get("loadAt"),
+               ship.get("shipId"),ship.get("timestamp"),(state.get("system") or {}).get("address")]
+        if any(v is None or v=="" for v in scope):
+            return
+        path=Path(self.preferences_root)/"mothership-display.json"
+        if self.mothership_cache is None:
+            try:
+                with path.open("rb") as file:
+                    raw=file.read(8193)
+                data=json.loads(raw) if len(raw)<=8192 else {}
+                self.mothership_cache=data if isinstance(data,dict) else {}
+            except (OSError,ValueError,RecursionError):
+                self.mothership_cache={}
+        display=state.get("shipDisplay")
+        if not isinstance(display,dict):
+            return
+        keys=("fuelMain","fuelReserve","shieldsUp","pips")
+        if display.get("mothership") is True:
+            prior=self.mothership_cache
+            sample=prior.get("display") if prior.get("scope")==scope else None
+            when=stamp((sample or {}).get("timestamp")) if isinstance(sample,dict) else None
+            loaded=stamp(scope[2])
+            loadout=stamp(scope[4])
+            if when is not None and loaded is not None and loadout is not None and max(loaded,loadout)<=when<=datetime.now(timezone.utc):
+                # Validate individual restored presentation fields; never use
+                # the cache's timestamps to renew a flight observation.
+                from inventory import amount
+                for key,cap_key in (("fuelMain","fuelCapacity"),("fuelReserve","fuelReserveCapacity")):
+                    value=amount(sample.get(key));cap=amount(ship.get(cap_key))
+                    if key not in display and value is not None and cap is not None and value<=cap+.001:
+                        display[key]=value
+                if "shieldsUp" not in display and type(sample.get("shieldsUp")) is bool:
+                    display["shieldsUp"]=sample["shieldsUp"]
+                pips=sample.get("pips")
+                if ("pips" not in display and isinstance(pips,list) and len(pips)==3
+                        and all(type(v) in (int,float) and 0<=v<=4 and v*2==int(v*2) for v in pips)):
+                    display["pips"]=pips
+            return
+        when=stamp(display.get("timestamp"))
+        if when is None or not 0<=(datetime.now(timezone.utc)-when).total_seconds()<=30:
+            return
+        candidate={"scope":scope,"display":{"timestamp":display["timestamp"],
+            **{k:display[k] for k in keys if k in display}}}
+        if not any(k in candidate["display"] for k in keys):
+            return
+        previous=self.mothership_cache
+        self.mothership_cache=candidate
+        now=self.clock()
+        if (previous.get("scope")==scope and self.mothership_cache_written is not None
+                and 0<=now-self.mothership_cache_written<15):
+            return
+        # Atomic, bounded local preference; no append-only records or remote I/O.
+        temp=None
+        try:
+            path.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=path.parent,delete=False) as file:
+                temp=Path(file.name)
+                json.dump(candidate,file,ensure_ascii=True,allow_nan=False)
+            os.replace(temp,path)
+            self.mothership_cache_written=now
+        except (OSError,ValueError):
+            pass
+        finally:
+            if temp is not None:
+                try: temp.unlink(missing_ok=True)
+                except OSError: pass
+
     def read_state(self):
         # /state is read by the HUD every 200 ms. Read the tiny Status.json
         # here, independently of the 1 s GUI/journal/reporting poll. Separate
@@ -472,11 +626,15 @@ class HudBridge:
                     age=self.clock()-self.published if self.published is not None else None
                     if (scope==self.surface_scope and base is not None and age is not None
                             and 0<=age<=MAX_AGE):
-                        base={**base,"status":surface_status(base["status"],source,scope,datetime.now(timezone.utc))}
+                        now=datetime.now(timezone.utc)
+                        base={**base,"surfaceDisplay":surface_display(source,scope,now),
+                              "status":surface_status(base["status"],source,scope,now) if base.get("status") else None}
                     else:
                         self.surface_sample=None
             else:
                 self.surface_sample=None
+            if base is not None and "surfaceDisplay" not in base:
+                base={**base,"surfaceDisplay":None}
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
             return base,age
