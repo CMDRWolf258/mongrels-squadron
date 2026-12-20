@@ -103,6 +103,27 @@ const $=id=>document.getElementById(id);
 const label=v=>typeof v==="string"&&v.trim()&&v.length<=180?v.trim():"—";
 const count=v=>Number.isSafeInteger(v)&&v>=0&&v<=1000000?v:null;
 const put=(id,v)=>{$(id).textContent=v};
+let previousRoute=null,routeCue=null,routeCueElement=null;
+function updateRouteMotion(mode,nav,system,total,done,coherent){
+  const active=mode==="active"||mode==="refuel",observed=active||mode==="arrived";
+  const next=observed&&coherent?{scope:JSON.stringify([nav.destination,nav.routeType,total]),done,mode,system,next:nav.nextSystem}:null;
+  const prev=previousRoute;previousRoute=next;
+  const allowed=document.documentElement.dataset.motion==="on"||
+    (document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const continuous=allowed&&!!prev&&!!next&&prev.scope===next.scope&&done>=prev.done;
+  $("arc").style.setProperty("transition",continuous?"stroke-dasharray 280ms ease-out":"none","important");
+  if(!continuous){routeCue?.cancel();routeCue=null;routeCueElement=null;return}
+  // A new verified system observation is not necessarily an FSD event.
+  // Highlight current system changes and only claim arrival on explicit completion.
+  const reached=mode==="arrived"&&prev.mode!=="arrived"&&done>prev.done;
+  const waypoint=done>prev.done&&active&&prev.next===system&&prev.system!==system;
+  const systemChanged=active&&label(system)!=="—"&&label(prev.system)!=="—"&&prev.system!==system;
+  if(reached||waypoint||systemChanged){
+    routeCue?.cancel();routeCueElement=$(reached||waypoint?"next":"current");
+    routeCue=routeCueElement.animate([{textShadow:"0 0 13px "+(reached?"#88e2c0":"#7bdcff")},{textShadow:"none"}],
+      {duration:reached?1200:700,easing:"ease-out"});
+  }
+}
 function renderOverlay(frame){
   const f=frame&&frame.schema===1&&typeof frame==="object"?frame:{};
   const nav=f.navigation&&typeof f.navigation==="object"?f.navigation:{};
@@ -124,7 +145,9 @@ function renderOverlay(frame){
   put("destination",showRoute?label(nav.destination):frozen?label(saved.destination):"—");
   put("current",connected?label(f.currentSystem):"—");
   put("percent",ratio===null?"—":Math.round(ratio)+"%");
+  updateRouteMotion(mode,nav,f.currentSystem,total,done,coherent);
   $("arc").setAttribute("stroke-dasharray",ratio===null?"0 100":ratio+" 100");
+  $("arc").style.stroke=mode==="arrived"?"var(--green)":"";
   $("arc").style.visibility=ratio!==null&&ratio>0?"visible":"hidden";
   put("remaining",coherent?String(left):"—");
   put("jumps",jumps===null?"—":(nav.routeType==="galaxy_exact_jumps"?"":"~")+jumps);

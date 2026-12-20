@@ -61,6 +61,18 @@ class SurveyPanel(MiningPanel):
             ranks:Array.from(document.querySelectorAll('#targets .rank'),e=>Number(e.textContent)),
             names:Array.from(document.querySelectorAll('#targets .world'),e=>e.textContent),
             gains:Array.from(document.querySelectorAll('#targets .gain'),e=>e.textContent),
+            overview:document.getElementById('surveyOverview').hidden?null:{
+                known:document.getElementById('surveyKnown').textContent,
+                scanned:document.getElementById('surveyScanned').textContent,
+                mapped:document.getElementById('surveyMapped').textContent,
+                estimate:document.getElementById('surveyEstimate').textContent
+            },
+            biology:document.getElementById('bioCard').hidden?null:{
+                body:document.getElementById('bioBody').textContent,
+                species:document.getElementById('bioSpecies').textContent,
+                samples:document.getElementById('bioSamples').textContent,
+                met:document.getElementById('bioDistance').dataset.met
+            },
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1
         })"""
@@ -75,7 +87,19 @@ class SurveyPanel(MiningPanel):
                 rows=survey["targets"] if survey else []
                 gains=["GAIN UNKNOWN" if row["dssGainMin"] is None else
                        f'+{row["dssGainMin"]:,}–{row["dssGainMax"]:,} Cr' for row in rows]
-                if (observed.get("state")!=expected or observed.get("system")!=(survey["system"] if survey else "—")
+                overview=survey.get("overview") if survey else None
+                biology=survey.get("biology") if survey else None
+                def count(k):
+                    return f'{overview[k]:,}' if k in overview else "—"
+                summary=({"known":count("known")+" / "+count("reported"),"scanned":count("scanned"),
+                          "mapped":count("mapped"),"estimate":f'~{overview["estimate"]:,} Cr' if "estimate" in overview else "—"}
+                         if overview else None)
+                bio_expected=({"body":biology["body"],"species":biology.get("species","No active recorded specimen"),
+                               "samples":f'{biology["samples"]} / 3' if "samples" in biology else "—",
+                               "met":str("nearestMeters" in biology and biology["nearestMeters"]>=biology["requiredMeters"]).lower()}
+                              if biology else None)
+                if (observed.get("overview")!=summary or observed.get("biology")!=bio_expected
+                        or observed.get("state")!=expected or observed.get("system")!=(survey["system"] if survey else "—")
                         or observed.get("ranks")!=[row["rank"] for row in rows]
                         or observed.get("names")!=[row["name"] for row in rows]
                         or observed.get("gains")!=gains or type(observed.get("fits")) is not bool):
@@ -89,7 +113,9 @@ class SurveyPanel(MiningPanel):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation("survey",same,scope)
+            latest=projection(self.box.current()).get("survey")
+            same_scope=scope is not None and latest is not None and (latest["system"],latest["historicalOnly"])==scope
+            self.finish_presentation("survey",same or same_scope,scope)
             self.report(event="survey_frame",state=observed["state"],
-                        visible=self.widget.isVisible(),count=len(rows))
+                        visible=self.widget.isVisible(),count=len(rows),overview=observed["overview"],biology=observed["biology"])
         self.page.runJavaScript(script,0,done)

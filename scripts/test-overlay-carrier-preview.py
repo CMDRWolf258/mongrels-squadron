@@ -50,6 +50,9 @@ app.carrier_preview_observation=replace_owner
 assert "carrier" not in capture_panels(app,None,carrier=True)
 from qt_live_carrier import carrier_scope
 assert carrier_scope(frame)==carrier_scope({**frame,"carrier":{**carrier,"timing":{**timing,"remainingSeconds":546}}})
+assert carrier_scope(frame)==carrier_scope({**frame,"carrier":{**carrier,"timing":{**timing,"status":"lockdown","estimated":True}}})
+assert carrier_scope(frame)==carrier_scope({**frame,"carrier":{**carrier,"route":{**route,"completedJumps":route["completedJumps"]+1}}})
+assert carrier_scope(frame)!=carrier_scope({**frame,"carrier":{**carrier,"route":{**route,"destination":"Different"}}})
 if "--offline" in sys.argv: raise SystemExit(0)
 proc=subprocess.Popen([sys.executable,str(lab/"qt_live_navigation.py"),"--diagnostic","--carrier"],
                       stdin=subprocess.PIPE,stdout=subprocess.PIPE)

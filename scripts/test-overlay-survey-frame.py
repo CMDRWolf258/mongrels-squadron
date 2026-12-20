@@ -52,3 +52,41 @@ assert "survey" not in decode(encode({**both,"connected":False}))
 dirty={**survey,"commander":"PRIVATE","targets":[{**r,"bodyId":"PRIVATE"} for r in survey["targets"]]}
 assert decode(encode({**nav,"survey":dirty}))==both
 print("DSS display: scope, source, historical distinction, ordering, missing observations and transport passed")
+
+# The newest persistent projection supplies actual scoped sample coordinates.
+# Distance is to the nearest of *all* prior sample positions; raw coords and
+# IDs never cross the renderer trust boundary.
+bio_body=name+" 3 A"
+sample={"speciesId":"test-species","species":"Stratum Tectonicas","samples":2,"completed":False,
+        "estimatedBaseValue":19010800,"geneticDistanceMeters":500,"lastScanAt":"2026-12-14T23:59:40Z",
+        "samplePositions":[{"latitude":0,"longitude":0,"radius":1e6,"observedAt":"2026-12-14T23:59:10Z"},
+                           {"latitude":0,"longitude":.1,"radius":1e6,"observedAt":"2026-12-14T23:59:40Z"}]}
+def bio_state(**kw):
+    row={"bodyId":"3","bodyName":bio_body,"signals":3,"activeSpeciesId":"test-species","sampledSpecies":[sample]}
+    exp={**exploration,"system":{**system,"bodyCount":21,"fssComplete":False},"knownBodies":14,
+         "personallyScannedBodies":12,"personallyMappedBodies":3,"currentSystemEstimate":4650000,
+         "currentSystemValueCoverage":12,"exobiology":{"biologicalBodies":[row],"biologicalBodiesTruncated":1}}
+    status={"systemAddress":system["address"],"bodyName":bio_body,"timestamp":"2026-12-14T23:59:55Z",
+            "hasLatLong":True,"onFootOnPlanet":True,"latitude":0,"longitude":.01,"planetRadius":1e6}
+    return {"system":system,"exploration":exp,"status":status,**kw}
+data=bio_state()
+projected=project(data)["survey"]
+assert projected["overview"]=={"known":14,"reported":21,"scanned":12,"mapped":3,"estimate":4650000,"fssComplete":False,"bioWorlds":2}
+b=projected["biology"]
+assert b["focus"]=="surface" and b["samples"]==2 and b["nearestMeters"]==174.5 and b["requiredMeters"]==500
+assert not any(k in str(b) for k in ("latitude","longitude","samplePositions","speciesId","bodyId"))
+assert decode(encode({**nav,"survey":projected}))["survey"]==projected
+assert project({**data,"status":{**data["status"],"longitude":.05}})["survey"]["biology"]["nearestMeters"]>=500
+for overrides in ({"timestamp":"2026-12-14T23:59:00Z"},{"bodyName":"Elsewhere"},{"systemAddress":"123"},
+                  {"onFootOnPlanet":False},{"planetRadius":2e6},{"latitude":True},{"longitude":float("nan")}):
+    assert "nearestMeters" not in project({**data,"status":{**data["status"],**overrides}})["survey"]["biology"]
+for positions in (sample["samplePositions"][:1],[sample["samplePositions"][0]]*2):
+    bad={**sample,"samplePositions":positions}
+    exp=data["exploration"]; bio=exp["exobiology"]; row=bio["biologicalBodies"][0]
+    assert "nearestMeters" not in project({**data,"exploration":{**exp,"exobiology":{**bio,"biologicalBodies":[{**row,"sampledSpecies":[bad]}]}}})["survey"]["biology"]
+history=project({**data,"exploration":{**data["exploration"],"historicalOnly":True}})["survey"]
+assert history["historicalOnly"] and "biology" not in history and "overview" in history
+noadvisor=project({**data,"exploration":{**data["exploration"],"mappingAdvisor":None}})["survey"]
+assert noadvisor["advisorAvailable"] is False and not noadvisor["targets"] and noadvisor["overview"]
+assert "estimate" not in project({**data,"exploration":{**data["exploration"],"currentSystemValueCoverage":0}})["survey"]["overview"]
+print("Exploration figures, biological sample/nearest-distance scope, missing fixes, historical and advisory guards passed")

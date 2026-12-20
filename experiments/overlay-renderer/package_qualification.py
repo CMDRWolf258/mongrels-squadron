@@ -65,7 +65,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","target"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -148,6 +148,75 @@ def main():
                         assert checked["status"]=="WANTED",checked
                         result["targetAlertPreview"]=True
                 motion_scripts={
+                    "own": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.shipCombatFixture)),ship=f.own.ship,status=f.own.status,root=document.documentElement;
+                        const off={schema:1,connected:false};
+                        window.matchMedia=()=>({matches:true});root.dataset.motion='on';
+                        renderShipCombat(off);f.own.telemetryMode='OBSERVED';renderShipCombat(f);
+                        const baseline=!$('shieldValue').getAnimations().length&&!$('fuelPercent').getAnimations().length;
+                        status.fuelMain=4;status.lowFuel=true;ship.shieldsUp=false;status.pips=[4,2,0];renderShipCombat(f);
+                        const warn=$('fuelArc').dataset.low==='true'&&$('fuelPercent').textContent==='25%'&&!!$('fuelPercent').getAnimations()[0];
+                        const first=$('shieldValue').getAnimations()[0],shield=!!first&&$('shieldValue').textContent==='DOWN';
+                        const pips=$('pip0').querySelector('strong').textContent==='4.0'&&
+                           getComputedStyle($('pip0').querySelector('.pip-bar b')).transitionProperty==='width';
+                        renderShipCombat(f);const repeat=$('shieldValue').getAnimations()[0]===first;
+                        f.own.telemetryMode='LAST OBSERVED';renderShipCombat(f);const stale=!$('shieldValue').getAnimations().length&&$('fuelArc').dataset.low==='false'&&getComputedStyle($('fuelArc')).transitionProperty==='none';
+                        f.own.telemetryMode='OBSERVED';renderShipCombat(f);ship.name='Different ship';ship.shieldsUp=true;renderShipCombat(f);
+                        const changed=!$('shieldValue').getAnimations().length;
+                        root.dataset.motion='system';ship.shieldsUp=false;renderShipCombat(f);const system=!$('shieldValue').getAnimations().length&&getComputedStyle($('fuelArc')).transitionProperty==='none';
+                        root.dataset.motion='off';ship.shieldsUp=true;renderShipCombat(f);const disabled=!$('shieldValue').getAnimations().length;
+                        return JSON.stringify({baseline,warn,shield,pips,repeat,stale,changed,system,disabled});
+                    })()""",
+                    "navigation": """(() => {
+                        const f={schema:1,connected:true,currentSystem:'Alpha',navigation:{active:true,completed:false,routeType:'galaxy_exact_jumps',
+                          destination:'Gamma',nextSystem:'Beta',navigationTargetCount:2,completedTargets:0,remainingTargets:2,estimatedRemainingJumps:2}};
+                        const n=f.navigation,root=document.documentElement,off={schema:1,connected:false};
+                        window.matchMedia=()=>({matches:true});root.dataset.motion='on';renderOverlay(off);renderOverlay(f);
+                        const baseline=!routeCue;
+                        f.currentSystem='Beta';n.nextSystem='Gamma';n.completedTargets=1;n.remainingTargets=1;n.estimatedRemainingJumps=1;renderOverlay(f);
+                        const first=routeCue,advanced=!!first&&routeCueElement===$('next')&&$('percent').textContent==='50%'&&$('remaining').textContent==='1';
+                        renderOverlay(f);const repeat=routeCue===first;
+                        f.currentSystem='Gamma';n.active=false;n.completed=true;n.completedTargets=2;n.remainingTargets=0;delete n.nextSystem;renderOverlay(f);
+                        const arrived=!!routeCue&&routeCue!==first&&$('state').textContent==='ARRIVED'&&$('percent').textContent==='100%';
+                        renderOverlay({schema:1,connected:false,savedNavigation:{destination:'Gamma',nextSystem:'Beta'}});const saved=!routeCue&&$('state').textContent==='SAVED · UNVERIFIED';
+                        renderOverlay(f);const reconnect=!routeCue;
+                        root.dataset.motion='system';n.destination='Delta';f.currentSystem='Delta';renderOverlay(f);
+                        const system=!routeCue&&getComputedStyle($('arc')).transitionProperty==='none';
+                        root.dataset.motion='off';renderOverlay(f);const disabled=!routeCue;
+                        return JSON.stringify({baseline,advanced,repeat,arrived,saved,reconnect,system,disabled});
+                    })()""",
+                    "carrier": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.carrierFixture)),r=f.carrier.route,t=f.carrier.timing,root=document.documentElement;
+                        window.matchMedia=()=>({matches:true});root.dataset.motion='on';renderCarrier({schema:1,connected:false});renderCarrier(f);
+                        const baseline=!phaseCue&&!carrierProgressCue;
+                        t.remainingSeconds=546;renderCarrier(f);const tick=!phaseCue&&$('clock').textContent==='09:06';
+                        t.status='lockdown';t.padStatus='locked';renderCarrier(f);
+                        const first=phaseCue,locked=!!first&&$('phaseName').textContent==='PAD LOCKDOWN'&&$('evidence').textContent==='ESTIMATED / UNVERIFIED';
+                        t.remainingSeconds=500;renderCarrier(f);const repeat=phaseCue===first;
+                        t.status='transit';r.completedJumps++;r.remainingJumps--;renderCarrier(f);
+                        const transit=!!phaseCue&&phaseCue!==first&&!!carrierProgressCue&&$('progress').textContent==='8 / 18';
+                        t.status='estimated_ready';t.remainingSeconds=0;renderCarrier(f);const estimated=$('phase').dataset.stage==='estimated-ready'&&$('evidence').textContent==='ESTIMATED / UNVERIFIED';
+                        t.status='ready';t.estimated=false;renderCarrier(f);const ready=$('phase').dataset.stage==='ready'&&$('evidence').textContent==='JOURNAL OBSERVED';
+                        root.dataset.motion='off';t.status='cooldown';t.remainingSeconds=180;renderCarrier(f);const disabled=!phaseCue&&!carrierProgressCue;
+                        return JSON.stringify({baseline,tick,locked,repeat,transit,estimated,ready,disabled});
+                    })()""",
+                    "dss": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.showcaseFixture)),s=f.survey,o=s.overview,b=s.biology,root=document.documentElement;
+                        window.matchMedia=()=>({matches:true});root.dataset.motion='on';renderShowcase({schema:1,connected:false});renderShowcase(f);
+                        const exact=$('surveyKnown').textContent==='14 / 21'&&$('surveyEstimate').textContent==='~4,650,000 Cr'&&$('surveyMapped').textContent==='3';
+                        const baseline=$('bioSamples').textContent==='2 / 3'&&!$('bioSegments').querySelectorAll('i')[1].getAnimations().length;
+                        const far=$('bioDistance').textContent==='MOVE 180 m FARTHER'&&$('bioDistance').dataset.met==='false';
+                        o.known=21;o.fssComplete=true;b.nearestMeters=502;renderShowcase(f);
+                        const complete=$('surveyMeter').dataset.complete==='true'&&$('surveyFss').textContent==='FSS COMPLETE';
+                        const met=$('bioDistance').dataset.met==='true'&&$('bioDistance').textContent.startsWith('DISTANCE MET');
+                        delete b.nearestMeters;renderShowcase(f);const missing=$('bioMeter').hidden&&$('bioDistance').textContent.includes('POSITION UNAVAILABLE');
+                        b.samples=3;delete b.requiredMeters;renderShowcase(f);const seg=$('bioSegments').querySelectorAll('i')[2],first=seg.getAnimations()[0];
+                        const sampled=!!first&&$('bioSamples').textContent==='3 / 3'&&$('bioDistance').textContent==='SAMPLE COMPLETE';
+                        renderShowcase(f);const repeat=seg.getAnimations()[0]===first;
+                        root.dataset.motion='off';renderShowcase(f);const disabled=!seg.getAnimations().length;
+                        delete s.biology;s.historicalOnly=true;renderShowcase(f);const historical=$('bioCard').hidden&&$('surveyStatus').textContent==='HISTORICAL';
+                        return JSON.stringify({exact,baseline,far,complete,met,missing,sampled,repeat,disabled,historical});
+                    })()""",
                     "bounties": """(() => {
                         const f={schema:1,connected:true,bounties:{unclaimed:200000,runEarned:100000,runKills:1}};
                         const off={schema:1,connected:false},root=document.documentElement;
