@@ -94,6 +94,11 @@ label{display:block;color:var(--muted);font-size:.82rem;margin:9px 0 5px}input,t
 .mining-lookup{position:relative}.mining-suggestions{max-height:260px;overflow:auto;border:1px solid var(--accent);border-radius:8px;background:#10232d}.mining-suggestions button{display:block;text-align:left;width:100%;min-height:48px;padding:10px;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--line)}.mining-suggestions button:focus{background:#174454}.mining-suggestions small,.mining-browser-item small{display:block;color:var(--muted)}.mining-browser-results{display:grid;gap:8px}.mining-browser-item{padding:11px;border:1px solid var(--line);background:#07131a;border-radius:8px}.mining-browser-item strong{color:var(--accent)}.mining-browser-item summary{cursor:pointer;min-height:46px;padding:9px 0;font-weight:750;color:var(--accent)}.mining-browser-item .browser-nav-action{min-height:44px;width:100%;margin-top:8px;background:#12323e;border:1px solid var(--accent);border-radius:8px;color:var(--text);font-weight:800}.mining-browser-item p{margin:5px 0}.mining-browser-item small{margin-top:5px}.mining-browser-local{color:var(--warn)!important}
 .mining-browser-group{border:1px solid var(--line);border-radius:9px;background:#0d2530;padding:4px 10px}.mining-browser-group>summary{cursor:pointer;min-height:48px;padding:12px 4px;font-weight:800;color:var(--accent)}.mining-browser-group-items{display:grid;gap:8px;padding:4px 0 10px}.mining-browser-group .mining-browser-item{background:#07131a}
 .mining-deposit-group{width:100%;border:1px solid var(--line);border-radius:9px;background:#07131a;padding:4px 12px}.mining-deposit-group summary{cursor:pointer;min-height:46px;padding:12px 4px;color:var(--accent);font-weight:800}.mining-deposit-group .sites{padding:4px 0 12px}
+.site-btn,.browser-nav-action,.mining-suggestions button{cursor:pointer;transition:background .12s,border-color .12s,box-shadow .12s,transform .12s}
+.site-btn:hover,.site-btn:focus-visible,.mining-browser-item .browser-nav-action:hover,.mining-suggestions button:hover{background:#174454;border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.site-btn:active,.browser-nav-action:active{transform:translateY(1px);background:#226378}
+.site-btn.active,.mining-browser-item .browser-nav-action.active{background:#15576a;border-color:#74dcef;color:#fff;box-shadow:inset 0 0 0 1px #74dcef}
+.site-btn:disabled,.browser-nav-action:disabled{opacity:.65;cursor:wait}
   .bio-sample-slots{display:flex;gap:6px;margin:7px 0 6px}
   .bio-sample-slot{display:inline-flex;align-items:center;justify-content:center;width:48px;height:27px;border:1px solid #536879;border-radius:3px;font:700 12px monospace;letter-spacing:1px;color:#8497a8;background:#17222c}
   .bio-sample-slot.filled{background:#1d7185;border-color:#53d8f0;color:white}
@@ -1067,7 +1072,7 @@ main.intel-wide{width:100%;min-width:0}
       <p class="muted">Browse logged systems without changing your current compass target or report location.</p>
       <label for="browseSystemInput">System · type, paste, or select a saved system</label>
       <div class="mining-lookup">
-        <div class="mining-search-row"><input id="browseSystemInput" type="search" placeholder="Search saved systems…" role="combobox" aria-controls="browseSystemSuggestions" aria-autocomplete="list" aria-expanded="false" autocomplete="off"><button type="button" id="browseSystemClear" aria-label="Clear system search and show all systems">CLEAR ✕</button></div>
+        <div class="mining-search-row"><input id="browseSystemInput" type="search" placeholder="Search saved systems…" role="combobox" aria-controls="browseSystemSuggestions" aria-autocomplete="list" aria-expanded="false" autocomplete="off"><button type="button" id="browseSystemClear" aria-label="Show all saved systems">ALL SYSTEMS</button></div>
         <div id="browseSystemSuggestions" class="mining-suggestions hidden" role="listbox" aria-label="Saved mining systems"></div>
       </div>
       <button type="button" id="browseRefresh" class="action">REFRESH SAVED SYSTEMS</button>
@@ -3163,7 +3168,7 @@ function renderOwnShipDisplay(display){
   el("ownUnladenJump").textContent=format(own.maxJumpRange," LY",2);
   var total=valid(status.fuelMain)&&valid(status.fuelReserve)?status.fuelMain+status.fuelReserve:null;
   el("ownFuel").textContent=valid(total)?format(total," t",1):valid(status.fuelMain)?format(status.fuelMain," t",1)+" (main only)":"—";
-  el("ownCargo").textContent=format(status.cargo," t",0);
+  el("ownCargo").textContent=(status.cargoPartial===true&&valid(status.cargo)?"≥ ":"")+format(status.cargo," t",0);
   el("ownMass").textContent=format(own.currentMass," t",1);
   var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4)?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
 }
@@ -3210,6 +3215,7 @@ function render(){
   el("combatPanel").classList.toggle("hidden",profile!=="combat");el("surfacePanel").classList.toggle("hidden",profile!=="surface");el("navigationPanel").classList.toggle("hidden",profile!=="navigation");el("explorationPanel").classList.toggle("hidden",profile!=="exploration");
   if(profile==="surface"&&!miningBrowser.loaded&&!miningBrowser.loading)loadMiningBrowserCatalog(false);
   if(profile==="surface"){
+    syncMiningNavigationButtons();
     var target=state.miningBrowserNavigation;
     if(target&&target.systemName){
       var label=target.commodity?target.commodity+" · ":"";
@@ -3343,8 +3349,8 @@ function render(){
   document.querySelectorAll("[data-alert-ack]").forEach(function(button){button.onclick=async function(){try{await api("/api/alert-ack",{alertId:button.getAttribute("data-alert-ack")});await load()}catch(e){el("siteFeedStatus").textContent="Acknowledge failed · "+e.message}}});
   var notesBox=el("hudNotes");if(document.activeElement!==notesBox&&!notesDirty&&notesBox.value!==(state.notes||""))notesBox.value=state.notes||"";
   renderOwnShipDisplay(state.ownShipDisplay||{ship:own,status:status});
-  var cargo=scout.cargo&&typeof scout.cargo==="object"?scout.cargo:{},cargoUsed=Number.isInteger(cargo.used)?cargo.used:null,cargoCap=Number.isInteger(cargo.capacity)?cargo.capacity:null,cargoFree=Number.isInteger(cargo.free)?cargo.free:null;
-  el("cargoHoldSummary").textContent=cargoUsed===null?"Waiting for cargo data":cargoCap===null?(cargoUsed.toLocaleString()+" t"):(cargoUsed.toLocaleString()+" / "+cargoCap.toLocaleString()+" t"+(cargoFree===null?"":" · "+cargoFree.toLocaleString()+" t free"));
+  var cargo=scout.cargo&&typeof scout.cargo==="object"?scout.cargo:(scout.cargoDisplay||{}),cargoUsed=Number.isInteger(cargo.used)?cargo.used:null,cargoCap=Number.isInteger(cargo.capacity)?cargo.capacity:null,cargoFree=Number.isInteger(cargo.free)?cargo.free:null;
+  el("cargoHoldSummary").textContent=cargoUsed===null?"Waiting for cargo data":cargoCap===null?((cargo.partial?"≥ ":"")+cargoUsed.toLocaleString()+" t"):(cargoUsed.toLocaleString()+" / "+cargoCap.toLocaleString()+" t"+(cargoFree===null?"":" · "+cargoFree.toLocaleString()+" t free"));
   el("cargoLimpets").textContent=Number.isInteger(cargo.limpets)?cargo.limpets.toLocaleString()+" t":"—";
   var missionNeeds=Array.isArray(cargo.missionNeeds)?cargo.missionNeeds:[],stolenCargo=Array.isArray(cargo.stolenItems)?cargo.stolenItems:[],cargoItems=Array.isArray(cargo.items)?cargo.items:[];
   var cargoFactions=Array.isArray(cargo.availableFactions)?cargo.availableFactions:[],cargoPriority=String(cargo.priorityFaction||""),prioritySelect=el("cargoPriority");
@@ -3418,21 +3424,24 @@ function renderSavedDepositGroups(sites,activeSignal,active,scope){
       +'<summary>'+escapeHtml(commodity)+' · '+rows.length+' deposit'+(rows.length===1?'':'s')+'</summary><div class="sites">'
       +rows.map(function(site){
         var rigs=typeof site.rigs==="number"?" · "+site.rigs+" rigs":"",coord=typeof site.latitude==="number"&&typeof site.longitude==="number"?" · "+site.latitude.toFixed(4)+", "+site.longitude.toFixed(4):"";
-        return '<button class="site-btn '+(active.id===site.id?"active":"")+'" data-site="'+escapeAttr(site.id)+'">'
+        return '<button class="site-btn '+(String(active.id)===String(site.id)?"active":"")+'" data-site="'+escapeAttr(site.id)+'">'
           +escapeHtml(site.commodity||"Mining spot")+rigs+(site.preferred?" · PRIMARY":"")+coord+"</button>";
       }).join("")+"</div></details>";
   }).join("");
-  container.innerHTML=activeSignal?(sites.length?groupedHtml:'<span class="muted">No deposits recorded for this mining location.</span>'):'<span class="muted">Select a mining location first.</span>';
-  container.querySelectorAll("[data-site]").forEach(function(b){b.onclick=async function(){try{await api("/api/site-select",{siteId:b.getAttribute("data-site")});await load();var a=state.activeSite||{};if(a.commodity){var choices=Array.isArray(state.miningCommodities)?state.miningCommodities:[];if(choices.includes(a.commodity)){el("depositCommodity").value=a.commodity;el("depositCommodityOther").classList.add("hidden")}else{el("depositCommodity").value="__other";el("depositCommodityOther").value=a.commodity;el("depositCommodityOther").classList.remove("hidden")}}if(a.signal){el("depositSignal").value=a.signal;el("centerSignal").value=a.signal}}catch(e){el("depositNotice").textContent=e.message}}});
+  var nextHtml=activeSignal?(sites.length?groupedHtml:'<span class="muted">No deposits recorded for this mining location.</span>'):'<span class="muted">Select a mining location first.</span>';
+  if(container.dataset.depositMarkup===nextHtml)return;
+  container.dataset.depositMarkup=nextHtml;
+  container.innerHTML=nextHtml;
+  container.querySelectorAll("[data-site]").forEach(function(b){b.onclick=async function(){b.disabled=true;b.classList.add("active");try{await api("/api/site-select",{siteId:b.getAttribute("data-site")});await load();var a=state.activeSite||{};if(a.commodity){var choices=Array.isArray(state.miningCommodities)?state.miningCommodities:[];if(choices.includes(a.commodity)){el("depositCommodity").value=a.commodity;el("depositCommodityOther").classList.add("hidden")}else{el("depositCommodity").value="__other";el("depositCommodityOther").value=a.commodity;el("depositCommodityOther").classList.remove("hidden")}}if(a.signal){el("depositSignal").value=a.signal;el("centerSignal").value=a.signal}}catch(e){b.classList.remove("active");el("depositNotice").textContent=e.message}finally{b.disabled=false}}});
 }
 function browserMatches(text){
   var query=String(text||"").trim().toLowerCase();
   return miningBrowser.systems.filter(function(row){
     return !query||String(row.systemName||"").toLowerCase().includes(query)||String(row.systemAddress||"").includes(query);
-  }).slice(0,30);
+  });
 }
-function showMiningSuggestions(){
-  var input=el("browseSystemInput"),rows=browserMatches(input.value),list=el("browseSystemSuggestions");
+function showMiningSuggestions(showAll){
+  var input=el("browseSystemInput"),rows=browserMatches(showAll===true?"":input.value),list=el("browseSystemSuggestions");
   list.innerHTML=rows.map(function(row){return '<button type="button" role="option" data-browse-system="'+escapeAttr(row.systemAddress)+'">'+escapeHtml(row.systemName)+'<small>ID64 '+escapeHtml(row.systemAddress)+'</small></button>'}).join("")||'<p class="status">No saved system matches</p>';
   // Focus with an empty field opens the dropdown of logged systems.
   list.classList.toggle("hidden",!miningBrowser.systems.length);
@@ -3458,7 +3467,7 @@ function renderMiningBrowseResults(){
     &&!sites.some(function(site){return site.body===row.body&&Number(site.signal)===Number(row.signal)})});
   var system=miningBrowser.systems.find(function(row){return row.systemAddress===miningBrowser.selected});
   el("browseStatus").textContent=(system?system.systemName+" · ":"")+filtered.length+" matching deposits"
-    +(centerOnly.length?" · "+centerOnly.length+" center-only signals":"")+(data.truncated?" · Results capped":"")+(data.warning?" · "+data.warning:"");
+    +(centerOnly.length?" · "+centerOnly.length+" center-only signals":"")+(data.truncated?" · Results capped":"")+(data.warning?" · "+data.warning:"")+(miningBrowser.directoryWarning?" · "+miningBrowser.directoryWarning:"")+" · "+miningBrowser.systems.length+" saved system"+(miningBrowser.systems.length===1?"":"s");
   // Keep expanded commodity and record rows open when filters change or a
   // publish acknowledgment refreshes this system. Change system = reset.
   var container=el("browseResults"),scope=String(miningBrowser.selected||"");
@@ -3527,9 +3536,11 @@ function renderMiningBrowseResults(){
   container.querySelectorAll("[data-browse-navigate]").forEach(function(button){
     button.onclick=function(){
       var kind=button.getAttribute("data-browse-navigate"),id=button.getAttribute("data-browse-nav-id");
-      navigateMiningSearchResult(kind,id);
+      button.disabled=true;button.classList.add("active");
+      navigateMiningSearchResult(kind,id).finally(function(){button.disabled=false;syncMiningNavigationButtons()});
     };
   });
+  syncMiningNavigationButtons();
   container.querySelectorAll("[data-browse-review-id]").forEach(function(button){
     button.onclick=function(){return reviewMiningSearchResult(button.getAttribute("data-browse-review-id"),button)};
   });
@@ -3599,6 +3610,16 @@ async function navigateMiningSearchResult(kind,id){
     notice.textContent="Navigation not changed: "+err.message;
   }
 }
+function syncMiningNavigationButtons(){
+  var nav=state&&state.miningBrowserNavigation;
+  el("browseResults").querySelectorAll("[data-browse-navigate]").forEach(function(b){
+    var selected=!!(nav&&String(nav.systemAddress)===String(miningBrowser.selected)&&
+      b.dataset.browseNavigate==="deposit"&&String(nav.depositId)===b.dataset.browseNavId);
+    if(!b.disabled){
+      b.classList.toggle("active",selected);b.setAttribute("aria-pressed",String(selected));
+    }
+  });
+}
 function populateMiningSignalOptions(){
   var data=miningBrowser.data||{},body=el("browseBody").value;
   var signals=Array.from(new Set((data.deposits||[]).concat(data.centers||[],data.historicalDeposits||[])
@@ -3647,6 +3668,7 @@ async function loadMiningBrowserCatalog(force,localOnly){
   try{
     var catalog=await api("/api/mining-browser/catalog"+(force?"?refresh=1":localOnly?"?local=1":""));
     miningBrowser.systems=Array.isArray(catalog.systems)?catalog.systems:[];
+    miningBrowser.directoryWarning=catalog.directoryWarning||"";
     miningBrowser.loaded=true;miningBrowser.loading=false;
     var target=miningBrowser.selected&&miningBrowser.systems.some(function(x){return x.systemAddress===miningBrowser.selected})?miningBrowser.selected:catalog.selected;
     if(target)await pickMiningSystem(target);else el("browseStatus").textContent="No logged systems found.";
@@ -4152,11 +4174,11 @@ async function ackAlertKind(kind){var feed=(state&&state.siteFeed)||(state&&stat
 el("ackFactionAlerts").onclick=function(){return ackAlertKind("faction")};
 el("ackOrderAlerts").onclick=function(){return ackAlertKind("orders")};
 el("browseSystemInput").oninput=function(){miningBrowser.data=null;el("browseResults").textContent="";el("browseStatus").textContent="Choose a matching saved system";showMiningSuggestions()};
-el("browseSystemInput").onfocus=showMiningSuggestions;
+el("browseSystemInput").onfocus=function(){showMiningSuggestions(true)};
 el("browseSystemClear").onclick=function(){
   el("browseSystemInput").value="";
-  showMiningSuggestions();
   el("browseSystemInput").focus();
+  showMiningSuggestions(true);
 };
 el("browseSystemInput").onkeydown=function(event){
   if(event.key==="Escape"){el("browseSystemSuggestions").classList.add("hidden");el("browseSystemInput").setAttribute("aria-expanded","false")}

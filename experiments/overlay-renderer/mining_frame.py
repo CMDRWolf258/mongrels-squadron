@@ -35,7 +35,7 @@ def mining_frame(snapshot, *, connected, age, signal=None, location_nav=None, de
         return frame
     snapshot = mapping(snapshot)
     system = mapping(snapshot.get("system"))
-    status = mapping(snapshot.get("status"))
+    status = mapping(snapshot.get("surfaceDisplay") if "surfaceDisplay" in snapshot else snapshot.get("status"))
     address = str(system.get("address") or "")
     name = label(system.get("name"))
     body = label(status.get("bodyName"))
@@ -120,7 +120,7 @@ def target_projection(snapshot,selection,*,connected,age,browser=False):
         return frame
     selection=mapping(selection)
     system=mapping(snapshot.get("system"))
-    status=mapping(snapshot.get("status"))
+    status=mapping(snapshot.get("surfaceDisplay") if "surfaceDisplay" in snapshot else snapshot.get("status"))
     name=label(system.get("name"))
     addr=str(system.get("address") or "")
     wanted_name=label(selection.get("systemName"))

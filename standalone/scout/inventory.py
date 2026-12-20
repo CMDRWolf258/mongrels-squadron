@@ -109,12 +109,109 @@ class ShipInventory:
     cargo: dict | None = None
     materials: dict | None = None
     cargo_reference: dict | None = field(default=None, repr=False)
+    # Presentation-only mothership hold; never substitutes for self.cargo.
+    display_cargo: dict | None = field(default=None, repr=False)
+    display_main: dict | None = field(default=None, repr=False)
+    display_ship_id: int | None = None
+    in_srv: bool = False
 
     def clear_cargo(self):
         self.cargo = None
         self.cargo_reference = None
 
     def observe(self, event: dict, commander: str):
+        self._observe_authoritative(event,commander)
+        self._observe_display(event,commander)
+
+    def _observe_display(self,event,commander):
+        from inventory_comparison import commodity_key
+        kind=event.get("event")
+        timestamp=event.get("timestamp")
+        if (kind in ("LoadGame","ShipyardSwap","ShipyardBuy","ShipyardNew","Died","Shutdown")
+                or self.ship_id!=self.display_ship_id or not commander):
+            self.display_cargo=self.display_main=None
+            self.display_ship_id=self.ship_id
+            self.in_srv=False
+        if not commander or self.ship_id is None or stamp(timestamp) is None:
+            return
+        if kind=="LaunchSRV":
+            self.in_srv=event.get("PlayerControlled") is not False
+        elif kind=="DockSRV":
+            self.in_srv=False
+        elif kind=="Embark" and event.get("SRV") is not None:
+            self.in_srv=event.get("SRV") is True
+        elif kind=="Cargo" and event.get("Vessel")=="Ship":
+            if self.cargo is not None:
+                self.remember_manifest(self.cargo)
+            elif count(event.get("Count"))==0:
+                self.display_cargo={"timestamp":timestamp,"items":{},"partial":False}
+            else:
+                self.display_cargo=None
+        elif kind=="CargoTransfer" and self.in_srv:
+            movements=event.get("Transfers")
+            if not isinstance(movements,list) or not movements or len(movements)>MAX_ROWS:
+                self.display_cargo=None
+                return
+            prior=self.display_cargo or {"items":{},"partial":True}
+            totals=dict(prior["items"])
+            partial=prior["partial"]
+            for move in movements:
+                if not isinstance(move,dict):
+                    self.display_cargo=None
+                    return
+                key=commodity_key(move.get("Type"))
+                number=count(move.get("Count"))
+                direction=str(move.get("Direction","")).casefold()
+                if not key or number is None or not 0<number<=25000 or direction not in ("toship","tosrv"):
+                    self.display_cargo=None
+                    return
+                total=totals.get(key,0)+(number if direction=="toship" else -number)
+                if total<0:
+                    partial=True
+                if total>0: totals[key]=total
+                else: totals.pop(key,None)
+            capacity=count((self.ship or {}).get("CargoCapacity"))
+            if capacity is not None and sum(totals.values())>capacity:
+                self.display_cargo=None
+                return
+            self.display_cargo={"timestamp":timestamp,"items":totals,"partial":partial}
+        elif kind in {"MarketBuy","MarketSell","CollectCargo","EjectCargo","CargoTransfer",
+                     "MiningRefined","CargoDepot","ColonisationContribution","MissionCompleted",
+                     "MissionAbandoned","MissionFailed","SearchAndRescue","PowerplayCollect",
+                     "PowerplayDeliver","DatalinkVoucher","EngineerContribution"}:
+            if not (self.in_srv and kind in ("MiningRefined","CollectCargo","EjectCargo")):
+                self.display_cargo=None
+
+    def remember_manifest(self,cargo):
+        from inventory_comparison import commodity_key
+        totals={}
+        for row in cargo["items"]:
+            key=commodity_key(row["name"])
+            if not key:
+                self.display_cargo=None
+                return
+            totals[key]=totals.get(key,0)+row["count"]
+        self.display_cargo={"timestamp":cargo["timestamp"],"items":totals,"partial":False}
+
+    def observe_dashboard(self,dashboard,hud):
+        from fuel_estimate import main_ship
+        from datetime import timezone
+        when=stamp(dashboard.get("timestamp"))
+        ship_time=stamp((self.ship or {}).get("timestamp"))
+        loaded=stamp(hud.get("loadAt"))
+        invalidated=stamp(hud.get("dashboardInvalidatedAt"))
+        if (dashboard.get("status")!="observed" or self.in_srv or self.ship_id is None
+                or None in (when,ship_time,loaded,invalidated)
+                or not max(ship_time,loaded,invalidated)<=when<=datetime.now(timezone.utc)
+                or not main_ship(dashboard.get("Flags"),dashboard.get("Flags2",0))):
+            return
+        self.display_main=dict(dashboard)
+        # An observed empty ship is a complete baseline even without Cargo.json.
+        if dashboard.get("cargo")==0 and (self.display_cargo is None
+                or stamp(self.display_cargo["timestamp"])<=when):
+            self.display_cargo={"timestamp":dashboard["timestamp"],"items":{},"partial":False}
+
+    def _observe_authoritative(self, event: dict, commander: str):
         kind = event.get("event")
         if kind == "LoadGame":
             self.ship_id = None
@@ -210,7 +307,11 @@ class ShipInventory:
             self.cargo = read_cargo(directory, self.cargo_reference)
             if self.cargo is not None:
                 self.cargo_reference = None
+                self.remember_manifest(self.cargo)
 
     def snapshot(self):
         return {"historicalOnly": True, "ship": self.ship, "cargo": self.cargo,
-                "materials": self.materials, "cargoAwaitingSidecar": self.cargo_reference is not None}
+                "materials": self.materials, "cargoAwaitingSidecar": self.cargo_reference is not None,
+                "mothershipCargo": self.display_cargo if self.in_srv else None,
+                "mothershipDashboard":self.display_main if self.in_srv else None,
+                "inSrv":self.in_srv}

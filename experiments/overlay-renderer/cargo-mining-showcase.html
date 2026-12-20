@@ -85,14 +85,14 @@ function row(parent,name,value,detail="",tone=""){const e=cell(parent,"row "+ton
 function group(parent,heading,list,omitted,format){if(!Array.isArray(list))return;if(list.length||omitted){cell(parent,"group",heading);for(const item of list)format(item);if(omitted)cell(parent,"detail",omitted+" additional rows not shown")}}
 function renderCargoMining(f){
  const live=f?.schema===1&&f.connected===true,c=live&&f.cargo?.verifiedShipHold===true?f.cargo:null,s=live&&["active","ended"].includes(f.miningSession?.status)?f.miningSession:null;
- put("cargoState",!live?"OFFLINE":c?"OBSERVED HOLD":"STANDBY");
- put("hold",c&&num(c.used)?qty(c.used)+(num(c.capacity)?" / "+qty(c.capacity," t"):" t"):"—");$("fill").style.width=c&&num(c.used)&&num(c.capacity)&&c.capacity>0&&c.used<=c.capacity?100*c.used/c.capacity+"%":"0%";
+ put("cargoState",!live?"OFFLINE":c?(c.partial?"KNOWN SHIP CARGO":c.transferTracked?"TRANSFER TRACKED":"OBSERVED HOLD"):"STANDBY");
+ put("hold",c&&num(c.used)?(c.partial?"≥ ":"")+qty(c.used)+(num(c.capacity)?" / "+qty(c.capacity," t"):" t"):"—");$("fill").style.width=c&&num(c.used)&&num(c.capacity)&&c.capacity>0&&c.used<=c.capacity?100*c.used/c.capacity+"%":"0%";
  put("free",qty(c?.free," t"));put("limpets",qty(c?.limpets," t"));
  const cr=$("cargoRows");cr.replaceChildren();
  group(cr,"MISSION REQUIREMENTS",c?.missionNeeds,c?.missionNeedsOmitted,n=>row(cr,label(n.name),qty(n.inHold)+" / "+qty(n.remaining," t"),label(n.faction)+(n.nextRun?" · NEXT RUN":"")+(num(n.stillNeeded)?" · "+(n.stillNeeded===0?"READY":"NEED "+qty(n.stillNeeded)):" · NEED UNKNOWN")));
  group(cr,"CARGO MANIFEST",c?.items,c?.itemsOmitted,n=>row(cr,label(n.name),qty(n.count," t"),n.missionCount===null||n.missionCount===undefined?"Mission reservation unknown":n.missionCount>0?qty(n.missionCount," t")+" mission-reserved":""));
  group(cr,"STOLEN CARGO",c?.stolenItems,c?.stolenItemsOmitted,n=>row(cr,label(n.name),qty(n.count," t"),"","illegal"));
- put("cargoNote",c?c.used===0?"Hold empty.":c.updatedAt?"Observed "+c.updatedAt:"Observed inventory · timestamp unavailable.":"Awaiting qualified ship inventory.");
+ put("cargoNote",c?c.partial?"Full ship manifest not yet observed.":c.used===0?"Hold empty.":c.updatedAt?"Observed "+c.updatedAt:"Observed inventory · timestamp unavailable.":"Awaiting qualified ship inventory.");
  put("miningState",!live?"OFFLINE":s?s.status==="active"?"ACTIVE":"LAST SESSION":"STANDBY");put("elapsed",duration(s?.elapsedSeconds));put("miningSystem",label(s?.system));put("refined",qty(s?.refinedTons," t"));put("rate",qty(s?.refinedPerHour," t/h"));
  const mr=$("miningRows");mr.replaceChildren();
  group(mr,"REFINED COMMODITIES",s?.refined,s?.refinedOmitted,n=>row(mr,label(n.name),qty(n.count," t")));

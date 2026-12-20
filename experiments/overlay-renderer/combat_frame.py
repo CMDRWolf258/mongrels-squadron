@@ -7,7 +7,7 @@ from survey_frame import observed_time, integer, MAX_SAFE, address
 WARNINGS=("massLocked","silentRunning","lowFuel","overheating")
 LEGAL_FIELDS=tuple(prefix+kind for prefix in
     ("Global","LocalUnconfirmedFaction","LocalUnconfirmedPower") for kind in ("Bounty","Fine"))
-MODES=("OBSERVED","LAST OBSERVED","TELEMETRY UNAVAILABLE")
+MODES=("OBSERVED","LAST OBSERVED","MOTHERSHIP","TELEMETRY UNAVAILABLE")
 
 def sanitize_own(value, connected):
     value=mapping(value)
@@ -34,7 +34,9 @@ def sanitize_own(value, connected):
             v=number(status.get(key),0,1000000000)
             if v is not None: clean[key]=v
         cargo=integer(status.get("cargo"),0,MAX_SAFE)
-        if cargo is not None: clean["cargo"]=cargo
+        if cargo is not None:
+            clean["cargo"]=cargo
+            if status.get("cargoPartial") is True: clean["cargoPartial"]=True
         pips=status.get("pips")
         if (isinstance(pips,list) and len(pips)==3 and
                 all(number(v,0,4) is not None and v*2==int(v*2) for v in pips)):
@@ -97,16 +99,16 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
         display=mapping(snapshot.get("shipDisplay"))
         stamp=observed_time(display.get("timestamp"))
         elapsed=(now-stamp).total_seconds() if stamp is not None else None
-        if elapsed is None or not 0<=elapsed<=300:
+        if elapsed is None or elapsed<0 or (elapsed>300 and display.get("mothership") is not True):
             mode="TELEMETRY UNAVAILABLE"
         else:
-            mode="LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"
+            mode="MOTHERSHIP" if display.get("mothership") is True else "LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"
             # Only fields explicitly qualified by the standalone display
             # projection. Do not fall back to unqualified dashboard values.
             own={**own,**{key:display.get(key) for key in
                 ("shieldsUp","currentMass","currentJumpRange")}}
             status={**status,**{key:display.get(key) for key in
-                ("fuelMain","fuelReserve","cargo","pips")}}
+                ("fuelMain","fuelReserve","cargo","pips","cargoPartial")}}
     projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status},True)
     if projected is not None: frame["own"]=projected
     target=mapping(snapshot.get("target"))

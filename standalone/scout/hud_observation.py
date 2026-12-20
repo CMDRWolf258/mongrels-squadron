@@ -65,6 +65,7 @@ class HudObservation:
         self.journal_system=None
         self.load_at=None
         self.last_dashboard_invalidation=None
+        self.last_surface_invalidation=None
 
     def observe(self,event,obs,nav,*,live_append=False,now=None):
         kind=event.get("event")
@@ -81,6 +82,9 @@ class HudObservation:
         if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Loadout","Died","Embark",
                     "Disembark","LaunchSRV","DockSRV","FSDJump","CarrierJump","Shutdown"):
             self.last_dashboard_invalidation=when
+        if kind in ("LoadGame","ShipyardSwap","ShipyardBuy","ShipyardNew","Died","StartJump",
+                    "FSDJump","CarrierJump","SupercruiseEntry","LeaveBody","ApproachBody","Shutdown"):
+            self.last_surface_invalidation=when
         if kind=="Shutdown":
             self.reset()
             return
@@ -199,7 +203,8 @@ class HudObservation:
                 "ownerCarrier":self.owner,"station":self.station,"docking":self.docking,
                 "supercruise":self.supercruise,"target":self.target,"journalSystem":self.journal_system,
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
-                "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None}
+                "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None,
+                "surfaceInvalidatedAt":self.last_surface_invalidation.isoformat() if self.last_surface_invalidation else None}
 
 def dashboard_projection(snapshot,ship,cargo,now=None):
     """Current-session association, not native commander identity proof.
