@@ -65,15 +65,19 @@ def operation(root):
             lock.seek(0)
             msvcrt.locking(lock.fileno(),msvcrt.LK_UNLCK,1)
 
-def stage_launcher(root):
+def stage_launcher(root,*,replace_uninstalled=False):
     if not getattr(sys,"frozen",False):
         raise RuntimeError("Use the packaged Windows setup")
     target=root/LAUNCHER
-    if target.exists():
-        # The initial shortcut target delegates to the active build's updater.
-        # Never replace a running executable; installing and rolling back the
-        # version directory also selects that build's updater.
-        return target
+    if target.exists() or target.is_symlink():
+        if (not target.is_file() or target.is_symlink() or getattr(target.lstat(),"st_file_attributes",0)&0x400):
+            raise ValueError("Unsafe advanced HUD launcher path")
+        # A failed first install may have copied an obsolete bootstrap before
+        # activation. Refresh only that inactive product-owned launcher, not
+        # an existing working installation or the currently running binary.
+        if (not replace_uninstalled or pointer(root)["active"] is not None
+                or target.resolve()==Path(sys.executable).resolve()):
+            return target
     with tempfile.TemporaryDirectory(dir=root) as d:
         staged=Path(d)/LAUNCHER
         shutil.copyfile(sys.executable,staged)
@@ -135,16 +139,36 @@ def create_shortcuts(launcher,*,qualification_root=None):
     subprocess.run([str(powershell),"-NoProfile","-NonInteractive","-EncodedCommand",encoded],
         env=env,check=True,timeout=30,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
 
+class InstallStepError(RuntimeError):
+    """Actionable, privacy-preserving setup failure for the owner."""
+
+@contextmanager
+def install_step(phase):
+    try:yield
+    except OSError as error:
+        # Do not show/log the user's profile path or remote response URLs.
+        parts=[type(error).__name__]
+        if type(getattr(error,"winerror",None)) is int:parts.append("Windows error "+str(error.winerror))
+        elif type(getattr(error,"code",None)) is int:parts.append("HTTP "+str(error.code))
+        elif type(error.errno) is int:parts.append("error "+str(error.errno))
+        lengths=[len(v) for v in (getattr(error,"filename",None),getattr(error,"filename2",None)) if isinstance(v,str)]
+        if lengths:parts.append("path length "+str(max(lengths)))
+        raise InstallStepError("Installation failed during "+phase+" ("+"; ".join(parts)+"). Check for updates and retry.") from error
+
 def apply(root,offer,import_layout):
     with operation(root):
         require_accepted(root)
         ensure_closed()
-        sequence=current_sequence(root)
+        with install_step("existing installation verification"):
+            sequence=current_sequence(root)
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
-            archive=download(offer,d,sequence)
+            with install_step("download and archive verification"):
+                archive=download(offer,d,sequence)
             ensure_closed()
-            launcher=stage_launcher(root)
-            install_archive(archive,root,offer,import_layout=import_layout)
+            with install_step("launcher staging"):
+                launcher=stage_launcher(root,replace_uninstalled=not sequence)
+            with install_step("package extraction and verification"):
+                install_archive(archive,root,offer,import_layout=import_layout)
         # A shortcut failure must not masquerade as an unsuccessful, already
         # activated update. The launcher remains available in the app folder.
         try:
@@ -238,14 +262,15 @@ def apply_in_app(root,request,resume=False):
             if check(sequence)!=offer:
                 raise ValueError("Advanced update offer changed")
             ensure_closed()
-            install_archive(archive,root,offer)
+            with install_step("package extraction and verification"):
+                install_archive(archive,root,offer)
             try:create_shortcuts(root/LAUNCHER)
             except (OSError,RuntimeError,subprocess.SubprocessError):
                 warning="Updated; Windows shortcut refresh failed."
         message=warning or ("Updated to build "+str(offer["sequence"])+".")
         code=0
     except Exception as exc:
-        message="Update not completed ("+type(exc).__name__+"). Check for update again."
+        message=str(exc) if isinstance(exc,InstallStepError) else "Update not completed ("+type(exc).__name__+"). Check for update again."
         code=1
     finally:
         if folder is not None: shutil.rmtree(folder,ignore_errors=True)
@@ -457,8 +482,8 @@ def main():
         require_accepted(test_root)
         (test_root/"proof.json").write_text(json.dumps({"explicitAcceptance":True,
             "unchangedTermsReused":True,"syntheticOnly":True}),encoding="utf-8")
+        launcher=stage_launcher(args.root,replace_uninstalled=True)
         install_archive(args.qualify_package,args.root,offer,qualification=True)
-        launcher=stage_launcher(args.root)
         shortcuts=args.root/"shortcut-qualification"
         create_shortcuts(launcher,qualification_root=shortcuts)
         # Running again exercises updating existing links without touching

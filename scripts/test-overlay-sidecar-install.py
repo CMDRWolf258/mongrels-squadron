@@ -61,3 +61,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not list(root.glob(".active-*"))
     assert not (base/"escape").exists()
 print("Sidecar staging: trusted digest, exact inventory, safe paths, version isolation, atomic activation and rollback passed")
+
+
+# The Windows conversion is deterministic even on a non-Windows test runner.
+# In particular, extended and UNC spelling is idempotent and device paths
+# cannot be passed through as trusted filesystem paths.
+assert windows_extended_path(r"C:\Users\Test User\AppData\Local\MongrelHUD-Advanced")==r"\\?\C:\Users\Test User\AppData\Local\MongrelHUD-Advanced"
+assert windows_extended_path(r"\\?\C:\Users\Test User\AppData\Local")==r"\\?\C:\Users\Test User\AppData\Local"
+assert windows_extended_path(r"\\server\share\folder")==r"\\?\UNC\server\share\folder"
+assert windows_extended_path(r"\\?\UNC\server\share\folder")==r"\\?\UNC\server\share\folder"
+for bad in (r"C:relative",r"\relative",r"\\.\PhysicalDrive0",r"\\?\GLOBALROOT\Device\HarddiskVolume1"):
+    rejects(lambda:windows_extended_path(bad))
+print("Win32 extended local/UNC file path conversion passed")

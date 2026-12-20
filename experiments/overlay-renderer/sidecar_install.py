@@ -8,6 +8,7 @@ from pathlib import Path,PurePosixPath
 from hashlib import file_digest
 import json
 import os
+import ntpath
 import re
 import shutil
 import stat
@@ -25,8 +26,42 @@ HEX=re.compile(r"[0-9a-f]{64}")
 REV=re.compile(r"[0-9a-f]{40}")
 DEVICE=re.compile(r"(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)")
 
+def windows_extended_path(value):
+    """Win32 extended-length spelling for an absolute DOS/UNC file path.
+
+    Pure lexical conversion: do not resolve symlinks/junctions or change a
+    user's LongPathsEnabled policy. Inherited internal extended paths stay
+    extended; arbitrary device namespace paths are not accepted.
+    """
+    value=ntpath.normpath(os.fspath(value))
+    prefix="\\\\?\\"
+    if value.startswith(prefix):
+        tail=value[len(prefix):]
+        if tail.upper().startswith("UNC\\"):
+            ordinary="\\\\"+tail[4:]
+        else:
+            ordinary=tail
+    elif value.startswith("\\\\.\\"):
+        raise ValueError("Unsupported Windows device path")
+    else:
+        ordinary=value
+    drive,tail=ntpath.splitdrive(ordinary)
+    if drive.startswith("\\\\"):
+        if (tail and not tail.startswith("\\")) or len(drive.split("\\"))!=4 or not all(drive.split("\\")[2:]):
+            raise ValueError("Absolute Windows share path required")
+        return prefix+"UNC\\"+ordinary[2:]
+    if not re.fullmatch(r"[A-Za-z]:",drive) or not tail.startswith("\\"):
+        raise ValueError("Absolute Windows file path required")
+    return prefix+ordinary
+
+def filesystem_path(path):
+    """Use extended Win32 paths only for filesystem I/O, not shortcut,
+    process argument, public return-value or settings path spellings."""
+    p=Path(path)
+    return Path(windows_extended_path(str(p) if p.is_absolute() else os.path.abspath(p))) if os.name=="nt" else p
+
 def sha(path):
-    with Path(path).open("rb") as stream:
+    with filesystem_path(path).open("rb") as stream:
         return file_digest(stream,"sha256").hexdigest()
 
 def safe_name(name):
@@ -39,7 +74,7 @@ def safe_name(name):
     return PurePosixPath(name)
 
 def read_json(path,limit):
-    with Path(path).open("rb") as stream: raw=stream.read(limit+1)
+    with filesystem_path(path).open("rb") as stream: raw=stream.read(limit+1)
     if len(raw)>limit: raise ValueError("oversize metadata")
     return json.loads(raw)
 
@@ -61,7 +96,7 @@ def validate_manifest(m):
     return m
 
 def verify(directory,expected_commit=None):
-    directory=Path(directory)
+    directory=filesystem_path(directory)
     info=directory.lstat()
     if directory.is_symlink() or getattr(info,"st_file_attributes",0)&0x400: raise ValueError("unsafe version directory")
     manifest_path=directory/MANIFEST
@@ -89,7 +124,8 @@ def verify(directory,expected_commit=None):
     return manifest
 
 def stage(archive,root,expected_sha256,expected_commit):
-    archive,root=Path(archive),Path(root)
+    original_root=Path(root)
+    archive,root=filesystem_path(archive),filesystem_path(root)
     if not isinstance(expected_sha256,str) or not HEX.fullmatch(expected_sha256) or not isinstance(expected_commit,str) or not REV.fullmatch(expected_commit):
         raise ValueError("trusted digest and revision required")
     if not 0<archive.stat().st_size<=MAX_ARCHIVE: raise ValueError("archive size limit")
@@ -139,12 +175,12 @@ def stage(archive,root,expected_sha256,expected_commit):
                     shutil.copyfileobj(src,dst,1024*1024)
         verify(payload,expected_commit)
         payload.rename(target)
-        return target
+        return original_root/"versions"/expected_commit
     finally:
         shutil.rmtree(temp,ignore_errors=True)
 
 def pointer(root):
-    root=Path(root)
+    root=filesystem_path(root)
     path=root/"active.json"
     if not path.exists(): return {"schema":1,"active":None,"previous":None}
     p=read_json(path,4096)
@@ -156,7 +192,7 @@ def pointer(root):
     return p
 
 def write_pointer(root,p):
-    root=Path(root)
+    root=filesystem_path(root)
     fd,name=tempfile.mkstemp(prefix=".active-",dir=root)
     try:
         with os.fdopen(fd,"w",encoding="utf-8") as stream:
