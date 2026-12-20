@@ -15,7 +15,7 @@ def rejects(fn):
 
 base=defaults()
 assert validate(base)==base and base["enabled"] is False
-assert len(PANELS)==21 and PANELS["localIntel"] is None
+assert len(PANELS)==22 and PANELS["localIntel"] is None
 assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
 changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
     "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 21 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 22 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     old=defaults()
     for rows in old["profiles"].values():
-        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS): rows.pop(k)
+        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS,*DISCOVERY_LOG_KEYS): rows.pop(k)
     path.write_text(json.dumps(old),encoding="utf-8")
     migrated=load(path)
     assert all(not rows["bounties"]["visible"] for rows in migrated["profiles"].values())
@@ -213,3 +213,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert all(not load(path)["profiles"]["exploration"][k]["visible"] for k in DISCOVERY_KEYS)
     assert all(load_opacity(path)["exploration"][k]==1.0 for k in DISCOVERY_KEYS)
 print("Build 82 rollback: added instruments remain opt-in; positions, opacity and ten-window cap preserved")
+
+# Build 100 can read every existing file while the new log has an isolated sidecar.
+from studio_opacity import discovery_log_opacity_path
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    cfg=replace_panel(defaults(),"exploration","discoveryLog",{"visible":True,"x":.65})
+    save(path,cfg)
+    assert load(path)==cfg
+    op=opacity_defaults();op["exploration"]["discoveryLog"]=.42
+    save_opacity(path,op)
+    assert load_opacity(path)==op
+    assert "discoveryLog" not in json.loads(discovery_layout_path(path).read_text())["profiles"]["exploration"]["panels"]
+    discovery_log_layout_path(path).unlink();discovery_log_opacity_path(path).unlink()
+    assert not load(path)["profiles"]["exploration"]["discoveryLog"]["visible"]
+    assert load_opacity(path)["exploration"]["discoveryLog"]==1
+    assert defaults()["profiles"]["exploration"]["discoveryAlerts"]["width"]>defaults()["profiles"]["exploration"]["discoveryAlerts"]["height"]
+print("Independent discovery log layout and opacity preserve Build 100 rollback settings")

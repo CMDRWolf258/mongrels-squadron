@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFor
     QSplitter,QScrollArea)
 from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,
+from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,panel_defaults,
     load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT)
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
@@ -21,7 +21,7 @@ ROOT=asset_root()
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","DSS Target Director",
     "Own ship","Target intelligence","Fleet Carrier Director","Colonization logistics",
     "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
-    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts")))
+    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log")))
 
 def screen_snapshot():
     app=QApplication.instance()
@@ -536,7 +536,7 @@ class Studio(QWidget):
 
     def reset_selected(self):
         profile,key=self.selection()
-        self.draft=replace_panel(self.draft,profile,key,default_panel())
+        self.draft=replace_panel(self.draft,profile,key,panel_defaults(key))
         self.draft_opacity[profile][key]=1.0
         self.populate()
 

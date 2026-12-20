@@ -88,7 +88,7 @@ def sanitize(frame):
     if result["connected"] and isinstance(allowed,list):
         keys=("navigation","mining","survey","own","target","carrier","logistics","cargo",
               "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
-              "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts")
+              "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog")
         result["presentationPanels"]=[k for k in keys if k in allowed]
     return result
 

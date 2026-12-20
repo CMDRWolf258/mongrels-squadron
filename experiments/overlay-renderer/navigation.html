@@ -90,6 +90,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+#notice:empty{display:none}
 </style></head><body>
 <!-- MONGREL_SHARED_ICON_SPRITE -->
 <main class="shell"><section class="instrument" id="panel" data-state="standby" aria-label="Navigation overlay preview">
@@ -152,7 +153,7 @@ function renderOverlay(frame){
   put("remaining",coherent?String(left):"—");
   put("jumps",jumps===null?"—":(nav.routeType==="galaxy_exact_jumps"?"":"~")+jumps);
   put("jumpLabel",nav.routeType==="galaxy_exact_jumps"&&active?"PLANNED JUMPS":"EST. JUMPS");
-  put("notice",{active:"Route waypoint · verify in-game course.",refuel:"Hold route · verify refueling before the next jump.",arrived:"Destination observed · no automatic action.",saved:"Progress frozen · verify active route when online.",standby:"No active route reported.",offline:"Live route unavailable · no guidance."}[mode]);
+  put("notice",{active:"",refuel:"Hold route · verify refueling before the next jump.",arrived:"",saved:"Progress frozen · verify active route when online.",standby:"No active route reported.",offline:"Live route unavailable · no guidance."}[mode]);
 }
 if(document.getElementById("mongrel-route-director")){
   $("icon-fallback").style.display="none";

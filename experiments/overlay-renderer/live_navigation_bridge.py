@@ -76,21 +76,21 @@ def capture_navigation(app,clock=None):
         return navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
                                 connected=connected,age=age)
 
-def panel_enabled(app,panel_id):
+def panel_enabled(app,panel_id,*,studio_selected=False):
     """Mirror the existing HUD panel profile and visibility gates."""
     with app.store.lock:
         layout=app.layout_snapshot()
         profile=str(app.store.data.get("profile","combat"))
     panel=mapping(mapping(layout.get("panels")).get(panel_id))
     return (layout.get("masterVisible") is True and panel.get("visible",True) is True
-            and profile in (panel.get("profiles") or []))
+            and (studio_selected or profile in (panel.get("profiles") or [])))
 
 def dss_enabled(app):
     return panel_enabled(app,"surveyor_dss")
 
-def capture_carrier(app):
+def capture_carrier(app,*,studio_selected=False):
     """Read existing carrier state without nesting HUD and store locks."""
-    if not panel_enabled(app,"navcarrier"):
+    if not panel_enabled(app,"navcarrier",studio_selected=studio_selected):
         return {}
     with app.lock:
         source=app.snapshot
@@ -99,7 +99,7 @@ def capture_carrier(app):
         if not owner_id or source.connected is not True or mapping(app.target_scan_status).get("phase")=="capturing":
             return {}
     observed=app.carrier_preview_observation(owner_id)
-    if not panel_enabled(app,"navcarrier"):
+    if not panel_enabled(app,"navcarrier",studio_selected=studio_selected):
         return {}
     with app.lock:
         # Snapshot replacement alone is not an owner change. Validate the
@@ -166,22 +166,22 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     def want(key,mode):
         return key in selected if unified else mode
     carrier=want("carrier",carrier)
-    carrier_observation=capture_carrier(app) if carrier else {}
-    show_faction_alerts=panel_enabled(app,"alerts") if want("factionAlerts",alerts) else False
-    show_order_alerts=panel_enabled(app,"orderalerts") if want("orderAlerts",alerts) else False
-    show_board=panel_enabled(app,"scoutboard") if want("scoutBoard",intel) else False
-    show_nearby=panel_enabled(app,"scoutnearby") if want("scoutNearby",intel) else False
+    carrier_observation=capture_carrier(app,studio_selected=unified) if carrier else {}
+    show_faction_alerts=panel_enabled(app,"alerts",studio_selected=unified) if want("factionAlerts",alerts) else False
+    show_order_alerts=panel_enabled(app,"orderalerts",studio_selected=unified) if want("orderAlerts",alerts) else False
+    show_board=panel_enabled(app,"scoutboard",studio_selected=unified) if want("scoutBoard",intel) else False
+    show_nearby=panel_enabled(app,"scoutnearby",studio_selected=unified) if want("scoutNearby",intel) else False
     with app.store.lock:
         show_local=want("localIntel",local_intel) and app.layout_snapshot().get("masterVisible") is True
-    show_logistics=panel_enabled(app,"colonization") if want("logistics",logistics) else False
-    show_mission=panel_enabled(app,"mission") if want("mission",operations) else False
-    show_trade=panel_enabled(app,"trade") if want("trade",operations) else False
+    show_logistics=panel_enabled(app,"colonization",studio_selected=unified) if want("logistics",logistics) else False
+    show_mission=panel_enabled(app,"mission",studio_selected=unified) if want("mission",operations) else False
+    show_trade=panel_enabled(app,"trade",studio_selected=unified) if want("trade",operations) else False
     mission_filter=app.mission_system_filter() if show_mission else "all"
     trade_selection=app.trade_route_selection() if show_trade else None
-    show_cargo=panel_enabled(app,"cargo") if want("cargo",inventory) else False
-    show_session=panel_enabled(app,"miningsession") if want("miningSession",inventory) else False
+    show_cargo=panel_enabled(app,"cargo",studio_selected=unified) if want("cargo",inventory) else False
+    show_session=panel_enabled(app,"miningsession",studio_selected=unified) if want("miningSession",inventory) else False
     surface_mode=not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts)
-    show_survey=dss_enabled(app) if want("dss",surface_mode) else False
+    show_survey=panel_enabled(app,"surveyor_dss",studio_selected=unified) if want("dss",surface_mode) else False
     with app.store.lock:
         master=app.layout_snapshot().get("masterVisible") is True
     # New instruments are configured only in Studio; don't require enabling
@@ -190,11 +190,12 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_biology=master and want("exobiology",False)
     show_body=master and want("bodyIntelligence",False)
     show_discoveries=master and want("discoveryAlerts",False)
-    show_mining=panel_enabled(app,"surface") if unified and want("miningCompass",surface_mode) else False
-    show_carrier=panel_enabled(app,"navcarrier") if unified and carrier else False
-    show_own=panel_enabled(app,"own") if want("own",combat) else False
-    show_target=panel_enabled(app,"target") if want("target",combat) else False
-    show_bounties=panel_enabled(app,"bounties") if unified and want("bounties",False) else False
+    show_discovery_log=master and want("discoveryLog",False)
+    show_mining=panel_enabled(app,"surface",studio_selected=unified) if unified and want("miningCompass",surface_mode) else False
+    show_carrier=panel_enabled(app,"navcarrier",studio_selected=unified) if unified and carrier else False
+    show_own=panel_enabled(app,"own",studio_selected=unified) if want("own",combat) else False
+    show_target=panel_enabled(app,"target",studio_selected=unified) if want("target",combat) else False
+    show_bounties=panel_enabled(app,"bounties",studio_selected=unified) if unified and want("bounties",False) else False
     with app.lock:
         bounty_state=dict(app.snapshot.data) if show_bounties else {}
     bounty=app.bounty_ledger(bounty_state) if show_bounties else None
@@ -212,7 +213,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 for key in ("mining","miningNavigation"):
                     if key in mining:
                         frame[key]=mining[key]
-            if (show_survey or show_exploration or show_biology or show_body or show_discoveries) and mapping(app.target_scan_status).get("phase")!="capturing":
+            if (show_survey or show_exploration or show_biology or show_body or show_discoveries or show_discovery_log) and mapping(app.target_scan_status).get("phase")!="capturing":
                 survey=survey_frame(app.snapshot.data,connected=True,age=age)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
@@ -271,7 +272,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
                 ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
-                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties),("explorationSummary",show_exploration),("exobiology",show_biology),("bodyIntelligence",show_body),("discoveryAlerts",show_discoveries)) if enabled]
+                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties),("explorationSummary",show_exploration),("exobiology",show_biology),("bodyIntelligence",show_body),("discoveryAlerts",show_discoveries),("discoveryLog",show_discovery_log)) if enabled]
         return frame
 
 class NavigationPreview:

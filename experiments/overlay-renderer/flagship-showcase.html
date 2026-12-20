@@ -116,6 +116,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 #bioDistance[data-met="true"]{color:var(--green)}#bioDistance{font-size:11px;color:var(--amber);overflow-wrap:anywhere}
 #bioReference{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
 #surveyFss{font-size:10px;color:var(--green);font-weight:700}
+#surveyNotice:empty{display:none}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -231,7 +232,7 @@ function renderShowcase(frame){
   }
   if(!rows.length){const el=document.createElement("div");el.className="empty";el.textContent=!live?"Live scan unavailable":!s?"Waiting for verified system":s.advisorAvailable===false?"Mapping advisor unavailable":"No displayed mapping targets";$("targets").append(el)}
   put("more",rows.length===3&&integer(s?.eligibleCount,3,1000000)&&s.eligibleCount>3?"+ "+(s.eligibleCount-3)+" FURTHER CANDIDATES":"");
-  put("surveyNotice",!live?"No live guidance.":s?.historicalOnly===true?"HISTORICAL REPLAY · ESTIMATES ONLY": "Estimated incremental DSS gains · not confirmed credits.");
+  put("surveyNotice",!live?"No live guidance.":s?.historicalOnly===true?"HISTORICAL REPLAY · ESTIMATES ONLY": "");
 }
 let previousExploration=null;
 function renderExploration(s){

@@ -26,7 +26,7 @@ function harness(storage = new Map()) {
     nodes.set(id, value);
     return value;
   }
-  const profileButtons = ['combat', 'surface', 'navigation'].map(profile => node(profile + 'Button', { 'data-profile': profile }));
+  const profileButtons = ['combat', 'surface', 'navigation', 'exploration'].map(profile => node(profile + 'Button', { 'data-profile': profile }));
   const visibilityButtons = ['own', 'surface', 'mission'].map(panel => node(panel + 'Visible', { 'data-panel-visible': panel }));
   const pcSystemPasteButtons = [
     node('pcPasteCarrierSource', {'data-pc-system-target': 'carrierRouteSource'}),
@@ -199,8 +199,11 @@ async function drain(h, expected) {
   const select = h.node('ownProfiles');
   const actions = [];
   const expected = [];
-  for (const profiles of [['surface'], ['combat', 'surface'], ['combat']]) {
-    select.value = profiles.length === 2 ? 'both' : profiles[0];
+  assert.match(select.innerHTML,/All profiles/);
+  assert.doesNotMatch(select.innerHTML,/All three/i);
+  assert.match(select.innerHTML,/Combat \+ Exploration/);
+  for (const profiles of [['surface'], ['combat', 'exploration'], ['combat','surface','navigation','exploration'], ['combat']]) {
+    select.value = profiles.length===4?'all':profiles.join('+');
     actions.push(select.onchange());
     expected.push({ path: '/api/panel', body: { panel: 'own', profiles } });
     actions.push(h.node('surfaceButton').onclick());

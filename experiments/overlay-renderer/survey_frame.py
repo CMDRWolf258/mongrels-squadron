@@ -178,6 +178,25 @@ def sanitize_discoveries(value,historical):
             out["signals"]=signals
         events.append(out)
     result={"events":events}
+    # The compact log retains up to ten independently validated visit events.
+    if isinstance(r.get("log"),list) and len(r["log"])<=10:
+        log=[];keys=set()
+        for item in r["log"]:
+            row=sanitize_discoveries({"events":[item]},False)["events"]
+            if row:
+                key=(row[0]["kind"],row[0]["name"].casefold())
+                if key not in keys:log+=row;keys.add(key)
+        result["log"]=log
+    banner=mapping(r.get("banner"));kind=banner.get("kind");name=label(banner.get("name"));stamp=observed_time(banner.get("timestamp"))
+    if kind in ("first_discovery_system","hmc_bio","bio_signals","high_value_body") and name and stamp:
+        out={"kind":kind,"name":name,"timestamp":stamp.isoformat()}
+        signals=integer(banner.get("signals"),1,1000000)
+        gain=_gain(banner,"dssGainMin","dssGainMax")
+        planet=label(banner.get("planetClass"))
+        if signals is not None:out["signals"]=signals
+        if gain:out.update(dssGainMin=gain[0],dssGainMax=gain[1])
+        if planet:out["planetClass"]=planet
+        if kind not in ("hmc_bio","bio_signals") or signals is not None:result["banner"]=out
     count=integer(r.get("count"),len(events),1000000)
     if count is not None:result["count"]=count
     target=mapping(r.get("valuable"))
@@ -209,8 +228,36 @@ def _discoveries(survey,advisor,historical,now):
             r=mapping(item); gain=_gain(r,"dssGainMin","dssGainMax")
             if r.get("tier")=="high" and label(r.get("name")) and gain and gain[0]>=200000:
                 valuable=r;break
-    if not isinstance(raw,list) and valuable is None:return None
-    return sanitize_discoveries({"events":events[:3],"count":count,"valuable":valuable},False)
+    # Only recent major observations can activate the banner. Routine
+    # first-body candidates belong solely in the log.
+    recent=lambda stamp: stamp is not None and 0<=(now-stamp).total_seconds()<=12
+    highlights=[r for r in events if r["kind"] in ("first_discovery_system","hmc_bio")
+                and recent(observed_time(r["timestamp"]))]
+    system=mapping(survey.get("system"))
+    bodies=survey.get("bodies")
+    if isinstance(bodies,list) and len(bodies)<=1000:
+        for item in bodies:
+            r=mapping(item);when=observed_time(r.get("lastDataAcquiredAt"))
+            if (not recent(when) or address(r.get("systemAddress"))!=address(system.get("address"))
+                    or not label(r.get("name")) or r.get("personallyScanned") is not True
+                    or r.get("personallyMapped") is True):continue
+            name=r["name"];planet=label(r.get("planetClass"))
+            gain=_gain(r,"mappingGainMin","mappingGainMax")
+            if planet and (planet.casefold() in ("earthlike body","earth-like world","water world","ammonia world")
+                    or gain and gain[0]>=1000000):
+                v={"kind":"high_value_body","name":name,"timestamp":when.isoformat(),"planetClass":planet}
+                if gain:v.update(dssGainMin=gain[0],dssGainMax=gain[1])
+                highlights.append(v)
+            signals=r.get("signals")
+            if isinstance(signals,list) and len(signals)<=100:
+                nums=[integer(mapping(v).get("count"),0,1000000) for v in signals if "biolog" in str(mapping(v).get("type","")).casefold()]
+                if nums and None not in nums and 0<sum(nums)<=1000000 and not any(v["name"].casefold()==name.casefold() and v["kind"]=="hmc_bio" for v in highlights):
+                    highlights.append({"kind":"bio_signals","name":name,"timestamp":when.isoformat(),"signals":sum(nums)})
+    weight={"first_discovery_system":3,"high_value_body":2,"hmc_bio":1,"bio_signals":1}
+    banner=max(highlights,key=lambda v:(weight[v["kind"]],observed_time(v["timestamp"])),default=None)
+    if not isinstance(raw,list) and valuable is None and banner is None:return None
+    log=sorted(events,key=lambda v:(v["kind"]!="first_discovery_body",observed_time(v["timestamp"])),reverse=True)[:10]
+    return sanitize_discoveries({"events":events[:3],"log":log,"count":count,"valuable":valuable,"banner":banner},False)
 
 def sanitize_biology(value,historical):
     if historical:return None

@@ -5,12 +5,13 @@ import time
 from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
 
-LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview"}
+LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview","discoveryLog":"Discovery log preview"}
 FIELDS={
-    "explorationSummary":("expState","expSystem","expKnown","expScanned","expMapped","expSystemValue","expSession","expTotal","expCounts"),
+    "explorationSummary":("expState","expSystem","expKnown","expScanned","expMapped","expBioWorlds","expSystemValue","expSession","expTotal","expCounts"),
     "exobiology":("bioState","bioBody","bioFocus","bioSpecies","bioSamples","bioDistance","bioSpacing","bioBearing","bioValue","bioSession","bioDone","bioTotal","bioBonus","bioSold","bioUncertain","bioRoster"),
     "bodyIntelligence":("bodyState","bodyName","bodyFocus","bodyClass","bodyFlags","bodyGravity","bodyTemp","bodyDistance","bodyAtmosphere","bodySignals","bodyValue","bodyGain"),
-    "discoveryAlerts":("discoveryState","discoverySystem","discoveryRows","discoveryMore","discoveryTarget","discoveryGain"),
+    "discoveryAlerts":("discoveryState","discoveryRows","discoveryTarget","discoveryGain"),
+    "discoveryLog":("logState","logSystem","logCount","logRows","logMore"),
 }
 
 def survey_instrument_html(root,kind):
@@ -33,9 +34,10 @@ def projection(frame,kind):
         if not s.get("overview") and not s.get("expedition"):
             return {"schema":1,"connected":False}
         keys=("verifiedSystem","system","historicalOnly","overview","expedition")
-    elif kind in ("bodyIntelligence","discoveryAlerts"):
+    elif kind in ("bodyIntelligence","discoveryAlerts","discoveryLog"):
         field="bodyIntel" if kind=="bodyIntelligence" else "discoveries"
         if field not in s:return {"schema":1,"connected":False}
+        if kind=="discoveryAlerts" and not s[field].get("banner"):return {"schema":1,"connected":False}
         keys=("verifiedSystem","system","historicalOnly",field)
     else:
         if not s.get("biology") and not (s.get("expedition") or {}).get("active"):
@@ -59,8 +61,8 @@ def gain(row,lo,hi):
     return credits(a) if a==b else qty(a)+" – "+qty(b)+" Cr (est.)" if a is not None and b is not None else "—"
 
 def roster_text(bio):
-    states={"completed":"COMPLETE","sampling":"SAMPLING","identified":"IDENTIFIED","genus_confirmed":"DSS GENUS · SPECIES UNKNOWN","possible_genus":"POSSIBLE GENUS"}
-    coverage={"identified_species":"","partial_habitat_catalog":" · PARTIAL MODEL","unfiltered_published_genus":" · PUBLISHED GENUS RANGE","unmodeled_genus":" · VALUE UNKNOWN"}
+    states={"completed":"COMPLETE","sampling":"SAMPLING","identified":"IDENTIFIED","genus_confirmed":"GENUS CONFIRMED · SPECIES UNKNOWN","possible_genus":"POSSIBLE GENUS"}
+    coverage={"identified_species":"","partial_habitat_catalog":" · PARTIAL","unfiltered_published_genus":" · GENUS RANGE","unmodeled_genus":" · VALUE UNKNOWN"}
     rows=[r.get("species",r["genus"])+" · "+states[r["status"]]+coverage[r["coverage"]]+" · "+gain(r,"minBase","maxBase") for r in bio.get("roster",[])]
     if bio.get("rosterMore",0):rows.append("+"+qty(bio["rosterMore"])+" more genera")
     return "\n".join(rows)
@@ -75,7 +77,7 @@ def expected(frame,kind):
         overview=s.get("overview") or {}
         return dict(zip(FIELDS[kind],(state,s.get("system","—"),
             qty(overview.get("known"))+" / "+qty(overview.get("reported")) if overview else "—",
-            qty(overview.get("scanned")),qty(overview.get("mapped")),credits(overview.get("estimate")),
+            qty(overview.get("scanned")),qty(overview.get("mapped")),qty(overview.get("bioWorlds")),credits(overview.get("estimate")),
             status,credits(session.get("estimate")) if active else "—",
             qty(session.get("countedScans"))+" SCANS · "+qty(session.get("countedMaps"))+" MAPS" if active else "—")))
     if kind=="bodyIntelligence":
@@ -91,13 +93,23 @@ def expected(frame,kind):
         return dict(zip(FIELDS[kind],(state,r.get("name","—"),focus,r.get("planetClass",r.get("starType","Waiting for local scan" if r else "—")),
             " · ".join(flags) or "—",unit("gravityG"," g",2),unit("temperatureK"," K"),unit("distanceLs"," ls"),
             r.get("atmosphere","—"),qty(r.get("bioSignals")),credits(r.get("currentValue")),gain(r,"mappingGainMin","mappingGainMax"))))
-    if kind=="discoveryAlerts":
-        r=s.get("discoveries") or {};events=r.get("events",[])
-        names={"first_discovery_system":"POTENTIAL FIRST ARRIVAL","first_discovery_body":"POTENTIAL FIRST DISCOVERY","hmc_bio":"HMC · BIO SIGNALS"}
-        rows=[names[v["kind"]]+" · "+v["name"]+(" · "+qty(v["signals"])+" SIGNALS · SPECIES UNKNOWN" if v["kind"]=="hmc_bio" else "") for v in events]
-        more=max(0,r.get("count",len(events))-len(events));target=r.get("valuable") or {}
-        return dict(zip(FIELDS[kind],(state,s.get("system","—"),"\n".join(rows) or ("No discovery alerts this visit" if s else "—"),
-            "+"+qty(more)+" earlier alerts" if more else "",target.get("name","No high-value target" if s else "—"),gain(target,"dssGainMin","dssGainMax"))))
+    if kind in ("discoveryAlerts","discoveryLog"):
+        r=s.get("discoveries") or {}
+        names={"first_discovery_system":"POTENTIAL FIRST DISCOVERY · SYSTEM","first_discovery_body":"FIRST BODY CANDIDATE","hmc_bio":"HMC · BIO SIGNALS","bio_signals":"BIO SIGNALS DETECTED","high_value_body":"HIGH-VALUE BODY"}
+        if kind=="discoveryAlerts":
+            v=r.get("banner") or {}
+            detail=(qty(v["signals"])+" BIO SIGNALS" if "signals" in v else
+                    (gain(v,"dssGainMin","dssGainMax") if "dssGainMin" in v else v.get("planetClass","—")) if v.get("kind")=="high_value_body"
+                    else "FIRST ARRIVAL CANDIDATE" if v else "—")
+            return dict(zip(FIELDS[kind],(state,names.get(v.get("kind"),"—"),v.get("name","—"),detail)))
+        events=r.get("log",r.get("events",[]))
+        system=s.get("system","")
+        def compact(name):
+            return name[len(system)+1:] if system and name.casefold().startswith((system+" ").casefold()) else name
+        rows=[names[v["kind"]]+" · "+compact(v["name"])+(" · "+qty(v["signals"])+" BIO" if "signals" in v else "") for v in events]
+        more=max(0,r.get("count",len(events))-len(events))
+        return dict(zip(FIELDS[kind],(state,s.get("system","—"),qty(r.get("count",len(events)))+" EVENTS" if r else "—",
+            "\n".join(rows) or ("No discoveries this visit" if s else "—"),"+"+qty(more)+" earlier events" if more else "")))
     bio=s.get("biology") or {}
     totals=(session.get("exobiology") or {}) if active else {}
     sample=bio.get("samples")
@@ -124,21 +136,36 @@ class SurveyInstrumentPanel(MiningPanel):
             self.shutdown(self.kind+"_page_load_failed",True)
             return
         self.loaded=True
+        self.preferred_zoom=self.view.zoomFactor()
+        self.bio_layout_scope=None
         self.page.setVisible(True)
         self.report(event=self.kind+"_ready",visible=self.widget.isVisible())
 
     def tick(self,frame):
         if not self.loaded:return
         projected=projection(frame,self.kind)
+        if self.kind=="discoveryAlerts" and not self.allowed(frame,self.kind):
+            projected={"schema":1,"connected":False}
         def scope_for(projected):
             s=projected.get("survey")
             if not s:return None
-            if self.kind=="discoveryAlerts" and not (s["discoveries"].get("events") or s["discoveries"].get("valuable")):return None
+            if self.kind=="discoveryAlerts":
+                major=s["discoveries"].get("banner")
+                return (s["system"],major["kind"],major["name"],major["timestamp"]) if major else None
             e=s.get("expedition",{})
             b=s.get("biology",{})
             return (s["system"],s["historicalOnly"],e.get("startedAt"),b.get("body"),b.get("species"),(s.get("bodyIntel") or {}).get("name"))
         scope=scope_for(projected)
-        self.begin_presentation(frame,self.kind,scope!=self.body)
+        if self.kind=="exobiology" and not self.pending:
+            b=(projected.get("survey") or {}).get("biology") or {}
+            layout_scope=(b.get("body"),len(b.get("roster",[])),b.get("samples")==3)
+            if self.bio_layout_scope!=layout_scope:
+                self.bio_layout_scope=layout_scope
+                self.view.setZoomFactor(self.preferred_zoom)
+                self.last=None
+        self.begin_presentation(frame,self.kind,scope!=self.body,strict=self.kind=="discoveryAlerts")
+        if self.kind=="discoveryAlerts" and scope is None:
+            self.hide()
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown(self.kind+"_render_timeout",True)
             return
@@ -161,14 +188,19 @@ class SurveyInstrumentPanel(MiningPanel):
             except (ValueError,TypeError,AttributeError):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
-            latest=projection(self.box.current(),self.kind)
+            current=self.box.current()
+            latest=projection(current,self.kind)
+            if self.kind=="discoveryAlerts" and not self.allowed(current,self.kind):latest={"schema":1,"connected":False}
             same=latest==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(result):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation(self.kind,same or scope is not None and scope_for(latest)==scope,scope)
+            if self.kind=="discoveryAlerts" and (scope is None or not same or not self.allowed(current,self.kind)):
+                self.hide()
+            else:
+                self.finish_presentation(self.kind,same or scope is not None and scope_for(latest)==scope,scope)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),**result)
         self.page.runJavaScript(script,0,done)
 
@@ -192,3 +224,9 @@ class DiscoveryAlertsPanel(SurveyInstrumentPanel):
     kind="discoveryAlerts"
     title="Mongrel HUD | Discovery Alerts"
     template=staticmethod(lambda root:survey_instrument_html(root,"discoveryAlerts"))
+
+
+class DiscoveryLogPanel(SurveyInstrumentPanel):
+    kind="discoveryLog"
+    title="Mongrel HUD | Exploration Discovery Log"
+    template=staticmethod(lambda root:survey_instrument_html(root,"discoveryLog"))

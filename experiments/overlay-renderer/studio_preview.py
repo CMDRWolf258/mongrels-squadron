@@ -9,6 +9,7 @@ TEMPLATES={
  "dss":("flagship-showcase.html","Exploration target director preview"),
  "bodyIntelligence":("survey-instruments.html","Body intelligence preview"),
  "discoveryAlerts":("survey-instruments.html","Discovery alerts preview"),
+ "discoveryLog":("survey-instruments.html","Discovery log preview"),
  "explorationSummary":("survey-instruments.html","Exploration summary preview"),
  "exobiology":("survey-instruments.html","Exobiology preview"),
  "own":("ship-combat-showcase.html","Own ship preview"),
