@@ -209,9 +209,14 @@ with tempfile.TemporaryDirectory() as directory:
     state["exploration"]["exobiology"]["biologicalBodies"][0].update(confirmedGenuses=[{"name":"Bacterium"}],
         genusOverview=[{"genus":"Stratum","species":"Stratum Tectonicas","exact":True,"sampleStatus":"sampling","rangeCoverage":"identified_species","minBase":19010800,"maxBase":19010800},
                        {"genus":"Bacterium","exact":False,"rangeCoverage":"partial_habitat_catalog","minBase":1000000,"maxBase":4000000}])
-    survey_keys=("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts")
+    survey_keys=("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog")
+    # Studio assignments are profile-local, even if legacy own ship was Combat-only.
+    app.store.data["profile"]="exploration"
+    assert "own" in capture_panels(app,None,selected=("own",))["presentationPanels"]
+    app.store.data["profile"]="combat"
     survey_payload=capture_panels(app,None,selected=survey_keys)
     assert survey_payload["presentationPanels"]==list(survey_keys)
+    assert survey_payload["survey"]["discoveries"]["banner"]["kind"]=="hmc_bio"
     assert survey_payload["survey"]["overview"]["estimate"]==4650000 and survey_payload["survey"]["biology"]["nearestBearing"]==270
     assert decode(encode(survey_payload,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==survey_payload
     layout["panels"]["surveyor_dss"]={"visible":True,"profiles":["combat"]}
@@ -265,9 +270,9 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","target"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","target"]
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
-        assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion"))
+        assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion","discoveryLogMotion"))
         print(json.dumps(result),flush=True)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),
         "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
@@ -401,13 +406,17 @@ with tempfile.TemporaryDirectory() as directory:
         wait("studio_layout",profile="exploration")
         for key in survey_keys:wait(key+"_ready",visible=False)
         send(survey_payload)
-        wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21")
+        wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21",expBioWorlds="1")
         wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE")
         wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High metal content body")
-        wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS · "+body+" · 3 SIGNALS · SPECIES UNKNOWN")
+        wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryTarget=body,discoveryGain="3 BIO SIGNALS")
+        wait("discoveryLog_frame",visible=True,logCount="1 EVENTS")
+        expired={**survey_payload,"survey":{**survey_payload["survey"],"discoveries":{k:v for k,v in survey_payload["survey"]["discoveries"].items() if k!="banner"}}}
+        send(expired)
+        wait("discoveryAlerts_frame",visible=False,discoveryRows="—")
         send(OFFLINE)
         wait("bodyIntelligence_frame",visible=False,bodyGravity="—",bodyState="OFFLINE")
-        wait("discoveryAlerts_frame",visible=False,discoveryRows="—",discoveryState="OFFLINE")
+        wait("discoveryLog_frame",visible=False,logRows="—",logState="OFFLINE")
         wait("explorationSummary_frame",visible=False,expTotal="—",expState="OFFLINE")
         wait("exobiology_frame",visible=False,bioSold="—",bioBearing="—",bioState="OFFLINE")
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)

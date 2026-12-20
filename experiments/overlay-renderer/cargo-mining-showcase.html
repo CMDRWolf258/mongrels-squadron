@@ -98,7 +98,7 @@ function renderCargoMining(f){
  group(mr,"REFINED COMMODITIES",s?.refined,s?.refinedOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
  group(mr,"SRV PICKUPS · ORIGIN UNKNOWN",s?.surfacePickups,s?.surfacePickupsOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
  put("output",s?.priceSource?qty(s.outputValue," Cr"):"—");put("revenue",s?.priceSource&&num(s.revenuePerHour)?qty(s.revenuePerHour," Cr/h")+" · estimated":"—");
- put("price",s?.priceSource?[s.priceSource.station,s.priceSource.system,s.priceSource.timestamp].filter(Boolean).join(" · ")+" · Not a sale guarantee":"No qualified price quote.");
+ put("price",s?.priceSource?[s.priceSource.station,s.priceSource.system,s.priceSource.timestamp].filter(Boolean).join(" · "):"No qualified price quote.");
 }
 window.renderCargoMining=renderCargoMining;
 window.cargoMiningFixture={schema:1,connected:true,cargo:{verifiedShipHold:true,used:284,capacity:395,free:111,limpets:48,items:[{name:"Platinum",count:220,missionCount:0},{name:"Gold",count:16,missionCount:4}],stolenItems:[],missionNeeds:[]},miningSession:{status:"active",elapsedSeconds:5400,system:"Example system",refinedTons:220,refinedPerHour:146.7,refined:[{name:"Platinum",count:220}],surfacePickups:[],outputValue:55000000,revenuePerHour:36666667,priceSource:{station:"Example port",system:"Example system",timestamp:"2026-12-15T00:00:00Z"}}};

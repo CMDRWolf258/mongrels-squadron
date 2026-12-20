@@ -108,7 +108,7 @@ assert "overview" not in dss_projection(packet)["survey"] and "biology" not in d
 assert "overview" in dss_projection({**packet,"presentationPanels":["survey"]})["survey"]
 ex=expected(instrument_projection(packet,"explorationSummary"),"explorationSummary")
 bio_values=expected(instrument_projection(packet,"exobiology"),"exobiology")
-assert ex["expTotal"]=="~12,500,000 Cr" and ex["expKnown"]=="14 / 21"
+assert ex["expTotal"]=="~12,500,000 Cr" and ex["expKnown"]=="14 / 21" and ex["expBioWorlds"]=="2"
 assert bio_values["bioSamples"]=="2 / 3" and bio_values["bioBearing"]=="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE"
 assert bio_values["bioSold"]=="1,200,000 Cr" and bio_values["bioBonus"]=="~100,000,000 Cr"
 for bad in ({"startedAt":"2027-01-01T00:00:00Z"},{"active":True,"startedAt":None}):
@@ -152,8 +152,9 @@ assert "species" not in p["biology"]["roster"][1] and "bodyId" not in str(p["bod
 packet={**nav,"survey":p,"presentationPanels":["bodyIntelligence","discoveryAlerts"]}
 assert decode(encode(packet))==packet
 assert expected(instrument_projection(packet,"bodyIntelligence"),"bodyIntelligence")["bodyGravity"]=="0.42 g"
-assert "SPECIES UNKNOWN" in expected(instrument_projection(packet,"discoveryAlerts"),"discoveryAlerts")["discoveryRows"]
-assert "DSS GENUS · SPECIES UNKNOWN" in expected(instrument_projection(packet,"exobiology"),"exobiology")["bioRoster"]
+assert instrument_projection(packet,"discoveryAlerts")=={"schema":1,"connected":False}
+assert "HMC · BIO SIGNALS" in expected(instrument_projection(packet,"discoveryLog"),"discoveryLog")["logRows"]
+assert "GENUS CONFIRMED · SPECIES UNKNOWN" in expected(instrument_projection(packet,"exobiology"),"exobiology")["bioRoster"]
 dest={"name":bio_body,"bodyId":3,"systemAddress":system["address"]}
 transit={**x,"status":{**x["status"],"hasLatLong":False,"onFootOnPlanet":False,"destination":dest}}
 assert project(transit)["survey"]["bodyIntel"]["focus"]=="destination"
@@ -176,7 +177,24 @@ from survey_frame import sanitize_survey
 clean=sanitize_survey(unsafe["survey"],unsafe)["bodyIntel"]
 assert not {"gravityG","currentValue","mappingGainMin"}.intersection(clean)
 assert not {"bodyIntel","discoveries"}.intersection(dss_projection({**packet,"presentationPanels":["survey","bodyIntelligence","discoveryAlerts"]})["survey"])
-print("Discovery alerts, scoped body intelligence, biological genus certainty, native display strings, and receiver validation passed")
+# A fresh, previously undiscovered routine body stays in the log. A system
+# candidate takes priority over a valuable recently scanned world.
+recent="2026-12-14T23:59:55Z"
+fresh=deepcopy(x)
+fresh["exploration"]["bodies"][0].update(lastDataAcquiredAt=recent,planetClass="Water world",mappingGainMin=1100000,mappingGainMax=1400000)
+fresh["exploration"]["explorationAlerts"]=[{"kind":"first_discovery_body","name":name+" "+str(i),"timestamp":recent} for i in range(25)]
+fresh["exploration"]["explorationAlertCounts"]={"first_discovery_system":0,"first_discovery_body":25,"hmc_bio":0}
+disc=project(fresh)["survey"]["discoveries"]
+assert len(disc["log"])==10 and disc["count"]==25 and disc["banner"]["kind"]=="high_value_body"
+fresh["exploration"]["explorationAlerts"].append({"kind":"first_discovery_system","name":name,"timestamp":recent})
+fresh["exploration"]["explorationAlertCounts"]["first_discovery_system"]=1
+disc=project(fresh)["survey"]["discoveries"]
+assert disc["banner"]["kind"]=="first_discovery_system" and disc["log"][0]["kind"]=="first_discovery_system"
+fresh["exploration"]["explorationAlerts"].pop()
+fresh["exploration"]["bodies"]=[]
+disc=project(fresh)["survey"]["discoveries"]
+assert "banner" not in disc and len(disc["log"])==10
+print("Discovery alerts, bounded priority log, scoped body intelligence, biological genus certainty, native display strings, and receiver validation passed")
 
 # Exercise the actual Scout-produced payload. In particular, an unmapped
 # Scan does not set personallyMapped=False; the derived mappingStatus is

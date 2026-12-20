@@ -70,6 +70,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .phase[data-stage="estimated-ready"] .clock{color:var(--amber)}
 .route[data-complete="true"] .track i{background:var(--green)}
 
+#notice:empty{display:none}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -146,7 +147,7 @@ function renderCarrier(frame){
  put("destination",valid?"DESTINATION · "+label(r.destination):"—");
  put("distance",valid&&num(r.remainingDistance,0,511*501)?fmt(r.remainingDistance)+" LY":"—");
  put("tritium",valid&&num(r.estimatedTritiumRemaining,0,511*1000)?"~"+fmt(r.estimatedTritiumRemaining)+" t":"—");
- put("notice",!c?"No qualified carrier observation.":t?.estimated===true?"Schedule or manual timing is unverified. Only confirmed route evidence advances progress.":"Route progress and carrier timing are independent observations.");
+ put("notice",!c?"No qualified carrier observation.":t?.estimated===true?"Estimated timing":"");
 }
 window.renderCarrier=renderCarrier;
 window.carrierFixture={schema:1,connected:true,carrier:{verifiedOwner:true,route:{status:"active",paused:false,completedJumps:7,totalJumps:18,remainingJumps:11,destination:"Diaba",nextSystem:"Synuefe EN-H d11-96",remainingDistance:4280,estimatedTritiumRemaining:1036},timing:{status:"plotted",estimated:true,source:"owner",remainingSeconds:547,destinationSystem:"Synuefe EN-H d11-96",padStatus:"upcoming",padRemainingSeconds:347}}};

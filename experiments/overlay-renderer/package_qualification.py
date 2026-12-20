@@ -44,7 +44,7 @@ def main():
         from qt_live_scout_intel import intel_html
         from qt_live_alerts import alerts_html
         for html in (mining_html(root),survey_html(root),carrier_html(root),logistics_html(root),
-                     *(survey_instrument_html(root,k) for k in ("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts")),
+                     *(survey_instrument_html(root,k) for k in ("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog")),
                      *(combat_html(root,k) for k in ("own","target")),bounty_html(root),
                      *(instrument_html(root,k) for k in ("cargo","miningSession")),
                      *(operations_html(root,k) for k in ("mission","trade")),
@@ -69,7 +69,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","target"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -207,7 +207,7 @@ def main():
                     "explorationSummary": """(() => {
                         const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,o=s.overview;
                         renderSurveyInstruments(f);
-                        const figures=$('expKnown').textContent==='14 / 21'&&$('expSystemValue').textContent==='~4,650,000 Cr'&&$('expTotal').textContent==='~12,500,000 Cr';
+                        const figures=$('expKnown').textContent==='14 / 21'&&$('expBioWorlds').textContent==='2'&&$('expBioWorlds').dataset.detected==='true'&&$('expSystemValue').textContent==='~4,650,000 Cr'&&$('expTotal').textContent==='~12,500,000 Cr';
                         o.known=21;o.fssComplete=true;renderSurveyInstruments(f);
                         const complete=$('expMeter').dataset.met==='true'&&$('expFss').textContent==='FSS COMPLETE';
                         s.historicalOnly=true;delete s.expedition;delete s.biology;renderSurveyInstruments(f);
@@ -220,15 +220,18 @@ def main():
                         window.matchMedia=()=>({matches:false});root.dataset.motion='system';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
                         const estimates=$('bioTotal').textContent==='~25,000,000 Cr'&&$('bioBonus').textContent==='~100,000,000 Cr'&&$('bioSold').textContent==='1,200,000 Cr';
                         const bearing=$('bioBearing').textContent==='NEAREST SAMPLE BEARING 270° · NORTH REFERENCE';
-                        const rosterOk=$('bioRoster').textContent.includes('Stratum Tectonicas · SAMPLING')&&$('bioRoster').textContent.includes('DSS GENUS · SPECIES UNKNOWN');
+                        const rosterOk=$('bioRoster').textContent.includes('Stratum Tectonicas · SAMPLING')&&$('bioRoster').textContent.includes('GENUS CONFIRMED · SPECIES UNKNOWN');
                         b.nearestMeters=510;renderSurveyInstruments(f);const met=$('bioDistance').dataset.met==='true';
                         delete b.nearestMeters;delete b.nearestBearing;renderSurveyInstruments(f);
                         const missing=$('bioMeter').hidden&&$('bioBearing').textContent==='—'&&$('bioDistance').textContent.includes('POSITION UNAVAILABLE');
                         b.samples=3;delete b.requiredMeters;renderSurveyInstruments(f);const seg=$('bioSegments').querySelectorAll('i')[2],cue=seg.getAnimations()[0];
                         const complete=!!cue&&$('bioDistance').textContent==='SAMPLE COMPLETE';renderSurveyInstruments(f);
                         const repeat=seg.getAnimations()[0]===cue;root.dataset.motion='off';renderSurveyInstruments(f);const disabled=!seg.getAnimations().length;
+                        b.roster.push({genus:'Tussock',status:'genus_confirmed',coverage:'partial_habitat_catalog',minBase:1000000,maxBase:9000000},{genus:'Fungoida',species:'Fungoida Gelata',status:'completed',coverage:'identified_species',minBase:3330000,maxBase:3330000});b.rosterMore=2;renderSurveyInstruments(f);
+                        const dense=$('bioRoster').textContent.includes('Fungoida Gelata · COMPLETE')&&$('bioRoster').textContent.includes('Tussock · GENUS CONFIRMED')&&$('bioRoster').textContent.includes('+2 more genera')&&$('bioSpacing').hidden&&$('bioBearing').hidden&&$('bioSamples').textContent==='3 / 3';
+
                         renderSurveyInstruments({schema:1,connected:false});const offline=$('bioSamples').textContent==='—'&&$('bioSold').textContent==='—';
-                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline,roster:rosterOk});
+                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline,roster:rosterOk,dense});
                     })()""",
                     "bodyIntelligence": """(() => {
                         const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),b=f.survey.bodyIntel;
@@ -241,17 +244,28 @@ def main():
                         return JSON.stringify({figures,waiting,historical,offline});
                     })()""",
                     "discoveryAlerts": """(() => {
-                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,d=s.discoveries,el=$('discoveryRows');
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,d=s.discoveries,el=$('discoveryBanner');
                         document.documentElement.dataset.motion='system';window.matchMedia=()=>({matches:false});
-                        renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
-                        const baseline=!el.getAnimations().length&&el.textContent.includes('SPECIES UNKNOWN')&&$('discoveryGain').textContent==='250,000 – 320,000 Cr (est.)';
-                        d.events.unshift({kind:'first_discovery_body',name:'New body',timestamp:'2026-12-19T21:00:01+00:00'});d.count++;renderSurveyInstruments(f);
-                        const cue=el.getAnimations()[0],newEvent=!!cue&&el.textContent.includes('POTENTIAL FIRST DISCOVERY');
+                        renderSurveyInstruments({schema:1,connected:false});
+                        d.banner={kind:'first_discovery_system',name:'New system',timestamp:'2026-12-19T21:00:01+00:00'};
+                        renderSurveyInstruments(f);
+                        const baseline=$('discoveryRows').textContent.includes('POTENTIAL FIRST DISCOVERY')&&$('discoveryTarget').textContent==='New system',cue=el.getAnimations()[0];
+                        d.events.unshift({kind:'first_discovery_body',name:'New body',timestamp:'2026-12-19T21:00:02+00:00'});d.count++;renderSurveyInstruments(f);
+                        const routine=el.getAnimations()[0]===cue&&$('discoveryTarget').textContent==='New system';
+                        const newEvent=!!cue;
                         renderSurveyInstruments(f);const repeat=el.getAnimations()[0]===cue;
                         document.documentElement.dataset.motion='off';renderSurveyInstruments(f);const disabled=!el.getAnimations().length;
                         document.documentElement.dataset.motion='system';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
-                        const reconnect=!el.getAnimations().length;s.historicalOnly=true;renderSurveyInstruments(f);const historical=!el.textContent.includes('New body')&&!el.getAnimations().length;
-                        return JSON.stringify({baseline,newEvent,repeat,disabled,reconnect,historical});
+                        const reconnect=!el.getAnimations().length;s.historicalOnly=true;renderSurveyInstruments(f);const historical=$('discoveryRows').textContent==='—'&&!el.getAnimations().length;
+                        return JSON.stringify({baseline,newEvent,routine,repeat,disabled,reconnect,historical});
+                    })()""",
+                    "discoveryLog": """(() => {
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),d=f.survey.discoveries;
+                        renderSurveyInstruments(f);
+                        const rows=$('logRows').textContent.includes('FIRST BODY CANDIDATE · 3')&&$('logCount').textContent==='2 EVENTS';
+                        d.count=30;renderSurveyInstruments(f);const more=$('logMore').textContent==='+28 earlier events';
+                        f.survey.historicalOnly=true;renderSurveyInstruments(f);const historical=!$('logRows').textContent.includes('FIRST BODY CANDIDATE');
+                        return JSON.stringify({rows,more,historical});
                     })()""",
                     "dss": """(() => {
                         const f=JSON.parse(JSON.stringify(window.showcaseFixture)),s=f.survey,o=s.overview,b=s.biology,root=document.documentElement;

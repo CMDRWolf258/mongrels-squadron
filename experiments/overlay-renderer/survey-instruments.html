@@ -82,19 +82,50 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+.exp-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.exp-metrics .label{font-size:10px;letter-spacing:.035em}
+.exp-metrics .bio-metric strong[data-detected="true"]{color:var(--green);text-shadow:0 0 10px #88e2c055}
+[aria-label="Exobiology preview"]{padding:9px}
+[aria-label="Exobiology preview"] header{padding-bottom:5px}
+[aria-label="Exobiology preview"] .scope{margin:5px 0;font-size:15px}
+[aria-label="Exobiology preview"] .detail{font-size:12px;line-height:1.25}
+[aria-label="Exobiology preview"] .row{padding:3px 0;gap:4px}
+[aria-label="Exobiology preview"] .rule{margin-top:5px;padding-top:5px}
+#bioSpecies{font-size:15px;font-weight:650}
+#bioSamples{font-size:17px}
+#bioDistance{font-size:13px}
+#bioRoster{font-size:12px;line-height:1.25;overflow-wrap:anywhere}
+.bio-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+.bio-totals .row{display:block;min-width:0}
+.bio-totals .row span,.bio-totals .row strong{display:block;text-align:left}
+.bio-totals .row strong{font-size:14px;overflow-wrap:anywhere}
+#bioUncertain:empty,#expFss:empty{display:none}
+@media(max-width:360px){.exp-metrics strong{font-size:14px}.exp-metrics .label{font-size:9px}.bio-totals .row strong{font-size:13px}}
+
+[aria-label="Discovery alerts preview"]{padding:8px 12px}
+.discovery-banner{display:flex;gap:12px;align-items:center;min-width:0}
+.discovery-banner .mark{width:34px;height:34px;color:var(--green)}
+.discovery-copy{min-width:0;flex:1}
+#discoveryRows{font-size:18px;font-weight:750;letter-spacing:.06em;color:var(--green);line-height:1.15}
+.discovery-body{font-size:14px;font-weight:600;line-height:1.2}
+.discovery-meta{display:flex;flex-direction:column;min-width:0;align-items:flex-end;gap:4px}
+.discovery-meta strong{color:var(--cyan);font-size:14px;text-align:right}
+.discovery-banner[data-kind="high_value_body"] #discoveryRows{color:var(--amber)}
+.log-lines{white-space:pre-line;line-height:1.45;font-size:12px}
+#logMore:empty{display:none}
+@media(max-width:340px){.discovery-banner{gap:6px}.discovery-banner .mark{width:24px;height:24px}#discoveryRows{font-size:14px}.discovery-body,.discovery-meta strong{font-size:12px}}
 </style></head><body>
 <main>
 <section class="panel" aria-label="Exploration summary preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="16" cy="16" rx="5" ry="11" fill="none" stroke="currentColor"/><path d="M5 16h22M16 1v5M16 26v5M1 16h5M26 16h5" fill="none" stroke="currentColor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>EXPLORATION SUMMARY</h1></div><span class="status" id="expState">OFFLINE</span></header>
 <div id="expSystem" class="scope">—</div>
-<div class="metrics"><div><span class="label">KNOWN / REPORTED</span><strong id="expKnown">—</strong></div><div><span class="label">SCANNED</span><strong id="expScanned">—</strong></div><div><span class="label">MAPPED</span><strong id="expMapped">—</strong></div></div>
+<div class="metrics exp-metrics"><div><span class="label">KNOWN / REPORTED</span><strong id="expKnown">—</strong></div><div><span class="label">SCANNED</span><strong id="expScanned">—</strong></div><div><span class="label">MAPPED</span><strong id="expMapped">—</strong></div><div class="bio-metric"><span class="label">BIO WORLDS</span><strong id="expBioWorlds">—</strong></div></div>
 <div id="expMeter" class="meter" hidden><i id="expFill"></i></div>
-<div class="row detail"><span id="expFss"></span><span id="expBioWorlds"></span></div>
+<div class="row detail"><span id="expFss"></span></div>
 <div class="row"><span class="label">SYSTEM ESTIMATE</span><strong id="expSystemValue">—</strong></div>
 <div class="rule"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="expSession">UNAVAILABLE</span></div>
 <div class="row"><span class="label">SCAN &amp; MAP GAINS (EST.)</span><strong id="expTotal">—</strong></div>
 <div class="detail" id="expCounts">—</div></div>
-<div class="notice">Estimates are observed gains, not a confirmed unsold balance.</div>
 </section>
 <section class="panel" aria-label="Exobiology preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3c0 12 16 14 16 26M24 3C24 15 8 17 8 29M9 7h14M12 12h8M12 20h8M9 25h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>EXOBIOLOGY</h1></div><span class="status" id="bioState">OFFLINE</span></header>
@@ -108,13 +139,12 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div class="detail" id="bioBearing">—</div>
 <div class="row"><span class="label">SPECIES BASE EST.</span><strong id="bioValue">—</strong></div>
 <div class="rule" id="bioRosterBox" hidden><span class="label">SPECIES &amp; GENUS TRACKING</span><div id="bioRoster" class="detail"></div></div>
-<div class="rule"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="bioSession">UNAVAILABLE</span></div>
+<div class="rule bio-expedition"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="bioSession">UNAVAILABLE</span></div><div class="bio-totals">
 <div class="row"><span class="label">COMPLETED SPECIES</span><strong id="bioDone">—</strong></div>
 <div class="row"><span class="label">BASE ESTIMATE</span><strong id="bioTotal">—</strong></div>
 <div class="row"><span class="label">POSSIBLE FIRST-LOGGED BONUS</span><strong id="bioBonus">—</strong></div>
 <div class="row"><span class="label">VISTA SALES (RECORDED)</span><strong id="bioSold">—</strong></div>
-<div class="detail" id="bioUncertain"></div></div>
-<div class="notice">Sales during the expedition may include earlier samples. Bonuses are not guaranteed.</div>
+</div><div class="detail" id="bioUncertain"></div></div>
 </section>
 <section class="panel" aria-label="Body intelligence preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.7"/><ellipse cx="16" cy="16" rx="15" ry="5" transform="rotate(-25 16 16)" fill="none" stroke="currentColor"/><path d="M16 4v3M16 25v3" stroke="currentColor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>BODY INTELLIGENCE</h1></div><span class="status" id="bodyState">OFFLINE</span></header>
@@ -127,11 +157,12 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div class="row"><span class="label">ADDITIONAL DSS GAIN</span><strong id="bodyGain">—</strong></div></div>
 </section>
 <section class="panel" aria-label="Discovery alerts preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l3 10 11 4-11 3-3 11-3-11L2 16l11-4z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="16" r="4" fill="currentColor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>DISCOVERY ALERTS</h1></div><span class="status" id="discoveryState">OFFLINE</span></header>
-<div id="discoverySystem" class="scope">—</div>
-<div id="discoveryRows" class="detail alert-lines">—</div><div id="discoveryMore" class="detail"></div>
-<div class="rule"><span class="label">VALUABLE MAPPING TARGET</span><div class="row"><span id="discoveryTarget">—</span><strong id="discoveryGain">—</strong></div></div>
-<div class="notice">Discovery indications are provisional. Mapping values are estimates.</div>
+<div class="discovery-banner" id="discoveryBanner"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l3 10 11 4-11 3-3 11-3-11L2 16l11-4z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="16" r="4" fill="currentColor"/></svg><div class="discovery-copy"><div id="discoveryRows">—</div><div class="discovery-body" id="discoveryTarget">—</div></div><div class="discovery-meta"><span class="status" id="discoveryState">OFFLINE</span><strong id="discoveryGain">—</strong></div></div>
+</section>
+<section class="panel" aria-label="Discovery log preview">
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 3h18v26H7zM11 9h10M11 15h10M11 21h10" stroke="currentColor" fill="none" stroke-width="1.5"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>DISCOVERY LOG</h1></div><span class="status" id="logState">OFFLINE</span></header>
+<div class="row"><span class="scope" id="logSystem">—</span><strong id="logCount">—</strong></div>
+<div class="detail log-lines" id="logRows">—</div><div class="detail" id="logMore"></div>
 </section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>
 </main>
@@ -142,7 +173,7 @@ const fmt=v=>Number(v).toLocaleString("en-US",{maximumFractionDigits:1}), n=v=>c
 const range=(r,a,b)=>count(r?.[a])&&count(r?.[b])?(r[a]===r[b]?money(r[a]):fmt(r[a])+" – "+fmt(r[b])+" Cr (est.)"):"—";
 const label=v=>typeof v==="string"&&v.length?v:"—";
 const session=e=>e?.active===true?"ACTIVE":e?.active===false?"NOT STARTED":"UNAVAILABLE";
-let prev=null;
+let prev=null;const seenBanners=new Set();
 function renderSurveyInstruments(frame){
  const s=frame?.connected===true&&frame.survey?.verifiedSystem===true?frame.survey:null;
  const o=s?.overview,b=s?.biology,e=s?.expedition,eb=e?.active===true?e.exobiology:null;
@@ -155,7 +186,7 @@ function renderSurveyInstruments(frame){
  const pct=count(o?.known)&&count(o?.reported)&&o.reported>0&&o.known<=o.reported?100*o.known/o.reported:null;
  $("expMeter").hidden=pct===null;$("expMeter").dataset.met=String(o?.fssComplete===true);
  $("expFill").style.setProperty("transition",same&&prev.pct!==null&&pct!==null?"width 320ms ease-out":"none","important");$("expFill").style.width=(pct??0)+"%";
- put("expFss",o?.fssComplete===true?"FSS COMPLETE":"");put("expBioWorlds",count(o?.bioWorlds)?fmt(o.bioWorlds)+" BIO WORLDS":"");
+ put("expFss",o?.fssComplete===true?"FSS COMPLETE":"");put("expBioWorlds",n(o?.bioWorlds));$("expBioWorlds").dataset.detected=String(count(o?.bioWorlds)&&o.bioWorlds>0);
  put("expSystemValue",money(o?.estimate));put("expSession",session(e));put("expTotal",money(e?.active===true?e.estimate:null));
  put("expCounts",e?.active===true?n(e.countedScans)+" SCANS · "+n(e.countedMaps)+" MAPS":"—");
  put("bioState",state);put("bioBody",label(b?.body));put("bioFocus",b?(b.focus==="surface"?"SURFACE BODY":b.focus==="destination"?"SELECTED DESTINATION":"LAST OBSERVED")+(count(b.signals)?" · "+fmt(b.signals)+" SIGNALS":""):"—");
@@ -172,9 +203,10 @@ function renderSurveyInstruments(frame){
  put("bioDistance",samples===3?"SAMPLE COMPLETE":nearest!==null?met?"DISTANCE MET · FIND NEXT SPECIMEN":"MOVE "+fmt(Math.ceil(required-nearest))+" m FARTHER":required!==null?"SPACING REQUIRED · "+fmt(required)+" m · POSITION UNAVAILABLE":"—");
  put("bioSpacing",nearest!==null?fmt(nearest)+" / "+fmt(required)+" m FROM NEAREST RECORDED SAMPLE":"—");
  put("bioBearing",nearest!==null&&number(b?.nearestBearing)&&b.nearestBearing<360?"NEAREST SAMPLE BEARING "+String(Math.round(b.nearestBearing)%360).padStart(3,"0")+"° · NORTH REFERENCE":"—");
+ for(const id of ["bioSpacing","bioBearing","bioDistance"])$(id).hidden=$(id).textContent==="—";
  put("bioValue",money(b?.baseEstimate));put("bioSession",session(e));put("bioDone",n(eb?.completedSpecies));put("bioTotal",money(eb?.estimatedBase));put("bioBonus",money(eb?.potentialFirstLoggedBonus));put("bioSold",money(eb?.confirmedVistaSales,false));put("bioUncertain",count(eb?.uncertainValues)&&eb.uncertainValues>0?fmt(eb.uncertainValues)+" SPECIES WITH UNCERTAIN VALUE":"");
- const rosterStates={completed:"COMPLETE",sampling:"SAMPLING",identified:"IDENTIFIED",genus_confirmed:"DSS GENUS · SPECIES UNKNOWN",possible_genus:"POSSIBLE GENUS"};
- const rosterCoverage={identified_species:"",partial_habitat_catalog:" · PARTIAL MODEL",unfiltered_published_genus:" · PUBLISHED GENUS RANGE",unmodeled_genus:" · VALUE UNKNOWN"};
+ const rosterStates={completed:"COMPLETE",sampling:"SAMPLING",identified:"IDENTIFIED",genus_confirmed:"GENUS CONFIRMED · SPECIES UNKNOWN",possible_genus:"POSSIBLE GENUS"};
+ const rosterCoverage={identified_species:"",partial_habitat_catalog:" · PARTIAL",unfiltered_published_genus:" · GENUS RANGE",unmodeled_genus:" · VALUE UNKNOWN"};
  const roster=(b?.roster||[]).map(r=>(r.species||r.genus)+" · "+rosterStates[r.status]+rosterCoverage[r.coverage]+" · "+range(r,"minBase","maxBase"));
  if(b?.rosterMore)roster.push("+"+fmt(b.rosterMore)+" more genera");
  put("bioRoster",roster.join("\n"));$("bioRosterBox").hidden=!roster.length;
@@ -186,25 +218,28 @@ function renderSurveyInstruments(frame){
  put("bodyGravity",number(body?.gravityG)?body.gravityG.toLocaleString("en-US",{maximumFractionDigits:2})+" g":"—");
  put("bodyTemp",number(body?.temperatureK)?fmt(body.temperatureK)+" K":"—");put("bodyDistance",number(body?.distanceLs)?fmt(body.distanceLs)+" ls":"—");put("bodyAtmosphere",label(body?.atmosphere));
  put("bodySignals",n(body?.bioSignals));put("bodyValue",money(body?.currentValue));put("bodyGain",range(body,"mappingGainMin","mappingGainMax"));
- put("discoveryState",state);put("discoverySystem",label(s?.system));
- const types={first_discovery_system:"POTENTIAL FIRST ARRIVAL",first_discovery_body:"POTENTIAL FIRST DISCOVERY",hmc_bio:"HMC · BIO SIGNALS"};
- const events=disc?.events||[],lines=events.map(r=>types[r.kind]+" · "+r.name+(r.kind==="hmc_bio"?" · "+fmt(r.signals)+" SIGNALS · SPECIES UNKNOWN":""));
- put("discoveryRows",lines.join("\n")||(s?"No discovery alerts this visit":"—"));
- const more=Math.max(0,(disc?.count??events.length)-events.length);
- put("discoveryMore",more?"+"+fmt(more)+" earlier alerts":"");put("discoveryTarget",disc?.valuable?.name||(s?"No high-value target":"—"));put("discoveryGain",range(disc?.valuable,"dssGainMin","dssGainMax"));
- const newest=events.length?Math.max(...events.map(r=>Date.parse(r.timestamp))):null,el=$("discoveryRows");
- // Only a newer observation in a continuously connected local system
- // may animate. Initial, repeated, historical and reconnect frames do not.
- if(!same||!disc)for(const anim of el.getAnimations())anim.cancel();
- if(same&&disc&&prev.disc&&newest!==null&&(prev.latestDiscovery===null||newest>prev.latestDiscovery)){
-   for(const anim of el.getAnimations())anim.cancel();
-   el.animate([{opacity:.55},{opacity:1}],{duration:650,easing:"ease-out"});
+ put("discoveryState",state);
+ const major=disc?.banner, types={first_discovery_system:"POTENTIAL FIRST DISCOVERY · SYSTEM",first_discovery_body:"FIRST BODY CANDIDATE",hmc_bio:"HMC · BIO SIGNALS",bio_signals:"BIO SIGNALS DETECTED",high_value_body:"HIGH-VALUE BODY"};
+ const compactName=name=>s?.system&&name.toLowerCase().startsWith((s.system+" ").toLowerCase())?name.slice(s.system.length+1):name;
+ put("discoveryRows",major?types[major.kind]:"—");put("discoveryTarget",label(major?.name));
+ put("discoveryGain",major?(count(major.signals)?fmt(major.signals)+" BIO SIGNALS":major.kind==="high_value_body"?(count(major.dssGainMin)?range(major,"dssGainMin","dssGainMax"):label(major.planetClass)):"FIRST ARRIVAL CANDIDATE"):"—");
+ const alert=$("discoveryBanner");alert.dataset.kind=major?.kind||"";
+ const cue=major?JSON.stringify([scope,major.kind,major.name,major.timestamp]):null;
+ const motion=document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
+ if(!cue||!motion)for(const anim of alert.getAnimations())anim.cancel();
+ if(cue&&!seenBanners.has(cue)){
+   seenBanners.add(cue);if(seenBanners.size>128)seenBanners.delete(seenBanners.values().next().value);
+   if(motion){for(const anim of alert.getAnimations())anim.cancel();alert.animate([{opacity:.52,transform:"scale(.98)"},{opacity:1,transform:"scale(1)"},{opacity:.78},{opacity:1}],{duration:1800,easing:"ease-out"});}
  }
- const priorNewest=prev?.scope===scope&&prev?.disc?prev.latestDiscovery:null;
- const latestDiscovery=newest===null?priorNewest:priorNewest===null?newest:Math.max(newest,priorNewest);
- prev=scope?{scope,pct,bioScope,samples,nearest,disc:!!disc,latestDiscovery:disc?latestDiscovery:null}:null;
+ const events=disc?.log||disc?.events||[];
+ put("logState",state);put("logSystem",label(s?.system));put("logCount",disc?n(disc.count??events.length)+" EVENTS":"—");
+ put("logRows",events.map(r=>types[r.kind]+" · "+compactName(r.name)+(count(r.signals)?" · "+fmt(r.signals)+" BIO":"")).join("\n")||(s?"No discoveries this visit":"—"));
+ const more=Math.max(0,(disc?.count??events.length)-events.length);
+ put("logMore",more?"+"+fmt(more)+" earlier events":"");
+
+ prev=scope?{scope,pct,bioScope,samples,nearest,disc:!!disc}:null;
 }
 window.renderSurveyInstruments=renderSurveyInstruments;
-window.surveyInstrumentFixture={schema:1,connected:true,survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",historicalOnly:false,overview:{known:14,reported:21,scanned:12,mapped:3,estimate:4650000,bioWorlds:2,fssComplete:false},biology:{body:"Synuefe EN-H d11-96 4",focus:"surface",signals:3,species:"Stratum Tectonicas",samples:2,baseEstimate:19010800,requiredMeters:500,nearestMeters:320,nearestBearing:270,roster:[{genus:"Stratum",species:"Stratum Tectonicas",status:"sampling",coverage:"identified_species",minBase:19010800,maxBase:19010800},{genus:"Bacterium",status:"genus_confirmed",coverage:"partial_habitat_catalog",minBase:1000000,maxBase:4000000}]},bodyIntel:{name:"Synuefe EN-H d11-96 4",focus:"surface",planetClass:"High metal content body",landable:true,personallyScanned:true,personallyMapped:false,gravityG:0.42,temperatureK:189,distanceLs:420,atmosphere:"Thin carbon dioxide atmosphere",bioSignals:3,currentValue:91000,mappingGainMin:250000,mappingGainMax:320000},discoveries:{events:[{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3}],count:1,valuable:{name:"Synuefe EN-H d11-96 4",dssGainMin:250000,dssGainMax:320000}},expedition:{active:true,startedAt:"2026-12-19T20:00:00+00:00",estimate:12500000,countedScans:42,countedMaps:9,exobiology:{completedSpecies:4,estimatedBase:25000000,potentialFirstLoggedBonus:100000000,confirmedVistaSales:1200000,uncertainValues:1}}}};
+window.surveyInstrumentFixture={schema:1,connected:true,survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",historicalOnly:false,overview:{known:14,reported:21,scanned:12,mapped:3,estimate:4650000,bioWorlds:2,fssComplete:false},biology:{body:"Synuefe EN-H d11-96 4",focus:"surface",signals:3,species:"Stratum Tectonicas",samples:2,baseEstimate:19010800,requiredMeters:500,nearestMeters:320,nearestBearing:270,roster:[{genus:"Stratum",species:"Stratum Tectonicas",status:"sampling",coverage:"identified_species",minBase:19010800,maxBase:19010800},{genus:"Bacterium",status:"genus_confirmed",coverage:"partial_habitat_catalog",minBase:1000000,maxBase:4000000}]},bodyIntel:{name:"Synuefe EN-H d11-96 4",focus:"surface",planetClass:"High metal content body",landable:true,personallyScanned:true,personallyMapped:false,gravityG:0.42,temperatureK:189,distanceLs:420,atmosphere:"Thin carbon dioxide atmosphere",bioSignals:3,currentValue:91000,mappingGainMin:250000,mappingGainMax:320000},discoveries:{banner:{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3},events:[{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3}],log:[{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3},{kind:"first_discovery_body",name:"Synuefe EN-H d11-96 3",timestamp:"2026-12-19T20:59:00+00:00"}],count:2,valuable:{name:"Synuefe EN-H d11-96 4",dssGainMin:250000,dssGainMax:320000}},expedition:{active:true,startedAt:"2026-12-19T20:00:00+00:00",estimate:12500000,countedScans:42,countedMaps:9,exobiology:{completedSpecies:4,estimatedBase:25000000,potentialFirstLoggedBonus:100000000,confirmedVistaSales:1200000,uncertainValues:1}}}};
 renderSurveyInstruments(window.surveyInstrumentFixture);
 </script></body></html>

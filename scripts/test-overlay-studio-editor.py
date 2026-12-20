@@ -172,4 +172,4 @@ with tempfile.TemporaryDirectory() as directory:
     studio.preview_timer.stop()
     studio.close()
     app.processEvents()
-print("Studio editor: all 21 fixture templates, live UI controls, appearance, scale, profile isolation, save/revert and monitor fallback passed")
+print("Studio editor: all 22 fixture templates, live UI controls, appearance, scale, profile isolation, save/revert and monitor fallback passed")

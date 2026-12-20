@@ -19,11 +19,13 @@ PANELS={
     "scoutNearby":"scoutnearby","localIntel":None,
     "factionAlerts":"alerts","orderAlerts":"orderalerts","bounties":"bounties",
     "explorationSummary":"surveyor","exobiology":"surveyor_bio",
-    "bodyIntelligence":None,"discoveryAlerts":None,
+    "bodyIntelligence":None,"discoveryAlerts":None,"discoveryLog":"surveyor_log",
 }
 SURVEY_KEYS=("explorationSummary","exobiology")
 DISCOVERY_KEYS=("bodyIntelligence","discoveryAlerts")
-BUILD82_KEYS=tuple(k for k in PANELS if k not in DISCOVERY_KEYS)
+DISCOVERY_LOG_KEYS=("discoveryLog",)
+BUILD100_KEYS=tuple(k for k in PANELS if k not in DISCOVERY_LOG_KEYS)
+BUILD82_KEYS=tuple(k for k in BUILD100_KEYS if k not in DISCOVERY_KEYS)
 LEGACY_KEYS=tuple(k for k in BUILD82_KEYS if k not in SURVEY_KEYS)
 MAX_BYTES=65536
 UNIFIED_LIMIT=10
@@ -52,10 +54,16 @@ def default_panel():
             "width":0.30,"height":0.70,"scale":1.0,
             "appearance":"standard","motion":"system"}
 
+def panel_defaults(key):
+    p=default_panel()
+    if key=="discoveryAlerts":p.update(x=.25,y=.03,width=.50,height=.13)
+    if key=="discoveryLog":p.update(x=.76,y=.25,width=.23,height=.42)
+    return p
+
 def defaults():
     # New renderer is always opt-in. No surprise windows after reset.
     return {"schema":SCHEMA,"enabled":False,
-        "profiles":{p:{k:default_panel() for k in PANELS} for p in PROFILES}}
+        "profiles":{p:{k:panel_defaults(k) for k in PANELS} for p in PROFILES}}
 
 def validate(value):
     strict(value,("schema","enabled","profiles"))
@@ -65,8 +73,8 @@ def validate(value):
     strict(value["profiles"],PROFILES)
     result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
     for profile,panels in value["profiles"].items():
-        if isinstance(panels,dict) and set(panels) in (set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
-            panels={**panels,**{k:default_panel() for k in PANELS if k not in panels}}
+        if isinstance(panels,dict) and set(panels) in (set(BUILD100_KEYS),set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
+            panels={**panels,**{k:panel_defaults(k) for k in PANELS if k not in panels}}
         strict(panels,PANELS)
         cleaned={}
         for key,p in panels.items():
@@ -143,6 +151,10 @@ def discovery_layout_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-discovery.json")
 
+def discovery_log_layout_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-discovery-log.json")
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -207,7 +219,8 @@ def load(path):
     # Preserve the exact Build 80 settings format. New instruments are
     # opt-in, and an older editor's changed selection wins on re-upgrade.
     for extension_path,base_keys,extension_keys in ((survey_layout_path(path),LEGACY_KEYS,SURVEY_KEYS),
-            (discovery_layout_path(path),BUILD82_KEYS,DISCOVERY_KEYS)):
+            (discovery_layout_path(path),BUILD82_KEYS,DISCOVERY_KEYS),
+            (discovery_log_layout_path(path),BUILD100_KEYS,DISCOVERY_LOG_KEYS)):
         try:
             with extension_path.open("rb") as stream: raw=stream.read(MAX_BYTES+1)
         except FileNotFoundError: raw=None
@@ -254,6 +267,7 @@ def save(path,layout):
     extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in rollback_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
     survey_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in LEGACY_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in SURVEY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     discovery_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD82_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
+    log_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD100_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_LOG_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
     extra_visibility=(json.dumps({"schema":1,"profiles":visibility},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -275,4 +289,5 @@ def save(path,layout):
     write(path,raw)
     write(survey_layout_path(path),survey_extension)
     write(discovery_layout_path(path),discovery_extension)
+    write(discovery_log_layout_path(path),log_extension)
     return clean
