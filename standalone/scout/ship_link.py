@@ -25,7 +25,7 @@ def number(value,low,high):
 WAIT_REASONS={
     "journal":"Waiting for the qualified current journal.",
     "ship":"Waiting for the current ship's Loadout and system.",
-    "cargo":"Waiting for the current ship's cargo manifest.",
+    "cargo":"Waiting for the current main ship's cargo weight.",
     "status":"Waiting for fresh main-ship fuel and cargo status.",
     "range":"Waiting for a verified current jump range and fuel capacity.",
     "model":"Waiting for verified FSD and fuel-scoop loadout details.",
@@ -46,21 +46,17 @@ def evaluate(snapshot,commander,now=None):
     if (not nav or not nav.get("name") or not ship["name"] or ship["shipId"] is None
             or raw.get("source")!="Loadout"):
         return None,"ship"
-    if inv.get("cargoAwaitingSidecar"):
-        return None,"cargo"
-    if dev["cargoCount"] is not None:
-        cargo={"used":dev["cargoCount"],"updatedAt":dev["cargoObservedAt"]}
-    elif type(raw.get("CargoCapacity")) is int and raw["CargoCapacity"]==0 and inv.get("cargo") is None:
-        # A Loadout with no cargo racks can legitimately have no Cargo event
-        # after ShipyardSwap. Zero capacity proves an empty hold only when
-        # the same current Status independently reports zero. This projection
-        # is private to owner telemetry; don't invent a journal manifest.
-        cargo={"used":0,"updatedAt":raw.get("timestamp")}
-    else:
-        return None,"cargo"
-    status=dashboard_projection(snapshot,ship,cargo,now=now)
-    if not status or status.get("cargo")!=cargo["used"]:
+    # Status reports total ship cargo, even with an empty hold or no Cargo
+    # event/commodity manifest. Keep this projection private to Scout Link.
+    status=dashboard_projection(snapshot,ship,None,now=now)
+    if not status or status.get("fuelMain") is None:
         return None,"status"
+    weight=status.get("cargo")
+    capacity=raw.get("CargoCapacity")
+    if type(weight) is not int or type(capacity) is not int or not 0<=weight<=capacity<=100000:
+        return None,"cargo"
+    cargo={"used":weight,"updatedAt":status["timestamp"]}
+    status=dashboard_projection(snapshot,ship,cargo,now=now)
     observed=stamp(status.get("timestamp"))
     arrival=stamp(nav.get("observedAt"))
     if (observed is None or arrival is None or arrival>observed

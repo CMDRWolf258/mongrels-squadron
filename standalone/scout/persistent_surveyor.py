@@ -33,7 +33,7 @@ class PersistentSurveyor:
         return (str(reader.directory.resolve()),reader.hud.epoch,
                 reader.observation.commander,reader.observation.game_version)
 
-    def arm(self,reader,snapshot,*,confirmed=False):
+    def arm(self,reader,snapshot,*,confirmed=False,allow_migration=True,allow_new=True):
         if confirmed is not True or not reader.reporting_evidence(snapshot):
             raise PermissionError("Explicit handoff and recent Live journal required")
         if reader.shadow_surveyor is None:
@@ -42,8 +42,13 @@ class PersistentSurveyor:
         if not address(nav.get("address")):
             raise ValueError("Current system unavailable")
         target=destination(self.root)
-        if not target.exists() and legacy_path(self.root).is_file():
-            migrate(self.root,confirmed=True)
+        if not target.exists():
+            if not allow_new:
+                raise PermissionError("Remembered Surveyor ledger missing")
+            if legacy_path(self.root).is_file():
+                if not allow_migration:
+                    raise PermissionError("Surveyor import requires explicit confirmation")
+                migrate(self.root,confirmed=True)
         if target.exists():
             with closing(sqlite3.connect(target.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
                 validate(db)

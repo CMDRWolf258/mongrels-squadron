@@ -91,9 +91,11 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "Connect HUD, qualify the current journal and wait for project data.")
     sv=rows["Surveyor"]["state"]
     hints["Surveyor"]=(
+        "Select Import and enable Surveyor to copy the existing EDMC ledger after closing EDMC." if sv=="Import required" else
         "Check the journal commander and folder; inspect the existing ledger before manually enabling Surveyor." if rows["Surveyor"]["tone"]=="warn" else
         "Persistent local ledger is active; no action needed." if sv=="Active" and current else
-        "Optional: enable the persistent ledger from Exploration after qualifying the session.")
+        "Waiting for the current journal; no action needed." if sv=="Restoring" else
+        "Enable the local ledger from Exploration if you previously paused it.")
     hints["Scout Link"]=(
         "Owner ship snapshot was stored; freshness and route authority are checked separately." if rows["Scout Link"]["tone"]=="good" else
         "Optional owner feature: check the reporting handoff, ship-sharing opt-in and current loadout, fuel and cargo.")
@@ -194,8 +196,14 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     survey=mapping(snap.get("persistentSurveyor")) if fresh else {}
     sv=survey.get("status")
     ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor","Waiting" if sv=="active" else human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")
+    if sv=="current_system_unavailable" and current:
+        ss=service("Surveyor","Active","good","Recording live exploration; current system data will populate as observed.")
     if snap.get("surveyorRestorePending") is True and sv!="active":
-        ss=service("Surveyor","Restoring","muted","Waiting for a current system and qualified journal.")
+        ss=service("Surveyor","Restoring","muted","Starting automatically when the current journal is qualified.")
+    elif sv!="active" and snap.get("surveyorStartupIssue")=="import_required":
+        ss=service("Surveyor","Import required","warn","Existing EDMC ledger found. Confirm import in Exploration.")
+    elif sv!="active" and snap.get("surveyorStartupIssue") in ("handoff_unavailable","scope_changed"):
+        ss=service("Surveyor","Review","warn","Check the original ledger and current journal before enabling.")
     telemetry=mapping(runtime.get("shipTelemetry"))
     from ship_link import WAIT_REASONS
     reason=telemetry.get("waitingReason")

@@ -35,6 +35,8 @@ def _read_preferences(root: Path) -> tuple[dict, str]:
                 return {}, "invalid"
         if "integrationRestore" in value and not valid_integration_restore(value["integrationRestore"]):
             return {}, "invalid"
+        if "surveyorStartup" in value and not valid_surveyor_startup(value["surveyorStartup"]):
+            return {}, "invalid"
         return value, "loaded"
     except FileNotFoundError:
         return {}, "missing"
@@ -176,6 +178,37 @@ def save_integration_restore(root,hud,surveyor=None):
     if status not in ("loaded","missing"):
         raise OSError("Existing settings unavailable or unsupported; not overwritten")
     value.update(schema=1,integrationRestore=restore)
+    _save(root,value)
+
+def valid_surveyor_startup(value):
+    return (isinstance(value,dict) and set(value)=={"enabled","scope"}
+            and type(value["enabled"]) is bool
+            and (value["enabled"] or value["scope"] is None)
+            and valid_integration_restore({"hud":True,"surveyor":value["scope"]}))
+
+def load_surveyor_startup(root):
+    """Default new local ledgers on; retain previous pauses and scoped restores.
+
+    Older versions did not distinguish an unconfigured installation with an
+    existing ledger from a deliberate pause. Do not silently resume those.
+    """
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        return {"enabled":False,"scope":None}
+    if "surveyorStartup" in value:
+        return value["surveyorStartup"]
+    scope=value.get("integrationRestore",{}).get("surveyor")
+    from surveyor_migration import destination
+    return {"enabled":scope is not None or not destination(root).exists(),"scope":scope}
+
+def save_surveyor_startup(root,enabled,scope=None):
+    preference={"enabled":enabled,"scope":scope}
+    if not valid_surveyor_startup(preference):
+        raise ValueError("Invalid Surveyor startup preference")
+    value,status=_read_preferences(root)
+    if status not in ("loaded","missing"):
+        raise OSError("Existing settings unavailable or unsupported; not overwritten")
+    value.update(schema=1,surveyorStartup=preference)
     _save(root,value)
 
 def _save(root: Path, value: dict) -> None:

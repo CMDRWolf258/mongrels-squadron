@@ -289,8 +289,8 @@ function drawOperations(){
  const m=model||{},state=m.controls||{},visible=current==="Exploration"||current==="Connections",button=$("surveyor-toggle");
  $("surveyor-control").classList.toggle("hidden",!visible);
  if(visible){
-  text($("surveyor-state"),state.surveyorBusy?"Transition in progress":state.surveyorRestoring?"Restoring · waiting for current journal":typeof state.surveyorActive!=="boolean"?"Waiting for engine":state.surveyorActive?"Persistent ledger enabled":"Persistent ledger paused or not enabled");
-  text(button,state.surveyorRestoring?"Cancel Surveyor restore":state.surveyorActive?"Pause persistent Surveyor":"Enable persistent Surveyor");
+  text($("surveyor-state"),state.surveyorBusy?"Transition in progress":state.surveyorRestoring?"Starting automatically · waiting for current journal":typeof state.surveyorActive!=="boolean"?"Waiting for engine":state.surveyorActive?"Persistent ledger enabled":state.surveyorImportRequired?"Existing EDMC ledger requires import confirmation":"Persistent ledger paused or not enabled");
+  text(button,state.surveyorRestoring?"Pause automatic Surveyor":state.surveyorActive?"Pause persistent Surveyor":state.surveyorImportRequired?"Import and enable Surveyor":"Enable persistent Surveyor");
   button.disabled=surveyorPending||state.surveyorBusy===true||(!state.surveyorRestoring&&state.surveyorAvailable!==true)||typeof state.surveyorActive!=="boolean"||!window.pywebview?.api?.request;
  }
  drawReportingControls();
