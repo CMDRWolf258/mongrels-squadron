@@ -194,10 +194,14 @@ def main(argv=None):
                 window.run_js("document.querySelector('#nav button[aria-label=Connections]').click(); document.querySelector('#page-actions [data-action=website_dialog]').click()")
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
                 if first:
-                    window.run_js("window.qaFuelDial=document.querySelector('#telemetry .dial');window.qaMass=document.querySelectorAll('#telemetry .card')[2]")
+                    window.run_js("window.qaFuelDial=document.querySelector('#telemetry .dial');window.qaMass=document.querySelectorAll('#telemetry .card')[2];window.qaHiddenFuel=document.getElementById('telemetry').textContent")
                     data["telemetry"].update(fuelReserve=5,fuelCapacity=20,fuelReserveCapacity=10)
                     window.run_js(script_for(data))
-                    window.run_js("if(window.qaFuelDial===document.querySelector('#telemetry .dial')&&window.qaMass===document.querySelectorAll('#telemetry .card')[2]&&window.qaFuelDial.textContent==='50%'&&document.getElementById('telemetry').textContent.includes('15.0 t'))window.pywebview.api.ack('stable_cards_verified')")
+                    window.run_js("""(()=>{const deferred=document.getElementById('telemetry').textContent===window.qaHiddenFuel;
+                    document.querySelector('#nav button[aria-label=Dashboard]').click();
+                    const updated=window.qaFuelDial===document.querySelector('#telemetry .dial')&&window.qaMass===document.querySelectorAll('#telemetry .card')[2]&&window.qaFuelDial.textContent==='50%'&&document.getElementById('telemetry').textContent.includes('15.0 t');
+                    document.querySelector('#nav button[aria-label=Connections]').click();
+                    if(deferred&&updated)window.pywebview.api.ack('stable_cards_verified')})()""")
                     first=stable_cards_verified.wait(5)
                 checkpoint("initial_actions")
                 if first:

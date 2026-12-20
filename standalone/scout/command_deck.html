@@ -470,25 +470,32 @@ function syncPreferences(){
 const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString(undefined,{maximumFractionDigits:2})+u:"—";
 const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
 const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
-function draw(){
- const m=model||{}, t=m.telemetry||{}, services=m.services||[];
+function drawDashboard(m){
+ const t=m.telemetry||{},services=m.services||[];
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
- text($("health"),m.health||"WAITING FOR ENGINE");text($("build-label"),m.build);
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");
- $("health").style.color=m.tone==="good"?"var(--good)":m.tone==="warn"?"var(--warn)":"var(--muted)";
  let fuel=validInstrument(t.fuelMain)&&validInstrument(t.fuelReserve)?t.fuelMain+t.fuelReserve:null, cap=validInstrument(t.fuelCapacity)&&validInstrument(t.fuelReserveCapacity)?t.fuelCapacity+t.fuelReserveCapacity:null;
  let fuelText=validInstrument(fuel)?instrument(fuel," t",1):validInstrument(t.fuelMain)?instrument(t.fuelMain," t",1)+" (main only)":"—";
  cards($("telemetry"),[["Fuel",fuelText,cap!==null?instrument(cap," t capacity",1):"",cap>0&&validInstrument(fuel)&&fuel<=cap?fuel/cap:null],["Cargo",instrument(t.cargo," t",0),instrument(t.cargoCapacity," t capacity",0),Number.isSafeInteger(t.cargoCapacity)&&t.cargoCapacity>0&&Number.isSafeInteger(t.cargo)&&t.cargo>=0&&t.cargo<=t.cargoCapacity?t.cargo/t.cargoCapacity:null],["Current mass",instrument(t.currentMass," t",1)],["Current jump",instrument(t.currentJumpRange," LY",2),"Unladen "+instrument(t.maxJumpRange," LY",2)],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",Array.isArray(t.pips)?t.pips.join(" / "):"—","SYS / ENG / WEP"]]);
  const serviceRows=services.map(s=>[s.label,s.state,s.detail,null,s.tone]);
  cards($("services"),serviceRows);
+}
+function draw(){
+ const m=model||{};
+ text($("health"),m.health||"WAITING FOR ENGINE");text($("build-label"),m.build);
+ const color=m.tone==="good"?"var(--good)":m.tone==="warn"?"var(--warn)":"var(--muted)";
+ if($("health").style.color!==color)$("health").style.color=color;
+ // Keep only the newest model; a hidden Dashboard does not rebuild its
+ // cards. Render it immediately on return and clear it on loss of freshness.
+ if(current==="Dashboard"||!model)drawDashboard(m);
  const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Destination","Next waypoint","Remaining","Completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
  cards($("page-cards"),rows);
  text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":"Live observation view. Protected operations require explicit confirmation.");
  syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
-for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");draw();drawActions();drawSetup();drawHudManagement();window.scrollTo(0,0)});$("nav").append(b)}
+for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();window.scrollTo(0,0)});$("nav").append(b)}
 window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw();announceReady()};
 setInterval(()=>{if(model&&performance.now()-received>6000){model=null;draw()}},1000);
 initPreferences();initTimeline();initFeed();initOperations();draw();drawActions();

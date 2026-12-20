@@ -22,6 +22,8 @@ class CommandShell:
         self.capable=capable
         self.values={}
         self.tones={}
+        self._display_values={}
+        self._display_colors={}
         self.pages={}
         self.nav={}
         self.metric_grids=[]
@@ -159,15 +161,23 @@ class CommandShell:
                         font=(FONT,size,"bold" if bold else "normal"),anchor="w",justify="left",wraplength=wrap)
         self.values.setdefault(key,[]).append(var)
         self.tones.setdefault(key,[]).append(widget)
+        # If a later native widget binds the same key, refresh it too.
+        self._display_values.pop(key,None)
+        self._display_colors.pop(key,None)
         return widget
 
     def put(self,key,value,tone=None):
-        for var in self.values.get(key,[]):
-            if var.get()!=str(value):
-                var.set(str(value))
+        display=str(value)
+        if self._display_values.get(key)!=display:
+            for var in self.values.get(key,[]):
+                var.set(display)
+            self._display_values[key]=display
         if tone:
-            for widget in self.tones.get(key,[]):
-                widget.configure(fg=COLORS.get(tone,TEXT))
+            color=COLORS.get(tone,TEXT)
+            if self._display_colors.get(key)!=color:
+                for widget in self.tones.get(key,[]):
+                    widget.configure(fg=color)
+                self._display_colors[key]=color
 
     def paint_nav(self,page,hover=False):
         selected=page==self.current_page

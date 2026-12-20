@@ -553,6 +553,10 @@ class Desktop:
         shell=getattr(self,"command_shell",None)
         if shell is None:
             return
+        # Both journal completion and the tray heartbeat call this method.
+        # Count either as a refresh, so their timers do not repeatedly run
+        # the same projections, registry reads and mailbox checks back to back.
+        self._dashboard_refresh_at=time.monotonic()
         bridge=getattr(self,"hud_bridge",None)
         state=None
         preview_state={}
@@ -1425,7 +1429,8 @@ class Desktop:
     def tray_tick(self):
         if self.closed:
             return
-        if self.update_controller.poll():
+        update_changed=self.update_controller.poll()
+        if update_changed:
             if self.closed:
                 return
             self.refresh_update_controls()
@@ -1455,23 +1460,28 @@ class Desktop:
                     self.show_window()
         if self.hidden and not ready:
             self.show_window()
-        self.hide_button.configure(state="normal" if ready else "disabled")
-        self.tray_checkbox.configure(state="normal" if ready else "disabled")
-        self.tray_text.set("Tray available" if ready else
-                           "Tray unavailable — window remains accessible")
+        if getattr(self,"_tray_display_ready",None)!=ready:
+            self.hide_button.configure(state="normal" if ready else "disabled")
+            self.tray_checkbox.configure(state="normal" if ready else "disabled")
+            self.tray_text.set("Tray available" if ready else
+                               "Tray unavailable — window remains accessible")
+            self._tray_display_ready=ready
         deck=getattr(self,"command_deck_preview",None)
+        deck_action=None
         if deck is not None:
-            action=deck.take_action()
-            if action is not None:
+            deck_action=deck.take_action()
+            if deck_action is not None:
                 from command_deck_actions import dispatch
                 try:
-                    dispatch(self,action)
+                    dispatch(self,deck_action)
                 except (ValueError,RuntimeError,OSError,tk.TclError):
                     self.settings_text.set("Command Deck action unavailable")
                 if self.closed:
                     return
-        if time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1:
-            self._dashboard_refresh_at=time.monotonic()
+        # An explicit action or changed updater state should get feedback on
+        # this 200ms tray tick, even if a routine refresh just occurred.
+        if (deck_action is not None or update_changed
+                or time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1):
             self.refresh_command_shell()
         self.root.after(200, self.tray_tick)
 
