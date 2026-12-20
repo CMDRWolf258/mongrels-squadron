@@ -205,9 +205,9 @@ def main():
                         const second=ring().getAnimations()[0];m.deposit.nav.distance=260;renderShowcase(f);
                         const hysteresis=range().dataset.near==='true'&&ring().getAnimations()[0]===second;
                         m.deposit.nav.distance=360;renderShowcase(f);const exit=range().dataset.near==='false';
-                        m.center.nav.relative=-12;renderShowcase(f);const mode=arrow().style.transform==='rotate(-12deg)'&&arrow().style.transition==='none';
+                        m.center.nav.relative=-12;renderShowcase(f);const mode=arrow().style.transform==='rotate(-12deg)'&&getComputedStyle(arrow()).transitionProperty==='none'&&getComputedStyle(arrow()).transitionDuration==='0s';
                         root.dataset.motion='off';m.deposit.nav.distance=200;renderShowcase(f);const disabled=!ring().getAnimations().length;
-                        root.dataset.motion='system';m.center.nav.relative=12;renderShowcase(f);const system=arrow().style.transition==='none';
+                        root.dataset.motion='system';m.center.nav.relative=12;renderShowcase(f);const system=getComputedStyle(arrow()).transitionProperty==='none'&&getComputedStyle(arrow()).transitionDuration==='0s';
                         renderShowcase(off);const lost=range().dataset.near==='false'&&arrow().style.display==='none';
                         return JSON.stringify({wrap,acquire,repeat,approach,hysteresis,exit,mode,disabled,system,lost});
                     })()"""
