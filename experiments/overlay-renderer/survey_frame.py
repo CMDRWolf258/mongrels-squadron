@@ -148,6 +148,11 @@ def _body_intel(survey,snapshot,system,historical,now):
         selected=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold()))[0]
     r=selected
     out={**r,"focus":focus}
+    # Scout omits personallyMapped entirely until a personal DSS completes.
+    # Its computed mappingStatus distinguishes that absence from a mapped
+    # record; mirror the existing ledger's own ownership interpretation.
+    if "personallyMapped" not in r and r.get("mappingStatus") in ("previously_mapped","potential_first_mapping","unknown","not_applicable"):
+        out["personallyMapped"]=False
     g=number(r.get("surfaceGravity"),0,980665)
     if g is not None:out["gravityG"]=round(g/9.80665,2)
     out["temperatureK"]=r.get("surfaceTemperature")

@@ -177,3 +177,36 @@ clean=sanitize_survey(unsafe["survey"],unsafe)["bodyIntel"]
 assert not {"gravityG","currentValue","mappingGainMin"}.intersection(clean)
 assert not {"bodyIntel","discoveries"}.intersection(dss_projection({**packet,"presentationPanels":["survey","bodyIntelligence","discoveryAlerts"]})["survey"])
 print("Discovery alerts, scoped body intelligence, biological genus certainty, native display strings, and receiver validation passed")
+
+# Exercise the actual Scout-produced payload. In particular, an unmapped
+# Scan does not set personallyMapped=False; the derived mappingStatus is
+# the source of that distinction. Do not require a made-up explicit flag.
+import tempfile
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"downloads/mongrel-scout"))
+from surveyor import Surveyor
+with tempfile.TemporaryDirectory() as tmp:
+    ledger=Surveyor(Path(tmp)/"fixture.sqlite3")
+    addr=1234567;sysname="Synthetic test system";worldname=sysname+" 1"
+    def apply(event,second,**fields):
+        return ledger.apply("Synthetic commander",{"event":event,"timestamp":f"2026-12-14T23:59:{second:02}Z",
+            "StarSystem":sysname,"SystemAddress":addr,**fields})
+    apply("FSDJump",30)
+    apply("Scan",31,BodyID=1,BodyName=worldname,ScanType="Detailed",PlanetClass="High metal content body",
+          Landable=True,SurfaceGravity=4.118793,SurfaceTemperature=189,Atmosphere="thin carbon dioxide atmosphere",
+          MassEM=1.2,TerraformState="Terraformable",DistanceFromArrivalLS=420,WasDiscovered=False,WasMapped=False)
+    apply("FSSBodySignals",32,BodyID=1,BodyName=worldname,Signals=[{"Type":"$SAA_SignalType_Biological;","Count":3}])
+    observed=apply("SAASignalsFound",33,BodyID=1,BodyName=worldname,
+        Signals=[{"Type":"$SAA_SignalType_Biological;","Count":3}],
+        Genuses=[{"Genus":"$Codex_Ent_Bacterial_Genus_Name;","Genus_Localised":"Bacterium"}])
+    status={"timestamp":"2026-12-14T23:59:55Z","systemAddress":str(addr),
+        "destination":{"bodyId":1,"systemAddress":str(addr),"name":worldname}}
+    def display(payload):return project({"system":payload["system"],"exploration":payload,"status":status})["survey"]
+    assert "personallyMapped" not in observed["bodies"][0]
+    projected=display(observed)
+    assert projected["bodyIntel"]["mappingGainMin"]==observed["bodies"][0]["mappingGainMin"]>0
+    assert projected["bodyIntel"]["personallyMapped"] is False and projected["bodyIntel"]["focus"]=="destination"
+    assert {r["kind"] for r in projected["discoveries"]["events"]}=={"first_discovery_body","hmc_bio"}
+    assert projected["biology"]["roster"][0]["status"]=="genus_confirmed"
+    mapped=display(apply("SAAScanComplete",34,BodyID=1,BodyName=worldname,ProbesUsed=2,EfficiencyTarget=3))
+    assert mapped["bodyIntel"]["personallyMapped"] is True and "mappingGainMin" not in mapped["bodyIntel"]
+print("Actual Scout journal-to-ledger-to-HUD replay: scan, first-discovery, HMC, DSS genus, mapped transition passed")
