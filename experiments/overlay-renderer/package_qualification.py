@@ -227,8 +227,11 @@ def main():
                         b.samples=3;delete b.requiredMeters;renderSurveyInstruments(f);const seg=$('bioSegments').querySelectorAll('i')[2],cue=seg.getAnimations()[0];
                         const complete=!!cue&&$('bioDistance').textContent==='SAMPLE COMPLETE';renderSurveyInstruments(f);
                         const repeat=seg.getAnimations()[0]===cue;root.dataset.motion='off';renderSurveyInstruments(f);const disabled=!seg.getAnimations().length;
+                        b.roster.push({genus:'Tussock',status:'genus_confirmed',coverage:'partial_habitat_catalog',minBase:1000000,maxBase:9000000},{genus:'Fungoida',species:'Fungoida Gelata',status:'completed',coverage:'identified_species',minBase:3330000,maxBase:3330000});b.rosterMore=2;renderSurveyInstruments(f);
+                        const dense=$('bioRoster').textContent.includes('Fungoida Gelata · COMPLETE')&&$('bioRoster').textContent.includes('Tussock · GENUS CONFIRMED')&&$('bioRoster').textContent.includes('+2 more genera')&&$('bioSpacing').hidden&&$('bioBearing').hidden&&$('bioSamples').textContent==='3 / 3';
+
                         renderSurveyInstruments({schema:1,connected:false});const offline=$('bioSamples').textContent==='—'&&$('bioSold').textContent==='—';
-                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline,roster:rosterOk});
+                        return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline,roster:rosterOk,dense});
                     })()""",
                     "bodyIntelligence": """(() => {
                         const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),b=f.survey.bodyIntel;
