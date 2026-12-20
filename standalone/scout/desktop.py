@@ -224,7 +224,8 @@ class Desktop:
                 authority=reporting.route_authority() if reporting is not None else None
                 self.hud_bridge.surveyor_enabled=bool(getattr(self,"surveyor_active",False))
                 mining_authority=reporting.mining_authority() if reporting is not None else None
-                self.hud_bridge.publish(published,route_authority=authority,mining_authority=mining_authority)
+                self.hud_bridge.publish(published,route_authority=authority,mining_authority=mining_authority,
+                    surface_directory=self.directory)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
                 self.dev_bridge.publish(published)
@@ -1261,7 +1262,7 @@ class Desktop:
                 self.settings_text.set("HUD connected; local intelligence unavailable")
         reporting=getattr(self,"reporting",None)
         bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
-            mining_authority=reporting.mining_authority() if reporting is not None else None)
+            mining_authority=reporting.mining_authority() if reporting is not None else None,surface_directory=self.directory)
         self.hud_button.configure(text="Disconnect HUD")
         return True
 

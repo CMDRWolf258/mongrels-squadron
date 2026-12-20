@@ -1884,3 +1884,85 @@ for raw,stage,extra,expected,total in [
     assert result["legalStatus"]==expected and result.get("bounty")==total,(raw,stage,expected,result)
     assert project_target(result,system,now)==result
 print("Actual Law & Disorder field shapes classified with complete scan evidence and no double-counted amounts")
+
+# The public HUD reads compass coordinates on every /state poll, NOT on the
+# slower journal/reporting publish. Exercise two real HTTP responses in the
+# same journal publication, plus explicit loss of fix and scope transitions.
+from journal_reader import status_snapshot
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    now=datetime.now(timezone.utc)
+    past=(now-timedelta(seconds=2)).isoformat()
+    observed=(now-timedelta(seconds=1)).isoformat()
+    path=directory/"Status.json"
+    status_file={"event":"Status","timestamp":observed,"Flags":(1<<24)|(1<<21),
+        "BodyName":"Diaba A 1","Latitude":-22.0,"Longitude":-41.0,
+        "Heading":20,"Altitude":1500,"PlanetRadius":1000000,"Cargo":0}
+    def write_status(**changes):
+        path.write_text(json.dumps({**status_file,**changes}),encoding="utf-8")
+    write_status()
+    surface_snapshot={"status":"observed","unread":False,"hudCompatibilityReady":True,
+        "observation":{"commander":"Synthetic","system":"Diaba","timestamp":observed},
+        "navigationObservation":{"system":{"name":"Diaba","address":"123","coordinates":[1,2,3],
+            "source":"Location","observedAt":past}},
+        "inventory":{"ship":{"ShipName":"Test","type":"sidewinder","shipId":42,
+            "source":"Loadout","timestamp":past,"CargoCapacity":100}},
+        "hudObservation":{"loadAt":past,"dashboardInvalidatedAt":past,"epoch":"surface-test","latest":0},
+        "dashboard":status_snapshot(directory)}
+    fake_clock=[100.]
+    hud=HudBridge(port=0,clock=lambda:fake_clock[0])
+    url=hud.start()
+    try:
+        hud.publish(surface_snapshot,surface_directory=directory)
+        old_state=deepcopy(hud.state)
+        published=hud.published
+        first=hud_request()[1]
+        assert first["status"]["heading"]==20 and first["status"]["hasLatLong"]
+        # Elite may write multiple fixes with the same UTC timestamp.
+        write_status(Heading=90,Latitude=-21.8,Longitude=-40.9,Cargo=40)
+        second=hud_request()[1]
+        assert second["status"]["heading"]==90 and second["status"]["latitude"]==-21.8
+        assert second["status"]["longitude"]==-40.9 and second["status"]["cargo"]==0
+        assert hud.state==old_state and hud.published==published
+        assert first["seq"]==second["seq"] and first["updatedAt"]==second["updatedAt"]
+        # The actual Build 90 compass projection consumes the new bearing
+        # and relative turn immediately, with no legacy canvas redraw.
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments"/"overlay-renderer"))
+        from mining_frame import target_projection
+        row={"latitude":-21.0,"longitude":-40.7,"body":"Diaba A 1","signal":3}
+        selection={"systemName":"Diaba","systemAddress":"123","body":"Diaba A 1","signal":3,
+            "center":row,"deposit":{**row,"commodity":"Monazite","longitude":-40.6}}
+        a=target_projection(first,selection,connected=True,age=0,browser=True)["mining"]
+        b=target_projection(second,selection,connected=True,age=0,browser=True)["mining"]
+        assert all(a[k]["nav"]["relative"]!=b[k]["nav"]["relative"] and a[k]["nav"]["distance"]!=b[k]["nav"]["distance"]
+            for k in ("center","deposit"))
+        path.write_text("{",encoding="utf-8")
+        assert hud_request()[1]["status"]["heading"]==90
+        fake_clock[0]+=.7
+        assert "heading" not in hud_request()[1]["status"]
+        write_status(Flags=1<<24)
+        cleared=hud_request()[1]["status"]
+        assert not cleared["hasLatLong"] and "heading" not in cleared and "latitude" not in cleared
+        write_status(BodyName="Diaba A 2")
+        assert "bodyName" not in hud_request()[1]["status"]
+        write_status(timestamp=past)
+        assert not hud_request()[1]["status"]["hasLatLong"]
+        write_status(timestamp=(now+timedelta(seconds=60)).isoformat())
+        assert not hud_request()[1]["status"]["hasLatLong"]
+        write_status(Heading=180)
+        assert hud_request()[1]["status"]["heading"]==180
+        # A journal scope switch during a file read cannot publish the old
+        # body's position or extend the compatibility state's lifetime.
+        def change_scope_during_read(folder):
+            hud.publish({**surface_snapshot,"hudCompatibilityReady":False},surface_directory=directory)
+            return status_snapshot(folder)
+        with patch("hud_bridge.status_snapshot",side_effect=change_scope_during_read):
+            assert hud_request()[0]==503
+        hud.publish(surface_snapshot,surface_directory=directory)
+        fake_clock[0]+=6
+        assert hud_request()[0]==503
+        hud.publish({**surface_snapshot,"hudCompatibilityReady":False},surface_directory=directory)
+        assert hud_request()[0]==503 and hud.surface_scope is None
+    finally:
+        hud.close()
+print("Fast live surface compass HTTP updates, same-second fixes, scope and reporting isolation passed")
