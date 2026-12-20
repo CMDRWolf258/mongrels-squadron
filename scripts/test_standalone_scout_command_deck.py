@@ -950,3 +950,92 @@ publisher.channel_closed=Event()
 publisher._read_actions()
 assert publisher.ready.is_set() and publisher.close_requested.is_set() and publisher.channel_closed.is_set()
 print("Direct primary startup, tray/recovery modes and real native close signal passed")
+
+# Suppress only repeated payloads; retain a bounded full-frame heartbeat and
+# immediate delivery for all changed observations, even while backlogged.
+from queue import Queue
+from command_deck_pipe import UNCHANGED_HEARTBEAT_SECONDS
+publisher=DeckPublisher.__new__(DeckPublisher)
+publisher.process=Mock()
+publisher.process.poll.return_value=None
+publisher.stop=Event()
+publisher.queue=Queue(maxsize=1)
+publisher._last_queued_raw=publisher._last_queued_at=None
+clock=[100.]
+with patch("command_deck_pipe.time.monotonic",side_effect=lambda:clock[0]):
+    first=frame(snapshot,bridge,age=1,bridge_open=True)
+    assert publisher.publish(first)
+    assert decode(publisher.queue.get_nowait())==first
+    for index in range(1,20):
+        clock[0]=100+index/10
+        assert not publisher.publish(first)
+        assert publisher.queue.empty()
+    clock[0]=100+UNCHANGED_HEARTBEAT_SECONDS
+    assert publisher.publish(first)  # heartbeat, not a new observation
+    assert decode(publisher.queue.get_nowait())==first
+    changed={**first,"commander":"Synthetic changed"}
+    clock[0]+=.1
+    assert publisher.publish(changed)  # changed data bypasses heartbeat delay
+    assert publisher.publish(first)  # latest state replaces a backlogged frame
+    assert decode(publisher.queue.get_nowait())==first
+    assert publisher.queue.empty()
+    publisher.stop.set()
+    assert not publisher.publish(changed)
+print("Command Deck duplicate suppression, freshness heartbeat, immediate changes and bounded latest-frame delivery passed")
+
+# Native widgets also keep their existing text/colour across idle refreshes.
+from command_ui import CommandShell,COLORS
+shell=CommandShell.__new__(CommandShell)
+variable,widget=Mock(),Mock()
+shell.values={"health":[variable]}
+shell.tones={"health":[widget]}
+shell._display_values={}
+shell._display_colors={}
+for _ in range(20):
+    shell.put("health","Serving","good")
+variable.set.assert_called_once_with("Serving")
+widget.configure.assert_called_once_with(fg=COLORS["good"])
+shell.put("health","Waiting","warn")
+assert variable.set.call_count==2 and widget.configure.call_count==2
+shell.put("health","Waiting","good")
+assert variable.set.call_count==2 and widget.configure.call_count==3
+shell.put("health","Waiting")
+assert widget.configure.call_count==3
+print("Native recovery controls: unchanged display text and colour do not cross into Tk")
+
+# The normal journal refresh and tray cadence share a single timestamp, but
+# action receipts and changed updater progress are never throttled behind it.
+from desktop import Desktop
+app=SimpleNamespace(command_shell=Mock(),hud_bridge=None,last_snapshot=None,last_poll_at=None,
+    command_deck_preview=None,advance_deck_focus=Mock())
+with patch("desktop.time.monotonic",return_value=100.):
+    Desktop.refresh_command_shell(app)
+assert app._dashboard_refresh_at==100. and app.command_shell.refresh.call_count==1
+app=SimpleNamespace(closed=False,update_controller=Mock(),refresh_update_controls=Mock(),tray=Mock(),
+    pending_launch_hide=False,hidden=False,hide_button=Mock(),tray_checkbox=Mock(),tray_text=Mock(),
+    command_deck_preview=Mock(),refresh_command_shell=Mock(),root=Mock(),_dashboard_refresh_at=100.)
+app.tray_tick=lambda:Desktop.tray_tick(app)
+app.tray.actions.return_value=None
+app.tray.available.return_value=True
+app.update_controller.poll.return_value=False
+app.command_deck_preview.take_action.return_value=None
+with patch("desktop.time.monotonic",return_value=100.2):
+    Desktop.tray_tick(app)
+    Desktop.tray_tick(app)
+    app.refresh_command_shell.assert_not_called()
+    app.hide_button.configure.assert_called_once_with(state="normal")
+    app.tray_checkbox.configure.assert_called_once_with(state="normal")
+    app.tray_text.set.assert_called_once_with("Tray available")
+    app.command_deck_preview.take_action.return_value="updates"
+    with patch("command_deck_actions.dispatch",return_value=True) as dispatch_action:
+        Desktop.tray_tick(app)
+        dispatch_action.assert_called_once_with(app,"updates")
+    assert app.refresh_command_shell.call_count==1
+    app.command_deck_preview.take_action.return_value=None
+    app.update_controller.poll.return_value=True
+    Desktop.tray_tick(app)
+    assert app.refresh_command_shell.call_count==2 and app.refresh_update_controls.call_count==1
+    app.tray.available.return_value=False
+    Desktop.tray_tick(app)
+    assert app.hide_button.configure.call_count==2
+print("Scout shared refresh cadence, immediate action/update feedback and tray configuration changes passed")

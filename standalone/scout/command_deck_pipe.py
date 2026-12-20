@@ -5,8 +5,13 @@ from threading import Thread, Event
 import subprocess
 import sys
 import os
+import time
 from command_deck_model import encode
 from command_deck_actions import decode_action,MAX_ACTION,ActionGate
+
+# Unchanged full snapshots are still delivered as heartbeats. The Deck's
+# six-second stale guard remains independent of the publication cadence.
+UNCHANGED_HEARTBEAT_SECONDS=2.0
 
 class DeckPublisher:
     def __init__(self):
@@ -18,6 +23,8 @@ class DeckPublisher:
                                       stderr=subprocess.DEVNULL,close_fds=True,
                                       env={**os.environ,"MONGREL_DECK_ENGINE_PID":str(os.getpid())})
         self.queue=Queue(maxsize=1)
+        self._last_queued_raw=None
+        self._last_queued_at=None
         self.stop=Event()
         self.ready=Event()
         self.close_requested=Event()
@@ -65,8 +72,14 @@ class DeckPublisher:
 
     def publish(self,model):
         if self.stop.is_set() or self.process.poll() is not None:
-            return
+            return False
         raw=encode(model)
+        now=time.monotonic()
+        # Owner-thread publication. Only suppress an identical successfully
+        # queued frame, never a change (including a return to an older value).
+        if (raw==self._last_queued_raw and self._last_queued_at is not None
+                and now-self._last_queued_at<UNCHANGED_HEARTBEAT_SECONDS):
+            return False
         try:
             self.queue.put_nowait(raw)
         except Full:
@@ -77,7 +90,9 @@ class DeckPublisher:
             try:
                 self.queue.put_nowait(raw)
             except Full:
-                pass
+                return False
+        self._last_queued_raw,self._last_queued_at=raw,now
+        return True
 
     def _write(self):
         try:
