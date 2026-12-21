@@ -18,6 +18,10 @@ PAGE_SIZE=8
 MAX_COMMODITIES=8
 MAX_PAGE=100000
 MAX_COUNT=2**38
+INSIGHT_WINDOW=100
+INSIGHT_LIMIT=4
+INSIGHT_MODES=("all","ship","surface","rhino","mixed")
+INSIGHT_CACHE_SECONDS=30
 MAX_VALUE=10**18
 ACTIONS=("mining_history_newer","mining_history_older","mining_history_refresh")
 ID=re.compile(r"[0-9a-f]{32,64}")
@@ -100,6 +104,120 @@ def display_row(row,current_id):
 def empty(status="unavailable"):
     return {"status":status,"page":0,"more":False,"total":0,"rows":[]}
 
+
+def _read_checkpoint(raw):
+    if not isinstance(raw,str) or len(raw)>65536:raise ValueError("invalid mining history record")
+    row=record(json.loads(raw))
+    if row is None:raise ValueError("invalid mining history record")
+    return row
+
+
+def _rate(tons,seconds):
+    return round(tons*3600/seconds,1) if seconds else None
+
+
+def _metric(name):
+    return {"name":name,"sessions":0,"tons":0,"rateSessions":0,"rateTons":0,"rateSeconds":0}
+
+
+def _accumulate(metric,row):
+    metric["sessions"]+=1
+    metric["tons"]+=row["refinedTons"]
+    if row["elapsedSeconds"]>=60:
+        metric["rateSessions"]+=1
+        metric["rateTons"]+=row["refinedTons"]
+        metric["rateSeconds"]+=row["elapsedSeconds"]
+
+
+def summarize(records):
+    """Bounded, completed refinery sessions only; system not deposit attribution.
+
+    Rank tonnage independently from rate. Weighted rates exclude short sessions
+    from both numerator and denominator; a fastest location needs two samples.
+    Commodity rows contain no inferred commodity-specific mining duration.
+    """
+    groups={mode:{"summary":_metric(""),"systems":{},"commodities":{}} for mode in INSIGHT_MODES}
+    for row in records[:INSIGHT_WINDOW]:
+        if row["status"]!="ended" or not row["refinedTons"]:continue
+        ship,surface,rhino=(row[k] for k in ("shipRefinedTons","surfaceRefinedTons","rhinoRefinedTons"))
+        modes=["all"]
+        if ship and surface:modes.append("mixed")
+        elif ship:modes.append("ship")
+        else:
+            modes.append("surface")
+            if rhino==surface:modes.append("rhino")
+        unique={}
+        for commodity in row["refined"]:
+            key=commodity["name"].casefold()
+            item=unique.setdefault(key,{"name":commodity["name"],"tons":0})
+            item["tons"]+=commodity["count"]
+        for mode in modes:
+            group=groups[mode]
+            _accumulate(group["summary"],row)
+            metric=group["systems"].setdefault(row["system"].casefold(),_metric(row["system"]))
+            _accumulate(metric,row)
+            for key,item in unique.items():
+                commodity=group["commodities"].setdefault(key,{"name":item["name"],"tons":0,"sessions":0})
+                commodity["tons"]+=item["tons"]
+                commodity["sessions"]+=1
+    result={"sampled":min(len(records),INSIGHT_WINDOW),"window":INSIGHT_WINDOW,"groups":{}}
+    def by_tons(metric):
+        return (-metric["tons"],metric["name"].casefold())
+    for mode,group in groups.items():
+        systems=list(group["systems"].values())
+        commodities=list(group["commodities"].values())
+        fastest=sorted((r for r in systems if r["rateSessions"]>=2),
+                       key=lambda r:(-r["rateTons"]/r["rateSeconds"],-r["rateSessions"],r["name"].casefold()))
+        result["groups"][mode]={**{k:v for k,v in group["summary"].items() if k!="name"},"systemCount":len(systems),"commodityCount":len(commodities),
+            "systems":sorted(systems,key=by_tons)[:INSIGHT_LIMIT],"fastest":fastest[:INSIGHT_LIMIT],
+            "commodities":sorted(commodities,key=by_tons)[:INSIGHT_LIMIT]}
+    return result
+
+
+def project_insights(value):
+    """Validate and bound the comparison data separately from the session page."""
+    if not isinstance(value,dict) or value.get("window")!=INSIGHT_WINDOW:return None
+    sampled=amount(value.get("sampled"),INSIGHT_WINDOW)
+    groups=value.get("groups")
+    if sampled is None or not isinstance(groups,dict) or set(groups)!=set(INSIGHT_MODES):return None
+    result={"sampled":sampled,"window":INSIGHT_WINDOW,"groups":{}}
+    def metric(source,*,named=False,commodity=False):
+        if not isinstance(source,dict):return None
+        name=label(source.get("name"),100 if commodity else 140) if named else ""
+        sessions=amount(source.get("sessions"),sampled)
+        tons=amount(source.get("tons"),MAX_COUNT*INSIGHT_WINDOW)
+        if None in (sessions,tons) or named and (not name or not sessions or not tons) or bool(sessions)!=bool(tons):return None
+        out={"sessions":sessions,"tons":tons}
+        if named:out["name"]=name
+        if commodity:return out
+        n=amount(source.get("rateSessions"),sessions)
+        t=amount(source.get("rateTons"),tons)
+        sec=amount(source.get("rateSeconds"),366*86400*sampled)
+        if None in (n,t,sec) or bool(n)!=bool(t) or bool(n)!=bool(sec) or sec<60*n:return None
+        return {**out,"rateSessions":n,"rateTons":t,"rateSeconds":sec,"rate":_rate(t,sec)}
+    for mode in INSIGHT_MODES:
+        group=groups[mode]
+        summary=metric(group)
+        if summary is None:return None
+        ns=amount(group.get("systemCount"),sampled)
+        nc=amount(group.get("commodityCount"),128*sampled)
+        if ns is None or nc is None or ns>summary["sessions"] or bool(ns)!=bool(summary["sessions"]) or bool(nc)!=bool(summary["sessions"]):return None
+        clean={**summary,"systemCount":ns,"commodityCount":nc}
+        for key in ("systems","fastest","commodities"):
+            rows=group.get(key)
+            if not isinstance(rows,list) or len(rows)>INSIGHT_LIMIT or len(rows)>(nc if key=="commodities" else ns):return None
+            entries=[]
+            for row in rows:
+                entry=metric(row,named=True,commodity=key=="commodities")
+                if entry is None or entry["tons"]>summary["tons"] or entry["sessions"]>summary["sessions"]:return None
+                if key!="commodities" and (entry["rateSessions"]>summary["rateSessions"] or entry["rateTons"]>summary["rateTons"] or entry["rateSeconds"]>summary["rateSeconds"]):return None
+                if key=="fastest" and entry["rateSessions"]<2:return None
+                entries.append(entry)
+            if len({r["name"].casefold() for r in entries})!=len(entries):return None
+            clean[key]=entries
+        result["groups"][mode]=clean
+    return result
+
 class MiningHistory:
     def __init__(self,root,folder):
         self.path=Path(root)/"mining-history-v1.sqlite3"
@@ -107,6 +225,7 @@ class MiningHistory:
         self.pending={}
         self.saved={}
         self.cached=None
+        self.insight_cache=None
         self.last_error=False
 
     def stage(self,owner,value):
@@ -136,6 +255,7 @@ class MiningHistory:
             # No database creation before a genuine live mining checkpoint.
             if not self.path.exists() and not self.pending:
                 result=empty("storage_warning" if self.last_error else "ready")
+                result["insights"]=summarize([])
                 self.cached=(key,now,result)
                 return result
             self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -147,6 +267,12 @@ class MiningHistory:
                         db.execute("INSERT INTO mining_session VALUES(?,?,?,?,?) ON CONFLICT(folder,owner,id) DO UPDATE SET payload=excluded.payload",
                             (self.folder,who,ident,timestamp(row["startedAt"]).timestamp(),json.dumps(row,ensure_ascii=True,separators=(",",":"),allow_nan=False)))
                 # Only committed checkpoints leave the retry queue.
+                # Invalidate on finalized changes, or a newly recorded checkpoint
+                # changing the bounded sample. Active progress alone cannot
+                # affect a completed-only comparison.
+                if any(who==owner and (row["status"]!="active" or (who,ident) not in self.saved)
+                       for (who,ident),row in self.pending.items()):
+                    self.insight_cache=None
                 self.saved.update(self.pending)
                 self.pending.clear()
                 if len(self.saved)>256:
@@ -156,17 +282,25 @@ class MiningHistory:
                 page=min(page,max(0,(total-1)//PAGE_SIZE))
                 rows=db.execute("SELECT payload FROM mining_session WHERE folder=? AND owner=? ORDER BY started DESC,id DESC LIMIT ? OFFSET ?",
                     (self.folder,owner,PAGE_SIZE,page*PAGE_SIZE)).fetchall()
-            records=[]
-            for (raw,) in rows:
-                if not isinstance(raw,str) or len(raw)>65536:raise ValueError("invalid mining history record")
-                row=record(json.loads(raw))
-                if row is None:raise ValueError("invalid mining history record")
-                records.append(display_row(row,current_id))
-            result={"status":"storage_warning" if self.last_error else "ready","page":page,"more":(page+1)*PAGE_SIZE<total,"total":total,"rows":records}
+                if self.insight_cache and self.insight_cache[0]==owner and now-self.insight_cache[1]<INSIGHT_CACHE_SECONDS:
+                    insights=self.insight_cache[2]
+                else:
+                    recent=db.execute("SELECT payload FROM mining_session WHERE folder=? AND owner=? ORDER BY started DESC,id DESC LIMIT ?",
+                        (self.folder,owner,INSIGHT_WINDOW)).fetchall()
+                    try:
+                        insights=summarize([_read_checkpoint(raw) for (raw,) in recent])
+                    except (ValueError,TypeError,OverflowError):
+                        # An older corrupt checkpoint should disable comparative
+                        # analytics, not hide an otherwise usable history page.
+                        insights=None
+                    self.insight_cache=(owner,now,insights)
+            records=[display_row(_read_checkpoint(raw),current_id) for (raw,) in rows]
+            result={"status":"storage_warning" if self.last_error else "ready","page":page,"more":(page+1)*PAGE_SIZE<total,"total":total,"rows":records,"insights":insights}
             self.cached=(key,now,result)
             return result
         except (OSError,sqlite3.Error,ValueError,TypeError,OverflowError):
             self.cached=None
+            self.insight_cache=None
             return empty("storage_warning")
 
 def project(value):
@@ -215,6 +349,7 @@ def project(value):
             "refinedOmitted":omitted,"surfacePickupCount":pickups,"elapsedSeconds":elapsed,"productionSeconds":production,
             "refinedPerHour":round(total_t*3600/elapsed,1) if total_t and elapsed>=60 else None,
             "outputValue":value_est,"priceSource":quote})
+    result["insights"]=project_insights(value.get("insights"))
     return result
 
 def project_live(value):

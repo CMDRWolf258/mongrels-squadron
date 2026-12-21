@@ -8,7 +8,7 @@ import sqlite3
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"standalone/scout"))
 from journal_reader import JournalReader
-from mining_history import MiningHistory,project,project_live,PAGE_SIZE
+from mining_history import MiningHistory,project,project_live,PAGE_SIZE,INSIGHT_WINDOW,summarize,project_insights,record
 from mining_session import MiningSession
 from command_deck_model import frame,encode
 from desktop import Desktop
@@ -78,6 +78,8 @@ with TemporaryDirectory() as directory:
     snap["hudCompatibilityReady"]=True
     deck=frame(snap,None,age=1)
     assert deck["miningHistory"]["total"]==2 and deck["miningLive"] is None
+    assert deck["miningHistory"]["insights"]["groups"]["rhino"]["tons"]==12
+    assert deck["miningHistory"]["insights"]["groups"]["ship"]["sessions"]==0
     assert b"mining-history-v1.sqlite3" not in encode(deck)
     assert frame(snap,None,age=6)["miningHistory"]["status"]=="unavailable"
     assert frame({**snap,"unread":True},None,age=1)["miningHistory"]["status"]=="unavailable"
@@ -135,3 +137,84 @@ with TemporaryDirectory() as directory:
     app.deck_journal_scope=lambda:None
     assert not Desktop.request_mining_history(app,"mining_history_older")
 print("Persistent mining: live-only journal events, verified Rhino vs ship, transfers excluded, checkpoint restart, interruption, quote scope, pagination, storage retry and Deck validation passed")
+
+
+# The comparisons consume full stored commodities, not truncated display rows,
+# and are independent of which session page is open.
+def checkpoint(i,system,ship,surface,rhino,seconds,items,state="ended"):
+    t=datetime(2026,11,1,tzinfo=timezone.utc)+timedelta(hours=i)
+    end=t+timedelta(seconds=seconds)
+    return {"id":format(i+1,"032x"),"status":state,"startedAt":t.isoformat(),"lastAt":end.isoformat(),
+        "endedAt":None if state=="active" else end.isoformat(),"endReason":"Docked" if state=="ended" else "",
+        "system":system,"refinedTons":ship+surface,"shipRefinedTons":ship,"surfaceRefinedTons":surface,
+        "rhinoRefinedTons":rhino,"refined":[{"name":name,"count":count} for name,count in items],
+        "surfacePickups":[],"productionSeconds":0}
+
+with TemporaryDirectory() as directory:
+    root=Path(directory);store=MiningHistory(root,root/"logs")
+    rows=[
+        checkpoint(0,"Ring A",30,0,0,600,[("Platinum",30)]),
+        checkpoint(1,"ring a",60,0,0,1800,[("Platinum",55),("Gold",5)]),
+        checkpoint(2,"Ring A",25,0,0,30,[("Platinum",25)]),
+        checkpoint(3,"Moon B",0,100,100,3600,[("Monazite",100)]),
+        checkpoint(4,"Moon B",0,30,30,600,[("Monazite",29),("Gold",1)]),
+        checkpoint(5,"Moon B",0,20,0,600,[("Gold",20)]),
+        checkpoint(6,"Mixed C",15,15,15,1200,[("Platinum",15),("Gold",15)]),
+        checkpoint(7,"Outlier D",200,0,0,60,[("Platinum",200)]),
+        checkpoint(8,"Interrupted E",999,0,0,100,[("Platinum",999)],"interrupted"),
+        checkpoint(9,"Current F",800,0,0,100,[("Platinum",800)],"active"),
+        checkpoint(10,"Lots of commodities",18,0,0,900,[(f"Commodity {i}",2) for i in range(9)])
+    ]
+    for row in rows:store.stage("Pilot",row)
+    first=store.view("Pilot",rows[9]["id"])
+    second=store.view("Pilot",rows[9]["id"],1)
+    assert first["insights"]==second["insights"]
+    all_views=project(first)["insights"];assert all_views["sampled"]==len(rows)
+    g=all_views["groups"]
+    assert g["all"]["sessions"]==9 and g["all"]["tons"]==513
+    # No averaging rates by session; 90 t in 2400 s -> 135 t/h.
+    ring=next(x for x in g["ship"]["fastest"] if x["name"].casefold()=="ring a")
+    assert ring["tons"]==115 and ring["rateTons"]==90 and ring["rateSessions"]==2 and ring["rate"]==135
+    assert all(x["name"]!="Outlier D" for x in g["ship"]["fastest"])
+    assert g["rhino"]["sessions"]==2 and g["rhino"]["tons"]==130 and g["rhino"]["rate"]==round(130*3600/4200,1)
+    assert g["surface"]["sessions"]==3 and g["surface"]["tons"]==150
+    assert g["mixed"]["tons"]==30 and g["mixed"]["sessions"]==1
+    assert g["all"]["commodityCount"]==12
+    assert g["all"]["commodities"][0]["name"]=="Platinum" and g["all"]["commodities"][0]["tons"]==325
+    assert g["all"]["commodities"][0]["sessions"]==5
+    assert g["all"]["systems"][0]["name"]=="Outlier D" # output is distinct from rate
+    assert not MiningHistory(root,root/"other").view("Pilot",None)["insights"]["groups"]["all"]["sessions"]
+    assert not store.view("Other",None)["insights"]["groups"]["all"]["sessions"]
+    # An active checkpoint closing immediately invalidates the comparison cache.
+    complete={**rows[9],"status":"ended","endedAt":rows[9]["lastAt"]}
+    store.stage("Pilot",complete)
+    assert project(store.view("Pilot",None))["insights"]["groups"]["all"]["tons"]==1313
+    # Projection rejects malformed summaries without dropping usable history.
+    corrupt=json.loads(json.dumps(first))
+    corrupt["insights"]["groups"]["ship"]["fastest"][0]["rateSessions"]=1
+    projected=project(corrupt)
+    assert projected["insights"] is None and projected["rows"]
+    # Stale/stopped identity cannot display comparisons.
+    fresh={"miningHistory":first,"commander":"Pilot","journalCoverage":{"status":"complete"}}
+    assert frame(fresh,None,age=6)["miningHistory"]["status"]=="unavailable"
+
+with TemporaryDirectory() as directory:
+    root=Path(directory);store=MiningHistory(root,root/"logs")
+    for i in range(INSIGHT_WINDOW+3):
+        store.stage("Pilot",checkpoint(i,"Bounded",i+1,0,0,60,[("Platinum",i+1)]))
+    first=store.view("Pilot",None)
+    assert first["total"]==INSIGHT_WINDOW+3
+    view=project(first)["insights"]
+    assert view["sampled"]==INSIGHT_WINDOW and view["groups"]["all"]["sessions"]==INSIGHT_WINDOW
+    assert view["groups"]["all"]["tons"]==sum(range(4,INSIGHT_WINDOW+4))
+    # The aggregation cache survives pagination; no repeat 100-row query.
+    again=store.view("Pilot",None,2)
+    assert again["insights"] is first["insights"]
+    # Bad older row is outside page 0, but still within the sample. Keep
+    # usable session rows while declining to display partial rankings.
+    with sqlite3.connect(store.path) as db:
+        db.execute("UPDATE mining_session SET payload=? WHERE id=?",("{}",format(50,"032x")))
+    damaged=MiningHistory(root,root/"logs").view("Pilot",None)
+    assert damaged["status"]=="ready" and damaged["rows"] and damaged["insights"] is None
+
+print("Mining comparisons: weighted rates, minimum sample, short/interrupted/active exclusion, exact method breakdown, full commodity records, page-independent bounded sample and scoped projection passed")

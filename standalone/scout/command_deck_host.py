@@ -315,6 +315,14 @@ def main(argv=None):
                          "lastAt":"2026-10-01T11:02:00Z","elapsedSeconds":120,"productionSeconds":70,"refinedTons":5,
                          "shipRefinedTons":5,"surfaceRefinedTons":0,"rhinoRefinedTons":0,"refinedPerHour":150,"surfacePickupCount":0,
                          "refined":[{"name":"Platinum","count":5}],"refinedOmitted":0,"outputValue":None,"priceSource":None}]}
+                    from mining_history import summarize,project_insights
+                    first=data["miningHistory"]["rows"][0]
+                    second=data["miningHistory"]["rows"][1]
+                    data["miningHistory"]["insights"]=project_insights(summarize([
+                        first,{**first,"refinedTons":24,"surfaceRefinedTons":24,"rhinoRefinedTons":24,
+                               "elapsedSeconds":240,"refined":[{"name":"Monazite","count":24}]},
+                        {**second,"status":"ended","system":"Long synthetic ring system "+"X"*90}
+                    ]))
                     data["miningLive"]={"shipRefinedTons":5,"surfaceRefinedTons":0,"hold":{"used":20,"capacity":100,"free":80},"fillSeconds":1200}
                     window.run_js(script_for(data))
                     window.run_js("""(() => {
@@ -323,14 +331,22 @@ def main(argv=None):
                         let ok=rows.length===2&&detail.textContent.includes('Monazite')&&detail.textContent.includes('Rhino refinery')&&detail.textContent.includes('48,000 Cr')&&!document.getElementById('mining-older').disabled&&document.getElementById('mining-newer').disabled&&document.getElementById('mining-live-grid').textContent.includes('20m');
                         rows[1]?.click();ok=ok&&detail.textContent.includes('Platinum')&&rows[1].getAttribute('aria-pressed')==='true';
                         const select=document.getElementById('mining-method');select.value='surface';select.dispatchEvent(new Event('change'));ok=ok&&document.querySelectorAll('.mining-history-row').length===1&&detail.textContent.includes('Monazite')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
-                        select.value='all';select.dispatchEvent(new Event('change'));if(ok)window.pywebview.api.ack('mining_verified')
+                        select.value='all';select.dispatchEvent(new Event('change'));
+                        const comp=document.getElementById('mining-compare-method'),order=document.getElementById('mining-compare-order'),systems=document.getElementById('mining-compare-systems'),commodities=document.getElementById('mining-compare-commodities');
+                        ok=ok&&systems.textContent.includes('Synthetic mining system')&&systems.textContent.includes('Long synthetic ring system')&&commodities.textContent.includes('Monazite')&&commodities.textContent.includes('Platinum');
+                        comp.value='rhino';comp.dispatchEvent(new Event('change'));ok=ok&&systems.textContent.includes('36 t')&&!commodities.textContent.includes('Platinum')&&document.querySelectorAll('.mining-history-row').length===2;
+                        order.value='rate';order.dispatchEvent(new Event('change'));ok=ok&&systems.textContent.includes('360 t/h')&&systems.textContent.includes('2 rate samples');
+                        comp.value='ship';comp.dispatchEvent(new Event('change'));ok=ok&&systems.textContent.includes('More qualifying sessions')&&commodities.textContent.includes('Platinum');
+                        comp.value='all';comp.dispatchEvent(new Event('change'));order.value='output';order.dispatchEvent(new Event('change'));
+                        ok=ok&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        if(ok)window.pywebview.api.ack('mining_verified')
                     })()""")
                     if not mining_verified.wait(5):seventh=False
                 if seventh:
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
-                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
+                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
                     "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"staleControls":stale_verified.is_set(),

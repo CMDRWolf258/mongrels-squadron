@@ -168,6 +168,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     # activity rows if the two independent views would exceed the wire cap.
     if result["expeditionJournal"]["status"]=="ready" or result["miningHistory"]["status"] in ("ready","storage_warning"):
         while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
+            # Comparisons are optional; never displace the recorded history
+            # page or other qualified activity to carry a ranking.
+            if result["miningHistory"].get("insights") is not None:
+                result["miningHistory"]["insights"]=None
+                continue
             session=next((s for s in reversed(result["activity"]) if s["rows"]),None)
             if session is not None:
                 session["rows"].pop()
