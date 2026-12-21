@@ -561,11 +561,12 @@ class ReportingWorker:
         self.capture=None
         self.reader=None
         self.stopping=Event()
+        self.update_stopping=Event()
         self.telemetry=None
 
     def start(self,reader,token,*,handoff_confirmed=False,resume_pending=False,share_telemetry=False,
               connection_factory=http.client.HTTPSConnection):
-        if not LIVE_RELEASE_ENABLED or self.stopping.is_set():
+        if not LIVE_RELEASE_ENABLED or self.stopping.is_set() or self.update_stopping.is_set():
             raise PermissionError("Reporting release gate is closed")
         if self.capture is not None:
             raise ValueError("Reporting already started")
@@ -600,7 +601,7 @@ class ReportingWorker:
     def set_ship_telemetry(self,enabled):
         """Change owner-only sharing without stopping capture or opening a
         second reporting writer. Called only on the existing journal executor."""
-        if type(enabled) is not bool or self.capture is None or self.stopping.is_set():
+        if type(enabled) is not bool or self.capture is None or self.stopping.is_set() or self.update_stopping.is_set():
             raise PermissionError("Reporting owner unavailable")
         if enabled:
             if (not self.capture.active or self.capture.send_blocked
@@ -632,16 +633,25 @@ class ReportingWorker:
         if self.capture.reason=="session_ended":
             # A clean shutdown ends capture, but already qualified reports can
             # drain while the owning process is still running.
-            self.capture.tick_delivery()
+            if not self.update_stopping.is_set():self.capture.tick_delivery()
             return
         if self.capture.active and (self.capture.session_pending or self.capture.session_waiting_location):
             return
         if not reader.reporting_evidence(snapshot,require_recent=False):
             self.capture.halt("journal_verification_lost")
             return
+        # A queued update stop owns the next executor task. Don't start
+        # another send, but retain the final journal/capture verification.
+        if self.update_stopping.is_set():return
         self.capture.tick_delivery()
         if self.telemetry is not None and self.capture.active and not self.capture.send_blocked:
             self.telemetry.tick(snapshot)
+
+    def begin_update_stop(self):
+        # Block new route/mining/telemetry authority immediately without
+        # closing the journal-owned capture before its final poll settles.
+        self.update_stopping.set()
+        if self.telemetry is not None:self.telemetry.stop.set()
 
     def request_stop(self):
         self.stopping.set()
@@ -663,7 +673,7 @@ class ReportingWorker:
 
     def mining_authority(self):
         capture=self.capture
-        if (self.stopping.is_set() or capture is None or not capture.active
+        if (self.stopping.is_set() or self.update_stopping.is_set() or capture is None or not capture.active
                 or capture.send_blocked or not capture._delivery_allowed()):
             return None
         from hashlib import sha256
@@ -672,7 +682,7 @@ class ReportingWorker:
     def route_authority(self):
         # Private desktop-to-bridge context, never included in an HTTP response.
         capture=self.capture
-        if (self.stopping.is_set() or capture is None or not capture.active or capture.send_blocked
+        if (self.stopping.is_set() or self.update_stopping.is_set() or capture is None or not capture.active or capture.send_blocked
                 or not capture._delivery_allowed() or not capture.transport.admin or self.telemetry is None
                 or self.telemetry.stop.is_set()):
             return None

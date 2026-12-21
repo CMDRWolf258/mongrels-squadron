@@ -868,7 +868,8 @@ class Desktop:
                         from live_reporting import ReportingWorker
                         self.reporting=ReportingWorker(self.preferences_root)
                         self.reporting_owned=False
-                        self.reporting_message="Reporting stopped. Check outstanding reports before returning to EDMC."
+                        self.reporting_message=("Reporting stopped for update. Outstanding reports retained." if kind=="update_stop"
+                                                else "Reporting stopped. Check outstanding reports before returning to EDMC.")
                 except Exception:
                     self.reporting_message="Reporting action could not be completed. Check journal, identity and outstanding reports."
             else:
@@ -876,7 +877,7 @@ class Desktop:
                 return
         if getattr(self,"restore_pending",False) or getattr(self,"restore_surveyor_pending",None) is not None:
             self.restore_integrations()
-        if getattr(self,"update_resume",None) is not None:
+        if getattr(self,"update_resume",None) is not None and getattr(getattr(self,"update_controller",None),"phase",None) not in ("draining","installing"):
             from update_ui import restore_reporting
             if restore_reporting(self,self.update_resume,persist=True):
                 self.update_resume=None
@@ -960,6 +961,35 @@ class Desktop:
         self.reporting_action=("stop",self.executor.submit(self._finish_reporting_stop,self.reporting,bridge))
         self.reporting_message="Stopping reporting…"
         return True
+
+    def request_update_reporting_stop(self,scope):
+        """Run final eligibility/close on the existing journal executor.
+
+        No resume receipt is written until this Future has settled and the
+        previous writer has closed. Do not claim an old restore permission.
+        """
+        if self.closed or self.reporting_action is not None or (
+                not self.reporting_owned and self.reporting.capture is None):
+            return None
+        self.reporting.begin_update_stop()
+        bridge=getattr(self,"hud_bridge",None)
+        if bridge is not None:
+            bridge.invalidate_route_authority()
+        future=self.executor.submit(self._finish_reporting_update,self.reporting,bridge,self.preferences_root,scope)
+        self.reporting_action=("update_stop",future)
+        self.reporting_message="Saving reporting state for update…"
+        return future
+
+    @staticmethod
+    def _finish_reporting_update(reporting,bridge,root,scope):
+        # Same lock boundary as a deliberate reporting stop, then inspect
+        # final worker state and close without replaying or resolving rows.
+        if bridge is not None and bridge.route_controls is not None:
+            with bridge.route_controls.lock:pass
+        if bridge is not None:
+            with bridge.mining_lock:pass
+        from update_ui import close_reporting_for_restart
+        return close_reporting_for_restart(reporting,root,scope)
 
     @staticmethod
     def _finish_reporting_stop(reporting,bridge):

@@ -439,6 +439,7 @@ with TemporaryDirectory() as folder:
 # controller. Check again without a popup, and recheck reporting blockers
 # both before downloading and before applying the verified package.
 from update_ui import UpdateController
+from concurrent.futures import Future
 from types import SimpleNamespace
 with TemporaryDirectory() as folder:
     root=Path(folder)
@@ -472,7 +473,8 @@ with TemporaryDirectory() as folder:
                 transport=SimpleNamespace(_token="test-website-token"))
             app.reporting.telemetry=object()
             app.integration_scope=Mock(return_value={"commander":"Pilot","directory":"journal"})
-            app.request_reporting_stop=Mock(return_value=True)
+            website_stop=Future()
+            app.request_update_reporting_stop=Mock(return_value=website_stop)
             app.website_dialog=SimpleNamespace(closed=False,close=Mock())
             writer=SimpleNamespace(blocked=False,queue=[object()],future=None,key="test-raven-key")
             runtime=SimpleNamespace(writer=writer)
@@ -490,14 +492,16 @@ with TemporaryDirectory() as folder:
                 writer.queue.clear()
                 assert not controller.poll()
                 runtime.stop_reporting.assert_called_once()
-                receipt.assert_called_once()
-                assert receipt.call_args.args[3] and receipt.call_args.args[4] and receipt.call_args.args[5] is True
+                receipt.assert_not_called()
                 app.website_dialog.close.assert_called_once()
-                app.request_reporting_stop.assert_called_once()
+                app.request_update_reporting_stop.assert_called_once_with(app.integration_scope())
                 assert not controller.poll()
+                website_stop.set_result(("website-digest",True))
                 app.reporting_owned=False
                 app.reporting.capture=None
                 assert controller.poll()
+                receipt.assert_called_once()
+                assert receipt.call_args.args[3]=="website-digest" and receipt.call_args.args[4] and receipt.call_args.args[5] is True
             assert app.pending_update_setup==stage
             app.close.assert_called_once_with()
             controller.close()
@@ -597,13 +601,14 @@ with TemporaryDirectory() as folder:
     runtime.writer=writer
     writer.block("Synthetic uncertain Raven delivery")
     writer.future=Future()
+    website_stop=Future()
     app=SimpleNamespace(preferences_root=root,reporting_owned=True,reporting_action=None,
         reporting=SimpleNamespace(capture=SimpleNamespace(active=True,send_blocked=False,
             transport=SimpleNamespace(_token="test-website-token")),telemetry=object()),
         hud_bridge=SimpleNamespace(lock=RLock(),raven=runtime,resume_raven_reporting=Mock()),
         website_dialog=None,raven_dialog=None,report_review_dialog=None,surveyor_action=None,
         pending_update_setup=None,close=Mock(),integration_scope=lambda:scope,
-        request_reporting_stop=Mock(return_value=True))
+        request_update_reporting_stop=Mock(return_value=website_stop))
     with patch("update_ui.sys.frozen",True,create=True),patch("update_ui.updater.BUILD_SEQUENCE",199),patch(
             "update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.matching_credential",return_value="matching"),patch(
             "update_ui.write_resume") as receipt:
@@ -624,13 +629,15 @@ with TemporaryDirectory() as folder:
             assert update_review_required(root,"Pilot")
             assert not update_review_required(root,"Other")
             assert runtime.view()["reportError"]==UPDATE_REVIEW_MESSAGE
-            receipt.assert_called_once()
-            assert receipt.call_args.args[3] and receipt.call_args.args[4] is None
-            app.request_reporting_stop.assert_called_once()
+            receipt.assert_not_called()
+            app.request_update_reporting_stop.assert_called_once_with(scope)
             assert not controller.poll()
+            website_stop.set_result(("website-digest",True))
             app.reporting_owned=False
             app.reporting.capture=None
             assert controller.poll() and app.pending_update_setup==stage
+            receipt.assert_called_once()
+            assert receipt.call_args.args[3]=="website-digest" and receipt.call_args.args[4] is None
             app.close.assert_called_once()
             assert old_ledger.read_bytes()==b"synthetic preserved ledger"
             # Even an otherwise valid previous resume receipt may not re-arm
@@ -1039,3 +1046,133 @@ with patch("desktop.time.monotonic",return_value=100.2):
     Desktop.tray_tick(app)
     assert app.hide_button.configure.call_count==2
 print("Scout shared refresh cadence, immediate action/update feedback and tray configuration changes passed")
+
+# Updating after Elite exits normally is not an uncertain reporting failure.
+# The final worker state, rather than a stale UI-side "active" flag, decides
+# whether a one-shot resume receipt can be issued. Review rows remain intact.
+from live_reporting import ReportingWorker
+from update_ui import close_reporting_for_restart,credential_digest
+from contextlib import closing
+import sqlite3
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    ledger=root/"capture-fixture.sqlite3"
+    with closing(sqlite3.connect(ledger)) as db:
+        with db:
+            db.execute("CREATE TABLE receipts (id TEXT PRIMARY KEY,state TEXT)")
+            db.executemany("INSERT INTO receipts VALUES(?,?)",[("a","acknowledged"),("b","review"),("c","deferred")])
+    scope={"commander":"Pilot","directory":str(root.resolve())}
+    for reason,active,blocked,settled,expected in (
+        ("session_ended",False,False,True,True),
+        ("capturing",True,False,True,True),
+        ("journal_verification_lost",False,False,True,False),
+        ("capturing",True,True,True,False),
+        ("session_ended",False,True,True,False),
+        ("session_ended",False,False,False,False),
+    ):
+        worker=ReportingWorker(root)
+        reader=SimpleNamespace(directory=root,_caught_up=settled,partial_line=False,discarding=False,activity=None)
+        capture=SimpleNamespace(active=active,reason=reason,send_blocked=blocked,commander="Pilot",
+            transport=SimpleNamespace(_token="test-website-token",admin=True),
+            _delivery_allowed=lambda:active or reason=="session_ended",close=Mock(),tick_delivery=Mock())
+        reader.report_capture=capture
+        worker.capture,worker.reader=capture,reader
+        worker.begin_update_stop()
+        assert worker.route_authority() is None and worker.mining_authority() is None
+        if reason=="session_ended":
+            worker.after_poll(reader,{"status":"observed","unread":False})
+            capture.tick_delivery.assert_not_called()
+        with patch("update_ui.matching_credential",return_value="test-website-token"):
+            website,telemetry=close_reporting_for_restart(worker,root,scope)
+        assert website==(credential_digest("test-website-token") if expected else None)
+        assert telemetry is False and reader.report_capture is None and worker.capture is None
+        capture.close.assert_called_once()
+    # A final in-flight delivery may become uncertain before the stop worker
+    # runs. Never carry website authority based on the earlier healthy state.
+    worker=ReportingWorker(root)
+    reader=SimpleNamespace(directory=root,_caught_up=True,partial_line=False,discarding=False,activity=None)
+    capture=SimpleNamespace(active=True,reason="capturing",send_blocked=False,commander="Pilot",
+        transport=SimpleNamespace(_token="test-website-token"),_delivery_allowed=lambda:True,close=Mock())
+    worker.capture,worker.reader=capture,reader
+    reader.report_capture=capture
+    worker.begin_update_stop()
+    capture.send_blocked=True
+    with patch("update_ui.matching_credential",return_value="test-website-token"):
+        assert close_reporting_for_restart(worker,root,scope)==(None,False)
+    with closing(sqlite3.connect(ledger)) as db:
+        assert db.execute("SELECT * FROM receipts ORDER BY id").fetchall()==[("a","acknowledged"),("b","review"),("c","deferred")]
+
+# A paused website writer may install safely without a restore permission.
+# An ordinary game shutdown carries only the qualified final worker result.
+for result,scope_changed in ((("qualified-digest",True),False),((None,False),False),(("qualified-digest",True),True)):
+    with TemporaryDirectory() as folder:
+        root=Path(folder);stage=root/"stage"/"MongrelScoutSetup.exe";stage.parent.mkdir();stage.touch()
+        owned_scope={"commander":"Pilot","directory":"journal"}
+        scope=[owned_scope]
+        stopped=Future()
+        app=SimpleNamespace(preferences_root=root,reporting_owned=True,reporting_action=None,
+            reporting=SimpleNamespace(capture=SimpleNamespace(active=False,send_blocked=result[0] is None,reason="session_ended")),
+            hud_bridge=None,surveyor_action=None,pending_update_setup=None,close=Mock(),
+            integration_scope=lambda:scope[0],request_update_reporting_stop=Mock(return_value=stopped),
+            update_resume={"website":"old-build-digest"},website_dialog=None,raven_dialog=None,report_review_dialog=None)
+        with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.write_resume") as receipt:
+            controller=UpdateController(app)
+            try:
+                controller.offer={"sequence":999,"commit":"b"*40}
+                controller.staged=stage
+                assert controller.install() and controller.phase=="draining"
+                receipt.assert_not_called();app.close.assert_not_called()
+                assert not controller.poll()
+                stopped.set_result(result)
+                app.reporting_owned=False;app.reporting.capture=None
+                if scope_changed:scope[0]={"commander":"Other","directory":"journal"}
+                assert controller.poll() and controller.phase=="installing"
+                receipt.assert_called_once()
+                assert receipt.call_args.args[3]==(None if scope_changed else result[0])
+                assert receipt.call_args.args[5] is (False if scope_changed else result[1])
+                assert receipt.call_args.kwargs["wait_for_game"] is True
+                assert app.update_resume is None
+                app.close.assert_called_once()
+            finally:controller.close()
+print("Update while Elite is closed or website reporting needs review: final worker eligibility, paused writer installation, retained reports and scoped receipt passed")
+
+# Do not open Setup if the final worker stop failed or protected receipt
+# storage fails. A later retry can write the receipt without reviving capture.
+with TemporaryDirectory() as folder:
+    root=Path(folder);stage=root/"stage"/"MongrelScoutSetup.exe";stage.parent.mkdir();stage.touch()
+    scope={"commander":"Pilot","directory":"journal"}
+    future=Future()
+    app=SimpleNamespace(preferences_root=root,reporting_owned=True,reporting_action=None,
+        reporting=SimpleNamespace(capture=object()),hud_bridge=None,surveyor_action=None,
+        pending_update_setup=None,close=Mock(),integration_scope=lambda:scope,
+        request_update_reporting_stop=Mock(return_value=future),update_resume=None)
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.write_resume",side_effect=[OSError("disk"),None]) as receipt:
+        controller=UpdateController(app)
+        try:
+            controller.offer={"sequence":999,"commit":"b"*40};controller.staged=stage
+            assert controller.install()
+            future.set_result(("qualified-digest",True))
+            app.reporting_owned=False;app.reporting.capture=None
+            assert controller.poll() and controller.phase=="ready" and controller.staged==stage
+            app.close.assert_not_called()
+            assert controller.install() and controller.phase=="installing"
+            assert receipt.call_count==2 and app.request_update_reporting_stop.call_count==1
+            app.close.assert_called_once()
+        finally:controller.close()
+print("Protected update receipt failure keeps the current installation and retries without reviving a writer")
+
+# Updating while the game is closed can wait for fresh activity with the
+# already-qualified normal restart policy, but only on the exact target build.
+from update_ui import write_resume,take_resume,receipt_lifetime,RESTART_SECONDS,RESUME_NAME
+with TemporaryDirectory() as folder:
+    root=Path(folder);scope={"commander":"Pilot","directory":"journal"}
+    offer={"sequence":999,"commit":"5"*40}
+    codec=lambda raw,protect:raw # confined fixture, never production credentials
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",999),patch("update_ui.updater.BUILD_COMMIT","5"*40):
+        write_resume(root,offer,scope,"scoped-digest",None,True,codec=codec,wait_for_game=True)
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        assert receipt["kind"]=="restart" and receipt_lifetime(receipt)==RESTART_SECONDS
+        assert receipt["scope"]==scope and receipt["website"]=="scoped-digest" and (root/RESUME_NAME).is_file()
+        assert take_resume(root,True,codec=codec)["website"]=="scoped-digest"
+        assert not (root/RESUME_NAME).exists()
+print("Clean updater receipt can wait for later game activity under existing fresh-session restart rules")
