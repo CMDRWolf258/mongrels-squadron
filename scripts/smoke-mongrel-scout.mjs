@@ -1148,16 +1148,16 @@ assert.match(frontierSyncSource,/mergeFrontierBoardSnapshots/,'Frontier sync mus
 assert.match(frontierSyncSource,/Frontier CAPI Journal/,'Frontier direct BGS snapshots must retain source identity');
 
 const memberPage=readFileSync('member/index.html','utf8');
-for(const pattern of [/Elite Connection & Scout/,/data-frontier-card-connect/,/Connect Elite Account/,/Scout & Setup/,/Read README/,/View Rewards Owed/,/rewards\/#outstanding-rewards/,/member-dashboard\.js\?v=\d+/])assert.match(memberPage,pattern);
+for(const pattern of [/Elite Connection/,/data-frontier-card-connect/,/Connect Elite Account/,/Account & Activity/,/Mongrel Tools/,/\/mongrel-tools\//,/View Rewards Owed/,/rewards\/#outstanding-rewards/,/member-dashboard\.js\?v=\d+/])assert.match(memberPage,pattern);
 const memberUi=readFileSync('js/member-dashboard.js','utf8');
-for(const pattern of [/Live Scout \(EDMC\)/,/Live Scout installation & refresh instructions/,/Recent verified activity/,/data-frontier-activity-count/,/Read README/,/Plugins → Open/,/MongrelScout FOLDER/,/jump out and back in/,/Market updated:/,/Trader's Outpost/,/data-frontier-card-connect/,/Frontier \+ EDMC/])assert.match(memberUi,pattern);
+for(const pattern of [/Recent verified activity/,/data-frontier-activity-count/,/data-frontier-card-connect/,/Mongrel Tools Setup/,/live-scout-setup/,/data-frontier-sync/,/data-frontier-disconnect/])assert.match(memberUi,pattern);
 const operationsPage=readFileSync('operations/index.html','utf8');
-assert.match(operationsPage,/Connect Elite & Scout/);
-assert.match(operationsPage,/\.\.\/member\/#mongrel-scout/);
+assert.match(operationsPage,/Mongrel Tools/);
+assert.match(operationsPage,/\/mongrel-tools\//);
 new Function(memberUi);
 
 const page=readFileSync('wolf-bgs/index.html','utf8');
-for(const pattern of [/Scout Network/,/data-scout-network/,/Restricted Scout/,/Trusted Scout/,/data-scout-create-systems/,/Download Mongrel Scout \(\.zip\)/,/\/api\/downloads\/mongrel-scout/,/wolf-bgs-scout\.js/])assert.match(page,pattern);
+for(const pattern of [/Scout Network/,/data-scout-network/,/Restricted Scout/,/Trusted Scout/,/data-scout-create-systems/,/\/mongrel-tools\/#quick-start/,/wolf-bgs-scout\.js/])assert.match(page,pattern);
 
 const client=readFileSync('js/wolf-bgs-scout.js','utf8');
 for(const pattern of [/Generate Scout Token|Generating one-time scout token/,/COPY TOKEN|copied/i,/EDIT ACCESS/,/REVOKE/,/PATCH/,/restricted/,/trusted/,/allowedSystems/,/WolfBgsRefresh/,/AUTO_REFRESH_MS=30000/,/visibilitychange/,/panelIsOpen/,/scheduleAutoRefresh/])assert.match(client,pattern);

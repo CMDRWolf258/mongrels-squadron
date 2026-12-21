@@ -221,42 +221,22 @@
         </article>
 
         <article class="member-command-card" id="mongrel-scout">
-          <div class="member-command-card-head"><div><p class="eyebrow">Elite Uplink</p><h3>Elite Connection & Scout</h3></div><span class="member-command-badge">Frontier + EDMC</span></div>
-          <p>Connect Elite for reward verification, and use Live Scout for fresh faction-board data, station-market updates, and eligible trade-profit reporting.</p>
-          <div class="member-scout-actions"><a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Scout & Setup</a></div>
+          <div class="member-command-card-head"><div><p class="eyebrow">Elite Uplink</p><h3>Elite Connection</h3></div><span class="member-command-badge">Frontier</span></div>
+          <p>Connect your Frontier account for reward verification and manage verified account activity.</p>
+          <div class="member-scout-actions"><a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Account & Activity</a></div>
         </article>
 
         <article class="member-command-card" id="mongrel-tools">
-          <div class="member-command-card-head"><div><p class="eyebrow">Desktop Tools</p><h3>Mongrel HUD & Scout</h3></div><span class="member-command-badge">Cockpit Tools</span></div>
-          <p>Open the iPad HUD Controller when Mongrel HUD is running on the same local network, or grab the current Windows HUD and Scout builds. The HUD shortcut uses the stable local address advertised by the desktop companion.</p>
-          <div class="member-scout-actions"><a class="btn btn-primary" href="http://mongrel-hud.local:43858/" target="_blank" rel="noopener">Open HUD Controller</a><a class="btn btn-ghost" href="/api/downloads/mongrel-hud">Download Mongrel HUD</a><a class="btn btn-ghost" href="/api/downloads/mongrel-scout">Download Mongrel Scout</a></div>
+          <div class="member-command-card-head"><div><p class="eyebrow">Desktop Tools</p><h3>Mongrel Tools</h3></div></div>
+          <p>Install standalone Scout and Advanced HUD, configure the Controller, and find migration or troubleshooting guidance.</p>
+          <div class="member-scout-actions"><a class="btn btn-primary" href="/mongrel-tools/">Open Mongrel Tools</a><a class="btn btn-ghost" href="http://mongrel-hud.local:43858/" target="_blank" rel="noopener">Open HUD Controller</a></div>
         </article>
       </div>
 
       <section class="member-resource-panel member-scout-panel" id="mongrel-scout-setup">
-        <div class="member-panel-heading"><div><p class="eyebrow">Member Tool · EDMC</p><h3>Mongrel Scout Setup</h3></div><span>Scout Uplink</span></div>
-        <p>Scout is a lightweight EDMC plugin for approved Mongrel members. It sends BGS fields to Wolf BGS Control in Mongrel systems, fresh public station-market snapshots to Trader's Outpost, and limited eligible trade-profit results to Mission Control.</p>
-        <div class="member-scout-steps">
-          <div class="member-scout-step"><b>1. Install EDMC</b><span>Use a working Elite Dangerous Market Connector installation on the machine that can read your live Elite journal folder.</span></div>
-          <div class="member-scout-step"><b>2. Read the README</b><span>Download and unzip Scout, then read the top-level <strong>README.md</strong> before installing. The plugin folder itself can be treated as a black box.</span></div>
-          <div class="member-scout-step"><b>3. Reveal the plugin folder</b><span>In EDMC open <strong>File → Settings → Plugins → Open</strong>. Use the folder EDMC opens rather than looking under Program Files.</span></div>
-          <div class="member-scout-step"><b>4. Copy the MongrelScout FOLDER</b><span>Copy the whole extracted <strong>MongrelScout</strong> folder into the plugin folder EDMC revealed; do not copy individual files. Restart EDMC, then enter your Scout token.</span></div>
-          <div class="member-scout-step"><b>5. Test a Mongrel system</b><span>Enter or jump within a system where the Mongrels are present. A successful BGS upload shows <strong>Updated &lt;system&gt;</strong> in EDMC.</span></div>
-          <div class="member-scout-step"><b>6. Refresh a market</b><span>Visit the actual station or port. When Elite supplies its Market data, EDMC should show <strong>Market updated: &lt;station&gt;</strong>. Simply entering the system does not refresh station prices.</span></div>
-        </div>
-        <div class="member-scout-actions"><a class="btn btn-primary" href="/downloads/mongrel-scout/README.md" target="_blank" rel="noopener">Read README</a><a class="btn btn-ghost" href="/api/downloads/mongrel-scout">Download Mongrel Scout</a></div>
-        <dl class="member-scout-status">
-          <dt>Armed</dt><dd>Scout is enabled and has a token. It is waiting for a qualifying journal event.</dd>
-          <dt>Updated &lt;system&gt;</dt><dd>The current BGS snapshot was accepted by the Mongrels server.</dd>
-          <dt>Already newer</dt><dd>The server already has a newer observation for that system. Nothing is wrong.</dd>
-          <dt>Not assigned: &lt;system&gt;</dt><dd>Your Scout token is restricted and that system is not assigned to it. Contact squad leadership if you should be covering that system.</dd>
-          <dt>Token rejected</dt><dd>The token is invalid or no longer active. Ask squad leadership for help.</dd>
-          <dt>Market updated: &lt;station&gt;</dt><dd>That station's commodity prices, supply, and demand were sent directly to Trader's Outpost.</dd>
-          <dt>Scout rate limit reached</dt><dd>Scout has hit its upload safety limit. Leave it running and try again later.</dd>
-          <dt>Upload failed</dt><dd>EDMC could not reach the Scout service. Check the network connection first.</dd>
-        </dl>
-        <p class="member-scout-note"><strong>Privacy:</strong> Scout does not upload your Commander name, cargo inventory, credit balance, ship build, materials, complete missions, or general travel history. Public Market snapshots contain station/commodity data. Qualifying trade-sale activity uploads contain limited sale/profit metadata; purchase-origin lots stay local in EDMC. For a VM or second-PC setup, the important requirement is reliable live access to the Elite journal folder; a direct LAN share is preferable to cloud-sync folders.</p>
-        <p class="member-scout-note"><strong>Tokens are managed by leadership.</strong> Members can use the token they are issued, but token creation, system assignments, access scope, and revocation stay in Wolf BGS Control.</p>
+        <div class="member-panel-heading"><div><p class="eyebrow">Elite Account</p><h3>Connection &amp; Verified Activity</h3></div></div>
+        <p>Connect Elite for reward verification. For desktop installation and reporting authorization, open Mongrel Tools.</p>
+        <div class="member-scout-actions" id="live-scout-setup"><a class="btn btn-primary" href="/api/frontier/login">Connect Elite Account</a><a class="btn btn-ghost" href="/mongrel-tools/#quick-start">Mongrel Tools Setup</a></div>
       </section>
 
       <div class="member-dashboard-columns">
@@ -270,8 +250,7 @@
             <a href="../escort/"><strong>Combat Escort Network</strong><span>Post or answer live requests for combat protection and support.</span></a>
             <a href="../operations/"><strong>Mission Control</strong><span>Daily Orders, priority systems, watch list, live BGS data, and strategic context.</span></a>
             <a href="../members/"><strong>Squadron Roster</strong><span>Member profiles, specialties, activity preferences, carriers, and ship showcases.</span></a>
-            <a href="#mongrel-tools"><strong>Mongrel Tools</strong><span>One-click downloads for the latest Mongrel HUD Windows build and Mongrel Scout package.</span></a>
-            <a href="#mongrel-scout-setup"><strong>Mongrel Scout</strong><span>EDMC plugin download, installation steps, token setup, status meanings, and troubleshooting.</span></a>
+            <a href="/mongrel-tools/"><strong>Mongrel Tools</strong><span>Scout, Advanced HUD, setup and trusted downloads.</span></a>
           </div>
         </section>
 
@@ -299,9 +278,9 @@
     <div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div>
   </div>
 </footer>
-<script src="../js/site.js?v=72"></script>
+<script src="../js/site.js?v=73"></script>
 <script src="../js/auth-ui.js?v=68"></script>
-<script src="../js/member-dashboard.js?v=91"></script>
+<script src="../js/member-dashboard.js?v=92"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>

@@ -83,17 +83,6 @@
       "tags": ["colonization", "construction", "shopping list", "fleet carrier", "system planning", "logistics"]
     },
     {
-      "id": "edmc",
-      "name": "Elite Dangerous Market Connector",
-      "shortName": "EDMC",
-      "url": "https://github.com/EDCD/EDMarketConnector",
-      "type": "Desktop App",
-      "activities": ["General", "Trade", "BGS"],
-      "summary": "Journal and Companion API utility that shares game data with community services and supports a large plugin ecosystem.",
-      "mongrelUse": "Use it when you want a lightweight data connector or need an EDMC plugin for a specific community tool or workflow.",
-      "tags": ["journal", "market data", "plugins", "api", "community data", "connector"]
-    },
-    {
       "id": "edsm",
       "name": "EDSM",
       "url": "https://www.edsm.net/",

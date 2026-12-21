@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#050607"><link rel="icon" href="../../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png">
+  <title>Legacy Tools | The Mongrels</title><meta name="description" content="Compatibility downloads and safe migration fallback.">
+  <link rel="stylesheet" href="../../css/global.css?v=71"><link rel="stylesheet" href="../../css/mongrel-tools.css?v=1">
+</head>
+<body class="visual-page page-guides page-mongrel-tools">
+<header class="site-header">
+  <div class="container nav-wrap">
+    <a class="brand" href="../../">
+      <img src="../../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo">
+      <span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span>
+    </a>
+    <button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button>
+    <nav class="nav-links" data-nav>
+      <a href="../../">Home</a><a href="../../about/">About</a><a href="../../operations/">Command</a><a href="../../pvp/">PvP</a><a href="../../trading/">Trader's Outpost</a><a href="../../ships/">Ships</a><a href="../../projects/">Projects</a><a href="../../carriers/">Carriers</a><a href="../../guides/">Guides</a><a href="../../gallery/">Gallery</a><a href="../../recruitment/">Join Us</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <section class="page-hero operational-hero operational-hero-compact member-hero hero-flare member-flare">
+    <div class="container page-hero-grid"><div><p class="eyebrow">Mongrel Desktop Network</p><h1>Legacy Tools</h1><p>Previous tools remain available for compatibility and recovery.</p></div><img class="page-mark" src="../../assets/images/branding/mongrels-logo.png" alt=""></div>
+  </section>
+  <section class="tools-main"><div class="container">
+    <div class="tool-actions"><a class="btn btn-secondary" href="/mongrel-tools/">Back to Mongrel Tools</a></div>
+    <div class="tools-grid" style="margin-top:18px">
+      <article class="tool-card"><div class="tool-head"><h2>EDMC Scout plugin</h2><span class="tag">Legacy</span></div>
+        <p>For members who have not migrated or need the previous reporting setup. Install EDMC, extract the ZIP, and follow the plugin README to copy the complete MongrelScout folder into EDMC's actual Plugins folder. Restart EDMC and use only the currently authorized token.</p>
+        <div class="tool-actions"><a class="btn btn-secondary" href="/api/downloads/mongrel-scout">Download legacy Scout ZIP</a></div><div class="tool-links"><a href="/downloads/mongrel-scout/README.md">Legacy setup README</a><a href="https://github.com/EDCD/EDMarketConnector" target="_blank" rel="noopener noreferrer">Get EDMC</a></div></article>
+      <article class="tool-card"><div class="tool-head"><h2>Original Mongrel HUD</h2><span class="tag">Legacy</span></div>
+        <p>Previous Windows HUD build and controller, retained for compatibility. Read its setup instructions before installing; do not run two HUD/controller owners on the same port.</p>
+        <div class="tool-actions"><a class="btn btn-secondary" href="/api/downloads/mongrel-hud">Download original HUD</a></div><div class="tool-links"><a href="/downloads/mongrel-hud/README.md">Original HUD README</a></div></article>
+    </div>
+    <section class="tools-section" id="rollback"><h2>Safe fallback</h2>
+        <ol class="tools-steps"><li>Stop and drain standalone website and Raven reporting. Review uncertain deliveries or rewards before switching.</li><li>Pause persistent Surveyor, disconnect HUD and close standalone Scout. Keep its local preferences and records; the original Surveyor database is retained but newer standalone observations are not automatically copied back.</li><li>Ask leadership to restore an appropriately authorized EDMC reporting identity only after standalone reporting stops; revoke the standalone token if abandoning that owner.</li><li>Start only the chosen reporter and verify the real website receipt and HUD connection in ordinary gameplay.</li></ol>
+        <p class="tools-warning">Never enable both reporting systems together. Do not delete local ledgers or reuse a revoked token.</p>
+        <p><a href="/docs/standalone-scout-candidate-handoff.md">Full migration and fallback guide</a></p></section>
+  </div></section>
+</main>
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <div class="footer-brand"><img src="../../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div>
+    <div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div>
+  </div>
+</footer>
+<script src="../../js/site.js?v=73"></script>
+
+</body></html>

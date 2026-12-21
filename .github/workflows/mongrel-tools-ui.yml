@@ -1,0 +1,30 @@
+name: Mongrel Tools browser qualification
+on:
+  pull_request:
+    paths:
+      - 'mongrel-tools/**'
+      - 'css/mongrel-tools.css'
+      - 'css/global.css'
+      - 'css/navigation-v2.css'
+      - 'js/mongrel-tools.js'
+      - 'js/site.js'
+      - 'lib/mongrel-tool-releases.js'
+      - 'functions/api/downloads/mongrel-tools.js'
+      - 'scripts/qualify-mongrel-tools-ui.py'
+      - '.github/workflows/mongrel-tools-ui.yml'
+permissions:
+  contents: read
+jobs:
+  tools-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check desktop, laptop and compact layout in Chromium
+        run: python3 scripts/qualify-mongrel-tools-ui.py "$RUNNER_TEMP/mongrel-tools-ui"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mongrel-tools-ui
+          path: ${{ runner.temp }}/mongrel-tools-ui
+          if-no-files-found: ignore
