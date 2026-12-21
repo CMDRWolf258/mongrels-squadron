@@ -226,6 +226,14 @@ with TemporaryDirectory() as tmp:
         director=live["targetDirector"]
         assert director["mappingTotal"]==2 and {row["name"] for row in director["mappingTargets"]}=={"Diaba 2","Diaba 4"}
         assert director["bioTotal"]==0
+        from expedition_journal import read_journal
+        timeline=read_journal(root,"Pilot",category="highlights")
+        # The real copied ledger observes only the post-boundary body. The
+        # replayed historical body must never be promoted to a new discovery.
+        assert timeline["status"]=="ready",timeline
+        assert any(row["body"]=="Diaba 4" and row["kind"]=="high_value" for row in timeline["rows"])
+        assert not any(row["body"]=="Diaba 3" for row in timeline["rows"])
+        assert "expeditionJournal" not in live and "expedition_log" not in live
         # Exercise the real Scout-to-HUD projection, not a hand-authored
         # director envelope. Also protect the old feed from optional oversize.
         sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))

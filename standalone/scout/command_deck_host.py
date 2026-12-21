@@ -69,6 +69,7 @@ def main(argv=None):
     update_checked=Event()
     update_requested=Event()
     layout_verified=Event()
+    journal_verified=Event()
     stale_verified=Event()
     renderer_ready=Event()
     engine_shutdown=Event()
@@ -134,6 +135,8 @@ def main(argv=None):
             elif value=="hud_progress_verified":hud_progress_verified.set()
             elif value=="layout_verified":
                 layout_verified.set()
+            elif value=="journal_verified":
+                journal_verified.set()
             elif value=="stale_verified":
                 stale_verified.set()
     checkpoint("create_window")
@@ -278,13 +281,35 @@ def main(argv=None):
                     window.run_js("""if(!document.getElementById('update-install').disabled && !document.getElementById('update-install').classList.contains('hidden') && document.getElementById('update-message').textContent.includes('Build 200'))document.getElementById('update-install').click()""")
                 seventh=sixth and update_requested.wait(10)
                 if seventh:
+                    data["expeditionJournal"]={
+                        "status":"ready","revision":1,"index":0,"expeditionCount":2,"startedAt":"2026-10-01T12:00:00Z","endedAt":None,
+                        "category":"highlights","page":0,"total":10,"detailCount":3,
+                        "summary":{"systems":4,"scans":22,"maps":6,"specimens":2,"cartoEstimate":1234567,"bioBase":19010800,
+                                   "unpricedBio":0,"cartoPaid":400000,"bioPaid":95054000},
+                        "rows":[{"kind":"first_system","time":"2026-10-01T12:03:00Z","system":"Synthetic System","body":"Synthetic System A","detail":"","amount":None,"excluded":False},
+                                {"kind":"bio_collection","time":"2026-10-01T12:04:00Z","system":"Synthetic System","body":"Synthetic System A 2","detail":"Stratum Tectonicas","amount":19010800,"excluded":False},
+                                {"kind":"bio_sale","time":"2026-10-01T12:05:00Z","system":"","body":"","detail":"","amount":95054000,"excluded":False},
+                                {"kind":"codex","time":"2026-10-01T12:06:00Z","system":"A very long system name "+"X"*85,"body":"","detail":"Notable stellar phenomena","amount":None,"excluded":False}]}
+                    window.run_js(script_for(data))
+                    window.run_js("""(()=>{
+                      document.querySelector('#nav button[aria-label="Expedition Journal"]').click();
+                      const list=document.getElementById('journal-rows'),payout=document.getElementById('journal-payouts'),
+                      entry=list.querySelector('[data-tone=biology]');
+                      const ok=entry&&entry.textContent.includes('Stratum Tectonicas')&&list.querySelector('[data-tone=codex]')&&
+                        payout.textContent.includes('95,054,000')&&list.textContent.includes('Potential first system')&&
+                        !document.getElementById('journal-older').disabled&&!document.getElementById('journal-next').disabled&&
+                        document.getElementById('journal-newer').disabled&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                      if(ok)window.pywebview.api.ack('journal_verified')})()""")
+                    if not journal_verified.wait(5):
+                        seventh=False
+                if seventh:
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
                         window.run_js("""document.querySelector(\'#nav button[aria-label=Exploration]\').click();if(document.getElementById(\'commander\').textContent===\'—\' && document.getElementById(\'surveyor-toggle\').disabled)window.pywebview.api.ack(\'stale_verified\')""")
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
-                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"staleControls":stale_verified.is_set(),
+                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"staleControls":stale_verified.is_set(),
                     "initialInstrument":verified.is_set(),"stableCards":stable_cards_verified.is_set(),
                     "scoutProgress":scout_progress_verified.is_set(),"hudProgress":hud_progress_verified.is_set(),"websiteDialog":action_verified.is_set(),
                     "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),"hudDesktopStudio":hud_studio_requested.is_set(),

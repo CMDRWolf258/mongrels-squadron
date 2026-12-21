@@ -549,6 +549,25 @@ class Desktop:
         self.settings_text.set(message)
         return ok
 
+    def deck_journal_scope(self):
+        from expedition_journal import scoped_commander
+        age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
+        return scoped_commander(self.last_snapshot,self.generation,age)
+
+    def request_expedition_journal(self,action):
+        # Display-only cursor requests; never mutate or start an expedition.
+        if self.closed or getattr(self,"command_deck_preview",None) is None:
+            return False
+        browser=getattr(self,"journal_browser",None)
+        if browser is None:
+            from expedition_journal import JournalBrowser
+            browser=self.journal_browser=JournalBrowser(self.preferences_root)
+        return browser.request(action,self.deck_journal_scope())
+
+    def expedition_journal_view(self):
+        browser=getattr(self,"journal_browser",None)
+        return browser.view(self.deck_journal_scope()) if browser is not None else None
+
     def refresh_command_shell(self):
         shell=getattr(self,"command_shell",None)
         if shell is None:
@@ -617,7 +636,8 @@ class Desktop:
                 deck.publish(frame(snapshot,preview_state,age=age,bridge_open=bridge is not None,
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
                     restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),
-                    updates=self.update_controller.view(),hud_desktop=self.desktop_hud_view(),controls={
+                    updates=self.update_controller.view(),hud_desktop=self.desktop_hud_view(),
+                    expedition_journal=self.expedition_journal_view(),controls={
                         "surveyorActive":bool(self.surveyor_active),
                         "surveyorBusy":self.surveyor_action is not None,
                         "surveyorAvailable":self.reader is not None and self.reporting_action is None,
@@ -1495,6 +1515,10 @@ class Desktop:
             self.clean_restart_scope=self.integration_scope()
         self.closed = True
         self.update_controller.close()
+        browser=getattr(self,"journal_browser",None)
+        if browser is not None:
+            browser.close()
+            self.journal_browser=None
         self.close_deck_identity()
         dialog=getattr(self,"statistics_dialog",None)
         if dialog is not None and not dialog.closed:
