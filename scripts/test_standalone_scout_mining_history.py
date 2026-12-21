@@ -2,6 +2,7 @@
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from contextlib import closing
 from unittest.mock import patch
 import json
 import sqlite3
@@ -212,8 +213,9 @@ with TemporaryDirectory() as directory:
     assert again["insights"] is first["insights"]
     # Bad older row is outside page 0, but still within the sample. Keep
     # usable session rows while declining to display partial rankings.
-    with sqlite3.connect(store.path) as db:
-        db.execute("UPDATE mining_session SET payload=? WHERE id=?",("{}",format(50,"032x")))
+    with closing(sqlite3.connect(store.path)) as db:
+        with db:
+            db.execute("UPDATE mining_session SET payload=? WHERE id=?",("{}",format(50,"032x")))
     damaged=MiningHistory(root,root/"logs").view("Pilot",None)
     assert damaged["status"]=="ready" and damaged["rows"] and damaged["insights"] is None
 
