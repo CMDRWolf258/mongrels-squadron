@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory() as directory:
     studio.view.loadStarted.disconnect(preview_started)
     studio.revert()
     studio.preview_timer.stop()
-    studio.visible.setChecked(True)
+    studio.visibility.setCurrentIndex(studio.visibility.findData("always"))
     studio.monitor.setCurrentIndex(studio.monitor.findData("vertical"))
     studio.numbers["x"].setValue(90)
     studio.numbers["width"].setValue(40)
@@ -123,13 +123,17 @@ with tempfile.TemporaryDirectory() as directory:
     verify_preview({"appearance":"glass","motion":"off","sections":["Navigation overlay preview"],"synthetic":True})
     assert abs(studio.view.zoomFactor()-1.25)<.01
     studio.profile.setCurrentIndex(studio.profile.findData("combat"))
-    assert not studio.visible.isChecked() and studio.numbers["scale"].value()==100
+    assert studio.visibility.currentData()=="disabled" and studio.numbers["scale"].value()==100
     studio.instrument.setCurrentIndex(studio.instrument.findData("own"))
-    studio.visible.setChecked(True)
+    studio.visibility.setCurrentIndex(studio.visibility.findData("intelligent"))
+    assert studio.panel()["visible"]
     verify_preview({"appearance":"standard","motion":"system","sections":["Own ship preview"],"synthetic":True})
     assert studio.commit() and path.exists()
     saved=load(path)
     assert saved["profiles"]["combat"]["own"]["visible"]
+    from studio_activity import load as load_activity
+    assert load_activity(path)["combat"]["own"]=="intelligent"
+    assert load_activity(path)["navigation"]["own"]=="always"
     from studio_opacity import load as load_opacity
     assert load_opacity(path)["navigation"]["navigation"]==.63
     assert saved["profiles"]["navigation"]["navigation"]["scale"]==1.25
@@ -137,6 +141,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert not studio.panel()["visible"] and studio.save_button.isEnabled()
     studio.revert()
     assert studio.panel()["visible"] and not studio.save_button.isEnabled()
+    assert studio.visibility.currentData()=="intelligent"
     studio.profile.setCurrentIndex(studio.profile.findData("navigation"))
     studio.instrument.setCurrentIndex(studio.instrument.findData("navigation"))
     assert studio.opacity.value()==63
@@ -190,10 +195,10 @@ with tempfile.TemporaryDirectory() as directory:
     studio.profile.setCurrentIndex(studio.profile.findData("combat"))
     for key in tuple(PANELS)[:UNIFIED_LIMIT]:
         studio.instrument.setCurrentIndex(studio.instrument.findData(key))
-        studio.visible.setChecked(True)
+        studio.visibility.setCurrentIndex(studio.visibility.findData("always"))
     assert studio.save_button.isEnabled() and "10/10 enabled" in studio.status.text()
     studio.instrument.setCurrentIndex(studio.instrument.findData(tuple(PANELS)[UNIFIED_LIMIT]))
-    studio.visible.setChecked(True)
+    studio.visibility.setCurrentIndex(studio.visibility.findData("always"))
     assert not studio.save_button.isEnabled()
     assert f"maximum is {UNIFIED_LIMIT}" in studio.status.text()
     assert load(path)==saved

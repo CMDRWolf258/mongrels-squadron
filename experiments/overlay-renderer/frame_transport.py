@@ -105,6 +105,11 @@ def sanitize(frame):
                 else:
                     result.pop("mining",None)
                     result["miningPresentation"]="standby"
+    from activity_focus import DIMMABLE
+    focus=frame.get("activityFocus")
+    if isinstance(focus,list) and result.get("presentationPanels"):
+        clean=[k for k in DIMMABLE if k in focus and k in result["presentationPanels"]]
+        if clean: result["activityFocus"]=clean
     if "miningPresentation" in frame and "mining" not in result.get("presentationPanels",()):
         result.pop("mining",None)
         result.pop("miningNavigation",None)

@@ -11,6 +11,7 @@ from studio_layout import load,save,PROFILES,PANELS
 from studio_runtime import selected_keys
 from studio_opacity import load as load_opacity,save as save_opacity
 from live_navigation_bridge import NavigationPreview
+from studio_activity import load as load_activity,save as save_activity
 
 MODE_KEYS={
     "unified":tuple(PANELS),
@@ -48,12 +49,13 @@ class StudioSupervisor:
         if not layout["enabled"]: return None
         panels=layout["profiles"][profile]
         opacity=load_opacity(self.path)
+        activity=load_activity(self.path)
         keys=selected_keys(layout,profile) if self.mode=="unified" else MODE_KEYS[self.mode]
         # Only changes affecting this mode/profile require a replacement.
-        active=tuple((key,tuple(sorted(panels[key].items())),opacity[profile][key]) for key in keys
+        active=tuple((key,tuple(sorted(panels[key].items())),opacity[profile][key],activity[profile][key]) for key in keys
                      if panels[key]["visible"])
         if not active: return None
-        return (profile,active),layout,opacity
+        return (profile,active),layout,opacity,activity
 
     def retire(self):
         if self.child is not None:
@@ -108,6 +110,7 @@ class StudioSupervisor:
             snapshot_path=Path(self.snapshot_dir.name)/"layout.json"
             save(snapshot_path,snapshot[1])
             save_opacity(snapshot_path,snapshot[2])
+            save_activity(snapshot_path,snapshot[3])
             child=self.factory(self.app,studio_path=str(snapshot_path),studio_profile=desired[0],**flags)
             self.child=child
             self.generation=desired

@@ -15,6 +15,7 @@ from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_p
     load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT)
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
+from studio_activity import load as load_activity,save as save_activity
 from studio_geometry import screen_at,move_panel,resize_panel
 from studio_startup import announce_ready,ready_path
 
@@ -269,6 +270,8 @@ class Studio(QWidget):
         self.draft=load(path)
         self.baseline_opacity=load_opacity(path)
         self.draft_opacity=load_opacity(path)
+        self.baseline_activity=load_activity(path)
+        self.draft_activity=load_activity(path)
         self.loading=False
         self.guide=None
         self.setWindowTitle("Mongrel Overlay Studio" if profile else "Mongrel Overlay Studio | Development preview")
@@ -298,8 +301,11 @@ class Studio(QWidget):
             if visible_keys: self.instrument.setCurrentIndex(self.instrument.findData(visible_keys[0]))
         form.addRow("Profile",self.profile);form.addRow("Instrument",self.instrument)
         self.enabled=QCheckBox("Enable advanced layout" if profile else "Enable in development renderer")
-        self.visible=QCheckBox("Visible in this profile")
-        form.addRow(self.enabled);form.addRow(self.visible)
+        self.visibility=QComboBox()
+        for label,mode in (("Always visible","always"),("Intelligent","intelligent"),("Disabled","disabled")):
+            self.visibility.addItem(label,mode)
+        self.visibility.setToolTip("Intelligent dims passive information when other activity is confirmed. Existing master, compass and feature-specific visibility rules still apply.")
+        form.addRow(self.enabled);form.addRow("Visibility",self.visibility)
         self.monitor=QComboBox();form.addRow("Monitor",self.monitor)
         self.numbers={}
         for key,label,lo,hi in (("x","Horizontal position",0,100),("y","Vertical position",0,100),
@@ -366,7 +372,7 @@ class Studio(QWidget):
         self.preview_timer.setInterval(120);self.preview_timer.timeout.connect(self.render_preview)
         self.profile.currentIndexChanged.connect(self.populate)
         self.instrument.currentIndexChanged.connect(self.populate)
-        self.enabled.toggled.connect(self.changed);self.visible.toggled.connect(self.changed)
+        self.enabled.toggled.connect(self.changed);self.visibility.currentIndexChanged.connect(self.changed)
         for widget in (self.monitor,self.appearance,self.motion):
             widget.currentIndexChanged.connect(self.changed)
         self.screen_timer=QTimer(self);self.screen_timer.setInterval(1000)
@@ -383,7 +389,9 @@ class Studio(QWidget):
         self.loading=True
         try:
             p=self.panel()
-            self.enabled.setChecked(self.draft["enabled"]);self.visible.setChecked(p["visible"])
+            self.enabled.setChecked(self.draft["enabled"])
+            profile,key=self.selection()
+            self.visibility.setCurrentIndex(self.visibility.findData(self.draft_activity[profile][key] if p["visible"] else "disabled"))
             screens,primary=self.screen_provider()
             self.last_screens=(screens,primary)
             self.monitor.clear();self.monitor.addItem("Primary display","primary")
@@ -424,8 +432,11 @@ class Studio(QWidget):
         changes={}
         for name,box in self.numbers.items():
             if sender is box: changes[name]=box.value()/100
-        for name,widget,value in (("visible",self.visible,self.visible.isChecked()),
-                ("screen",self.monitor,self.monitor.currentData()),
+        if sender is self.visibility:
+            mode=self.visibility.currentData()
+            changes["visible"]=mode!="disabled"
+            if mode!="disabled": self.draft_activity[profile][key]=mode
+        for name,widget,value in (("screen",self.monitor,self.monitor.currentData()),
                 ("appearance",self.appearance,self.appearance.currentData()),
                 ("motion",self.motion,self.motion.currentData())):
             if sender is widget: changes[name]=value
@@ -476,7 +487,7 @@ class Studio(QWidget):
         self.map.draw(screens,primary,self.draft["profiles"][profile],key)
         if self.guide is not None and self.guide.isVisible():
             self.guide.configure(key,self.panel(),screens,primary)
-        dirty=self.draft!=self.baseline or self.draft_opacity!=self.baseline_opacity
+        dirty=self.draft!=self.baseline or self.draft_opacity!=self.baseline_opacity or self.draft_activity!=self.baseline_activity
         error=None
         try: validate_runtime_profiles(self.draft)
         except ValueError as exc: error=str(exc)
@@ -556,12 +567,14 @@ class Studio(QWidget):
         profile,key=self.selection()
         self.draft=replace_panel(self.draft,profile,key,panel_defaults(key))
         self.draft_opacity[profile][key]=1.0
+        self.draft_activity[profile][key]="always"
         self.populate()
 
     def revert(self):
         from copy import deepcopy
         self.draft=deepcopy(self.baseline)
         self.draft_opacity=deepcopy(self.baseline_opacity)
+        self.draft_activity=deepcopy(self.baseline_activity)
         self.populate()
 
     def commit(self):
@@ -571,13 +584,15 @@ class Studio(QWidget):
             if self.draft!=self.baseline: self.baseline=save(self.path,self.draft)
             if self.draft_opacity!=self.baseline_opacity:
                 self.baseline_opacity=save_opacity(self.path,self.draft_opacity)
+            if self.draft_activity!=self.baseline_activity:
+                self.baseline_activity=save_activity(self.path,self.draft_activity)
         except (OSError,ValueError) as exc:
             QMessageBox.warning(self,"Settings not fully saved",str(exc));self.refresh();return False
         self.close_guide()
         self.refresh();return True
 
     def closeEvent(self,event):
-        if (self.draft!=self.baseline or self.draft_opacity!=self.baseline_opacity) and QMessageBox.question(self,"Unsaved layout",
+        if (self.draft!=self.baseline or self.draft_opacity!=self.baseline_opacity or self.draft_activity!=self.baseline_activity) and QMessageBox.question(self,"Unsaved layout",
             "Discard unsaved overlay settings?",QMessageBox.StandardButton.Discard|
             QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)!=QMessageBox.StandardButton.Discard:
             event.ignore();return

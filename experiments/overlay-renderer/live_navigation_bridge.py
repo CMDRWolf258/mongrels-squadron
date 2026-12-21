@@ -166,7 +166,9 @@ def capture_mining_selection(app,*,mode=None):
             "center":center,"deposit":deposit},False
 
 
-def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None):
+from activity_focus import candidates as focus_candidates,FocusLatch
+
+def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None, activity_modes=None, focus_latch=None):
     """Capture projected panels against the same Scout observation."""
     unified=selected is not None
     selected=frozenset(selected or ())
@@ -297,6 +299,12 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
                 ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
                 ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties),("explorationSummary",show_exploration),("exobiology",show_biology),("bodyIntelligence",show_body),("discoveryAlerts",show_discoveries),("discoveryLog",show_discovery_log)) if enabled]
+        if activity_modes and focus_latch is not None:
+            state=app.snapshot.data
+            scope=(str(state.get("commander") or ""),frame.get("currentSystem"))
+            keys=focus_candidates(frame,state,activity_modes,age) if frame.get("presentationPanels") else ()
+            focus=focus_latch.update(keys,scope,time.monotonic())
+            if focus: frame["activityFocus"]=focus
         return frame
 
 class NavigationPreview:
@@ -304,6 +312,8 @@ class NavigationPreview:
         self.app=app
         self.unified=bool(unified)
         self.selected=None
+        self.activity_modes=None
+        self.focus_latch=FocusLatch()
         self.health_enabled=bool(health)
         if self.health_enabled and not self.unified: raise ValueError('health requires unified mode')
         self.watchdog=None
@@ -353,6 +363,9 @@ class NavigationPreview:
             if self.unified:
                 from studio_runtime import selected_keys
                 self.selected=selected_keys(load(self.studio_path),self.studio_profile)
+                from studio_activity import load as load_activity
+                modes=load_activity(self.studio_path)[self.studio_profile]
+                self.activity_modes={k:v for k,v in modes.items() if v=="intelligent" and k in self.selected}
                 if not self.selected: raise ValueError("no selected instruments")
             studio_options=["--studio-layout",str(self.studio_path),"--studio-profile",self.studio_profile]
         if getattr(self.app,"surface_preview_observer",None) is not None:
@@ -373,10 +386,12 @@ class NavigationPreview:
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected) if self.studio_visible() else OFFLINE
+                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected,activity_modes=self.activity_modes,focus_latch=self.focus_latch) if self.studio_visible() else OFFLINE
                     if not self.studio_visible(): frame=OFFLINE
+                    if frame is OFFLINE: self.focus_latch.update((),None,time.monotonic())
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
+                    self.focus_latch.update((),None,time.monotonic())
                 try:
                     raw=encode(frame,UNIFIED_MAX_BYTES) if self.unified else encode(frame)
                 except ValueError:
