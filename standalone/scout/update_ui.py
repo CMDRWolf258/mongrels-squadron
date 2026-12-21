@@ -45,9 +45,14 @@ def credential_digest(token):
     return sha256(token.encode("ascii")).hexdigest() if isinstance(token,str) and token else None
 
 
-def write_resume(root,offer,scope,website,raven,telemetry,*,codec=dpapi):
+def write_resume(root,offer,scope,website,raven,telemetry,*,codec=dpapi,wait_for_game=False):
     payload={"sequence":offer["sequence"],"commit":offer["commit"],"scope":scope,
              "website":website,"raven":raven,"telemetry":telemetry is True,"created":time.time()}
+    if wait_for_game:
+        # A deliberate clean update may be done while Elite is closed.
+        # Use the existing scoped ordinary-restart lifetime, with its
+        # additional fresh-journal qualification before granting authority.
+        payload["kind"]="restart"
     save_resume(root,payload,codec=codec)
 
 
@@ -155,7 +160,10 @@ def close_reporting_for_restart(reporting,root,scope):
                 and capture.commander==scope["commander"]
                 and str(reader.directory.resolve())==scope["directory"]
                 and capture._delivery_allowed() and not capture.send_blocked
-                and not reporting.stopping.is_set()):
+                and not reporting.stopping.is_set()
+                and (not getattr(reporting,"update_stopping",None) or not reporting.update_stopping.is_set()
+                     or (reader._caught_up and not reader.partial_line and not reader.discarding
+                         and not (reader.activity and reader.activity.gap)))):
             digest=credential_digest(capture.transport._token)
             if matching_credential(root,CredentialStore,digest):
                 website=digest
@@ -309,6 +317,9 @@ class UpdateController:
         self.closed=False
         self.revision=0
         self.handoff_prepared=False
+        self.handoff_scope=None
+        self.handoff_raven=None
+        self.handoff_website_future=None
         self.drain_deadline=None
         self._progress_lock=Lock()
         self._progress_message=None
@@ -368,65 +379,84 @@ class UpdateController:
             bridge=getattr(app,"hud_bridge",None)
             reporting=getattr(app,"reporting",None)
             capture=getattr(reporting,"capture",None)
+            website_owned=bool(getattr(app,"reporting_owned",False) or capture is not None)
             if not self.handoff_prepared:
-                website=None
-                raven=None
-                if getattr(app,"reporting_owned",False) or capture is not None:
-                    if capture is None or not capture.active or capture.send_blocked:
-                        return self._handoff_blocked("Website reporting needs review before this update.")
-                    website=credential_digest(capture.transport._token)
-                    if not matching_credential(app.preferences_root,CredentialStore,website):
-                        return self._handoff_blocked("Save the active website credential before updating to restore the connection.")
-                # Raven's queue is process-local. Let the journal/bridge worker
-                # drain it normally; never clear queued/in-flight deliveries.
+                scope=getattr(app,"integration_scope",lambda:None)()
+                if scope!=self.handoff_scope:
+                    self.handoff_scope=scope
+                    self.handoff_raven=None
+                    self.handoff_website_future=None
+                # Raven's process-local queue must settle; a blocked writer
+                # keeps its original ledger and scoped review marker.
                 if bridge is not None:
                     with bridge.lock:
                         runtime=bridge.raven
                         writer=runtime.writer if runtime is not None else None
                         if writer is not None:
-                            # A blocked writer already stopped sending; let
-                            # any in-flight operation finish, keep its original
-                            # ledger and persist a scoped review notice. Update
-                            # installation is independent of delivery review.
-                            if writer.queue or writer.future is not None:
-                                return False
+                            if writer.queue or writer.future is not None:return False
+                            self.handoff_raven=None
                             if writer.blocked:
                                 try:
                                     runtime.mark_update_review()
                                 except (OSError,ValueError):
                                     return self._handoff_blocked("Could not preserve Raven review status. Current installation unchanged.")
-                                self.message="Verified update. Raven reporting will remain paused for delivery review."
                             else:
                                 raven=credential_digest(writer.key)
                                 if not matching_credential(app.preferences_root,RavenCredentialStore,raven):
                                     return self._handoff_blocked("Save the active Raven credential before updating to restore the connection.")
-                        try:
-                            self._prepare_receipt(website,raven,reporting)
-                        except (OSError,ValueError):
-                            return self._handoff_blocked("Could not protect update connection settings. Current installation unchanged.")
-                        if writer is not None:
+                                if not scope:
+                                    return self._handoff_blocked("Wait for the Raven commander scope before updating.")
+                                self.handoff_raven=raven
                             runtime.stop_reporting()
-                else:
+                # A clean session end or a stopped/blocked website capture must
+                # not prevent installing the update. Final receipt eligibility
+                # is decided on the journal executor *after* its last poll.
+                if website_owned:
                     try:
-                        self._prepare_receipt(website,None,reporting)
-                    except (OSError,ValueError):
-                        return self._handoff_blocked("Could not protect update connection settings. Current installation unchanged.")
+                        self.handoff_website_future=app.request_update_reporting_stop(scope)
+                    except (OSError,RuntimeError,ValueError):
+                        self.handoff_website_future=None
+                    if self.handoff_website_future is None:
+                        return self._handoff_blocked("Website reporting could not stop safely. Check reporting status and retry.")
                 self.handoff_prepared=True
-                # Dialog close clears only unsubmitted input, never saved keys.
                 for attr in ("website_dialog","raven_dialog","report_review_dialog"):
                     dialog=getattr(app,attr,None)
                     if dialog is not None and not dialog.closed:
                         dialog.close()
-                if website:
-                    if not app.request_reporting_stop():
-                        return self._handoff_blocked("Website reporting could not stop safely. Check reporting status.")
+                if website_owned:
+                    self.message="Verified update. Safely closing website reporting; outstanding reports are retained…"
+                    self.revision+=1
                     return False
-            if getattr(app,"reporting_owned",False) or getattr(getattr(app,"reporting",None),"capture",None) is not None:
+            if website_owned:
+                if self.handoff_website_future is None or self.handoff_website_future.done():
+                    self.handoff_prepared=False
+                    self.handoff_website_future=None
+                    return self._handoff_blocked("Website reporting is still owned. Retry after it stops.")
                 return False
             if bridge is not None:
                 with bridge.lock:
                     if getattr(bridge.raven,"writer",None) is not None:
+                        self.handoff_prepared=False
+                        self.handoff_website_future=None
                         return self._handoff_blocked("Raven reporting was restarted during the update. Stop it and retry.")
+            website,telemetry=None,False
+            if self.handoff_website_future is not None:
+                if not self.handoff_website_future.done():return False
+                try:
+                    website,telemetry=self.handoff_website_future.result()
+                except Exception:
+                    self.handoff_prepared=False
+                    self.handoff_website_future=None
+                    return self._handoff_blocked("Website reporting could not be closed safely. Current installation unchanged; retry after review.")
+            scope=getattr(app,"integration_scope",lambda:None)()
+            if scope!=self.handoff_scope:
+                # A commander/folder change never inherits a writer receipt.
+                website,telemetry=None,False
+                self.handoff_raven=None
+            try:
+                self._prepare_receipt(scope,website,self.handoff_raven,telemetry)
+            except (OSError,ValueError):
+                return self._handoff_blocked("Could not protect update connection settings. Current installation unchanged.")
         app.pending_update_setup=self.staged
         self.staged=None
         self.offer=None
@@ -435,12 +465,13 @@ class UpdateController:
         app.close()
         return True
 
-    def _prepare_receipt(self,website,raven,reporting):
-        scope=self.app.integration_scope() if website or raven else None
+    def _prepare_receipt(self,scope,website,raven,telemetry):
         if (website or raven) and not scope:
             raise ValueError("Current reporting scope unavailable")
-        write_resume(self.app.preferences_root,self.offer,scope,website,raven,
-                     getattr(reporting,"telemetry",None) is not None)
+        write_resume(self.app.preferences_root,self.offer,scope if website or raven else None,website,raven,telemetry,wait_for_game=True)
+        # The new on-disk receipt supersedes any unclaimed old-build receipt.
+        # Do not let a queued old restore consume or overwrite it.
+        self.app.update_resume=None
 
     def poll(self):
         if self.closed:
