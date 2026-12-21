@@ -35,18 +35,24 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse, quote, urlencode
 
 
+# Discover optional OCR without importing NumPy/ONNX or loading Windows DLLs
+# on the UI startup path. Actual imports and model creation run on the worker.
+import importlib.util
+np = ImageEnhance = ImageGrab = ImageOps = RapidOCR = None
 try:
-    import numpy as np
-    from PIL import ImageEnhance, ImageGrab, ImageOps
-    from rapidocr_onnxruntime import RapidOCR
-    OCR_AVAILABLE = True
-except Exception:
-    np = None
-    ImageEnhance = None
-    ImageGrab = None
-    ImageOps = None
-    RapidOCR = None
+    OCR_AVAILABLE = all(importlib.util.find_spec(name) is not None
+                        for name in ("numpy","PIL","rapidocr_onnxruntime"))
+except (ImportError,ValueError):
     OCR_AVAILABLE = False
+
+def _load_ocr_runtime():
+    global np, ImageEnhance, ImageGrab, ImageOps, RapidOCR
+    if RapidOCR is None:
+        import numpy as numpy_module
+        from PIL import ImageEnhance as enhance, ImageGrab as grab, ImageOps as ops
+        from rapidocr_onnxruntime import RapidOCR as engine
+        np,ImageEnhance,ImageGrab,ImageOps,RapidOCR=numpy_module,enhance,grab,ops,engine
+    return RapidOCR
 
 try:
     from zeroconf import ServiceInfo, Zeroconf
@@ -3522,6 +3528,7 @@ class MongrelHudApp:
         self.run_kills = 0
         self.last_bounty = 0
         self.ocr_lock = threading.RLock()
+        self.ocr_init_lock = threading.Lock()
         self.ocr_engine: Any = None
         self.ocr_status = {"available": OCR_AVAILABLE, "ready": False, "error": "" if OCR_AVAILABLE else "ocr_unavailable"}
         self.target_scan_status = {"active": False, "phase": "idle", "progress": 0, "message": "Ready", "error": ""}
@@ -3546,7 +3553,7 @@ class MongrelHudApp:
         threading.Thread(target=self._warm_ocr, name="MongrelHudOcrWarmup", daemon=True).start()
         threading.Thread(target=self._mining_sync_loop, name="MongrelHudMiningSync", daemon=True).start()
         self._restore_scheduled_voice()
-        self._refresh_voice_pack_status()
+        threading.Thread(target=self._refresh_voice_pack_status, name="MongrelHudVoicePackCheck", daemon=True).start()
         threading.Thread(target=self._voice_catalog_worker, name="MongrelHudVoiceCatalog", daemon=True).start()
         self._ensure_voice_worker()
         threading.Thread(target=self._ambient_voice_loop, name="MongrelHudAmbientVoice", daemon=True).start()
@@ -4963,9 +4970,13 @@ class MongrelHudApp:
         return self._find_kokoro_paths(self._kokoro_install_root())
 
     def _refresh_voice_pack_status(self) -> None:
-        installed = self._kokoro_paths() is not None
         with self.voice_pack_lock:
-            if self.voice_pack_status.get("active"):
+            initial=self.voice_pack_status.copy()
+            if initial.get("active"):return
+        installed = self._kokoro_paths() is not None
+        installed_bytes=self._directory_size(self._kokoro_install_root()) if installed else 0
+        with self.voice_pack_lock:
+            if self.voice_pack_status!=initial:
                 return
             self.voice_pack_status.update({
                 "installed": installed,
@@ -4976,7 +4987,7 @@ class MongrelHudApp:
                 "message": "Kokoro local neural voices ready." if installed else "Kokoro voice pack is optional and not installed.",
                 "error": "",
                 "downloadBytes": KOKORO_PACK_DOWNLOAD_BYTES,
-                "installedBytes": self._directory_size(self._kokoro_install_root()) if installed else 0,
+                "installedBytes": installed_bytes,
             })
 
     def voice_pack_status_snapshot(self) -> dict[str, Any]:
@@ -5877,16 +5888,22 @@ class MongrelHudApp:
         return bool(old_pilot and new_pilot and old_pilot == new_pilot and old_ship == new_ship)
 
     def _warm_ocr(self) -> None:
-        if not OCR_AVAILABLE or RapidOCR is None:
+        if not OCR_AVAILABLE:
             return
-        try:
-            engine = RapidOCR()
+        # A scan requested during warmup joins the same initialization. Keep
+        # the status lock short so Controller polling never waits on ONNX.
+        with self.ocr_init_lock:
             with self.ocr_lock:
-                self.ocr_engine = engine
-                self.ocr_status = {"available": True, "ready": True, "error": ""}
-        except Exception as exc:
-            with self.ocr_lock:
-                self.ocr_status = {"available": True, "ready": False, "error": f"ocr_init_failed:{type(exc).__name__}"}
+                if self.ocr_engine is not None:return
+            try:
+                engine = _load_ocr_runtime()()
+                with self.ocr_lock:
+                    self.ocr_engine = engine
+                    self.ocr_status = {"available": True, "ready": True, "error": ""}
+            except Exception as exc:
+                with self.ocr_lock:
+                    self.ocr_status = {"available": RapidOCR is not None, "ready": False,
+                                       "error": f"ocr_init_failed:{type(exc).__name__}"}
 
     def _ocr_engine_ready(self) -> Any:
         with self.ocr_lock:

@@ -279,3 +279,17 @@ the hash/size fields of actually shipped files; it excludes only hash/size
 values of wheel-install entries that are absent from the frozen runtime.
 The raw RECORD rows and complete file hashes remain available in qualification
 evidence, and the package manifest continues verifying every shipped byte.
+
+## Optional incremental updates
+
+New updaters prefer a single-base, changed-file ZIP when the latest approved
+release offers a patch from their exact active build. The release publisher
+reconstructs the target from two independently verified full packages and
+publishes the patch only if it reduces transfer size by at least 20%.
+The updater verifies the downloaded asset, copies unchanged installed files
+into a separate version, verifies every target file, and stages the result
+before restarting the HUD. The shared Studio layout and rollback version are
+not patched in place. A failed download or reconstruction falls back to the
+full verified package. First-time installs, old updaters, and users who skipped
+the patch's base build continue to use the normal full package. The first
+update to an incremental-capable updater is therefore still a full download.

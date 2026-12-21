@@ -220,12 +220,22 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
             raise ValueError("Update is not newer than installed build")
     target=versions/offer["commit"]
     shared=root/"studio-layout.json"
+    incremental=False
+    if "delta" in offer:
+        from advanced_delta import is_delta_archive,stage_delta,delta_offer
+        incremental=is_delta_archive(archive,offer)
+        if incremental:
+            d=delta_offer(offer)
+            if current["active"]!=d["baseCommit"]:
+                raise ValueError("Incremental base no longer active")
+            if not target.exists():
+                stage_delta(archive,root,offer,qualification=qualification)
     if target.exists() or target.is_symlink():
         if target.is_symlink(): raise ValueError("Unsafe staged version")
         m=check_installed(target,offer["commit"],qualification=qualification)
         receipt=read_json(target/RECEIPT,4096)
         if (m["sequence"]!=offer["sequence"] or receipt["packageSHA256"]!=offer["sha256"]
-                or Path(archive).stat().st_size!=offer["size"] or sha(Path(archive))!=offer["sha256"]):
+                or (not incremental and (Path(archive).stat().st_size!=offer["size"] or sha(Path(archive))!=offer["sha256"]))):
             raise ValueError("Previously staged package does not match the verified offer")
         if not shared.exists(): raise ValueError("Shared Studio layout missing")
         validate_runtime_profiles(load(shared))

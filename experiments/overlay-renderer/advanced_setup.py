@@ -17,10 +17,12 @@ import sys
 import tempfile
 import time
 import tkinter as tk
+import zipfile
 from tkinter import filedialog, messagebox
 
 from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments, validate_offer, verified_updater
-from advanced_update import check, download
+from advanced_update import check, download, download_incremental
+from advanced_delta import delta_offer,stage_delta
 from sidecar_install import pointer,sha
 from advanced_runtime_terms import TERMS,accepted,record_acceptance,require_accepted,ACCEPTANCE_FILE
 
@@ -156,6 +158,24 @@ def install_step(phase):
         if lengths:parts.append("path length "+str(max(lengths)))
         raise InstallStepError("Installation failed during "+phase+" ("+"; ".join(parts)+"). Check for updates and retry.") from error
 
+def fetch_update(root,offer,folder,sequence,*,progress=None):
+    """Attempt the small, verified transfer and stage it before HUD shutdown.
+    A skipped build, unusable patch or failed reuse goes through the full path.
+    """
+    if sequence and "delta" in offer:
+        archive=None
+        try:
+            d=delta_offer(offer)
+            if pointer(root)["active"]==d["baseCommit"] and d["baseSequence"]==sequence:
+                archive=download_incremental(offer,folder,sequence,progress=progress)
+                if progress:progress("Incremental package verified · reusing installed files…")
+                stage_delta(archive,root,offer,progress=progress)
+                return archive
+        except (OSError,ValueError,RuntimeError,zipfile.BadZipFile,EOFError):
+            if archive is not None:archive.unlink(missing_ok=True)
+            if progress:progress("Incremental update unavailable · downloading full verified package…")
+    return download(offer,folder,sequence,progress=progress) if progress else download(offer,folder,sequence)
+
 def apply(root,offer,import_layout,*,progress=None):
     with operation(root):
         require_accepted(root)
@@ -165,7 +185,7 @@ def apply(root,offer,import_layout,*,progress=None):
             sequence=current_sequence(root)
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
             with install_step("download and archive verification"):
-                archive=download(offer,d,sequence,progress=progress) if progress else download(offer,d,sequence)
+                archive=fetch_update(root,offer,d,sequence,progress=progress)
             if progress: progress("Package verified · extracting and installing…")
             ensure_closed()
             with install_step("launcher staging"):
@@ -191,7 +211,7 @@ def prepare_in_app(root,offer,*,progress=None):
         target,sequence=verified_updater(root)
         folder=Path(tempfile.mkdtemp(prefix="in-app-update-",dir=root))
         try:
-            archive=download(offer,folder,sequence,progress=progress) if progress else download(offer,folder,sequence)
+            archive=fetch_update(root,offer,folder,sequence,progress=progress)
             if progress: progress("Package verified · preparing restart…")
             request=folder/"request.json"
             request.write_text(json.dumps({"offer":offer,"archive":archive.name}),encoding="utf-8")

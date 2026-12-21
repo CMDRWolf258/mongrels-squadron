@@ -71,7 +71,9 @@ RejectAdvanced @($s,(App 8 'EDMarketConnector.exe' 'C:\EDMC\EDMarketConnector.ex
 RejectAdvanced @($s,(App 8 'MongrelHUDAdvancedSetup.exe' 'C:\Other\MongrelHUDAdvancedSetup.exe')) @() 'is busy'
 RejectAdvanced @($s,(App 8 'MongrelOverlayCandidate.exe' 'C:\Other\MongrelOverlayCandidate.exe')) @() 'is busy'
 # Check actual Windows inspection without starting any application.
+$stopwatch=[Diagnostics.Stopwatch]::StartNew()
 $observation=Get-SuiteObservation
+Write-Output ("Filtered process and listener inspection: " + $stopwatch.ElapsedMilliseconds + " ms")
 Assert-That ($null -ne $observation.Processes -and $observation.Processes.Count -gt 0) 'Process inventory unavailable'
 # Test the fixed installation discovery and actual command construction
 # against inert files. Shadow Start-Process so no executable is ever run.
@@ -102,15 +104,18 @@ try {
     @{schema=1;active=$rev;previous=$null} | ConvertTo-Json | Set-Content -LiteralPath $pointer
     $script:fixtureProcesses=@((App 100 'MongrelScout.exe' $scoutFile))
     $script:fixtureLaunches=@()
-    function Get-SuiteObservation { [pscustomobject]@{Processes=$script:fixtureProcesses;Listeners=@()} }
+    $script:observationCount=0
+    function Get-SuiteObservation { $script:observationCount++; [pscustomobject]@{Processes=$script:fixtureProcesses;Listeners=@()} }
     function Start-Process([string]$FilePath,[string]$ArgumentList,[string]$WorkingDirectory,[string]$ErrorAction) {
         $script:fixtureLaunches+= [pscustomobject]@{Path=$FilePath;Args=$ArgumentList;Directory=$WorkingDirectory}
     }
     Invoke-SuiteLaunch $scoutFile $launcher $false $true 100 $true
     Assert-That ($script:fixtureLaunches.Count -eq 1 -and $script:fixtureLaunches[0].Path -ieq $launcher -and $script:fixtureLaunches[0].Args -eq '--launch') 'Only the official launcher is requested'
+    Assert-That ($script:observationCount -eq 1) 'HUD-only launch uses one final observation'
     $script:fixtureProcesses+= (App 301 'MongrelHUDCandidate.exe' $candidate)
     Invoke-SuiteLaunch $scoutFile $launcher $false $true 100 $true
     Assert-That ($script:fixtureLaunches.Count -eq 1) 'Repeated request reuses running Advanced HUD'
+    Assert-That ($script:observationCount -eq 2) 'Reuse observes once per request' 
 } finally {
     $env:LOCALAPPDATA=$originalLocal
     Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue

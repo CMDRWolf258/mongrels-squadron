@@ -39,7 +39,7 @@ print("Public distribution review, exact scope, main-only publication and immuta
 # approval record in tests, and never call the publishing path.
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import json,zipfile
+import json,zipfile,random,shutil
 from hashlib import sha256
 from advanced_install import _pack_archive,install_archive,launch_arguments,updater_arguments,HUD,UPDATER,PROOF_FLAGS
 from sidecar_install import EXE,MANIFEST,CHANNEL
@@ -49,6 +49,7 @@ with TemporaryDirectory() as d:
     hud=files/HUD;hud.write_bytes(b"inert HUD")
     updater=files/UPDATER;updater.write_bytes(b"inert updater")
     runtime=files/"_internal";runtime.mkdir();(runtime/"library.dll").write_bytes(b"inert dependency")
+    (runtime/"shared.dll").write_bytes(random.Random(12).randbytes(512*1024))
     renderer=files/"renderer.zip";data=b"inert renderer";rev="e"*40
     with zipfile.ZipFile(renderer,"w") as z:
         z.writestr(EXE,data);z.writestr(MANIFEST,json.dumps(
@@ -68,6 +69,42 @@ with TemporaryDirectory() as d:
     assert updater_arguments(root/"installed")[0]==str(installed/UPDATER)
     (installed/"_internal"/"library.dll").write_bytes(b"modified")
     reject(lambda:launch_arguments(root/"installed"))
+    # Exercise the exact publisher-side helper with a previous official offer,
+    # but no network, GitHub mutation, real executables or approval file.
+    import advanced_hud_public_release as public
+    from advanced_delta import stage_delta
+    from types import SimpleNamespace
+    from sidecar_install import sha as file_sha,pointer
+    next_rev="f"*40
+    with zipfile.ZipFile(renderer,"w") as z:
+        z.writestr(EXE,data+b" new")
+        z.writestr(MANIFEST,json.dumps({"schema":1,"channel":CHANNEL,"commit":next_rev,
+            "files":{EXE:{"size":len(data+b" new"),"sha256":sha256(data+b" new").hexdigest()}}}))
+    hud.write_bytes(b"updated inert HUD")
+    output=root/"output";output.mkdir()
+    new_offer=_pack_archive(output/public.PACKAGE,**{**inputs,"commit":next_rev,"sequence":11})
+    tag=public.TAG_PREFIX+rev[:12]
+    previous={"draft":False,"prerelease":True,"tag_name":tag,
+        "body":f"Advanced HUD build sequence: 10\nAdvanced HUD commit: {rev}\nAdvanced HUD distribution: approved",
+        "assets":[{"name":public.PACKAGE,"size":offer["size"],"digest":"sha256:"+offer["sha256"],
+            "browser_download_url":f"https://github.com/{public.REPO}/releases/download/{tag}/{public.PACKAGE}"}]}
+    def fake_gh(*args):
+        if args[0]=="api":return SimpleNamespace(stdout=json.dumps([[previous]]))
+        assert args[:3]==("release","download",tag)
+        shutil.copyfile(archive,Path(args[-1])/public.PACKAGE)
+        return SimpleNamespace(stdout="")
+    with patch.object(public,"gh",side_effect=fake_gh):
+        patch_name,asset=public.prepare_incremental_asset(output,new_offer)
+    patch_file=output/patch_name
+    assert file_sha(patch_file)==asset["digest"][7:] and patch_file.stat().st_size==asset["size"]
+    assert asset["size"]<new_offer["size"]*.2
+    clean_root=root/"clean";install_archive(archive,clean_root,offer)
+    actual_offer={**new_offer,"delta":{"name":patch_name,"url":"","size":asset["size"],"sha256":asset["digest"][7:],
+        "baseSequence":10,"baseCommit":rev}}
+    stage_delta(patch_file,clean_root,actual_offer)
+    assert pointer(clean_root)["active"]==rev
+    assert install_archive(patch_file,clean_root,actual_offer).name==next_rev
+    print("Publisher previous-release selection and verified public-format incremental roundtrip passed")
 print("Inert reviewed-format install, updater dispatch and runtime verification passed")
 
 # Source-review scope must ignore only packaging order/timestamps, not the
