@@ -126,6 +126,8 @@ class Desktop:
         self.deck_legacy_override=False
         self.deck_preference_result={"sequence":0,"key":"","ok":False,"message":""}
         self.statistics_dialog = None
+        self.mining_history_page=0
+        self.mining_history_scope=None
         self.last_poll_at = None
         self.hidden = False
         self.tray = Tray()
@@ -208,6 +210,12 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
+        if hasattr(self,"mining_history_page"):
+            obs=(snapshot or {}).get("observation") or {}
+            scope=(self.generation,obs.get("commander")) if (snapshot or {}).get("status")=="observed" and obs.get("commander") else None
+            if scope!=self.mining_history_scope:
+                self.mining_history_scope=scope
+                self.mining_history_page=0
         if getattr(self,"persistent_surveyor_button",None) is not None:
             view=(snapshot or {}).get("persistentSurveyor") or {}
             status=view.get("status")
@@ -217,6 +225,7 @@ class Desktop:
                 "Import and enable Surveyor" if getattr(self,"surveyor_startup_issue",None)=="import_required" else "Enable persistent Surveyor")
         if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
+            published.pop("miningHistory",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
@@ -568,6 +577,21 @@ class Desktop:
         browser=getattr(self,"journal_browser",None)
         return browser.view(self.deck_journal_scope()) if browser is not None else None
 
+    def request_mining_history(self,action):
+        if self.closed or self.command_deck_preview is None or not self.deck_journal_scope():
+            return False
+        view=(self.last_snapshot or {}).get("miningHistory") or {}
+        page=view.get("page",0)
+        if type(page) is not int:return False
+        if action=="mining_history_older" and view.get("more") is True:
+            self.mining_history_page=page+1
+        elif action=="mining_history_newer" and page>0:
+            self.mining_history_page=page-1
+        elif action=="mining_history_refresh":
+            self.mining_history_page=0
+        else:return False
+        return True
+
     def refresh_command_shell(self):
         shell=getattr(self,"command_shell",None)
         if shell is None:
@@ -699,14 +723,14 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
             if reader is None:
                 if shadow_surveyor is not None:
                     shadow_surveyor.reset()
-                reader = JournalReader(directory, shadow_surveyor=shadow_surveyor)
+                reader = JournalReader(directory, shadow_surveyor=shadow_surveyor, **({"mining_history_root":mining_history_root} if mining_history_root is not None else {}))
             if mission_restore is not None and reporting is not None and reporting.capture is not None:
                 capture=reporting.capture
                 if capture.active:
@@ -715,7 +739,7 @@ class Desktop:
                             and capture.transport.owner_key==mission_restore.get("ownerKey")):
                         reader.cargo_missions.restore(mission_restore.get("missions",[]))
             reader.local_intelligence=intelligence
-            snapshot = reader.poll()
+            snapshot = reader.poll(mining_page) if mining_history_root is not None else reader.poll()
             if surveyor_command is not None:
                 context,action,value,response=surveyor_command
                 if response.set_running_or_notify_cancel():
@@ -755,7 +779,7 @@ class Desktop:
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
                 snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
             if reporting is not None:
-                reporting.after_poll(reader,snapshot)
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k!="miningHistory"} if "miningHistory" in snapshot else snapshot)
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:
@@ -867,7 +891,10 @@ class Desktop:
             command=bridge.take_surveyor_command() if bridge is not None else None
             intelligence=getattr(bridge,"intelligence",None)
             community=getattr(bridge,"community",None)
-            if intelligence is not None or community is not None:
+            if hasattr(self,"mining_history_page"):
+                self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community,
+                                                 self.preferences_root,self.mining_history_page)
+            elif intelligence is not None or community is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community)
             elif command is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command)
@@ -1286,7 +1313,10 @@ class Desktop:
             if not bridge.configure_intelligence(self.directory,True,APP_VERSION):
                 self.settings_text.set("HUD connected; local intelligence unavailable")
         reporting=getattr(self,"reporting",None)
-        bridge.publish(self.last_snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
+        snapshot=self.last_snapshot
+        if isinstance(snapshot,dict) and "miningHistory" in snapshot:
+            snapshot={k:v for k,v in snapshot.items() if k!="miningHistory"}
+        bridge.publish(snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
             mining_authority=reporting.mining_authority() if reporting is not None else None,surface_directory=self.directory)
         self.hud_button.configure(text="Disconnect HUD")
         return True
