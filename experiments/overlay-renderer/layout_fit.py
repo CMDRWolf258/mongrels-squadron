@@ -24,7 +24,7 @@ def exobiology_geometry_zoom(preferred,width,height):
     This is independent of live sample state and roster size. Never use an
     observed smaller data set to increase the scale again.
     """
-    return max(.5,min(preferred,width/320,height/390))
+    return max(.5,min(preferred,width/320,height/440))
 
 
 def exobiology_overflow_zoom(zoom,viewport_width,viewport_height,content_width,content_height):

@@ -86,7 +86,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .exp-metrics .bio-metric strong[data-detected="true"]{color:var(--green);text-shadow:0 0 10px #88e2c055}
 /* Exobiology is a passive HUD, not a scrollable document. The native
    fitter verifies the complete layout before showing this window. */
-[aria-label="Exobiology preview"]{padding:8px 10px;font-variant-numeric:tabular-nums}
+[aria-label="Exobiology preview"]{padding:7px 10px;font-size:12px;line-height:1.15;font-variant-numeric:tabular-nums}
 [aria-label="Exobiology preview"] header{gap:7px;flex-wrap:nowrap;padding-bottom:4px}
 [aria-label="Exobiology preview"] header .mark{width:23px;height:23px}
 [aria-label="Exobiology preview"] header h1{font-size:14px;line-height:1.12;letter-spacing:.08em}
@@ -95,7 +95,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 [aria-label="Exobiology preview"] .scope{margin:4px 0 1px;font-size:14px;line-height:1.15}
 [aria-label="Exobiology preview"] .detail{font-size:11px;line-height:1.15}
 [aria-label="Exobiology preview"] .row{padding:2px 0;gap:4px}
-[aria-label="Exobiology preview"] .rule{margin-top:5px;padding-top:4px}
+[aria-label="Exobiology preview"] .rule{margin-top:4px;padding-top:3px}
 #bioFocus{color:var(--muted);font-size:10px}
 .bio-specimen{margin-top:3px;padding:3px 6px 3px;background:#0b1d2b88;border-left:2px solid #7bdcff80;border-radius:2px}
 .bio-specimen .row{flex-wrap:nowrap}
@@ -114,16 +114,16 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .bio-roster-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:2px}
 .bio-roster-heading .label{font-size:10px;letter-spacing:.04em}
 #bioRoster{display:grid;gap:0;font-size:12px;line-height:1.15}
-.bio-roster-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px;row-gap:1px;padding:2px 0;border-bottom:1px solid #48657a42;min-width:0}
+.bio-roster-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px;row-gap:1px;padding:1px 0;border-bottom:1px solid #48657a42;min-width:0}
 .bio-roster-entry:last-of-type{border-bottom:0}
-.bio-roster-name{font-size:13px;line-height:1.1;font-weight:650;color:var(--ink);overflow-wrap:anywhere;min-width:0}
-.bio-roster-state{font-size:10px;letter-spacing:.02em;font-weight:700;text-align:right;white-space:nowrap;color:var(--muted)}
+.bio-roster-name{font-size:15px;line-height:1.1;font-weight:650;color:var(--ink);overflow-wrap:anywhere;min-width:0}
+.bio-roster-state{font-size:11px;letter-spacing:.02em;font-weight:700;text-align:right;white-space:nowrap;color:var(--muted)}
 .bio-roster-entry[data-state="completed"] .bio-roster-state{color:var(--green)}
 .bio-roster-entry[data-state="sampling"] .bio-roster-state,.bio-roster-entry[data-state="identified"] .bio-roster-state{color:var(--cyan)}
 .bio-roster-entry[data-state="genus_confirmed"] .bio-roster-state{color:var(--amber)}
-.bio-roster-value{font-size:11px;line-height:1.1;font-weight:600;color:var(--cyan);min-width:0;overflow-wrap:anywhere}
-.bio-roster-coverage{font-size:10px;text-align:right;white-space:nowrap;color:var(--muted)}
-.bio-roster-more{font-size:10px;color:var(--muted);padding-top:3px}
+.bio-roster-value{font-size:12px;line-height:1.1;font-weight:600;color:var(--cyan);min-width:0;overflow-wrap:anywhere}
+.bio-roster-coverage{font-size:11px;text-align:right;white-space:nowrap;color:var(--muted)}
+.bio-roster-more{font-size:11px;color:var(--muted);padding-top:3px}
 .bio-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px}
 .bio-totals .row{display:block;min-width:0;padding:0}
 .bio-totals .row span,.bio-totals .row strong{display:block;text-align:left}

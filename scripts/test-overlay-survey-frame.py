@@ -399,7 +399,7 @@ print("Actual Scout journal-to-ledger-to-HUD replay: scan, first-discovery, HMC,
 from layout_fit import exobiology_geometry_zoom,exobiology_overflow_zoom
 from qt_live_survey_instruments import roster_text
 fixed=exobiology_geometry_zoom(1.25,365,338)
-assert .8<fixed<.9 and exobiology_geometry_zoom(.75,365,338)==.75
+assert .75<fixed<.8 and exobiology_geometry_zoom(.75,365,338)==.75
 assert exobiology_geometry_zoom(1.25,800,650)==1.25
 assert .5<=exobiology_overflow_zoom(fixed,420,390,420,460)<fixed
 assert roster_text({"roster":[{"genus":"Frutexa","status":"genus_confirmed","coverage":"unfiltered_published_genus","minBase":1632500,"maxBase":10326000},{"genus":"Bacterium","species":"Bacterium Alcyoneum","status":"completed","coverage":"identified_species","minBase":1658500,"maxBase":1658500}],"rosterMore":2})=="Frutexa\nGENUS CONFIRMED\n1,632,500 – 10,326,000 Cr\nGENUS RANGE\nBacterium Alcyoneum\nCOMPLETE\n~1,658,500 Cr\n\n+2 more genera"
