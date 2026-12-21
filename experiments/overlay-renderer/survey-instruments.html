@@ -26,7 +26,6 @@ header{display:flex;gap:9px;align-items:center;padding-bottom:8px;border-bottom:
 #bioDistance{font-weight:700;color:var(--amber);font-size:12px}
 #bioDistance[data-met="true"]{color:var(--green)}
 .alert-lines{white-space:pre-line;line-height:1.6;color:var(--amber)!important}
-#bioRoster{white-space:pre-line;line-height:1.5}
 .detail,.notice{font-size:11px;color:var(--muted);line-height:1.35}
 .notice{padding-top:8px;border-top:1px solid #48657a66;margin-top:8px}
 .preview{font-size:10px;color:var(--muted);letter-spacing:.10em}
@@ -85,22 +84,53 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .exp-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .exp-metrics .label{font-size:10px;letter-spacing:.035em}
 .exp-metrics .bio-metric strong[data-detected="true"]{color:var(--green);text-shadow:0 0 10px #88e2c055}
-[aria-label="Exobiology preview"]{padding:9px}
-[aria-label="Exobiology preview"] header{padding-bottom:5px}
-[aria-label="Exobiology preview"] .scope{margin:5px 0;font-size:15px}
-[aria-label="Exobiology preview"] .detail{font-size:12px;line-height:1.25}
-[aria-label="Exobiology preview"] .row{padding:3px 0;gap:4px}
-[aria-label="Exobiology preview"] .rule{margin-top:5px;padding-top:5px}
-#bioSpecies{font-size:15px;font-weight:650}
-#bioSamples{font-size:17px}
-#bioDistance{font-size:13px}
-#bioRoster{font-size:12px;line-height:1.25;overflow-wrap:anywhere}
-.bio-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
-.bio-totals .row{display:block;min-width:0}
+/* Exobiology is a passive HUD, not a scrollable document. The native
+   fitter verifies the complete layout before showing this window. */
+[aria-label="Exobiology preview"]{padding:7px 10px;font-size:12px;line-height:1.15;font-variant-numeric:tabular-nums}
+[aria-label="Exobiology preview"] header{gap:7px;flex-wrap:nowrap;padding-bottom:4px}
+[aria-label="Exobiology preview"] header .mark{width:23px;height:23px}
+[aria-label="Exobiology preview"] header h1{font-size:14px;line-height:1.12;letter-spacing:.08em}
+[aria-label="Exobiology preview"] header .kicker{font-size:9px;line-height:1.1}
+[aria-label="Exobiology preview"] header .status{white-space:nowrap}
+[aria-label="Exobiology preview"] .scope{margin:4px 0 1px;font-size:14px;line-height:1.15}
+[aria-label="Exobiology preview"] .detail{font-size:11px;line-height:1.15}
+[aria-label="Exobiology preview"] .row{padding:2px 0;gap:4px}
+[aria-label="Exobiology preview"] .rule{margin-top:4px;padding-top:3px}
+#bioFocus{color:var(--muted);font-size:10px}
+.bio-specimen{margin-top:3px;padding:3px 6px 3px;background:#0b1d2b88;border-left:2px solid #7bdcff80;border-radius:2px}
+.bio-specimen .row{flex-wrap:nowrap}
+#bioSpecies{font-size:14px;line-height:1.2;font-weight:700;min-width:0;overflow-wrap:anywhere}
+#bioSamples{font-size:15px;line-height:1.1;white-space:nowrap;flex:none}
+.bio-specimen .segments{height:4px;margin:3px 0;gap:4px}
+.bio-specimen .segments i{height:4px}
+#bioDistance{font-size:11px;line-height:1.2}
+.bio-specimen .meter{height:3px;margin:2px 0}
+.bio-progress-line{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.bio-current-value{display:flex;gap:4px;align-items:baseline;margin-left:auto;white-space:nowrap}
+.bio-current-value .label{font-size:9px;letter-spacing:.02em}
+.bio-specimen #bioValue{font-size:12px;white-space:nowrap;color:var(--cyan)}
+.bio-guidance{display:flex;justify-content:space-between;align-items:baseline;gap:2px 6px;flex-wrap:wrap}
+.bio-guidance .detail{font-size:10px;line-height:1.15}
+.bio-roster-heading{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:2px}
+.bio-roster-heading .label{font-size:10px;letter-spacing:.04em}
+#bioRoster{display:grid;gap:0;font-size:12px;line-height:1.15}
+.bio-roster-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px;row-gap:1px;padding:1px 0;border-bottom:1px solid #48657a42;min-width:0}
+.bio-roster-entry:last-of-type{border-bottom:0}
+.bio-roster-name{font-size:15px;line-height:1.1;font-weight:650;color:var(--ink);overflow-wrap:anywhere;min-width:0}
+.bio-roster-state{font-size:11px;letter-spacing:.02em;font-weight:700;text-align:right;white-space:nowrap;color:var(--muted)}
+.bio-roster-entry[data-state="completed"] .bio-roster-state{color:var(--green)}
+.bio-roster-entry[data-state="sampling"] .bio-roster-state,.bio-roster-entry[data-state="identified"] .bio-roster-state{color:var(--cyan)}
+.bio-roster-entry[data-state="genus_confirmed"] .bio-roster-state{color:var(--amber)}
+.bio-roster-value{font-size:12px;line-height:1.1;font-weight:600;color:var(--cyan);min-width:0;overflow-wrap:anywhere}
+.bio-roster-coverage{font-size:11px;text-align:right;white-space:nowrap;color:var(--muted)}
+.bio-roster-more{font-size:11px;color:var(--muted);padding-top:3px}
+.bio-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px}
+.bio-totals .row{display:block;min-width:0;padding:0}
 .bio-totals .row span,.bio-totals .row strong{display:block;text-align:left}
-.bio-totals .row strong{font-size:14px;overflow-wrap:anywhere}
+.bio-totals .row .label{font-size:9px;letter-spacing:.035em;line-height:1.1}
+.bio-totals .row strong{font-size:13px;line-height:1.1;overflow-wrap:anywhere}
 #bioUncertain:empty,#expFss:empty{display:none}
-@media(max-width:360px){.exp-metrics strong{font-size:14px}.exp-metrics .label{font-size:9px}.bio-totals .row strong{font-size:13px}}
+@media(max-width:360px){.exp-metrics strong{font-size:14px}.exp-metrics .label{font-size:9px}}
 
 [aria-label="Discovery alerts preview"]{padding:8px 12px;transition:opacity 300ms ease-out}
 [aria-label="Discovery alerts preview"][data-alert-phase="dim"]{opacity:.48}
@@ -132,14 +162,12 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3c0 12 16 14 16 26M24 3C24 15 8 17 8 29M9 7h14M12 12h8M12 20h8M9 25h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>EXOBIOLOGY</h1></div><span class="status" id="bioState">OFFLINE</span></header>
 <div class="scope" id="bioBody">—</div>
 <div class="detail" id="bioFocus">—</div>
-<div class="row"><span id="bioSpecies">—</span><strong id="bioSamples">—</strong></div>
+<div class="bio-specimen"><div class="row"><span id="bioSpecies">—</span><strong id="bioSamples">—</strong></div>
 <div class="segments" id="bioSegments" hidden><i></i><i></i><i></i></div>
-<div id="bioDistance">—</div>
+<div class="bio-progress-line"><div id="bioDistance">—</div><div class="bio-current-value"><span class="label">BASE EST.</span><strong id="bioValue">—</strong></div></div>
 <div class="meter" id="bioMeter" hidden><i id="bioFill"></i></div>
-<div class="detail" id="bioSpacing">—</div>
-<div class="detail" id="bioBearing">—</div>
-<div class="row"><span class="label">SPECIES BASE EST.</span><strong id="bioValue">—</strong></div>
-<div class="rule" id="bioRosterBox" hidden><span class="label">SPECIES &amp; GENUS TRACKING</span><div id="bioRoster" class="detail"></div></div>
+<div class="bio-guidance"><div class="detail" id="bioSpacing">—</div><div class="detail" id="bioBearing">—</div></div></div>
+<div class="rule" id="bioRosterBox" hidden><div class="bio-roster-heading"><span class="label">SPECIES &amp; GENERA</span><span class="label">BASE EST.</span></div><div id="bioRoster" role="list"></div></div>
 <div class="rule bio-expedition"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="bioSession">UNAVAILABLE</span></div><div class="bio-totals">
 <div class="row"><span class="label">COMPLETED SPECIES</span><strong id="bioDone">—</strong></div>
 <div class="row"><span class="label">BASE ESTIMATE</span><strong id="bioTotal">—</strong></div>
@@ -168,13 +196,13 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>
 </main>
 <script>
-const $=id=>document.getElementById(id),put=(id,v)=>{$(id).textContent=v};
+const $=id=>document.getElementById(id),put=(id,v)=>{const el=$(id),text=String(v);if(el.textContent!==text)el.textContent=text};
 const count=v=>Number.isSafeInteger(v)&&v>=0,number=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 const fmt=v=>Number(v).toLocaleString("en-US",{maximumFractionDigits:1}), n=v=>count(v)?fmt(v):"—", money=(v,estimate=true)=>count(v)?(estimate?"~":"")+fmt(v)+" Cr":"—";
 const range=(r,a,b)=>count(r?.[a])&&count(r?.[b])?(r[a]===r[b]?money(r[a]):fmt(r[a])+" – "+fmt(r[b])+" Cr (est.)"):"—";
 const label=v=>typeof v==="string"&&v.length?v:"—";
 const session=e=>e?.active===true?"ACTIVE":e?.active===false?"NOT STARTED":"UNAVAILABLE";
-let prev=null;const seenBanners=new Set();
+let prev=null,prevRosterKey=null;const seenBanners=new Set();
 function renderSurveyInstruments(frame){
  const s=frame?.connected===true&&frame.survey?.verifiedSystem===true?frame.survey:null;
  const o=s?.overview,b=s?.biology,e=s?.expedition,eb=e?.active===true?e.exobiology:null;
@@ -202,15 +230,30 @@ function renderSurveyInstruments(frame){
  $("bioMeter").hidden=nearest===null;$("bioMeter").dataset.met=String(met);$("bioDistance").dataset.met=String(met);
  $("bioFill").style.setProperty("transition",same&&prev.bioScope===bioScope&&prev.nearest!==null&&nearest!==null?"width 200ms linear":"none","important");$("bioFill").style.width=nearest===null?"0%":Math.min(100,100*nearest/required)+"%";
  put("bioDistance",samples===3?"SAMPLE COMPLETE":nearest!==null?met?"DISTANCE MET · FIND NEXT SPECIMEN":"MOVE "+fmt(Math.ceil(required-nearest))+" m FARTHER":required!==null?"SPACING REQUIRED · "+fmt(required)+" m · POSITION UNAVAILABLE":"—");
- put("bioSpacing",nearest!==null?fmt(nearest)+" / "+fmt(required)+" m FROM NEAREST RECORDED SAMPLE":"—");
- put("bioBearing",nearest!==null&&number(b?.nearestBearing)&&b.nearestBearing<360?"NEAREST SAMPLE BEARING "+String(Math.round(b.nearestBearing)%360).padStart(3,"0")+"° · NORTH REFERENCE":"—");
+ put("bioSpacing",nearest!==null?"NEAREST SAMPLE "+fmt(nearest)+" / "+fmt(required)+" m":"—");
+ put("bioBearing",nearest!==null&&number(b?.nearestBearing)&&b.nearestBearing<360?"BEARING "+String(Math.round(b.nearestBearing)%360).padStart(3,"0")+"° · NORTH REF":"—");
  for(const id of ["bioSpacing","bioBearing","bioDistance"])$(id).hidden=$(id).textContent==="—";
  put("bioValue",money(b?.baseEstimate));put("bioSession",session(e));put("bioDone",n(eb?.completedSpecies));put("bioTotal",money(eb?.estimatedBase));put("bioBonus",money(eb?.potentialFirstLoggedBonus));put("bioSold",money(eb?.confirmedVistaSales,false));put("bioUncertain",count(eb?.uncertainValues)&&eb.uncertainValues>0?fmt(eb.uncertainValues)+" SPECIES WITH UNCERTAIN VALUE":"");
- const rosterStates={completed:"COMPLETE",sampling:"SAMPLING",identified:"IDENTIFIED",genus_confirmed:"GENUS CONFIRMED · SPECIES UNKNOWN",possible_genus:"POSSIBLE GENUS"};
- const rosterCoverage={identified_species:"",partial_habitat_catalog:" · PARTIAL",unfiltered_published_genus:" · GENUS RANGE",unmodeled_genus:" · VALUE UNKNOWN"};
- const roster=(b?.roster||[]).map(r=>(r.species||r.genus)+" · "+rosterStates[r.status]+rosterCoverage[r.coverage]+" · "+range(r,"minBase","maxBase"));
- if(b?.rosterMore)roster.push("+"+fmt(b.rosterMore)+" more genera");
- put("bioRoster",roster.join("\n"));$("bioRosterBox").hidden=!roster.length;
+ const rosterStates={completed:"COMPLETE",sampling:"SAMPLING",identified:"IDENTIFIED",genus_confirmed:"GENUS CONFIRMED",possible_genus:"POSSIBLE GENUS"};
+ const rosterCoverage={identified_species:"",partial_habitat_catalog:"PARTIAL RANGE",unfiltered_published_genus:"GENUS RANGE",unmodeled_genus:"VALUE UNKNOWN"};
+ const roster=b?.roster||[],moreGenera=b?.rosterMore||0;
+ const rosterKey=JSON.stringify([roster,moreGenera]);
+ if(rosterKey!==prevRosterKey){
+   const list=$("bioRoster"),fragment=document.createDocumentFragment();
+   const add=(row,cls,txt)=>{const el=document.createElement("span");el.className=cls;el.textContent=txt;row.append(el);};
+   for(const r of roster){
+     const row=document.createElement("div");row.className="bio-roster-entry";row.dataset.state=r.status;row.setAttribute("role","listitem");
+     // Text nodes are whitespace only so they do not become grid items.
+     // They also preserve a stable, verifiable DOM text representation.
+     add(row,"bio-roster-name",r.species||r.genus);row.append("\n");
+     add(row,"bio-roster-state",rosterStates[r.status]);row.append("\n");
+     add(row,"bio-roster-value",count(r.minBase)&&count(r.maxBase)?(r.minBase===r.maxBase?money(r.minBase):fmt(r.minBase)+" – "+fmt(r.maxBase)+" Cr"):"—");row.append("\n");
+     add(row,"bio-roster-coverage",rosterCoverage[r.coverage]);fragment.append(row,"\n");
+   }
+   if(moreGenera){const more=document.createElement("div");more.className="bio-roster-more";more.textContent="+"+fmt(moreGenera)+" more genera";fragment.append(more);}
+   list.replaceChildren(fragment);prevRosterKey=rosterKey;
+ }
+ $("bioRosterBox").hidden=!roster.length&&!moreGenera;
  const body=live?s.bodyIntel:null,disc=live?s.discoveries:null;
  put("bodyState",state);put("bodyName",label(body?.name));put("bodyFocus",body?({surface:"SURFACE BODY",destination:"SELECTED DESTINATION",last_observed:"LAST AVAILABLE SCAN"}[body.focus]):"—");
  put("bodyClass",body?(body.planetClass||body.starType||"Waiting for local scan"):"—");

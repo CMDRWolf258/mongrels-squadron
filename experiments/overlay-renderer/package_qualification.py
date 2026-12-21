@@ -219,8 +219,8 @@ def main():
                         const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,b=s.biology,root=document.documentElement;
                         window.matchMedia=()=>({matches:false});root.dataset.motion='system';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f);
                         const estimates=$('bioTotal').textContent==='~25,000,000 Cr'&&$('bioBonus').textContent==='~100,000,000 Cr'&&$('bioSold').textContent==='1,200,000 Cr';
-                        const bearing=$('bioBearing').textContent==='NEAREST SAMPLE BEARING 270° · NORTH REFERENCE';
-                        const rosterOk=$('bioRoster').textContent.includes('Stratum Tectonicas · SAMPLING')&&$('bioRoster').textContent.includes('GENUS CONFIRMED · SPECIES UNKNOWN');
+                        const bearing=$('bioBearing').textContent==='BEARING 270° · NORTH REF';
+                        const rosterOk=$('bioRoster').textContent.includes('Stratum Tectonicas\\nSAMPLING')&&$('bioRoster').textContent.includes('GENUS CONFIRMED');
                         b.nearestMeters=510;renderSurveyInstruments(f);const met=$('bioDistance').dataset.met==='true';
                         delete b.nearestMeters;delete b.nearestBearing;renderSurveyInstruments(f);
                         const missing=$('bioMeter').hidden&&$('bioBearing').textContent==='—'&&$('bioDistance').textContent.includes('POSITION UNAVAILABLE');
@@ -228,7 +228,7 @@ def main():
                         const complete=!!cue&&$('bioDistance').textContent==='SAMPLE COMPLETE';renderSurveyInstruments(f);
                         const repeat=seg.getAnimations()[0]===cue;root.dataset.motion='off';renderSurveyInstruments(f);const disabled=!seg.getAnimations().length;
                         b.roster.push({genus:'Tussock',status:'genus_confirmed',coverage:'partial_habitat_catalog',minBase:1000000,maxBase:9000000},{genus:'Fungoida',species:'Fungoida Gelata',status:'completed',coverage:'identified_species',minBase:3330000,maxBase:3330000});b.rosterMore=2;renderSurveyInstruments(f);
-                        const dense=$('bioRoster').textContent.includes('Fungoida Gelata · COMPLETE')&&$('bioRoster').textContent.includes('Tussock · GENUS CONFIRMED')&&$('bioRoster').textContent.includes('+2 more genera')&&$('bioSpacing').hidden&&$('bioBearing').hidden&&$('bioSamples').textContent==='3 / 3';
+                        const dense=$('bioRoster').textContent.includes('Fungoida Gelata\\nCOMPLETE')&&$('bioRoster').textContent.includes('Tussock\\nGENUS CONFIRMED')&&$('bioRoster').textContent.includes('+2 more genera')&&$('bioSpacing').hidden&&$('bioBearing').hidden&&$('bioSamples').textContent==='3 / 3';
 
                         renderSurveyInstruments({schema:1,connected:false});const offline=$('bioSamples').textContent==='—'&&$('bioSold').textContent==='—';
                         return JSON.stringify({estimates,bearing,met,missing,complete,repeat,disabled,offline,roster:rosterOk,dense});
