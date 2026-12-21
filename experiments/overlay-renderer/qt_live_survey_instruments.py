@@ -4,6 +4,7 @@ import math
 import time
 from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
+from layout_fit import exobiology_geometry_zoom,exobiology_overflow_zoom
 
 LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview","discoveryLog":"Discovery log preview"}
 FIELDS={
@@ -21,6 +22,7 @@ def survey_instrument_html(root,kind):
         marker='<section class="panel" aria-label="'+label+'">'
         if html.count(marker)!=1: raise ValueError("missing survey section")
         if key!=kind: html=html.replace(marker,marker[:-1]+' hidden>')
+    if kind=="exobiology":html=html.replace("</head>","<style>html,body{overflow:hidden}main{padding:3px}</style></head>",1)
     start=html.index("window.surveyInstrumentFixture=")
     end=html.index("</script>",start)
     return (html[:start]+"renderSurveyInstruments({schema:1,connected:false});\n"+html[end:]).replace(
@@ -61,11 +63,15 @@ def gain(row,lo,hi):
     return credits(a) if a==b else qty(a)+" – "+qty(b)+" Cr (est.)" if a is not None and b is not None else "—"
 
 def roster_text(bio):
-    states={"completed":"COMPLETE","sampling":"SAMPLING","identified":"IDENTIFIED","genus_confirmed":"GENUS CONFIRMED · SPECIES UNKNOWN","possible_genus":"POSSIBLE GENUS"}
-    coverage={"identified_species":"","partial_habitat_catalog":" · PARTIAL","unfiltered_published_genus":" · GENUS RANGE","unmodeled_genus":" · VALUE UNKNOWN"}
-    rows=[r.get("species",r["genus"])+" · "+states[r["status"]]+coverage[r["coverage"]]+" · "+gain(r,"minBase","maxBase") for r in bio.get("roster",[])]
+    states={"completed":"COMPLETE","sampling":"SAMPLING","identified":"IDENTIFIED","genus_confirmed":"GENUS CONFIRMED","possible_genus":"POSSIBLE GENUS"}
+    coverage={"identified_species":"","partial_habitat_catalog":"PARTIAL RANGE","unfiltered_published_genus":"GENUS RANGE","unmodeled_genus":"VALUE UNKNOWN"}
+    rows=[]
+    for r in bio.get("roster",[]):
+        lo,hi=r.get("minBase"),r.get("maxBase")
+        value=credits(lo) if lo==hi else qty(lo)+" – "+qty(hi)+" Cr" if lo is not None and hi is not None else "—"
+        rows.append("\n".join((r.get("species",r["genus"]),states[r["status"]],value,coverage[r["coverage"]]))+"\n")
     if bio.get("rosterMore",0):rows.append("+"+qty(bio["rosterMore"])+" more genera")
-    return "\n".join(rows)
+    return "".join(rows)
 
 def expected(frame,kind):
     s=frame.get("survey") or {}
@@ -116,12 +122,12 @@ def expected(frame,kind):
     sample=bio.get("samples")
     req,near=bio.get("requiredMeters"),bio.get("nearestMeters")
     met=near is not None and req is not None and near>=req
-    spacing=metric(near)+" / "+metric(req)+" m FROM NEAREST RECORDED SAMPLE" if near is not None else "—"
+    spacing="NEAREST SAMPLE "+metric(near)+" / "+metric(req)+" m" if near is not None else "—"
     distance=("SAMPLE COMPLETE" if sample==3 else
               ("DISTANCE MET · FIND NEXT SPECIMEN" if met else f"MOVE {math.ceil(req-near):,} m FARTHER") if near is not None else
               f"SPACING REQUIRED · {metric(req)} m · POSITION UNAVAILABLE" if req is not None else "—")
     bearing=bio.get("nearestBearing")
-    direction=f"NEAREST SAMPLE BEARING {math.floor(bearing+.5)%360:03d}° · NORTH REFERENCE" if near is not None and bearing is not None else "—"
+    direction=f"BEARING {math.floor(bearing+.5)%360:03d}° · NORTH REF" if near is not None and bearing is not None else "—"
     focus=(({"surface":"SURFACE BODY","destination":"SELECTED DESTINATION","last_observed":"LAST OBSERVED"}[bio["focus"]])+
            (" · "+qty(bio["signals"])+" SIGNALS" if "signals" in bio else "")) if bio else "—"
     return dict(zip(FIELDS[kind],(state,bio.get("body","—"),focus,
@@ -138,9 +144,34 @@ class SurveyInstrumentPanel(MiningPanel):
             return
         self.loaded=True
         self.preferred_zoom=self.view.zoomFactor()
-        self.bio_layout_scope=None
+        self.bio_fit_geometry=None
+        if self.kind=="exobiology":self.configure_bio_scale()
         self.page.setVisible(True)
         self.report(event=self.kind+"_ready",visible=self.widget.isVisible())
+
+    def configure_bio_scale(self):
+        geometry=(self.view.width(),self.view.height())
+        if min(geometry)<=0 or geometry==self.bio_fit_geometry:return
+        self.bio_fit_geometry=geometry
+        scale=exobiology_geometry_zoom(self.preferred_zoom,*geometry)
+        if abs(scale-self.view.zoomFactor())>.001:
+            self.view.setZoomFactor(scale)
+            self.last=None
+        self.report(event="studio_bio_stable_fit",title=self.title,rect=list(geometry),scale=self.view.zoomFactor())
+
+    def fit_frame(self,observed):
+        if self.kind!="exobiology":return super().fit_frame(observed)
+        if observed.get("fits") is True and observed.get("bioScrollbars") is False:return True
+        self.hide()
+        zoom=self.view.zoomFactor()
+        if zoom>.5:
+            dims=[observed.get(k) for k in ("viewportWidth","viewportHeight","contentWidth","contentHeight")]
+            if any(type(v) not in (int,float) or not math.isfinite(v) for v in dims):dims=[0]*4
+            self.view.setZoomFactor(exobiology_overflow_zoom(zoom,*dims))
+            self.report(event="studio_auto_fit",title=self.title,scale=self.view.zoomFactor(),reason="exceptional_bio_overflow")
+        else:
+            self.report(event="studio_panel_too_small",title=self.title,scale=zoom)
+        return False
 
     def tick(self,frame):
         if not self.loaded:return
@@ -157,13 +188,7 @@ class SurveyInstrumentPanel(MiningPanel):
             b=s.get("biology",{})
             return (s["system"],s["historicalOnly"],e.get("startedAt"),b.get("body"),b.get("species"),(s.get("bodyIntel") or {}).get("name"))
         scope=scope_for(projected)
-        if self.kind=="exobiology" and not self.pending:
-            b=(projected.get("survey") or {}).get("biology") or {}
-            layout_scope=(b.get("body"),len(b.get("roster",[])),b.get("samples")==3)
-            if self.bio_layout_scope!=layout_scope:
-                self.bio_layout_scope=layout_scope
-                self.view.setZoomFactor(self.preferred_zoom)
-                self.last=None
+        if self.kind=="exobiology" and not self.pending:self.configure_bio_scale()
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=self.kind=="discoveryAlerts")
         if self.kind=="discoveryAlerts" and scope is None:
             self.hide()
@@ -176,7 +201,11 @@ class SurveyInstrumentPanel(MiningPanel):
         raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
         script="window.renderSurveyInstruments(JSON.parse("+json.dumps(raw)+"));"
         script+="JSON.stringify({...Object.fromEntries("+json.dumps(FIELDS[self.kind])+""".map(k=>[k,document.getElementById(k).textContent])),
-          fits:document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1,discoveryPhase:document.getElementById("discoveryBanner").closest(".panel").dataset.alertPhase||""})"""
+          fits:document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1,
+          viewportWidth:innerWidth,viewportHeight:innerHeight,contentWidth:document.documentElement.scrollWidth,contentHeight:Math.ceil(document.querySelector('main').getBoundingClientRect().bottom),
+          bioRosterCount:document.querySelectorAll('#bioRoster .bio-roster-entry').length,
+          bioScrollbars:innerWidth>document.documentElement.clientWidth||innerHeight>document.documentElement.clientHeight,
+          discoveryPhase:document.getElementById("discoveryBanner").closest(".panel").dataset.alertPhase||""})"""
         def done(raw):
             self.pending=False
             if self.box.closed:
@@ -186,6 +215,10 @@ class SurveyInstrumentPanel(MiningPanel):
                 result=json.loads(raw)
                 if type(result.get("fits")) is not bool or any(result.get(k)!=v for k,v in expected(projected,self.kind).items()):
                     raise ValueError("survey_instrument_mismatch")
+                if self.kind=="exobiology":
+                    b=(projected.get("survey") or {}).get("biology") or {}
+                    if result.get("bioRosterCount")!=len(b.get("roster",[])) or type(result.get("bioScrollbars")) is not bool:
+                        raise ValueError("bio_layout_mismatch")
                 if self.kind=="discoveryAlerts":
                     banner=(projected.get("survey") or {}).get("discoveries",{}).get("banner")
                     if result.get("discoveryPhase")!=(banner.get("phase","active") if banner else ""):
@@ -206,6 +239,7 @@ class SurveyInstrumentPanel(MiningPanel):
                 self.hide()
             else:
                 self.finish_presentation(self.kind,same or scope is not None and scope_for(latest)==scope,scope)
+            if self.kind=="exobiology":result["bioZoom"]=self.view.zoomFactor()
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),**result)
         self.page.runJavaScript(script,0,done)
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from queue import Queue,Empty
 from threading import Thread,RLock
 from types import SimpleNamespace
+from copy import deepcopy
 import json,subprocess,sys,time,tempfile,io,os,shutil
 root=Path(__file__).resolve().parents[1]
 lab=root/"experiments/overlay-renderer"
@@ -465,6 +466,8 @@ with tempfile.TemporaryDirectory() as directory:
     cfg=defaults();cfg["enabled"]=True
     for i,key in enumerate(survey_keys):
         cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.03+(i%2)*.48,"y":.03+(i//2)*.48,"width":.46,"height":.46,"scale":.75})
+    screen=qt.primaryScreen().availableGeometry()
+    cfg=replace_panel(cfg,"exploration","exobiology",{"width":min(.46,365/screen.width()),"height":min(.46,338/screen.height()),"scale":1.25})
     save(path,cfg)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","exploration"],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
@@ -475,10 +478,32 @@ with tempfile.TemporaryDirectory() as directory:
         for key in survey_keys:wait(key+"_ready",visible=False)
         send(survey_payload)
         wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21",expBioWorlds="1")
-        wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE")
+        initial=wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="BEARING 270° · NORTH REF",bioRosterCount=2,bioScrollbars=False,fits=True)
+        stable_zoom=initial["bioZoom"]
         wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High metal content body")
         wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryTarget=body,discoveryGain="3 BIO SIGNALS")
         wait("discoveryLog_frame",visible=True,logCount="1 EVENTS")
+        dense=deepcopy(survey_payload)
+        b=dense["survey"]["biology"]
+        b.update(signals=6,species="Bacterium Alcyoneum",samples=2,baseEstimate=1658500,requiredMeters=500,nearestMeters=321.4,nearestBearing=270,rosterMore=2,roster=[
+            {"genus":"Bacterium","species":"Bacterium Alcyoneum","status":"sampling","coverage":"identified_species","minBase":1658500,"maxBase":1658500},
+            {"genus":"Frutexa","status":"genus_confirmed","coverage":"unfiltered_published_genus","minBase":1632500,"maxBase":10326000},
+            {"genus":"Fungoida","status":"genus_confirmed","coverage":"partial_habitat_catalog","minBase":1670100,"maxBase":1670100},
+            {"genus":"Tussock","species":"Tussock Cultro","status":"completed","coverage":"identified_species","minBase":1766600,"maxBase":1766600}])
+        dense["survey"]["expedition"]["exobiology"]["uncertainValues"]=2
+        complete=deepcopy(dense)
+        cb=complete["survey"]["biology"];cb["samples"]=3;cb["roster"][0]["status"]="completed"
+        for k in ("requiredMeters","nearestMeters","nearestBearing"):cb.pop(k,None)
+        moving=deepcopy(dense);moving["survey"]["biology"]["nearestMeters"]=335.7
+        for variant,expected_fields in ((dense,{"bioSamples":"2 / 3","bioRosterCount":4,"bioSpacing":"NEAREST SAMPLE 321.4 / 500 m"}),
+            (moving,{"bioSamples":"2 / 3","bioRosterCount":4,"bioSpacing":"NEAREST SAMPLE 335.7 / 500 m"}),
+            (complete,{"bioSamples":"3 / 3","bioRosterCount":4,"bioSpacing":"—"}),
+            (survey_payload,{"bioSamples":"1 / 3","bioRosterCount":2}),
+            (dense,{"bioSamples":"2 / 3","bioRosterCount":4,"bioSpacing":"NEAREST SAMPLE 321.4 / 500 m"})):
+            send(variant)
+            row=wait("exobiology_frame",visible=True,fits=True,bioScrollbars=False,**expected_fields)
+            assert row["bioZoom"]==stable_zoom,(stable_zoom,row)
+        print(json.dumps({"event":"bio_stable_layout_regression","zoom":stable_zoom,"rosters":[2,4,4,4,2,4],"scrollbars":False}),flush=True)
         dimmed={**survey_payload,"survey":{**survey_payload["survey"],"discoveries":{**survey_payload["survey"]["discoveries"],
             "banner":{**survey_payload["survey"]["discoveries"]["banner"],"phase":"dim"}}}}
         send(dimmed)

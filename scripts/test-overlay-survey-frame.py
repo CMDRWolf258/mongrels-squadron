@@ -109,7 +109,7 @@ assert "overview" in dss_projection({**packet,"presentationPanels":["survey"]})[
 ex=expected(instrument_projection(packet,"explorationSummary"),"explorationSummary")
 bio_values=expected(instrument_projection(packet,"exobiology"),"exobiology")
 assert ex["expTotal"]=="~12,500,000 Cr" and ex["expKnown"]=="14 / 21" and ex["expBioWorlds"]=="2"
-assert bio_values["bioSamples"]=="2 / 3" and bio_values["bioBearing"]=="NEAREST SAMPLE BEARING 270° · NORTH REFERENCE"
+assert bio_values["bioSamples"]=="2 / 3" and bio_values["bioBearing"]=="BEARING 270° · NORTH REF"
 assert bio_values["bioSold"]=="1,200,000 Cr" and bio_values["bioBonus"]=="~100,000,000 Cr"
 for bad in ({"startedAt":"2027-01-01T00:00:00Z"},{"active":True,"startedAt":None}):
     assert "expedition" not in project({**d,"exploration":{**d["exploration"],"expedition":{**expedition,**bad}}})["survey"]
@@ -154,7 +154,7 @@ assert decode(encode(packet))==packet
 assert expected(instrument_projection(packet,"bodyIntelligence"),"bodyIntelligence")["bodyGravity"]=="0.42 g"
 assert instrument_projection(packet,"discoveryAlerts")=={"schema":1,"connected":False}
 assert "HMC · BIO SIGNALS" in expected(instrument_projection(packet,"discoveryLog"),"discoveryLog")["logRows"]
-assert "GENUS CONFIRMED · SPECIES UNKNOWN" in expected(instrument_projection(packet,"exobiology"),"exobiology")["bioRoster"]
+assert "GENUS CONFIRMED" in expected(instrument_projection(packet,"exobiology"),"exobiology")["bioRoster"]
 dest={"name":bio_body,"bodyId":3,"systemAddress":system["address"]}
 transit={**x,"status":{**x["status"],"hasLatLong":False,"onFootOnPlanet":False,"destination":dest}}
 assert project(transit)["survey"]["bodyIntel"]["focus"]=="destination"
@@ -394,3 +394,13 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         "first_discovery_body","high_value_body","hmc_bio","bio_signals"}
 
 print("Actual Scout journal-to-ledger-to-HUD replay: scan, first-discovery, HMC, DSS genus, mapped transition passed")
+
+# A dense roster and completed sample share the same geometry-based zoom.
+from layout_fit import exobiology_geometry_zoom,exobiology_overflow_zoom
+from qt_live_survey_instruments import roster_text
+fixed=exobiology_geometry_zoom(1.25,365,338)
+assert .8<fixed<.9 and exobiology_geometry_zoom(.75,365,338)==.75
+assert exobiology_geometry_zoom(1.25,800,650)==1.25
+assert .5<=exobiology_overflow_zoom(fixed,420,390,420,460)<fixed
+assert roster_text({"roster":[{"genus":"Frutexa","status":"genus_confirmed","coverage":"unfiltered_published_genus","minBase":1632500,"maxBase":10326000},{"genus":"Bacterium","species":"Bacterium Alcyoneum","status":"completed","coverage":"identified_species","minBase":1658500,"maxBase":1658500}],"rosterMore":2})=="Frutexa\nGENUS CONFIRMED\n1,632,500 – 10,326,000 Cr\nGENUS RANGE\nBacterium Alcyoneum\nCOMPLETE\n~1,658,500 Cr\n\n+2 more genera"
+print("Stable exobiology geometry fit and structured roster passed")
