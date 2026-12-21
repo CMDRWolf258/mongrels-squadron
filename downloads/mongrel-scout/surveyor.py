@@ -1027,7 +1027,7 @@ def _body_view(body: dict[str, Any]) -> dict[str, Any]:
 ADVISOR_MODEL = "journal-confirmed-mapping-gain-distance-v1"
 
 
-def _mapping_advisor(bodies: list[dict[str, Any]]) -> dict[str, Any]:
+def _mapping_advisor(bodies: list[dict[str, Any]], *, limit: int = 8) -> dict[str, Any]:
     """Rank *personally scanned*, not-yet-DSS-mapped planets only.
 
     Score is a relative decision aid, NOT an ETA or credits-per-hour figure:
@@ -1110,9 +1110,88 @@ def _mapping_advisor(bodies: list[dict[str, Any]]) -> dict[str, Any]:
         "distanceUnknownCount": sum(row["distanceLs"] is None for row in ranked),
         "potentialGainMin": sum(row["dssGainMin"] for row in ranked),
         "potentialGainMax": sum(row["dssGainMax"] for row in ranked),
-        "targets": ranked[:8],
-        "targetsTruncated": max(0, total - 8),
+        "targets": ranked[:limit],
+        "targetsTruncated": max(0, total - limit),
     }
+
+
+DIRECTOR_LIMIT = 128  # compact rows, deliberately separate from legacy eight-row advisor
+
+
+def _director_value_order(row):
+    """Known remaining base subtotal first; never rank unknown as zero."""
+    low = row["bioBaseMin"]
+    return (low is None, -(row["bioBaseMax"] or 0), -(low or 0),
+            -(row["remainingSignals"] if row["remainingSignals"] is not None else row["signals"]),
+            row["distanceLs"] is None, row["distanceLs"] or 0, row["name"].casefold())
+
+
+def _target_director(bodies, advisor, biological):
+    """Current-system visit planning; no payout or navigation authority.
+
+    Do not sum alternative, predicted genera on signals-only worlds. Only
+    identified species and actually observed DSS genera may contribute to the
+    remaining base subtotal. Omissions/partial catalogs are explicitly marked.
+    """
+    by_id = {_text(b.get("bodyId")): b for b in bodies if _text(b.get("bodyId"))}
+    bios = {}
+    for b in biological:
+        body_id = _text(b.get("bodyId"))
+        body = by_id.get(body_id)
+        name = _text(b.get("bodyName"))
+        if not body or not name or name != _text(body.get("name")) or body.get("landable") is False:
+            continue
+        signals = b.get("signals")
+        if type(signals) is not int or signals < 0:
+            continue
+        confirmed = {_text(g.get("name")).casefold() for g in b.get("confirmedGenuses", [])
+                     if _text(g.get("name"))}
+        samples = b.get("sampledSpecies", [])
+        done = {_text(r.get("genus")).casefold() for r in samples
+                if r.get("completed") is True and _text(r.get("genus"))}
+        # Codex identification does not count as a collected specimen.
+        complete = signals > 0 and len(done) >= signals and not (confirmed - done)
+        remaining = max(0, signals - len(done)) if signals > 0 else None
+        valued = []
+        for r in b.get("genusOverview", []):
+            genus = _text(r.get("genus")).casefold()
+            if not genus or genus in done or r.get("sampleComplete") is True:
+                continue
+            if r.get("exact") is not True and genus not in confirmed:
+                continue
+            lo, hi = r.get("minBase"), r.get("maxBase")
+            if type(lo) is int and type(hi) is int and 0 < lo <= hi:
+                valued.append((lo, hi, r.get("exact") is True))
+        low = sum(v[0] for v in valued) if valued and not complete else None
+        high = sum(v[1] for v in valued) if valued and not complete else None
+        coverage = ("complete" if complete else "unknown" if low is None else
+                    "partial" if remaining is None or len(valued) != remaining or len(confirmed - done) > len(valued) else
+                    "identified" if all(v[2] for v in valued) else "modeled")
+        distance = _number(body.get("distanceLs"))
+        min_gain, max_gain = body.get("mappingGainMin"), body.get("mappingGainMax")
+        has_mapping = (body.get("personallyScanned") is True and not body.get("personallyMapped")
+                       and not body.get("starType") and type(min_gain) is int and type(max_gain) is int
+                       and 0 < min_gain <= max_gain)
+        bios[body_id] = {
+            "name": name, "planetClass": _text(body.get("planetClass")) or "Unknown body class",
+            "distanceLs": round(distance, 1) if distance is not None and distance >= 0 else None,
+            "signals": signals, "completed": len(done), "remainingSignals": remaining,
+            "collectionComplete": complete, "bioBaseMin": low, "bioBaseMax": high,
+            "coverage": coverage, "dssGainMin": min_gain if has_mapping else None,
+            "dssGainMax": max_gain if has_mapping else None,
+            "hmc": b.get("hmcBiologicalOpportunity") is True,
+        }
+    mapping = []
+    for r in advisor["targets"]:
+        bio = bios.get(r["bodyId"])
+        mapping.append({k: r[k] for k in ("rank", "name", "planetClass", "distanceLs", "dssGainMin", "dssGainMax",
+                        "firstMappingCandidate")} | {"bioSignals": bio["signals"] if bio else None,
+                        "bioComplete": bio["collectionComplete"] if bio else False})
+    ordered = sorted(bios.values(), key=lambda row: (row["collectionComplete"], *_director_value_order(row)))
+    return {"schema": 1, "mappingTotal": advisor["eligibleCount"], "mappingUnvalued": advisor["unvaluedScans"],
+            "mappingTargets": mapping[:DIRECTOR_LIMIT], "bioTotal": len(ordered),
+            "bioIncompleteTotal": sum(not r["collectionComplete"] for r in ordered),
+            "bioTargets": ordered[:DIRECTOR_LIMIT]}
 
 
 def _countable_fss_body(body: Mapping[str, Any]) -> bool:
@@ -1930,7 +2009,9 @@ class Surveyor:
                 )
             ]
         countable_bodies = [body for body in bodies if _countable_fss_body(body)]
-        advisor = _mapping_advisor(countable_bodies)
+        director_advisor = _mapping_advisor(countable_bodies, limit=DIRECTOR_LIMIT)
+        advisor = {**director_advisor, "targets": director_advisor["targets"][:8],
+                   "targetsTruncated": max(0, director_advisor["eligibleCount"] - 8)}
         bodies.sort(key=lambda body: (-(body.get("mappingGain") or 0), body.get("name", "")))
         known_current = [b["currentValue"] for b in bodies if b["currentValue"] is not None]
         firsts = [b for b in countable_bodies if b.get("personallyScanned") and b.get("wasDiscovered") is False]
@@ -2042,6 +2123,7 @@ class Surveyor:
             "additionalMappingPotentialMin": sum(b.get("mappingGainMin") or 0 for b in bodies),
             "additionalMappingPotentialMax": sum(b.get("mappingGainMax") or 0 for b in bodies),
             "mappingAdvisor": advisor,
+            "targetDirector": _target_director(countable_bodies, director_advisor, bio_rows),
             "confirmedSalesLifetime": sale_total,
             "confirmedSalesBasis": "Frontier journal TotalEarnings; may include bonuses",
             "unsoldEstimate": unsold if covered else None,

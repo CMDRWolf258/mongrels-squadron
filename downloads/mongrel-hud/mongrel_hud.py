@@ -230,7 +230,7 @@ PANEL_TITLES = {
     "miningintel": "MINING INTEL",
     "miningsession": "MINING SESSION",
     "surveyor": "EXPEDITION TELEMETRY",
-    "surveyor_dss": "DSS TARGET DIRECTOR",
+    "surveyor_dss": "EXPLORATION TARGET DIRECTOR",
     "surveyor_body": "BODY INTELLIGENCE",
     "surveyor_alert": "EXPLORATION ALERTS",
     "surveyor_log": "EXPLORATION DISCOVERY LOG",
@@ -6222,6 +6222,29 @@ class MongrelHudApp:
             self.store.save()
         return value
 
+
+    def target_director_settings(self) -> dict[str, Any]:
+        with self.store.lock:
+            raw = self.store.data.get("targetDirectorSettings")
+            raw = dict(raw) if isinstance(raw, dict) else {}
+        return {"mode": raw.get("mode") if raw.get("mode") in ("combined","cartography","biology") else "combined",
+                "mappingCount": raw["mappingCount"] if type(raw.get("mappingCount")) is int and 1<=raw["mappingCount"]<=5 else 3,
+                "bioCount": raw["bioCount"] if type(raw.get("bioCount")) is int and 1<=raw["bioCount"]<=5 else 3,
+                "bioSort": raw.get("bioSort") if raw.get("bioSort") in ("value","signals","distance") else "value",
+                "showCompleted": raw.get("showCompleted") is True}
+
+    def set_target_director_settings(self, value: Any) -> dict[str, Any]:
+        if (not isinstance(value,dict) or value.get("mode") not in ("combined","cartography","biology")
+                or value.get("bioSort") not in ("value","signals","distance")
+                or any(type(value.get(k)) is not int or not 1<=value[k]<=5 for k in ("mappingCount","bioCount"))
+                or type(value.get("showCompleted")) is not bool):
+            raise ValueError("invalid_target_director_settings")
+        clean = {k:value[k] for k in ("mode","mappingCount","bioCount","bioSort","showCompleted")}
+        with self.store.lock:
+            self.store.data["targetDirectorSettings"] = clean
+            self.store.save()
+        return clean
+
     def layout_snapshot(self) -> dict[str, Any]:
         with self.store.lock:
             return json.loads(json.dumps(normalized_layout(self.store.data.get("layout"))))
@@ -8039,6 +8062,7 @@ class MongrelHudApp:
             "missionSystem": self.mission_system_filter(),
             "tradeRouteSelection": self.trade_route_selection(),
             "discoveryLogLimit": self.discovery_log_limit(),
+            "targetDirectorSettings": self.target_director_settings(),
             "voice": self.voice_settings_snapshot(),
             "voiceProfileOptions": self._voice_profile_options(),
             "voiceProfiles": {row["key"]:self.voice_settings_snapshot(row["key"]) for row in self._voice_profile_options()},
@@ -11576,6 +11600,8 @@ def make_handler(app: MongrelHudApp):
                 elif path == "/api/trade-routes":
                     result = {"ok": True, "tradeRouteSelection": app.set_trade_route_selection(
                         str(body.get("mode") or ""), body.get("selectedIds"))}
+                elif path == "/api/target-director-settings":
+                    result = {"ok": True, "targetDirectorSettings": app.set_target_director_settings(body)}
                 elif path == "/api/discovery-log-limit":
                     result = {"ok": True, "discoveryLogLimit": app.set_discovery_log_limit(
                         str(body.get("limit") or ""))}

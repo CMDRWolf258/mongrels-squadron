@@ -404,3 +404,40 @@ assert exobiology_geometry_zoom(1.25,800,650)==1.25
 assert .5<=exobiology_overflow_zoom(fixed,420,390,420,460)<fixed
 assert roster_text({"roster":[{"genus":"Frutexa","status":"genus_confirmed","coverage":"unfiltered_published_genus","minBase":1632500,"maxBase":10326000},{"genus":"Bacterium","species":"Bacterium Alcyoneum","status":"completed","coverage":"identified_species","minBase":1658500,"maxBase":1658500}],"rosterMore":2})=="Frutexa\nGENUS CONFIRMED\n1,632,500 – 10,326,000 Cr\nGENUS RANGE\nBacterium Alcyoneum\nCOMPLETE\n~1,658,500 Cr\n\n+2 more genera"
 print("Stable exobiology geometry fit and structured roster passed")
+
+
+# The optional successor director cannot consume or invalidate legacy mapping
+# slots; independent user display counts and biological priorities are bounded.
+from qt_live_survey import expected_director
+director_maps=[{"rank":i,"name":name+" "+str(i),"planetClass":"Water world",
+    "distanceLs":i*100,"dssGainMin":100000*i,"dssGainMax":120000*i,
+    "firstMappingCandidate":False,"bioSignals":i if i in (2,4) else None,"bioComplete":False}
+    for i in range(1,5)]
+def director_bio(i,n,v,coverage="identified",done=0):
+    return {"name":name+" "+str(i),"planetClass":"Rocky body","distanceLs":i*100,
+            "signals":n,"completed":done,"remainingSignals":n-done,"collectionComplete":coverage=="complete",
+            "coverage":coverage,"hmc":False,"bioBaseMin":v,"bioBaseMax":v,
+            "dssGainMin":100000*i if i<=4 else None,"dssGainMax":120000*i if i<=4 else None}
+source={"schema":1,"mappingTotal":4,"bioTotal":4,"bioIncompleteTotal":3,"mappingTargets":director_maps,
+        "bioTargets":[director_bio(4,2,19010800,"partial"),director_bio(2,4,2000000,"partial"),
+                      director_bio(5,5,None,"unknown"),director_bio(6,1,None,"complete",1)]}
+full=project(change(targetDirector=source))["survey"]
+assert len(full["targets"])==3 and len(full["director"]["mappingTargets"])==3 and len(full["director"]["bioTargets"])==3
+assert full["director"]["bioTargets"][0]["name"]==name+" 4"
+assert full["director"]["mappingTargets"][1]["bioSignals"]==2
+assert decode(encode({**nav,"survey":full}))["survey"]==full
+expanded=project(change(targetDirector=source),target_director_settings={"mode":"combined","mappingCount":5,"bioCount":5,"bioSort":"signals","showCompleted":True})["survey"]["director"]
+assert len(expanded["mappingTargets"])==4 and len(expanded["bioTargets"])==4 and expanded["bioTargets"][0]["name"]==name+" 5"
+assert expanded["bioTargets"][-1]["collectionComplete"]
+nearest=project(change(targetDirector=source),target_director_settings={"mode":"biology","bioSort":"distance","bioCount":1})["survey"]["director"]
+assert not nearest["mappingTargets"] and nearest["bioTargets"][0]["name"]==name+" 2"
+assert expected_director(nearest,name)["mappingHidden"] and expected_director(nearest,name)["biology"][0][1]=="2"
+maps_only=project(change(targetDirector=source),target_director_settings={"mode":"cartography","mappingCount":1})["survey"]["director"]
+assert not maps_only["bioTargets"] and len(maps_only["mappingTargets"])==1
+assert "director" not in project(change(targetDirector={**source,"mappingTotal":7}))["survey"]
+assert "director" not in project(change(targetDirector={**source,"bioTargets":[{**source["bioTargets"][0],"bioBaseMax":False},*source["bioTargets"][1:]]}))["survey"]
+assert "director" not in project(change(targetDirector=source,historicalOnly=True))["survey"]
+dirty={**full,"director":{**full["director"],"mappingCount":99}}
+assert "director" not in decode(encode({**nav,"survey":dirty}))["survey"]
+assert decode(encode({**nav,"survey":dirty}))["survey"]["targets"]==full["targets"]
+print("Director modes, independent counts, ranking, cross-marks, data scope and backward-compatible receiver PASSED")

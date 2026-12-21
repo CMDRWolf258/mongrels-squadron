@@ -278,6 +278,27 @@ with tempfile.TemporaryDirectory() as directory:
     layout["panels"]["surveyor_dss"]={"visible":True,"profiles":["combat"]}
     combined=capture_panels(app,None,selected=("dss",*survey_keys))
     assert not {"biology","overview","bodyIntel","discoveries"}.intersection(dss_projection(combined)["survey"])
+    # Full current-system source projected into two independent display queues.
+    director_maps=[{"rank":i,"name":system["name"]+" "+str(i),"planetClass":"Rocky body",
+        "distanceLs":120*i,"distanceStatus":"journal_confirmed_from_arrival","dssGainMin":100000*i,
+        "dssGainMax":120000*i,"firstMappingCandidate":False,"bioSignals":4 if i==2 else None,"bioComplete":False} for i in range(1,5)]
+    def bio_row(i,signals,base,coverage,complete=0):
+        return {"name":system["name"]+" "+str(i),"planetClass":"Rocky body","distanceLs":120*i,
+            "signals":signals,"completed":complete,"remainingSignals":signals-complete,
+            "collectionComplete":coverage=="complete","bioBaseMin":base,"bioBaseMax":base,
+            "coverage":coverage,"hmc":False,
+            "dssGainMin":100000*i if i<=4 else None,"dssGainMax":120000*i if i<=4 else None}
+    director_bios=[bio_row(2,4,19010800,"partial"),bio_row(5,2,1700000,"modeled"),bio_row(6,5,None,"unknown"),bio_row(7,1,None,"complete",1)]
+    e=state["exploration"]
+    e["mappingAdvisor"]={"rankingBasis":BASIS,"eligibleCount":4,"targets":director_maps}
+    e["targetDirector"]={"schema":1,"mappingTotal":4,"bioTotal":4,"bioIncompleteTotal":3,"mappingTargets":director_maps,"bioTargets":director_bios}
+    director_payload=capture_panels(app,None,selected=("dss",*survey_keys))
+    from qt_live_survey import expected_director
+    d=director_payload["survey"]["director"]
+    assert len(d["mappingTargets"])==len(d["bioTargets"])==3 and d["mappingTargets"][1]["bioSignals"]==4
+    assert decode(encode(director_payload,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==director_payload
+    assert not {"biology","overview"}.intersection(dss_projection(director_payload)["survey"])
+
     layout["masterVisible"]=False
     assert "survey" not in capture_panels(app,None,selected=survey_keys)
     layout["masterVisible"]=True
@@ -467,6 +488,7 @@ with tempfile.TemporaryDirectory() as directory:
     for i,key in enumerate(survey_keys):
         cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.03+(i%2)*.48,"y":.03+(i//2)*.48,"width":.46,"height":.46,"scale":.75})
     screen=qt.primaryScreen().availableGeometry()
+    cfg=replace_panel(cfg,"exploration","dss",{"visible":True,"x":.53,"y":.50,"width":min(.46,365/screen.width()),"height":min(.46,338/screen.height()),"scale":1.25})
     cfg=replace_panel(cfg,"exploration","exobiology",{"width":min(.46,365/screen.width()),"height":min(.46,338/screen.height()),"scale":1.25})
     save(path,cfg)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","exploration"],
@@ -476,6 +498,22 @@ with tempfile.TemporaryDirectory() as directory:
     try:
         wait("studio_layout",profile="exploration")
         for key in survey_keys:wait(key+"_ready",visible=False)
+        wait("survey_ready",visible=False)
+        send(director_payload)
+        director=director_payload["survey"]["director"]
+        expected=expected_director(director,director_payload["survey"]["system"])
+        first=wait("survey_frame",state="LOCAL SCAN",visible=True,director=expected,fits=True)
+        smaller=deepcopy(director_payload);sd=smaller["survey"]["director"];sd["bioTargets"]=sd["bioTargets"][:1];sd["bioTotal"]=1
+        send(smaller)
+        row=wait("survey_frame",state="LOCAL SCAN",visible=True,director=expected_director(sd,smaller["survey"]["system"]),fits=True)
+        assert row["zoom"]==first["zoom"],(first,row)
+        for mode in ("biology","cartography"):
+            variant=deepcopy(director_payload);vd=variant["survey"]["director"];vd["mode"]=mode
+            vd["mappingTargets"]=[] if mode=="biology" else vd["mappingTargets"]
+            vd["bioTargets"]=[] if mode=="cartography" else vd["bioTargets"]
+            send(variant)
+            wait("survey_frame",state="LOCAL SCAN",visible=True,director=expected_director(vd,variant["survey"]["system"]),fits=True)
+        print(json.dumps({"event":"combined_director_regression","mapping":3,"biology":3,"zoom":first["zoom"],"full_modes":True}),flush=True)
         send(survey_payload)
         wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21",expBioWorlds="1")
         initial=wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="BEARING 270° · NORTH REF",bioRosterCount=2,bioScrollbars=False,fits=True)

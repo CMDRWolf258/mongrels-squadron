@@ -193,6 +193,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_discovery_log=master and want("discoveryLog",False)
     limit_reader=getattr(app,"discovery_log_limit",None)
     discovery_limit=limit_reader() if show_discovery_log and callable(limit_reader) else "10"
+    director_reader=getattr(app,"target_director_settings",None)
+    director_settings=director_reader() if show_survey and callable(director_reader) else None
     show_mining=panel_enabled(app,"surface",studio_selected=unified) if unified and want("miningCompass",surface_mode) else False
     show_carrier=panel_enabled(app,"navcarrier",studio_selected=unified) if unified and carrier else False
     show_own=panel_enabled(app,"own",studio_selected=unified) if want("own",combat) else False
@@ -224,7 +226,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                         frame[key]=mining[key]
             if (show_survey or show_exploration or show_biology or show_body or show_discoveries or show_discovery_log) and mapping(app.target_scan_status).get("phase")!="capturing":
                 survey=survey_frame(app.snapshot.data,connected=True,age=age,discovery_queue=discovery_queue,
-                    discovery_clock=time.monotonic(),discovery_log_limit=discovery_limit)
+                    discovery_clock=time.monotonic(),discovery_log_limit=discovery_limit,target_director_settings=director_settings)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
             if (show_own or show_target) and mapping(app.target_scan_status).get("phase")!="capturing":

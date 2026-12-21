@@ -222,6 +222,27 @@ with TemporaryDirectory() as tmp:
         assert view["status"]=="active" and view["data"]["knownBodies"]==2
         assert view["data"]["persistentLedger"] and not view["data"]["historicalOnly"]
         assert exploration_state(snap,{"name":"Diaba","address":"123"})["persistentLedger"]
+        live=exploration_state(snap,{"name":"Diaba","address":"123"})
+        director=live["targetDirector"]
+        assert director["mappingTotal"]==2 and {row["name"] for row in director["mappingTargets"]}=={"Diaba 2","Diaba 4"}
+        assert director["bioTotal"]==0
+        # Exercise the real Scout-to-HUD projection, not a hand-authored
+        # director envelope. Also protect the old feed from optional oversize.
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
+        from survey_frame import survey_frame
+        projected=survey_frame({"system":{"name":"Diaba","address":"123"},"exploration":live},connected=True,age=0)
+        assert projected["survey"]["director"]["mappingTotal"]==2
+        assert projected["survey"]["director"]["mappingTargets"]==director["mappingTargets"]
+        base_bytes=len(json.dumps({k:v for k,v in live.items() if k!="targetDirector"},ensure_ascii=True,allow_nan=False).encode("ascii"))
+        with patch("persistent_surveyor.MAX_VIEW",base_bytes+30):
+            runtime.dirty=True
+            bounded=runtime.view()
+            assert bounded["status"]=="active" and "targetDirector" not in bounded["data"]
+            assert bounded["data"]["mappingAdvisor"]==live["mappingAdvisor"]
+        runtime.dirty=True
+        assert runtime.view()["data"]["targetDirector"]==director
+        sys.path.pop(0)
+
         assert exploration_state(snap,{"name":"Other","address":"456"}) is None
         # Exercise the actual persistent projection without a historical fallback.
         persistent={"persistentSurveyor":view}

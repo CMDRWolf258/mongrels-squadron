@@ -39,6 +39,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert opportunity["possibleStratum"] is True
     assert opportunity["confirmedStratumGenus"] is False
     assert opportunity["sampledSpecies"] == []
+    director=snap["targetDirector"]
+    assert director["bioTotal"]==1 and director["bioTargets"][0]["coverage"]=="unknown"
+    assert director["bioTargets"][0]["bioBaseMin"] is None
+    assert not director["mappingTargets"] or director["mappingTargets"][0]["bioSignals"]==1
 
     # DSS reports genus, but never identifies the specific species.
     snap = survey.apply("Wolf", event("SAASignalsFound", TIME, SystemAddress=ADDRESS,
@@ -50,6 +54,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert opp["confirmedGenuses"][0]["id"] == GENUS
     assert opp["sampledSpecies"] == []
     assert opp["identification"] == "dss_genuses_confirmed"
+    assert snap["targetDirector"]["bioTargets"][0]["coverage"]=="modeled"
+    assert snap["targetDirector"]["bioTargets"][0]["bioBaseMin"]>0
 
     def organic(kind, when):
         return event("ScanOrganic", when, SystemAddress=ADDRESS, Body=2, ScanType=kind,
@@ -67,6 +73,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert record["samples"] == 1 and record["completed"] is False
     assert record["samplePositions"][0]["latitude"] == 12.3
     assert record["geneticDistanceMeters"] == 500
+    target=snap["targetDirector"]["bioTargets"][0]
+    assert target["coverage"]=="identified" and target["bioBaseMin"]==19010800
     assert survey.apply("Wolf", first, position=pos) is None
     assert len(survey.snapshot("Wolf")["exobiology"]["biologicalBodies"][0]["sampledSpecies"][0]["samplePositions"]) == 1
 
@@ -82,6 +90,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert len(record["samplePositions"]) == 1
     assert record["estimatedBaseValue"] == 19010800
     assert snap["exobiology"]["currentSystemCompletedEstimate"] == 19010800
+    assert snap["targetDirector"]["bioIncompleteTotal"]==0 and snap["targetDirector"]["bioTargets"][0]["collectionComplete"]
+    assert snap["targetDirector"]["bioTargets"][0]["bioBaseMax"] is None
     assert snap["exobiology"]["outstandingEstimate"] is None
     assert snap["expedition"]["estimate"] == 0  # bio != Universal Cartographics
 
@@ -107,5 +117,8 @@ with tempfile.TemporaryDirectory() as folder:
     assert other.snapshot("Other")["exobiology"]["confirmedSalesLifetime"] == 95054000
     assert other.snapshot("Wolf")["exobiology"]["confirmedSalesLifetime"] == 0
     assert Surveyor(Path(folder) / "surveyor.db").snapshot("Wolf")["exobiology"]["confirmedSalesLifetime"] == 95054000
+    assert Surveyor(Path(folder) / "surveyor.db").snapshot("Wolf")["targetDirector"]["bioIncompleteTotal"]==0
+    jump=event("FSDJump","2026-10-13T13:00:00Z",SystemAddress=ADDRESS+1,StarSystem="Another system")
+    assert survey.apply("Wolf",jump)["targetDirector"]["bioTargets"]==[]
 
 print("Mongrel Surveyor organic tests PASSED (signals, genus, scans, position, sales, dedupe, restart)")

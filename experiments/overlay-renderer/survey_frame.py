@@ -492,6 +492,110 @@ def _expedition(survey,historical,now):
     data["exobiology"]=clean
     return sanitize_expedition(data,historical)
 
+
+DIRECTOR_LIMIT=128
+DIRECTOR_MODES=("combined","cartography","biology")
+DIRECTOR_SORTS=("value","signals","distance")
+
+
+def director_settings(value):
+    r=mapping(value)
+    return {"mode":r["mode"] if r.get("mode") in DIRECTOR_MODES else "combined",
+            "mappingCount":integer(r.get("mappingCount"),1,5) or 3,
+            "bioCount":integer(r.get("bioCount"),1,5) or 3,
+            "bioSort":r["bioSort"] if r.get("bioSort") in DIRECTOR_SORTS else "value",
+            "showCompleted":r.get("showCompleted") is True}
+
+
+def director_mapping_row(raw,rank):
+    r=mapping(raw)
+    name,planet=label(r.get("name")),label(r.get("planetClass"))
+    gain=_gain(r,"dssGainMin","dssGainMax")
+    signals=integer(r.get("bioSignals"),0,1000000)
+    if (not name or not planet or not gain or r.get("rank")!=rank or type(r.get("rank")) is not int
+            or type(r.get("bioComplete")) is not bool or type(r.get("firstMappingCandidate")) is not bool):
+        return None
+    return {"rank":rank,"name":name,"planetClass":planet,"distanceLs":number(r.get("distanceLs"),0,1e12),
+            "dssGainMin":gain[0],"dssGainMax":gain[1],"bioSignals":signals,
+            "bioComplete":r["bioComplete"] if signals is not None else False,
+            "firstMappingCandidate":r["firstMappingCandidate"]}
+
+
+def director_bio_row(raw):
+    r=mapping(raw)
+    name,planet=label(r.get("name")),label(r.get("planetClass"))
+    signals,done=(integer(r.get(k),0,1000000) for k in ("signals","completed"))
+    remaining=integer(r.get("remainingSignals"),0,1000000)
+    coverage=r.get("coverage")
+    if (not name or not planet or signals is None or done is None
+            or type(r.get("collectionComplete")) is not bool or type(r.get("hmc")) is not bool
+            or coverage not in ("unknown","partial","modeled","identified","complete")
+            or remaining!=(max(0,signals-done) if signals else None)
+            or r["collectionComplete"]!=(coverage=="complete")
+            or r["collectionComplete"] and (not signals or done<signals)):
+        return None
+    base=_gain(r,"bioBaseMin","bioBaseMax")
+    if (coverage in ("unknown","complete"))!=(base is None):return None
+    carto=_gain(r,"dssGainMin","dssGainMax")
+    return {"name":name,"planetClass":planet,"distanceLs":number(r.get("distanceLs"),0,1e12),
+            "signals":signals,"completed":done,"remainingSignals":remaining,
+            "collectionComplete":r["collectionComplete"],"coverage":coverage,"hmc":r["hmc"],
+            "bioBaseMin":base[0] if base else None,"bioBaseMax":base[1] if base else None,
+            "dssGainMin":carto[0] if carto else None,"dssGainMax":carto[1] if carto else None}
+
+
+def _director_rows(raw,limit,cleaner):
+    if not isinstance(raw,list) or len(raw)>limit:return None
+    rows=[cleaner(row,i) for i,row in enumerate(raw,1)]
+    if any(r is None for r in rows) or len({r["name"].casefold() for r in rows})!=len(rows):return None
+    return rows
+
+
+def sanitize_director(value,historical,mapping_total):
+    # Receiver accepts only bounded display values; an invalid optional
+    # director must never suppress the existing validated survey instruments.
+    if historical:return None
+    r=mapping(value)
+    if type(r.get("schema")) is not int or r["schema"]!=1:return None
+    settings=director_settings(r)
+    if any(r.get(k)!=v or type(r.get(k)) is not type(v) for k,v in settings.items()):return None
+    mt,bt=(integer(r.get(k),0,1000000) for k in ("mappingTotal","bioTotal"))
+    if mt!=mapping_total or bt is None:return None
+    maps=_director_rows(r.get("mappingTargets"),settings["mappingCount"],director_mapping_row)
+    bios=_director_rows(r.get("bioTargets"),settings["bioCount"],lambda row,i:director_bio_row(row))
+    if (maps is None or bios is None or len(maps)>mt or len(bios)>bt
+            or (settings["mode"]=="biology" and maps) or (settings["mode"]=="cartography" and bios)
+            or not settings["showCompleted"] and any(b["collectionComplete"] for b in bios)):
+        return None
+    return {"schema":1,**settings,"mappingTotal":mt,"bioTotal":bt,"mappingTargets":maps,"bioTargets":bios}
+
+
+def _project_director(raw,historical,total,settings):
+    if historical:return None
+    r=mapping(raw)
+    if type(r.get("schema")) is not int or r["schema"]!=1:return None
+    mt,bt,it=(integer(r.get(k),0,1000000) for k in ("mappingTotal","bioTotal","bioIncompleteTotal"))
+    if mt!=total or bt is None or it is None or it>bt:return None
+    maps=_director_rows(r.get("mappingTargets"),DIRECTOR_LIMIT,director_mapping_row)
+    bios=_director_rows(r.get("bioTargets"),DIRECTOR_LIMIT,lambda row,i:director_bio_row(row))
+    if maps is None or bios is None or len(maps)!=min(mt,DIRECTOR_LIMIT) or len(bios)!=min(bt,DIRECTOR_LIMIT):
+        return None
+    incomplete=sum(not b["collectionComplete"] for b in bios)
+    if incomplete!=min(it,DIRECTOR_LIMIT):return None
+    settings=director_settings(settings)
+    bios=[b for b in bios if settings["showCompleted"] or not b["collectionComplete"]]
+    def key(b):
+        distance=(b["distanceLs"] is None,b["distanceLs"] or 0)
+        value=(b["bioBaseMin"] is None,-(b["bioBaseMax"] or 0),-(b["bioBaseMin"] or 0))
+        signals=-(b["remainingSignals"] if b["remainingSignals"] is not None else b["signals"])
+        rank=(distance,value,signals) if settings["bioSort"]=="distance" else (signals,value,distance) if settings["bioSort"]=="signals" else (value,signals,distance)
+        return (b["collectionComplete"],*rank,b["name"].casefold())
+    bios.sort(key=key)
+    clean={"schema":1,**settings,"mappingTotal":mt,"bioTotal":bt if settings["showCompleted"] else it,
+           "mappingTargets":maps[:settings["mappingCount"]] if settings["mode"]!="biology" else [],
+           "bioTargets":bios[:settings["bioCount"]] if settings["mode"]!="cartography" else []}
+    return sanitize_director(clean,historical,total)
+
 def sanitize_survey(value, frame):
     """Receiver-side allowlist. Source verifies system ID and provenance."""
     value = mapping(value)
@@ -523,6 +627,8 @@ def sanitize_survey(value, frame):
         return None
     out={"verifiedSystem":True,"system":survey_system,"historicalOnly":value["historicalOnly"],
          "eligibleCount":total,"targets":targets}
+    director=sanitize_director(value.get("director"),value["historicalOnly"],total)
+    if director is not None:out["director"]=director
     overview=sanitize_overview(value.get("overview"))
     biology=sanitize_biology(value.get("biology"),value["historicalOnly"])
     if overview:out["overview"]=overview
@@ -538,7 +644,7 @@ def sanitize_survey(value, frame):
         out["advisorAvailable"]=False
     return out
 
-def survey_frame(snapshot, *, connected, age, now=None, discovery_queue=None, discovery_clock=None, discovery_log_limit="10"):
+def survey_frame(snapshot, *, connected, age, now=None, discovery_queue=None, discovery_clock=None, discovery_log_limit="10", target_director_settings=None):
     available = fresh(connected,age)
     frame = {"schema":1,"connected":available}
     if not available:
@@ -602,5 +708,7 @@ def survey_frame(snapshot, *, connected, age, now=None, discovery_queue=None, di
                             "overview":overview,"biology":biology,"expedition":expedition,"bodyIntel":body_intel,"discoveries":discoveries,"advisorAvailable":advisor_available},
                            {"connected":True,"currentSystem":current_name})
     if clean is not None:
+        director=_project_director(survey.get("targetDirector"),historical,total,target_director_settings)
+        if director is not None:clean["director"]=director
         frame["survey"] = clean
     return frame

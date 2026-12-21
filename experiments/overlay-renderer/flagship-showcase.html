@@ -117,6 +117,31 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 #bioReference{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
 #surveyFss{font-size:10px;color:var(--green);font-weight:700}
 #surveyNotice:empty{display:none}
+
+/* The combined director is deliberately a dense, read-only instrument. */
+.panel[data-director="true"]{padding:7px 10px;font-size:12px;line-height:1.15;font-variant-numeric:tabular-nums}
+.panel[data-director="true"] header{gap:6px;flex-wrap:nowrap;padding-bottom:5px}
+.panel[data-director="true"] header .mark{width:24px;height:24px}
+.panel[data-director="true"] h1{font-size:13px;letter-spacing:.055em;line-height:1.15}
+.panel[data-director="true"] .kicker{font-size:9px;letter-spacing:.05em}
+.panel[data-director="true"] .status{white-space:nowrap}
+.panel[data-director="true"] .scope{font-size:13px;margin:4px 0}
+.director-lane{margin:5px 0 0;border-top:1px solid var(--line);padding-top:3px}
+.director-head{display:flex;justify-content:space-between;gap:4px;align-items:baseline;font-size:11px;letter-spacing:.045em;color:var(--cyan);font-weight:700}
+.director-head .count{font-size:10px;color:var(--muted);font-weight:500;letter-spacing:0}
+#directorBio .director-head{color:var(--green)}
+.panel[data-director="true"] .priority,.bio-target{display:grid;grid-template-columns:18px minmax(0,1fr) auto;column-gap:5px;row-gap:2px;align-items:baseline;border-top:1px solid #48657a44;padding:3px 0;min-width:0}
+.panel[data-director="true"] .rank,.bio-target .bio-rank{color:var(--muted);font-size:11px;font-weight:650;line-height:1.1}
+.panel[data-director="true"] .world,.bio-target .bio-world{font-size:14px;line-height:1.1;font-weight:700;min-width:0;overflow-wrap:anywhere}
+.panel[data-director="true"] .gain,.bio-target .bio-gain{margin:0;font-size:12px;line-height:1.1;color:var(--cyan);font-weight:650;text-align:right;overflow-wrap:anywhere;max-width:100%}
+.panel[data-director="true"] .meta,.bio-target .bio-meta{grid-column:2/-1;font-size:10px;line-height:1.15;min-width:0;color:var(--muted);overflow-wrap:anywhere}
+.bio-target .bio-gain{color:var(--green)}
+.panel[data-director="true"] .director-tag,.bio-target .bio-tag{grid-column:2/-1;display:block;color:var(--green);font-size:10px;font-weight:650;line-height:1.1;overflow-wrap:anywhere}
+.bio-target .bio-tag{color:var(--cyan)}
+.panel[data-director="true"] #more,.director-more{font-size:10px;color:var(--muted);margin:2px 0 0}
+.panel[data-director="true"] #more:empty,.director-more:empty,.panel[data-director="true"] #surveyNotice:empty{display:none}
+.panel[data-director="true"] .empty{font-size:11px;padding:4px 0;color:var(--muted)}
+
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -131,7 +156,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div class="mining-scope"><div class="scope" id="miningBody">—</div><div id="miningSelection"></div></div>
 <div class="compass-pair"><div id="center" class="target"></div><div id="deposit" class="target"></div></div></section>
 <section class="panel" aria-label="Exploration target director preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-surveyor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>DSS TARGET DIRECTOR</h1></div><span class="status" id="surveyStatus">STANDBY</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-surveyor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1 id="directorTitle">EXPLORATION TARGET DIRECTOR</h1></div><span class="status" id="surveyStatus">STANDBY</span></header>
 <div class="scope" id="surveySystem">—</div>
 <div class="survey-overview" id="surveyOverview" hidden>
  <div class="survey-metrics"><div><span class="label">KNOWN / REPORTED</span><strong id="surveyKnown">—</strong></div><div><span class="label">SCANNED</span><strong id="surveyScanned">—</strong></div><div><span class="label">MAPPED</span><strong id="surveyMapped">—</strong></div></div>
@@ -146,8 +171,12 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
  <div class="bio-segments" id="bioSegments" hidden><i></i><i></i><i></i></div>
  <div class="bio-meter" id="bioMeter" hidden><i id="bioFill"></i></div>
  <div id="bioDistance"></div><div id="bioReference"></div>
-</div><div class="label">ESTIMATED MAPPING GAIN / ARRIVAL DISTANCE</div>
-<div id="targets"></div><div id="more"></div><div class="notice" id="surveyNotice">Waiting for local scan observations.</div>
+</div><div id="directorMapping">
+<div class="label" id="legacyMappingLabel">ESTIMATED MAPPING GAIN / ARRIVAL DISTANCE</div>
+<div class="director-head" id="directorMappingHead" hidden><span>CARTOGRAPHIC TARGETS</span><span class="count" id="directorMappingCount"></span></div>
+<div id="targets"></div><div id="more"></div></div>
+<div class="director-lane" id="directorBio" hidden><div class="director-head"><span>BIOLOGICAL TARGETS · BASE EST.</span><span class="count" id="directorBioCount"></span></div><div id="bioTargets"></div><div class="director-more" id="directorBioMore"></div></div>
+<div class="notice" id="surveyNotice">Waiting for local scan observations.</div>
 </section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>
 </main>
 <script>
@@ -217,23 +246,62 @@ function renderShowcase(frame){
   put("surveyStatus",!live?"OFFLINE":s?.historicalOnly===true?"HISTORICAL":s?"LOCAL SCAN":"STANDBY");
   put("surveySystem",label(s?.system));
   renderExploration(s);
-  $("targets").replaceChildren();
-  const rows=Array.isArray(s?.targets)?s.targets.filter(r=>r&&integer(r.rank,1,1000000)&&label(r.name)!=="—").slice(0,3):[];
-  for(const row of rows){
-    const el=document.createElement("div");el.className="priority";
-    const rank=document.createElement("div");rank.className="rank";rank.textContent=String(row.rank).padStart(2,"0");el.append(rank);
-    const info=document.createElement("div");
-    const gain=integer(row.dssGainMin,0,Number.MAX_SAFE_INTEGER)&&integer(row.dssGainMax,row.dssGainMin,Number.MAX_SAFE_INTEGER)?"+"+fmt(row.dssGainMin)+"–"+fmt(row.dssGainMax)+" Cr":"GAIN UNKNOWN";
-    const dist=num(row.distanceLs,0,1e12)?fmt(row.distanceLs)+" ls":"DISTANCE UNKNOWN";
-    for(const [cls,value] of [["world",label(row.name)],["gain",gain],["meta",label(row.planetClass)+" · "+dist]]){
-      const e=document.createElement("div");e.className=cls;e.textContent=value;info.append(e);
-    }
-    el.append(info);$("targets").append(el);
-  }
-  if(!rows.length){const el=document.createElement("div");el.className="empty";el.textContent=!live?"Live scan unavailable":!s?"Waiting for verified system":s.advisorAvailable===false?"Mapping advisor unavailable":"No displayed mapping targets";$("targets").append(el)}
-  put("more",rows.length===3&&integer(s?.eligibleCount,3,1000000)&&s.eligibleCount>3?"+ "+(s.eligibleCount-3)+" FURTHER CANDIDATES":"");
+  renderTargets(s,live);
   put("surveyNotice",!live?"No live guidance.":s?.historicalOnly===true?"HISTORICAL REPLAY · ESTIMATES ONLY": "");
 }
+
+let targetKey=null;
+const targetName=(name,system)=>system&&name.toLowerCase().startsWith(system.toLowerCase()+" ")?name.slice(system.length+1):name;
+const mappingGain=(r)=>integer(r.dssGainMin,1,Number.MAX_SAFE_INTEGER)&&integer(r.dssGainMax,r.dssGainMin,Number.MAX_SAFE_INTEGER)?"+"+fmt(r.dssGainMin)+"–"+fmt(r.dssGainMax)+" Cr":"GAIN UNKNOWN";
+const targetDistance=(r)=>num(r.distanceLs,0,1e12)?fmt(r.distanceLs)+" ls":"DISTANCE UNKNOWN";
+const bioValue=(r)=>r.collectionComplete?"COLLECTED":integer(r.bioBaseMin,1,Number.MAX_SAFE_INTEGER)&&integer(r.bioBaseMax,r.bioBaseMin,Number.MAX_SAFE_INTEGER)?"~"+fmt(r.bioBaseMin)+(r.bioBaseMax===r.bioBaseMin?"":"–"+fmt(r.bioBaseMax))+" Cr":"VALUE UNKNOWN";
+const bioProgress=(r)=>r.signals>0?fmt(r.completed)+"/"+fmt(r.signals)+" COMPLETE":fmt(r.completed)+" COLLECTED";
+const coverageText={complete:"COMPLETE",unknown:"UNVALUED",partial:"PARTIAL BASE",modeled:"MODELED BASE",identified:"IDENTIFIED BASE"};
+function renderTargets(s,live){
+ const d=s?.director,modern=d?.schema===1;
+ const rows=modern?d.mappingTargets:Array.isArray(s?.targets)?s.targets.filter(r=>r&&integer(r.rank,1,1000000)&&label(r.name)!=="—").slice(0,3):[];
+ const bios=modern?d.bioTargets:[];
+ const key=JSON.stringify([s?.system,s?.eligibleCount,s?.advisorAvailable,live,d||null,rows]);
+ if(key===targetKey)return;
+ targetKey=key;
+ const map=$("directorMapping"),bio=$("directorBio");
+ map.closest(".panel").dataset.director=String(modern);
+ map.classList.toggle("director-lane",modern);
+ map.hidden=modern&&d.mode==="biology";
+ bio.hidden=!modern||d.mode==="cartography";
+ $("legacyMappingLabel").hidden=modern;
+ $("directorMappingHead").hidden=!modern;
+ put("directorMappingCount",modern?fmt(d.mappingTotal)+" CANDIDATES":"");
+ put("directorBioCount",modern?fmt(d.bioTotal)+" WORLDS":"");
+ const append=(parent,cls,value)=>{const e=document.createElement("div");e.className=cls;e.textContent=value;parent.append(e);};
+ $("targets").replaceChildren();$("bioTargets").replaceChildren();
+ for(const r of rows){
+   const el=document.createElement("div");el.className="priority";el.dataset.name=r.name;
+   append(el,"rank",String(r.rank).padStart(2,"0"));
+   if(modern){
+      append(el,"world",targetName(r.name,s.system));append(el,"gain",mappingGain(r));
+      append(el,"meta",label(r.planetClass)+" · "+targetDistance(r)+(r.firstMappingCandidate?" · FIRST MAP CANDIDATE":""));
+      if(r.bioSignals!==null)append(el,"director-tag",r.bioSignals>0?fmt(r.bioSignals)+" BIO"+(r.bioComplete?" · COLLECTED":""):"BIO OBSERVED");
+   }else{
+      const info=document.createElement("div");
+      append(info,"world",label(r.name));append(info,"gain",mappingGain(r));append(info,"meta",label(r.planetClass)+" · "+targetDistance(r));el.append(info);
+   }
+   $("targets").append(el);
+ }
+ for(const [i,r] of bios.entries()){
+   const el=document.createElement("div");el.className="bio-target";el.dataset.name=r.name;
+   append(el,"bio-rank",String(i+1).padStart(2,"0"));append(el,"bio-world",targetName(r.name,s.system));append(el,"bio-gain",bioValue(r));
+   append(el,"bio-meta",(r.signals>0?fmt(r.signals)+" BIO":"BIO OBSERVED")+" · "+bioProgress(r)+" · "+targetDistance(r)+" · "+coverageText[r.coverage]);
+   if(integer(r.dssGainMin,1,Number.MAX_SAFE_INTEGER))append(el,"bio-tag","DSS "+mappingGain(r));
+   $("bioTargets").append(el);
+ }
+ if(!rows.length&&!map.hidden)append($("targets"),"empty",!live?"Live scan unavailable":!s?"Waiting for verified system":s.advisorAvailable===false?"Mapping advisor unavailable":"No displayed mapping targets");
+ if(modern&&!bios.length&&!bio.hidden)append($("bioTargets"),"empty","No matching biological targets");
+ const more=(total,n)=>integer(total,0,1000000)&&total>n?"+ "+fmt(total-n)+" MORE":"";
+ put("more",modern?more(d.mappingTotal,rows.length):rows.length===3&&integer(s?.eligibleCount,3,1000000)&&s.eligibleCount>3?"+ "+(s.eligibleCount-3)+" FURTHER CANDIDATES":"");
+ put("directorBioMore",modern?more(d.bioTotal,bios.length):"");
+}
+
 let previousExploration=null;
 function renderExploration(s){
  const overview=s?.overview,bio=s?.biology,validCount=v=>integer(v,0,1000000);

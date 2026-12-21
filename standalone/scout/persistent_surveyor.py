@@ -239,7 +239,7 @@ class PersistentSurveyor:
                     "potentialFirstBodies","currentSystemKnownEstimates","currentSystemEstimate",
                     "currentSystemBaseEstimate","currentSystemEstimateMeaning","expedition",
                     "currentSystemValueCoverage","additionalMappingPotential","additionalMappingPotentialMin",
-                    "additionalMappingPotentialMax","mappingAdvisor","confirmedSalesLifetime",
+                    "additionalMappingPotentialMax","mappingAdvisor","targetDirector","confirmedSalesLifetime",
                     "confirmedSalesBasis","unsoldEstimate","unsoldValueCoverage","unsoldEstimateStatus",
                     "cartographicEstimateExcludes","valueModel","valuesAreEstimates","bodies",
                     "bodyCountTruncated","exobiology","explorationAlertSchema","explorationAlerts","explorationAlertCounts",
@@ -250,6 +250,12 @@ class PersistentSurveyor:
                 data["historicalOnly"]=False
                 data["estimateCoverage"]="migrated_and_observed_journal"
                 raw=json.dumps(data,ensure_ascii=True,allow_nan=False).encode("ascii")
+                if len(raw)>MAX_VIEW and "targetDirector" in data:
+                    # The optional director must not crowd out the established
+                    # current-system Surveyor feed in an unusually large system.
+                    # Old clients and the legacy DSS director still work.
+                    data.pop("targetDirector")
+                    raw=json.dumps(data,ensure_ascii=True,allow_nan=False).encode("ascii")
                 if len(raw)>MAX_VIEW:
                     raise ValueError("Surveyor state too large")
                 self.cached=json.loads(raw)
