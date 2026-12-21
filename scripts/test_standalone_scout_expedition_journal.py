@@ -1,5 +1,6 @@
 """Persistent expedition journal: live evidence, archive, bounded private display."""
 from concurrent.futures import Future
+from contextlib import closing
 from datetime import datetime,timezone
 import importlib.util
 from pathlib import Path
@@ -111,7 +112,7 @@ with TemporaryDirectory() as tmp:
     assert read(folder,index=1)["status"]=="ready" and destination(folder).read_bytes()==raw
     # Simulate an older ledger before the milestone table existed. Known
     # credits and actual payments survive; no reconstructed discoveries.
-    with sqlite3.connect(destination(folder)) as db:
+    with closing(sqlite3.connect(destination(folder))) as db, db:
         db.execute("DROP TABLE expedition_log")
     old=read(folder,index=1)
     assert old["detailCount"]==0 and old["summary"]["cartoPaid"]==1500000
