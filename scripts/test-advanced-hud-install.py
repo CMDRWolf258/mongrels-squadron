@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from hashlib import sha256
-import json,sys,zipfile
+import json,sys,zipfile,random
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
 from advanced_install import (pack_qualification,install_archive,launch_arguments,rollback,
     validate_offer,PROOF_FLAGS,HUD,MANIFEST,CHANNEL,UPDATER,updater_arguments,verified_updater)
@@ -20,6 +20,8 @@ with TemporaryDirectory() as d:
     runtime=src/"_internal";runtime.mkdir()
     (runtime/"library.dll").write_bytes(b"replaceable runtime fixture")
     (runtime/"python-module.pyc").write_bytes(b"replaceable module fixture")
+    shared_bytes=random.Random(21).randbytes(512*1024)
+    (runtime/"common.dll").write_bytes(shared_bytes)
     layout=src/"layout.json";save(layout,defaults())
     proof=src/"qualification.json"
     proof.write_text(json.dumps({**{k:True for k in PROOF_FLAGS},"userManagedRuntime":False}))
@@ -30,7 +32,7 @@ with TemporaryDirectory() as d:
         content=("renderer-"+commit).encode()
         # A deeply nested dependency mimics actual Qt QML paths. Its
         # full installed path exceeds 260 chars on normal Windows profiles.
-        assets={EXE:content,LONG_MEMBER:b"long-path dependency fixture"}
+        assets={EXE:content,LONG_MEMBER:b"long-path dependency fixture","_internal/shared.bin":shared_bytes}
         manifest={"schema":1,"commit":commit,"channel":SIDE_CHANNEL,
                   "files":{name:{"size":len(data),"sha256":sha256(data).hexdigest()} for name,data in assets.items()}}
         with zipfile.ZipFile(renderer,"w") as z:
@@ -104,7 +106,63 @@ with TemporaryDirectory() as d:
     rejected(lambda:install_archive(bad,root/"bad-install",
         {**first,"sha256":sha(bad),"size":bad.stat().st_size},qualification=True))
     assert not (root/"escape").exists()
+    # An actual changed-file patch spanning both packaged runtimes.
+    from advanced_delta import pack_delta,stage_delta
+    from unittest.mock import patch
+    import advanced_setup as setup
+    (runtime/"library.dll").write_bytes(b"new runtime")
+    (runtime/"python-module.pyc").unlink()
+    (runtime/"new-module.pyc").write_bytes(b"new module")
+    three,third=package("c"*40,12)
+    delta=root/"delta.zip"
+    d=pack_delta(delta,one,first,three,third,qualification=True)
+    assert d and d["size"]<third["size"]*.2
+    updated={**third,"delta":d}
+    rejected(lambda:pack_delta(delta,one,first,three,third,qualification=True))
+    assert sha(delta)==d["sha256"]
+    old_active=pointer(install)
+    assert old_active["active"]==first["commit"]
+    stable=folder/"_internal"/"common.dll"
+    stable.write_bytes(b"x"*len(shared_bytes))
+    rejected(lambda:stage_delta(delta,install,updated,qualification=True))
+    assert pointer(install)==old_active and shared.read_bytes()==before
+    assert not (install/"versions"/third["commit"]).exists()
+    stable.write_bytes(shared_bytes)
+    progress=[]
+    staged=stage_delta(delta,install,updated,qualification=True,progress=lambda m,p:progress.append(p))
+    assert stage_delta(delta,install,updated,qualification=True)==staged
+    assert pointer(install)==old_active and shared.read_bytes()==before and progress[-1]==100
+    assert (staged/"_internal"/"library.dll").read_bytes()==b"new runtime"
+    assert not (staged/"_internal"/"python-module.pyc").exists()
+    assert (staged/"_internal"/"new-module.pyc").read_bytes()==b"new module"
+    assert (staged/"_internal"/"common.dll").read_bytes()==shared_bytes
+    assert install_archive(delta,install,updated,qualification=True)==staged
+    assert pointer(install)["active"]==third["commit"] and shared.read_bytes()==before
+    rejected(lambda:stage_delta(delta,install,updated,qualification=True))
+    assert rollback(install,qualification=True)[0]==str(folder/HUD)
+    assert stable.read_bytes()==shared_bytes
+    tampered=root/"tampered-delta.zip"
+    tampered.write_bytes(delta.read_bytes()+b"x")
+    rejected(lambda:stage_delta(tampered,install,updated,qualification=True))
+    # Corrupt/unsafe metadata is rejected even with a matching download digest.
     import shutil
+    shutil.rmtree(filesystem_path(staged))
+    unsafe=root/"unsafe-delta.zip"
+    with zipfile.ZipFile(delta) as inp,zipfile.ZipFile(unsafe,"w",compression=zipfile.ZIP_DEFLATED) as out:
+        for item in inp.infolist():out.writestr(item,inp.read(item))
+        out.writestr("hud/../escape",b"bad")
+    rejected(lambda:stage_delta(unsafe,install,{**third,"delta":{**d,"size":unsafe.stat().st_size,"sha256":sha(unsafe)}},qualification=True))
+    assert pointer(install)["active"]==first["commit"] and not (install/"versions"/third["commit"]).exists()
+    # The existing installation remains active if reconstruction fails; fall
+    # back automatically to the full authenticated archive without prompting.
+    transfer=root/"small-transfer.zip";transfer.write_bytes(delta.read_bytes())
+    messages=[]
+    with patch.object(setup,"download_incremental",return_value=transfer),patch.object(setup,"stage_delta",side_effect=ValueError("fixture reuse failure")),patch.object(setup,"download",return_value=three) as full:
+        assert setup.fetch_update(install,updated,root,10,progress=lambda m,p=None:messages.append(m))==three
+        full.assert_called_once()
+    assert not transfer.exists() and any("full verified package" in x for x in messages)
+    assert pointer(install)["active"]==first["commit"]
+    print("Verified incremental update, reused bytes, removed files, rollback, tamper rejection, layout and automatic full fallback passed")
     # Clean the deep fixture through the same long-path-aware spelling.
     shutil.rmtree(filesystem_path(install))
 print("Prebuilt archive verification, no compilation, owner layout import, update preservation, rollback and publication guard passed")
@@ -120,6 +178,24 @@ release={"draft":False,"prerelease":True,"tag_name":PREFIX+commit[:12],
          "body":"Advanced HUD build sequence: 12\nAdvanced HUD commit: "+commit+"\nAdvanced HUD distribution: approved",
          "assets":[{"name":ASSET,"size":len(payload),"digest":"sha256:"+sha256(payload).hexdigest(),"browser_download_url":url}]}
 offer=select([release],11)
+from advanced_delta import asset_name
+from advanced_update import download_incremental
+delta_payload=b"patch"
+base={"sequence":11,"commit":"d"*40}
+name=asset_name(base)
+delta_url=url.rsplit("/",1)[0]+"/"+name
+delta_asset={"name":name,"size":len(delta_payload),"digest":"sha256:"+sha256(delta_payload).hexdigest(),"browser_download_url":delta_url,"state":"uploaded"}
+delta_release={**release,"assets":[*release["assets"],delta_asset]}
+small=select([delta_release],11)
+assert small["delta"]["baseCommit"]==base["commit"] and small["delta"]["size"]==len(delta_payload)
+assert "delta" not in select([delta_release],10)
+assert "delta" not in select([{**delta_release,"assets":[*delta_release["assets"],delta_asset]}],11)
+assert "delta" not in select([{**release,"assets":[*release["assets"],{**delta_asset,"browser_download_url":"https://example.com/unsafe"}]}],11)
+with TemporaryDirectory() as d:
+    with patch("advanced_update.open_url",return_value=BytesIO(delta_payload)) as req:
+        assert download_incremental(small,d,11).read_bytes()==delta_payload
+        req.assert_called_once_with(delta_url)
+    rejected(lambda:download_incremental(small,d,10))
 assert offer["sequence"]==12 and select([release],12) is None
 assert select([{**release,"tag_name":"mongrel-hud-latest"}],11) is None
 rejected(lambda:select([{**release,"body":release["body"].replace("approved","qualification-only")}],11))

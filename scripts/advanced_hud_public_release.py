@@ -343,6 +343,40 @@ def verified_subset(assets,wanted):
         seen.add(name)
     return seen
 
+def prepare_incremental_asset(folder,offer):
+    """Build a small, optional patch from the latest verified public revision.
+    An older updater still consumes the normal package. Never alter a prior
+    release, and never create an incremental asset from a PR artifact.
+    """
+    import tempfile
+    from advanced_update import select
+    from advanced_delta import asset_name,pack_delta
+    pages=json.loads(gh("api","--paginate","--slurp",f"repos/{REPO}/releases?per_page=100").stdout)
+    if not isinstance(pages,list) or any(not isinstance(page,list) for page in pages):
+        raise ValueError("Invalid release index for incremental package")
+    tag=TAG_PREFIX+offer["commit"][:12]
+    previous=select([row for page in pages for row in page if row.get("tag_name")!=tag],0)
+    if previous is None:
+        print("No previous approved HUD build; full package only.",flush=True)
+        return None
+    if previous["sequence"]>=offer["sequence"]:
+        raise ValueError("A newer public HUD build already exists")
+    with tempfile.TemporaryDirectory(prefix="hud-incremental-source-") as tmp:
+        tmp=Path(tmp)
+        previous_tag=TAG_PREFIX+previous["commit"][:12]
+        gh("release","download",previous_tag,"--repo",REPO,"--pattern",PACKAGE,"--dir",str(tmp))
+        archive=tmp/PACKAGE
+        if archive.stat().st_size!=previous["size"] or sha(archive)!=previous["sha256"]:
+            raise ValueError("Previous approved package checksum mismatch")
+        name=asset_name(previous)
+        patch=pack_delta(folder/name,archive,previous,folder/PACKAGE,offer)
+        if patch is None:
+            print("Incremental package would save too little; full package only.",flush=True)
+            return None
+        print("Qualified incremental package from build",previous["sequence"],":",
+            patch["size"],"bytes of",offer["size"],"full bytes",flush=True)
+        return name,{"size":patch["size"],"digest":"sha256:"+patch["sha256"]}
+
 def publish(folder):
     folder=Path(folder)
     receipt=json.loads((folder/RECEIPT).read_text(encoding="utf-8"))
@@ -360,6 +394,13 @@ def publish(folder):
             raise ValueError("Release asset checksum mismatch")
     if wanted[PACKAGE]!={"size":offer["size"],"digest":"sha256:"+offer["sha256"]}:
         raise ValueError("Release package changed after qualification")
+    incremental=prepare_incremental_asset(folder,offer)
+    if incremental is not None:
+        name,asset=incremental
+        wanted[name]=asset
+        # Bind the optional asset to the same receipt as the full archive;
+        # draft and final release verification checks every listed digest.
+        (folder/RECEIPT).write_bytes(json_bytes(receipt))
     wanted[RECEIPT]={"size":(folder/RECEIPT).stat().st_size,"digest":"sha256:"+sha(folder/RECEIPT)}
     tag=TAG_PREFIX+revision[:12]
     # Refuse to modify any existing published release. Draft upload can be

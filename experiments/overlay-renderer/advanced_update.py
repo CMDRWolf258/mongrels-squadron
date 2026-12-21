@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from advanced_install import MAX_BYTES, validate_offer
 from sidecar_install import sha
+from advanced_delta import NAME,delta_offer
 
 REPO="CMDRWolf258/mongrels-squadron"
 API="https://api.github.com/repos/"+REPO+"/releases?per_page=100"
@@ -80,6 +81,23 @@ def select(releases,current=0):
         offer={"sequence":sequence,"commit":commits[0],"url":expected,"size":asset.get("size"),"sha256":digest[7:]}
         try: validate_offer(offer)
         except ValueError: continue
+        # Optional asset: older clients ignore it; a skipped or unmatched base
+        # always retains the verified full package.
+        choices=[]
+        for a in assets:
+            if not isinstance(a,dict) or not isinstance(a.get("name"),str):continue
+            match=NAME.fullmatch(a["name"])
+            if match is None or int(match[1])!=current:continue
+            url=expected.rsplit("/",1)[0]+"/"+a["name"]
+            digest=a.get("digest")
+            if (a.get("browser_download_url")!=url or a.get("state")!="uploaded"
+                    or not isinstance(digest,str) or not digest.startswith("sha256:")):continue
+            d={"name":a["name"],"url":url,"size":a.get("size"),"sha256":digest[7:],
+                "baseSequence":current,"baseCommit":match[2]}
+            try:delta_offer({**offer,"delta":d})
+            except ValueError:continue
+            choices.append(d)
+        if len(choices)==1:offer["delta"]=choices[0]
         offers.append(offer)
     if not seen_newer:
         return None
@@ -111,6 +129,17 @@ def download(offer,directory,current=0,*,progress=None):
     expected="https://github.com/"+REPO+"/releases/download/"+PREFIX+offer["commit"][:12]+"/"+ASSET
     if offer.get("url")!=expected or offer["sequence"]<=current:
         raise ValueError("Invalid advanced update offer")
+    return _download_asset(offer,directory,expected,progress=progress)
+
+def download_incremental(offer,directory,current=0,*,progress=None):
+    validate_offer(offer)
+    d=delta_offer(offer)
+    expected="https://github.com/"+REPO+"/releases/download/"+PREFIX+offer["commit"][:12]+"/"+d["name"]
+    if d["url"]!=expected or d["baseSequence"]!=current or offer["sequence"]<=current:
+        raise ValueError("Invalid incremental update offer")
+    return _download_asset(d,directory,expected,progress=progress,incremental=True)
+
+def _download_asset(offer,directory,expected,*,progress=None,incremental=False):
     directory=Path(directory)
     directory.mkdir(parents=True,exist_ok=True)
     path=None
@@ -121,7 +150,8 @@ def download(offer,directory,current=0,*,progress=None):
             def report():
                 if progress:
                     percent=count*100//offer['size']
-                    progress(f"Downloading update · {percent}% · {count/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB",percent)
+                    label="Downloading incremental update" if incremental else "Downloading update"
+                    progress(f"{label} · {percent}% · {count/1024**2:.1f} / {offer['size']/1024**2:.1f} MiB",percent)
             report()
             with open_url(expected) as src:
                 while chunk:=src.read(256*1024):

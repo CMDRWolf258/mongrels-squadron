@@ -292,7 +292,7 @@ class Desktop:
             self.settings_text.set("Command Deck unavailable · native recovery window")
         elif decision=="hide":
             self.pending_launch_hide=False
-            self.root.withdraw()
+            hide_native_dashboard(self.root)
             self.hidden=False
             self.deck_hidden=True
 
@@ -1429,13 +1429,15 @@ class Desktop:
     def hide_to_tray(self):
         if not self.tray.available():
             return
-        self.root.withdraw()
+        hide_native_dashboard(self.root)
         self.hidden = True
 
     def show_window(self):
         self.deck_focus_deadline=None
         self.deck_hidden=False
         self.pending_launch_hide = False
+        # Only an explicit presentation or genuine recovery restores opacity.
+        native_dashboard_opacity(self.root,1.)
         self.root.deiconify()
         self.root.lift()
         self.hidden = False
@@ -1479,7 +1481,12 @@ class Desktop:
                 else:
                     self.show_window()
         if self.hidden and not ready:
-            self.show_window()
+            self.hidden=False
+            if self.deck_primary and not self.deck_legacy_override:
+                self.deck_hidden=True
+                self.open_command_deck(primary=True)
+            else:
+                self.show_window()
         if getattr(self,"_tray_display_ready",None)!=ready:
             self.hide_button.configure(state="normal" if ready else "disabled")
             self.tray_checkbox.configure(state="normal" if ready else "disabled")
@@ -1557,6 +1564,18 @@ class Desktop:
             self.reporting_stop_future = self.executor.submit(self.reporting.close)
 
 
+def native_dashboard_opacity(root,opacity):
+    # Tk can briefly create/map its native HWND during initialization or a
+    # theme/layout refresh. Keep recovery pixels invisible until deliberately
+    # presenting the native interface, independently of mapping state.
+    if sys.platform=="win32":
+        try:root.attributes("-alpha",opacity)
+        except tk.TclError:pass
+
+def hide_native_dashboard(root):
+    root.withdraw()
+    native_dashboard_opacity(root,0.)
+
 def show_initial_presentation(app,*,legacy=False,preview=False):
     """Native root is already withdrawn. Map it only for explicit recovery
     or when no primary Deck is requested; a minimized launch waits for tray."""
@@ -1618,7 +1637,7 @@ def main():
             return 1
         saved, status = load_preferences(preferences_root)
         root = tk.Tk()
-        root.withdraw()  # Do not map the native shell while the Deck initializes.
+        hide_native_dashboard(root)  # Withdraw AND suppress any early native pixels.
         if args.dev_bridge:
             from dev_bridge import Bridge
             try:

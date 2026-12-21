@@ -50,7 +50,12 @@ function Resolve-AdvancedHud([string]$Launcher) {
 
 function Get-SuiteObservation {
     # Query all listeners: absence of a particular port is normal, not an error.
-    $processes = @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object {
+    # Only applications relevant to the plan need executable-path inspection.
+    # Keep the current coordinator process as a real inventory health probe.
+    $names = @('MongrelScout.exe','MongrelHUD.exe','MongrelHUDCandidate.exe','MongrelHUDAdvanced.exe',
+        'MongrelHUDAdvancedSetup.exe','MongrelOverlayCandidate.exe','EDMarketConnector.exe','EDMarketConnector','EDMC.exe','EDMC')
+    $filter = (($names | ForEach-Object { "Name = '$_'" }) + "ProcessId = $PID") -join ' OR '
+    $processes = @(Get-CimInstance Win32_Process -Filter $filter -Property ProcessId,Name,ExecutablePath -ErrorAction Stop | ForEach-Object {
         [pscustomobject]@{ Id=[int]$_.ProcessId; Name=[string]$_.Name; Path=[string]$_.ExecutablePath }
     })
     $listeners = @(Get-NetTCPConnection -State Listen -ErrorAction Stop |
@@ -116,10 +121,14 @@ function Invoke-SuiteLaunch([string]$Scout,[string]$Hud,[bool]$OnlyPlan,[bool]$O
         if ($OnlyHud) { $plan = @($plan | Where-Object { $_.Name -eq $hudName }) }
         if ($OnlyPlan) { return $plan }
         foreach ($item in $plan) {
-            # Reobserve before each launch; do not trust a stale port snapshot.
+            # HUD-only already took its final observation under the mutex.
+            # There was no intervening launch. The full suite still reobserves
+            # before each application because starting Scout changes ownership.
             if ($Advanced -and (Resolve-AdvancedHud $Hud) -ine $hudPath) { throw 'Advanced HUD installation changed during launch. Try again.' }
-            $current = @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation) $RequiredScoutPid $Advanced |
-                Where-Object { $_.Name -eq $item.Name })[0]
+            $current = if ($OnlyHud) { $item } else {
+                @(Get-SuitePlan $scoutPath $hudPath (Get-SuiteObservation) $RequiredScoutPid $Advanced |
+                    Where-Object { $_.Name -eq $item.Name })[0]
+            }
             if ($current.Action -eq 'launch') {
                 if ($Advanced -and $current.Name -eq $hudName) {
                     # Use the official shortcut target; never execute the

@@ -102,11 +102,12 @@ class CandidateHud(hud.MongrelHudApp):
     def _refresh_voice_pack_status(self):
         super()._refresh_voice_pack_status()
         root=self._kokoro_read_root()
-        with self.voice_pack_lock:
-            if (not self.voice_pack_status.get("active") and self.voice_pack_status.get("installed")
-                    and root!=self._kokoro_install_root()):
-                self.voice_pack_status.update(message="Using existing Stable HUD Kokoro voice pack.",
-                    installedBytes=self._directory_size(root))
+        if root!=self._kokoro_install_root():
+            size=self._directory_size(root)
+            with self.voice_pack_lock:
+                if not self.voice_pack_status.get("active") and self.voice_pack_status.get("installed"):
+                    self.voice_pack_status.update(message="Using existing Stable HUD Kokoro voice pack.",
+                        installedBytes=size)
 
     def remove_voice_pack(self):
         with self.voice_pack_lock:
@@ -421,6 +422,29 @@ class CandidateHud(hud.MongrelHudApp):
             finally:
                 self.candidate_supervisor.stop()
 
+class BackgroundMdns:
+    """LAN discovery is optional and must never delay the usable HUD window."""
+    def __init__(self,start,stop):
+        self.stop_service=stop
+        self.lock=threading.Lock()
+        self.closed=False
+        self.handle=None
+        def run():
+            handle=start()
+            with self.lock:
+                if not self.closed:
+                    self.handle=handle
+                    return
+            stop(handle)
+        self.thread=threading.Thread(target=run,name="CandidateHudMdns",daemon=True)
+        self.thread.start()
+
+    def close(self):
+        with self.lock:
+            self.closed=True
+            handle,self.handle=self.handle,None
+        if handle is not None:self.stop_service(handle)
+
 def run_live(sidecar,layout,takeover,*,user_runtime=None):
     # Reserve the existing controller port BEFORE creating a HUD instance,
     # which starts background workers. Never run alongside the stable HUD.
@@ -435,10 +459,10 @@ def run_live(sidecar,layout,takeover,*,user_runtime=None):
         threading.Thread(target=app.poll_scout,name="CandidateHudScoutPoll",daemon=True).start()
         threading.Thread(target=server.serve_forever,name="CandidateHudController",daemon=True).start()
         serving=True
-        mdns=hud._start_mdns_service()
+        mdns=BackgroundMdns(hud._start_mdns_service,hud._stop_mdns_service)
         app.start_gui()
     finally:
-        hud._stop_mdns_service(mdns)
+        if mdns is not None:mdns.close()
         if serving: server.shutdown()
         server.server_close()
 
