@@ -44,6 +44,34 @@ pruning or website upload occurs.
   production starts another session. Sessions before this upgrade are not
   backfilled from the historic journal.
 
+## Location and commodity comparisons
+
+The Mining page also compares the latest 100 recorded session checkpoints
+(or all available if fewer). Only ended sessions with genuine refinery
+output participate. The history itself is still retained independently and
+paginated; no older history is deleted. The comparison sample is independent
+of the current history page.
+
+- Compare all refinery sessions, ship-only, surface-only (including Rhino),
+  confirmed Rhino-only, or mixed ship/surface sessions. Confirmed Rhino-only
+  excludes other/unknown SRV production and mixed ship/surface runs.
+- The top four observed systems and commodities are ranked by actual recorded
+  refined tonnage. Switching the system ordering to repeated rate shows up
+  to four systems with at least two completed sessions lasting 60 seconds or
+  longer. Each system row identifies the number of contributing rate samples.
+- A rate uses total eligible refined tonnage divided by total eligible elapsed
+  session time, not a mean of individual rates. Shorter sessions still count
+  toward output but do not contribute to either side of the rate calculation.
+  Commodity rows intentionally do not assign all session time to each mineral.
+- Active, interrupted, collection-only, purchased and transferred cargo do not
+  participate in comparisons. Rates are observed session productivity, not
+  a guaranteed yield, deposit-specific ranking, or forecast of future earnings.
+- Existing Build 230 checkpoint records immediately qualify without schema
+  changes. The latest 100 sample is read on the journal worker, with a separate
+  30-second cache invalidated by new/finalized checkpoints. The results are
+  scoped to the same commander and journal folder, and are never shared or
+  written into squadron reporting or the HUD bridge.
+
 ## Storage and boundaries
 
 Archive file: `mining-history-v1.sqlite3` under Scout's existing local

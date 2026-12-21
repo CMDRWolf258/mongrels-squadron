@@ -135,6 +135,18 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .mining-toolbar h2{margin:0}.mining-toolbar .operations-actions{margin:0}
 .mining-live-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .mining-live-grid .card{padding:12px;min-width:0}.mining-live-grid strong{display:block;font-size:20px}
+.mining-compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}
+.mining-compare-grid>section{min-width:0}.mining-compare-grid h3{margin:0 0 9px;font-size:15px}
+.mining-compare-list{display:grid;gap:10px}
+.mining-compare-line{min-width:0;border-bottom:1px solid var(--line);padding:0 0 9px}
+.mining-compare-line>div:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.mining-compare-line strong{overflow-wrap:anywhere}.mining-compare-line>div:first-child>strong:last-child{white-space:nowrap;color:var(--accent)}
+.mining-compare-line .mining-rate-track i{background:var(--good)}
+.mining-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.mining-summary>div{min-width:0;padding:10px;border:1px solid var(--line);border-radius:7px}
+.mining-summary strong{display:block;font-size:18px;overflow-wrap:anywhere}
+@media(max-width:850px){.mining-compare-grid{grid-template-columns:1fr}}
+@media(max-width:540px){.mining-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .mining-history-list{display:grid;gap:7px}
 .mining-history-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(100px,.9fr) minmax(100px,1fr);align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px;cursor:pointer;font:inherit}
 .mining-history-row:hover,.mining-history-row[aria-pressed=true]{border-color:var(--accent)}
@@ -162,6 +174,21 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 <section id="mining-intelligence" class="mining-shell hidden">
  <article class="card hidden" id="mining-live-extra"><h3>Live mining</h3><div id="mining-live-grid" class="mining-live-grid"></div></article>
+ <article class="card" id="mining-comparison">
+  <div class="mining-toolbar"><h2>Location &amp; commodity intelligence</h2><div class="operations-actions">
+   <select id="mining-compare-method" class="select" aria-label="Compare completed mining methods"><option value="all">All refinery sessions</option><option value="ship">Ship only</option><option value="surface">Surface only</option><option value="rhino">Confirmed Rhino only</option><option value="mixed">Mixed ship / surface</option></select>
+   <select id="mining-compare-order" class="select" aria-label="Rank systems by"><option value="output">Most refined</option><option value="rate">Highest repeated rate</option></select>
+  </div></div>
+  <p id="mining-compare-status" class="muted" role="status"></p>
+  <div id="mining-compare-body" class="hidden">
+   <div class="mining-summary" id="mining-compare-summary"></div>
+   <div class="mining-compare-grid">
+    <section><h3 id="mining-system-heading">Systems by refined output</h3><div id="mining-compare-systems" class="mining-compare-list"></div></section>
+    <section><h3>Commodities by refined output</h3><div id="mining-compare-commodities" class="mining-compare-list"></div></section>
+   </div>
+   <p class="muted">Rates use elapsed session time, not active mining time. Ranked rates require at least two completed sessions of 60 seconds or longer. Locations are recorded systems, not confirmed deposits.</p>
+  </div>
+ </article>
  <article class="card">
   <div class="mining-toolbar"><h2>Mining session history</h2><div class="operations-actions">
    <select id="mining-method" class="select" aria-label="Filter sessions on this page"><option value="all">All methods</option><option value="ship">Ship refinery</option><option value="surface">Surface refinery</option><option value="mixed">Mixed refinery</option><option value="collection">Collection only</option></select>
@@ -292,7 +319,36 @@ async function requestMining(action){
  try{if(!await window.pywebview.api.request(action))miningRequested=null}catch{miningRequested=null}
  drawMining();
 }
+function drawMiningComparison(h,ready){
+ const intel=ready&&h.status==="ready"?h.insights:null;
+ const method=$("mining-compare-method"),order=$("mining-compare-order");
+ const group=intel?.groups?.[method.value],rate=order.value==="rate";
+ method.disabled=!intel;order.disabled=!intel;
+ $("mining-compare-body").classList.toggle("hidden",!group?.sessions);
+ text($("mining-compare-status"),!intel?(h.status==="storage_warning"?"Comparison unavailable while local mining storage needs attention.":ready?"Comparison unavailable for the current history view.":"Waiting for mining history."):!group?.sessions?"No completed refinery sessions match this method yet.":fmt(group.sessions)+" completed refinery sessions · latest "+fmt(intel.sampled)+" of up to "+fmt(intel.window)+" recorded sessions · active and interrupted sessions excluded");
+ const summary=$("mining-compare-summary"),systems=$("mining-compare-systems"),commodities=$("mining-compare-commodities");
+ const signature=JSON.stringify([group||null,rate]);
+ if(summary.dataset.signature===signature)return;
+ summary.dataset.signature=signature;summary.replaceChildren();systems.replaceChildren();commodities.replaceChildren();
+ if(!group?.sessions)return;
+ for(const [name,value] of [["Refined output",fmt(group.tons," t")],["Weighted session rate",fmt(group.rate," t/h")],["Systems recorded",fmt(group.systemCount)]])miningValue(summary,name,value);
+ text($("mining-system-heading"),rate?"Systems by repeated session rate":"Systems by refined output");
+ function list(host,rows,metric,system){
+  const max=Math.max(1,...rows.map(r=>r[metric]||0));
+  if(!rows.length)host.append(node("p","muted",rate&&system?"More qualifying sessions are needed for a rate ranking.":"No qualifying records."));
+  for(const r of rows){
+   const line=node("div","mining-compare-line"),top=node("div"),track=node("span","mining-rate-track"),bar=node("i");
+   top.append(node("strong","",r.name),node("strong","",fmt(r[metric],metric==="rate"?" t/h":" t")));
+   const detail=fmt(r.sessions)+(r.sessions===1?" session":" sessions")+(system?(metric==="rate"?" · "+fmt(r.tons," t refined"):" · "+fmt(r.rate," t/h"))+" · "+fmt(r.rateSessions)+" rate samples":"");
+   bar.style.width=(100*(r[metric]||0)/max)+"%";track.append(bar);line.append(top,node("span","muted",detail),track);host.append(line);
+  }
+ }
+ list(systems,rate?group.fastest:group.systems,rate?"rate":"tons",true);
+ list(commodities,group.commodities,"tons",false);
+}
 function initMining(){
+ $("mining-compare-method").addEventListener("change",()=>drawMining());
+ $("mining-compare-order").addEventListener("change",()=>drawMining());
  $("mining-method").addEventListener("change",()=>{miningSelected="";drawMining()});
  $("mining-latest").addEventListener("click",()=>requestMining("mining_history_refresh"));
  $("mining-newer").addEventListener("click",()=>requestMining("mining_history_newer"));
@@ -301,7 +357,7 @@ function initMining(){
 function drawMining(){
  const visible=current==="Mining";$("mining-intelligence").classList.toggle("hidden",!visible);if(!visible)return;
  const h=model?.miningHistory||{},live=model?.miningLive||null,scope=model?.commander||"";
- if(scope!==miningScope){miningSelected="";miningRequested=null;miningScope=scope;$("mining-method").value="all"}
+ if(scope!==miningScope){miningSelected="";miningRequested=null;miningScope=scope;$("mining-method").value="all";$("mining-compare-method").value="all";$("mining-compare-order").value="output"}
  const ready=["ready","storage_warning"].includes(h.status),page=h.page||0;
  if(miningRequested&&(page!==miningRequested.page||performance.now()>miningRequested.until||!ready))miningRequested=null;
  $("mining-latest").disabled=!ready||page===0||!!miningRequested;
@@ -312,6 +368,7 @@ function drawMining(){
  if(live){
   cards($("mining-live-grid"),[["Ship refined",fmt(live.shipRefinedTons," t")],["Surface refined",fmt(live.surfaceRefinedTons," t")],["Estimated time to fill",live.fillSeconds==null?"—":miningTime(live.fillSeconds),live.hold?fmt(live.hold.free," t")+" free · current ship hold":"Hold not verified"]]);
  }
+ drawMiningComparison(h,ready);
  const method=$("mining-method").value,rows=ready&&Array.isArray(h.rows)?h.rows.filter(r=>method==="all"||miningMethod(r)===method):[];
  text($("mining-history-status"),!ready?"Waiting for a complete named journal observation.":h.status==="storage_warning"?"Local mining history storage needs attention. Live mining is unaffected.":miningRequested?"Loading recorded sessions…":h.total?fmt(h.total)+" recorded sessions · Page "+(page+1)+" · Session rates include elapsed operating time":"New mining sessions will appear here after verified live refinery or surface collection events.");
  const host=$("mining-history-list");
