@@ -66,7 +66,7 @@ def local_ship_projection(snapshot):
     manifest={"used":cargo.get("count"),"updatedAt":cargo.get("timestamp")} if cargo and not inv.get("cargoAwaitingSidecar") else None
     return ship,ship_display(snapshot,ship,manifest)
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None):
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None,expedition_journal=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
@@ -147,7 +147,8 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     from hud_desktop import deck_view
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
-    return {"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
+    from expedition_journal import project as project_journal
+    result={"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
             "commander":label(view["commander"]),"ship":label(view["ship"]),"system":label(view["system"]),
             "health":label(view["health"][0]),"tone":label(view["health"][1]),
             "event":label(view["event"]),"eventTime":label(view["eventTime"]),
@@ -157,7 +158,19 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "activity":activity_view(snapshot,fresh),"location":location,"controls":control_state,
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],
-            "exploration":[label(x) for x in view["exploration"]]}
+            "exploration":[label(x) for x in view["exploration"]],
+            "expeditionJournal":project_journal(expedition_journal if fresh else None)}
+    # Preserve the qualified journal page and frame budget. Trim only display
+    # activity rows if the two independent views would exceed the wire cap.
+    if result["expeditionJournal"]["status"]=="ready":
+        while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
+            session=next((s for s in reversed(result["activity"]) if s["rows"]),None)
+            if session is None:
+                result["expeditionJournal"]={"status":"unavailable","revision":result["expeditionJournal"]["revision"]}
+                break
+            session["rows"].pop()
+            session["omitted"]+=1
+    return result
 
 def encode(value):
     raw=json.dumps(value,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")

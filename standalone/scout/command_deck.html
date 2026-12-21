@@ -98,6 +98,37 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   .tactical-info div{flex-wrap:wrap;gap:5px}
   .tactical-info strong{max-width:100%;text-align:left}
 }
+
+/* Expedition Journal: readable, category-led records at laptop sizes. */
+.journal-shell{display:grid;gap:14px;margin:14px 0;min-width:0}
+.journal-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;background:linear-gradient(120deg,#183750,#101d2c 72%)}
+.journal-heading h2{font-size:26px;margin:4px 0 8px;overflow-wrap:anywhere}
+.journal-cursor{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.journal-cursor button,.journal-filters button{padding:8px 12px}
+.journal-filters{display:flex;gap:6px;flex-wrap:wrap}
+.journal-filters button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--panel)}
+.journal-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.journal-summary .card{min-width:0;padding:12px}
+.journal-summary .metric{font-size:20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.journal-summary .muted{font-size:12px}
+.journal-value-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.journal-values{display:grid;gap:8px}
+.journal-values .journal-value-line{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.journal-value-line:last-child{border:none;padding-bottom:0}
+.journal-value-line strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.journal-credit{color:var(--good)}
+.journal-rows{display:grid;gap:8px}
+.journal-day{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.5px;margin:7px 0 1px}
+.journal-entry{display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr) minmax(0,auto);align-items:center;gap:14px;border:1px solid var(--line);border-left:3px solid var(--entry,var(--muted));border-radius:7px;background:var(--panel);padding:12px 14px;min-width:0}
+.journal-entry[data-tone=discovery]{--entry:#e9c183}.journal-entry[data-tone=biology]{--entry:#82d6a2}.journal-entry[data-tone=codex]{--entry:#c9acf5}.journal-entry[data-tone=payout]{--entry:#64dfcd}.journal-entry[data-tone=carto]{--entry:#85c7f6}
+.journal-type{font-size:12px;color:var(--entry);font-weight:700}
+.journal-entry strong{font-size:15px;display:block;overflow-wrap:anywhere}
+.journal-entry .muted{font-size:12px;overflow-wrap:anywhere;margin-top:3px}
+.journal-entry .journal-amount{text-align:right;color:var(--entry);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.journal-amount small{display:block;color:var(--muted);margin-top:3px}
+.journal-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+@media(max-width:1050px){.journal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.journal-value-grid{grid-template-columns:1fr}.journal-entry{grid-template-columns:minmax(90px,105px) minmax(0,1fr);gap:8px}.journal-entry .journal-amount{grid-column:2;text-align:left}.journal-summary .metric{font-size:18px}}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Presentation · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -106,11 +137,28 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <article class="tactical"><div class="eyebrow">02 / Local navigation</div><div class="tactical-screen"><svg viewBox="0 0 340 220" role="img" aria-label="Abstract navigation instrument, not a spatial map"><g fill="none" stroke="currentColor"><circle cx="170" cy="105" r="84" opacity=".22"/><circle cx="170" cy="105" r="62" opacity=".45" stroke-dasharray="3 6"/><circle cx="170" cy="105" r="42" opacity=".65"/><path d="M170 7V35 M170 175V205 M64 105H91 M249 105H276" opacity=".6"/><path d="M170 83L188 117L170 111L152 117Z" fill="currentColor" fill-opacity=".16" stroke-width="2"/><path d="M91 34H113 M91 34V52 M249 34H227 M249 34V52 M91 176H113 M91 176V158 M249 176H227 M249 176V158" opacity=".35"/></g><g fill="currentColor" font-size="9" letter-spacing="2"><text x="170" y="22" text-anchor="middle">NAV</text><text x="170" y="198" text-anchor="middle">LOCAL FRAME</text></g></svg><div class="tactical-caption">SCHEMATIC · NOT A STAR MAP</div></div><div class="tactical-info"><div><span class="muted">Observed system</span><strong id="tactical-system">—</strong></div><div><span class="muted">Galactic XYZ (LY)</span><strong id="tactical-coords">—</strong></div><div><span class="muted">In-game FSD target</span><strong id="tactical-target">—</strong></div><div><span class="muted">Target star class</span><strong id="tactical-class">—</strong></div><div><span class="muted">Remaining game jumps</span><strong id="tactical-jumps">—</strong></div></div></article></div>
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
-<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div><section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
+<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+<section class="journal-shell hidden" id="expedition-journal">
+ <article class="card journal-heading"><div><div class="eyebrow">Mongrel Surveyor</div><h2 id="journal-title">Expedition journal</h2><div class="muted" id="journal-dates">Local expedition records</div></div>
+ <div class="journal-cursor"><button id="journal-newer" type="button" class="action">Newer expedition</button><button id="journal-older" type="button" class="action">Older expedition</button><button id="journal-refresh" type="button" class="action">Load / refresh</button></div></article>
+ <p id="journal-status" class="muted" role="status"></p>
+ <div id="journal-content" class="hidden">
+ <div class="journal-summary" id="journal-summary"></div>
+ <div class="journal-value-grid" style="margin:12px 0">
+  <article class="card"><h3>Estimated data collected</h3><div id="journal-estimates" class="journal-values"></div><p id="journal-unpriced" class="muted"></p></article>
+  <article class="card"><h3>Recorded payouts during expedition</h3><div id="journal-payouts" class="journal-values"></div><p class="muted">Sales may include data collected before this expedition.</p></article>
+ </div>
+ <div class="section"><h2>Discovery timeline</h2></div>
+ <div class="journal-filters" id="journal-filters" aria-label="Journal category"></div>
+ <p id="journal-coverage" class="muted"></p>
+ <div class="journal-rows" id="journal-rows"></div>
+ <div class="journal-footer"><p class="muted" id="journal-page"></p><div class="journal-cursor"><button type="button" class="action" id="journal-prev">Previous page</button><button type="button" class="action" id="journal-next">Next page</button></div></div>
+ </div>
+</section><section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
 <div class="notice">Manage connections here. Protected credential entry and first reporting handoff confirmations use native dialogs.</div></main>
 <script>
 "use strict";
-const $=id=>document.getElementById(id), pages=["Dashboard","Connections","HUD","Reporting","Exploration","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▣","▤","◎","◇","➤","≡","⚙"];
+const $=id=>document.getElementById(id), pages=["Dashboard","Connections","HUD","Reporting","Exploration","Expedition Journal","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▣","▤","◎","▧","◇","➤","≡","⚙"];
 let current="Dashboard", model=null, received=0, actionBusy=false, pendingPreference=null;
 const actions={HUD:[["Launch HUD","hud_application"]],Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
 function drawActions(){
@@ -137,7 +185,7 @@ function drawActions(){
 }
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawUpdates();announceReady()});
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawUpdates();drawJournal();announceReady()});
 const text=(el,v)=>{const next=String(v??"—");if(el.textContent!==next)el.textContent=next};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){
@@ -195,6 +243,76 @@ function drawTimeline(){
   left.append(node("div","category",row.category),node("div","muted",row.time.slice(11,19)+" UTC"));
   copy.append(node("strong","",row.event),node("p","muted",row.system+" · "+row.station),node("p","muted",row.status.replaceAll("_"," ")));
   line.append(left,copy,node("div","amount",fmt(row.value,row.unit==="—"?"":" "+row.unit)));list.append(line);
+ }
+}
+const journalKinds={
+ system:["System visited","routine"],survey_complete:["Survey complete","carto"],
+ scan:["Body scanned","routine"],prior_scan:["Prior scan included","routine"],map:["Body mapped","carto"],
+ first_system:["Potential first system","discovery"],first_body:["Potential first body","discovery"],high_value:["High-value world","discovery"],
+ bio_signals:["Biological signals","biology"],bio_collection:["Species collected","biology"],first_footfall:["First-footfall indication","biology"],
+ codex:["Codex discovery","codex"],carto_sale:["Cartographics payout","payout"],bio_sale:["Vista Genomics payout","payout"]
+};
+const journalFilters=[["highlights","Highlights"],["all","All records"],["cartography","Cartography"],["biology","Biology"],["codex","Codex / phenomena"],["payouts","Payouts"]];
+let journalRequest=null,journalNotice="";
+async function requestJournal(action){
+ if(journalRequest||!window.pywebview?.api?.request)return;
+ const revision=model?.expeditionJournal?.revision||0;journalRequest={revision,until:performance.now()+5000};journalNotice="";drawJournal();
+ try{if(!await window.pywebview.api.request(action)){journalRequest=null;journalNotice="Scout is busy. Try again.";drawJournal()}}
+ catch{journalRequest=null;journalNotice="Local journal controls unavailable.";drawJournal()}
+}
+function initJournal(){
+ for(const [key,label] of journalFilters){const b=node("button","action",label);b.type="button";b.dataset.filter=key;b.addEventListener("click",()=>requestJournal("journal_filter_"+key));$("journal-filters").append(b)}
+ for(const key of ["newer","older","refresh","prev","next"]){$("journal-"+key).addEventListener("click",()=>requestJournal("journal_"+key))}
+}
+function journalValues(host,rows,paid){
+ const key=JSON.stringify(rows);if(host.dataset.signature===key)return;host.dataset.signature=key;host.replaceChildren();
+ for(const [label,value] of rows){const line=node("div","journal-value-line");line.append(node("span","muted",label),node("strong",paid?"journal-credit":"",fmt(value," Cr")));host.append(line)}
+}
+function drawJournal(){
+ const host=$("expedition-journal"),visible=current==="Expedition Journal";host.classList.toggle("hidden",!visible);
+ const data=model?.expeditionJournal||{},status=data.status||"idle",ready=status==="ready";
+ if(!ready){for(const id of ["journal-summary","journal-estimates","journal-payouts","journal-rows"]){$(id).replaceChildren();delete $(id).dataset.signature}text($("journal-coverage"),"");text($("journal-dates"),"Local expedition records");text($("journal-unpriced"),"")}
+ if(!visible)return;
+ if(journalRequest&&(data.revision!==undefined&&data.revision!==journalRequest.revision||performance.now()>=journalRequest.until)){
+  if(performance.now()>=journalRequest.until&&data.revision===journalRequest.revision)journalNotice="No journal response yet. Try Load / refresh.";
+  journalRequest=null;
+ }
+ const busy=!!journalRequest||status==="loading",api=!!window.pywebview?.api?.request;
+ $("journal-refresh").disabled=!api||busy;
+ $("journal-newer").disabled=!api||busy||!ready||data.index===0;
+ $("journal-older").disabled=!api||busy||!ready||data.index+1>=data.expeditionCount;
+ $("journal-prev").disabled=!api||busy||!ready||data.page===0;
+ $("journal-next").disabled=!api||busy||!ready||(data.page+1)*8>=data.total;
+ $("journal-content").classList.toggle("hidden",!ready);
+ text($("journal-title"),ready?("Expedition "+(data.index===0?"· Most recent":"· Archive "+(data.index+1))):"Expedition journal");
+ text($("journal-dates"),ready?(data.startedAt.slice(0,10)+" · "+(data.endedAt?"Completed "+data.endedAt.slice(0,10):"Active")+" · "+(data.index+1)+" of "+data.expeditionCount):"Local expedition records");
+ text($("journal-status"),busy?"Reading local expedition records…":journalNotice||({idle:"Load an expedition to review its observations.",identity_unverified:"Waiting for a complete named commander journal.",no_ledger:"Enable persistent Surveyor to create a local expedition ledger.",no_expeditions:"Start an expedition using your existing HUD exploration controls.",unavailable:"Journal records are temporarily unavailable. Try refreshing."}[status]||""));
+ if(!ready){$("journal-rows").replaceChildren();$("journal-rows").dataset.signature="";return}
+ const totals=data.summary||{};
+ cards($("journal-summary"),[["Recorded systems",fmt(totals.systems),""],["Body scans",fmt(totals.scans),""],["Mapped bodies",fmt(totals.maps),""],["Completed specimens",fmt(totals.specimens),""]]);
+ journalValues($("journal-estimates"),[["Cartography",totals.cartoEstimate],["Biology · recorded base",totals.bioBase]],false);
+ journalValues($("journal-payouts"),[["Universal Cartographics",totals.cartoPaid],["Vista Genomics",totals.bioPaid]],true);
+ text($("journal-unpriced"),totals.unpricedBio?totals.unpricedBio+" completed specimens without known base values.":"Estimates exclude possible bonuses and excluded data.");
+ text($("journal-coverage"),data.detailCount?"Detailed milestones recorded after the journal update; earlier credited observations are retained.":"Earlier credit and sales records only; detailed discoveries were not recorded.");
+ for(const button of $("journal-filters").children){button.disabled=!api||busy;button.setAttribute("aria-pressed",String(button.dataset.filter===data.category))}
+ const start=data.page*8+1,end=Math.min((data.page+1)*8,data.total);
+ text($("journal-page"),data.total?start+"–"+end+" of "+data.total+" matching records":"No matching records");
+ const rows=data.rows||[],list=$("journal-rows"),signature=JSON.stringify(rows);
+ if(list.dataset.signature===signature)return;list.dataset.signature=signature;list.replaceChildren();
+ if(!rows.length){list.append(node("p","muted","No observations in this category."));return}
+ let day="";
+ for(const row of rows){
+  const type=journalKinds[row.kind];if(!type)continue;
+  const date=row.time.slice(0,10);if(date!==day){day=date;list.append(node("div","journal-day",date))}
+  const line=node("div","journal-entry");line.dataset.tone=type[1];
+  const meta=node("div"),copy=node("div"),value=node("div","journal-amount");
+  meta.append(node("div","journal-type",type[0]),node("div","muted",row.time.slice(11,19)+" UTC"));
+  const place=row.body||row.system||"Recorded sale";
+  copy.append(node("strong","",place));if(row.body&&row.system&&row.system!==row.body)copy.append(node("div","muted",row.system));
+  if(row.detail)copy.append(node("div","muted",row.detail));
+  if(row.amount!==null){value.append(node("strong","",fmt(row.amount," Cr")),node("small","",row.excluded?"Excluded from estimate":type[1]==="payout"?"Actual payout":"Recorded estimate"))}
+  else if(row.kind==="bio_collection")value.append(node("small","","Base unknown"));
+  line.append(meta,copy,value);list.append(line);
  }
 }
 let hudRequestUntil=0;
@@ -491,12 +609,12 @@ function draw(){
  if(current==="Dashboard"||!model)drawDashboard(m);
  const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Destination","Next waypoint","Remaining","Completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
  cards($("page-cards"),rows);
- text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":"Live observation view. Protected operations require explicit confirmation.");
- syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();
+ text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":"Live observation view. Protected operations require explicit confirmation.");
+ syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
-for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();window.scrollTo(0,0)});$("nav").append(b)}
+for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
 window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw();announceReady()};
 setInterval(()=>{if(model&&performance.now()-received>6000){model=null;draw()}},1000);
-initPreferences();initTimeline();initFeed();initOperations();draw();drawActions();
+initPreferences();initTimeline();initFeed();initOperations();initJournal();draw();drawActions();
 </script></body></html>

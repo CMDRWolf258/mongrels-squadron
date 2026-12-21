@@ -1288,6 +1288,16 @@ class Surveyor:
                     occurred_at TEXT NOT NULL, base INTEGER,
                     PRIMARY KEY(expedition_id,address,body_id,species_id)
                 );
+                -- Additive local expedition observation journal. No credit/accounting writes.
+                CREATE TABLE IF NOT EXISTS expedition_log (
+                    expedition_id INTEGER NOT NULL, kind TEXT NOT NULL,
+                    item_key TEXT NOT NULL, occurred_at TEXT NOT NULL,
+                    address TEXT NOT NULL, system_name TEXT NOT NULL,
+                    body_id TEXT NOT NULL, body_name TEXT NOT NULL, detail TEXT NOT NULL,
+                    PRIMARY KEY(expedition_id,kind,item_key)
+                );
+                CREATE INDEX IF NOT EXISTS ix_expedition_log_time
+                    ON expedition_log(expedition_id,occurred_at);
                 CREATE TABLE IF NOT EXISTS carto_reference (
                     commander TEXT NOT NULL,
                     address TEXT NOT NULL,
@@ -1612,6 +1622,29 @@ class Surveyor:
             "valueMeaning": "estimated_new_scan_and_mapping_gains_not_guaranteed_unsold",
         }
 
+    @staticmethod
+    def _record_expedition_log(conn, session, kind, key, timestamp, address, system_name,
+                               body_id="", body_name="", detail=""):
+        """Store only explicit live observations, deduplicated within an expedition.
+
+        No raw journal payload, no synthetic payout, no retroactive discoveries.
+        The authoritative scan/bio credits and sales remain in their original tables.
+        """
+        if session is None or not timestamp or not key:
+            return
+        try:
+            observed = datetime.fromisoformat(timestamp.replace("Z","+00:00"))
+            started = datetime.fromisoformat(session["started_at"].replace("Z","+00:00"))
+            if observed.tzinfo is None or started.tzinfo is None or observed <= started:
+                return
+        except (ValueError,TypeError,AttributeError):
+            return
+        conn.execute(
+            "INSERT OR IGNORE INTO expedition_log VALUES (?,?,?,?,?,?,?,?,?)",
+            (session["id"], kind, key, timestamp, address, _text(system_name)[:180],
+             _text(body_id)[:80], _text(body_name)[:180], _text(detail)[:180]),
+        )
+
     def apply(self, commander: str, event: Mapping[str, Any], fallback_system: str = "",
               fallback_address: Any = None, *, historic: bool = False,
               position: Any = None) -> dict[str, Any] | None:
@@ -1677,6 +1710,24 @@ class Surveyor:
                 system["explorationVisitStartedAt"] = timestamp
             if timestamp and timestamp >= _text(system.get("lastObservedAt")):
                 system["lastObservedAt"] = timestamp
+            # Future live observations only. Existing migrations remain read-only
+            # evidence in the journal browser; don't manufacture discovery history.
+            log_session = self._active_expedition(conn, commander) if inserted and not historic else None
+            def log(kind, key, body_id="", body_name="", detail=""):
+                self._record_expedition_log(conn, log_session, kind, key, timestamp,
+                                            address, name, body_id, body_name, detail)
+            if log_session is not None:
+                if kind in {"FSDJump", "CarrierJump", "Location"}:
+                    log("system", address)
+                if kind == "CodexEntry":
+                    # Codex events may have no body ID (space-based phenomena).
+                    entry = _text(event.get("Name_Localised") or event.get("Name"))[:120]
+                    category = _text(event.get("SubCategory_Localised") or event.get("Category_Localised")
+                                     or event.get("SubCategory") or event.get("Category"))[:60]
+                    if entry:
+                        codex_body=_text(event.get("BodyID"))
+                        log("codex", address + ":" + codex_body + ":" + entry, codex_body,
+                            _text(event.get("BodyName")), " · ".join(x for x in (entry,category) if x))
             if kind == "FSSDiscoveryScan":
                 count = _int(event.get("BodyCount"))
                 if count is not None and count >= 0:
@@ -1687,6 +1738,8 @@ class Surveyor:
                 count = _int(event.get("Count"))
                 if count is not None:
                     system["bodyCount"] = count
+                log("survey_complete", address,
+                    detail=f"{count} reported bodies" if count is not None and count>=0 else "")
             revalue_systems = set()
             if kind in {"SellExplorationData", "MultiSellExplorationData"}:
                 amount = _int(event.get("TotalEarnings"))
@@ -1721,6 +1774,7 @@ class Surveyor:
                     # body's personal observation state. Prior scans are never
                     # counted a second time by re-scanning a known system.
                     prior = _body_view(body)
+                    prior_footfall = body.get("ourFirstFootfall") is True
                     body["bodyId"] = body_id
                     body["systemAddress"] = address
                     body["name"] = _text(event.get("BodyName")) or body.get("name", "")
@@ -1821,6 +1875,28 @@ class Surveyor:
                                 for s in signals if isinstance(s, Mapping)
                             ]
                     self._save(conn, "bodies", commander, address, body, body_id)
+                    if log_session is not None:
+                        body_key = address + ":" + body_id
+                        title = body.get("name") or ("Body " + body_id)
+                        if kind == "Scan" and body.get("personallyScanned") and not prior.get("personallyScanned"):
+                            viewed = _body_view(body)
+                            planet = _text(viewed.get("planetClass"))
+                            if event.get("WasDiscovered") is False:
+                                first_kind = "first_system" if _primary_arrival_star(body,name) else "first_body"
+                                log(first_kind, address if first_kind=="first_system" else body_key, body_id,title)
+                            if planet and (planet.casefold() in {"earthlike body","earth-like world","water world","ammonia world"}
+                                           or (type(viewed.get("mappingGainMin")) is int and viewed["mappingGainMin"] >= 1000000)):
+                                low,high=viewed.get("mappingGainMin"),viewed.get("mappingGainMax")
+                                detail=planet
+                                if type(low) is int and type(high) is int and 0<low<=high:
+                                    detail+=f" · DSS est. {low:,}–{high:,} Cr"
+                                log("high_value",body_key,body_id,title,detail)
+                        if kind in {"FSSBodySignals","SAASignalsFound"} and isinstance(event.get("Signals"),list):
+                            count = _bio_signal_count(body)
+                            if count > 0:
+                                log("bio_signals",body_key,body_id,title,f"{count} biological signals")
+                        if kind in {"Disembark","ScanOrganic"} and body.get("ourFirstFootfall") is True and not prior_footfall:
+                            log("first_footfall",body_key,body_id,title)
                     if (not historic and address == active and timestamp
                             and timestamp >= _text(system.get("explorationVisitStartedAt"))):
                         # Flags in the new Scan event are stronger evidence than
@@ -1876,6 +1952,13 @@ class Surveyor:
                                 "VALUES (?,?,?,?,?,?,?)",
                                 (session["id"], digest, address, body_id, timestamp, kind, amount),
                             )
+                        elif log_session is not None and kind in {"Scan","SAAScanComplete"}:
+                            # Preserve genuinely new but unvalued observations, not
+                            # duplicate the credit rows that the browser already uses.
+                            scanned = kind=="Scan" and not prior.get("personallyScanned") and after.get("personallyScanned")
+                            mapped = kind=="SAAScanComplete" and not prior.get("personallyMapped")
+                            if scanned or mapped:
+                                log("scan" if scanned else "map",address+":"+body_id,body_id,body.get("name"))
             self._save(conn, "systems", commander, address, system)
             for touched in revalue_systems:
                 self._revalue_system(conn, commander, touched)
