@@ -98,6 +98,9 @@ def _live_exploration_alerts(system: Mapping[str, Any],
     return corrected
 
 
+DISCOVERY_ALERT_KINDS = ("first_discovery_system", "first_discovery_body", "hmc_bio", "bio_signals", "high_value_body")
+
+
 def _exploration_alert_counts(system: Mapping[str, Any],
                               bodies: list[dict[str, Any]]) -> dict[str, int]:
     """Lifetime of the current live visit only; adjust a legacy primary-A cue.
@@ -105,7 +108,7 @@ def _exploration_alert_counts(system: Mapping[str, Any],
     Preserve the counter even when its older detail rows have rolled off the
     local 512-entry cap. An old 32-entry visit can only count what survived.
     """
-    kinds = ("first_discovery_system", "first_discovery_body", "hmc_bio")
+    kinds = DISCOVERY_ALERT_KINDS
     rows = system.get("explorationAlerts")
     rows = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
     stored = system.get("explorationAlertCounts")
@@ -124,18 +127,36 @@ def _exploration_alert_counts(system: Mapping[str, Any],
                 and _primary_arrival_star(body, _text(system.get("name")))):
             counts["first_discovery_body"] = max(0, counts["first_discovery_body"] - 1)
             counts["first_discovery_system"] += 1
-    return counts
+    return {key:value for key,value in counts.items() if key in kinds[:3] or value}
 
 
 def _record_exploration_alert(system: dict[str, Any], kind: str, body: Mapping[str, Any],
-                              timestamp: str) -> None:
-    """One alert per body/kind on this visit; bounded per-system local storage."""
+                              timestamp: str, details: Mapping[str, Any] | None = None) -> None:
+    """One alert per discovery category/body this visit; bounded local storage."""
     body_id = _text(body.get("bodyId"))
-    if not body_id:
+    if not body_id or not timestamp or not _text(body.get("name")) or kind not in DISCOVERY_ALERT_KINDS:
         return
     entries = system.get("explorationAlerts")
     entries = list(entries) if isinstance(entries, list) else []
     alert_id = kind + ":" + body_id
+    # A signal may precede the body's class. Upgrade the existing biological
+    # entry in place if later journal data identifies it as HMC; never count it twice.
+    if kind in {"bio_signals", "hmc_bio"}:
+        existing = next((row for row in entries if isinstance(row, dict)
+                         and row.get("bodyId") == body_id and row.get("kind") in {"bio_signals","hmc_bio"}), None)
+        if existing is not None:
+            if existing.get("kind") == "bio_signals" and kind == "hmc_bio":
+                counts = system.get("explorationAlertCounts")
+                if not isinstance(counts, dict):
+                    counts = {key:sum(isinstance(row,dict) and row.get("kind")==key for row in entries)
+                              for key in DISCOVERY_ALERT_KINDS}
+                counts["bio_signals"] = max(0, int(counts.get("bio_signals") or 0)-1)
+                counts["hmc_bio"] = max(0, int(counts.get("hmc_bio") or 0))+1
+                system["explorationAlertCounts"] = counts
+                existing.update(kind=kind,id=alert_id)
+            existing["biologicalSignals"] = max(int(existing.get("biologicalSignals") or 0), _bio_signal_count(body))
+            system["explorationAlerts"] = entries
+            return
     if any(isinstance(row, Mapping) and row.get("id") == alert_id for row in entries):
         return
     # Backfill counts for a live visit started by the previous Scout release.
@@ -145,7 +166,7 @@ def _record_exploration_alert(system: dict[str, Any], kind: str, body: Mapping[s
     if not isinstance(counts, dict):
         counts = {key: sum(isinstance(entry, Mapping) and entry.get("kind") == key
                            for entry in entries)
-                  for key in ("first_discovery_system", "first_discovery_body", "hmc_bio")}
+                  for key in DISCOVERY_ALERT_KINDS}
     counts[kind] = max(0, int(counts.get(kind) or 0)) + 1
     system["explorationAlertCounts"] = counts
     entries.append({
@@ -153,10 +174,11 @@ def _record_exploration_alert(system: dict[str, Any], kind: str, body: Mapping[s
         "kind": kind,
         "bodyId": body_id,
         "name": _text(body.get("name"))[:140],
-        "biologicalSignals": _bio_signal_count(body) if kind == "hmc_bio" else 0,
+        "biologicalSignals": _bio_signal_count(body) if kind in {"hmc_bio","bio_signals"} else 0,
         "timestamp": timestamp,
         "isFirstFootfallConfirmed": False,
         "speciesConfirmed": False,
+        **(dict(details) if details else {}),
     })
     system["explorationAlerts"] = entries[-512:]
 
@@ -1572,6 +1594,8 @@ class Surveyor:
                 system["name"] = name
             system["address"] = address
             timestamp = _text(event.get("timestamp"))
+            if not historic and kind in {"FSDJump", "CarrierJump", "Location"}:
+                system["explorationVisitStartedAt"] = timestamp
             if timestamp and timestamp >= _text(system.get("lastObservedAt")):
                 system["lastObservedAt"] = timestamp
             if kind == "FSSDiscoveryScan":
@@ -1718,7 +1742,8 @@ class Surveyor:
                                 for s in signals if isinstance(s, Mapping)
                             ]
                     self._save(conn, "bodies", commander, address, body, body_id)
-                    if not historic and address == active:
+                    if (not historic and address == active and timestamp
+                            and timestamp >= _text(system.get("explorationVisitStartedAt"))):
                         # Flags in the new Scan event are stronger evidence than
                         # old persisted flags. Don't replay previous first claims.
                         if (kind == "Scan" and event.get("WasDiscovered") is False
@@ -1727,8 +1752,24 @@ class Surveyor:
                                           if _primary_arrival_star(body, _text(system.get("name")))
                                           else "first_discovery_body")
                             _record_exploration_alert(system, first_kind, body, timestamp)
-                        if kind in {"Scan", "FSSBodySignals", "SAASignalsFound"} and _hmc_bio_alert(body):
-                            _record_exploration_alert(system, "hmc_bio", body, timestamp)
+                        if kind == "Scan" and body.get("scanType") not in {"NavBeaconDetail","External"} and not body.get("personallyMapped"):
+                            viewed = _body_view(body)
+                            planet = _text(viewed.get("planetClass"))
+                            low,high = viewed.get("mappingGainMin"),viewed.get("mappingGainMax")
+                            if planet and (planet.casefold() in {"earthlike body","earth-like world","water world","ammonia world"}
+                                           or type(low) is int and low >= 1000000):
+                                details = {"planetClass":planet}
+                                if type(low) is int and type(high) is int and 0 < low <= high:
+                                    details.update(dssGainMin=low,dssGainMax=high)
+                                _record_exploration_alert(system,"high_value_body",body,timestamp,details)
+                        # A new FSS/DSS signals event, not an old scan timestamp,
+                        # is the authoritative discovery. A subsequent personal
+                        # scan may upgrade an existing generic biological entry.
+                        signals_live = kind in {"FSSBodySignals","SAASignalsFound"} and isinstance(event.get("Signals"),list)
+                        bio_already = any(isinstance(row,dict) and row.get("bodyId")==body_id and row.get("kind") in {"bio_signals","hmc_bio"}
+                                          for row in system.get("explorationAlerts") or [])
+                        if (signals_live or kind=="Scan" and bio_already) and _bio_signal_count(body)>0:
+                            _record_exploration_alert(system,"hmc_bio" if _hmc_bio_alert(body) else "bio_signals",body,timestamp)
                     if not historic and kind in {"Scan", "SAAScanComplete"} and address == active:
                         system["lastSurveyedBodyId"] = body_id
                     revalue_systems.add(address)
@@ -1971,6 +2012,7 @@ class Surveyor:
             "discoveryStatus": discovery,
             "intelligence": current.get("intelligence") if current else None,
             "eddiscoveryHistory": current.get("eddiscoveryHistory") if current else None,
+            "explorationAlertSchema": 2,
             "explorationAlerts": _live_exploration_alerts(current, bodies) if current else [],
             "explorationAlertCounts": _exploration_alert_counts(current, bodies) if current else {},
             "knownBodies": len(countable_bodies),

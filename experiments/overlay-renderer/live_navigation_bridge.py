@@ -14,7 +14,7 @@ from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
 from mining_frame import target_projection
-from survey_frame import survey_frame
+from survey_frame import survey_frame, DiscoveryAlertQueue
 from combat_frame import combat_frame, sanitize_bounties
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
@@ -191,6 +191,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_body=master and want("bodyIntelligence",False)
     show_discoveries=master and want("discoveryAlerts",False)
     show_discovery_log=master and want("discoveryLog",False)
+    limit_reader=getattr(app,"discovery_log_limit",None)
+    discovery_limit=limit_reader() if show_discovery_log and callable(limit_reader) else "10"
     show_mining=panel_enabled(app,"surface",studio_selected=unified) if unified and want("miningCompass",surface_mode) else False
     show_carrier=panel_enabled(app,"navcarrier",studio_selected=unified) if unified and carrier else False
     show_own=panel_enabled(app,"own",studio_selected=unified) if want("own",combat) else False
@@ -205,6 +207,13 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
         frame = capture_navigation(app)
+        discovery_queue=getattr(app,"_advanced_discovery_queue",None)
+        if show_discoveries and discovery_queue is None:
+            discovery_queue=app._advanced_discovery_queue=DiscoveryAlertQueue()
+        elif not show_discoveries:
+            # Keep visit-local resting/queued alerts across profile toggles;
+            # only a new verified visit resets them.
+            discovery_queue=None
         if frame["connected"]:
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
@@ -214,7 +223,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                     if key in mining:
                         frame[key]=mining[key]
             if (show_survey or show_exploration or show_biology or show_body or show_discoveries or show_discovery_log) and mapping(app.target_scan_status).get("phase")!="capturing":
-                survey=survey_frame(app.snapshot.data,connected=True,age=age)
+                survey=survey_frame(app.snapshot.data,connected=True,age=age,discovery_queue=discovery_queue,
+                    discovery_clock=time.monotonic(),discovery_log_limit=discovery_limit)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
             if (show_own or show_target) and mapping(app.target_scan_status).get("phase")!="capturing":

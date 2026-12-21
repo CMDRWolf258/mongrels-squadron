@@ -42,7 +42,10 @@ def sanitize_overview(value):
 
 # Only explicit local journal observations are shown. This layer never
 # infers a first footfall, a purchaseable payout or the identity of a species.
-DISCOVERY_KINDS=("first_discovery_system","first_discovery_body","hmc_bio")
+DISCOVERY_KINDS=("first_discovery_system","first_discovery_body","hmc_bio","bio_signals","high_value_body")
+ALERT_WEIGHT={"first_discovery_system":3,"high_value_body":2,"hmc_bio":1,"bio_signals":1}
+MAX_DISCOVERY_LOG=40
+ALERT_SECONDS=12
 ROSTER_STATUS=("completed","sampling","identified","genus_confirmed","possible_genus")
 ROSTER_COVERAGE=("identified_species","partial_habitat_catalog","unfiltered_published_genus","unmodeled_genus")
 def sanitize_roster(value):
@@ -191,40 +194,47 @@ def _body_intel(selection):
         if None not in counts:out["bioSignals"]=sum(counts)
     return sanitize_body(out,False)
 
+def _discovery_event(value):
+    r=mapping(value);kind=r.get("kind");name=label(r.get("name"));stamp=observed_time(r.get("timestamp"))
+    if kind not in DISCOVERY_KINDS or not name or stamp is None:return None
+    out={"kind":kind,"name":name,"timestamp":stamp.isoformat()}
+    if kind in ("hmc_bio","bio_signals"):
+        signals=integer(r.get("signals"),1,1000000)
+        if signals is None:return None
+        out["signals"]=signals
+    if kind=="high_value_body":
+        planet=label(r.get("planetClass"));gain=_gain(r,"dssGainMin","dssGainMax")
+        if not planet:return None
+        out["planetClass"]=planet
+        if gain:out.update(dssGainMin=gain[0],dssGainMax=gain[1])
+    return out
+
+def _discovery_key(row):
+    # A generic signal can be refined to HMC without triggering a second alert.
+    return ("bio" if row["kind"] in ("bio_signals","hmc_bio") else row["kind"],row["name"].casefold())
+
+def _discovery_rows(raw,limit):
+    if not isinstance(raw,list) or len(raw)>limit:return None
+    rows={}
+    for item in raw:
+        row=_discovery_event(item)
+        if row:
+            key=_discovery_key(row)
+            if key not in rows or row["kind"]=="hmc_bio":rows[key]=row
+    return list(rows.values())
+
 def sanitize_discoveries(value,historical):
     if historical:return None
-    r=mapping(value);raw=r.get("events")
-    if not isinstance(raw,list) or len(raw)>3:return None
-    events=[];seen=set()
-    for item in raw:
-        v=mapping(item);kind=v.get("kind");name=label(v.get("name"));stamp=observed_time(v.get("timestamp"))
-        if kind not in DISCOVERY_KINDS or not name or stamp is None or (kind,name.casefold()) in seen:continue
-        out={"kind":kind,"name":name,"timestamp":stamp.isoformat()};seen.add((kind,name.casefold()))
-        if kind=="hmc_bio":
-            signals=integer(v.get("signals"),1,1000000)
-            if signals is None:continue
-            out["signals"]=signals
-        events.append(out)
+    r=mapping(value);events=_discovery_rows(r.get("events"),3)
+    if events is None:return None
     result={"events":events}
-    # The compact log retains up to ten independently validated visit events.
-    if isinstance(r.get("log"),list) and len(r["log"])<=10:
-        log=[];keys=set()
-        for item in r["log"]:
-            row=sanitize_discoveries({"events":[item]},False)["events"]
-            if row:
-                key=(row[0]["kind"],row[0]["name"].casefold())
-                if key not in keys:log+=row;keys.add(key)
-        result["log"]=log
-    banner=mapping(r.get("banner"));kind=banner.get("kind");name=label(banner.get("name"));stamp=observed_time(banner.get("timestamp"))
-    if kind in ("first_discovery_system","hmc_bio","bio_signals","high_value_body") and name and stamp:
-        out={"kind":kind,"name":name,"timestamp":stamp.isoformat()}
-        signals=integer(banner.get("signals"),1,1000000)
-        gain=_gain(banner,"dssGainMin","dssGainMax")
-        planet=label(banner.get("planetClass"))
-        if signals is not None:out["signals"]=signals
-        if gain:out.update(dssGainMin=gain[0],dssGainMax=gain[1])
-        if planet:out["planetClass"]=planet
-        if kind not in ("hmc_bio","bio_signals") or signals is not None:result["banner"]=out
+    log=_discovery_rows(r.get("log"),MAX_DISCOVERY_LOG)
+    if log is not None:result["log"]=log
+    banner=_discovery_event(r.get("banner"))
+    if banner and banner["kind"] in ALERT_WEIGHT:
+        phase=mapping(r.get("banner")).get("phase")
+        if phase in ("active","dim"):banner["phase"]=phase
+        result["banner"]=banner
     count=integer(r.get("count"),len(events),1000000)
     if count is not None:result["count"]=count
     target=mapping(r.get("valuable"))
@@ -232,22 +242,61 @@ def sanitize_discoveries(value,historical):
     if name and gain and gain[0]>=200000:result["valuable"]={"name":name,"dssGainMin":gain[0],"dssGainMax":gain[1]}
     return result
 
-def _discoveries(survey,advisor,historical,now):
+class DiscoveryAlertQueue:
+    """Source-side visit-local, sequential alerts. Only allowlisted display
+    events enter this state; the pipe contains one active/dimmed banner."""
+    def __init__(self):
+        self.scope=None
+        self.seen=set()
+        self.pending=[]
+        self.active=None
+        self.last=None
+        self.started=0
+
+    def update(self,scope,events,now,clock):
+        changed=scope!=self.scope
+        initial=self.scope is None
+        if changed:
+            self.scope=scope
+            self.seen.clear();self.pending.clear()
+            self.active=self.last=None
+        majors={_discovery_key(r):r for r in events if r["kind"] in ALERT_WEIGHT}
+        # Refresh pending/active descriptions in place (e.g. bio -> HMC)
+        # without resetting their twelve-second allocation.
+        self.pending=[majors.get(_discovery_key(r),r) for r in self.pending]
+        if self.active:self.active=majors.get(_discovery_key(self.active),self.active)
+        if self.last:self.last=majors.get(_discovery_key(self.last),self.last)
+        new=[r for key,r in majors.items() if key not in self.seen
+             and (not initial or 0<=(now-observed_time(r["timestamp"])).total_seconds()<=ALERT_SECONDS)]
+        self.seen.update(majors)
+        # New arrivals join the queue. Priority breaks ties within a batch;
+        # never interrupt a cue already showing or jump ahead of queued items.
+        new.sort(key=lambda r:(-ALERT_WEIGHT[r["kind"]],observed_time(r["timestamp"]),r["name"].casefold()))
+        self.pending.extend(new)
+        if self.active and clock-self.started>=ALERT_SECONDS:
+            self.last=self.active;self.active=None
+        if self.active is None and self.pending:
+            self.active=self.pending.pop(0);self.started=clock
+        if self.active:return {**self.active,"phase":"active"}
+        if self.last:return {**self.last,"phase":"dim"}
+        return None
+
+def _discoveries(survey,advisor,historical,now,*,queue=None,queue_scope=None,clock=None,log_limit="10"):
     if historical:return None
     raw=survey.get("explorationAlerts")
-    events=[];seen=set()
+    system=mapping(survey.get("system"));visit=observed_time(system.get("explorationVisitStartedAt"))
+    if visit is not None and visit>now:visit=None
+    events=[]
     if isinstance(raw,list) and len(raw)<=512:
         for item in raw:
-            r=mapping(item); stamp=observed_time(r.get("timestamp"))
-            if stamp is None or stamp>now or r.get("kind") not in DISCOVERY_KINDS:continue
-            row=sanitize_discoveries({"events":[{"kind":r["kind"],"name":r.get("name"),"timestamp":stamp.isoformat(),
-                "signals":r.get("biologicalSignals")}]},False)["events"]
-            if row:
-                key=(row[0]["kind"],row[0]["name"].casefold())
-                if key not in seen:events+=row;seen.add(key)
+            r=mapping(item);stamp=observed_time(r.get("timestamp"))
+            if stamp is None or stamp>now or visit is not None and stamp<visit:continue
+            cleaned=_discovery_event({**r,"signals":r.get("biologicalSignals")})
+            if cleaned:events.append(cleaned)
+    events=_discovery_rows(events,512) or []
     events.sort(key=lambda x:observed_time(x["timestamp"]),reverse=True)
     totals=mapping(survey.get("explorationAlertCounts"))
-    nums=[integer(totals.get(k),0,1000000) for k in DISCOVERY_KINDS]
+    nums=[integer(totals.get(k,0),0,1000000) for k in DISCOVERY_KINDS]
     count=max(len(events),sum(nums)) if None not in nums else len(events)
     targets=advisor.get("targets")
     valuable=None
@@ -256,35 +305,41 @@ def _discoveries(survey,advisor,historical,now):
             r=mapping(item); gain=_gain(r,"dssGainMin","dssGainMax")
             if r.get("tier")=="high" and label(r.get("name")) and gain and gain[0]>=200000:
                 valuable=r;break
-    # Only recent major observations can activate the banner. Routine
-    # first-body candidates belong solely in the log.
-    recent=lambda stamp: stamp is not None and 0<=(now-stamp).total_seconds()<=12
-    highlights=[r for r in events if r["kind"] in ("first_discovery_system","hmc_bio")
-                and recent(observed_time(r["timestamp"]))]
-    system=mapping(survey.get("system"))
+    # Older Scout versions do not persist broad bio/high-value discoveries.
+    # Preserve the previous recent-body alert behavior as a compatibility
+    # fallback only. Don't backfill historical scans into the new visit log.
+    candidates=list(events)
+    recent=lambda stamp: stamp is not None and 0<=(now-stamp).total_seconds()<=ALERT_SECONDS
     bodies=survey.get("bodies")
-    if isinstance(bodies,list) and len(bodies)<=1000:
+    if survey.get("explorationAlertSchema")!=2 and isinstance(bodies,list) and len(bodies)<=1000:
         for item in bodies:
             r=mapping(item);when=observed_time(r.get("lastDataAcquiredAt"))
             if (not recent(when) or address(r.get("systemAddress"))!=address(system.get("address"))
                     or not label(r.get("name")) or r.get("personallyScanned") is not True
                     or r.get("personallyMapped") is True):continue
-            name=r["name"];planet=label(r.get("planetClass"))
-            gain=_gain(r,"mappingGainMin","mappingGainMax")
+            name=r["name"];planet=label(r.get("planetClass"));gain=_gain(r,"mappingGainMin","mappingGainMax")
             if planet and (planet.casefold() in ("earthlike body","earth-like world","water world","ammonia world")
                     or gain and gain[0]>=1000000):
                 v={"kind":"high_value_body","name":name,"timestamp":when.isoformat(),"planetClass":planet}
                 if gain:v.update(dssGainMin=gain[0],dssGainMax=gain[1])
-                highlights.append(v)
+                candidates.append(v)
             signals=r.get("signals")
             if isinstance(signals,list) and len(signals)<=100:
                 nums=[integer(mapping(v).get("count"),0,1000000) for v in signals if "biolog" in str(mapping(v).get("type","")).casefold()]
-                if nums and None not in nums and 0<sum(nums)<=1000000 and not any(v["name"].casefold()==name.casefold() and v["kind"]=="hmc_bio" for v in highlights):
-                    highlights.append({"kind":"bio_signals","name":name,"timestamp":when.isoformat(),"signals":sum(nums)})
-    weight={"first_discovery_system":3,"high_value_body":2,"hmc_bio":1,"bio_signals":1}
-    banner=max(highlights,key=lambda v:(weight[v["kind"]],observed_time(v["timestamp"])),default=None)
+                if nums and None not in nums and 0<sum(nums)<=1000000:
+                    candidates.append({"kind":"bio_signals","name":name,"timestamp":when.isoformat(),"signals":sum(nums)})
+    candidates=_discovery_rows(candidates,2512) or []
+    if queue is not None and clock is not None:
+        banner=queue.update((*queue_scope, address(system.get("address")),visit),candidates,now,clock)
+    else:
+        banner=max((r for r in candidates if r["kind"] in ALERT_WEIGHT and recent(observed_time(r["timestamp"]))),
+                   key=lambda r:(ALERT_WEIGHT[r["kind"]],observed_time(r["timestamp"])),default=None)
     if not isinstance(raw,list) and valuable is None and banner is None:return None
-    log=sorted(events,key=lambda v:(v["kind"]!="first_discovery_body",observed_time(v["timestamp"])),reverse=True)[:10]
+    priority=sorted((r for r in events if r["kind"] in ALERT_WEIGHT),
+                    key=lambda r:(ALERT_WEIGHT[r["kind"]],observed_time(r["timestamp"])),reverse=True)
+    ordinary=[r for r in events if r["kind"]=="first_discovery_body"]
+    limit=int(log_limit) if log_limit in ("5","10","15") else MAX_DISCOVERY_LOG if log_limit=="all" else 10
+    log=(priority+ordinary[:limit])[:MAX_DISCOVERY_LOG]
     return sanitize_discoveries({"events":events[:3],"log":log,"count":count,"valuable":valuable,"banner":banner},False)
 
 def sanitize_biology(value,historical):
@@ -483,7 +538,7 @@ def sanitize_survey(value, frame):
         out["advisorAvailable"]=False
     return out
 
-def survey_frame(snapshot, *, connected, age, now=None):
+def survey_frame(snapshot, *, connected, age, now=None, discovery_queue=None, discovery_clock=None, discovery_log_limit="10"):
     available = fresh(connected,age)
     frame = {"schema":1,"connected":available}
     if not available:
@@ -526,7 +581,8 @@ def survey_frame(snapshot, *, connected, age, now=None):
     biology=_biology(selection,snapshot,historical,now)
     expedition=_expedition(survey,historical,now)
     body_intel=_body_intel(selection)
-    discoveries=_discoveries(survey,advisor,historical,now)
+    discoveries=_discoveries(survey,advisor,historical,now,queue=discovery_queue,
+        queue_scope=(snapshot.get("sessionId"),snapshot.get("commander")),clock=discovery_clock,log_limit=discovery_log_limit)
     advisor_available=bool(advisor)
     if not advisor_available and not (overview or biology or expedition or body_intel or discoveries is not None):return frame
     if advisor_available and advisor.get("rankingBasis")!=BASIS:return frame

@@ -258,6 +258,78 @@ disc=project(fresh)["survey"]["discoveries"]
 assert "banner" not in disc and len(disc["log"])==10
 print("Discovery alerts, bounded priority log, scoped body intelligence, biological genus certainty, native display strings, and receiver validation passed")
 
+# New Scout persists all noteworthy finds. The queue is clock-driven and
+# independent of the log's visible row limit and repeated snapshot delivery.
+from survey_frame import DiscoveryAlertQueue, MAX_DISCOVERY_LOG
+from datetime import timedelta
+visit=deepcopy(x)
+recent="2026-12-14T23:59:55Z"
+visit["exploration"]["system"]["explorationVisitStartedAt"]="2026-12-14T23:59:00Z"
+visit["exploration"]["explorationAlertSchema"]=2
+visit_events=[
+    {"kind":"first_discovery_system","name":name+" A","timestamp":recent},
+    {"kind":"high_value_body","name":name+" 1","timestamp":recent,"planetClass":"Water world","dssGainMin":1100000,"dssGainMax":1400000},
+    {"kind":"bio_signals","name":name+" 2","timestamp":recent,"biologicalSignals":2},
+    {"kind":"first_discovery_body","name":name+" 3","timestamp":recent},
+]
+visit["exploration"]["explorationAlerts"]=visit_events
+visit["exploration"]["explorationAlertCounts"]={k:1 for k in ("first_discovery_system","first_discovery_body","high_value_body","bio_signals")}
+queue=DiscoveryAlertQueue()
+def read_queue(clock,data=visit,**kw):
+    return project(data,now=NOW+timedelta(seconds=clock),discovery_queue=queue,discovery_clock=clock,**kw)["survey"]["discoveries"]
+def check_banner(clock,kind,phase,**kw):
+    report=read_queue(clock,**kw)
+    assert report["banner"]["kind"]==kind and report["banner"]["phase"]==phase,report
+    assert decode(encode({**nav,"survey":{**project(visit)["survey"],"discoveries":report}}))["survey"]["discoveries"]==report
+    return report
+check_banner(0,"first_discovery_system","active")
+check_banner(11.99,"first_discovery_system","active")
+check_banner(12,"high_value_body","active")
+check_banner(23.99,"high_value_body","active")
+check_banner(24,"bio_signals","active")
+# Same bio cue refined to HMC retains the original time allocation.
+visit_events[2]["kind"]="hmc_bio"
+visit["exploration"]["explorationAlertCounts"].pop("bio_signals")
+visit["exploration"]["explorationAlertCounts"]["hmc_bio"]=1
+check_banner(25,"hmc_bio","active")
+check_banner(35.99,"hmc_bio","active")
+check_banner(36,"hmc_bio","dim")
+check_banner(60,"hmc_bio","dim")
+# A new event immediately wakes the resting banner, without replaying others.
+visit_events.append({"kind":"bio_signals","name":name+" 6","timestamp":(NOW+timedelta(seconds=61)).isoformat(),"biologicalSignals":1})
+visit["exploration"]["explorationAlertCounts"]["bio_signals"]=1
+check_banner(61,"bio_signals","active")
+check_banner(73,"bio_signals","dim")
+# Ordinary first-body discoveries are log-only. Priority entries are pinned,
+# the old 5/10/15/all ordinary limits work with a bounded transport.
+for i in range(60):
+    visit_events.append({"kind":"first_discovery_body","name":name+" B "+str(i),"timestamp":recent})
+visit["exploration"]["explorationAlertCounts"]["first_discovery_body"]=61
+for limit,ordinary in (("5",5),("10",10),("15",15),("all",MAX_DISCOVERY_LOG-4)):
+    p=read_queue(74,discovery_log_limit=limit)
+    assert p["count"]==65 and len(p["log"])==ordinary+4
+    assert p["banner"]["phase"]=="dim"
+    assert sum(r["kind"]=="first_discovery_body" for r in p["log"])==ordinary
+# A new visit to the same system (Location or return jump) clears the dimmed
+# cue and all old queued entries immediately, even if details linger briefly.
+revisit=deepcopy(visit)
+revisit["exploration"]["system"]["explorationVisitStartedAt"]=(NOW+timedelta(seconds=75)).isoformat()
+revisit["exploration"]["explorationAlerts"]=[]
+revisit["exploration"]["explorationAlertCounts"]={}
+assert "banner" not in read_queue(75,data=revisit)
+assert read_queue(75,data=revisit)["log"]==[]
+new_system=deepcopy(revisit)
+new_system["system"]={"name":"Another synthetic star","address":"7654321","lastObservedAt":(NOW+timedelta(seconds=76)).isoformat()}
+new_system["exploration"]["system"]={**new_system["system"],"explorationVisitStartedAt":(NOW+timedelta(seconds=76)).isoformat()}
+new_system["exploration"]["mappingAdvisor"]={"rankingBasis":BASIS,"eligibleCount":0,"targets":[]}
+assert "banner" not in read_queue(76,data=new_system)
+assert read_queue(76,data=new_system)["log"]==[]
+# On restart, prior current-visit entries remain in the log and are not
+# replayed as new alerts. A genuinely new cue after startup still activates.
+restart=DiscoveryAlertQueue()
+assert "banner" not in project(visit,now=NOW+timedelta(seconds=90),discovery_queue=restart,discovery_clock=90)["survey"]["discoveries"]
+print("Discovery queue: sequential full twelve seconds, no repeats, HMC refinement, dim retention, new discoveries, log limits and visit reset passed")
+
 # Exercise the actual Scout-produced payload. In particular, an unmapped
 # Scan does not set personallyMapped=False; the derived mappingStatus is
 # the source of that distinction. Do not require a made-up explicit flag.
@@ -293,8 +365,32 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     projected=display(observed)
     assert projected["bodyIntel"]["mappingGainMin"]==observed["bodies"][0]["mappingGainMin"]>0
     assert projected["bodyIntel"]["personallyMapped"] is False and projected["bodyIntel"]["focus"]=="destination"
-    assert {r["kind"] for r in projected["discoveries"]["events"]}=={"first_discovery_body","hmc_bio"}
+    assert {"first_discovery_body","hmc_bio"}.issubset({r["kind"] for r in projected["discoveries"]["log"]})
+    assert ("high_value_body" in {r["kind"] for r in projected["discoveries"]["log"]})==(observed["bodies"][0]["mappingGainMin"]>=1000000)
     assert projected["biology"]["roster"][0]["status"]=="genus_confirmed"
     mapped=display(apply("SAAScanComplete",34,BodyID=1,BodyName=worldname,ProbesUsed=2,EfficiencyTarget=3))
     assert mapped["bodyIntel"]["personallyMapped"] is True and "mappingGainMin" not in mapped["bodyIntel"]
+    # A personally scanned known water world is still a noteworthy find.
+    water=sysname+" 2"
+    valued=apply("Scan",35,BodyID=2,BodyName=water,ScanType="Detailed",PlanetClass="Water world",
+                 MassEM=1.1,WasDiscovered=True,WasMapped=False)
+    assert any(r["kind"]=="high_value_body" and r["name"]==water for r in valued["explorationAlerts"])
+    # Signal arrives long after the original scan; persisted independently
+    # of that scan's age and of the HMC category.
+    ice=sysname+" 3"
+    apply("Scan",36,BodyID=3,BodyName=ice,ScanType="Detailed",PlanetClass="Icy body",WasDiscovered=True,WasMapped=False)
+    delayed=ledger.apply("Synthetic commander",{"event":"FSSBodySignals","timestamp":"2026-12-15T00:05:00Z",
+        "StarSystem":sysname,"SystemAddress":addr,"BodyID":3,"BodyName":ice,
+        "Signals":[{"Type":"$SAA_SignalType_Biological;","Count":2}]})
+    assert delayed["explorationAlertSchema"]==2
+    assert delayed["system"]["explorationVisitStartedAt"]=="2026-12-14T23:59:30Z"
+    assert any(r["kind"]=="bio_signals" and r["name"]==ice and r["timestamp"]=="2026-12-15T00:05:00Z" for r in delayed["explorationAlerts"])
+    repeat=ledger.apply("Synthetic commander",{"event":"SAASignalsFound","timestamp":"2026-12-15T00:05:01Z",
+        "StarSystem":sysname,"SystemAddress":addr,"BodyID":3,"BodyName":ice,
+        "Signals":[{"Type":"$SAA_SignalType_Biological;","Count":2}]})
+    assert repeat["explorationAlertCounts"]==delayed["explorationAlertCounts"]
+    assert {r["kind"] for r in project({"system":repeat["system"],"exploration":repeat},
+        now=datetime(2026,12,15,0,5,2,tzinfo=timezone.utc))["survey"]["discoveries"]["log"]}=={
+        "first_discovery_body","high_value_body","hmc_bio","bio_signals"}
+
 print("Actual Scout journal-to-ledger-to-HUD replay: scan, first-discovery, HMC, DSS genus, mapped transition passed")
