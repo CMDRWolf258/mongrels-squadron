@@ -39,6 +39,7 @@ jobs:
           node --experimental-default-type=module scripts/test-bgs-snapshot-store.mjs
           python3 scripts/test_bgs_publish.py
           node --experimental-default-type=module scripts/smoke-test.mjs
+          node --experimental-default-type=module scripts/smoke-mongrel-tools.mjs
           node --experimental-default-type=module scripts/smoke-elite-knowledge.mjs
           node --experimental-default-type=module scripts/smoke-daily-orders.mjs
           node --experimental-default-type=module scripts/smoke-daily-order-cycles.mjs

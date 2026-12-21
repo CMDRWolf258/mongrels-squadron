@@ -179,10 +179,6 @@
         .frontier-scout-events{display:grid;gap:8px;margin-top:14px}
         .frontier-scout-event{padding:10px 12px;border-left:2px solid rgba(98,220,255,.4);background:rgba(255,255,255,.018)}
         .frontier-scout-event strong{display:block}.frontier-scout-event small{color:var(--muted,#aab5bf)}
-        .frontier-live-scout-callout{margin:18px 0 12px;padding:16px;border:1px solid rgba(255,190,88,.34);background:linear-gradient(145deg,rgba(255,164,55,.075),rgba(98,220,255,.035));box-shadow:inset 0 1px 0 rgba(255,255,255,.025)}
-        .frontier-live-scout-callout .eyebrow{margin:0 0 3px;color:#ffc66d}.frontier-live-scout-callout h4{margin:0;color:var(--text,#eef6fb);font-size:1.15rem}.frontier-live-scout-callout p{margin:8px 0 0;color:var(--muted,#aab5bf);line-height:1.5}
-        .frontier-live-scout-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-        .frontier-live-scout-setup{margin:0 0 18px;border:1px solid rgba(98,220,255,.18);background:rgba(0,0,0,.12)}.frontier-live-scout-setup>summary{padding:12px 14px;cursor:pointer;color:var(--text,#eef6fb)}.frontier-live-scout-setup>div,.frontier-live-scout-setup>p{margin-left:14px;margin-right:14px}.frontier-live-scout-setup>.member-scout-actions{margin-bottom:14px}
         .frontier-scout-activity{margin:16px 0;border:1px solid rgba(98,220,255,.14);background:rgba(0,0,0,.12)}.frontier-scout-activity>summary{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 14px;cursor:pointer;list-style:none}.frontier-scout-activity>summary::-webkit-details-marker{display:none}.frontier-scout-activity>summary strong,.frontier-scout-activity>summary small{display:block}.frontier-scout-activity>summary small{margin-top:2px;color:var(--muted,#aab5bf);font-size:.78rem}.frontier-scout-activity>summary b{color:#9fdde5;font-size:.72rem;white-space:nowrap}.frontier-scout-activity-body{padding:0 12px 12px}
         @media(max-width:700px){.frontier-scout-grid,.frontier-scout-kpis{grid-template-columns:1fr}}
       `;
@@ -190,15 +186,15 @@
     }
 
     const badge = card.querySelector('.member-command-badge');
-    if (badge) badge.textContent = 'Frontier + EDMC';
+    if (badge) badge.textContent = 'Frontier';
     const paragraph = card.querySelector('p:not(.eyebrow)');
-    if (paragraph) paragraph.textContent = 'Connect Elite for reward verification, and use Live Scout for fresh faction-board data plus direct station-market updates.';
+    if (paragraph) paragraph.textContent = 'Connect your Frontier account for reward verification and manage verified account activity.';
     const oldActions = card.querySelector('.member-scout-actions');
-    if (oldActions) oldActions.innerHTML = '<a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Scout & Setup</a><a class="btn btn-ghost" href="/operations/#scout-jobs">Scout Jobs</a>';
+    if (oldActions) oldActions.innerHTML = '<a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Account & Activity</a>';
 
     panel.innerHTML = `
-      <div class="member-panel-heading"><div><p class="eyebrow">Member Elite Tools</p><h3>Elite Connection & Live Scout</h3></div><span data-frontier-badge>Checking…</span></div>
-      <p><strong>Connect Elite</strong> is used for reward verification. <strong>Live Scout (EDMC)</strong> sends fresh faction-board snapshots to Wolf BGS Control and fresh visited-station market snapshots to Trader's Outpost.</p>
+      <div class="member-panel-heading"><div><p class="eyebrow">Elite Account</p><h3>Connection & Verified Activity</h3></div><span data-frontier-badge>Checking…</span></div>
+      <p><strong>Connect Elite</strong> for reward verification. Authorized Mongrel Scout reporting supplies live faction boards and visited-station market data to the squadron.</p>
       <div class="frontier-scout-grid">
         <div class="frontier-scout-box"><strong>Elite connection</strong><span data-frontier-connection>Checking Frontier integration…</span></div>
         <div class="frontier-scout-box"><strong>Verification scope</strong><span data-frontier-system>Waiting for Daily Orders, Colonization Jobs, or claim tracking…</span></div>
@@ -210,30 +206,10 @@
       </div>
       <p class="member-scout-note" data-frontier-result>Checking your Frontier connection status.</p>
 
-      <section class="frontier-live-scout-callout" aria-labelledby="liveScoutHeading">
-        <p class="eyebrow">Live faction-board reporting</p>
-        <h4 id="liveScoutHeading">Live Scout (EDMC)</h4>
-        <p>Use Live Scout when you want Wolf BGS Control to receive a fresh faction board, or Trader's Outpost to receive a fresh market from a station you visit. <strong>Read the README first</strong>; it shows exactly which EDMC plugin folder to use and which folder to copy.</p>
-        <div class="frontier-live-scout-actions">
-          <a class="btn btn-primary" href="/operations/#scout-jobs">Open Scout Jobs</a>
-          <a class="btn btn-ghost" href="/downloads/mongrel-scout/README.md" target="_blank" rel="noopener">Read README</a>
-          <a class="btn btn-ghost" href="/api/downloads/mongrel-scout">Download Live Scout</a>
-        </div>
-      </section>
-
-      <details class="frontier-live-scout-setup" id="live-scout-setup" open>
-        <summary><strong>Live Scout installation & refresh instructions</strong></summary>
-        <p>Scout is event-driven. It sends a complete faction board on <strong>FSDJump</strong>, <strong>Location</strong>, or <strong>CarrierJump</strong>; it does not continuously poll influence while you remain parked in one system.</p>
-        <div class="member-scout-steps">
-          <div class="member-scout-step"><b>1. Install EDMC</b><span>Install and run Elite Dangerous Market Connector on the machine that can read your live Elite journal folder.</span></div>
-          <div class="member-scout-step"><b>2. Read the README</b><span>Download the Scout ZIP, unzip it, and read the top-level <strong>README.md</strong>. The <strong>MongrelScout</strong> folder itself can be treated as a black box.</span></div>
-          <div class="member-scout-step"><b>3. Reveal the real plugin folder</b><span>In EDMC open <strong>File → Settings → Plugins → Open</strong>. Use the folder EDMC opens; do not guess from Program Files.</span></div>
-          <div class="member-scout-step"><b>4. Copy the whole folder</b><span>Copy the extracted <strong>MongrelScout FOLDER</strong> into the plugin folder EDMC revealed. Do not copy the individual files by themselves.</span></div>
-          <div class="member-scout-step"><b>5. Restart & authorize</b><span>Restart EDMC, open Settings → Mongrel Scout, paste the Scout token issued by leadership, and enable Scout.</span></div>
-          <div class="member-scout-step"><b>6. Get fresh data</b><span>For BGS, jump into the Mongrel system; if already parked there, <strong>jump out and back in</strong>. For market data, visit the actual station or port. EDMC shows <strong>Updated &lt;system&gt;</strong> for BGS or <strong>Market updated: &lt;station&gt;</strong> for a market.</span></div>
-        </div>
-        <div class="member-scout-actions"><a class="btn btn-primary" href="/downloads/mongrel-scout/README.md" target="_blank" rel="noopener">Read README</a><a class="btn btn-ghost" href="/api/downloads/mongrel-scout">Download Live Scout</a></div>
-      </details>
+      <div class="frontier-scout-actions" id="live-scout-setup">
+        <a class="btn btn-ghost" href="/mongrel-tools/#quick-start">Mongrel Tools Setup</a>
+        <a class="btn btn-ghost" href="/scout-jobs/">Scout Jobs</a>
+      </div>
 
       <div class="frontier-scout-kpis" data-frontier-kpis hidden>
         <div class="frontier-scout-kpi"><span>BGS INF Effects</span><strong data-frontier-inf>0</strong></div>

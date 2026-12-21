@@ -1,0 +1,27 @@
+.tools-main{padding:clamp(24px,4vw,54px) 0 60px}
+.tools-main .container{max-width:1200px}
+.tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.tool-card,.tools-section{border:1px solid rgba(98,220,255,.18);background:linear-gradient(145deg,rgba(98,220,255,.05),rgba(255,255,255,.018));border-radius:8px;padding:clamp(18px,3vw,28px)}
+.tool-card{display:flex;flex-direction:column;gap:14px;min-width:0}
+.tool-head{display:flex;align-items:flex-start;gap:16px;justify-content:space-between;flex-wrap:wrap}
+.tool-head h2,.tools-section h2{margin:0;font-size:clamp(1.2rem,2vw,1.55rem)}
+.tool-card p,.tools-section p{margin:0;color:var(--muted,#aab5bf);line-height:1.55}
+.tool-title{display:flex;gap:12px;align-items:center}
+.tool-status{font-size:.8rem;color:#a5ddeb;margin:0}
+.tool-features{display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:0;list-style:none}
+.tool-features li{font-size:.83rem;color:#c4d6e1;border:1px solid rgba(98,220,255,.15);padding:5px 8px;border-radius:4px}
+.tool-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:auto}
+.tool-actions .btn{white-space:normal;text-align:center}
+.tool-links{display:flex;gap:14px;flex-wrap:wrap;font-size:.86rem}
+.tool-links a,.tools-legacy-link a{color:#8bd9ed;text-decoration:underline;text-underline-offset:3px}
+.tools-section{margin-top:20px}
+.tools-steps{padding-left:1.45em;margin:17px 0 0;display:grid;gap:12px}
+.tools-steps li{padding-left:5px;line-height:1.55;color:var(--muted,#aab5bf)}
+.tools-steps strong{color:var(--text,#eef6fb)}
+.tools-details{margin-top:16px;border-top:1px solid rgba(98,220,255,.19);padding:13px 0 0}
+.tools-details summary{font-weight:700;cursor:pointer;color:#d7e9f2;line-height:1.5}
+.tools-details p,.tools-details ul{margin-top:12px;line-height:1.55}
+.tools-details li{margin:6px 0;color:var(--muted,#aab5bf)}
+.tools-warning{border-left:3px solid #8bd9ed;padding:10px 14px;background:rgba(98,220,255,.045);margin-top:16px!important}
+.tools-legacy-link{margin:24px 0 0;text-align:center;font-size:.9rem;color:var(--muted,#aab5bf)}
+@media(max-width:700px){.tools-grid{grid-template-columns:1fr}.tool-actions .btn{width:100%}.tool-head{gap:8px}}

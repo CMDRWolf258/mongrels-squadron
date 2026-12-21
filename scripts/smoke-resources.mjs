@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const data = JSON.parse(readFileSync('data/resources.json', 'utf8'));
 const resources = Array.isArray(data.resources) ? data.resources : [];
-assert.equal(resources.length, 13, 'Mongrel Toolbox should currently contain 13 active resources');
+assert.equal(resources.length, 12, 'Mongrel Toolbox should contain the 12 active external resources after EDMC moves to Legacy Tools');
 
 const ids = new Set(resources.map(resource => resource.id));
 assert.equal(ids.size, resources.length, 'Mongrel Toolbox contains duplicate resource IDs');
@@ -17,9 +17,10 @@ for (const resource of resources) {
   assert.ok(resource.mongrelUse, `${resource.id} missing Mongrel use note`);
 }
 
-for (const id of ['eddiscovery','edcopilot','srvsurvey','raven-colonial','edmc','edsm','miners-tool','axi','canonn']) {
+for (const id of ['eddiscovery','edcopilot','srvsurvey','raven-colonial','edsm','miners-tool','axi','canonn']) {
   assert.ok(ids.has(id), `Approved Toolbox addition is missing: ${id}`);
 }
+assert.ok(!ids.has('edmc'), 'EDMC must be offered from Legacy Tools instead');
 assert.ok(!resources.some(resource => /cmdrs toolbox/i.test(resource.name)), 'Retired CMDRs Toolbox should not be presented as an active recommendation');
 
 const html = readFileSync('guides/resources/index.html', 'utf8');

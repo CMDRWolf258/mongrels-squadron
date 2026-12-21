@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#050607"><link rel="icon" href="../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png">
+  <title>Mongrel Tools | The Mongrels</title><meta name="description" content="Official Mongrel Scout and Advanced HUD installers and setup guidance.">
+  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/mongrel-tools.css?v=1">
+</head>
+<body class="visual-page page-guides page-mongrel-tools">
+<header class="site-header">
+  <div class="container nav-wrap">
+    <a class="brand" href="../">
+      <img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo">
+      <span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span>
+    </a>
+    <button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button>
+    <nav class="nav-links" data-nav>
+      <a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <section class="page-hero operational-hero operational-hero-compact member-hero hero-flare member-flare">
+    <div class="container page-hero-grid"><div><p class="eyebrow">Mongrel Desktop Network</p><h1>Mongrel Tools</h1><p>Install, connect and configure the squadron’s desktop companion applications.</p></div><img class="page-mark" src="../assets/images/branding/mongrels-logo.png" alt=""></div>
+  </section>
+  <section class="tools-main"><div class="container">
+    <div class="tools-grid" aria-label="Windows desktop tools">
+      <article class="tool-card" id="scout">
+        <div class="tool-head"><div class="tool-title"><h2>Mongrel Scout</h2></div><span class="tag">Reporting candidate</span></div>
+        <p>Standalone Elite journal companion with the Command Deck, local intelligence and authorized squad reporting. No EDMC or Python installation required.</p>
+        <ul class="tool-features"><li>Navigation</li><li>Surveyor &amp; mining</li><li>Squad reporting</li><li>Raven logistics</li></ul>
+        <p class="tool-status" data-tool-status="scout" role="status">Current published build</p>
+        <div class="tool-actions"><a class="btn btn-primary" data-tool-download="scout" href="/api/downloads/mongrel-tools?product=scout">Download Scout for Windows</a></div>
+        <div class="tool-links"><a data-tool-release="scout" href="/api/downloads/mongrel-tools?product=scout-notes">Release notes</a><a data-tool-supporting="scout" href="/api/downloads/mongrel-tools?product=scout-checksum">SHA-256 checksum</a></div>
+        <p>Reporting starts disabled. This is a reporting-capable release candidate; existing users may keep their current reporter until they are ready to migrate.</p>
+      </article>
+      <article class="tool-card" id="hud">
+        <div class="tool-head"><div class="tool-title"><h2>Mongrel Advanced HUD</h2></div><span class="tag">Approved release</span></div>
+        <p>Independent cockpit overlays with Overlay Studio, individual profile layouts and a local HUD Controller for your iPad or other trusted device.</p>
+        <ul class="tool-features"><li>Flight instruments</li><li>Exploration</li><li>Mining</li><li>Logistics &amp; combat</li></ul>
+        <p class="tool-status" data-tool-status="hud" role="status">Current published build</p>
+        <div class="tool-actions"><a class="btn btn-primary" data-tool-download="hud" href="/api/downloads/mongrel-tools?product=hud">Download HUD Setup</a></div>
+        <div class="tool-links"><a data-tool-release="hud" href="/api/downloads/mongrel-tools?product=hud-notes">Release notes &amp; source offers</a><a data-tool-supporting="hud" href="/api/downloads/mongrel-tools?product=hud-notices">Third-party notices</a></div>
+        <p>Install Scout first for live data. The HUD remains optional for members who only need squad reporting.</p>
+      </article>
+    </div>
+    <section class="tools-section" id="quick-start">
+      <h2>Quick-start guide</h2>
+      <ol class="tools-steps">
+        <li><strong>Connect your Elite account.</strong> Sign in to the <a href="/member/#mongrel-scout-setup">Member Portal</a> and connect Frontier for reward verification.</li>
+        <li><strong>Install Scout.</strong> Download the Windows ZIP, confirm its checksum against the release, extract it completely and read LAPTOP-TEST.md. Run MongrelScoutSetup.exe, then launch Scout. It can observe your journal without reporting.</li>
+        <li><strong>Authorize reporting if needed.</strong> Enter Elite and perform a fresh journal action. Ask leadership for an owner-bound Scout token; verify the observed commander in Scout's Website identity controls before starting reporting. Never share the token in chat. If switching from the old plugin, follow the migration steps below first.</li>
+        <li><strong>Install Advanced HUD (optional).</strong> Run the published HUD Setup and follow its runtime/installation prompts. Launch HUD, connect it from Scout and open Studio to configure overlays. Keep existing layouts unless you intentionally import or change one.</li>
+        <li><strong>Check the connection.</strong> Verify the displayed ship and system after an arrival, then check the actual website receipt when you do an ordinary reportable activity. A local preview is not a confirmed upload.</li>
+      </ol>
+      <p class="tools-warning">Both Windows builds are unsigned. Only use the official linked release, check its published integrity information and follow the setup prompts. Do not bypass unexpected security warnings or install from an unofficial source.</p>
+      <details class="tools-details" id="migration"><summary>Switching from the EDMC plugin or an older Scout</summary>
+        <p>Keep the older software installed as a fallback. Stop and drain the old reporting queues (including Raven deliveries), reconcile uncertain reports, close the old writer and have leadership revoke its reporting token before activating a separately issued token for standalone Scout. Do not use both reporters at once.</p>
+        <p>Read the candidate's bundled LAPTOP-TEST.md and <a href="/docs/standalone-scout-candidate-handoff.md">controlled migration and fallback guide</a>. A development installation needs a one-time candidate setup; its updater does not switch channels. Existing members can defer migration.</p>
+      </details>
+      <details class="tools-details" id="controller"><summary>HUD Controller and Overlay Studio</summary>
+        <p>Start Advanced HUD and connect it to Scout. Open Studio from the HUD desktop controls to arrange overlays. On an iPad or other device connected to your trusted local network, use the Controller address shown by the desktop HUD, then pair when prompted. Do not expose the controller or pairing code publicly.</p>
+        <div class="tool-actions"><a class="btn btn-secondary" href="http://mongrel-hud.local:43858/" target="_blank" rel="noopener noreferrer">Open HUD Controller</a></div>
+      </details>
+      <details class="tools-details" id="updates"><summary>Updates and troubleshooting</summary>
+        <p>Use each application's Check for updates control to stay in its installed release channel. Follow the updater's status and wait for completion. Scout reporting must be stopped and drained when its updater requires it. If reporting is uncertain, stop the writer rather than repeatedly resending activity.</p>
+        <p>If HUD is not receiving data, check that Scout is running, the journal is current and HUD is connected. For a new installation or a failed connection, report the build number and symptom to leadership rather than posting credentials or raw journals.</p>
+      </details>
+    </section>
+    <p class="tools-legacy-link">Need the previous EDMC plugin, original HUD or rollback guidance? <a href="/mongrel-tools/legacy/">Legacy Tools</a>.</p>
+  </div></section>
+</main>
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div>
+    <div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div>
+  </div>
+</footer>
+<script src="../js/site.js?v=73"></script>
+<script src="../js/mongrel-tools.js?v=1" defer></script>
+</body></html>
