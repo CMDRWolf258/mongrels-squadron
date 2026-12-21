@@ -9,6 +9,8 @@ on:
       - 'standalone/scout/expedition_journal.py'
       - 'scripts/test_standalone_scout_expedition_journal.py'
       - 'standalone/scout/mining_history.py'
+      - 'standalone/scout/route_recovery.py'
+      - 'scripts/test_standalone_scout_flight_briefing.py'
       - 'scripts/test_standalone_scout_mining_history.py'
       - 'scripts/test_command_deck_credentials.py'
       - '.github/workflows/command-deck-preview.yml'
@@ -27,6 +29,7 @@ jobs:
       - run: python scripts/test_standalone_scout_command_deck.py
       - run: python scripts/test_standalone_scout_expedition_journal.py
       - run: python scripts/test_standalone_scout_mining_history.py
+      - run: python scripts/test_standalone_scout_flight_briefing.py
       - run: python scripts/test_command_deck_credentials.py
       - run: python -m pip install -r standalone/scout/requirements-command-deck-preview.txt
       - name: Verify actual WebView2 renderer with synthetic local frame

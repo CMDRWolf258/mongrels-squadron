@@ -130,6 +130,26 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 @media(max-width:1050px){.journal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.journal-value-grid{grid-template-columns:1fr}.journal-entry{grid-template-columns:minmax(90px,105px) minmax(0,1fr);gap:8px}.journal-entry .journal-amount{grid-column:2;text-align:left}.journal-summary .metric{font-size:18px}}
 
+.flight-shell{display:grid;gap:12px;margin:14px 0;min-width:0}
+.flight-shell h2{font-size:16px}.flight-shell h3{font-size:13px;margin:0}
+.flight-title{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.flight-destination{font-size:22px;overflow-wrap:anywhere;margin-top:8px}
+.flight-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.flight-metrics>div{min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px}
+.flight-metrics strong{display:block;overflow-wrap:anywhere;font-size:18px;margin-top:4px}
+.flight-progress{margin:10px 0;height:7px;border-radius:8px;background:var(--line);overflow:hidden}
+.flight-progress>span{display:block;height:100%;background:var(--accent);border-radius:8px}
+.flight-next{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.flight-next>div{min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px}
+.flight-next strong{display:block;margin-top:5px;overflow-wrap:anywhere}
+.flight-next>div:nth-child(2){border-color:var(--good)}
+.flight-route-list{display:grid;gap:8px;margin-top:10px}
+.flight-leg{display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.flight-leg strong,.flight-leg span{overflow-wrap:anywhere}.flight-leg .flight-leg-class{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.flight-leg[data-scoop=true] .flight-leg-class{color:var(--good)}.flight-leg[data-next=true]{border-color:var(--accent)}
+.flight-leg .flight-leg-distance{white-space:nowrap;color:var(--accent);font-variant-numeric:tabular-nums}
+@media(max-width:700px){.flight-next,.flight-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.flight-leg{grid-template-columns:38px minmax(0,1fr) auto}}
+@media(max-width:470px){.flight-next{grid-template-columns:1fr}}
 .mining-shell{display:grid;gap:12px;min-width:0;margin:14px 0}
 .mining-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .mining-toolbar h2{margin:0}.mining-toolbar .operations-actions{margin:0}
@@ -172,6 +192,21 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+<section id="flight-briefing" class="flight-shell hidden">
+ <article class="card">
+  <div class="flight-title"><h2>In-game plotted route</h2><span id="flight-status" class="status" role="status"></span></div>
+  <div id="flight-content" class="hidden">
+   <div id="flight-destination" class="flight-destination"></div><p id="flight-current" class="muted"></p>
+   <div id="flight-metrics" class="flight-metrics"></div>
+   <div id="flight-progress" class="flight-progress" role="progressbar" aria-label="Observed route completion" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+   <p id="flight-target" class="muted"></p>
+   <div class="flight-next" id="flight-next"></div>
+   <h3 id="flight-legs-title">Upcoming waypoints</h3><div id="flight-legs" class="flight-route-list"></div>
+   <p id="flight-more" class="muted"></p>
+   <p id="flight-evidence" class="muted"></p>
+  </div>
+ </article>
+</section>
 <section id="mining-intelligence" class="mining-shell hidden">
  <article class="card hidden" id="mining-live-extra"><h3>Live mining</h3><div id="mining-live-grid" class="mining-live-grid"></div></article>
  <article class="card" id="mining-comparison">
@@ -318,6 +353,38 @@ async function requestMining(action){
  miningRequested={page:model?.miningHistory?.page||0,action,until:performance.now()+5000};drawMining();
  try{if(!await window.pywebview.api.request(action))miningRequested=null}catch{miningRequested=null}
  drawMining();
+}
+function drawFlightBriefing(){
+ const visible=current==="Navigation",host=$("flight-briefing");host.classList.toggle("hidden",!visible);if(!visible)return;
+ const b=model?.flightBriefing||{},p=b.plan||null;
+ const messages={not_observed:"Plot a route in Elite to begin tracking.",awaiting_route:"Waiting for a matching game route file.",route_unverified:"Route origin could not be verified.",cleared:"In-game route cleared.",diverged:"Travel no longer matches the observed plot.",recovering:"Waiting for complete journal observations.",unavailable:"Waiting for verified game observations.",tracked:"Tracking observed plot",arrived:"Destination reached"};
+ const status=$("flight-status");text(status,messages[b.status]||messages.unavailable);status.dataset.tone=b.status==="arrived"?"good":b.status==="tracked"?"good":b.status==="diverged"?"warn":"muted";
+ const body=$("flight-content");body.classList.toggle("hidden",!p);
+ const signature=JSON.stringify(p);
+ if(body.dataset.signature===signature)return;body.dataset.signature=signature;
+ for(const id of ["flight-metrics","flight-next","flight-legs"])$(id).replaceChildren();
+ if(!p){for(const id of ["flight-destination","flight-current","flight-target","flight-more","flight-evidence"])text($(id),"");$("flight-progress").removeAttribute("aria-valuenow");$("flight-progress").firstElementChild.style.width="0%";return}
+ text($("flight-destination"),p.destination);text($("flight-current"),"Observed at "+p.current);
+ const metrics=$("flight-metrics");
+ for(const [name,value] of [["Jumps completed",fmt(p.completed)+" / "+fmt(p.total)],["Jumps remaining",fmt(p.remaining)],["Distance remaining",fmt(p.remainingLy," ly")]])miningValue(metrics,name,value);
+ const percent=Math.round(100*p.completed/p.total),progress=$("flight-progress");progress.setAttribute("aria-valuenow",String(percent));progress.firstElementChild.style.width=percent+"%";
+ const targetLabels={matched:"Game target matches the next plotted waypoint.",different:"Game target differs from the next plotted waypoint.",count_differs:"Game target matches, but reported jump count differs.",unobserved:"Next game target not yet confirmed."};
+ text($("flight-target"),b.status==="arrived"?"All consecutive plotted arrivals observed.":targetLabels[p.targetStatus]||targetLabels.unobserved);
+ $("flight-target").style.color=["different","count_differs"].includes(p.targetStatus)?"var(--warn)":"var(--muted)";
+ const next=$("flight-next"),first=p.upcoming?.[0],candidate=p.nextScoopClass;
+ if(first){
+  miningValue(next,"Next plotted waypoint",first.name+" · "+fmt(first.legLy," ly"));
+  miningValue(next,"Next standard scoop-class star",candidate?candidate.name+" · "+candidate.starClass+" · "+fmt(candidate.jumpsAhead)+(candidate.jumpsAhead===1?" jump":" jumps"):"None identified in remaining plot");
+ }
+ text($("flight-legs-title"),p.remaining?"Upcoming waypoints":"Route complete");
+ const legs=$("flight-legs");
+ for(const row of p.upcoming||[]){
+  const line=node("div","flight-leg"),name=node("div");line.dataset.scoop=String(row.scoopClass);line.dataset.next=String(row.jump===p.completed+1);
+  name.append(node("strong","",row.name),node("span","flight-leg-class",row.starClass?"Class "+row.starClass+(row.scoopClass?" · Standard scoop class":""):"Star class unverified"));
+  line.append(node("span","muted",row.jump===p.completed+1?"NEXT":"#"+fmt(row.jump)),name,node("strong","flight-leg-distance",fmt(row.legLy," ly")));legs.append(line);
+ }
+ text($("flight-more"),p.remaining>(p.upcoming?.length||0)?fmt(p.remaining-p.upcoming.length)+" further jumps in the matched plot":"");
+ text($("flight-evidence"),"Game plot observed "+miningDate(p.observedAt)+" · Total plotted distance "+fmt(p.totalLy," ly")+(p.remaining?" · Star class does not guarantee fuel availability.":""));
 }
 function drawMiningComparison(h,ready){
  const intel=ready&&h.status==="ready"?h.insights:null;
@@ -766,10 +833,10 @@ function draw(){
  // Keep only the newest model; a hidden Dashboard does not rebuild its
  // cards. Render it immediately on return and clear it on loss of freshness.
  if(current==="Dashboard"||!model)drawDashboard(m);
- const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Destination","Next waypoint","Remaining","Completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
+ const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Mongrel destination","Mongrel next waypoint","Mongrel remaining","Mongrel completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
  cards($("page-cards"),rows);
- text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":"Live observation view. Protected operations require explicit confirmation.");
- syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();drawMining();
+ text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
+ syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
 for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}

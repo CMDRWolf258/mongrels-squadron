@@ -226,6 +226,7 @@ class Desktop:
         if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
             published.pop("miningHistory",None)
+            published.pop("flightBriefing",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
@@ -779,7 +780,7 @@ class Desktop:
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
                 snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k!="miningHistory"} if "miningHistory" in snapshot else snapshot)
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing")} if "miningHistory" in snapshot or "flightBriefing" in snapshot else snapshot)
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:
@@ -1314,8 +1315,8 @@ class Desktop:
                 self.settings_text.set("HUD connected; local intelligence unavailable")
         reporting=getattr(self,"reporting",None)
         snapshot=self.last_snapshot
-        if isinstance(snapshot,dict) and "miningHistory" in snapshot:
-            snapshot={k:v for k,v in snapshot.items() if k!="miningHistory"}
+        if isinstance(snapshot,dict) and ("miningHistory" in snapshot or "flightBriefing" in snapshot):
+            snapshot={k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing")}
         bridge.publish(snapshot,route_authority=reporting.route_authority() if reporting is not None else None,
             mining_authority=reporting.mining_authority() if reporting is not None else None,surface_directory=self.directory)
         self.hud_button.configure(text="Disconnect HUD")
