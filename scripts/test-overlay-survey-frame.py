@@ -160,6 +160,68 @@ transit={**x,"status":{**x["status"],"hasLatLong":False,"onFootOnPlanet":False,"
 assert project(transit)["survey"]["bodyIntel"]["focus"]=="destination"
 assert project(transit)["survey"]["biology"]["focus"]=="destination"
 assert "nearestMeters" not in project(transit)["survey"]["biology"]
+# Reproduce orbital-cruise coordinate updates while a different body is
+# selected. Both instruments must use one focus, not race each other.
+other_name=name+" 4 B"
+other={**world,"bodyId":"4","name":other_name,"signals":[{"type":"Biological","count":1}]}
+orbital=deepcopy(x)
+orbital["exploration"]["bodies"].append(other)
+orbital["exploration"]["exobiology"]["biologicalBodies"].append(
+    {"bodyId":"4","bodyName":other_name,"signals":1,"sampledSpecies":[]})
+target={"name":other_name,"bodyId":4,"systemAddress":system["address"]}
+orbital["status"].update(destination=target,onFootOnPlanet=False,supercruise=True)
+def assert_focus(state,body,focus):
+    p=project(state)["survey"]
+    assert p["bodyIntel"]["name"]==p["biology"]["body"]==body, p
+    assert p["bodyIntel"]["focus"]==p["biology"]["focus"]==focus, p
+    assert "nearestMeters" not in p["biology"], p
+    return p
+for i in range(40):
+    orbital["status"]["hasLatLong"]=bool(i%2)
+    p=assert_focus(orbital,other_name,"destination")
+    assert p["biology"]["signals"]==1 and "species" not in p["biology"]
+# Normal powered flight must also respect an explicit target.
+orbital["status"].update(supercruise=False,hasLatLong=True)
+assert_focus(orbital,other_name,"destination")
+# Actual surface work wins over a conflicting target even if coordinates
+# briefly vanish. Sample positions still require qualified live coordinates.
+for ground in ("landed","inSrv","onFootOnPlanet"):
+    grounded=deepcopy(orbital)
+    grounded["status"].update({ground:True,"hasLatLong":False})
+    assert_focus(grounded,bio_body,"surface")
+    grounded["status"]["hasLatLong"]=True
+    p=project(grounded)["survey"]
+    assert p["bodyIntel"]["name"]==p["biology"]["body"]==bio_body
+    assert ("nearestMeters" in p["biology"])==(ground=="onFootOnPlanet")
+# Older surface observations may omit the bio row's ID. A unique exact
+# current-body name stays usable; a selected destination still requires ID.
+legacy=deepcopy(orbital)
+legacy["status"].update(onFootOnPlanet=True,hasLatLong=True)
+legacy["exploration"]["exobiology"]["biologicalBodies"][0].pop("bodyId")
+p=project(legacy)["survey"]
+assert p["bodyIntel"]["name"]==p["biology"]["body"]==bio_body
+assert p["biology"]["nearestBearing"]==270
+legacy["status"].update(onFootOnPlanet=False,destination=dest)
+p=assert_focus(legacy,bio_body,"destination")
+assert "species" not in p["biology"]
+# A selected world without bio data must not display specimens from orbit.
+nonbio=deepcopy(orbital)
+nonbio["exploration"]["exobiology"]["biologicalBodies"].pop()
+nonbio["exploration"]["bodies"][1]["signals"]=[]
+p=assert_focus(nonbio,other_name,"destination")
+assert p["biology"]["signals"]==0 and "species" not in p["biology"]
+# No same-system selected destination: retain a consistent local focus.
+local=deepcopy(orbital)
+local["status"].update(supercruise=True,destination={**target,"systemAddress":"123"})
+for fix in (True,False):
+    local["status"]["hasLatLong"]=fix
+    assert_focus(local,bio_body,"last_observed")
+# Stale status cannot override the last observed active specimen or provide
+# distance guidance even if it still carries a selected destination.
+stale=deepcopy(orbital);stale["status"]["timestamp"]="2026-12-14T23:00:00Z"
+assert_focus(stale,bio_body,"last_observed")
+print("Shared survey focus: orbital coordinate changes, surface activity, targets without bio, foreign targets and stale status passed")
+
 unknown={**transit,"status":{**transit["status"],"destination":{**dest,"name":"Unscanned station"}}}
 assert project(unknown)["survey"]["bodyIntel"]=={"name":"Unscanned station","focus":"destination"}
 assert project({**transit,"status":{**transit["status"],"timestamp":"2026-12-14T23:00:00Z"}})["survey"]["bodyIntel"]["focus"]=="last_observed"
