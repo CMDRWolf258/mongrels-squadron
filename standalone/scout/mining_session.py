@@ -3,7 +3,8 @@
 The standalone reader only supplies live journal occurrences; historical
 replay never becomes a mining session. No market requests or shared writes.
 """
-from datetime import datetime
+from datetime import datetime, timezone
+from uuid import uuid4
 from collections.abc import Mapping
 from typing import Any
 import re
@@ -48,7 +49,8 @@ def _commodity_display(value: Any, localized: Any = None) -> str:
 
 class MiningSession:
     """Bounded, process-local journal observations; no reward or inventory mutations."""
-    def __init__(self):
+    def __init__(self, on_archive=None):
+        self.on_archive=on_archive
         self.commander = ""
         self.session = None
         self.quote = None
@@ -65,9 +67,10 @@ class MiningSession:
     def count(value):
         return value if type(value) is int and 0 < value <= 25000 else None
 
-    def observe(self, cmdr, entry, system="", address="", ship="", in_srv=False, station=""):
+    def observe(self, cmdr, entry, system="", address="", ship="", in_srv=False, station="", srv_type=None, source_id=None):
         owner = _cmdr_cache_key(cmdr)
         if owner != self.commander:
+            self.retire("Commander changed")
             self.commander, self.session, self.quote = owner, None, None
         kind = entry.get("event")
         at = self.stamp(entry.get("timestamp"))
@@ -95,6 +98,9 @@ class MiningSession:
                 s["active"] = False
                 s["ended"] = at
                 s["reason"] = "Scope changed" if changed_system or changed_ship else str(kind)
+                s["frozenArchive"]=self.archive()
+        if s and kind in {"CargoTransfer","DockSRV","LaunchSRV","Embark","Disembark","Market","MarketBuy","MarketSell"}:
+            s["previousRefinery"]=None
         # MiningRefined represents production in the ship or an SRV refinery.
         # Transfers and raw material collection are never refinery output.
         refined = kind == "MiningRefined"
@@ -107,7 +113,8 @@ class MiningSession:
         if not key or key in {"drones","limpet","limpets"} or qty is None:
             return
         if not self.session or not self.session["active"]:
-            self.session = {"active":True,"start":at,"last":at,"startedAt":entry["timestamp"],"lastAt":entry["timestamp"],"ended":None,"reason":"","system":str(system)[:140],"address":str(address or ""),"ship":str(ship or ""),"refined":{},"surface":{},"shipRefinedTons":0,"surfaceRefinedTons":0}
+            self.retire()
+            self.session = {"id":source_id or uuid4().hex,"productionSeconds":0.0,"previousRefinery":None,"rhinoRefinedTons":0,"active":True,"start":at,"last":at,"startedAt":entry["timestamp"],"lastAt":entry["timestamp"],"ended":None,"reason":"","system":str(system)[:140],"address":str(address or ""),"ship":str(ship or ""),"refined":{},"surface":{},"shipRefinedTons":0,"surfaceRefinedTons":0}
         s = self.session
         group = s["refined"] if refined else s["surface"]
         if key not in group and len(group) >= 128:
@@ -118,11 +125,36 @@ class MiningSession:
             s["active"]=False
             s["ended"]=at
             s["reason"]="Observation limit reached"
+            s["frozenArchive"]=self.archive()
             return
         item["count"] += qty
         if refined:
             s["surfaceRefinedTons" if in_srv else "shipRefinedTons"] += qty
+            if in_srv and srv_type=="mev_rhino": s["rhinoRefinedTons"]+=qty
+            previous=s["previousRefinery"]
+            if previous is not None and previous[1]==in_srv and 0<=at-previous[0]<=120:
+                s["productionSeconds"]+=at-previous[0]
+            s["previousRefinery"]=(at,in_srv)
         s["last"], s["lastAt"] = at, entry["timestamp"]
+
+    def archive(self, interrupted=None):
+        s=self.session
+        if not s:return None
+        if s.get("frozenArchive") is not None:return s["frozenArchive"]
+        endpoint=s["last"] if s["active"] else s["ended"]
+        view=self.snapshot(None,endpoint)
+        return {"id":s["id"],"status":"interrupted" if interrupted and s["active"] else view["status"],
+                "startedAt":s["startedAt"],"lastAt":s["lastAt"],
+                "endedAt":datetime.fromtimestamp(endpoint,timezone.utc).isoformat() if interrupted or not s["active"] else None,
+                "endReason":interrupted if interrupted and s["active"] else s["reason"],"system":s["system"],
+                "refined":view["refined"],"surfacePickups":view["surfacePickups"],"refinedTons":view["refinedTons"],
+                "shipRefinedTons":s["shipRefinedTons"],"surfaceRefinedTons":s["surfaceRefinedTons"],
+                "rhinoRefinedTons":s["rhinoRefinedTons"],"productionSeconds":int(s["productionSeconds"]),
+                "outputValue":view["outputValue"],"priceSource":view["priceSource"]}
+
+    def retire(self, interrupted=None):
+        if self.on_archive is not None and self.session is not None:
+            self.on_archive(self.commander,self.archive(interrupted))
 
     def market_snapshot(self, data, now):
         # Only SnapshotPreview's verified station/MarketID/timestamp projection.

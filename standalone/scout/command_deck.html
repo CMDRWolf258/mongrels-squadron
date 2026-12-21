@@ -129,6 +129,28 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .journal-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 @media(max-width:1050px){.journal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.journal-value-grid{grid-template-columns:1fr}.journal-entry{grid-template-columns:minmax(90px,105px) minmax(0,1fr);gap:8px}.journal-entry .journal-amount{grid-column:2;text-align:left}.journal-summary .metric{font-size:18px}}
+
+.mining-shell{display:grid;gap:12px;min-width:0;margin:14px 0}
+.mining-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.mining-toolbar h2{margin:0}.mining-toolbar .operations-actions{margin:0}
+.mining-live-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mining-live-grid .card{padding:12px;min-width:0}.mining-live-grid strong{display:block;font-size:20px}
+.mining-history-list{display:grid;gap:7px}
+.mining-history-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(100px,.9fr) minmax(100px,1fr);align-items:center;gap:12px;width:100%;text-align:left;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:12px;cursor:pointer;font:inherit}
+.mining-history-row:hover,.mining-history-row[aria-pressed=true]{border-color:var(--accent)}
+.mining-history-row strong,.mining-history-row span{display:block;min-width:0;overflow-wrap:anywhere}
+.mining-history-row .mining-method{color:var(--accent);font-size:12px;margin-top:5px}
+.mining-rate-track{height:5px;border-radius:10px;background:var(--line);overflow:hidden;margin-top:7px}
+.mining-rate-track i{display:block;height:100%;background:var(--accent);border-radius:10px}
+.mining-history-row[data-method=surface] .mining-rate-track i{background:var(--good)}
+.mining-history-row[data-method=mixed] .mining-rate-track i{background:var(--warn)}
+.mining-detail{display:grid;gap:10px}.mining-detail h3{margin:0;overflow-wrap:anywhere}
+.mining-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mining-detail-grid>div{min-width:0;padding:8px 0;border-bottom:1px solid var(--line)}
+.mining-detail-grid strong{display:block;overflow-wrap:anywhere}
+.mining-commodity{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
+.mining-commodity span{overflow-wrap:anywhere}.mining-commodity strong{white-space:nowrap}
+@media(max-width:750px){.mining-history-row{grid-template-columns:minmax(0,1fr) minmax(85px,.5fr)}.mining-history-row .mining-rate{grid-column:1/-1}.mining-live-grid,.mining-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Presentation · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -138,6 +160,18 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+<section id="mining-intelligence" class="mining-shell hidden">
+ <article class="card hidden" id="mining-live-extra"><h3>Live mining</h3><div id="mining-live-grid" class="mining-live-grid"></div></article>
+ <article class="card">
+  <div class="mining-toolbar"><h2>Mining session history</h2><div class="operations-actions">
+   <select id="mining-method" class="select" aria-label="Filter sessions on this page"><option value="all">All methods</option><option value="ship">Ship refinery</option><option value="surface">Surface refinery</option><option value="mixed">Mixed refinery</option><option value="collection">Collection only</option></select>
+   <button type="button" id="mining-latest" class="action">Latest</button><button type="button" id="mining-newer" class="action">Newer</button><button type="button" id="mining-older" class="action">Older</button>
+  </div></div>
+  <p id="mining-history-status" class="muted" role="status"></p>
+  <div class="mining-history-list" id="mining-history-list"></div>
+ </article>
+ <article id="mining-detail" class="card mining-detail hidden"></article>
+</section>
 <section class="journal-shell hidden" id="expedition-journal">
  <article class="card journal-heading"><div><div class="eyebrow">Mongrel Surveyor</div><h2 id="journal-title">Expedition journal</h2><div class="muted" id="journal-dates">Local expedition records</div></div>
  <div class="journal-cursor"><button id="journal-newer" type="button" class="action">Newer expedition</button><button id="journal-older" type="button" class="action">Older expedition</button><button id="journal-refresh" type="button" class="action">Load / refresh</button></div></article>
@@ -245,6 +279,74 @@ function drawTimeline(){
   line.append(left,copy,node("div","amount",fmt(row.value,row.unit==="—"?"":" "+row.unit)));list.append(line);
  }
 }
+
+let miningSelected="",miningRequested=null,miningScope="";
+const miningMethod=r=>r.shipRefinedTons&&r.surfaceRefinedTons?"mixed":r.surfaceRefinedTons?"surface":r.shipRefinedTons?"ship":"collection";
+function miningMethodLabel(r){const method=miningMethod(r);return method==="mixed"?"Mixed ship / surface":method==="surface"?(r.rhinoRefinedTons===r.surfaceRefinedTons?"Rhino refinery":"Surface / SRV refinery"):method==="ship"?"Ship refinery":"Surface collection only"}
+function miningTime(seconds){if(!Number.isFinite(seconds)||seconds<0)return "—";const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=Math.floor(seconds%60);return (h?h+"h ":"")+(m?m+"m ":"")+(h||m?"":sec+"s")}
+function miningDate(v){const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}):"—"}
+function miningValue(container,name,value){const line=node("div");line.append(node("span","muted",name),node("strong","",value));container.append(line)}
+async function requestMining(action){
+ if(miningRequested||!window.pywebview?.api?.request)return;
+ miningRequested={page:model?.miningHistory?.page||0,action,until:performance.now()+5000};drawMining();
+ try{if(!await window.pywebview.api.request(action))miningRequested=null}catch{miningRequested=null}
+ drawMining();
+}
+function initMining(){
+ $("mining-method").addEventListener("change",()=>{miningSelected="";drawMining()});
+ $("mining-latest").addEventListener("click",()=>requestMining("mining_history_refresh"));
+ $("mining-newer").addEventListener("click",()=>requestMining("mining_history_newer"));
+ $("mining-older").addEventListener("click",()=>requestMining("mining_history_older"));
+}
+function drawMining(){
+ const visible=current==="Mining";$("mining-intelligence").classList.toggle("hidden",!visible);if(!visible)return;
+ const h=model?.miningHistory||{},live=model?.miningLive||null,scope=model?.commander||"";
+ if(scope!==miningScope){miningSelected="";miningRequested=null;miningScope=scope;$("mining-method").value="all"}
+ const ready=["ready","storage_warning"].includes(h.status),page=h.page||0;
+ if(miningRequested&&(page!==miningRequested.page||performance.now()>miningRequested.until||!ready))miningRequested=null;
+ $("mining-latest").disabled=!ready||page===0||!!miningRequested;
+ $("mining-newer").disabled=!ready||page===0||!!miningRequested;
+ $("mining-older").disabled=!ready||!h.more||!!miningRequested;
+ $("mining-method").disabled=!ready;
+ $("mining-live-extra").classList.toggle("hidden",!live);
+ if(live){
+  cards($("mining-live-grid"),[["Ship refined",fmt(live.shipRefinedTons," t")],["Surface refined",fmt(live.surfaceRefinedTons," t")],["Estimated time to fill",live.fillSeconds==null?"—":miningTime(live.fillSeconds),live.hold?fmt(live.hold.free," t")+" free · current ship hold":"Hold not verified"]]);
+ }
+ const method=$("mining-method").value,rows=ready&&Array.isArray(h.rows)?h.rows.filter(r=>method==="all"||miningMethod(r)===method):[];
+ text($("mining-history-status"),!ready?"Waiting for a complete named journal observation.":h.status==="storage_warning"?"Local mining history storage needs attention. Live mining is unaffected.":miningRequested?"Loading recorded sessions…":h.total?fmt(h.total)+" recorded sessions · Page "+(page+1)+" · Session rates include elapsed operating time":"New mining sessions will appear here after verified live refinery or surface collection events.");
+ const host=$("mining-history-list");
+ if(!rows.some(r=>r.id===miningSelected))miningSelected=rows[0]?.id||"";
+ const sig=JSON.stringify(rows);
+ if(host.dataset.signature!==sig){
+  host.dataset.signature=sig;host.replaceChildren();
+  if(!rows.length&&ready&&h.total)host.append(node("p","muted","No matching sessions on this page."));
+  const max=Math.max(1,...rows.map(r=>r.refinedPerHour||0));
+  for(const r of rows){
+   const button=node("button","mining-history-row"),method=miningMethod(r);
+   button.type="button";button.dataset.method=method;button.dataset.session=r.id;button.setAttribute("aria-pressed",String(r.id===miningSelected));
+   const title=node("div");title.append(node("strong","",r.system),node("span","muted",miningDate(r.startedAt)),node("span","mining-method",miningMethodLabel(r)));
+   const output=node("div");output.append(node("strong","",fmt(r.refinedTons," t")),node("span","muted",r.status==="active"?"Current checkpoint":r.status==="interrupted"?"Interrupted":"Completed"));
+   const rate=node("div","mining-rate");rate.append(node("strong","",fmt(r.refinedPerHour," t/h")),node("span","muted",miningTime(r.elapsedSeconds)));
+   const track=node("span","mining-rate-track"),bar=node("i");bar.style.width=(100*(r.refinedPerHour||0)/max)+"%";track.append(bar);rate.append(track);
+   button.append(title,output,rate);button.addEventListener("click",()=>{miningSelected=r.id;drawMining()});host.append(button);
+  }
+ }
+ for(const button of host.querySelectorAll("[data-session]"))button.setAttribute("aria-pressed",String(button.dataset.session===miningSelected));
+ const detail=$("mining-detail"),selected=rows.find(r=>r.id===miningSelected);
+ detail.classList.toggle("hidden",!selected);
+ const detailSig=JSON.stringify(selected||null);if(detail.dataset.signature===detailSig)return;
+ detail.dataset.signature=detailSig;detail.replaceChildren();if(!selected)return;
+ const r=selected,grid=node("div","mining-detail-grid");detail.append(node("h3","",r.system),node("p","muted",miningMethodLabel(r)+" · "+miningDate(r.startedAt)+(r.endReason?" · "+r.endReason:"")));
+ for(const [name,value] of [["Ship refinery",fmt(r.shipRefinedTons," t")],["Surface refinery",fmt(r.surfaceRefinedTons," t")],["Elapsed span",miningTime(r.elapsedSeconds)],["Observed production intervals",miningTime(r.productionSeconds)],["Surface pickups (separate)",fmt(r.surfacePickupCount," units")],["Gross output estimate",fmt(r.outputValue," Cr")]])miningValue(grid,name,value);
+ detail.append(grid);
+ if(r.priceSource)detail.append(node("p","muted","Recorded quote: "+r.priceSource.station+" · "+miningDate(r.priceSource.timestamp)+" · Not a recorded sale"));
+ detail.append(node("h3","","Refined commodities"));
+ const commodities=node("div");for(const item of r.refined||[]){const line=node("div","mining-commodity");line.append(node("span","",item.name),node("strong","",fmt(item.count," t")));commodities.append(line)}
+ if(!r.refined?.length)commodities.append(node("p","muted","No refinery output recorded."));
+ if(r.refinedOmitted)commodities.append(node("p","muted",fmt(r.refinedOmitted)+" additional commodities"));
+ detail.append(commodities,node("p","muted","Production intervals count consecutive refinery events up to 120 seconds apart, excluding observed transfers and vehicle changes. They are not exact active mining time."));
+}
+
 const journalKinds={
  system:["System visited","routine"],survey_complete:["Survey complete","carto"],
  scan:["Body scanned","routine"],prior_scan:["Prior scan included","routine"],map:["Body mapped","carto"],
@@ -609,12 +711,12 @@ function draw(){
  if(current==="Dashboard"||!model)drawDashboard(m);
  const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Destination","Next waypoint","Remaining","Completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
  cards($("page-cards"),rows);
- text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":"Live observation view. Protected operations require explicit confirmation.");
- syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();
+ text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":"Live observation view. Protected operations require explicit confirmation.");
+ syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();drawMining();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
 for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
 window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw();announceReady()};
 setInterval(()=>{if(model&&performance.now()-received>6000){model=null;draw()}},1000);
-initPreferences();initTimeline();initFeed();initOperations();initJournal();draw();drawActions();
+initPreferences();initTimeline();initFeed();initOperations();initJournal();initMining();draw();drawActions();
 </script></body></html>

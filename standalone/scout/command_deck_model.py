@@ -147,7 +147,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     from hud_desktop import deck_view
     # Explicit field allowlist. Never forward raw events, credentials, writer
     # authority, arbitrary URLs, local paths, or serialized backend objects.
-    from expedition_journal import project as project_journal
+    from expedition_journal import project as project_journal,scoped_commander
+    from mining_history import project as project_mining_history,project_live as project_mining_live,empty as empty_mining_history
+    mining_scope=fresh and scoped_commander(snapshot,0,age) is not None
     result={"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
             "commander":label(view["commander"]),"ship":label(view["ship"]),"system":label(view["system"]),
             "health":label(view["health"][0]),"tone":label(view["health"][1]),
@@ -158,18 +160,23 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "activity":activity_view(snapshot,fresh),"location":location,"controls":control_state,
             "navigation":[label(x) for x in view["navigation"]],
             "mining":[label(x) for x in view["mining"]],
+            "miningHistory":project_mining_history(mapping(snapshot).get("miningHistory") if mining_scope else None),
+            "miningLive":project_mining_live(mapping(snapshot).get("miningSession") if mining_scope else None),
             "exploration":[label(x) for x in view["exploration"]],
             "expeditionJournal":project_journal(expedition_journal if fresh else None)}
     # Preserve the qualified journal page and frame budget. Trim only display
     # activity rows if the two independent views would exceed the wire cap.
-    if result["expeditionJournal"]["status"]=="ready":
+    if result["expeditionJournal"]["status"]=="ready" or result["miningHistory"]["status"] in ("ready","storage_warning"):
         while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
             session=next((s for s in reversed(result["activity"]) if s["rows"]),None)
-            if session is None:
+            if session is not None:
+                session["rows"].pop()
+                session["omitted"]+=1
+            elif result["expeditionJournal"]["status"]=="ready":
                 result["expeditionJournal"]={"status":"unavailable","revision":result["expeditionJournal"]["revision"]}
-                break
-            session["rows"].pop()
-            session["omitted"]+=1
+            elif result["miningHistory"]["status"] in ("ready","storage_warning"):
+                result["miningHistory"]=empty_mining_history()
+            else:break
     return result
 
 def encode(value):

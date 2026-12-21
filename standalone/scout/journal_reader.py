@@ -180,7 +180,7 @@ class JournalReader:
     This is an observation, not proof of a running game or live-galaxy eligibility.
     Continuity is retained only for a verified adjacent part of the same session.
     """
-    def __init__(self, directory: Path, *, shadow_surveyor=None):
+    def __init__(self, directory: Path, *, shadow_surveyor=None, mining_history_root=None):
         self.directory = Path(directory)
         self.shadow_surveyor = shadow_surveyor
         self.persistent_surveyor=None
@@ -208,8 +208,19 @@ class JournalReader:
         self.hud=HudObservation()
         self.mission_intelligence=MissionIntelligence()
         self.cargo_missions=CargoMissions()
-        self.mining=MiningSession()
+        self.mining_history=None
+        if mining_history_root is not None:
+            from mining_history import MiningHistory
+            self.mining_history=MiningHistory(mining_history_root,self.directory)
+        self.mining=MiningSession(self.mining_history.stage if self.mining_history else None)
         self.mining_vehicle=None
+        self.mining_srv_type=None
+
+    def _discard_mining(self,reason):
+        self.mining.retire(reason)
+        self.mining=MiningSession(self.mining_history.stage if self.mining_history else None)
+        self.mining_vehicle=None
+        self.mining_srv_type=None
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self._caught_up=False
@@ -221,8 +232,7 @@ class JournalReader:
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
             self.cargo_missions=CargoMissions()
-            self.mining=MiningSession()
-            self.mining_vehicle=None
+            self._discard_mining("Observation scope changed")
         if self.shadow_surveyor is not None and not preserve_surveyor:
             self.shadow_surveyor.reset()
         if self.activity is not None and not preserve_surveyor:
@@ -345,8 +355,18 @@ class JournalReader:
             return self.path
         return parts[parts.index(self.path) + 1]
 
-    def poll(self) -> dict:
+    def poll(self, mining_page=0) -> dict:
         result=self._poll()
+        if self.mining_history is not None:
+            self.mining.retire()
+            current=self.mining.session or {}
+            obs=self.observation
+            when=stamp(obs.timestamp)
+            owner=obs.commander if (result.get("status")=="observed" and result.get("unread") is False
+                and when is not None and when<=datetime.now(timezone.utc)
+                and not (self.activity and self.activity.gap)) else ""
+            result["miningHistory"]=self.mining_history.view(owner,
+                current.get("id") if self.mining.commander==owner.strip().casefold() else None,mining_page)
         if self.persistent_surveyor is not None:
             result["persistentSurveyor"]=self.persistent_surveyor.finish(self,result)
         return result
@@ -411,8 +431,7 @@ class JournalReader:
                         self.hud.reset()
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
-                        self.mining=MiningSession()
-                        self.mining_vehicle=None
+                        self._discard_mining("Journal gap")
                         appending=False
                         self.discarding = not complete
                         self.offset = stream.tell()
@@ -435,8 +454,7 @@ class JournalReader:
                         self.hud.reset()
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
-                        self.mining=MiningSession()
-                        self.mining_vehicle=None
+                        self._discard_mining("Journal gap")
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -449,8 +467,7 @@ class JournalReader:
                         self.hud.reset()
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
-                        self.mining=MiningSession()
-                        self.mining_vehicle=None
+                        self._discard_mining("Journal gap")
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -485,8 +502,7 @@ class JournalReader:
                             self.hud.reset()
                             self.mission_intelligence=MissionIntelligence()
                             self.cargo_missions=CargoMissions()
-                            self.mining=MiningSession()
-                            self.mining_vehicle=None
+                            self._discard_mining("Commander changed")
                             self.inventory = ShipInventory()
                             self.navigation.reset()
                             self.route.reset()
@@ -523,18 +539,24 @@ class JournalReader:
                             # Historical records may seed vehicle context, not output.
                             if kind in ("LoadGame","Loadout","DockSRV") and self.inventory.ship_id is not None:
                                 self.mining_vehicle=False
+                                self.mining_srv_type=None
                             elif kind=="LaunchSRV":
                                 self.mining_vehicle=True
+                                self.mining_srv_type="mev_rhino" if event.get("SRVType")=="mev_rhino" and event.get("PlayerControlled") is True else None
                             elif kind in ("Disembark","Died","Shutdown","ShipyardSwap"):
                                 self.mining_vehicle=None
+                                self.mining_srv_type=None
                             elif kind=="Embark":
                                 self.mining_vehicle=True if event.get("SRV") is True else False if event.get("SRV") is False else None
+                                if self.mining_vehicle is not True: self.mining_srv_type=None
                             if appending and newest==latest and (self._fresh_append or kind=="Shutdown") and not (self.activity and self.activity.gap):
                                 nav=self.navigation.system or {}
                                 if kind not in ("MiningRefined","CollectCargo") or self.mining_vehicle is not None:
                                     self.mining.observe(self.observation.commander,event,
                                         nav.get("name",""),nav.get("address",""),self.inventory.ship_id,
-                                        self.mining_vehicle is True,station)
+                                        self.mining_vehicle is True,station,self.mining_srv_type,
+                                        sha256((newest.name+":"+str(start)+":").encode("utf-8")+line).hexdigest()
+                                        if kind in ("MiningRefined","CollectCargo") else None)
                             self.shadow.observe(self.observation.commander, event)
                             if self.local_intelligence is not None and appending and newest==latest:
                                 # Only newly appended records are live collector inputs.
@@ -603,8 +625,7 @@ class JournalReader:
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
             self.cargo_missions=CargoMissions()
-            self.mining=MiningSession()
-            self.mining_vehicle=None
+            self._discard_mining("Observation scope changed")
             if self.report_capture is not None:
                 self.report_capture.halt("journal_unavailable")
             # Do not serve previously observed identity as a fresh successful read.
