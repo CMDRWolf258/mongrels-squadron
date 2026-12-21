@@ -776,6 +776,10 @@ main.intel-wide{width:100%;min-width:0}
     <div class="overlay-options-content">
   <div class="card">
     <h2>OVERLAY LAYOUT</h2>
+    <label for="miningCompassMode">Advanced mining compass behavior</label>
+    <div class="layout-actions"><select id="miningCompassMode"><option value="automatic">Activity-aware</option><option value="always">Always available</option></select><button type="button" id="miningCompassClear">CLEAR COMPASS TARGET</button></div>
+    <div class="layout-hint">Activity-aware: standby for a mining-capable hangar, full guidance when a selected site has a fix. Always available keeps standby even without a hangar. Overlay visibility still takes priority.</div>
+    <div class="notice" id="miningCompassNotice" aria-live="polite"></div>
     <div class="layout-actions"><button type="button" id="overlayMaster">OVERLAY ON</button><button type="button" id="layoutLock">UNLOCK LAYOUT</button><button type="button" id="layoutReset">RESET LAYOUT</button></div>
     <div class="layout-hint" id="layoutHint">Locked: overlays are transparent and click-through.</div>
     <div class="layout-hint">POSITION RECOVERY · Keeps sizes, visibility and profiles unchanged.</div>
@@ -3013,7 +3017,26 @@ function renderBioSurvey(survey){
   setText(el("surveyorBioSales"),message);
 }
 var surveyorPrestartAddress="";
+var miningCompassSaving=false;
+function renderMiningCompassControls(){
+  if(!miningCompassSaving){
+    var mode=state&&state.miningCompassMode==="always"?"always":"automatic";
+    if(el("miningCompassMode").value!==mode)el("miningCompassMode").value=mode;
+  }
+}
+async function saveMiningCompass(clear){
+  if(miningCompassSaving)return;
+  miningCompassSaving=true;
+  el("miningCompassMode").disabled=el("miningCompassClear").disabled=true;
+  try{
+    var r=await mutate(clear?"/api/mining-compass-clear":"/api/mining-compass-mode",clear?{}:{mode:el("miningCompassMode").value});
+    if(!clear){state=state||{};state.miningCompassMode=r.miningCompassMode;}
+    setText(el("miningCompassNotice"),clear?"Compass target cleared · saved mining sites retained":"Compass behavior saved");
+  }catch(err){setText(el("miningCompassNotice"),"Unable to save · "+err.message)}
+  finally{miningCompassSaving=false;el("miningCompassMode").disabled=el("miningCompassClear").disabled=false;renderMiningCompassControls()}
+}
 function renderSurveyorControls(){
+  renderMiningCompassControls();
   renderDirectorControls();
   var logLimit=String((state&&state.discoveryLogLimit)||"10");
   if(!["5","10","15","all"].includes(logLimit))logLimit="10";
@@ -3973,6 +3996,8 @@ el("surveyorRecordQuote").onclick=async function(){
   }catch(e){setText(el("surveyorExpeditionNotice"),"Quote not recorded · "+e.message);}
 };
 directorIds.forEach(id=>el(id).onchange=saveDirectorPreferences);
+el("miningCompassMode").onchange=()=>saveMiningCompass(false);
+el("miningCompassClear").onclick=()=>saveMiningCompass(true);
 el("directorFullList").ontoggle=renderDirectorControls;
 el("directorSearch").oninput=renderDirectorControls;
 el("surveyorLogLimit").onchange=async function(){

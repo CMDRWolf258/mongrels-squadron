@@ -108,6 +108,24 @@ def body_key(body,system,central):
     return body.casefold() if body.casefold().startswith((system+" ").casefold()) else None
 
 
+def mining_activity(frame,equipment,mode):
+    """Manual permission is checked by the caller. Never promote a missing fix."""
+    if frame.get("connected") is not True:
+        return frame,False
+    mining=mapping(frame.get("mining"))
+    intent=mapping(frame.get("miningNavigation"))
+    has_target=bool(intent or any(isinstance(mining.get(k),dict) for k in ("center","deposit")))
+    if has_target:
+        frame["miningPresentation"]="active" if any(mapping(mining.get(k)).get("nav") for k in ("center","deposit")) else "waiting"
+        return frame,True
+    frame.pop("mining",None)
+    frame.pop("miningNavigation",None)
+    if mode=="automatic" and equipment=="no_hangar":
+        return frame,False
+    frame["miningPresentation"]="standby"
+    return frame,True
+
+
 def target_projection(snapshot,selection,*,connected,age,browser=False):
     """Calculate both pointers from the same live status, not an earlier draw.
 

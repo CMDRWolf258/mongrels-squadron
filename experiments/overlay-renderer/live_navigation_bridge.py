@@ -13,7 +13,7 @@ import time
 from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
-from mining_frame import target_projection
+from mining_frame import target_projection, mining_activity
 from survey_frame import survey_frame, DiscoveryAlertQueue
 from combat_frame import combat_frame, sanitize_bounties
 from carrier_frame import carrier_frame
@@ -114,7 +114,7 @@ def capture_carrier(app,*,studio_selected=False):
         if "carrier" in result: result["_ownerScope"]=owner_id
         return result
 
-def capture_mining_selection(app):
+def capture_mining_selection(app,*,mode=None):
     """Snapshot pinned target or current manual selection outside the HUD lock.
 
     Never call active_* or render callbacks: those mutate selection and depend
@@ -124,6 +124,9 @@ def capture_mining_selection(app):
     from copy import deepcopy
     with app.store.lock:
         data=app.store.data
+        local_intent=deepcopy(data.get("miningCompassLocalIntent"))
+        if mode is not None and local_intent is False:
+            return {},False
         target=data.get("miningBrowserPendingNavigation")
         if not isinstance(target,dict):
             target=data.get("miningBrowserNavigation")
@@ -137,6 +140,10 @@ def capture_mining_selection(app):
         state={"system":deepcopy(state.get("system")),
                "status":deepcopy(state.get("surfaceDisplay") if "surfaceDisplay" in state else state.get("status"))}
     if not mapping(state.get("status")).get("bodyName"):
+        return {},False
+    if mode is not None and local_intent!={
+            "address":str(mapping(state.get("system")).get("address") or ""),
+            "body":str(mapping(state.get("status")).get("bodyName") or "").casefold()}:
         return {},False
     methods=[getattr(app,key,None) for key in ("sites_for_current_body","centers_for_current_body","_mining_selection")]
     if not all(callable(method) for method in methods):
@@ -205,7 +212,9 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     bounty=app.bounty_ledger(bounty_state) if show_bounties else None
     # Selection and coordinates are separate: read the selected record once,
     # then compute both bearings against the latest single Scout snapshot.
-    mining_selection,from_browser=capture_mining_selection(app) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
+    mode_reader=getattr(app,"mining_compass_mode",None)
+    mining_mode=mode_reader() if unified and callable(mode_reader) else None
+    mining_selection,from_browser=capture_mining_selection(app,mode=mining_mode) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
         frame = capture_navigation(app)
@@ -221,7 +230,10 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
             if (show_mining if unified else want("miningCompass",surface_mode)):
                 mining=target_projection(app.snapshot.data,mining_selection,connected=True,age=age,browser=from_browser)
-                for key in ("mining","miningNavigation"):
+                if mining_mode is not None:
+                    equipment=mapping(app.snapshot.data.get("ship")).get("surfaceMiningEquipment")
+                    mining,show_mining=mining_activity(mining,equipment,mining_mode)
+                for key in ("mining","miningNavigation","miningPresentation"):
                     if key in mining:
                         frame[key]=mining[key]
             if (show_survey or show_exploration or show_biology or show_body or show_discoveries or show_discovery_log) and mapping(app.target_scan_status).get("phase")!="capturing":

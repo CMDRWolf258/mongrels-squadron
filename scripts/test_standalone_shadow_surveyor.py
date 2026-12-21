@@ -431,11 +431,25 @@ with TemporaryDirectory() as tmp:
         assert m["refinedTons"]==2 and m["hold"]["free"]==88 and m["hold"]["limpets"]==10
         assert project_state(snap,"fixture")["miningSession"]["refinedTons"]==2
         assert reader.poll()["miningSession"]["refinedTons"]==2
-        append_event("LaunchSRV")
+        # Loadout shows the actual large-hangar family, not a claimed exact SRV.
+        loadout={"Ship":"sidewinder","ShipID":42,"CargoCapacity":100}
+        append_event("Loadout",**loadout,Modules=[{"Slot":"Slot08_Size4","Item":"int_mkiilargebuggybay_size4_class3_free","On":True}])
+        _,snap=Desktop.read(reader,directory)
+        assert snap["inventory"]["ship"]["surfaceMiningEquipment"]=="large_hangar"
+        assert project_state(snap,"fixture")["ship"]["surfaceMiningEquipment"]=="large_hangar"
+        append_event("LaunchSRV",SRVType="mev_rhino",PlayerControlled=True)
+        assert project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]["surfaceMiningEquipment"]=="rhino_observed"
         append_event("CollectCargo",Type="gold",Count=1)
         m=reader.poll()["miningSession"]
         assert m["refinedTons"]==2 and m["surfacePickups"][0]["count"]==1
         append_event("DockSRV")
+        assert project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]["surfaceMiningEquipment"]=="rhino_observed"
+        append_event("Loadout",**loadout,Modules=[{"Item":"int_buggybay_size2_class2"}])
+        assert project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]["surfaceMiningEquipment"]=="other_hangar"
+        append_event("Loadout",**loadout,Modules=[{"Item":"int_cargorack_size2_class1"}])
+        assert project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]["surfaceMiningEquipment"]=="no_hangar"
+        append_event("Loadout",**loadout,Modules=[{"Item":None}])
+        assert "surfaceMiningEquipment" not in project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]
         append_event("FSDJump",StarSystem="Other",SystemAddress=456)
         assert reader.poll()["miningSession"]["status"]=="ended"
     finally:

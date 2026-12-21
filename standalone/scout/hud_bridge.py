@@ -191,6 +191,10 @@ def project_state(snapshot,session):
     # Dashboard identity is not independently verified. Do not advertise
     # conditional fuel estimates as current flight or route authority.
     inventory=snapshot.get("inventory") or {}
+    equipment_source=inventory.get("ship") or {}
+    equipment=equipment_source.get("surfaceMiningEquipment")
+    if equipment_source.get("shipId")==ship.get("shipId") and equipment in ("large_hangar","other_hangar","no_hangar","rhino_observed"):
+        ship["surfaceMiningEquipment"]=equipment
     raw=inventory.get("cargo")
     cargo=None
     if isinstance(raw,dict) and not inventory.get("cargoAwaitingSidecar"):

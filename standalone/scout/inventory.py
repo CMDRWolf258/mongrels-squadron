@@ -261,6 +261,18 @@ class ShipInventory:
                     observed["fuelScoopInstalled"] = _fuel_scoop_installed(event)
                 except (ValueError, TypeError, OverflowError, ArithmeticError):
                     pass  # A malformed loadout must not prevent journal recovery.
+            # Loadout reveals the equipment family, not the actual stowed SRV.
+            # Only the observed large vehicle hangar supports Rhino standby.
+            if kind == "Loadout":
+                modules = event.get("Modules")
+                if (isinstance(modules,list) and modules and all(
+                        isinstance(m,dict) and isinstance(m.get("Item"),str) and m["Item"].strip()
+                        for m in modules)):
+                    items = [m["Item"].casefold().strip("$;") for m in modules]
+                    observed["surfaceMiningEquipment"] = (
+                        "large_hangar" if any(i.startswith("int_mkiilargebuggybay_") for i in items)
+                        else "other_hangar" if any("buggybay" in i for i in items)
+                        else "no_hangar")
             self.ship = observed
         elif kind in {"ShipyardSwap", "ShipyardBuy", "ShipyardNew", "Died"}:
             self.ship_id = None
@@ -295,6 +307,12 @@ class ShipInventory:
             categories = {key: rows(event.get(key)) for key in ("Raw", "Manufactured", "Encoded")}
             self.materials = ({"source": "journal", "timestamp": timestamp, **categories}
                               if all(value is not None for value in categories.values()) else None)
+        if self.ship is not None:
+            if kind == "LaunchSRV" and event.get("PlayerControlled") is True and str(event.get("SRVType") or "").casefold() == "mev_rhino":
+                self.ship["surfaceMiningEquipment"] = "rhino_observed"
+            elif kind in {"ModuleBuy","ModuleSell","ModuleSwap","ModuleStore","ModuleRetrieve","MassModuleStore",
+                          "SellSRV","BuySRV","SRVDestroyed","Shutdown"}:
+                self.ship.pop("surfaceMiningEquipment",None)
         if kind in {"MaterialCollected", "MaterialDiscarded", "MaterialTrade", "Synthesis",
                     "EngineerCraft", "EngineerContribution", "TechnologyBroker", "MissionCompleted",
                     "ScientificResearch", "Died"}:

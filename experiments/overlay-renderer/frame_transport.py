@@ -90,6 +90,24 @@ def sanitize(frame):
               "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
               "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog")
         result["presentationPanels"]=[k for k in keys if k in allowed]
+        if "mining" in result["presentationPanels"]:
+            mode=frame.get("miningPresentation")
+            if mode=="standby":
+                result.pop("mining",None)
+                result.pop("miningNavigation",None)
+                result["miningPresentation"]="standby"
+            elif mode in ("waiting","active"):
+                m=result.get("mining") or {}
+                has_target=bool(intent or any(isinstance(m.get(k),dict) for k in ("center","deposit")))
+                has_fix=any(bool((m.get(k) or {}).get("nav")) for k in ("center","deposit"))
+                if has_target:
+                    result["miningPresentation"]="active" if has_fix else "waiting"
+                else:
+                    result.pop("mining",None)
+                    result["miningPresentation"]="standby"
+    if "miningPresentation" in frame and "mining" not in result.get("presentationPanels",()):
+        result.pop("mining",None)
+        result.pop("miningNavigation",None)
     return result
 
 def sanitize_mining(value, frame):
