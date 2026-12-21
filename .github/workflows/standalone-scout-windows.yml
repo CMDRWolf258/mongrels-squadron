@@ -25,6 +25,7 @@ jobs:
       - run: python scripts/test_standalone_scout_expedition_journal.py
       - run: python scripts/test_standalone_scout_mining_productivity.py
       - run: python scripts/test_standalone_scout_mining_history.py
+      - run: python scripts/test_standalone_scout_flight_briefing.py
       - run: python scripts/test_standalone_shadow_surveyor.py
       - run: python scripts/test_standalone_scout_report_rehearsal.py
       - run: python scripts/test_standalone_scout_report_cutover.py
