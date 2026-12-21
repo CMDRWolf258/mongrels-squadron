@@ -533,7 +533,7 @@ def main():
                 thread.join(timeout=2)
             studio.preview_timer.stop()
             assert not layout.exists()
-            studio.visible.setChecked(True)
+            studio.visibility.setCurrentIndex(studio.visibility.findData("intelligent"))
             studio.numbers["width"].setValue(38)
             studio.opacity.setValue(63)
             profile,key=studio.selection()
@@ -546,6 +546,8 @@ def main():
             assert not request.exists() and not studio.isVisible()
             assert load(layout)==studio.draft==studio.baseline
             assert load_opacity(layout)[profile][key]==.63
+            from studio_activity import load as load_activity
+            assert load_activity(layout)[profile][key]=="intelligent"
         result["ok"]=True
     except Exception as exc:
         result["error"]=type(exc).__name__+": "+str(exc)
