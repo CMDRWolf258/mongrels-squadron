@@ -140,12 +140,14 @@ def _body_focus(survey,snapshot,system,historical,now):
     def choose(name,focus,did=None):
         # Destination IDs can also refer to stations. Require matching names
         # and, when known, IDs; never borrow another planet's data.
+        require_id=did is not None
         matches=[r for r,_ in scoped if label(r.get("name")).casefold()==name.casefold()
                  and (did is None or body_id(r.get("bodyId"))==did)]
         record=matches[0] if len(matches)==1 else None
         if record is not None:did=body_id(record.get("bodyId"))
         bio=[r for r in rows if label(r.get("bodyName")).casefold()==name.casefold()
-             and (did is None or body_id(r.get("bodyId"))==did)]
+             and (did is None or body_id(r.get("bodyId"))==did
+                  or (not require_id and r.get("bodyId") is None))]
         return name,focus,record,bio[0] if len(bio)==1 else None
 
     # Grounded commanders need their actual world even with another target

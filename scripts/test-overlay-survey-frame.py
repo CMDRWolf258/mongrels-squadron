@@ -193,6 +193,17 @@ for ground in ("landed","inSrv","onFootOnPlanet"):
     p=project(grounded)["survey"]
     assert p["bodyIntel"]["name"]==p["biology"]["body"]==bio_body
     assert ("nearestMeters" in p["biology"])==(ground=="onFootOnPlanet")
+# Older surface observations may omit the bio row's ID. A unique exact
+# current-body name stays usable; a selected destination still requires ID.
+legacy=deepcopy(orbital)
+legacy["status"].update(onFootOnPlanet=True,hasLatLong=True)
+legacy["exploration"]["exobiology"]["biologicalBodies"][0].pop("bodyId")
+p=project(legacy)["survey"]
+assert p["bodyIntel"]["name"]==p["biology"]["body"]==bio_body
+assert p["biology"]["nearestBearing"]==270
+legacy["status"].update(onFootOnPlanet=False,destination=dest)
+p=assert_focus(legacy,bio_body,"destination")
+assert "species" not in p["biology"]
 # A selected world without bio data must not display specimens from orbit.
 nonbio=deepcopy(orbital)
 nonbio["exploration"]["exobiology"]["biologicalBodies"].pop()
