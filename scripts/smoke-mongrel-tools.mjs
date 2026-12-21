@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {selectToolRelease,resolveToolReleases,RELEASE_INDEX} from '../lib/mongrel-tool-releases.js';
 import {onRequestGet} from '../functions/api/downloads/mongrel-tools.js';
+import {LAST_VERIFIED_RELEASES} from '../lib/mongrel-tool-known-releases.js';
 const repo='CMDRWolf258/mongrels-squadron';
 const scoutNames=['MongrelScout-Candidate-Windows.zip','MongrelScout-Candidate-Windows.zip.sha256'];
 const hudNames=['MongrelHUDAdvancedSetup.exe','MongrelHUDAdvanced-Windows.zip','advanced-public-receipt.json','MongrelHUDAdvanced-ThirdPartyNotices.zip'];
@@ -41,7 +42,8 @@ try{
   const checksum=await request('?product=scout-checksum');assert.equal(checksum.headers.get('Location'),data.scout.supporting);
   const before=lookups;assert.equal((await request('?product=evil')).status,400);assert.equal(lookups,before);
   globalThis.fetch=async()=>new Response('rate limited',{status:429});
-  assert.equal((await request('?product=scout')).status,503);
+  const fallback=await request();assert.equal(fallback.status,200);assert.equal((await fallback.json()).source,'last-verified');
+  const fallbackDownload=await request('?product=scout');assert.equal(fallbackDownload.status,302);assert.equal(fallbackDownload.headers.get('Location'),LAST_VERIFIED_RELEASES.scout.download);
   globalThis.fetch=async()=>Response.json([dev,legacy]);
   assert.equal((await request('?product=hud')).status,503);
 }finally{globalThis.fetch=savedFetch;}
