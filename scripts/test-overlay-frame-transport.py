@@ -190,3 +190,78 @@ print("Queued mining destination and bounty ledger are allowlisted; selected min
 faction={"name":"Regiment of Imperial Mongrels","unclaimed":0,"runEarned":60000,"partial":True}
 assert decode(encode({**queued,"bounties":{**bounty,"controllingFaction":{**faction,"private":"secret"}}}))["bounties"]["controllingFaction"]==faction
 assert "controllingFaction" not in decode(encode({**queued,"bounties":{**bounty,"controllingFaction":{**faction,"runEarned":100001}}}))["bounties"]
+
+# Intelligent emphasis is independent of permission and does not redraw
+# validated viewport data or change the meaning of a standby ghost.
+from activity_focus import FocusLatch,candidates,DIM_FACTOR
+from render_dispatch import inputs
+from datetime import datetime,timezone,timedelta
+from studio_activity import defaults as default_activity,load as load_activity,save as save_activity,path_for as activity_path
+from studio_layout import defaults as default_layout,save as save_layout
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as directory:
+    path=Path(directory)/"layout.json"
+    save_layout(path,default_layout())
+    original=path.read_bytes()
+    modes=default_activity()
+    assert load_activity(path)==modes
+    modes["combat"]["bounties"]="intelligent"
+    assert save_activity(path,modes)==load_activity(path)==modes
+    assert path.read_bytes()==original and modes["navigation"]["bounties"]=="always"
+    activity_path(path).write_text('{"schema":1,"profiles":{"combat":{"bounties":"invalid"}}}')
+    try: load_activity(path)
+    except ValueError: pass
+    else: raise AssertionError("invalid activity accepted")
+
+now=datetime.now(timezone.utc)
+stamp=now.isoformat()
+state={"source":"standalone-scout-hud-compatibility","system":{"name":"Test","address":123},
+       "status":{"association":"current_journal_session","timestamp":stamp,"supercruise":True,"inDanger":False}}
+focus_frame={"connected":True,"currentSystem":"Test","presentationPanels":["bounties","survey","exobiology","discoveryLog","miningSession","discoveryAlerts","logistics"],
+             "navigation":{"active":True},"survey":{"historicalOnly":False},
+             "miningSession":{"status":"ended"}}
+modes={**{key:"intelligent" for key in focus_frame["presentationPanels"]},"dss":"intelligent"}
+def focus(f=focus_frame,s=state):
+    return candidates(f,s,modes,0,now)
+assert set(focus())=={"bounties","survey","exobiology","discoveryLog","miningSession"}
+assert set(focus({**focus_frame,"survey":{"biology":{"focus":"surface","samples":2},"expedition":{"active":True}}}))=={"miningSession"}
+assert set(focus(s={**state,"status":{**state["status"],"timestamp":(now-timedelta(seconds=31)).isoformat()}}))=={"miningSession"}
+assert set(focus(s={**state,"status":{**state["status"],"inDanger":True}}))=={"survey","exobiology","discoveryLog","miningSession"}
+assert "logistics" in focus({**focus_frame,"logistics":{"state":"CURRENT","remaining":0,"construction":False,"rows":[]}})
+assert "logistics" not in focus({**focus_frame,"logistics":{"state":"REPORT UNCERTAIN","remaining":0,"construction":False,"rows":[]}})
+assert not focus({**focus_frame,"connected":False})
+# Fresh real mining session qualifies even without the mining panel enabled.
+mining={**state,"miningSession":{"status":"active","system":"Test","startedAt":stamp,"lastAt":stamp,
+        "elapsedSeconds":0,"refinedTons":0,"refined":[],"surfacePickups":[]}}
+assert "bounties" in focus({**focus_frame,"navigation":None,"miningSession":None},mining)
+assert "bounties" not in focus({**focus_frame,"navigation":None,"miningSession":None},
+    {**mining,"miningSession":{**mining["miningSession"],"system":"Other"}})
+latch=FocusLatch()
+assert latch.update(("bounties",),"A",0)==[]
+assert latch.update(("bounties",),"A",1.99)==[]
+assert latch.update(("bounties",),"A",2)==["bounties"]
+assert latch.update((),"A",2.1)==[]
+assert latch.update(("bounties",),"A",3)==[]
+assert latch.update(("bounties",),"B",6)==[]
+assert latch.update(("bounties",),"B",8)==["bounties"]
+focused=decode(encode({**queued,"activityFocus":["bounties","own","discoveryAlerts","bounties",{"secret":1}]}))
+assert focused["activityFocus"]==["bounties"]
+assert "activityFocus" not in decode(encode({**focused,"connected":False}))
+assert inputs("bounties",focused)!=inputs("bounties",decoded)
+assert inputs("miningCompass",focused)==inputs("miningCompass",decoded)
+events=[];panel.report=lambda **r:events.append(r)
+current[0]=decoded
+panel.begin_presentation(decoded,"bounties",True)
+panel.finish_presentation("bounties",True,("ledger",))
+current[0]=focused
+panel.begin_presentation(focused,"bounties",False)
+assert panel.widget.visible and not panel.ghost and abs(panel.widget.opacity-.8*DIM_FACTOR)<1e-9
+assert events[-1]["dimmed"] is True
+current[0]=decoded
+panel.begin_presentation(decoded,"bounties",False)
+assert panel.widget.visible and panel.widget.opacity==.8 and events[-1]["dimmed"] is False
+current[0]={**decoded,"presentationPanels":[]}
+panel.begin_presentation(current[0],"bounties",False)
+panel.finish_presentation("bounties",True,("ledger",))
+assert not panel.widget.visible
+print("Intelligent emphasis: validated inputs, opt-in profile persistence, debounce, immediate recovery, protected alerts and manual disable passed")

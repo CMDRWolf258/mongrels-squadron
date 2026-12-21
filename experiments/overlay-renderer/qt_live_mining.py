@@ -2,6 +2,7 @@
 import json
 import time
 from pathlib import Path
+from activity_focus import opacity as activity_opacity
 
 def mining_html(root):
     """Reuse the flagship template, remove all survey and synthetic content."""
@@ -102,11 +103,29 @@ class MiningPanel:
         self.ghost=True
         self.widget.setWindowOpacity(self.base_opacity*.20)
 
+    def focus_opacity(self,frame,key):
+        desired=activity_opacity(frame,key,self.base_opacity)
+        if getattr(self,"_focus_opacity",self.base_opacity)!=desired:
+            self._focus_opacity=desired
+            self.widget.setWindowOpacity(desired)
+            self.report(event="activity_opacity",title=self.title,dimmed=desired!=self.base_opacity,opacity=getattr(self.widget,"windowOpacity",lambda:desired)())
+        else:
+            # A ghost or hide operation can have reset native opacity.
+            self._focus_opacity=desired
+            self.widget.setWindowOpacity(desired)
+
     def begin_presentation(self,frame,key,changed,*,strict=False):
         allowed=self.allowed(frame,key)
         if allowed!=self.presentation_allowed:
             self.last=None
             self.presentation_allowed=allowed
+        if "presentationPanels" in frame and not allowed:
+            if self.widget.isVisible(): self.hide()
+            return
+        if self.widget.isVisible() and not changed and not self.ghost:
+            desired=activity_opacity(frame,key,self.base_opacity)
+            if getattr(self,"_focus_opacity",None)!=desired:
+                self.focus_opacity(frame,key)
         if self.widget.isVisible() and (changed or self.ghost and not allowed):
             if allowed and not strict:
                 self.dim()
@@ -116,10 +135,13 @@ class MiningPanel:
     def finish_presentation(self,key,same,scope):
         latest=self.box.current()
         allowed=self.allowed(latest,key)
+        if "presentationPanels" in latest and not allowed:
+            self.hide()
+            return
         if same and scope is not None:
             self.body=scope
             self.ghost=False
-            self.widget.setWindowOpacity(self.base_opacity)
+            self.focus_opacity(latest,key)
             self.widget.show()
         elif allowed:
             if same:
@@ -140,6 +162,7 @@ class MiningPanel:
         self.page.setVisible(True)
         self.body = None
         self.ghost = False
+        self._focus_opacity=self.base_opacity
         self.widget.setWindowOpacity(self.base_opacity)
 
     def tick(self, frame):

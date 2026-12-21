@@ -186,6 +186,16 @@ with tempfile.TemporaryDirectory() as directory:
     # The saved position for another profile must not replace the current
     # render generation; a position change to its active profile must.
     original=supervisor.desired()[0]
+    from studio_activity import defaults as activity_defaults,save as save_activity
+    activity=activity_defaults()
+    activity["navigation"]["bounties"]="intelligent"
+    save_activity(path,activity)
+    assert supervisor.desired()[0]==original
+    activity["combat"]["bounties"]="intelligent"
+    save_activity(path,activity)
+    assert supervisor.desired()[0]!=original
+    save_activity(path,activity_defaults())
+    assert supervisor.desired()[0]==original
     save(path,replace_panel(config,"navigation","navigation",{"visible":True,"x":.14}))
     assert supervisor.desired()[0]==original
     shifted=replace_panel(config,"combat","navigation",{"x":.11})
@@ -303,6 +313,23 @@ with tempfile.TemporaryDirectory() as directory:
     assert "survey" not in capture_panels(app,None,selected=survey_keys)
     layout["masterVisible"]=True
     del state["exploration"];del state["status"]
+    from activity_focus import FocusLatch
+    old_source=state.get("source")
+    state["source"]="standalone-scout-hud-compatibility"
+    state["status"]={"association":"current_journal_session","timestamp":datetime.now(timezone.utc).isoformat(),
+                     "onFootOnPlanet":True,"inDanger":False}
+    app.last_scout_success_monotonic=time.monotonic()
+    latch=FocusLatch()
+    args={"selected":("bounties",),"activity_modes":{"bounties":"intelligent"},"focus_latch":latch}
+    assert "activityFocus" not in capture_panels(app,None,**args)
+    latch.since["bounties"]-=3
+    emphasized=capture_panels(app,None,**args)
+    assert decode(encode(emphasized,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)["activityFocus"]==["bounties"]
+    state["status"]["inDanger"]=True
+    assert "activityFocus" not in capture_panels(app,None,**args)
+    del state["status"]
+    if old_source is None: del state["source"]
+    else: state["source"]=old_source
     if "--offline" in sys.argv: raise SystemExit(0)
     # Exercise the actual Qt editor without requiring gameplay.
     from PySide6.QtWidgets import QApplication
@@ -429,6 +456,15 @@ with tempfile.TemporaryDirectory() as directory:
             "peak_summed_rss_mib":round(max(s[0] for s in samples)/1048576,1),
             "observed_cpu_core_equivalents":round(sum(s[1] for s in samples)/elapsed,3),
             "peak_processes":max(s[2] for s in samples)}),flush=True)
+        # A focus-only frame changes native opacity without removing data.
+        emphasis={**payload,"presentationPanels":list(keys)}
+        send(emphasis)
+        send({**emphasis,"activityFocus":["bounties"]})
+        focus_event=wait("activity_opacity",title="Mongrel HUD | Advanced Bounties",dimmed=True)
+        assert abs(focus_event["opacity"]-.42)<.01
+        send(emphasis)
+        assert wait("activity_opacity",title="Mongrel HUD | Advanced Bounties",dimmed=False)["opacity"]==1
+        send(payload)
         # No replacement frame: the real receiver must expire the last
         # immutable snapshot and hide all ten panels, then recover on data.
         wait("frame",state="OFFLINE",visible=False)

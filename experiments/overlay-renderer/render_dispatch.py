@@ -7,7 +7,7 @@ Unknown future instruments are always dispatched until explicitly supported.
 COMMON=("schema","connected","currentSystem","presentationPanels")
 PANEL_INPUTS={
     "navigation":("navigation","savedNavigation"),
-    "miningCompass":("mining","miningNavigation"),
+    "miningCompass":("mining","miningNavigation","miningPresentation"),
     "dss":("survey",),
     "explorationSummary":("survey",),"exobiology":("survey",),
     "bodyIntelligence":("survey",),"discoveryAlerts":("survey",),"discoveryLog":("survey",),
@@ -15,14 +15,15 @@ PANEL_INPUTS={
         "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
         "factionAlerts","orderAlerts")}
 }
-KNOWN_FRAME_FIELDS=frozenset(COMMON).union(*(frozenset(fields) for fields in PANEL_INPUTS.values()))
+KNOWN_FRAME_FIELDS=frozenset(COMMON+("activityFocus",)).union(*(frozenset(fields) for fields in PANEL_INPUTS.values()))
 
 def inputs(key,frame):
     fields=PANEL_INPUTS.get(key)
     if fields is None or any(name not in KNOWN_FRAME_FIELDS for name in frame):return None
     # The entire presentation list is deliberate: DSS also uses the presence
     # of independent exploration/exobiology instruments to adjust its content.
-    return tuple((name in frame,frame.get(name)) for name in COMMON+fields)
+    focus_key={"dss":"survey","miningCompass":"mining"}.get(key,key)
+    return tuple((name in frame,frame.get(name)) for name in COMMON+fields)+(focus_key in frame.get("activityFocus",()),)
 
 def settled(panel):
     # A fit retry clears last; an asynchronous DOM/target-animation callback
