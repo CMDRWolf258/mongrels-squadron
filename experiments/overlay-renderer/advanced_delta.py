@@ -167,6 +167,7 @@ def stage_delta(archive,root,offer,*,qualification=False,progress=None):
     """Stage while HUD is running; do not change active pointer or layout."""
     validate_offer(offer)
     d=delta_offer(offer)
+    original_root=Path(root)
     root=filesystem_path(root)
     if pointer(root)["active"]!=d["baseCommit"]:
         raise ValueError("Incremental update requires the matching active build")
@@ -180,7 +181,7 @@ def stage_delta(archive,root,offer,*,qualification=False,progress=None):
         if (m["sequence"]!=offer["sequence"] or
                 read_json(target/RECEIPT,4096)["packageSHA256"]!=offer["sha256"]):
             raise ValueError("Previously staged target does not match the offer")
-        return target
+        return original_root/"versions"/offer["commit"]
     work=Path(tempfile.mkdtemp(prefix=".incremental-",dir=versions))
     try:
         local=work/"update.zip"
@@ -200,7 +201,7 @@ def stage_delta(archive,root,offer,*,qualification=False,progress=None):
         payload.rename(target)
     finally:
         shutil.rmtree(work,ignore_errors=True)
-    return target
+    return original_root/"versions"/offer["commit"]
 
 def pack_delta(destination,old_archive,old_offer,new_archive,new_offer,*,qualification=False):
     """Release builder: use only independently verified full packages.
