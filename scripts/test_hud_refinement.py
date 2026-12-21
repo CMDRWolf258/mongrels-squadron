@@ -12,7 +12,8 @@ path=Path(__file__).resolve().parents[1]/"downloads/mongrel-hud/mongrel_hud.py"
 tree=ast.parse(path.read_text(encoding="utf-8"))
 names={"_survey_alert_entries","_survey_primary_alert","_render_surveyor_alert_canvas",
        "_render_surveyor_log_canvas","_survey_log_body_label","trade_route_selection","set_trade_route_selection",
-       "clear_unclaimed_bounties","bounty_ledger","target_director_settings","set_target_director_settings"}
+       "clear_unclaimed_bounties","bounty_ledger","target_director_settings","set_target_director_settings",
+       "mining_compass_mode","set_mining_compass_mode","clear_mining_compass_target"}
 methods=[method for obj in tree.body if isinstance(obj,ast.ClassDef)
          for method in obj.body if isinstance(method,ast.FunctionDef) and method.name in names]
 assert {method.name for method in methods}==names
@@ -150,3 +151,20 @@ for bad in ({**saved,"mappingCount":True},{**saved,"bioCount":6},{**saved,"mode"
     else:raise AssertionError("invalid preferences accepted")
 assert director_hud.store.saved==1 and director_hud.target_director_settings()==saved
 print("Target Director preferences validation, persistence and local isolation PASSED")
+
+# Activity settings do not alter layout, saved site selections or database.
+compass=FakeHUD()
+assert compass.mining_compass_mode()=="automatic"
+compass.store.data.update({"layout":{"masterVisible":False},"miningBrowserPendingNavigation":{"signal":3},
+                           "miningBrowserNavigation":{"signal":5},"activeMiningLocationSignal":3})
+assert compass.set_mining_compass_mode("always")=="always"
+for invalid in (None,False,{},["always"],"other"):
+    try: compass.set_mining_compass_mode(invalid)
+    except ValueError: pass
+    else: raise AssertionError("invalid compass preference")
+assert compass.mining_compass_mode()=="always"
+compass.clear_mining_compass_target()
+assert compass.store.data["miningCompassLocalIntent"] is False
+assert compass.store.data["activeMiningLocationSignal"]==3 and compass.store.data["layout"]=={"masterVisible":False}
+assert "miningBrowserNavigation" not in compass.store.data and "miningBrowserPendingNavigation" not in compass.store.data
+print("Mining compass settings and clear target preserve saved sites and manual layout PASSED")

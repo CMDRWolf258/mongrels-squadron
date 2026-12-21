@@ -6245,6 +6245,26 @@ class MongrelHudApp:
             self.store.save()
         return clean
 
+    def mining_compass_mode(self) -> str:
+        with self.store.lock:
+            mode = self.store.data.get("miningCompassMode")
+        return mode if mode in ("automatic","always") else "automatic"
+
+    def set_mining_compass_mode(self, mode: Any) -> str:
+        if mode not in ("automatic","always"):
+            raise ValueError("invalid_mining_compass_mode")
+        with self.store.lock:
+            self.store.data["miningCompassMode"] = mode
+            self.store.save()
+        return mode
+
+    def clear_mining_compass_target(self) -> None:
+        with self.store.lock:
+            self.store.data.pop("miningBrowserPendingNavigation",None)
+            self.store.data.pop("miningBrowserNavigation",None)
+            self.store.data["miningCompassLocalIntent"] = False
+            self.store.save()
+
     def layout_snapshot(self) -> dict[str, Any]:
         with self.store.lock:
             return json.loads(json.dumps(normalized_layout(self.store.data.get("layout"))))
@@ -7249,6 +7269,7 @@ class MongrelHudApp:
             # Queue independently; preserve the current saved compass target
             # until Elite reports the selected destination body.
             self.store.data["miningBrowserPendingNavigation"] = target
+            self.store.data.pop("miningCompassLocalIntent",None)
             self.store.save()
         self._activate_pending_mining_navigation()
         return {"ok": True, "navigation": self.mining_browser_navigation_status(),
@@ -7407,7 +7428,7 @@ class MongrelHudApp:
             return (signal, site_id)
 
     def _select_mining(self, *, signal: int | None = None,
-                       site_id: int | None = None) -> None:
+                       site_id: int | None = None, explicit: bool = False) -> None:
         state = self.scout_state()
         if isinstance(state.get("surfaceDisplay"),dict):
             state={**state,"status":state["surfaceDisplay"]}
@@ -7427,6 +7448,12 @@ class MongrelHudApp:
                     row["signal"] = signal
                 if site_id is not None:
                     row["siteId"] = site_id
+            if explicit:
+                system=state.get("system") or {}
+                status=state.get("status") or {}
+                self.store.data["miningCompassLocalIntent"] = {
+                    "address":str(system.get("address") or ""),
+                    "body":str(status.get("bodyName") or "").casefold()}
             self.store.save()
 
     def active_location_signal(self) -> int | None:
@@ -7467,7 +7494,7 @@ class MongrelHudApp:
                         if int(row.get("id") or 0) == active_id), None)
         self._select_mining(signal=wanted, site_id=(
             active_id if current and int(current.get("signal") or 0) == wanted else 0
-        ))
+        ), explicit=True)
         return dict(location)
 
     def active_center(self) -> dict[str, Any] | None:
@@ -7495,7 +7522,7 @@ class MongrelHudApp:
         site = next((row for row in self.sites_for_current_body() if int(row.get("id") or 0) == wanted), None)
         if not site:
             raise ValueError("site_not_found")
-        self._select_mining(signal=int(site.get("signal") or 0), site_id=wanted)
+        self._select_mining(signal=int(site.get("signal") or 0), site_id=wanted, explicit=True)
         return dict(site)
 
     def active_site(self) -> dict[str, Any] | None:
@@ -8063,6 +8090,7 @@ class MongrelHudApp:
             "tradeRouteSelection": self.trade_route_selection(),
             "discoveryLogLimit": self.discovery_log_limit(),
             "targetDirectorSettings": self.target_director_settings(),
+            "miningCompassMode": self.mining_compass_mode(),
             "voice": self.voice_settings_snapshot(),
             "voiceProfileOptions": self._voice_profile_options(),
             "voiceProfiles": {row["key"]:self.voice_settings_snapshot(row["key"]) for row in self._voice_profile_options()},
@@ -11602,6 +11630,11 @@ def make_handler(app: MongrelHudApp):
                         str(body.get("mode") or ""), body.get("selectedIds"))}
                 elif path == "/api/target-director-settings":
                     result = {"ok": True, "targetDirectorSettings": app.set_target_director_settings(body)}
+                elif path == "/api/mining-compass-mode":
+                    result = {"ok": True, "miningCompassMode": app.set_mining_compass_mode(body.get("mode"))}
+                elif path == "/api/mining-compass-clear":
+                    app.clear_mining_compass_target()
+                    result = {"ok": True}
                 elif path == "/api/discovery-log-limit":
                     result = {"ok": True, "discoveryLogLimit": app.set_discovery_log_limit(
                         str(body.get("limit") or ""))}

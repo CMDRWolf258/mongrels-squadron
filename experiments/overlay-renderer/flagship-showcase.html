@@ -232,7 +232,7 @@ function renderShowcase(frame){
   const intent=live?f.miningNavigation:null;
   const center=m?.center?.nav,deposit=m?.deposit?.nav;
   const waiting=intent&&!(center||deposit);
-  put("miningStatus",!live?"OFFLINE":waiting?(intent.status==="active"?"ACQUIRING FIX":"NAVIGATE TO SITE"):m?"BODY VERIFIED":"STANDBY");
+  put("miningStatus",!live?"OFFLINE":f.miningPresentation==="standby"?"SELECT MINING SITE":waiting?(intent.status==="active"?"ACQUIRING FIX":"NAVIGATE TO SITE"):f.miningPresentation==="waiting"?"ACQUIRING FIX":m?"BODY VERIFIED":"STANDBY");
   put("miningBody",waiting?label(intent.body):label(m?.body));
   const signal=m?.signal??intent?.signal;
   const commodity=m?.deposit?.commodity??intent?.commodity;

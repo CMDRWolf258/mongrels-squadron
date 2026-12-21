@@ -76,6 +76,22 @@ try:
     send(both)
     wait("frame",state="ROUTE ACTIVE",visible=True)
     wait("mining_frame",state="BODY VERIFIED",visible=True)
+    # Real native window: transitions preserve geometry and intentionally
+    # ghost standby/waiting, then honor manual hide even after active render.
+    permit={"presentationPanels":["navigation","mining"]}
+    send({**nav,**permit,"miningPresentation":"standby"})
+    wait("mining_frame",state="SELECT MINING SITE",visible=True,ghost=True,centerMode="NO FIX",depositMode="NO FIX")
+    intent={"status":"queued","body":mining["body"],"systemName":nav["currentSystem"],"signal":mining["signal"]}
+    send({**nav,**permit,"miningPresentation":"waiting","miningNavigation":intent})
+    wait("mining_frame",state="NAVIGATE TO SITE",visible=True,ghost=True)
+    send({**both,**permit,"miningPresentation":"active"})
+    wait("mining_frame",state="BODY VERIFIED",visible=True,ghost=False,centerMode="RELATIVE")
+    send({**nav,**permit,"miningPresentation":"waiting","miningNavigation":{**intent,"status":"active"}})
+    wait("mining_frame",state="ACQUIRING FIX",visible=True,ghost=True,centerMode="NO FIX")
+    send({**both,**permit,"miningPresentation":"active"})
+    wait("mining_frame",state="BODY VERIFIED",visible=True,ghost=False)
+    send({**nav,"presentationPanels":["navigation"]})
+    wait("mining_frame",state="OFFLINE",visible=False)
     proc.stdin.close()
     wait("exit",reason="stream_closed",visible=False)
     assert proc.wait(timeout=10)==0

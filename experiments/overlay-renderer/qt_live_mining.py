@@ -20,8 +20,15 @@ def mining_html(root):
 def projection(frame):
     mining = frame.get("mining")
     intent=frame.get("miningNavigation")
-    if frame.get("connected") is True and (isinstance(mining,dict) or isinstance(intent,dict)):
+    mode=frame.get("miningPresentation")
+    if "presentationPanels" in frame and "mining" not in frame["presentationPanels"]:
+        return {"schema":1,"connected":False}
+    if frame.get("connected") is True and (mode=="standby" or isinstance(mining,dict) or isinstance(intent,dict)):
         result={"schema":1,"connected":True}
+        if mode in ("standby","waiting","active"):
+            result["miningPresentation"]=mode
+        if mode=="standby":
+            return result
         if isinstance(mining,dict): result["mining"]=mining
         if isinstance(intent,dict): result["miningNavigation"]=intent
         return result
@@ -144,7 +151,13 @@ class MiningPanel:
         body=mining.get("body")
         waiting=bool(intent and not any(mining.get(k,{}).get("nav") for k in ("center","deposit")))
         scope=(intent.get("body"),intent.get("signal"),intent.get("commodity")) if intent else (body,mining.get("signal"),mining.get("deposit",{}).get("commodity")) if body else None
-        self.begin_presentation(frame,"mining",scope!=self.body)
+        mode=projected.get("miningPresentation")
+        if mode:
+            scope=(mode,scope)
+        self.begin_presentation(frame,"mining",scope!=self.body,strict=bool(mode))
+        if ("presentationPanels" in frame and not self.allowed(frame,"mining")) or frame.get("connected") is not True:
+            self.hide()
+            # Still monitor pending work, but never expose its obsolete result.
         if self.pending:
             if time.monotonic()-self.started > 2:
                 self.shutdown("mining_render_timeout",True)
@@ -171,15 +184,17 @@ class MiningPanel:
                 return
             try:
                 observed = json.loads(raw)
-                expected = ("ACQUIRING FIX" if intent.get("status")=="active" else "NAVIGATE TO SITE") if waiting else "BODY VERIFIED" if body else "OFFLINE"
+                expected = ("SELECT MINING SITE" if mode=="standby" else
+                            ("ACQUIRING FIX" if intent.get("status")=="active" else "NAVIGATE TO SITE") if waiting else
+                            "ACQUIRING FIX" if mode=="waiting" else "BODY VERIFIED" if body else "OFFLINE")
                 expected_body=intent.get("body") if waiting else body
                 if (observed.get("state") != expected or observed.get("body") != (expected_body or "—")
                         or type(observed.get("fits")) is not bool or observed.get("sideBySide") is not True):
                     raise ValueError("mining_render_mismatch")
                 for field,kind in (("centerMode","center"),("depositMode","deposit")):
                     nav = projected.get("mining",{}).get(kind,{}).get("nav",{})
-                    mode = "RELATIVE" if "relative" in nav else "NORTH-UP" if "bearing" in nav else "NO FIX"
-                    if observed.get(field) != mode:
+                    pointer_mode = "RELATIVE" if "relative" in nav else "NORTH-UP" if "bearing" in nav else "NO FIX"
+                    if observed.get(field) != pointer_mode:
                         raise ValueError("mining_mode_mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("mining_invalid_render",True)
@@ -191,16 +206,34 @@ class MiningPanel:
             newest=latest.get("mining",{})
             latest_intent=latest.get("miningNavigation",{})
             newest_waiting=bool(latest_intent and not any(newest.get(k,{}).get("nav") for k in ("center","deposit")))
-            same_site=bool(scope is not None and waiting==newest_waiting and
+            comparison_scope=scope[1] if mode else scope
+            same_site=bool(comparison_scope is not None and latest.get("miningPresentation")==mode and waiting==newest_waiting and
                            ((intent and intent==latest_intent and (waiting or body==newest.get("body")))
-                            or (not intent and not latest_intent and scope==(newest.get("body"),newest.get("signal"),newest.get("deposit",{}).get("commodity"))))
+                            or (not intent and not latest_intent and comparison_scope==(newest.get("body"),newest.get("signal"),newest.get("deposit",{}).get("commodity"))))
                            and all(bool(mining.get(k,{}).get("nav"))==bool(newest.get(k,{}).get("nav")) for k in ("center","deposit")))
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last = projected if same else None
-            self.finish_presentation("mining",same or same_site,scope)
+            if mode or "presentationPanels" in self.box.current():
+                # Recheck permission after Chromium's asynchronous render. A
+                # stale callback must not revive a manually hidden instrument.
+                if self.allowed(self.box.current(),"mining") and (same or same_site):
+                    self.body=scope
+                    if mode in ("standby","waiting") or scope is None:
+                        self.dim()
+                    else:
+                        self.ghost=False
+                        self.widget.setWindowOpacity(self.base_opacity)
+                    self.widget.show()
+                else:
+                    self.hide()
+                    if not same:
+                        self.last=None
+            else:
+                self.finish_presentation("mining",same or same_site,scope)
             self.report(event="mining_frame",state=observed["state"],visible=self.widget.isVisible(),
+                        ghost=self.ghost,opacity=self.widget.windowOpacity(),
                         centerMode=observed["centerMode"],depositMode=observed["depositMode"],sideBySide=observed["sideBySide"])
         self.page.runJavaScript(script,0,done)

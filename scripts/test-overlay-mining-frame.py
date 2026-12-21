@@ -114,3 +114,102 @@ app._mining_selection=lambda state:(3,52)
 f=decode(encode(capture_panels(app,None,selected=("miningCompass",))))
 assert "miningNavigation" not in f and "nav" in f["mining"]["center"] and "nav" in f["mining"]["deposit"]
 print("Live pinned/manual compass: 20 replaced snapshots, current heading, independent targeting, absent radius, scope guards, and no renderer dependency passed")
+
+# Real controller mode: never let a known body or an auto-picked database
+# row make an unselected compass active. Older Scouts report no equipment.
+app.mining_compass_mode=lambda:"automatic"
+def current(equipment=None,body=None,fix=True):
+    snapshot=deepcopy(state)
+    if equipment is not None:
+        snapshot["ship"]={"surfaceMiningEquipment":equipment}
+    if body is not None:
+        snapshot["status"]["bodyName"]=body
+    if not fix:
+        snapshot["status"]["hasLatLong"]=False
+    app.snapshot=SimpleNamespace(connected=True,data=snapshot)
+    app.last_scout_success_monotonic=time.monotonic()
+    return decode(encode(capture_panels(app,None,selected=("miningCompass",))))
+for equipment in ("large_hangar","rhino_observed","other_hangar",None):
+    f=current(equipment)
+    assert f["miningPresentation"]=="standby" and f["presentationPanels"]==["mining"]
+    assert "mining" not in f and "miningNavigation" not in f
+f=current("no_hangar")
+assert "miningPresentation" not in f and "mining" not in f["presentationPanels"]
+app.mining_compass_mode=lambda:"always"
+assert current("no_hangar")["miningPresentation"]=="standby"
+app.mining_compass_mode=lambda:"automatic"
+app.store.data["miningCompassLocalIntent"]={"address":CENTRAL_ADDRESS,"body":state["status"]["bodyName"].casefold()}
+assert current("no_hangar")["miningPresentation"]=="active"
+assert current("rhino_observed",fix=False)["miningPresentation"]=="waiting"
+assert current("large_hangar",body=CENTRAL_SYSTEM+" 8 A")["miningPresentation"]=="standby"
+app.store.data["miningCompassLocalIntent"]=False
+assert current("large_hangar")["miningPresentation"]=="standby"
+app.store.data.pop("miningCompassLocalIntent")
+app.store.data["miningBrowserPendingNavigation"]=chosen
+assert current("large_hangar",body=CENTRAL_SYSTEM+" 8 A")["miningPresentation"]=="waiting"
+assert current("large_hangar",fix=False)["miningPresentation"]=="waiting"
+assert current("large_hangar")["miningPresentation"]=="active"
+assert current("rhino_observed")["miningPresentation"]=="active"
+app.layout_snapshot=lambda:{"masterVisible":False,"panels":{"surface":{"visible":True}}}
+f=current("rhino_observed")
+assert "mining" not in f["presentationPanels"] and "miningPresentation" not in f and "miningNavigation" not in f
+app.layout_snapshot=lambda:{"masterVisible":True,"panels":{"surface":{"visible":False}}}
+f=current("rhino_observed")
+assert "mining" not in f["presentationPanels"] and "miningPresentation" not in f and "miningNavigation" not in f
+assert "mining" not in capture_panels(app,None,selected=())["presentationPanels"]
+# Transport separately enforces standby stripping and permission.
+active={**f0,"miningPresentation":"active"}
+for dirty in ({**active,"presentationPanels":[]},{**active,"presentationPanels":None}):
+    clean=decode(encode(dirty))
+    assert "mining" not in clean and "miningNavigation" not in clean and "miningPresentation" not in clean
+clean=decode(encode({**active,"miningPresentation":"standby","presentationPanels":["mining"]}))
+assert "mining" not in clean and "miningNavigation" not in clean and clean["miningPresentation"]=="standby"
+print("Activity-aware compass: standby, explicit site, cross-body queue, lost fix, ship/Rhino, clear, manual permission and old Scout passed")
+
+# Exercise the actual Python callback without requiring Qt. A permission
+# change during the web render must not resurrect a visible stale pointer.
+from qt_live_mining import MiningPanel,projection
+class Widget:
+    def __init__(self): self.visible=False;self.opacity=1.
+    def isVisible(self): return self.visible
+    def show(self): self.visible=True
+    def hide(self): self.visible=False
+    def setWindowOpacity(self,opacity): self.opacity=opacity
+    def windowOpacity(self): return self.opacity
+class Page:
+    def setVisible(self,visible): pass
+    def runJavaScript(self,script,world,callback=None): self.callback=callback
+panel=MiningPanel.__new__(MiningPanel)
+panel.widget=Widget();panel.page=Page()
+panel.loaded=True;panel.pending=False;panel.started=0;panel.last=None
+panel.body=None;panel.ghost=False;panel.presentation_allowed=False;panel.base_opacity=.8
+panel.view=SimpleNamespace(zoomFactor=lambda:1.)
+panel.report=lambda **kw:None
+panel.shutdown=lambda *args: (_ for _ in ()).throw(AssertionError(args))
+panel.fit_frame=lambda observed:True
+box=SimpleNamespace(closed=False,frame=clean)
+box.current=lambda:box.frame
+panel.box=box
+def finish():
+    p=projection(box.frame)
+    m=p.get("mining",{});i=p.get("miningNavigation",{})
+    def pointer(k):
+        nav=m.get(k,{}).get("nav",{})
+        return "RELATIVE" if "relative" in nav else "NORTH-UP" if "bearing" in nav else "NO FIX"
+    status="SELECT MINING SITE" if p.get("miningPresentation")=="standby" else "BODY VERIFIED" if m else "OFFLINE"
+    return json.dumps({"state":status,"body":m.get("body","—"),"fits":True,"sideBySide":True,
+                       "centerMode":pointer("center"),"depositMode":pointer("deposit")})
+panel.tick(box.frame);panel.page.callback(finish())
+assert panel.widget.visible and panel.ghost and abs(panel.widget.opacity-.16)<1e-10
+box.frame=decode(encode({**active,"presentationPanels":["mining"]}))
+panel.tick(box.frame);render=finish()
+panel.page.callback(render)
+assert panel.widget.visible and not panel.ghost and panel.widget.opacity==.8
+box.frame={**box.frame,"mining":{**box.frame["mining"],"center":{**box.frame["mining"]["center"],"nav":{"bearing":123}}}}
+panel.tick(box.frame);render=finish()
+box.frame=decode(encode({**box.frame,"presentationPanels":[]}))
+panel.tick(box.frame)
+assert not panel.widget.visible
+panel.page.callback(render)
+assert not panel.widget.visible
+print("Actual mining render callback: ghost opacity, active opacity, and late manual-hide callback passed")
