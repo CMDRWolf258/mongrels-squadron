@@ -12,7 +12,7 @@ path=Path(__file__).resolve().parents[1]/"downloads/mongrel-hud/mongrel_hud.py"
 tree=ast.parse(path.read_text(encoding="utf-8"))
 names={"_survey_alert_entries","_survey_primary_alert","_render_surveyor_alert_canvas",
        "_render_surveyor_log_canvas","_survey_log_body_label","trade_route_selection","set_trade_route_selection",
-       "clear_unclaimed_bounties","bounty_ledger"}
+       "clear_unclaimed_bounties","bounty_ledger","target_director_settings","set_target_director_settings"}
 methods=[method for obj in tree.body if isinstance(obj,ast.ClassDef)
          for method in obj.body if isinstance(method,ast.FunctionDef) and method.name in names]
 assert {method.name for method in methods}==names
@@ -136,3 +136,17 @@ assert labels(["Unverified Service"]) == ["Unverified Service"]
 assert labels(["UnderworldContact", "Record Cleaner","underworldcontact"]) == ["Record Cleaner"]
 assert labels(["contacts","voucherredemption","blackmarket"]) == ["Contacts","voucherredemption","Black Market"]
 assert labels(["UnderworldContactHistory"]) == ["UnderworldContactHistory"]
+
+# Local-only preferences are saved atomically; invalid values cannot overwrite
+# existing settings or mutate layout/reporting/navigation state.
+director_hud=FakeHUD()
+assert director_hud.target_director_settings()=={"mode":"combined","mappingCount":3,"bioCount":3,"bioSort":"value","showCompleted":False}
+saved=director_hud.set_target_director_settings({"mode":"biology","mappingCount":5,"bioCount":2,"bioSort":"distance","showCompleted":True,"private":"discard"})
+assert saved==director_hud.target_director_settings() and "private" not in saved
+assert director_hud.store.saved==1
+for bad in ({**saved,"mappingCount":True},{**saved,"bioCount":6},{**saved,"mode":"other"},{**saved,"showCompleted":"true"}):
+    try:director_hud.set_target_director_settings(bad)
+    except ValueError:pass
+    else:raise AssertionError("invalid preferences accepted")
+assert director_hud.store.saved==1 and director_hud.target_director_settings()==saved
+print("Target Director preferences validation, persistence and local isolation PASSED")

@@ -523,6 +523,15 @@ main.intel-wide{width:100%;min-width:0}
   .carrier-summary-stat{padding:9px}
   .row,.data-row{gap:8px}
 }
+
+.director-list-heading{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;padding:10px 0 5px;color:#7bdcff;letter-spacing:.04em}
+.director-list-heading.biological{color:#88e2c0}
+.director-list-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);column-gap:8px;row-gap:3px;padding:8px 0;border-top:1px solid rgba(123,220,255,.16);overflow-wrap:anywhere}
+.director-list-row b{color:#7bdcff;font-size:13px;text-align:right}
+.director-list-row.biological b{color:#88e2c0}
+.director-list-row small{grid-column:1/-1;line-height:1.3}
+.director-list-row.cartographic .director-tag{color:#88e2c0}
+.director-list-row.biological .director-tag{color:#7bdcff}
 </style>
 </head>
 <body>
@@ -781,7 +790,7 @@ main.intel-wide{width:100%;min-width:0}
       <div class="panel-control"><strong>Surface Navigation</strong><button class="panel-toggle" type="button" data-panel-visible="surface">ON</button><select data-panel-scale="surface" aria-label="Surface panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surface" aria-label="Surface profiles"></select></div><div class="panel-control"><strong>Mining Intel</strong><button class="panel-toggle" type="button" data-panel-visible="miningintel">ON</button><select data-panel-scale="miningintel" aria-label="Mining Intel panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="miningintel" aria-label="Mining Intel profiles"></select></div>
       <div class="panel-control"><strong>Mining Session</strong><button class="panel-toggle" type="button" data-panel-visible="miningsession">OFF</button><select data-panel-scale="miningsession" aria-label="Mining Session panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="miningsession" aria-label="Mining Session profiles"></select></div>
       <div class="panel-control"><strong>Expedition Telemetry</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor">OFF</button><select data-panel-scale="surveyor" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor" aria-label="Mongrel Surveyor profiles"></select></div>
-      <div class="panel-control"><strong>DSS Target Director</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_dss">ON</button><select data-panel-scale="surveyor_dss" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_dss" aria-label="Mongrel Surveyor profiles"></select></div>
+      <div class="panel-control"><strong>Exploration Target Director</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_dss">ON</button><select data-panel-scale="surveyor_dss" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_dss" aria-label="Mongrel Surveyor profiles"></select></div>
       <div class="panel-control"><strong>Body Intelligence</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_body">ON</button><select data-panel-scale="surveyor_body" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_body" aria-label="Mongrel Surveyor profiles"></select></div>
       <div class="panel-control"><strong>Exploration Alerts</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_alert">ON</button><select data-panel-scale="surveyor_alert" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_alert" aria-label="Mongrel Surveyor profiles"></select></div>
       <div class="panel-control"><strong>Exploration Discovery Log</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_log">ON</button><select data-panel-scale="surveyor_log" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_log" aria-label="Mongrel Surveyor profiles"></select></div>
@@ -967,6 +976,24 @@ main.intel-wide{width:100%;min-width:0}
     <div class="layout-actions"><button id="surveyorRecordQuote" type="button">RECORD SYSTEM QUOTE</button></div>
     <div class="layout-hint" id="surveyorCalibrationStatus">Awaiting comparison readings.</div>
     <div class="layout-hint">Already Explored excludes earnings recorded before you press it in the current system. Fresh scans and DSS mapping afterward still count. Undo restores the excluded expedition credits. Existing historical scans remain in Surveyor's local ledger.</div>
+  </div>
+
+
+  <div class="card" id="surveyorDirectorCard">
+    <h2>EXPLORATION TARGET DIRECTOR</h2>
+    <div class="grid">
+      <div><label for="directorMode">HUD view</label><select id="directorMode"><option value="combined">Combined</option><option value="cartography">Cartographic only</option><option value="biology">Biological only</option></select></div>
+      <div><label for="directorBioSort">Biological priority</label><select id="directorBioSort"><option value="value">Known estimated value</option><option value="signals">Remaining signals</option><option value="distance">Nearest to arrival</option></select></div>
+      <div><label for="directorMappingCount">Cartographic rows</label><select id="directorMappingCount"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
+      <div><label for="directorBioCount">Biological rows</label><select id="directorBioCount"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
+    </div>
+    <label class="surveyor-prestart-row"><input type="checkbox" id="directorShowCompleted"><span>Include completed biological worlds</span></label>
+    <div class="notice" id="directorNotice"></div>
+    <div class="status" id="directorListStatus">Waiting for verified system observations.</div>
+    <details id="directorFullList"><summary>VIEW FULL SYSTEM TARGET LIST</summary>
+      <label for="directorSearch">Filter by body name</label><input id="directorSearch" type="search" placeholder="Body name or designation">
+      <div id="directorListRows"></div>
+    </details>
   </div>
 
   <div class="card" id="surveyorBioCard">
@@ -2803,6 +2830,79 @@ function renderSurveyorDiscovery(survey){
   var html=rows.join("")||'<div class="layout-hint">No personal scans or community body reports yet.</div>';
   if(el("surveyorDiscoveryRows").innerHTML!==html)el("surveyorDiscoveryRows").innerHTML=html;
 }
+
+var directorSaving=false,directorListKey=null;
+var directorIds=["directorMode","directorMappingCount","directorBioCount","directorBioSort","directorShowCompleted"];
+function directorPrefs(value){
+  var r=value||{},n=v=>Number.isInteger(v)&&v>=1&&v<=5?v:3;
+  return {mode:["combined","cartography","biology"].includes(r.mode)?r.mode:"combined",mappingCount:n(r.mappingCount),bioCount:n(r.bioCount),
+    bioSort:["value","signals","distance"].includes(r.bioSort)?r.bioSort:"value",showCompleted:r.showCompleted===true};
+}
+function directorNumber(v,suffix=""){return Number.isSafeInteger(v)&&v>=0?v.toLocaleString("en-US")+suffix:"—"}
+function directorRange(a,b,prefix=""){
+  return Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>0&&b>=a?prefix+directorNumber(a)+(a===b?"":" – "+directorNumber(b))+" Cr":"VALUE UNKNOWN";
+}
+function directorDistance(v){return typeof v==="number"&&Number.isFinite(v)&&v>=0?v.toLocaleString("en-US",{maximumFractionDigits:1})+" ls":"ARRIVAL DISTANCE UNKNOWN"}
+function directorListHtml(d,settings,system,search){
+  var escape=escapeHtml,query=String(search||"").toLowerCase(),match=r=>r&&typeof r.name==="string"&&r.name.toLowerCase().includes(query);
+  var short=r=>r.name.toLowerCase().startsWith(system.toLowerCase()+" ")?r.name.slice(system.length+1):r.name;
+  var maps=Array.isArray(d.mappingTargets)?d.mappingTargets.slice(0,128).filter(r=>r&&typeof r.name==="string"):[];
+  var allBio=Array.isArray(d.bioTargets)?d.bioTargets.slice(0,128).filter(r=>r&&typeof r.name==="string"):[];
+  var bios=allBio.filter(r=>settings.showCompleted||r.collectionComplete!==true);
+  var distance=r=>typeof r.distanceLs==="number"&&Number.isFinite(r.distanceLs)?r.distanceLs:Infinity;
+  var remaining=r=>Number.isSafeInteger(r.remainingSignals)?r.remainingSignals:Number.isSafeInteger(r.signals)?r.signals:0;
+  var value=r=>Number.isSafeInteger(r.bioBaseMax)&&r.bioBaseMax>0?r.bioBaseMax:-1;
+  var byValue=(a,b)=>value(b)-value(a)||(b.bioBaseMin||0)-(a.bioBaseMin||0);
+  var byDistance=(a,b)=>distance(a)-distance(b);
+  bios.sort((a,b)=>Number(a.collectionComplete===true)-Number(b.collectionComplete===true)||
+    (settings.bioSort==="distance"?byDistance(a,b)||byValue(a,b)||remaining(b)-remaining(a):
+     settings.bioSort==="signals"?remaining(b)-remaining(a)||byValue(a,b)||byDistance(a,b):
+     byValue(a,b)||remaining(b)-remaining(a)||byDistance(a,b))||
+    (a.name.toLowerCase()<b.name.toLowerCase()?-1:a.name.toLowerCase()>b.name.toLowerCase()?1:0));
+  var heading=(name,total,style)=>'<div class="director-list-heading '+style+'">'+name+'<span>'+escape(directorNumber(total))+'</span></div>';
+  var line=(title,val,meta,tag,style)=>'<div class="director-list-row '+style+'"><strong>'+escape(title)+'</strong><b>'+escape(val)+'</b><small>'+escape(meta)+'</small>'+(tag?'<small class="director-tag">'+escape(tag)+'</small>':'')+'</div>';
+  var mappingTotal=Number.isSafeInteger(d.mappingTotal)?d.mappingTotal:maps.length;
+  var bioTotal=settings.showCompleted?d.bioTotal:d.bioIncompleteTotal;
+  if(!Number.isSafeInteger(bioTotal))bioTotal=bios.length;
+  var h=heading("CARTOGRAPHIC TARGETS",mappingTotal,"cartographic");
+  var filteredMaps=maps.filter(match),filteredBio=bios.filter(match);
+  h+=filteredMaps.map(r=>line(directorNumber(r.rank)+". "+short(r),directorRange(r.dssGainMin,r.dssGainMax,"+"),
+    (r.planetClass||"Unknown body class")+" · "+directorDistance(r.distanceLs)+(r.firstMappingCandidate?" · FIRST MAP CANDIDATE":""),
+    Number.isSafeInteger(r.bioSignals)?(r.bioSignals>0?directorNumber(r.bioSignals)+" BIO"+(r.bioComplete?" · COLLECTED":""):"BIO OBSERVED"):"","cartographic")).join("")||'<div class="layout-hint">No matching cartographic targets.</div>';
+  if(mappingTotal>maps.length||d.mappingUnvalued>0)h+='<div class="layout-hint">'+escape(directorNumber(Math.max(0,mappingTotal-maps.length)))+' ranked rows beyond display limit · '+escape(directorNumber(d.mappingUnvalued))+' unvalued scans</div>';
+  h+=heading("BIOLOGICAL TARGETS · BASE EST.",bioTotal,"biological");
+  var coverage={unknown:"UNVALUED",partial:"PARTIAL BASE",modeled:"MODELED BASE",identified:"IDENTIFIED BASE",complete:"COMPLETE"};
+  h+=filteredBio.map(r=>line(short(r),r.collectionComplete?"COLLECTED":directorRange(r.bioBaseMin,r.bioBaseMax,"~"),
+    (r.signals>0?directorNumber(r.signals)+" BIO":"BIO OBSERVED")+" · "+directorNumber(r.completed)+" COLLECTED · "+directorDistance(r.distanceLs)+" · "+(coverage[r.coverage]||"UNKNOWN"),
+    Number.isSafeInteger(r.dssGainMin)&&r.dssGainMin>0?"DSS "+directorRange(r.dssGainMin,r.dssGainMax,"+"):"","biological")).join("")||'<div class="layout-hint">No matching biological targets.</div>';
+  if(bioTotal>bios.length)h+='<div class="layout-hint">+'+escape(directorNumber(bioTotal-bios.length))+' ranked worlds beyond display limit</div>';
+  return h;
+}
+function renderDirectorControls(){
+  var prefs=directorPrefs(state&&state.targetDirectorSettings);
+  if(!directorSaving){
+    for(const [id,v] of [["directorMode",prefs.mode],["directorMappingCount",prefs.mappingCount],["directorBioCount",prefs.bioCount],["directorBioSort",prefs.bioSort]])if(el(id).value!==String(v))el(id).value=String(v);
+    el("directorShowCompleted").checked=prefs.showCompleted;
+  }
+  var sc=state&&state.scout,ctx=dataSurveyScope(sc,!!(state&&state.connected)),d=ctx.survey&&ctx.survey.targetDirector;
+  var current=sc&&sc.system;
+  var valid=!ctx.error&&ctx.survey.historicalOnly!==true&&current&&typeof current.name==="string"&&typeof ctx.sys.name==="string"&&current.name.toLowerCase()===ctx.sys.name.toLowerCase()&&d&&d.schema===1;
+  setText(el("directorListStatus"),valid?ctx.sys.name+" · "+directorNumber(d.mappingTotal)+" mapping candidates · "+directorNumber(d.bioIncompleteTotal)+" incomplete biological worlds":ctx.error||"Live target list unavailable · update Scout to enable the combined director.");
+  var node=el("directorListRows"),html=valid&&el("directorFullList").open?directorListHtml(d,prefs,ctx.sys.name,el("directorSearch").value):"";
+  if(directorListKey!==html){node.innerHTML=html;directorListKey=html;}
+}
+async function saveDirectorPreferences(){
+  if(directorSaving)return;
+  directorSaving=true;directorIds.forEach(id=>el(id).disabled=true);
+  var prefs=directorPrefs({mode:el("directorMode").value,mappingCount:Number(el("directorMappingCount").value),bioCount:Number(el("directorBioCount").value),bioSort:el("directorBioSort").value,showCompleted:el("directorShowCompleted").checked});
+  try{
+    var result=await mutate("/api/target-director-settings",prefs);
+    state=state||{};state.targetDirectorSettings=directorPrefs(result.targetDirectorSettings);
+    setText(el("directorNotice"),"Target Director settings saved");
+  }catch(err){setText(el("directorNotice"),"Unable to save · "+err.message)}
+  finally{directorSaving=false;directorIds.forEach(id=>el(id).disabled=false);renderDirectorControls()}
+}
+
 var bioPreviewSystem = "";
 function renderBioSurvey(survey){
   var bio=survey&&survey.exobiology||{},system=survey&&survey.system||{};
@@ -2914,6 +3014,7 @@ function renderBioSurvey(survey){
 }
 var surveyorPrestartAddress="";
 function renderSurveyorControls(){
+  renderDirectorControls();
   var logLimit=String((state&&state.discoveryLogLimit)||"10");
   if(!["5","10","15","all"].includes(logLimit))logLimit="10";
   if(el("surveyorLogLimit").value!==logLimit)el("surveyorLogLimit").value=logLimit;
@@ -3871,6 +3972,9 @@ el("surveyorRecordQuote").onclick=async function(){
     setText(el("surveyorExpeditionNotice"),"Cartographics reference saved locally");
   }catch(e){setText(el("surveyorExpeditionNotice"),"Quote not recorded · "+e.message);}
 };
+directorIds.forEach(id=>el(id).onchange=saveDirectorPreferences);
+el("directorFullList").ontoggle=renderDirectorControls;
+el("directorSearch").oninput=renderDirectorControls;
 el("surveyorLogLimit").onchange=async function(){
   var limit=el("surveyorLogLimit").value;
   try{

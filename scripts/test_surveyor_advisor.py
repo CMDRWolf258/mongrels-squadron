@@ -122,3 +122,43 @@ assert isinstance(opt_ins[0].args[1], ast.Constant) and opt_ins[0].args[1].value
 )
 
 print("Surveyor DSS adviser ranking, first-map hints, unknown distances, mapped exclusion and replay PASSED")
+
+
+# Make both target queues independent. Predicted alternatives on a signals-only
+# world are deliberately not treated as confirmed value; a completed
+# specimen contributes no remaining collection value.
+worlds=[body(i,100000+i*10000,100*i) for i in range(1,13)]
+for b in worlds:b["landable"]=True
+def bio_row(i,signals,confirmed=(),complete=(),roster=()):
+    return {"bodyId":str(i),"bodyName":f"Test A {i}","signals":signals,
+            "confirmedGenuses":[{"name":g} for g in confirmed],
+            "sampledSpecies":[{"genus":g,"completed":True} for g in complete],
+            "genusOverview":list(roster)}
+def entry(genus,lo,hi,exact=False):
+    return {"genus":genus,"minBase":lo,"maxBase":hi,"exact":exact}
+opps=[
+    bio_row(1,4,roster=[entry("Stratum",1000000,19010800),entry("Bacterium",1000000,8000000)]),
+    bio_row(2,2,confirmed=["Stratum","Bacterium"],complete=["Bacterium"],
+            roster=[entry("Stratum",19010800,19010800,True),entry("Bacterium",1000000,1000000,True)]),
+    bio_row(3,1,confirmed=["Tussock"],complete=["Tussock"],roster=[entry("Tussock",1600000,1600000,True)]),
+    bio_row(4,3,confirmed=["Fungoida"],roster=[entry("Fungoida",1000000,4000000)]),
+    bio_row(12,1,confirmed=["Aleoida"],roster=[entry("Aleoida",2000000,4000000)]),
+]
+full=mod._mapping_advisor(worlds,limit=mod.DIRECTOR_LIMIT)
+director=mod._target_director(worlds,full,opps)
+assert len(full["targets"])==12 and len(mod._mapping_advisor(worlds)["targets"])==8
+assert director["mappingTotal"]==12 and director["bioTotal"]==5 and director["bioIncompleteTotal"]==4
+assert [r["name"] for r in director["mappingTargets"]]==[r["name"] for r in full["targets"]]
+by_name={r["name"]:r for r in director["bioTargets"]}
+assert by_name["Test A 1"]["bioBaseMin"] is None and by_name["Test A 1"]["coverage"]=="unknown"
+assert by_name["Test A 2"]["bioBaseMin"]==19010800 and by_name["Test A 2"]["remainingSignals"]==1
+assert by_name["Test A 2"]["coverage"]=="identified"
+assert by_name["Test A 3"]["collectionComplete"] and by_name["Test A 3"]["bioBaseMax"] is None
+assert by_name["Test A 4"]["coverage"]=="partial" and by_name["Test A 4"]["bioBaseMax"]==4000000
+assert by_name["Test A 12"]["dssGainMin"]==220000
+assert next(r for r in director["mappingTargets"] if r["name"]=="Test A 12")["bioSignals"]==1
+assert director["bioTargets"][0]["name"]=="Test A 2" and director["bioTargets"][-1]["collectionComplete"]
+assert mod._target_director(list(reversed(worlds)),full,list(reversed(opps)))==director
+assert mod._target_director(worlds,full,[bio_row(99,5)])["bioTargets"]==[]
+assert mod._target_director(worlds,full,[bio_row(1,1,confirmed=["Stratum"],complete=["Bacterium"])])["bioIncompleteTotal"]==1
+print("Independent target director, cross-marks, remaining modeled value, unknown signals and completed exclusion PASSED")
