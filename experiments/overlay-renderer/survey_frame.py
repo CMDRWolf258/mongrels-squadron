@@ -116,37 +116,63 @@ def sanitize_body(value,historical):
         if gain:out.update(mappingGainMin=gain[0],mappingGainMax=gain[1])
     return out
 
-def _body_intel(survey,snapshot,system,historical,now):
+def _body_focus(survey,snapshot,system,historical,now):
+    """Choose one body identity per frame, independent of either panel."""
     if historical:return None
     raw=survey.get("bodies")
-    if not isinstance(raw,list) or len(raw)>1000:return None
     scoped=[]
-    for item in raw:
-        r=mapping(item);stamp=observed_time(r.get("lastDataAcquiredAt"))
-        if (address(r.get("systemAddress"))==address(system.get("address")) and body_id(r.get("bodyId")) is not None
-                and label(r.get("name")) and stamp is not None and stamp<=now
-                and (r.get("personallyScanned") is True or r.get("personallyMapped") is True)):
-            scoped.append((r,stamp))
+    if isinstance(raw,list) and len(raw)<=1000:
+        for item in raw:
+            r=mapping(item);stamp=observed_time(r.get("lastDataAcquiredAt"))
+            if (address(r.get("systemAddress"))==address(system.get("address")) and body_id(r.get("bodyId")) is not None
+                    and label(r.get("name")) and stamp is not None and stamp<=now
+                    and (r.get("personallyScanned") is True or r.get("personallyMapped") is True)):
+                scoped.append((r,stamp))
+    rows=mapping(survey.get("exobiology")).get("biologicalBodies")
+    rows=[r for r in rows if isinstance(r,dict) and label(r.get("bodyName"))] if isinstance(rows,list) and len(rows)<=1000 else []
     status=mapping(snapshot.get("status"));when=observed_time(status.get("timestamp"))
     fresh_status=when is not None and 0<=(now-when).total_seconds()<=30
     current=label(status.get("bodyName"))
-    dest=mapping(status.get("destination")); selected=None;focus="last_observed"
-    if fresh_status and status.get("hasLatLong") is True and current and address(status.get("systemAddress"))==address(system.get("address")):
-        matches=[r for r,_ in scoped if r["name"].casefold()==current.casefold()]
-        if len(matches)==1:selected=matches[0];focus="surface"
-        else:return {"name":current,"focus":"surface"}
-    elif fresh_status and address(dest.get("systemAddress"))==address(system.get("address")) and body_id(dest.get("bodyId")) is not None:
-        did=body_id(dest.get("bodyId"));dn=label(dest.get("name"))
-        matches=[r for r,_ in scoped if body_id(r["bodyId"])==did]
-        # Destinations can also be stations or installations. Do not
-        # associate one with a planet just because the ID is reused.
-        if len(matches)==1 and dn and matches[0]["name"].casefold()==dn.casefold():
-            selected=matches[0];focus="destination"
-        elif dn:return {"name":dn,"focus":"destination"}
-    if selected is None:
-        if not scoped:return None
-        selected=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold()))[0]
-    r=selected
+    local=fresh_status and current and address(status.get("systemAddress"))==address(system.get("address"))
+    cruising=status.get("supercruise") is True
+    grounded=not cruising and any(status.get(key) is True for key in ("landed","inSrv","onFootOnPlanet"))
+
+    def choose(name,focus,did=None):
+        # Destination IDs can also refer to stations. Require matching names
+        # and, when known, IDs; never borrow another planet's data.
+        matches=[r for r,_ in scoped if label(r.get("name")).casefold()==name.casefold()
+                 and (did is None or body_id(r.get("bodyId"))==did)]
+        record=matches[0] if len(matches)==1 else None
+        if record is not None:did=body_id(record.get("bodyId"))
+        bio=[r for r in rows if label(r.get("bodyName")).casefold()==name.casefold()
+             and (did is None or body_id(r.get("bodyId"))==did)]
+        return name,focus,record,bio[0] if len(bio)==1 else None
+
+    # Grounded commanders need their actual world even with another target
+    # selected. Coordinates can disappear at any time in orbital flight;
+    # their presence alone must never supersede a selected destination.
+    if local and grounded:
+        return choose(current,"surface")
+    dest=mapping(status.get("destination"));dn=label(dest.get("name"));did=body_id(dest.get("bodyId"))
+    if fresh_status and dn and did is not None and address(dest.get("systemAddress"))==address(system.get("address")):
+        return choose(dn,"destination",did)
+    if local and (cruising or status.get("hasLatLong") is True):
+        return choose(current,"last_observed" if cruising else "surface")
+    # In transit without a qualified target, prefer a unique active
+    # specimen over the latest scan, but display that same body on both.
+    active=[r for r in rows if label(r.get("activeSpeciesId"))]
+    if len(active)==1:
+        r=active[0]
+        return choose(label(r.get("bodyName")),"last_observed",body_id(r.get("bodyId")))
+    if scoped:
+        r=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold()))[0]
+        return choose(label(r.get("name")),"last_observed",body_id(r.get("bodyId")))
+    return None
+
+def _body_intel(selection):
+    if selection is None:return None
+    name,focus,r,_=selection
+    if r is None:return {"name":name,"focus":focus}
     out={**r,"focus":focus}
     # Scout omits personallyMapped entirely until a personal DSS completes.
     # Its computed mappingStatus distinguishes that absence from a mapped
@@ -333,33 +359,16 @@ def _nearest_sample(sample,status,now):
     # Floor measured distance so rounding never declares a premature threshold.
     return math.floor(nearest*10)/10,bearing
 
-def _biology(survey,snapshot,system,historical,now):
-    bio=mapping(survey.get("exobiology"))
-    rows=bio.get("biologicalBodies")
-    if not isinstance(rows,list) or len(rows)>1000:return None
-    rows=[r for r in rows if isinstance(r,dict) and label(r.get("bodyName"))]
-    if not rows:return None
+def _biology(selection,snapshot,historical,now):
+    if selection is None or historical:return None
+    name,focus,record,body=selection
     status=mapping(snapshot.get("status"))
-    when=observed_time(status.get("timestamp"))
-    current=label(status.get("bodyName"))
-    fix=(not historical and current and status.get("hasLatLong") is True
-         and address(status.get("systemAddress"))==address(system.get("address"))
-         and when is not None and 0<=(now-when).total_seconds()<=30)
-    scoped=[r for r in rows if fix and r["bodyName"].casefold()==current.casefold()]
-    if len(scoped)>1:return None
-    body=scoped[0] if scoped else None
-    focus="surface" if body else "last_observed"
-    dest=mapping(status.get("destination"));dn=label(dest.get("name"));did=body_id(dest.get("bodyId"))
-    if body is None and not historical and not fix and dn and did is not None and when is not None and 0<=(now-when).total_seconds()<=30 and address(dest.get("systemAddress"))==address(system.get("address")):
-        matches=[r for r in rows if body_id(r.get("bodyId"))==did and r["bodyName"].casefold()==dn.casefold()]
-        if len(matches)==1:body=matches[0];focus="destination"
-    # In transit a unique explicitly active specimen is useful, but never
-    # claim a live surface position or select a guessed biological world.
-    if body is None and not historical:
-        active=[r for r in rows if label(r.get("activeSpeciesId"))]
-        if len(active)==1:body=active[0]
-    if body is None:return None
-    out={"body":body["bodyName"],"focus":focus,"signals":body.get("signals")}
+    if body is None:
+        # Keep the selected body's name rather than showing an active
+        # specimen from another world. Unknown signals stay unknown.
+        intel=_body_intel(selection) or {}
+        return sanitize_biology({"body":name,"focus":focus,"signals":intel.get("bioSignals")},historical)
+    out={"body":name,"focus":focus,"signals":body.get("signals")}
     out["roster"],out["rosterMore"]=_roster(body)
     specimens=body.get("sampledSpecies")
     if not isinstance(specimens,list) or len(specimens)>2000:return sanitize_biology(out,historical)
@@ -376,7 +385,8 @@ def _biology(survey,snapshot,system,historical,now):
         sample=candidates[0]
         out.update(species=sample.get("species"),samples=sample["samples"],baseEstimate=sample.get("estimatedBaseValue"),
                    requiredMeters=sample.get("geneticDistanceMeters"))
-        if focus=="surface" and status.get("onFootOnPlanet") is True and sample["samples"]<3:
+        if (focus=="surface" and status.get("hasLatLong") is True and status.get("onFootOnPlanet") is True
+                and sample["samples"]<3):
             fix=_nearest_sample(sample,status,now)
             if fix is not None:
                 out["nearestMeters"],out["nearestBearing"]=fix
@@ -510,9 +520,10 @@ def survey_frame(snapshot, *, connected, age, now=None):
         "scanned":survey.get("personallyScannedBodies"),"mapped":survey.get("personallyMappedBodies"),
         "estimate":survey.get("currentSystemEstimate") if coverage is not None else None,
         "fssComplete":system.get("fssComplete"),"bioWorlds":bio_worlds})
-    biology=_biology(survey,snapshot,system,historical,now)
+    selection=_body_focus(survey,snapshot,system,historical,now)
+    biology=_biology(selection,snapshot,historical,now)
     expedition=_expedition(survey,historical,now)
-    body_intel=_body_intel(survey,snapshot,system,historical,now)
+    body_intel=_body_intel(selection)
     discoveries=_discoveries(survey,advisor,historical,now)
     advisor_available=bool(advisor)
     if not advisor_available and not (overview or biology or expedition or body_intel or discoveries is not None):return frame
