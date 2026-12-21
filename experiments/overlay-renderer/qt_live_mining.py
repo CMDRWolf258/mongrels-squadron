@@ -193,8 +193,8 @@ class MiningPanel:
                     raise ValueError("mining_render_mismatch")
                 for field,kind in (("centerMode","center"),("depositMode","deposit")):
                     nav = projected.get("mining",{}).get(kind,{}).get("nav",{})
-                    mode = "RELATIVE" if "relative" in nav else "NORTH-UP" if "bearing" in nav else "NO FIX"
-                    if observed.get(field) != mode:
+                    pointer_mode = "RELATIVE" if "relative" in nav else "NORTH-UP" if "bearing" in nav else "NO FIX"
+                    if observed.get(field) != pointer_mode:
                         raise ValueError("mining_mode_mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("mining_invalid_render",True)
