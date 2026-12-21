@@ -102,7 +102,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 #bioUncertain:empty,#expFss:empty{display:none}
 @media(max-width:360px){.exp-metrics strong{font-size:14px}.exp-metrics .label{font-size:9px}.bio-totals .row strong{font-size:13px}}
 
-[aria-label="Discovery alerts preview"]{padding:8px 12px}
+[aria-label="Discovery alerts preview"]{padding:8px 12px;transition:opacity 300ms ease-out}
+[aria-label="Discovery alerts preview"][data-alert-phase="dim"]{opacity:.48}
 .discovery-banner{display:flex;gap:12px;align-items:center;min-width:0}
 .discovery-banner .mark{width:34px;height:34px;color:var(--green)}
 .discovery-copy{min-width:0;flex:1}
@@ -224,16 +225,18 @@ function renderSurveyInstruments(frame){
  put("discoveryRows",major?types[major.kind]:"—");put("discoveryTarget",label(major?.name));
  put("discoveryGain",major?(count(major.signals)?fmt(major.signals)+" BIO SIGNALS":major.kind==="high_value_body"?(count(major.dssGainMin)?range(major,"dssGainMin","dssGainMax"):label(major.planetClass)):"FIRST ARRIVAL CANDIDATE"):"—");
  const alert=$("discoveryBanner");alert.dataset.kind=major?.kind||"";
- const cue=major?JSON.stringify([scope,major.kind,major.name,major.timestamp]):null;
+ const phase=major?.phase||"active";
+ alert.closest(".panel").dataset.alertPhase=major?phase:"";
+ const cue=major?JSON.stringify([scope,["hmc_bio","bio_signals"].includes(major.kind)?"bio":major.kind,major.name,major.timestamp]):null;
  const motion=document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
- if(!cue||!motion)for(const anim of alert.getAnimations())anim.cancel();
- if(cue&&!seenBanners.has(cue)){
+ if(!cue||!motion||phase==="dim")for(const anim of alert.getAnimations())anim.cancel();
+ if(cue&&phase==="active"&&!seenBanners.has(cue)){
    seenBanners.add(cue);if(seenBanners.size>128)seenBanners.delete(seenBanners.values().next().value);
-   if(motion){for(const anim of alert.getAnimations())anim.cancel();alert.animate([{opacity:.52,transform:"scale(.98)"},{opacity:1,transform:"scale(1)"},{opacity:.78},{opacity:1}],{duration:1800,easing:"ease-out"});}
+   if(motion){for(const anim of alert.getAnimations())anim.cancel();alert.animate([{opacity:.72},{opacity:1},{opacity:.8},{opacity:1}],{duration:3000,iterations:4,easing:"ease-in-out"});}
  }
  const events=disc?.log||disc?.events||[];
  put("logState",state);put("logSystem",label(s?.system));put("logCount",disc?n(disc.count??events.length)+" EVENTS":"—");
- put("logRows",events.map(r=>types[r.kind]+" · "+compactName(r.name)+(count(r.signals)?" · "+fmt(r.signals)+" BIO":"")).join("\n")||(s?"No discoveries this visit":"—"));
+ put("logRows",events.map(r=>types[r.kind]+" · "+compactName(r.name)+(count(r.signals)?" · "+fmt(r.signals)+" BIO":r.kind==="high_value_body"?" · "+(count(r.dssGainMin)?range(r,"dssGainMin","dssGainMax"):label(r.planetClass)):"")).join("\n")||(s?"No discoveries this visit":"—"));
  const more=Math.max(0,(disc?.count??events.length)-events.length);
  put("logMore",more?"+"+fmt(more)+" earlier events":"");
 

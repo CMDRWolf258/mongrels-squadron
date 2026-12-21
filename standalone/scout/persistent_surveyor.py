@@ -242,10 +242,10 @@ class PersistentSurveyor:
                     "additionalMappingPotentialMax","mappingAdvisor","confirmedSalesLifetime",
                     "confirmedSalesBasis","unsoldEstimate","unsoldValueCoverage","unsoldEstimateStatus",
                     "cartographicEstimateExcludes","valueModel","valuesAreEstimates","bodies",
-                    "bodyCountTruncated","exobiology","explorationAlerts","explorationAlertCounts",
+                    "bodyCountTruncated","exobiology","explorationAlertSchema","explorationAlerts","explorationAlertCounts",
                     "cartographicsComparison","intelligence")
                 data={k:data[k] for k in keys if k in data}
-                data["system"]={k:system[k] for k in ("name","address","bodyCount","honked","fssComplete","lastObservedAt") if k in system}
+                data["system"]={k:system[k] for k in ("name","address","bodyCount","honked","fssComplete","lastObservedAt","explorationVisitStartedAt") if k in system}
                 data["persistentLedger"]=True
                 data["historicalOnly"]=False
                 data["estimateCoverage"]="migrated_and_observed_journal"

@@ -106,7 +106,8 @@ def expected(frame,kind):
         system=s.get("system","")
         def compact(name):
             return name[len(system)+1:] if system and name.casefold().startswith((system+" ").casefold()) else name
-        rows=[names[v["kind"]]+" · "+compact(v["name"])+(" · "+qty(v["signals"])+" BIO" if "signals" in v else "") for v in events]
+        rows=[names[v["kind"]]+" · "+compact(v["name"])+(" · "+qty(v["signals"])+" BIO" if "signals" in v else
+            " · "+(gain(v,"dssGainMin","dssGainMax") if "dssGainMin" in v else v.get("planetClass","—")) if v["kind"]=="high_value_body" else "") for v in events]
         more=max(0,r.get("count",len(events))-len(events))
         return dict(zip(FIELDS[kind],(state,s.get("system","—"),qty(r.get("count",len(events)))+" EVENTS" if r else "—",
             "\n".join(rows) or ("No discoveries this visit" if s else "—"),"+"+qty(more)+" earlier events" if more else "")))
@@ -151,7 +152,7 @@ class SurveyInstrumentPanel(MiningPanel):
             if not s:return None
             if self.kind=="discoveryAlerts":
                 major=s["discoveries"].get("banner")
-                return (s["system"],major["kind"],major["name"],major["timestamp"]) if major else None
+                return (s["system"],"bio" if major["kind"] in ("hmc_bio","bio_signals") else major["kind"],major["name"],major["timestamp"]) if major else None
             e=s.get("expedition",{})
             b=s.get("biology",{})
             return (s["system"],s["historicalOnly"],e.get("startedAt"),b.get("body"),b.get("species"),(s.get("bodyIntel") or {}).get("name"))
@@ -175,7 +176,7 @@ class SurveyInstrumentPanel(MiningPanel):
         raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
         script="window.renderSurveyInstruments(JSON.parse("+json.dumps(raw)+"));"
         script+="JSON.stringify({...Object.fromEntries("+json.dumps(FIELDS[self.kind])+""".map(k=>[k,document.getElementById(k).textContent])),
-          fits:document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1})"""
+          fits:document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1,discoveryPhase:document.getElementById("discoveryBanner").closest(".panel").dataset.alertPhase||""})"""
         def done(raw):
             self.pending=False
             if self.box.closed:
@@ -185,6 +186,10 @@ class SurveyInstrumentPanel(MiningPanel):
                 result=json.loads(raw)
                 if type(result.get("fits")) is not bool or any(result.get(k)!=v for k,v in expected(projected,self.kind).items()):
                     raise ValueError("survey_instrument_mismatch")
+                if self.kind=="discoveryAlerts":
+                    banner=(projected.get("survey") or {}).get("discoveries",{}).get("banner")
+                    if result.get("discoveryPhase")!=(banner.get("phase","active") if banner else ""):
+                        raise ValueError("discovery_phase_mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return

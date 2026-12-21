@@ -94,7 +94,8 @@ with tempfile.TemporaryDirectory() as directory:
     # Signal records may arrive BEFORE the detailed FSS Scan.
     signals=[{"Type":"$SAA_SignalType_Biological;","Count":2}]
     early=feed("FSSBodySignals",2,3,BodyName="Fresh Test System 3",Signals=signals)
-    assert len(early["explorationAlerts"])==1
+    assert len(early["explorationAlerts"])==2
+    assert early["explorationAlerts"][-1]["kind"]=="bio_signals"
     hmc=feed("Scan",3,3,BodyName="Fresh Test System 3",
              PlanetClass="High metal content body",WasDiscovered=True,WasMapped=False,
              ScanType="Detailed")
@@ -108,7 +109,8 @@ with tempfile.TemporaryDirectory() as directory:
     feed("Scan",5,4,BodyName="Fresh Test System 4",PlanetClass="Icy body",
          WasDiscovered=True,ScanType="Detailed")
     icy=feed("FSSBodySignals",6,4,BodyName="Fresh Test System 4",Signals=signals)
-    assert len(icy["explorationAlerts"])==2
+    assert len(icy["explorationAlerts"])==3
+    assert icy["explorationAlerts"][-1]["kind"]=="bio_signals"
     # Conversely, a live signal arriving AFTER an HMC Scan must trigger.
     feed("Scan",7,5,BodyName="Fresh Test System 5",PlanetClass="High metal content body",
          WasDiscovered=False,ScanType="Detailed")
@@ -116,11 +118,11 @@ with tempfile.TemporaryDirectory() as directory:
                Signals=[{"Type_Localised":"Biological","Count":1}])
     assert any(x["kind"]=="first_discovery_body" and x["bodyId"]=="5" for x in later["explorationAlerts"])
     assert any(x["kind"]=="hmc_bio" and x["bodyId"]=="5" for x in later["explorationAlerts"])
-    assert len(later["explorationAlerts"])==4
+    assert len(later["explorationAlerts"])==5
     assert ledger.snapshot(cm)["explorationAlerts"]==later["explorationAlerts"]
     # Restart retains the current visit's alerts, a new arrival clears them.
     restarted=surveyor.Surveyor(Path(directory)/"alert.sqlite")
-    assert len(restarted.snapshot(cm)["explorationAlerts"])==4
+    assert len(restarted.snapshot(cm)["explorationAlerts"])==5
     leave=feed("FSDJump",9,StarSystem="Another Test System",SystemAddress=123456789778)
     assert leave["explorationAlerts"]==[]
     # Live scan where data was already imported is not a new first-claim alert.

@@ -479,6 +479,10 @@ with tempfile.TemporaryDirectory() as directory:
         wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High metal content body")
         wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryTarget=body,discoveryGain="3 BIO SIGNALS")
         wait("discoveryLog_frame",visible=True,logCount="1 EVENTS")
+        dimmed={**survey_payload,"survey":{**survey_payload["survey"],"discoveries":{**survey_payload["survey"]["discoveries"],
+            "banner":{**survey_payload["survey"]["discoveries"]["banner"],"phase":"dim"}}}}
+        send(dimmed)
+        wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryPhase="dim")
         expired={**survey_payload,"survey":{**survey_payload["survey"],"discoveries":{k:v for k,v in survey_payload["survey"]["discoveries"].items() if k!="banner"}}}
         send(expired)
         wait("discoveryAlerts_frame",visible=False,discoveryRows="—")
