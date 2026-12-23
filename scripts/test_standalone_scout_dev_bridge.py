@@ -933,13 +933,27 @@ with TemporaryDirectory() as tmp:
         if hud.raven.worker.future is not None:
             hud.raven.worker.future.result(timeout=4)
         hud.publish(sample)
+        # Reopening the depot with the already-projected exact requirements
+        # during confirmation must not restart the timer or subtract again.
+        changed_at=hud.raven.preview_changed_at
+        add("Docked",StationName="Port One",StationType="Coriolis",MarketID=42)
+        add("ColonisationConstructionDepot",MarketID=42,ConstructionComplete=False,
+            ResourcesRequired=[{"Name":"Steel","RequiredAmount":250,"ProvidedAmount":170}])
+        add("Undocked",StationName="Port One",MarketID=42,StationType="Coriolis")
+        _,sample=desktop.Desktop.read(reader,directory)
+        hud.publish(sample)
+        assert hud.raven.preview_changed_at==changed_at
+        assert hud_request()[1]["colonization"]["remaining"]==130
+        if hud.raven.worker.future is not None:
+            hud.raven.worker.future.result(timeout=4)
+        hud.publish(sample)
         # Expire the speculative cart before the server catches up. The
         # quantities revert to the last authoritative read, but the original
         # expectation survives, so later confirmation clears the warning.
-        hud.raven.preview_started=hud.raven.clock()-121
+        hud.raven.preview_changed_at=hud.raven.preview_started=hud.raven.clock()-61
         hud.publish(sample)
         expired=hud_request()[1]["colonization"]
-        assert expired["remaining"]==150 and not expired["deliveryPending"]
+        assert expired["remaining"]==150 and not expired["deliveryPending"] and expired["deliveryConfirmationExpired"]
         assert "progress unverified" in expired["reportError"]
         assert hud.raven.targets and hud.raven.writer is None
         hud.publish(sample)

@@ -323,11 +323,15 @@ class RavenRuntime:
                                                       require_system=True)
                 if request is None:
                     continue
-                if self.preview is None and not self.targets and self.module.depot_requirements_match(base.get("projects",[]),request):
-                    # An unchanged depot menu must not ghost out the current
-                    # authoritative progress or consume the preview history.
-                    # The writer independently compares a fresh Raven read.
+                if self.module.depot_requirements_match(base.get("projects",[]),request):
+                    # An unchanged depot menu must not start/restart a
+                    # confirmation or extend its deadline, even when the
+                    # current view is a pending preview. Retain its absolute
+                    # observation time to avoid double-subtracting a related
+                    # contribution. The writer independently checks Raven.
                     base=self.module.preview_live_event(base,self.scope[1],market,system,entry,require_system=True)
+                    if self.preview is not None:
+                        self.preview=base
                     continue
                 fingerprint=digest([self.scope[1].casefold(),market,entry])
                 if fingerprint in self.seen:
