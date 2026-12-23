@@ -605,11 +605,19 @@ class Desktop:
         state=None
         preview_state={}
         raven_owned=False
+        raven_game_restore=None
         if bridge is not None:
             # Only detached display fields; never hand a widget a credential,
             # route authority or the raw event journal.
             with bridge.lock:
                 raven_owned=bool(bridge.raven and bridge.raven.writer is not None)
+                if bridge.raven is not None:
+                    if bridge.raven.game_restart is not None:
+                        raven_game_restore="waiting"
+                    elif bridge.raven.game_restart_problem is not None:
+                        owner=(self.last_snapshot or {}).get("observation") or {}
+                        if owner.get("commander") in (None,"",bridge.raven.game_restart_problem[0]):
+                            raven_game_restore="review"
                 if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
                     state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
                     state["hudReceiptConfirmed"]=bridge.receipt_confirmed_locked()
@@ -621,6 +629,8 @@ class Desktop:
             if age is None or age>5 or scope_for(self)!=dialog.scope:
                 dialog.close()
         snapshot=self.last_snapshot
+        if raven_game_restore:
+            snapshot={**(snapshot or {}),"ravenGameRestore":raven_game_restore}
         restore_status=getattr(self,"raven_restore_status",None)
         if restore_status is not None:
             snapshot={**(snapshot or {}),"ravenUpdateRestore":restore_status}

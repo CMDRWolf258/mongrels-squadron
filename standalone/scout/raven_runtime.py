@@ -118,7 +118,7 @@ def default_settings():
 def settings_path(root,commander):
     return Path(root)/("raven-settings-"+digest([commander.casefold()])[:24]+".json")
 
-UPDATE_REVIEW_MESSAGE="Raven reporting paused by an update; review outstanding deliveries before restarting. No automatic replay."
+UPDATE_REVIEW_MESSAGE="Raven reporting paused; review outstanding deliveries before restarting. No automatic replay."
 
 
 def update_review_path(root,commander):
@@ -213,6 +213,8 @@ class RavenRuntime:
         self.seen=set()
         self.refresh_needed=False
         self.writer=None
+        self.game_restart=None
+        self.game_restart_problem=None
 
     def completion_targets(self,commander):
         # Snapshot only bounded public project IDs from the current owner.
@@ -233,13 +235,14 @@ class RavenRuntime:
         # uncertain deliveries were reviewed. Clearing this advisory marker
         # never edits the shared fingerprint ledger or replays any delivery.
         if resume:
-            if update_review_required(self.root,self.scope[1]):
+            if update_review_required(self.root,self.scope[1]) or self._game_review(self.scope[1]):
                 raise PermissionError("Raven delivery review required")
         else:
             try:
                 update_review_path(self.root,self.scope[1]).unlink(missing_ok=True)
             except OSError:
                 raise PermissionError("Could not clear the local review marker") from None
+        self.game_restart_problem=None
         self.writer=RavenWriter(self.module,self.scope,key)
 
     def mark_update_review(self):
@@ -247,13 +250,17 @@ class RavenRuntime:
             raise ValueError("No blocked Raven scope")
         if self.writer.future is not None or self.writer.queue:
             raise ValueError("Raven reporting is not drained")
-        path=update_review_path(self.root,self.scope[1])
+        self._mark_review(self.scope[1])
+
+    def _mark_review(self,commander):
+        path=update_review_path(self.root,commander)
         path.parent.mkdir(parents=True,exist_ok=True)
         with path.open("ab") as stream:
             stream.flush()
             os.fsync(stream.fileno())
 
     def stop_reporting(self):
+        self.game_restart=None
         if self.writer is not None:
             writer,self.writer=self.writer,None
             unsettled=writer.blocked or bool(writer.queue) or writer.future is not None
@@ -391,10 +398,76 @@ class RavenRuntime:
             self.preview_started=None
             self.preview_error=CONFIRM_TIMEOUT_MESSAGE
 
+    def _game_review(self,commander):
+        return (self.game_restart_problem[1] if self.game_restart_problem is not None
+                and self.game_restart_problem[0]==commander else "")
+
+    def _restart_wait(self):
+        self.snapshot=self.state=None
+        self.worker.tick(None)
+        return self.view()
+
+    def _restart_failed(self):
+        # Keep an owner-scoped durable review marker even after the old
+        # runtime scope disappears. Never authorize a replay across sessions.
+        commander=self.scope[1]
+        reason=(self.writer.error or
+                "Raven game session changed without a verified clean reporting restart; review outstanding deliveries. No automatic replay.")
+        self.game_restart_problem=(commander,reason)
+        try:
+            self._mark_review(commander)
+        except OSError:
+            self.game_restart_problem=(commander,reason+" Local review marker could not be saved.")
+        self.stop_reporting()
+
     def publish(self,scope,snapshot,state):
         changed=scope!=self.scope
+        resumed=False
+        sample=snapshot or {}
+        obs=sample.get("observation") or {}
+        hud=sample.get("hudObservation") or {}
+        if self.writer is not None and self.game_restart is not None:
+            proof=self.game_restart
+            restart=sample.get("ravenCleanRestart") or {}
+            same_restart=all(restart.get(k)==v for k,v in proof.items())
+            same_shutdown=sample.get("ravenShutdown")==proof
+            if scope is None and (same_shutdown or (same_restart and obs.get("commander") in ("",proof["commander"]))):
+                return self._restart_wait()
+            from website_credentials import RavenCredentialStore
+            if (changed and scope is not None and same_restart and scope[1]==proof["commander"]
+                    and restart.get("toEpoch")==hud.get("epoch") and hud.get("ravenLatest")==0
+                    and RAVEN_WRITE_RELEASE_ENABLED and not self.writer.blocked
+                    and not self.writer.stop.is_set()
+                    and not update_review_required(self.root,scope[1])
+                    and RavenCredentialStore(self.root).load()==(self.writer.key,"loaded")):
+                self.writer.scope=scope
+                self.game_restart=None
+                self.game_restart_problem=None
+                resumed=True
+            else:
+                self._restart_failed()
+        elif changed and self.writer is not None:
+            proof=sample.get("ravenShutdown") or {}
+            # A completed future can be settled, but do not dispatch any
+            # queued write after the qualified game scope has gone away.
+            if self.writer.future is not None and self.writer.future.done() and not self.writer.queue:
+                self.writer.tick()
+            if (scope is None and RAVEN_WRITE_RELEASE_ENABLED
+                    and sample.get("status")=="observed" and sample.get("unread") is False
+                    and obs.get("shutdown_observed") is True
+                    and proof.get("commander")==self.scope[1] and proof.get("epoch")==self.epoch
+                    and self.cursor is not None and proof.get("latest")==self.cursor
+                    and proof.get("shutdownEpoch")==hud.get("epoch")
+                    and not self.writer.blocked and not self.writer.stop.is_set()
+                    and not self.writer.queue and self.writer.future is None
+                    and not self.preview_error and not self.targets
+                    and not update_review_required(self.root,self.scope[1])):
+                self.game_restart=dict(proof)
+                return self._restart_wait()
+            self._restart_failed()
         if changed:
-            self.stop_reporting()
+            if not resumed:
+                self.stop_reporting()
             self.scope=scope
             self.settings=read_settings(self.root,scope[1]) if scope else default_settings()
             self.last_manual=None
@@ -425,10 +498,13 @@ class RavenRuntime:
         result={"enabled":self.scope is not None,**self.settings,"connected":False,
                 "refreshing":self.worker.future is not None,"reportingEnabled":bool(writer and not writer.blocked),
                 "offlineSnapshot":False,"stale":False,"error":"","rows":[],"projects":[],"availableProjects":[]}
+        if self.game_restart is not None:
+            result.update(enabled=False,reportingEnabled=False,reportingRestoring=True)
+            return result
         if self.scope is None:
             return result
         review=UPDATE_REVIEW_MESSAGE if update_review_required(self.root,self.scope[1]) else ""
-        writer_error=(writer.error if writer else "") or review
+        writer_error=(writer.error if writer else "") or self._game_review(self.scope[1]) or review
         result["reportError"]=writer_error or self.preview_error
         result["deliveryConfirmationExpired"]=not writer_error and self.preview_error==CONFIRM_TIMEOUT_MESSAGE
         if writer is not None:
