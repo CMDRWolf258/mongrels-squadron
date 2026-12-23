@@ -24,6 +24,10 @@ EVENT_TYPES={
 }
 MAX_EVENTS=256
 EVENT_AGE=120
+# Only explicit, standard non-carrier types. Unknown/new types remain eligible
+# for the shared Raven adapter's market-ID validation.
+NON_CARRIER_MARKETS={"coriolis","orbis","ocellus","outpost","craterport","crateroutpost",
+                     "asteroidbase","onfootsettlement","settlement","megaship"}
 DASHBOARD_AGE=30
 
 def mapping(value):
@@ -105,7 +109,10 @@ class HudObservation:
                 and self.station and obs.system):
             market=self.station.get("marketId")
             supplied=event.get("MarketID")
-            if market and (supplied is None or address(supplied)==market):
+            known_non_carrier=str(self.station.get("type") or "").casefold() in NON_CARRIER_MARKETS
+            carrier_event=kind in ("CargoTransfer","MarketBuy","MarketSell")
+            if (market and (supplied is None or address(supplied)==market)
+                    and not (carrier_event and known_non_carrier)):
                 self.raven_seq+=1
                 self.raven_events.append({"seq":self.raven_seq,"commander":obs.commander,
                     "system":obs.system,"market":market,"entry":event})
@@ -266,17 +273,28 @@ def dashboard_projection(snapshot,ship,cargo,now=None):
 
 
 def ship_display(snapshot,ship,cargo,now=None):
-    """Display-only last observation; never used by route, delivery or reporting."""
+    """Display-only last observation while the same journal/ship context qualifies.
+
+    Idle Status.json can be unchanged for hours. Age labels the observation,
+    not its availability; actual context invalidation still clears it.
+    """
     now=now or datetime.now(timezone.utc)
     source=mapping(snapshot.get("dashboard"))
     hud=mapping(snapshot.get("hudObservation"))
+    retained=False
+    if source.get("status") in ("changing","invalid","unavailable","missing"):
+        # A temporary Status.json rewrite/read error is not an actual new
+        # ship observation. Only use the reader's same-ship retained dashboard;
+        # the time and journal invalidation checks below still apply.
+        source=mapping(mapping(snapshot.get("inventory")).get("mainShipDashboard"))
+        retained=True
     when,loaded,invalidated=(stamp(v) for v in (source.get("timestamp"),hud.get("loadAt"),hud.get("dashboardInvalidatedAt")))
     if (source.get("status")!="observed" or None in (when,loaded,invalidated)
-            or when<max(loaded,invalidated) or not 0<=(now-when).total_seconds()<=300
+            or when<max(loaded,invalidated) or when>now
             or not main_ship(source.get("Flags"),source.get("Flags2",0)) or ship.get("shipId") is None):
         return None
     age=(now-when).total_seconds()
-    result={"timestamp":source["timestamp"],"ageSeconds":int(age),"lastObserved":age>DASHBOARD_AGE}
+    result={"timestamp":source["timestamp"],"ageSeconds":int(age),"lastObserved":retained or age>DASHBOARD_AGE}
     flags=source["Flags"]
     result["shieldsUp"]=bool(flags&(1<<3))
     if "pips" in source:

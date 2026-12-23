@@ -100,3 +100,9 @@ scope.state.tradeRouteSelection={mode:'all',selectedIds:[]};
 scope.renderChoices();
 assert.match(el('tradeRouteChoices').innerHTML,/data-trade-route="r2" checked disabled/);
 console.log('HUD iPad refinements: profile scoping, touch selectors, route filtering, clear actions PASSED');
+
+// Only the control cards are profile-specific. Overlay assignment remains universal.
+assert.match(script,/\["ravenCartPanel","commoditySourcingPanel"\]\.forEach\(id=>el\(id\)\.classList\.toggle\("hidden",profile!=="combat"\)\)/);
+assert.match(drawer,/data-panel-profile="colonization"/);
+assert.match(drawer,/data-panel-visible="colonization"/);
+assert.match(html,/id="ownShipObservation"/);

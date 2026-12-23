@@ -312,6 +312,11 @@ def main():
                         const progress=!!first&&fill().style.width==='65%'&&$('remaining').textContent==='3,480 t';
                         const delivery=!!material.getAnimations().length;
                         d.updatedAt='2026-12-19T00:00:00Z';renderLogistics(f);const repeat=fill().getAnimations()[0]===first;
+                        d.state='CONFIRMING';renderLogistics(f);
+                        const confirming=$('state').textContent==='CONFIRMING'&&$('state').dataset.warning==='false'&&
+                            $('notice').dataset.warning==='false'&&$('remaining').textContent==='3,480 t';
+                        d.state='CONFIRM WITH RAVEN';renderLogistics(f);
+                        const expired=$('state').textContent==='CONFIRM WITH RAVEN'&&$('state').dataset.warning==='true';
                         d.state='REPORT UNCERTAIN';renderLogistics(f);
                         const uncertain=!document.querySelector('.project-progress')&&!$('remaining').getAnimations().length;
                         d.state='CURRENT';renderLogistics(f);const reconnect=!fill().getAnimations().length;
@@ -322,7 +327,7 @@ def main():
                         const switched=!fill().getAnimations().length;
                         root.dataset.motion='system';d.projects[0].completionPct=40;renderLogistics(f);const system=!fill().getAnimations().length;
                         root.dataset.motion='off';d.projects[0].completionPct=50;renderLogistics(f);const disabled=!fill().getAnimations().length;
-                        return JSON.stringify({baseline,progress,delivery,repeat,uncertain,reconnect,completed,switched,system,disabled});
+                        return JSON.stringify({baseline,progress,delivery,repeat,confirming,expired,uncertain,reconnect,completed,switched,system,disabled});
                     })()""",
                     "miningCompass": """(() => {
                         const f=JSON.parse(JSON.stringify(window.showcaseFixture)),m=f.mining,root=document.documentElement;

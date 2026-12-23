@@ -140,7 +140,8 @@ function animateLogistics(frame){
 }
 function renderLogistics(frame,animate=true){
  const d=frame?.schema===1&&frame.logistics&&(frame.connected===true||frame.logistics.state==="SAVED / UNVERIFIED")?frame.logistics:null;
- const warning=!!d&&d.state!=="CURRENT";put("state",d?.state||"OFFLINE");$("state").dataset.warning=String(warning);
+ const confirming=d?.state==="CONFIRMING"||d?.state==="DELIVERY ESTIMATE";
+ const warning=!!d&&d.state!=="CURRENT"&&!confirming;put("state",d?.state||"OFFLINE");$("state").dataset.warning=String(warning);
  const ps=JSON.stringify([d?.state,d?.projects,d?.projectsOmitted]);
  if(ps!==projectSignature){
   projectSignature=ps;
@@ -164,7 +165,7 @@ function renderLogistics(frame,animate=true){
    for(const [col] of cols){const el=cell(m,"cell num"+tone+(col==="need"&&row.pending?" pending":""),qty(row[col]));if(col==="need")el.dataset.materialKey=key}
   }
  }
- const notes=[];if(!d)notes.push("Awaiting qualified logistics data.");else{if(!d.rows.length)notes.push(d.state==="CURRENT"&&d.remaining===0?"All materials delivered.":"No displayed material rows · verify Raven.");if(d.rowsOmitted)notes.push(d.rowsOmitted+" additional material rows not shown.");if(warning)notes.push("Progress is provisional · check Raven / Scout.");if(d.updatedAt)notes.push("Source: "+d.updatedAt)}
+ const notes=[];if(!d)notes.push("Awaiting qualified logistics data.");else{if(!d.rows.length)notes.push(d.state==="CURRENT"&&d.remaining===0?"All materials delivered.":confirming?"Confirming final materials.":"No displayed material rows · verify Raven.");if(d.rowsOmitted)notes.push(d.rowsOmitted+" additional material rows not shown.");if(warning)notes.push("Confirm progress with Raven / Scout.");if(d.updatedAt)notes.push("Source: "+d.updatedAt)}
  put("notice",notes.join(" "));$("notice").dataset.warning=String(warning);
  if(animate)animateLogistics(frame);
 }

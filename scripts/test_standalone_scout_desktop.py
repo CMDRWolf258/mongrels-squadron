@@ -1215,3 +1215,122 @@ with TemporaryDirectory() as folder:
                 pass
         factory.assert_called_once_with(transport)
 print("Scout Link changes share one existing owner and do not restart capture")
+
+# Idle display data survives hours without refreshing any operational authority.
+from hud_observation import ship_display,dashboard_projection,HudObservation
+from datetime import timedelta
+now=datetime.now(timezone.utc)
+old=(now-timedelta(hours=2)).isoformat()
+loaded=(now-timedelta(hours=3)).isoformat()
+dash={"status":"observed","timestamp":old,"Flags":(1<<24)|(1<<3),"Flags2":0,
+      "fuel":{"FuelMain":10,"FuelReservoir":.4},"cargo":8,"pips":[2,2,2]}
+ship={"shipId":42,"cargoCapacity":100,"fuelCapacity":32,"fuelReserveCapacity":.5}
+snap={"dashboard":dash,"hudObservation":{"loadAt":loaded,"dashboardInvalidatedAt":loaded},
+      "inventory":{"mainShipDashboard":dash}}
+shown=ship_display(snap,ship,None,now=now)
+assert shown["fuelMain"]==10 and shown["cargo"]==8 and shown["lastObserved"]
+assert dashboard_projection(snap,ship,None,now=now) is None
+assert ship_display({**snap,"dashboard":{"status":"invalid"}},ship,None,now=now)==shown
+assert ship_display({**snap,"hudObservation":{"loadAt":loaded,"dashboardInvalidatedAt":now.isoformat()}},ship,None,now=now) is None
+assert ship_display({**snap,"dashboard":{**dash,"Flags":1<<26}},ship,None,now=now) is None
+fresh_dash={**dash,"timestamp":now.isoformat(),"cargo":0}
+shown_new=ship_display({**snap,"dashboard":fresh_dash},ship,None,now=now)
+assert shown_new["cargo"]==0 and not shown_new["lastObserved"]
+print("Idle ship display retained; fresh telemetry, context invalidation and actual updates remain distinct")
+
+# Ordinary station purchases do not consume Raven reporting queue or network
+# budget. Carrier and construction events still reach the exact market guard.
+obs=types.SimpleNamespace(commander="Pilot",system="Diaba")
+nav=types.SimpleNamespace(system={"name":"Diaba","address":"123"})
+hud=HudObservation()
+hud.station={"marketId":"42","type":"Coriolis"}
+event={"event":"MarketBuy","MarketID":42,"timestamp":now.isoformat(),"Type":"steel","Count":100}
+hud.observe(event,obs,nav,live_append=True,now=now)
+assert hud.raven_seq==0
+hud.station={"marketId":"42","type":"FleetCarrier"}
+hud.observe(event,obs,nav,live_append=True,now=now)
+assert hud.raven_seq==1
+hud.station={"marketId":"42","type":"Coriolis"}
+hud.observe({**event,"event":"ColonisationContribution"},obs,nav,live_append=True,now=now)
+assert hud.raven_seq==2
+hud.station={"marketId":"42","type":"NewUnknownStation"}
+hud.observe(event,obs,nav,live_append=True,now=now)
+assert hud.raven_seq==3
+
+# Preflight-only retries must never retry actual Raven delivery mutations.
+from raven_runtime import RavenWriter,RavenRuntime,CONFIRM_TIMEOUT_MESSAGE
+from unittest.mock import patch
+class FixtureRavenError(Exception): pass
+class FixtureClient:
+    calls=[]
+    failures=2
+    post_failure=False
+    get_error="HTTP 503"
+    def __init__(self,key): self.key=key
+    def request(self,path,method="GET",body=None,missing=None):
+        FixtureClient.calls.append(method)
+        if method=="GET" and FixtureClient.failures>0:
+            FixtureClient.failures-=1
+            raise FixtureRavenError(FixtureClient.get_error)
+        if method=="POST" and FixtureClient.post_failure:
+            raise FixtureRavenError("HTTP 503")
+        return []
+def fake_report(client,*args,**kwargs):
+    client.request("/api/fixture")
+    client.request("/api/fixture",method="POST",body={})
+    return "sent"
+module=types.SimpleNamespace(RavenClient=FixtureClient,RavenSyncError=FixtureRavenError,report_live_event=fake_report)
+writer=RavenWriter(module,("session","Pilot"),"fixture-key")
+row={"commander":"Pilot","market":"42","system":"Diaba","entry":{"timestamp":now.isoformat()}}
+try:
+    with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True),patch.object(writer.stop,"wait",return_value=False):
+        assert writer._send(row,"fixture-key")=="sent"
+        assert FixtureClient.calls==["GET","GET","GET","POST"]
+        FixtureClient.calls.clear();FixtureClient.post_failure=True
+        assert writer._send(row,"fixture-key")=="uncertain"
+        assert FixtureClient.calls==["GET","POST"]
+        FixtureClient.calls.clear();FixtureClient.failures=1;FixtureClient.get_error="HTTP 403"
+        assert writer._send(row,"fixture-key")=="preflight_auth"
+        assert FixtureClient.calls==["GET"]
+        FixtureClient.calls.clear();FixtureClient.failures=9;FixtureClient.get_error="HTTP 429"
+        assert writer._send(row,"fixture-key")=="preflight_busy"
+        assert FixtureClient.calls==["GET"]*4
+finally:
+    writer.close()
+
+# Confirm only after related observations settle and the writer drains. Retain
+# targets through a 60s timeout; a later authoritative read can still resolve it.
+with TemporaryDirectory() as folder:
+    clock=[0.]
+    module=types.SimpleNamespace(report_target_verified=lambda data,target:data.get("need")==target)
+    rr=RavenRuntime(Path(folder),module=module,fetcher=Mock(),clock=lambda:clock[0])
+    try:
+        rr.targets=[50];rr.preview_started=rr.preview_changed_at=0.
+        rr.preview={"need":50}
+        rr.preview_base={"snapshot":{"need":100}}
+        cache={"snapshot":{"need":50}}
+        rr.writer=types.SimpleNamespace(future=Future(),queue=[])
+        clock[0]=2;rr._reconcile_preview(cache)
+        assert rr.preview is not None and rr.targets
+        clock[0]=6;rr._reconcile_preview(cache)
+        assert rr.preview is not None and rr.targets
+        rr.writer.future=None
+        # A later related event restarts only the quiet window and confirmation
+        # deadline; it does not change the reporting permission.
+        rr.preview_changed_at=5
+        rr._reconcile_preview(cache)
+        assert rr.preview is not None
+        clock[0]=10;rr._reconcile_preview(cache)
+        assert rr.preview is None and not rr.targets and not rr.preview_error
+        rr.targets=[20];rr.preview_started=rr.preview_changed_at=10
+        rr.preview={"need":20};rr.preview_base=cache
+        clock[0]=69;rr._reconcile_preview(cache)
+        assert rr.preview is not None and not rr.preview_error
+        clock[0]=70;rr._reconcile_preview(cache)
+        assert rr.preview is None and rr.targets==[20] and rr.preview_error==CONFIRM_TIMEOUT_MESSAGE
+        rr._reconcile_preview({"snapshot":{"need":20}})
+        assert not rr.targets and not rr.preview_error
+    finally:
+        rr.writer=None
+        rr.close()
+print("Raven two-delivery confirmation, unrelated market filtering, safe retries and uncertain-write protection passed")

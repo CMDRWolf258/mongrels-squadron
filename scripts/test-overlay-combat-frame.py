@@ -55,8 +55,12 @@ assert "currentJumpRange" not in fresh["own"]["ship"]
 last=project({**standalone,"shipDisplay":{**standalone["shipDisplay"],"timestamp":stamp(45)}})["own"]
 assert last["telemetryMode"]=="LAST OBSERVED" and "massLocked" not in last["status"]
 old=project({**standalone,"shipDisplay":{**standalone["shipDisplay"],"timestamp":stamp(301)}})["own"]
-assert old["telemetryMode"]=="TELEMETRY UNAVAILABLE" and not old["status"]
-assert "shieldsUp" not in old["ship"] and old["ship"]["maxJumpRange"]==29
+assert old["telemetryMode"]=="LAST OBSERVED" and old["status"]["fuelMain"]==0
+assert old["ship"]["shieldsUp"] is False and old["ship"]["maxJumpRange"]==29
+idle=project({**standalone,"shipDisplay":{**standalone["shipDisplay"],"timestamp":stamp(86400)}})["own"]
+assert idle["telemetryMode"]=="LAST OBSERVED" and idle["status"]["fuelMain"]==0
+invalid=project({**standalone,"shipDisplay":{"timestamp":stamp(-1)}})["own"]
+assert invalid["telemetryMode"]=="TELEMETRY UNAVAILABLE" and not invalid["status"]
 nav=fixtures()[0][0]
 combined={**nav,"own":frame["own"],"target":frame["target"]}
 assert decode(encode(combined))==combined

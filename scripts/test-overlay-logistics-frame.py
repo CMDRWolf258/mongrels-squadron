@@ -25,7 +25,7 @@ assert project_logistics({**data,"showCarrier":False},True)["rows"][0].get("carr
 assert project_logistics({**data,"remaining":999},True)["remaining"] is None
 assert project_logistics({**data,"remaining":999},True)["deliveryTrips"] is None
 pending=project_logistics({**data,"deliveryPending":True,"pendingCommodityKeys":["computer"]},True)
-assert pending["state"]=="DELIVERY ESTIMATE" and pending["rows"][1]["pending"] is True
+assert pending["state"]=="CONFIRMING" and pending["rows"][1]["pending"] is True
 for flag,state in (("reportError","REPORT UNCERTAIN"),("stale","STALE"),("offlineSnapshot","SAVED / UNVERIFIED")):
     item=project_logistics({**data,flag:True},True)
     assert item["state"]==state and item["remaining"]==1000
@@ -67,3 +67,8 @@ for flag in ("reportError","stale","offlineSnapshot","deliveryPending"):
 for bad in (True,-1,101,62.5,"62"):
     invalid={**data,"projects":[{**data["projects"][0],"completionPct":bad}]}
     assert "completionPct" not in project_logistics(invalid,True)["projects"][0]
+
+expired=project_logistics({**data,"reportError":"Raven unverified","deliveryConfirmationExpired":True},True)
+assert expired["state"]=="CONFIRM WITH RAVEN" and expired["deliveryTrips"] is None
+assert decode(encode({**nav,"logistics":pending}))["logistics"]==pending
+assert decode(encode({**nav,"logistics":expired}))["logistics"]==expired
