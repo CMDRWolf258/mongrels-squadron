@@ -225,6 +225,28 @@ test('flagged local deposits show nearest distance, an explicit local-only confi
   }finally{rows.pop();run()}
 });
 
+test('new automatic archive reports show truthful status and cannot be submitted twice',()=>{
+  const rows=context.miningBrowser.data.deposits;
+  const row={id:'auto-report',body:'Icy Test A 2 a',commodity:'Gold',rigs:2,
+    signal:1,latitude:12.3,longitude:44.2,storage:'local_only',archiveSyncState:'queued',needsReview:true};
+  rows.push(row);
+  try{
+    assert.match(html,/SAVE &amp; SHARE DEPOSIT/);
+    assert.match(run().html,/LOCAL BACKUP · ARCHIVE QUEUED/);
+    assert.doesNotMatch(run().html,/data-browse-share-id="auto-report"/);
+    assert.doesNotMatch(run().html,/data-browse-review-id="auto-report"/);
+    row.archiveSyncState='sending';
+    assert.match(run().html,/LOCAL BACKUP · SUBMITTING/);
+    row.archiveSyncState='uncertain';
+    assert.match(run().html,/LOCAL BACKUP · VERIFY ARCHIVE/);
+    assert.doesNotMatch(run().html,/data-browse-share-id="auto-report"/);
+    row.archiveSyncState='acknowledged';row.sharedStatus='pending';
+    assert.match(run().html,/SUBMITTED · AWAITING REVIEW/);
+    row.sharedStatus='approved';
+    assert.match(run().html,/SQUAD SHARED/);
+  }finally{rows.pop();run()}
+});
+
 test('commodity headers escape untrusted names without changing report/sharing endpoints',()=>{
   const rows=context.miningBrowser.data.deposits;
   rows.push({id:'untrusted',body:'Icy Test A 2 a',commodity:'Rare <img src=x onerror=alert(1)>',rigs:2,signal:7,storage:'local_only'});
