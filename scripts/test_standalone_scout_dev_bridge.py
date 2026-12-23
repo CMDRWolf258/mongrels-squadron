@@ -1034,6 +1034,89 @@ with TemporaryDirectory() as tmp:
 print("Standalone Raven delivery preview, captured dock, authoritative reconciliation and gated non-replaying writer passed")
 
 
+# A clean Elite shutdown may suspend the healthy writer in Scout memory.
+# An unverified shutdown, identity/key change or uncertain delivery must not.
+for scenario in ("clean","different_commander","changed_key","unclean","blocked","manual_stop"):
+    with TemporaryDirectory() as tmp:
+        directory=Path(tmp)
+        journal=directory/"Journal.2026-12-13T100000.01.log"
+        start=datetime.now(timezone.utc)-timedelta(seconds=5)
+        add("Fileheader",start,gameversion="4.0",part=1)
+        add("LoadGame",start,Commander="Synthetic",GameMode="Solo",Ship="sidewinder",ShipID=42)
+        add("Location",start,StarSystem="Diaba",SystemAddress=123,Docked=True,
+            StationName="Port One",StationType="Coriolis",MarketID=42)
+        reader=JournalReader(directory,shadow_surveyor=Shadow())
+        reader.poll()
+        add("Cargo",Vessel="Ship",Count=0,Inventory=[])
+        _,sample=desktop.Desktop.read(reader,directory)
+        assert sample["hudCompatibilityReady"]
+        hud=HudBridge(port=0,preferences_root=directory,raven_enabled=True)
+        hud.feed_worker.fetcher=Mock(return_value=("credential_missing",None))
+        hud.raven.worker.fetcher=Mock(return_value=("ok",cached))
+        url=hud.start()
+        try:
+            with patch("raven_runtime.RAVEN_WRITE_RELEASE_ENABLED",True),patch.object(
+                    hud.raven.module,"report_live_event",return_value="sent") as send,patch(
+                    "website_credentials.RavenCredentialStore.load",return_value=("test-only","loaded")) as credential:
+                hud.publish(sample)
+                hud.activate_raven_reporting("test-only",confirmed=True)
+                writer=hud.raven.writer
+                old_scope=hud.raven.scope
+                if scenario=="blocked":
+                    writer.block("Uncertain delivery")
+                if scenario!="unclean":
+                    add("Shutdown")
+                    _,sample=desktop.Desktop.read(reader,directory)
+                    assert sample["ravenShutdown"]["commander"]=="Synthetic"
+                    assert not sample["hudCompatibilityReady"]
+                    hud.publish(sample)
+                    assert hud.state is None
+                    if scenario=="blocked":
+                        assert hud.raven.writer is None and update_review_path(directory,"Synthetic").exists()
+                    else:
+                        assert hud.raven.game_restart and hud.raven.writer is writer
+                        assert not hud.raven.view()["reportingEnabled"]
+                        hud.publish(sample)
+                        assert hud.raven.game_restart and hud.raven.writer is writer
+                        if scenario=="manual_stop":
+                            hud.stop_raven_reporting()
+                            assert hud.raven.writer is None and hud.raven.game_restart is None
+                if scenario=="changed_key":
+                    credential.return_value=("different-key","loaded")
+                journal=directory/"Journal.2026-12-13T100100.01.log"
+                add("Fileheader",gameversion="4.0",part=1)
+                add("LoadGame",Commander="Other" if scenario=="different_commander" else "Synthetic",
+                    GameMode="Solo",Ship="sidewinder",ShipID=42)
+                add("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,
+                    StationName="Port One",StationType="Coriolis",MarketID=42)
+                # A historical depot event from startup must never be replayed.
+                add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
+                _,sample=desktop.Desktop.read(reader,directory)
+                hud.publish(sample)
+                send.assert_not_called()
+                add("Cargo",Vessel="Ship",Count=0,Inventory=[])
+                _,sample=desktop.Desktop.read(reader,directory)
+                assert sample["hudCompatibilityReady"]
+                hud.publish(sample)
+                send.assert_not_called()
+                if scenario=="clean":
+                    assert hud.raven.writer is writer and hud.raven.game_restart is None
+                    assert hud.raven.scope!=old_scope and writer.scope==hud.raven.scope
+                    assert hud.raven.view()["reportingEnabled"] and hud.raven.cursor==0
+                    add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
+                    _,sample=desktop.Desktop.read(reader,directory)
+                    hud.publish(sample)
+                    assert writer.future.result(timeout=4)=="sent"
+                    hud.publish(sample)
+                    send.assert_called_once()
+                else:
+                    assert hud.raven.writer is None and not hud.raven.view()["reportingEnabled"]
+                    assert update_review_path(directory,"Synthetic").exists()==(scenario!="manual_stop")
+                    send.assert_not_called()
+        finally:
+            hud.close()
+print("Raven clean game restart restores only a drained same-owner writer; unsafe changes never replay a delivery")
+
 # The existing HUD route and Surveyor panels receive qualified observations.
 # No clipboard write, remote activation or completion request is made.
 from hud_navigation import NavigationRuntime,active_route

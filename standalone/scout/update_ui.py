@@ -405,8 +405,13 @@ class UpdateController:
                                 if not matching_credential(app.preferences_root,RavenCredentialStore,raven):
                                     return self._handoff_blocked("Save the active Raven credential before updating to restore the connection.")
                                 if not scope:
-                                    return self._handoff_blocked("Wait for the Raven commander scope before updating.")
-                                self.handoff_raven=raven
+                                    # A healthy writer suspended for Elite restart has no
+                                    # qualified current game scope. Allow installation,
+                                    # but do not create an unscoped restore receipt.
+                                    if getattr(runtime,"game_restart",None) is None:
+                                        return self._handoff_blocked("Wait for the Raven commander scope before updating.")
+                                else:
+                                    self.handoff_raven=raven
                             runtime.stop_reporting()
                 # A clean session end or a stopped/blocked website capture must
                 # not prevent installing the update. Final receipt eligibility

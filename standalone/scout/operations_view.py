@@ -87,7 +87,8 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "Wait for the same current journal and HUD connection; no manual re-arm is needed while restoring." if rs=="Restoring" else
         "Allow the current Raven refresh to finish." if rs=="Refreshing" else
         "Allow Raven to confirm the displayed quantities. Reporting remains armed." if rs=="Armed" and (raven.get("reportError") or raven.get("deliveryPending")) else
-        "No action needed for local requirements; a writer being armed is not a server receipt." if rs in ("Armed","Read-only") else
+        "Delivery reporting is off; review prior deliveries and start reporting to submit new ones." if rs=="Read-only" else
+        "No action needed for local requirements; a writer being armed is not a server receipt." if rs=="Armed" else
         "Connect HUD, qualify the current journal and wait for project data.")
     sv=rows["Surveyor"]["state"]
     hints["Surveyor"]=(
@@ -171,6 +172,10 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         rs=service("Raven Colonial","Armed","warn" if raven.get("reportError") else "good",detail)
     elif raven.get("reportError"):
         rs=service("Raven Colonial","Review","warn",name(raven["reportError"]))
+    elif snap.get("ravenGameRestore")=="waiting":
+        rs=service("Raven Colonial","Restoring","muted","Previously armed; waiting for the same commander’s verified game restart.")
+    elif snap.get("ravenGameRestore")=="review":
+        rs=service("Raven Colonial","Review","warn","Game session changed without a verified safe reporting restart; review deliveries.")
     elif snap.get("ravenUpdateRestore")=="waiting":
         rs=service("Raven Colonial","Restoring","muted","Previously armed; waiting for the same qualified journal and bridge.")
     elif snap.get("ravenUpdateRestore") in ("expired","scope_changed","credential_changed","review","unavailable","storage_failed"):
@@ -184,9 +189,9 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     elif raven.get("offlineSnapshot") or raven.get("stale"):
         rs=service("Raven Colonial","Cached","warn","Offline or stale project data")
     elif raven.get("connected"):
-        rs=service("Raven Colonial","Read-only","good",
+        rs=service("Raven Colonial","Read-only","muted",
                    "Local delivery estimate; reporting disabled" if raven.get("deliveryPending") else
-                   "No armed writer carried over by this update; project requirements available" if snap.get("ravenUpdateRestore")=="not_carried" else "Project requirements available")
+                   "No armed writer carried over by this update; project requirements available" if snap.get("ravenUpdateRestore")=="not_carried" else "Project requirements available; delivery reporting off")
     elif raven.get("refreshing"):
         rs=service("Raven Colonial","Refreshing","muted","Retrieving project requirements")
     else:

@@ -985,7 +985,7 @@ for raven,state,tone in (
     ({"connected":True,"reportingEnabled":True,"deliveryPending":True,"reportQueue":1},"Armed","good"),
     ({"connected":True,"reportingEnabled":True,"reportError":"Progress not yet verified"},"Armed","warn"),
     ({"connected":True,"reportingEnabled":False,"reportError":"Uncertain response"},"Review","warn"),
-    ({"connected":True,"reportingEnabled":False,"deliveryPending":True},"Read-only","good"),
+    ({"connected":True,"reportingEnabled":False,"deliveryPending":True},"Read-only","muted"),
 ):
     row=next(r for r in project(snap,{**bridge,"colonization":raven},bridge_open=True,age=1)["services"] if r["label"]=="Raven Colonial")
     assert row["state"]==state and row["tone"]==tone
@@ -993,6 +993,9 @@ waiting={**snap,"ravenUpdateRestore":"waiting","reportingRuntime":{"shipTelemetr
     "enabled":True,"status":"waiting_for_current_ship","waitingReason":"cargo"}}}
 rows={r["label"]:r for r in project(waiting,bridge,bridge_open=True,age=1)["services"]}
 assert rows["Raven Colonial"]["state"]=="Restoring"
+for game_status,expected,tone in (("waiting","Restoring","muted"),("review","Review","warn")):
+    row=next(r for r in project({**snap,"hudCompatibilityReady":False,"ravenGameRestore":game_status},None,age=1)["services"] if r["label"]=="Raven Colonial")
+    assert row["state"]==expected and row["tone"]==tone
 assert "cargo weight" in rows["Scout Link"]["detail"]
 rows={r["label"]:r for r in project({**waiting,"ravenUpdateRestore":"scope_changed"},bridge,bridge_open=True,age=1)["services"]}
 assert rows["Raven Colonial"]["state"]=="Review" and "changed" in rows["Raven Colonial"]["detail"]

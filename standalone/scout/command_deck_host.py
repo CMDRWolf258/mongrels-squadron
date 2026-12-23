@@ -188,7 +188,7 @@ def main(argv=None):
                     if service["label"]=="HUD bridge":
                         service.update(state="Serving",tone="good",detail="Local state available; client receipt unverified")
                     if service["label"]=="Raven Colonial":
-                        service.update(state="Read-only",tone="good",detail="Project requirements available")
+                        service.update(state="Read-only",tone="muted",detail="Project requirements available; delivery reporting off")
                     if service["label"]=="Squadron feed":
                         service.update(state="Review",tone="warn",detail="Synthetic warning")
                     if service["label"]=="Scout Link":
@@ -218,7 +218,7 @@ def main(argv=None):
                     const color=(el,tone)=>{sample.style.color='var(--'+tone+')';return el?.dataset.tone===tone && getComputedStyle(el).color===getComputedStyle(sample).color;};
                     const good=state('HUD bridge'),raven=state('Raven Colonial'),warn=state('Squadron feed'),muted=state('Scout Link');
                     const theme=document.documentElement.dataset.theme;let valid=true;
-                    for(const t of ['imperial','arctic']){document.documentElement.dataset.theme=t;valid=valid&&color(good,'good')&&color(raven,'good')&&color(warn,'warn')&&color(muted,'muted');}
+                    for(const t of ['imperial','arctic']){document.documentElement.dataset.theme=t;valid=valid&&color(good,'good')&&color(raven,'muted')&&color(warn,'warn')&&color(muted,'muted');}
                     if(theme===undefined)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=theme;
                     sample.remove();
                     if(valid && document.getElementById('setup-grid').textContent.includes('Ready for explicit launch / reuse') && good.textContent==='Serving' && raven.textContent==='Read-only' && document.querySelector('#page-actions [data-action=hud_application]').textContent==='Launch Advanced HUD') document.querySelector('#page-actions [data-action=hud_application]').click();

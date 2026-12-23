@@ -206,6 +206,8 @@ class JournalReader:
         self._clock_blocked=False
         self._fresh_append=None
         self.hud=HudObservation()
+        self.raven_shutdown=None
+        self.raven_restart=None
         self.mission_intelligence=MissionIntelligence()
         self.cargo_missions=CargoMissions()
         self.mining_history=None
@@ -223,6 +225,7 @@ class JournalReader:
         self.mining_srv_type=None
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
+        self.raven_shutdown=self.raven_restart=None
         self._caught_up=False
         self._append_continuity=False
         self._clock_wait=None
@@ -392,6 +395,10 @@ class JournalReader:
                 # same verified cursor. Do not misclassify its remainder as replay.
                 appending=(prior_complete or self._append_continuity) and newest==self.path and identity==self.identity and stat.st_size>=self.offset
                 if newest != self.path:
+                    # Reuse the journal reader's verified clean, unskipped part-1 rollover.
+                    # An arbitrary new file, replacement or crash is not permission to re-arm.
+                    raven_restart=(dict(self.raven_shutdown) if self.raven_shutdown is not None
+                                   and self._next_clean_session(newest,stream,candidates) is not None else None)
                     surveyor_resumed=False
                     if self.persistent_surveyor is not None and self.persistent_surveyor.status=="session_ended":
                         header=self._next_clean_session(newest,stream,candidates)
@@ -409,6 +416,7 @@ class JournalReader:
                             capture.rotate(self.path.name if self.path else None,self.offset,newest.name,identity,retained is not None)
                     appending=appending or surveyor_resumed
                     self._reset(newest, identity, preserve_surveyor=retained is not None)
+                    self.raven_restart=raven_restart
                     if retained is not None:
                         self.observation, self.inventory, self.shadow, self.navigation, self.route = retained
                 elif identity != self.identity or stat.st_size < self.offset:
@@ -429,6 +437,7 @@ class JournalReader:
                     if self.discarding or len(line) > MAX_LINE:
                         self._fresh_append=None
                         self.hud.reset()
+                        self.raven_shutdown=self.raven_restart=None
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
@@ -453,6 +462,7 @@ class JournalReader:
                     except (ValueError, UnicodeError, RecursionError):
                         self._fresh_append=None
                         self.hud.reset()
+                        self.raven_shutdown=self.raven_restart=None
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
@@ -467,6 +477,7 @@ class JournalReader:
                     if not isinstance(event,dict):
                         self._fresh_append=None
                         self.hud.reset()
+                        self.raven_shutdown=self.raven_restart=None
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
@@ -499,10 +510,27 @@ class JournalReader:
                         self._clock_wait=None
                         self._clock_blocked=False
                         previous_commander = self.observation.commander
+                        # Capture the outgoing Raven cursor BEFORE HudObservation
+                        # resets on Shutdown. Only a fully observed live append
+                        # can establish this boundary; an old replay cannot.
+                        shutdown_proof=None
+                        if (event.get("event")=="Shutdown" and appending and newest==latest
+                                and previous_commander and self._fresh_append
+                                and not self.observation.shutdown_observed
+                                and not (self.activity and self.activity.gap)
+                                and when is not None and 0<=(datetime.now(timezone.utc)-when).total_seconds()<=120):
+                            shutdown_proof={"commander":previous_commander,"epoch":self.hud.epoch,
+                                            "latest":self.hud.raven_seq}
                         self.observation.accept(event)
                         if previous_commander != self.observation.commander:
                             self._fresh_append=None
                             self.hud.reset()
+                            self.raven_shutdown=None
+                            if (self.raven_restart is not None and not previous_commander
+                                    and self.observation.commander==self.raven_restart["commander"]):
+                                self.raven_restart["toEpoch"]=self.hud.epoch
+                            else:
+                                self.raven_restart=None
                             self.mission_intelligence=MissionIntelligence()
                             self.cargo_missions=CargoMissions()
                             self._discard_mining("Commander changed")
@@ -533,6 +561,10 @@ class JournalReader:
                             self.hud.observe(event,self.observation,self.navigation,
                                 live_append=bool(appending and newest==latest and self._fresh_append
                                 and not self.observation.shutdown_observed))
+                            if event.get("event")=="Shutdown":
+                                self.raven_restart=None
+                                self.raven_shutdown=({**shutdown_proof,"shutdownEpoch":self.hud.epoch}
+                                                     if shutdown_proof is not None else None)
                             self.route.observe(event, self.observation.commander, self.navigation.system)
                             station=(self.hud.station or {}).get("name","")
                             self.mission_intelligence.observe(self.observation.commander,event,
@@ -626,6 +658,7 @@ class JournalReader:
             self._clock_blocked=False
             self._fresh_append=None
             self.hud.reset()
+            self.raven_shutdown=self.raven_restart=None
             self.mission_intelligence=MissionIntelligence()
             self.cargo_missions=CargoMissions()
             self._discard_mining("Observation scope changed")
@@ -679,6 +712,15 @@ class JournalReader:
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
+        # Private local lifecycle evidence, not part of the HUD HTTP projection.
+        if status=="observed" and not unread and not replaying and self._caught_up:
+            if (self.raven_shutdown is not None and self.observation.shutdown_observed
+                    and self.hud.epoch==self.raven_shutdown["shutdownEpoch"]):
+                result["ravenShutdown"]=dict(self.raven_shutdown)
+        if (status=="observed" and self.raven_restart is not None and not self.observation.shutdown_observed
+                and self.observation.commander in ("",self.raven_restart["commander"])
+                and self.raven_restart.get("toEpoch",self.hud.epoch)==self.hud.epoch):
+            result["ravenCleanRestart"]=dict(self.raven_restart)
         result["activityPreview"] = self.activity.snapshot(unread) if self.activity is not None and status=="observed" else None
         if self.activity is not None:
             match=ACTIVITY_SESSION_NAME.fullmatch(self.path.name) if self.path is not None else None
