@@ -3552,6 +3552,7 @@ class MongrelHudApp:
         self.mining_status = {"ok": False, "updatedAt": None, "error": "not_started"}
         threading.Thread(target=self._warm_ocr, name="MongrelHudOcrWarmup", daemon=True).start()
         threading.Thread(target=self._mining_sync_loop, name="MongrelHudMiningSync", daemon=True).start()
+        threading.Thread(target=self._mining_publish_loop, name="MongrelHudMiningPublish", daemon=True).start()
         self._restore_scheduled_voice()
         threading.Thread(target=self._refresh_voice_pack_status, name="MongrelHudVoicePackCheck", daemon=True).start()
         threading.Thread(target=self._voice_catalog_worker, name="MongrelHudVoiceCatalog", daemon=True).start()
@@ -7115,6 +7116,14 @@ class MongrelHudApp:
                 historical_deposits = [row for row in reference["rows"] if str(row["id"]) not in known]
                 if historical_deposits:
                     historical_retrieved_at = datetime.fromtimestamp(reference["retrievedAt"],timezone.utc).isoformat()
+        # An acknowledged local backup and its exact central ID represent one
+        # deposit. Retain local navigation IDs and avoid duplicate rows.
+        shared_backup_ids = {str(row["sharedId"]) for row in deposits
+                             if row.get("storage") == "local_only"
+                             and row.get("sharedStatus") in ("approved", "existing")
+                             and row.get("sharedId") is not None}
+        deposits = [row for row in deposits if row.get("storage") != "shared"
+                    or str(row.get("id")) not in shared_backup_ids]
         # Older 1 km flags remain for the commander to review explicitly.
         # Supply nearest-match evidence only for flagged local rows. No reads.
         for row in deposits:
@@ -7126,7 +7135,7 @@ class MongrelHudApp:
                     "id", "body", "bodyType", "signal", "commodity", "rigs", "latitude",
                     "longitude", "notes", "storage", "preferred", "needsReview",
                     "sharedStatus", "sharedId", "sharedReportId",
-                    "reviewStatus", "reviewedAt", "nearestMatch",
+                    "reviewStatus", "reviewedAt", "nearestMatch", "archiveSyncState",
                 )
             }
         # Capped response for iPad memory; filter in the UI without more reads.
@@ -7332,6 +7341,10 @@ class MongrelHudApp:
             pinned = self._mining_nav_pin_row("deposit")
             if pinned and str(pinned.get("id")) not in {str(r.get("id")) for r in remote_rows + local_rows}:
                 local_rows.append(pinned)
+            shared_backup_ids = {str(row["sharedId"]) for row in local_rows
+                                 if row.get("sharedStatus") in ("approved", "existing")
+                                 and row.get("sharedId") is not None}
+            remote_rows = [row for row in remote_rows if str(row.get("id")) not in shared_backup_ids]
             return sorted(remote_rows + local_rows, key=lambda row: (
                 int(row.get("signal") or 0), int(row.get("id") or 0)))
         body = short_body_name(state).casefold()
@@ -7609,13 +7622,95 @@ class MongrelHudApp:
         self.store.data["nextLocalMiningId"] = counter + 1
         return counter
 
-    def publish_local_mining_record(self, kind: str, identifier: str) -> dict[str, Any]:
-        """Explicit, single-record archive publish; local saved data survives failures.
+    def _recover_mining_publish_queue(self):
+        # A shutdown during an attempted write leaves an ambiguous outcome.
+        # Never automatically resend a possibly accepted deposit.
+        with self.store.lock:
+            changed = False
+            for row in self.store.data.get("localMiningDeposits", []):
+                if isinstance(row, dict) and row.get("archiveSyncState") == "sending":
+                    row["archiveSyncState"] = "uncertain"
+                    changed = True
+            if changed:
+                self.store.save()
 
-        This is intentionally not part of Report Deposit / Set Center. The iPad
-        supplies only a local row id and kind. Coordinates, body identity and
-        signal come from the saved EDMC record, never an external POST body.
-        """
+    def _mining_publish_step(self, *, now=None):
+        """One durable off-system deposit submission; no historical migration."""
+        # Avoid copying the potentially large Scout snapshot during idle polls.
+        with self.store.lock:
+            if not any(isinstance(r, dict) and r.get("archiveSyncState") == "queued"
+                       for r in self.store.data.get("localMiningDeposits", [])):
+                return False
+        state = self.scout_state()
+        commander = state.get("commander")
+        if (not isinstance(commander, str) or not commander.strip()
+                or "miningAutoPublishV1" not in (state.get("supportedCapabilities") or [])):
+            return False
+        now = time.time() if now is None else now
+        with self.store.lock:
+            row = next((r for r in self.store.data.get("localMiningDeposits", [])
+                        if isinstance(r, dict) and r.get("archiveSyncState") == "queued"
+                        and not r.get("sharedStatus")
+                        and str(r.get("archiveCommander") or "").casefold() == commander.casefold()
+                        and isinstance(r.get("archiveNextAt", 0), (int, float))
+                        and r.get("archiveNextAt", 0) <= now), None)
+            if row is None:
+                return False
+            identifier = int(row["id"])
+            row["archiveSyncState"] = "sending"
+            # Persist the in-flight marker before crossing the network boundary.
+            try:
+                self.store.save()
+            except OSError:
+                row["archiveSyncState"] = "queued"
+                row["archiveNextAt"] = now + 60
+                raise
+        try:
+            self.publish_local_mining_record("deposit", str(identifier), automatic=True)
+        except Exception as exc:
+            # Only bridge-asserted pre-mutation failures may automatically retry.
+            # Timeouts, invalid receipts and ambiguous outcomes require review.
+            safe_codes = {"mining_request_busy", "mining_reporting_handoff_required",
+                          "scout_token_missing", "mining_identity_unavailable",
+                          "mining_context_changed", "mining_archive_unavailable",
+                          "standalone_capability_unavailable"}
+            retry = isinstance(exc, HudRequestError) and exc.error_code in safe_codes
+            with self.store.lock:
+                row = next((r for r in self.store.data.get("localMiningDeposits", [])
+                            if isinstance(r, dict) and r.get("id") == identifier), None)
+                if row and row.get("archiveSyncState") == "sending":
+                    row["archiveSyncState"] = "queued" if retry else "uncertain"
+                    if retry:
+                        row["archiveNextAt"] = now + 60
+                    self.store.save()
+        return True
+
+    def _mining_publish_loop(self):
+        self._recover_mining_publish_queue()
+        while True:
+            try:
+                self._mining_publish_step()
+            except (OSError, ValueError, TypeError, OverflowError):
+                # Do not write if the durable sending marker could not be saved.
+                pass
+            time.sleep(2)
+
+    def mining_publish_status(self):
+        with self.store.lock:
+            counts = {"queued": 0, "sending": 0, "uncertain": 0}
+            latest = None
+            for row in self.store.data.get("localMiningDeposits", []):
+                if not isinstance(row, dict):
+                    continue
+                phase = row.get("archiveSyncState")
+                if isinstance(phase, str) and phase in counts:
+                    counts[phase] += 1
+                if phase in ("queued", "sending", "uncertain", "acknowledged"):
+                    latest = {"id": row.get("id"), "state": phase, "sharedStatus": row.get("sharedStatus")}
+            return {**counts, "latest": latest}
+
+    def publish_local_mining_record(self, kind: str, identifier: str, *, automatic=False) -> dict[str, Any]:
+        """Publish one saved row. Use only coordinates captured by HUD."""
         if kind not in {"deposit", "center"}:
             raise ValueError("invalid_mining_share_type")
         try:
@@ -7633,6 +7728,12 @@ class MongrelHudApp:
         if found.get("sharedStatus") in {"approved", "saved", "pending", "duplicate_review", "existing"}:
             return {"ok": True, "status": found["sharedStatus"],
                     "message": "This record was already acknowledged by the archive."}
+        phase = found.get("archiveSyncState")
+        if automatic:
+            if kind != "deposit" or phase != "sending" or not found.get("archiveCommander"):
+                raise ValueError("invalid_mining_auto_publish")
+        elif phase in ("queued", "sending", "uncertain"):
+            raise ValueError("mining_automatic_share_pending_or_uncertain")
         address = str(found.get("systemAddress") or "").strip()
         system = str(found.get("systemName") or "").strip()
         body = str(found.get("body") or "").strip()
@@ -7656,7 +7757,10 @@ class MongrelHudApp:
                 "notes": str(found.get("notes") or "")[:1000],
                 "planetRadius": found.get("planetRadius"),
             })
-        endpoint = SCOUT_MINING_REPORT_URL if kind == "deposit" else SCOUT_MINING_CENTER_URL
+        if automatic:
+            payload["expectedCommander"] = found["archiveCommander"]
+        endpoint = (SCOUT_MINING_REPORT_URL.rsplit("/", 1)[0] + "/auto-report" if automatic
+                    else SCOUT_MINING_REPORT_URL if kind == "deposit" else SCOUT_MINING_CENTER_URL)
         request = urllib.request.Request(
             endpoint, data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
             headers={"Content-Type": "application/json", "Accept": "application/json"},
@@ -7681,6 +7785,9 @@ class MongrelHudApp:
             if not row or str(row.get("systemAddress") or "") != address or str(row.get("body") or "") != body:
                 raise ValueError("mining_location_changed_while_sharing")
             row["sharedStatus"] = status
+            if automatic:
+                row["archiveSyncState"] = "acknowledged"
+                row.pop("archiveNextAt", None)
             row["sharedId"] = (record.get("id") if isinstance(record, dict) else None)
             row["sharedReportId"] = result.get("reportId")
             row["sharedAcknowledgedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -7884,15 +7991,20 @@ class MongrelHudApp:
                 # Warn within 500 m, but always retain the new report.
                 duplicate = bool(nearest and nearest["distanceM"] <= 500.0)
                 saved["needsReview"] = duplicate
+                # Only newly reported deposits are automatically submitted.
+                # Existing local-only rows retain their prior sharing choice.
+                commander = state.get("commander")
+                if isinstance(commander, str) and commander.strip():
+                    saved.update(archiveSyncState="queued", archiveCommander=commander)
                 rows.append(saved)
                 self.store.save()
             self._select_mining(signal=chosen_signal, site_id=int(saved["id"]))
             return {
-                "ok": True, "status": "duplicate_review_local" if duplicate else "saved_local",
+                "ok": True, "status": "archive_queued" if saved.get("archiveSyncState") else "duplicate_review_local" if duplicate else "saved_local",
                 "site": saved, "duplicate": duplicate, "nearestMatch": nearest,
                 "latitude": saved["latitude"],
                 "longitude": saved["longitude"], "signal": chosen_signal,
-                "storage": "local_only", "message": "Saved locally on this PC; not synchronized to the squad archive.",
+                "storage": "local_only", "message": "Saved on this PC; archive submission queued." if saved.get("archiveSyncState") else "Saved locally; commander identity unavailable for automatic sharing.",
             }
         status = state.get("status") or {}
         system = state.get("system") or {}
@@ -8092,6 +8204,7 @@ class MongrelHudApp:
             "depositNav": self.deposit_nav(),
             "surfaceNav": self.surface_nav(),
             "miningStatus": self.mining_status_snapshot(),
+            "miningPublish": self.mining_publish_status(),
             "miningBrowserNavigation": self.mining_browser_navigation_status(),
             "miningStorage": (
                 "shared_10_16" if self._in_ten16(state)

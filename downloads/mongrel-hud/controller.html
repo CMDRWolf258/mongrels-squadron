@@ -1096,7 +1096,7 @@ main.intel-wide{width:100%;min-width:0}
 
     <div class="card"><h2>MINING LOCATIONS ON THIS BODY</h2><p class="muted">Choose the planetary signal first. Its center and deposits are separate navigation targets.</p><div class="sites" id="miningLocations"><span class="muted">No mining locations found.</span></div></div>
     <div class="card"><h2>SET MINING LOCATION CENTER</h2><div class="grid"><div><label for="centerSignal">Signal #</label><input id="centerSignal" type="number" min="1" max="999" placeholder="13"></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><button class="action" id="setCenter">SET / UPDATE CENTER</button><div class="notice" id="siteNotice"></div></div>
-    <div class="card"><h2>REPORT DEPOSIT</h2><div class="grid"><div><label for="depositCommodity">Commodity</label><select id="depositCommodity" class="mining-select"><option value="">Select commodity…</option><option value="__other">Other / not listed…</option></select><input id="depositCommodityOther" class="hidden" placeholder="Enter new commodity"></div><div><label for="depositSignal">Signal #</label><input id="depositSignal" type="number" min="1" max="999" placeholder="13"></div></div><div class="grid"><div><label for="rigs">Mining rigs</label><select id="rigs" class="mining-select"><option value="1" selected>1 rig</option><option value="2">2 rigs</option><option value="3">3 rigs</option><option value="4">4 rigs</option><option value="5">5 rigs</option><option value="6">6 rigs</option><option value="7">7+ rigs</option></select></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><label for="notes">Notes</label><textarea id="notes" placeholder="Deposit size, terrain, approach notes…"></textarea><button class="action" id="reportDeposit">REPORT DEPOSIT</button><div class="notice" id="depositNotice"></div><button type="button" id="reviewLastDeposit" class="action hidden">REVIEW FLAGGED DEPOSIT</button></div>
+    <div class="card"><h2>REPORT DEPOSIT</h2><div class="grid"><div><label for="depositCommodity">Commodity</label><select id="depositCommodity" class="mining-select"><option value="">Select commodity…</option><option value="__other">Other / not listed…</option></select><input id="depositCommodityOther" class="hidden" placeholder="Enter new commodity"></div><div><label for="depositSignal">Signal #</label><input id="depositSignal" type="number" min="1" max="999" placeholder="13"></div></div><div class="grid"><div><label for="rigs">Mining rigs</label><select id="rigs" class="mining-select"><option value="1" selected>1 rig</option><option value="2">2 rigs</option><option value="3">3 rigs</option><option value="4">4 rigs</option><option value="5">5 rigs</option><option value="6">6 rigs</option><option value="7">7+ rigs</option></select></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><label for="notes">Notes</label><textarea id="notes" placeholder="Deposit size, terrain, approach notes…"></textarea><button class="action" id="reportDeposit">SAVE &amp; SHARE DEPOSIT</button><div class="notice" id="depositNotice"></div><button type="button" id="reviewLastDeposit" class="action hidden">REVIEW FLAGGED DEPOSIT</button></div>
     <div class="card"><h2>DEPOSITS IN SELECTED LOCATION</h2><p class="muted">Tap a deposit to make it the second HUD navigation target. The location-center compass remains active at the same time.</p><div class="sites" id="sites"><span class="muted">Select a mining location first.</span></div></div>
     <div class="card" id="miningBrowserCard">
       <h2>MINING DATABASE · SYSTEM BROWSER</h2>
@@ -1215,7 +1215,7 @@ if(typeof window!=="undefined"){
 }
 var controllerTab="hud",routePreview=null,routeCloudActive=null,routeCloudLoaded=false,routeControlBusy=false,routePendingId="",carrierRoute=null,carrierRouteBusy=false,carrierPlanRestoreStarted=false,carrierPendingSelection=null,carrierDisplayedRoute=null,carrierPlottingNew=false,carrierInputRevision=0;
 var miningBrowser={systems:[],selected:"",data:null,loaded:false,loading:false,requestSeq:0,groupScope:"",groupExpanded:Object.create(null),itemExpanded:Object.create(null)};
-var flaggedDepositToReview=null;
+var flaggedDepositToReview=null, lastSavedMiningDeposit=null;
  var savedDepositScope="",savedDepositOpen=Object.create(null);
 function showControllerTab(name){
   deckCancelInputs();
@@ -3513,9 +3513,19 @@ function render(){
   else if(miningStatus.centersSource==="central")miningStatusText+=" · centers from central database";
   else if(miningStatus.centersSource==="unavailable")miningStatusText+=" · shared centers unavailable";
   if(miningStatus.centersCacheUnverified===true)miningStatusText+=" · saved center has no central ID";
-  if(state.miningStorage==="local_only")miningStatusText="LOCAL MINING RECORDS · SAVED ON THIS PC ONLY · NOT SQUAD SYNCED";
+  if(state.miningStorage==="local_only")miningStatusText="NEW DEPOSITS · LOCAL BACKUP + AUTOMATIC ARCHIVE SUBMISSION";
   else if(state.miningStorage==="surface_identity_unavailable")miningStatusText="SURFACE IDENTITY UNAVAILABLE · NO DEPOSIT SAVES";
+  var publish=state.miningPublish||{},latestPublish=publish.latest||{};
+  if(publish.queued||publish.sending)miningStatusText+=" · "+(Number(publish.queued||0)+Number(publish.sending||0))+" awaiting archive";
+  if(publish.queued&&!(scout.supportedCapabilities||[]).includes("miningAutoPublishV1"))miningStatusText+=" · waiting for compatible Scout and verified website connection";
+  if(publish.uncertain)miningStatusText+=" · "+publish.uncertain+" need archive review";
   el("miningDbStatus").textContent=miningStatusText;
+  if(lastSavedMiningDeposit&&String(latestPublish.id)===String(lastSavedMiningDeposit.id)){
+    var phase=latestPublish.state,share=latestPublish.sharedStatus,notice=el("depositNotice");
+    var message=phase==="acknowledged"?(share==="approved"||share==="existing"?"ARCHIVE CONFIRMED · LOCAL BACKUP KEPT":"ARCHIVE ACCEPTED · "+(share==="duplicate_review"?"DUPLICATE REVIEW":"AWAITING REVIEW")):phase==="uncertain"?"SAVED LOCALLY · VERIFY ARCHIVE BEFORE RETRY":phase==="sending"?"SAVED LOCALLY · SUBMITTING TO ARCHIVE":"SAVED LOCALLY · ARCHIVE QUEUED";
+    notice.className="notice "+(phase==="uncertain"?"review":"success");
+    notice.textContent=message+" · "+lastSavedMiningDeposit.label;
+  }
   var commoditySelect=el("depositCommodity"),commodityOther=el("depositCommodityOther"),commodityChoices=Array.isArray(state.miningCommodities)?state.miningCommodities:[],bodyCommodityChoices=Array.isArray(state.miningCommoditiesCurrentBody)?state.miningCommoditiesCurrentBody:[];
   var currentCommodity=commoditySelect.value,bodySet=new Set(bodyCommodityChoices),allOther=commodityChoices.filter(function(name){return !bodySet.has(name)});
   var commodityHtml='<option value="">Select commodity…</option>';
@@ -3619,18 +3629,19 @@ function renderMiningBrowseResults(){
   function renderDeposit(row){
     var count=Number(row.rigs||0),label=count>=7?"7+":String(count||"?");
     var local=row.storage==="local_only",sharedState=String(row.sharedStatus||""),coords=typeof row.latitude==="number"&&typeof row.longitude==="number"?row.latitude.toFixed(6)+", "+row.longitude.toFixed(6):"Unknown";
-    var shareLabel=sharedState==="approved"||sharedState==="existing"?"SQUAD SHARED":sharedState==="pending"?"SUBMITTED · AWAITING REVIEW":sharedState==="duplicate_review"?"SUBMITTED · DUPLICATE REVIEW":row.reviewStatus==="confirmed_distinct"?"CONFIRMED SEPARATE · LOCAL ONLY":local?"LOCAL ONLY · NOT SQUAD SYNCED":"SHARED";
+    var autoState=String(row.archiveSyncState||"");
+    var shareLabel=sharedState==="approved"||sharedState==="existing"?"SQUAD SHARED":sharedState==="pending"?"SUBMITTED · AWAITING REVIEW":sharedState==="duplicate_review"?"SUBMITTED · DUPLICATE REVIEW":autoState==="queued"?"LOCAL BACKUP · ARCHIVE QUEUED":autoState==="sending"?"LOCAL BACKUP · SUBMITTING":autoState==="uncertain"?"LOCAL BACKUP · VERIFY ARCHIVE":row.reviewStatus==="confirmed_distinct"?"CONFIRMED SEPARATE · LOCAL ONLY":local?"LOCAL ONLY · NOT SQUAD SYNCED":"SHARED";
     var nearby=row.needsReview&&row.nearestMatch&&typeof row.nearestMatch.distanceM==="number"?
       '<p class="status">Nearest matching saved deposit #'+escapeHtml(row.nearestMatch.id||"?")+' · '+escapeHtml(Math.round(row.nearestMatch.distanceM))+' m away'+(row.nearestMatch.approximate?" (coordinates match; radius unknown)":"")+'</p>':"";
     var hasCenter=centers.some(function(center){return String(center.body||"").toLowerCase()===String(row.body||"").toLowerCase()&&Number(center.signal)===Number(row.signal)});
     var key="deposit:"+String(row.id);
     return '<details class="mining-browser-item" data-browse-item="'+escapeAttr(key)+'"'+(miningBrowser.itemExpanded[key]?' open':'')+'><summary>'+escapeHtml(row.commodity||"Deposit")+' · '+label+' rigs · '+escapeHtml(row.body||"Body")+'</summary>'
       +'<p>Signal #'+escapeHtml(row.signal||"?")+'</p>'
-      +'<small>Coordinates '+escapeHtml(coords)+'</small><small class="'+(local?"mining-browser-local":"")+'">'+shareLabel+(row.needsReview&&!sharedState?" · POSSIBLE DUPLICATE · REVIEW BELOW":"")+'</small>'+nearby
+      +'<small>Coordinates '+escapeHtml(coords)+'</small><small class="'+(local?"mining-browser-local":"")+'">'+shareLabel+(row.needsReview&&!sharedState&&!autoState?" · POSSIBLE DUPLICATE · REVIEW BELOW":"")+'</small>'+nearby
       +(row.notes?'<p class="status">'+escapeHtml(row.notes)+'</p>':'')
       +'<button type="button" class="browser-nav-action" data-browse-navigate="deposit" data-browse-nav-id="'+escapeAttr(row.id)+'">NAVIGATE'+(hasCenter?" · DEPOSIT + CENTER":" · DEPOSIT")+'</button>'
-      +(local&&row.needsReview&&!sharedState?'<button type="button" class="browser-nav-action" data-browse-review-id="'+escapeAttr(row.id)+'">CONFIRM SEPARATE DEPOSIT · LOCAL ONLY</button>':'')
-      +(local&&!sharedState?'<button type="button" class="browser-nav-action" data-browse-share="deposit" data-browse-share-id="'+escapeAttr(row.id)+'">SHARE DEPOSIT WITH SQUAD</button>':'')+'</details>';
+      +(local&&row.needsReview&&!sharedState&&!autoState?'<button type="button" class="browser-nav-action" data-browse-review-id="'+escapeAttr(row.id)+'">CONFIRM SEPARATE DEPOSIT · LOCAL ONLY</button>':'')
+      +(local&&!sharedState&&!autoState?'<button type="button" class="browser-nav-action" data-browse-share="deposit" data-browse-share-id="'+escapeAttr(row.id)+'">SHARE DEPOSIT WITH SQUAD</button>':'')+'</details>';
   }
   var html=Object.keys(grouped).sort(function(a,b){return a.localeCompare(b)}).map(function(name){
     var rows=grouped[name],key="commodity:"+name;
@@ -4379,14 +4390,15 @@ el("browseBody").onchange=function(){populateMiningSignalOptions();renderMiningB
 ["browseCommodity","browseSignal","browseRigs"].forEach(function(id){el(id).onchange=renderMiningBrowseResults});
 el("setCenter").onclick=async function(){try{var signal=Number(el("centerSignal").value||0);if(!signal)throw new Error("signal_required");var r=await api("/api/site-center",{siteNumber:signal});var local=r.site&&r.site.storage==="local_only";el("siteNotice").textContent=(local?"CENTER SAVED LOCALLY · NOT SQUAD SYNCED":"Center saved")+" · Signal #"+signal+" · "+Number(r.site.latitude).toFixed(6)+", "+Number(r.site.longitude).toFixed(6);el("depositSignal").value=signal;await api("/api/location-select",{signal:signal});await load()}catch(e){el("siteNotice").textContent=e.message}};
 el("depositCommodity").onchange=function(){var other=el("depositCommodityOther"),show=el("depositCommodity").value==="__other";other.classList.toggle("hidden",!show);if(show)other.focus()};
-el("reportDeposit").onclick=async function(){var notice=el("depositNotice");try{var selected=el("depositCommodity").value,commodity=selected==="__other"?el("depositCommodityOther").value.trim():selected;if(!commodity)throw new Error("commodity_required");var signal=Number(el("depositSignal").value||0),rigs=Number(el("rigs").value||1),rigLabel=rigs>=7?"7+":String(rigs);var r=await api("/api/deposit",{commodity:commodity,signal:signal,rigs:rigs,notes:el("notes").value});var status=String(r.deposit.status||"");flaggedDepositToReview=null;
+el("reportDeposit").onclick=async function(){var notice=el("depositNotice"),button=el("reportDeposit");if(button.disabled)return;button.disabled=true;lastSavedMiningDeposit=null;try{var selected=el("depositCommodity").value,commodity=selected==="__other"?el("depositCommodityOther").value.trim():selected;if(!commodity)throw new Error("commodity_required");var signal=Number(el("depositSignal").value||0),rigs=Number(el("rigs").value||1),rigLabel=rigs>=7?"7+":String(rigs);var r=await api("/api/deposit",{commodity:commodity,signal:signal,rigs:rigs,notes:el("notes").value});var status=String(r.deposit.status||"");flaggedDepositToReview=null;lastSavedMiningDeposit=null;
+if(status==="archive_queued"&&r.deposit.site&&r.deposit.site.id)lastSavedMiningDeposit={id:r.deposit.site.id,label:commodity+" · "+rigLabel+" rigs · Signal #"+(r.deposit.signal||signal)};
 var reviewButton=el("reviewLastDeposit");reviewButton.classList.add("hidden");
 if(status==="duplicate_review_local"&&r.deposit.site&&r.deposit.site.id){
   var sys=((state||{}).scout||{}).system||{};
   flaggedDepositToReview={id:r.deposit.site.id,systemAddress:String(r.deposit.site.systemAddress||sys.address||""),commodity:String(r.deposit.site.commodity||commodity)};
   reviewButton.classList.remove("hidden");
 }
-notice.className="notice "+(status.includes("duplicate_review")?"review":"success");notice.textContent=status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=e.message}};
+notice.className="notice "+(status.includes("duplicate_review")?"review":"success");notice.textContent=status==="archive_queued"?("SAVED LOCALLY · ARCHIVE QUEUED · "+(lastSavedMiningDeposit?lastSavedMiningDeposit.label:commodity)):status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=e.message}finally{button.disabled=false}};
 showControllerTab("hud");controllerReady=true;pairNotice("");load();setInterval(load,1000);setInterval(expireRouteDisplay,200);
 document.addEventListener("visibilitychange",function(){
   if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();if(state)renderRouteControls()}

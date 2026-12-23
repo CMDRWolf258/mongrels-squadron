@@ -460,7 +460,7 @@ class HudBridge:
             self.route_authority=(route_authority or {}).get("credential") if state is not None else None
             self.mining_authority=mining_authority if state is not None else None
             if state is not None and self.mining_authority:
-                state["supportedCapabilities"].append("miningArchiveWrite")
+                state["supportedCapabilities"].extend(("miningArchiveWrite","miningAutoPublishV1"))
             self.route_ship_ready=False
             if self.route_authority:
                 current=current_ship_payload(snapshot,state["commander"])
@@ -764,6 +764,16 @@ class HudBridge:
                 authority=self.mining_authority
                 if self.mining_closed or context is None or not authority:
                     return fail("mining_reporting_handoff_required")
+                # New automated reports bind the request to the commander who
+                # captured the point. Legacy explicit requests still work.
+                if path=="/v1/mining/auto-report":
+                    expected=body.get("expectedCommander") if isinstance(body,dict) else None
+                    if (not isinstance(expected,str) or not expected
+                            or expected.casefold()!=context[1].casefold()):
+                        return fail("mining_context_changed")
+                    # The dedicated endpoint fails closed against older Scout
+                    # builds rather than ignoring the new commander binding.
+                    path="/v1/mining/report"
             # Historical saved off-system points are intentionally allowed.
             # Scope the request to the active commander, not their current body.
             def guard():
@@ -1149,7 +1159,7 @@ class HudBridge:
                     return self.intelligence_post()
                 route=self.path=="/v1/route"
                 surveyor=self.path=="/v1/exploration/control"
-                mining=self.path in MINING_WRITE_PATHS
+                mining=self.path in MINING_WRITE_PATHS or self.path=="/v1/mining/auto-report"
                 cargo_priority=self.path=="/v1/cargo-priority"
                 alert_ack=self.path=="/v1/site-feed/ack"
                 if alert_ack:

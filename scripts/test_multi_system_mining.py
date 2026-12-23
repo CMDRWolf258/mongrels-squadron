@@ -36,6 +36,7 @@ method_names = {
     "_next_local_mining_id_locked", "set_site_center", "report_deposit",
     "_nearest_local_mining_deposit", "review_local_mining_deposit",
     "publish_local_mining_record",
+    "_recover_mining_publish_queue", "_mining_publish_step", "mining_publish_status",
     "mining_commodity_choices", "mining_browser_catalog", "_remember_mining_reference",
     "refresh_mining_browser_directory", "select_mining_browser_system",
     "browse_mining_system", "navigate_mining_browser_result",
@@ -61,6 +62,11 @@ exec(compile(ast.fix_missing_locations(ast.Module(
     body=[*functions, container], type_ignores=[],
 )), str(file), "exec"), scope)
 Harness = scope["Harness"]
+class FakeHudRequestError(Exception):
+    def __init__(self, code):
+        self.error_code=code
+        super().__init__(code)
+scope["HudRequestError"]=FakeHudRequestError
 
 # Any attempt to invoke the central Scout endpoint off-system would be a
 # dangerous false save: the ten16 archive is not verified multi-system ready.
@@ -432,6 +438,72 @@ with tempfile.TemporaryDirectory() as temp:
                         body="NGC 2546 Sector UZ-G d10-16 3", lat=0, lon=0)
     raises("invalid_mining_share_type", app.publish_local_mining_record, "unknown", str(second["id"]))
     raises("mining_location_not_found", app.publish_local_mining_record, "deposit", "999999")
+
+# New reports with a live commander queue an archive submission while legacy
+# local rows remain opt-in. The queue can survive reboot and a network outage.
+with tempfile.TemporaryDirectory() as temp:
+    path=Path(temp)/"automatic.json"
+    app=make(Store(path),scene())
+    legacy=app.report_deposit("Old",1,"",1)["site"]
+    app.current.update(commander="Pilot",supportedCapabilities=["miningAutoPublishV1"])
+    calls=[]
+    def queued_post(req,*args,**kwargs):
+        sent=json.loads(req.data)
+        calls.append(sent)
+        assert req.full_url.endswith("/auto-report")
+        assert sent["expectedCommander"]=="Pilot"
+        stored=json.loads(path.read_text())["localMiningDeposits"]
+        assert any(row.get("archiveSyncState")=="sending" for row in stored)
+        assert sent["latitude"]==12 and sent["longitude"]==-45
+        return {"ok":True,"status":"approved","site":{**sent,"id":2000000007}}
+    scope["request_scout_json"]=queued_post
+    saved=app.report_deposit("Gold",3,"ridge",1)
+    assert saved["status"]=="archive_queued" and not calls
+    assert saved["site"]["archiveCommander"]=="Pilot"
+    assert app.mining_publish_status()["queued"]==1
+    assert legacy.get("archiveSyncState") is None
+    identifier=saved["site"]["id"]
+    raises("mining_automatic_share_pending_or_uncertain",app.publish_local_mining_record,
+           "deposit",str(identifier))
+    restarted=make(Store(path),dict(app.current))
+    restarted._recover_mining_publish_queue()
+    restarted.current["commander"]="Other"
+    assert not restarted._mining_publish_step(now=100) and not calls
+    restarted.current["commander"]="Pilot"
+    restarted.current["supportedCapabilities"]=["miningArchiveWrite"]
+    assert not restarted._mining_publish_step(now=101) and not calls
+    restarted.current["supportedCapabilities"]=["miningAutoPublishV1"]
+    assert restarted._mining_publish_step(now=102) and len(calls)==1
+    assert not restarted._mining_publish_step(now=103)
+    row=restarted.store.data["localMiningDeposits"][1]
+    assert row["archiveSyncState"]=="acknowledged" and row["sharedStatus"]=="approved"
+    assert row["sharedId"]==2000000007 and row["latitude"]==12
+    restarted.mining_browser_remote_cache={"12345678901234567":{"expires":time.monotonic()+60,
+        "deposits":[{**row,"id":row["sharedId"],"storage":"shared"}],"centers":[]}}
+    assert len(restarted.sites_for_current_body())==2
+    assert len(restarted.browse_mining_system("12345678901234567")["deposits"])==2
+    next_row=restarted.report_deposit("Osmium",2,"",1)["site"]
+    def busy(req,*args,**kwargs):
+        raise FakeHudRequestError("mining_request_busy")
+    scope["request_scout_json"]=busy
+    assert restarted._mining_publish_step(now=200)
+    assert next_row["archiveSyncState"]=="queued" and next_row["archiveNextAt"]==260
+    assert not restarted._mining_publish_step(now=259)
+    def uncertain(req,*args,**kwargs):
+        raise FakeHudRequestError("mining_outcome_unknown")
+    scope["request_scout_json"]=uncertain
+    assert restarted._mining_publish_step(now=261)
+    assert next_row["archiveSyncState"]=="uncertain"
+    assert not restarted._mining_publish_step(now=400)
+    raises("mining_automatic_share_pending_or_uncertain",restarted.publish_local_mining_record,
+           "deposit",str(next_row["id"]))
+    interrupted=restarted.report_deposit("Silver",2,"",1)["site"]
+    interrupted["archiveSyncState"]="sending"
+    restarted.store.save()
+    recovered=make(Store(path),dict(restarted.current))
+    recovered._recover_mining_publish_queue()
+    assert recovered.mining_publish_status()["uncertain"]==2
+    assert not recovered._mining_publish_step(now=500)
 
 # 500m warning: two valid independent deposits 700m apart are saved
 # without a duplicate flag. Preexisting 1km flagged reports remain reviewable

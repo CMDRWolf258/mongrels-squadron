@@ -1746,6 +1746,19 @@ with TemporaryDirectory() as tmp:
                 headers={"Content-Type":"application/json"},method="POST"),timeout=5) as response:
             assert json.load(response)["status"]=="pending"
         assert hud.mining_writer.call_args.args[3:5]==("Pilot",authority)
+        assert "miningAutoPublishV1" in hud_request()[1]["supportedCapabilities"]
+        automatic=url+"/v1/mining/auto-report"
+        before=hud.mining_writer.call_count
+        for wrong in ({}, {"expectedCommander":"Other"}):
+            with opener.open(Request(automatic,data=json.dumps({**body,**wrong}).encode(),
+                    headers={"Content-Type":"application/json"},method="POST"),timeout=5) as response:
+                assert json.load(response)["error"]=="mining_context_changed"
+        assert hud.mining_writer.call_count==before
+        with opener.open(Request(automatic,data=json.dumps({**body,"expectedCommander":"Pilot"}).encode(),
+                headers={"Content-Type":"application/json"},method="POST"),timeout=5) as response:
+            assert json.load(response)["status"]=="pending"
+        assert hud.mining_writer.call_args.args[1]==kind
+        assert hud.mining_writer.call_count==before+1
         assert authority not in json.dumps(hud_request()[1])
         hud.invalidate_route_authority()
         assert hud_request(kind,method="POST")[0]==501
