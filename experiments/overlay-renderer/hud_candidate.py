@@ -550,6 +550,50 @@ def qualify(report,sidecar,*,user_runtime=None):
                     if predicate(): return
                     time.sleep(.05)
                 raise RuntimeError("candidate control qualification timed out: "+supervisor.status)
+            # Verify the actual Tk recovery panel and decode the exact image
+            # that it displays. All addresses are synthetic local fixtures.
+            import cv2
+            qr_app=SimpleNamespace(root=root)
+            actual_ipv4=hud.local_ipv4
+            try:
+                hud.local_ipv4=lambda:"192.168.10.24"
+                hud.MongrelHudApp.show_controller_connection(qr_app)
+                qr_window=qr_app._controller_connection_window
+                def descendants(widget):
+                    for child in widget.winfo_children():
+                        yield child
+                        yield from descendants(child)
+                def qr_labels():
+                    return [w for w in descendants(qr_window) if getattr(w,"qr_photo",None) is not None]
+                def decode_codes():
+                    decoded=[]
+                    for index,label in enumerate(qr_labels()):
+                        path=Path(tmp)/f"controller-qr-{index}.ppm"
+                        label.qr_photo.write(str(path),format="ppm")
+                        value,_,_=cv2.QRCodeDetector().detectAndDecode(cv2.imread(str(path)))
+                        decoded.append(value)
+                    return decoded
+                wait(lambda:len(qr_labels())==2)
+                assert decode_codes()==[hud.CONTROLLER_STABLE_URL,"http://192.168.10.24:43858"]
+                hud.MongrelHudApp.show_controller_connection(qr_app)
+                assert qr_app._controller_connection_window is qr_window
+                refresh=next(w for w in descendants(qr_window) if isinstance(w,tk.Button)
+                             and w.cget("text")=="Refresh network address")
+                hud.local_ipv4=lambda:"10.2.0.15"
+                refresh.invoke()
+                wait(lambda:len(qr_labels())==2)
+                assert decode_codes()==[hud.CONTROLLER_STABLE_URL,"http://10.2.0.15:43858"]
+                hud.local_ipv4=lambda:"127.0.0.1"
+                refresh.invoke()
+                wait(lambda:str(refresh.cget("state"))=="normal")
+                assert decode_codes()==[hud.CONTROLLER_STABLE_URL]
+                assert any(isinstance(w,tk.Label) and w.cget("text")=="No usable LAN address"
+                           for w in descendants(qr_window))
+                result["controllerConnectionQR"]=True
+            finally:
+                hud.local_ipv4=actual_ipv4
+                if getattr(qr_app,"_controller_connection_window",None) is not None:
+                    qr_app._controller_connection_window.destroy()
             def nav_evidence():
                 child=supervisor.child
                 return (child.watchdog.lease.snapshot().get("navigation",{})

@@ -59,8 +59,13 @@
         <p>Read the candidate's bundled LAPTOP-TEST.md and <a href="/docs/standalone-scout-candidate-handoff.md">controlled migration and fallback guide</a>. A development installation needs a one-time candidate setup; its updater does not switch channels. Existing members can defer migration.</p>
       </details>
       <details class="tools-details" id="controller"><summary>HUD Controller and Overlay Studio</summary>
-        <p>Start Advanced HUD and connect it to Scout. Open Studio from the HUD desktop controls to arrange overlays. On an iPad or other device connected to your trusted local network, use the Controller address shown by the desktop HUD, then pair when prompted. Do not expose the controller or pairing code publicly.</p>
+        <p>Start Advanced HUD and connect it to Scout. Open Studio from the HUD desktop controls to arrange overlays. Connect your iPad and PC to the same trusted local network, then select <strong>Connect / Reconnect Controller</strong> in the Advanced HUD desktop window. With older builds, use the controller addresses shown there. Do not expose the controller or pairing code publicly.</p>
         <div class="tool-actions"><a class="btn btn-secondary" href="http://mongrel-hud.local:43858/" target="_blank" rel="noopener noreferrer">Open HUD Controller</a></div>
+        <ol class="tools-steps">
+          <li><strong>Set up once.</strong> Scan the permanent address QR with your iPad Camera, open in Safari, pair with the desktop PIN if prompted and use Share → Add to Home Screen.</li>
+          <li><strong>If your shortcut stops loading.</strong> Open Connect / Reconnect Controller on the PC and scan the recovery QR showing its current network address. Pair if prompted. Keep the original Home Screen shortcut; it can work again once local name discovery recovers.</li>
+          <li><strong>If neither address loads.</strong> Make sure HUD is running and both devices are on the same trusted network. Check that Windows Firewall permits the HUD controller on that network. A recovery QR cannot bypass network restrictions.</li>
+        </ol>
       </details>
       <details class="tools-details" id="updates"><summary>Updates and troubleshooting</summary>
         <p>Use each application's Check for updates control to stay in its installed release channel. Follow the updater's status and wait for completion. Scout reporting must be stopped and drained when its updater requires it. If reporting is uncertain, stop the writer rather than repeatedly resending activity.</p>

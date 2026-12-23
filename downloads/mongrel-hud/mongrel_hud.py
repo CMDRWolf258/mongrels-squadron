@@ -5,9 +5,11 @@ from ctypes import wintypes
 import difflib
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -1019,6 +1021,38 @@ def local_ipv4() -> str:
         return "127.0.0.1"
     finally:
         sock.close()
+
+
+def controller_connection_urls(address: str | None = None) -> tuple[str, str | None]:
+    """Return only local controller URLs; never include a PIN or pairing token."""
+    try:
+        ip = ipaddress.IPv4Address(local_ipv4() if address is None else address)
+        if ip.is_loopback or ip.is_unspecified or ip.is_multicast or int(ip) == 0xffffffff:
+            return CONTROLLER_STABLE_URL, None
+    except (OSError, ValueError):
+        return CONTROLLER_STABLE_URL, None
+    return CONTROLLER_STABLE_URL, f"http://{ip}:{CONTROLLER_PORT}"
+
+
+def controller_qr_matrix(url: str) -> tuple[tuple[bool, ...], ...]:
+    """Encode a local URL using the OpenCV dependency already shipped for OCR."""
+    # Import only when the user requests connection help, off the Tk thread.
+    import cv2
+    matrix = cv2.QRCodeEncoder_create().encode(url)
+    # Add a four-module quiet zone even if the encoder includes its own margin.
+    rows = tuple((False,) * 4 + tuple(int(pixel) == 0 for pixel in row)
+                 + (False,) * 4 for row in matrix)
+    blank = (False,) * len(rows[0])
+    return (blank,) * 4 + rows + (blank,) * 4
+
+
+def controller_qr_photo(master, matrix):
+    """Keep modules sharp at an integer scale, with no interpolation."""
+    photo = tk.PhotoImage(master=master, width=len(matrix[0]), height=len(matrix))
+    photo.put(" ".join("{" + " ".join("#000000" if dark else "#ffffff"
+                                     for dark in row) + "}" for row in matrix))
+    return photo.zoom(6, 6)
+
 
 
 def version_tuple(value: Any) -> tuple[int, ...]:
@@ -11384,6 +11418,106 @@ try {
         if self.pin_label:
             self.pin_label.config(text=f"Pairing PIN: {self.pin}")
 
+    def show_controller_connection(self) -> None:
+        """Display a reusable, locally generated setup and recovery panel."""
+        root = self.root
+        if root is None:
+            return
+        previous = getattr(self, "_controller_connection_window", None)
+        if previous is not None and previous.winfo_exists():
+            previous.deiconify()
+            previous.lift()
+            return
+        bg, fg, muted, accent = "#091017", "#d9edf5", "#8ca5b0", "#56d7ef"
+        window = tk.Toplevel(root)
+        self._controller_connection_window = window
+        window.title("Connect / Reconnect HUD Controller")
+        window.configure(bg=bg)
+        window.transient(root)
+        tk.Label(window, text="Connect your HUD Controller", bg=bg, fg=accent,
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w", padx=18, pady=(14, 4))
+        tk.Label(window, text="Keep HUD running. Connect your iPad and PC to the same trusted network.",
+                 bg=bg, fg=fg, wraplength=560, justify="left").pack(anchor="w", padx=18)
+        cards = tk.Frame(window, bg=bg)
+        cards.pack(fill="both", expand=True, padx=12, pady=12)
+        images, addresses = [], []
+        for heading, description in (
+            ("SET UP ONCE", "Scan with Camera, open in Safari, pair, then Add to Home Screen."),
+            ("RECOVER CONNECTION", "If your shortcut won't load, scan this current PC address. Pair if prompted."),
+        ):
+            card = tk.Frame(cards, bg="#142532", padx=10, pady=10)
+            card.pack(side="left", fill="both", expand=True, padx=5)
+            tk.Label(card, text=heading, bg="#142532", fg=accent,
+                     font=("Segoe UI", 10, "bold")).pack()
+            image = tk.Label(card, text="Preparing QR…", bg="#142532", fg=fg)
+            image.pack(pady=8)
+            address = tk.Label(card, bg="#142532", fg=fg, font=("Segoe UI", 9),
+                               wraplength=260)
+            address.pack()
+            tk.Label(card, text=description, bg="#142532", fg=muted,
+                     wraplength=260, justify="center").pack(pady=(6, 0))
+            images.append(image)
+            addresses.append(address)
+        tk.Label(window, text="Keep your original Home Screen shortcut. The recovery address is temporary. "
+                 "If neither address works, check the same Wi-Fi and the HUD firewall permission.",
+                 bg=bg, fg=muted, wraplength=560, justify="left").pack(anchor="w", padx=18)
+        status = tk.Label(window, text="", bg=bg, fg=fg, wraplength=560, justify="left")
+        status.pack(anchor="w", padx=18, pady=(5, 0))
+        controls = tk.Frame(window, bg=bg)
+        controls.pack(fill="x", padx=18, pady=(5, 14))
+        refresh = tk.Button(controls, text="Refresh network address")
+        refresh.pack(side="left")
+        tk.Button(controls, text="Close", command=window.destroy).pack(side="right")
+
+        def load_codes():
+            refresh.config(state="disabled")
+            status.config(text="Preparing connection codes…")
+            for label, address in zip(images, addresses):
+                label.config(image="", text="Preparing QR…")
+                label.qr_photo = None
+                address.config(text="")
+            results = queue.SimpleQueue()
+
+            def prepare():
+                urls = controller_connection_urls()
+                try:
+                    matrices = tuple(controller_qr_matrix(url) if url else None for url in urls)
+                except Exception:
+                    matrices = (None, None)
+                results.put((urls, matrices))
+
+            def present():
+                if not window.winfo_exists():
+                    return
+                try:
+                    urls, matrices = results.get_nowait()
+                except queue.Empty:
+                    root.after(80, present)
+                    return
+                failed = False
+                for label, address, url, matrix in zip(images, addresses, urls, matrices):
+                    address.config(text=url or "No usable LAN address")
+                    if matrix is not None:
+                        try:
+                            label.qr_photo = controller_qr_photo(window, matrix)
+                            label.config(image=label.qr_photo, text="")
+                            continue
+                        except tk.TclError:
+                            pass
+                    label.config(image="", text="QR unavailable" if url else "Connect to the local network")
+                    failed = failed or bool(url)
+                status.config(text="QR unavailable: use the displayed address in Safari." if failed else
+                              "Network address refreshed." if urls[1] else
+                              "No LAN address detected. Check your network and refresh.")
+                refresh.config(state="normal")
+
+            threading.Thread(target=prepare, name="ControllerConnectionQR", daemon=True).start()
+            root.after(40, present)
+
+        refresh.config(command=load_codes)
+        load_codes()
+        window.lift()
+
     def start_gui(self) -> None:
         root = tk.Tk()
         self.root = root
@@ -11399,7 +11533,7 @@ try {
         self.profile_label.pack(anchor="w", padx=18, pady=(2, 0))
 
         tk.Label(root, text=f"iPad Controller: {CONTROLLER_STABLE_URL}", bg="#091017", fg=accent, font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=18, pady=(12, 0))
-        tk.Label(root, text=f"LAN fallback: http://{local_ipv4()}:{CONTROLLER_PORT}", bg="#091017", fg=muted, font=("Segoe UI", 9)).pack(anchor="w", padx=18, pady=(1, 0))
+        tk.Button(root, text="Connect / Reconnect Controller", command=self.show_controller_connection).pack(anchor="w", padx=18, pady=(4, 0))
         self.pin_label = tk.Label(root, text=f"Pairing PIN: {self.pin}", bg="#091017", fg=accent, font=("Segoe UI", 12, "bold"))
         self.pin_label.pack(anchor="w", padx=18, pady=(4, 0))
         self.paired_label = tk.Label(root, text="", bg="#091017", fg=muted, font=("Segoe UI", 9))
