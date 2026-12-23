@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "6d466721165c48a6e6b8421d018bd01fb076f17a",
-  "scopeSHA256": "0f4592ad601db30f774b4438324b465d0be59e96aea6bcc9566f02317f4a9740",
+  "reviewedRevision": "841cd72609eef9e596db9ca4a8b893ce15cab8c3",
+  "scopeSHA256": "b347317fa8e83f6b8d9be21271874b59c03d194ee66a23017680b805238d1066",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-23-raven-idle-ship.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-23-automatic-mining-archive.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
