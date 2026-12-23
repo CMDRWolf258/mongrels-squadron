@@ -168,3 +168,18 @@ assert compass.store.data["miningCompassLocalIntent"] is False
 assert compass.store.data["activeMiningLocationSignal"]==3 and compass.store.data["layout"]=={"masterVisible":False}
 assert "miningBrowserNavigation" not in compass.store.data and "miningBrowserPendingNavigation" not in compass.store.data
 print("Mining compass settings and clear target preserve saved sites and manual layout PASSED")
+
+# Recovery links never encode pairing credentials or unusable loopback addresses.
+import ipaddress
+url_helper=next(node for node in tree.body if isinstance(node,ast.FunctionDef)
+                and node.name=="controller_connection_urls")
+url_scope={"ipaddress":ipaddress,"CONTROLLER_STABLE_URL":"http://mongrel-hud.local:43858",
+           "CONTROLLER_PORT":43858,"local_ipv4":lambda:"192.168.1.20"}
+exec(compile(ast.Module(body=[url_helper],type_ignores=[]),str(path),"exec"),url_scope)
+controller_urls=url_scope["controller_connection_urls"]
+stable="http://mongrel-hud.local:43858"
+assert controller_urls()==(stable,"http://192.168.1.20:43858")
+for address in ("127.0.0.1","0.0.0.0","224.0.0.1","255.255.255.255","::1","invalid"):
+    assert controller_urls(address)==(stable,None)
+assert controller_urls("10.0.0.28")== (stable,"http://10.0.0.28:43858")
+print("Controller setup and recovery URL validation PASSED")

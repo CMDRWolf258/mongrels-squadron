@@ -136,7 +136,7 @@ def main():
             proof=json.loads(report.read_text(encoding="utf-8"))
             print(json.dumps(proof),flush=True)
             assert result.returncode==0 and proof.get("ok") is True and proof.get("packaged") is True
-            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented","legacyVisibilityTest"):
+            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented","legacyVisibilityTest","controllerConnectionQR"):
                 assert proof.get(key) is True
             assert proof.get("userManagedRuntime") is False
             # Freeze the real Windows setup and install the exact prebuilt
