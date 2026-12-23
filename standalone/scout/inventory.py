@@ -332,4 +332,5 @@ class ShipInventory:
                 "materials": self.materials, "cargoAwaitingSidecar": self.cargo_reference is not None,
                 "mothershipCargo": self.display_cargo if self.in_srv else None,
                 "mothershipDashboard":self.display_main if self.in_srv else None,
+                "mainShipDashboard":self.display_main if not self.in_srv else None,
                 "inSrv":self.in_srv}

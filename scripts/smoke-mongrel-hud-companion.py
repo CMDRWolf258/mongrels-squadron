@@ -1055,7 +1055,11 @@ for have_rows in (True,False):
 size,baseline=render_cart_warnings({})
 actual,drawn=render_cart_warnings({"deliveryPending":True})
 assert size==actual and drawn[:len(baseline)]==baseline
-assert any("DELIVERY ESTIMATE" in text for _,_,text in drawn)
+assert any("CONFIRMING" in text for _,_,text in drawn)
+_,pending_colors=render_cart_warnings({"deliveryPending":True},capture_color=True)
+assert any(text=="CONFIRMING" and color==hud.HUD_MUTED for _,_,text,color in pending_colors)
+_,expired_colors=render_cart_warnings({"deliveryConfirmationExpired":True,"reportError":"Unverified"},capture_color=True)
+assert any(text=="CONFIRM WITH RAVEN" and color==hud.HUD_AMBER for _,_,text,color in expired_colors)
 print("✓ Colonization warning footer preserves every commodity coordinate and canvas size")
 # Dim only explicitly unavailable rows; labels and quantities share the same color.
 color_rows=[

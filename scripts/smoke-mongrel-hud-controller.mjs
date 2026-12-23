@@ -943,9 +943,9 @@ console.log('✓ Shipped HUD controller serializes controls, preserves assignmen
   update({updatedAt:"2026-11-27T05:01:00Z",refreshing:false});
   assert.equal(h.node("ravenNotice").textContent,"");
   update({deliveryPending:true});
-  assert.match(h.node("ravenStatus").textContent,/Local delivery estimate/);
+  assert.match(h.node("ravenStatus").textContent,/Confirming with Raven/);
   update({deliveryPending:false});
-  assert.doesNotMatch(h.node("ravenStatus").textContent,/Local delivery estimate/);
+  assert.doesNotMatch(h.node("ravenStatus").textContent,/Confirming with Raven/);
   update({error:"Network failed",stale:true});
   assert.match(h.node("ravenStatus").textContent,/Network failed/);
   assert.equal(h.node("ravenNotice").textContent,"");

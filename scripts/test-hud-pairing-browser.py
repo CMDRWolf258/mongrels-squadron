@@ -497,8 +497,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.querySelector('#manifest .fulfilled').textContent")=="✓ Steel"
         assert execute("return document.querySelector('#manifest .unavailable').textContent")=="Insulating Membrane"
         assert execute("return [...document.querySelectorAll('#manifest .num')].some(e=>e.textContent==='—')")
-        execute("window.renderLogistics({...logisticsFixture,logistics:{...logisticsFixture.logistics,showCarrier:false,state:'DELIVERY ESTIMATE',rows:logisticsFixture.logistics.rows.map(r=>({...r,pending:true}))}})")
-        assert execute("return document.getElementById('state').textContent")=="DELIVERY ESTIMATE"
+        execute("window.renderLogistics({...logisticsFixture,logistics:{...logisticsFixture.logistics,showCarrier:false,state:'CONFIRMING',rows:logisticsFixture.logistics.rows.map(r=>({...r,pending:true}))}})")
+        assert execute("return document.getElementById('state').textContent")=="CONFIRMING"
+        assert execute("return document.getElementById('state').dataset.warning")=="false"
         assert execute("return document.querySelectorAll('#manifest .head').length")==3
         assert execute("return document.querySelectorAll('#manifest .pending').length")==4
         execute("window.renderLogistics({...logisticsFixture,connected:false,logistics:{...logisticsFixture.logistics,state:'SAVED / UNVERIFIED',rows:[],remaining:0,collectionTrips:null,deliveryTrips:null}})")

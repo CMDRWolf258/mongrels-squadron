@@ -21,7 +21,10 @@ CORE_PATH=Path(__file__).resolve().parents[2]/"downloads"/"mongrel-scout"/"raven
 MAX_SETTINGS=65536
 REFRESH_SECONDS=45
 MAX_REQUESTS=24
-PREVIEW_SECONDS=120
+PREVIEW_SECONDS=120  # journal observation eligibility
+CONFIRM_SECONDS=60
+CONFIRM_QUIET_SECONDS=5
+CONFIRM_TIMEOUT_MESSAGE="Raven progress unverified; check authoritative requirements."
 from release_policy import REPORTING_CAPABLE
 RAVEN_WRITE_RELEASE_ENABLED=REPORTING_CAPABLE
 MAX_QUEUE=64
@@ -204,6 +207,7 @@ class RavenRuntime:
         self.preview=None
         self.targets=[]
         self.preview_started=None
+        self.preview_changed_at=None
         self.preview_error=""
         self.preview_base=None
         self.seen=set()
@@ -262,6 +266,7 @@ class RavenRuntime:
         self.preview=None
         self.targets=[]
         self.preview_started=None
+        self.preview_changed_at=None
         self.preview_base=None
         self.preview_error=""
         self.seen.clear()
@@ -318,11 +323,15 @@ class RavenRuntime:
                                                       require_system=True)
                 if request is None:
                     continue
-                if self.preview is None and not self.targets and self.module.depot_requirements_match(base.get("projects",[]),request):
-                    # An unchanged depot menu must not ghost out the current
-                    # authoritative progress or consume the preview history.
-                    # The writer independently compares a fresh Raven read.
+                if self.module.depot_requirements_match(base.get("projects",[]),request):
+                    # An unchanged depot menu must not start/restart a
+                    # confirmation or extend its deadline, even when the
+                    # current view is a pending preview. Retain its absolute
+                    # observation time to avoid double-subtracting a related
+                    # contribution. The writer independently checks Raven.
                     base=self.module.preview_live_event(base,self.scope[1],market,system,entry,require_system=True)
+                    if self.preview is not None:
+                        self.preview=base
                     continue
                 fingerprint=digest([self.scope[1].casefold(),market,entry])
                 if fingerprint in self.seen:
@@ -348,6 +357,7 @@ class RavenRuntime:
                     self.targets.append((target[0],target[1],merged))
                     if self.preview_started is None:
                         self.preview_started=self.clock()
+                    self.preview_changed_at=self.clock()
                     self.preview_base=old_cache
                 if changed is not base:
                     self.preview=changed
@@ -362,17 +372,24 @@ class RavenRuntime:
         # No write, retry, or writer review marker is affected.
         if not self.targets:
             return
-        if (isinstance(cached,dict) and cached is not self.preview_base and not cached.get("offline")
-                and self.targets and all(self.module.report_target_verified(cached["snapshot"],t) for t in self.targets)):
+        # A contribution and its absolute depot update can arrive in separate
+        # polls. Keep a calm confirming state across the short event burst, and
+        # never accept a read as final while the ordered writer is still busy.
+        writer_busy=bool(self.writer and (self.writer.future is not None or self.writer.queue))
+        quiet=self.preview_changed_at is None or self.clock()-self.preview_changed_at>=CONFIRM_QUIET_SECONDS
+        if (quiet and not writer_busy and isinstance(cached,dict) and cached is not self.preview_base
+                and not cached.get("offline")
+                and all(self.module.report_target_verified(cached["snapshot"],t) for t in self.targets)):
             self.preview=None
             self.targets=[]
             self.preview_started=None
+            self.preview_changed_at=None
             self.preview_base=None
             self.preview_error=""
-        elif self.preview_started is not None and self.clock()-self.preview_started>=PREVIEW_SECONDS:
+        elif self.preview_started is not None and self.clock()-(self.preview_changed_at if self.preview_changed_at is not None else self.preview_started)>=CONFIRM_SECONDS:
             self.preview=None
             self.preview_started=None
-            self.preview_error="Raven progress unverified; check authoritative requirements."
+            self.preview_error=CONFIRM_TIMEOUT_MESSAGE
 
     def publish(self,scope,snapshot,state):
         changed=scope!=self.scope
@@ -395,9 +412,12 @@ class RavenRuntime:
             self.refresh_needed=False
         self.worker.tick(scope)
         if scope:
-            self._reconcile_preview(self.worker.view()[0])
             if self.writer is not None and self.writer.tick():
                 self.refresh_needed=True
+            cached,_=self.worker.view()
+            self._reconcile_preview(cached)
+            if self.preview_started is not None and self.worker.future is None and cached is not None and not cached.get("offline"):
+                self.worker.next_at=min(self.worker.next_at,self.clock()+10)
         return self.view()
 
     def view(self):
@@ -408,7 +428,9 @@ class RavenRuntime:
         if self.scope is None:
             return result
         review=UPDATE_REVIEW_MESSAGE if update_review_required(self.root,self.scope[1]) else ""
-        result["reportError"]=(writer.error if writer else "") or review or self.preview_error
+        writer_error=(writer.error if writer else "") or review
+        result["reportError"]=writer_error or self.preview_error
+        result["deliveryConfirmationExpired"]=not writer_error and self.preview_error==CONFIRM_TIMEOUT_MESSAGE
         if writer is not None:
             result["reportQueue"]=len(writer.queue)+(1 if writer.future is not None else 0)
         cached,status=self.worker.view()
@@ -562,13 +584,18 @@ class RavenWriter:
                     raise module.RavenSyncError("Reporting stopped")
                 nonlocal mutation_attempted
                 if method!="GET": mutation_attempted=True
-                try:
-                    return super().request(path,method=method,body=body,missing=missing)
-                except module.RavenSyncError as exc:
-                    transient=str(exc)=="Network or TLS connection failed" or bool(re.fullmatch(r"HTTP 5\d\d",str(exc)))
-                    if method!="GET" or mutation_attempted or not transient or stop.wait(.5):
-                        raise
-                    return super().request(path,method=method,body=body,missing=missing)
+                # Retry only safe preflight reads, never a report or a read
+                # following a mutation. Handle intermittent Raven 429/5xx and
+                # TLS/network errors without disarming after a single hiccup.
+                for delay in (.5, 2, 5, None):
+                    try:
+                        return super().request(path,method=method,body=body,missing=missing)
+                    except module.RavenSyncError as exc:
+                        transient=str(exc)=="Network or TLS connection failed" or bool(re.fullmatch(r"HTTP (?:408|429|5\d\d)",str(exc)))
+                        if (method!="GET" or mutation_attempted or not transient or delay is None
+                                or stop.wait(delay)):
+                            raise
+                raise AssertionError("unreachable Raven retry")
         try:
             client=GuardedClient(key)
             return module.report_live_event(client,row["commander"],row["market"],row["system"],entry,
@@ -580,6 +607,15 @@ class RavenWriter:
             # The guarded request can prove no mutation was attempted in this run.
             # Unexpected adapter failures can follow an earlier pending reservation.
             if not mutation_attempted and isinstance(exc,module.RavenSyncError):
+                detail=str(exc)
+                if detail=="Network or TLS connection failed":
+                    return "preflight_network"
+                if detail in ("HTTP 401","HTTP 403"):
+                    return "preflight_auth"
+                if re.fullmatch(r"HTTP (?:408|429|5\d\d)",detail):
+                    return "preflight_busy"
+                if detail=="Invalid response format":
+                    return "preflight_format"
                 return "preflight_failed"
             return "uncertain"
 
@@ -596,6 +632,10 @@ class RavenWriter:
             elif outcome!="ignored":
                 messages={
                     "preflight_failed":"Raven connection check failed before sending; reporting paused. Check connection, then review and restart reporting.",
+                    "preflight_network":"Raven network/TLS check still failed after retries; no report sent. Check connection and restart reporting after reviewing deliveries.",
+                    "preflight_busy":"Raven service still unavailable or rate-limited after retries; no report sent. Review deliveries before restarting.",
+                    "preflight_auth":"Raven denied the connection check; no report sent. Check Raven credentials before reviewing and restarting.",
+                    "preflight_format":"Raven returned an invalid connection response; no report sent. Review deliveries before restarting.",
                     "expired":"Raven observation expired before sending; reporting paused. Check delivery progress before restarting.",
                     "scope_changed":"Raven commander scope changed; reporting paused.",
                     "stopped":"Raven reporting stopped before sending.",

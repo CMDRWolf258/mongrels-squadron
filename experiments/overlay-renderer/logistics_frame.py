@@ -5,7 +5,7 @@ from frame_contract import mapping,label
 MAX_ROWS=24
 MAX_PROJECTS=4
 MAX_TONNES=10**9
-STATES=("CURRENT","DELIVERY ESTIMATE","REPORT UNCERTAIN","STALE","SAVED / UNVERIFIED","OFFLINE")
+STATES=("CURRENT","CONFIRMING","DELIVERY ESTIMATE","CONFIRM WITH RAVEN","REPORT UNCERTAIN","STALE","SAVED / UNVERIFIED","OFFLINE")
 def display_label(v):
     text=label(v)
     if text is None: return None
@@ -37,9 +37,10 @@ def project_logistics(data,connected):
         projects.append(result)
     if data.get("offlineSnapshot") is True: state="SAVED / UNVERIFIED"
     elif connected is not True: state="OFFLINE"
+    elif data.get("deliveryConfirmationExpired") is True and data.get("reportError"): state="CONFIRM WITH RAVEN"
     elif data.get("reportError"): state="REPORT UNCERTAIN"
     elif data.get("stale") or data.get("error"): state="STALE"
-    elif data.get("deliveryPending") is True: state="DELIVERY ESTIMATE"
+    elif data.get("deliveryPending") is True: state="CONFIRMING"
     else: state="CURRENT"
     if state=="OFFLINE": return None
     show_ship=data.get("showShip") is True
@@ -56,7 +57,7 @@ def project_logistics(data,connected):
                "pending":isinstance(row.get("key"),str) and row["key"] in pending}
         if show_ship: clean["ship"]=quantity(row.get("ship"))
         if show_carrier: clean["carrier"]=quantity(row.get("carrier"))
-        if state in ("CURRENT","DELIVERY ESTIMATE"):
+        if state in ("CURRENT","CONFIRMING","DELIVERY ESTIMATE"):
             clean["fulfilled"]=row.get("fulfilled") is True and quantity(row.get("ship")) is not None and row["ship"]>=need
             clean["available"]=row.get("available") if type(row.get("available")) is bool else None
         else:
@@ -67,7 +68,7 @@ def project_logistics(data,connected):
             "showShip":show_ship,"showCarrier":show_carrier,"construction":data.get("construction") is True}
     for key in ("remaining","collectionTrips","deliveryTrips"):
         result[key]=quantity(data.get(key))
-    if state not in ("CURRENT","DELIVERY ESTIMATE"):
+    if state not in ("CURRENT","CONFIRMING","DELIVERY ESTIMATE"):
         result["collectionTrips"]=result["deliveryTrips"]=None
     stamp=display_label(data.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
@@ -106,7 +107,7 @@ def sanitize_logistics(value,connected):
         item={"name":name,"category":display_label(r.get("category")) or "Other","need":need,"pending":r.get("pending") is True}
         if show_ship: item["ship"]=quantity(r.get("ship"))
         if show_carrier: item["carrier"]=quantity(r.get("carrier"))
-        live=state in ("CURRENT","DELIVERY ESTIMATE")
+        live=state in ("CURRENT","CONFIRMING","DELIVERY ESTIMATE")
         item["fulfilled"]=live and r.get("fulfilled") is True and item.get("ship") is not None and item["ship"]>=need
         item["available"]=r.get("available") if live and type(r.get("available")) is bool else None
         clean_rows.append(item)
@@ -117,7 +118,7 @@ def sanitize_logistics(value,connected):
     if remaining is not None and (remaining<displayed or not ro and remaining!=displayed): remaining=None
     result["remaining"]=remaining
     for key in ("collectionTrips","deliveryTrips"):
-        result[key]=quantity(row.get(key)) if state in ("CURRENT","DELIVERY ESTIMATE") and remaining is not None else None
+        result[key]=quantity(row.get(key)) if state in ("CURRENT","CONFIRMING","DELIVERY ESTIMATE") and remaining is not None else None
     stamp=display_label(row.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     return result

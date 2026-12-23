@@ -398,13 +398,15 @@ assert dashboard_projection(snapshot,dict(ship),None,now) is None
 display=ship_display(snapshot,ship,None,now)
 assert display["lastObserved"] and display["cargo"]==12 and display["currentMass"]==122.5
 assert display["shieldsUp"] and display["pips"]==[2,2,2]
-assert ship_display(snapshot,ship,None,now+timedelta(minutes=5)) is None
+idle=ship_display(snapshot,ship,None,now+timedelta(hours=5))
+assert idle["cargo"]==12 and idle["currentMass"]==122.5 and idle["lastObserved"]
+assert dashboard_projection(snapshot,dict(ship),None,now+timedelta(hours=5)) is None
 snapshot["hudObservation"]["dashboardInvalidatedAt"]=now.isoformat()
 assert ship_display(snapshot,ship,None,now) is None
 state={"source":"standalone-scout-hud-compatibility","ship":ship,"status":None,"shipDisplay":display}
 app.snapshot=hud.ScoutSnapshot(state,True)
 own,status,note=app.own_ship_display(state)
-assert own["currentMass"]==122.5 and status["cargo"]==12 and note==""
+assert own["currentMass"]==122.5 and status["cargo"]==12 and note=="LAST OBSERVED"
 assert state["status"] is None and "currentMass" not in state["ship"]
 app.snapshot.connected=False
 own,status,note=app.own_ship_display(state)
@@ -436,7 +438,7 @@ assert display["cargo"]==12 and display["currentJumpRange"]>0
 state["shipDisplay"]=display
 app.snapshot=hud.ScoutSnapshot(state,True)
 own,status,note=app.own_ship_display(state)
-assert own["currentJumpRange"]==display["currentJumpRange"] and note==""
+assert own["currentJumpRange"]==display["currentJumpRange"] and note=="LAST OBSERVED"
 assert "currentJumpRange" not in state["ship"]
 print("Integral JSON float cargo, display-only jump calculation and quiet idle overlay passed")
 

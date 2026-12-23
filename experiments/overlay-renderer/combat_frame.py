@@ -99,7 +99,7 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
         display=mapping(snapshot.get("shipDisplay"))
         stamp=observed_time(display.get("timestamp"))
         elapsed=(now-stamp).total_seconds() if stamp is not None else None
-        if elapsed is None or elapsed<0 or (elapsed>300 and display.get("mothership") is not True):
+        if elapsed is None or elapsed<0:
             mode="TELEMETRY UNAVAILABLE"
         else:
             mode="MOTHERSHIP" if display.get("mothership") is True else "LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"

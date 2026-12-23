@@ -8224,7 +8224,7 @@ class MongrelHudApp:
             age = (datetime.now(timezone.utc) - when).total_seconds()
         except (KeyError, ValueError, TypeError, AttributeError):
             return unavailable()
-        if age<0 or (age>300 and display.get("mothership") is not True):
+        if age<0:
             return unavailable()
         for key in ("fuelMain", "fuelReserve", "cargo", "pips", "cargoPartial"):
             if key in display:
@@ -8241,13 +8241,13 @@ class MongrelHudApp:
         if age > 30 or display.get("lastObserved") is True:
             for key in ("massLocked", "silentRunning", "lowFuel", "overheating"):
                 status.pop(key, None)
-            return own, status, ""
+            return own, status, "MOTHERSHIP" if display.get("mothership") is True else "LAST OBSERVED"
         return own, status, ""
 
     def controller_ship_display(self, state):
         """Detached presentation only: never overwrite the raw Scout payload."""
-        own,status,_=self.own_ship_display(state)
-        return {"ship":{key:own.get(key) for key in ("name","type","shieldsUp","hullHealth","currentJumpRange","maxJumpRange","currentMass")},
+        own,status,note=self.own_ship_display(state)
+        return {"observationNote":note,"ship":{key:own.get(key) for key in ("name","type","shieldsUp","hullHealth","currentJumpRange","maxJumpRange","currentMass")},
                 "status":{key:status.get(key) for key in ("fuelMain","fuelReserve","cargo","pips","cargoPartial")}}
 
     def combat_panel_texts(self) -> dict[str, str]:
@@ -9546,12 +9546,14 @@ class MongrelHudApp:
                 line(self.clip_line(data.get("error"), 48), HUD_AMBER)
             else:
                 y += step
-            if data.get("reportError"):
+            if data.get("deliveryConfirmationExpired"):
+                line("CONFIRM WITH RAVEN", HUD_AMBER)
+            elif data.get("reportError"):
                 line("RAVEN REPORT UNCERTAIN · CHECK RAVEN", HUD_AMBER)
             elif data.get("offlineSnapshot"):
                 line("PROGRESS UNVERIFIED · CHECK RAVEN", HUD_AMBER)
             elif data.get("deliveryPending"):
-                line("DELIVERY ESTIMATE · SYNCING RAVEN", HUD_AMBER)
+                line("CONFIRMING", HUD_MUTED)
             else:
                 y += step
 
@@ -9560,7 +9562,7 @@ class MongrelHudApp:
             if data.get("offlineSnapshot"):
                 line("No saved material rows · unverified", HUD_AMBER)
             else:
-                line("Delivery estimate: no materials remaining" if projects and data.get("deliveryPending") else "All materials delivered" if projects else "No selected Raven projects", HUD_AMBER if projects and data.get("deliveryPending") else HUD_GREEN if projects else HUD_MUTED)
+                line("Confirming final materials" if projects and data.get("deliveryPending") else "All materials delivered" if projects else "No selected Raven projects", HUD_MUTED if projects and data.get("deliveryPending") else HUD_GREEN if projects else HUD_MUTED)
             warning_footer()
             return width, int(y + pad)
         cols = [("need", "NEED")]
