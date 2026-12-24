@@ -11,6 +11,7 @@ on:
       - 'scripts/test-surveyor-log-controller.mjs'
       - 'scripts/test_surveyor_multistar_discovery.py'
       - 'scripts/test-hud-refinement-controller.mjs'
+      - 'scripts/test_hud_profile_tablet.py'
       - 'scripts/smoke-mongrel-scout.mjs'
       - '.github/workflows/hud-refinement-regression.yml'
   workflow_dispatch:
@@ -94,3 +95,13 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Qualify Intelligence tablet sizes and touch controls
         run: python scripts/test_intelligence_tablet.py
+      - name: Qualify paired HUD Combat and Exploration profile layouts
+        env:
+          HUD_PROFILE_SCREENSHOTS: hud-profile-screenshots
+        run: python scripts/test_hud_profile_tablet.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hud-profile-tablet-screenshots
+          path: hud-profile-screenshots
+          if-no-files-found: ignore
