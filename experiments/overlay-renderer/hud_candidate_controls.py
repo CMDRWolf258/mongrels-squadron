@@ -1,4 +1,4 @@
-"""Advanced HUD controls. No changes to stable source or settings."""
+"""Advanced HUD desktop controls. Stable desktop and legacy settings stay separate."""
 import tkinter as tk
 import json
 import os
@@ -79,9 +79,40 @@ class CandidateSupervisor(StudioSupervisor):
             self.monitor_retried=None
         super().step()
 
+DESKTOP_BG="#091017"
+DESKTOP_CARD="#10212c"
+DESKTOP_LINE="#2b4758"
+DESKTOP_TEXT="#e2eff5"
+DESKTOP_MUTED="#a3bdcb"
+DESKTOP_ACCENT="#67d8ec"
+
+def desktop_button(parent,text,command,*,primary=False):
+    """Native, keyboard-focusable controls in the HUD palette."""
+    return tk.Button(parent,text=text,command=command,
+        font=("Segoe UI",10,"bold" if primary else "normal"),
+        background=DESKTOP_ACCENT if primary else "#193340",
+        foreground="#09212b" if primary else DESKTOP_TEXT,
+        activebackground="#a1eff8" if primary else "#284c5c",
+        activeforeground="#09212b" if primary else DESKTOP_TEXT,
+        disabledforeground="#8299a7",relief="flat",borderwidth=0,
+        highlightthickness=1,highlightbackground=DESKTOP_LINE,
+        highlightcolor=DESKTOP_ACCENT,padx=10,pady=8,cursor="hand2")
+
+def desktop_card(parent,heading):
+    card=tk.Frame(parent,bg=DESKTOP_CARD,highlightthickness=1,highlightbackground=DESKTOP_LINE)
+    card.pack(fill="x",padx=16,pady=(0,10))
+    tk.Label(card,text=heading,bg=DESKTOP_CARD,fg=DESKTOP_ACCENT,
+        font=("Segoe UI",10,"bold")).pack(anchor="w",padx=12,pady=(9,4))
+    return card
+
+def desktop_label(parent,text="",*,color=DESKTOP_TEXT,wraplength=450,**options):
+    return tk.Label(parent,text=text,bg=parent.cget("bg"),fg=color,
+        font=("Segoe UI",10),anchor="w",justify="left",wraplength=wraplength,**options)
+
+
 class CandidateControls:
     """Tk-thread-only controls; expensive verification/launch on worker threads."""
-    def __init__(self,root,supervisor,sidecar,layout,studio_launcher=open_studio,*,user_runtime=None):
+    def __init__(self,root,supervisor,sidecar,layout,studio_launcher=open_studio,*,user_runtime=None,master_toggle=None):
         self.root,self.supervisor=root,supervisor
         self.sidecar,self.layout=Path(sidecar),Path(layout)
         self.studio_launcher=studio_launcher if user_runtime is None else partial(studio_launcher,user_runtime=user_runtime)
@@ -98,23 +129,34 @@ class CandidateControls:
         self._widget_values={}
         self.legacy_error=""
         self.closed=False
-        self.frame=tk.LabelFrame(root,text="ADVANCED OVERLAYS",
-            bg="#091017",fg="#7bdcff",padx=8,pady=6)
-        self.frame.pack(fill="x",padx=18,pady=(8,0))
-        self.status=tk.Label(self.frame,text="Legacy renderer active",bg="#091017",fg="#d9edf5")
-        self.status.pack(anchor="w")
-        row=tk.Frame(self.frame,bg="#091017");row.pack(fill="x")
-        self.toggle=tk.Button(row,text="Enable advanced overlays",command=self.toggle_renderer)
-        self.toggle.pack(side="left",padx=(0,4))
-        self.retry=tk.Button(row,text="Retry renderer",command=self.request_retry)
-        self.retry.pack(side="left",padx=(0,4))
-        self.editor=tk.Button(row,text="Overlay Studio",command=self.request_studio)
-        self.editor.pack(side="left")
-        self.legacy_toggle=tk.Button(self.frame,text="Disable legacy overlays",command=self.toggle_legacy)
-        self.legacy_toggle.pack(anchor="w",pady=(5,0))
-        self.note=tk.Label(self.frame,text="Legacy overlays can be disabled independently.",
-            bg="#091017",fg="#8ca5b0",wraplength=420,justify="left")
-        self.note.pack(anchor="w",pady=(4,0))
+        self.frame=desktop_card(root,"ADVANCED OVERLAYS")
+        self.status=desktop_label(self.frame,"Advanced renderer off")
+        self.status.pack(fill="x",padx=12,pady=(0,8))
+        primary=tk.Frame(self.frame,bg=DESKTOP_CARD)
+        primary.pack(fill="x",padx=12)
+        primary.columnconfigure(0,weight=1,uniform="primary")
+        primary.columnconfigure(1,weight=1,uniform="primary")
+        self.toggle=desktop_button(primary,"Enable advanced overlays",self.toggle_renderer,primary=True)
+        self.toggle.grid(row=0,column=0,sticky="ew",padx=(0,4))
+        self.editor=desktop_button(primary,"Overlay Studio",self.request_studio)
+        self.editor.grid(row=0,column=1,sticky="ew",padx=(4,0))
+        secondary=tk.Frame(self.frame,bg=DESKTOP_CARD)
+        secondary.pack(fill="x",padx=12,pady=(7,0))
+        self.master=None
+        if master_toggle is not None:
+            self.master=desktop_button(secondary,"Show / hide all overlays",master_toggle)
+            self.master.pack(side="left",padx=(0,6))
+        self.retry=desktop_button(secondary,"Retry renderer",self.request_retry)
+        self.retry.pack(side="left")
+        self.note=desktop_label(self.frame,color=DESKTOP_MUTED)
+        # Compatibility only: leave the control available even if both renderers
+        # are disabled so the operator can explicitly restore the older overlays.
+        legacy=self.legacy_row=tk.Frame(self.frame,bg=DESKTOP_CARD)
+        legacy.pack(fill="x",padx=12,pady=(7,10))
+        self.legacy_state=desktop_label(legacy,"Legacy overlays: enabled",color=DESKTOP_MUTED)
+        self.legacy_state.pack(side="left",padx=(0,6))
+        self.legacy_toggle=desktop_button(legacy,"Disable legacy overlays",self.toggle_legacy)
+        self.legacy_toggle.pack(side="right")
         self.timer=None
         self.refresh()
 
@@ -218,14 +260,17 @@ class CandidateControls:
         status=self.supervisor.status
         self.configure_changed(self.toggle,text="Disable advanced overlays" if enabled else "Enable advanced overlays")
         self.configure_changed(self.retry,state="normal" if enabled else "disabled")
+        if getattr(self,"master",None) is not None:
+            visible=self.supervisor.app.layout_snapshot().get("masterVisible") is True
+            self.configure_changed(self.master,text="Hide all overlays" if visible else "Show all overlays")
         profile=self.active_profile()
         hidden=self.supervisor.legacy_hidden()
         self.configure_changed(self.status,text=("Advanced: "+status.replace("_"," ")+(" · "+profile.title() if profile else "") if enabled else
-                                 "Advanced renderer off · Legacy disabled" if hidden else "Legacy renderer active"))
+                                 "Advanced renderer off"))
         self.configure_changed(self.legacy_toggle,text="Enable legacy overlays" if hidden else "Disable legacy overlays",
             state="normal" if self.supervisor.legacy_hide_available else "disabled")
-        legacy_note=("Legacy disabled (including unmatched panels). Select Enable legacy overlays to restore. " if hidden else
-                     "Legacy overlays enabled. ")
+        if getattr(self,"legacy_state",None) is not None:
+            self.configure_changed(self.legacy_state,text="Legacy overlays: disabled" if hidden else "Legacy overlays: enabled")
         with self.lock:
             launching=bool(self.editor_worker and self.editor_worker.is_alive())
             exit_code=self.studio.poll() if self.studio is not None else None
@@ -237,9 +282,13 @@ class CandidateControls:
             note=self.editor_status
         self.configure_changed(self.editor,text="Opening Studio…" if launching else "Studio running" if running else "Overlay Studio",
                            state="disabled" if launching or running else "normal")
-        self.configure_changed(self.note,text=self.runtime_note+(note+" · " if note else "")+
-                         (self.legacy_error+" " if self.legacy_error else "")+legacy_note+
-                         "Edit advanced positions in Studio.")
+        message=" · ".join(part.strip() for part in (self.runtime_note,note,self.legacy_error) if part.strip())
+        self.configure_changed(self.note,text=message)
+        if getattr(self,"legacy_row",None) is not None:
+            if message and not self.note.winfo_manager():
+                self.note.pack(fill="x",padx=12,pady=(5,0),before=self.legacy_row)
+            elif not message and self.note.winfo_manager():
+                self.note.pack_forget()
 
     def refresh(self):
         if self.closed: return

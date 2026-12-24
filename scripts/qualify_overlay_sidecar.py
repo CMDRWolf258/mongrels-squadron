@@ -136,7 +136,7 @@ def main():
             proof=json.loads(report.read_text(encoding="utf-8"))
             print(json.dumps(proof),flush=True)
             assert result.returncode==0 and proof.get("ok") is True and proof.get("packaged") is True
-            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented","legacyVisibilityTest","controllerConnectionQR"):
+            for key in ("legacyDefault","enabled","retry","disabled","studioLaunch","duplicateStudioPrevented","legacyVisibilityTest","controllerConnectionQR","desktopPrimaryLayout"):
                 assert proof.get(key) is True
             assert proof.get("userManagedRuntime") is False
             # Freeze the real Windows setup and install the exact prebuilt
@@ -199,7 +199,7 @@ def main():
                 cwd=work,env=env,timeout=180,check=True)
             installed_proof=json.loads(installed_report.read_text(encoding="utf-8"))
             assert installed_proof.get("ok") is True and installed_proof.get("legacyVisibilityTest") is True
-            assert installed_proof.get("desktopManagementTest") is True
+            assert installed_proof.get("desktopManagementTest") is True and installed_proof.get("desktopPrimaryLayout") is True
             # Runtime must remain intact after the actual application's launch.
             check_installed(Path(args[0]).parent,commit,qualification=True)
             evidence=ROOT/"advanced-frozen-inventory"
@@ -248,6 +248,7 @@ def main():
             print(json.dumps(proof),flush=True)
             assert result.returncode==0 and proof.get("ok") is True and proof.get("userManagedRuntime") is True
             assert proof.get("studioLaunch") is True and proof.get("disabled") is True and proof.get("legacyVisibilityTest") is True
+            assert proof.get("desktopPrimaryLayout") is True
             assert proof.get("qtCoreLoadedSHA256")==sha(qt[0])
             assert proof.get("geosLoadedSHA256")==sha(geos[0])
             assert installed_proof.get("qtCoreLoadedSHA256")==old_qt
