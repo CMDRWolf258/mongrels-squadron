@@ -12,7 +12,7 @@ const ids=['combatButton','surfaceButton','navigationButton','explorationButton'
 for(const id of ids)assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id+' must exist once');
 assert.match(script,/el\("explorationButton"\)\.classList\.toggle\("active",profile==="exploration"\)/);
 assert.match(script,/el\("explorationPanel"\)\.classList\.toggle\("hidden",profile!=="exploration"\)/);
-const exploration=html.slice(html.indexOf('<section id="explorationPanel"'),html.indexOf('  <div class="card">\n    <h2>HUD NOTES'));
+const exploration=html.slice(html.indexOf('<section id="explorationPanel"'),html.indexOf('<section id="combatPanel"'));
 assert.match(exploration,/id="surveyorExpeditionCard"/);
 assert.match(exploration,/id="surveyorBioCard"/);
 
@@ -70,6 +70,36 @@ const combat=html.slice(html.indexOf('<section id="combatPanel"'),html.indexOf('
 for(const title of ['FACTION ALERTS','LIVE TRADE PROFIT DIAGNOSTICS','DAILY ORDER CHANGES','SHIP CARGO','BOUNTIES'])
   assert.ok(combat.includes(title),title+' controls should be Combat-only');
 assert.ok(!exploration.includes('SHIP CARGO'));
+// Combat follows the operator's requested order. Notes stay a single shared
+// card, after every profile's own content, with one editor and one save action.
+const combatIds=['combatLoadoutCard','combatLoadoutIntelCard','combatCurrentTargetCard',
+  'combatBountyCard','combatOwnShipCard','combatCargoCard','ravenCartPanel',
+  'commoditySourcingPanel','combatTradeCard','combatFactionCard','combatOrdersCard'];
+let last=-1;
+for(const id of combatIds){
+  const index=combat.indexOf('id="'+id+'"');
+  assert.ok(index>last,id+' appears in requested visual and DOM order');last=index;
+}
+assert.ok(html.indexOf('id="hudNotesCard"')>html.indexOf('<section id="surfacePanel"'));
+assert.equal((html.match(/id="hudNotes"/g)||[]).length,1);
+assert.ok(combat.includes('LIVE TRADE PROFIT DIAGNOSTICS')&&combat.includes('id="combatTradeCard"'));
+assert.match(combat,/<nav class="profile-jumps"/);
+assert.match(html,/data-profile-jump="combatLogistics"/);
+assert.match(html,/target\.scrollIntoView\(/);
+assert.match(html,/\.profile-group-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+assert.match(html,/@media\(max-width:740px\).*\.profile-group-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
+const explorationCards=['surveyorExpeditionCard','surveyorDirectorCard','surveyorBioCard','surveyorLogSettings','surveyorSourcesCard'];
+last=-1;
+for(const id of explorationCards){
+  const index=exploration.indexOf('id="'+id+'"');
+  assert.ok(index>last,id+' appears in live workflow order');last=index;
+}
+assert.ok(exploration.indexOf('id="directorFullList"')<exploration.indexOf('id="directorMode"'));
+assert.match(exploration,/<details class="profile-fold"><summary>Adjust counted scans<\/summary>/);
+assert.match(exploration,/<details class="profile-fold"><summary>Community charts · EDSM \/ Spansh<\/summary>/);
+assert.match(exploration,/<details class="profile-fold"><summary>Legacy EDDiscovery link<\/summary>/);
+assert.doesNotMatch(exploration,/<details[^>]+\sopen(?:\s|>)/);
+
 assert.match(html,/class="mission-system-choices"/);
 assert.match(html,/min-height:62px/);
 assert.match(script,/missionChoices\.map/);
