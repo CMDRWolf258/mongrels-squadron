@@ -579,10 +579,13 @@ main.intel-wide{width:100%;min-width:0}
 .expedition-actions.secondary button{background:#10242f;border-color:#345363}
 .profile-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:9px;margin:10px 0}
 .profile-field label{margin:0;font-size:.9rem}
-.profile-field select,.profile-dashboard .grid select{min-width:0;width:100%;min-height:46px;border:1px solid #365565;border-radius:8px;background:#0a1b24;color:var(--text);padding:8px}
+.profile-field select,.profile-dashboard .grid select,#commoditySourcingPanel .raven-control select,#commoditySourcingPanel .sourcing-grid select{min-width:0;width:100%;min-height:46px;border:1px solid #365565;border-radius:8px;background:#0a1b24;color:var(--text);padding:8px}
 .profile-dashboard .notice:empty{display:none}
 #hudNotesCard{scroll-margin-top:14px;margin-top:16px}
 @media(max-width:740px){#hudTab>.profiles{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-group-grid{grid-template-columns:minmax(0,1fr)}}
+#surveyorBioCandidates .network-job>div{min-width:0}
+#surveyorBioCandidates .network-job>strong{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:600px){#surveyorBioCandidates .network-job[class*="bio-roster-"]{grid-template-columns:minmax(0,1fr);gap:4px}#surveyorBioCandidates .network-job[class*="bio-roster-"]>strong{text-align:left;font-size:.88rem}#surveyorBioCandidates .network-job[class*="bio-roster-"] small{display:block;margin-top:3px}}
 @media(max-width:520px){.profile-group-grid>.card{padding:13px}.profile-jumps{gap:5px;margin-bottom:17px}.profile-jumps button{flex:1 1 30%;font-size:.76rem}.profile-field{grid-template-columns:minmax(0,1fr)}.expedition-metrics{grid-template-columns:minmax(0,1fr)}.profile-dashboard .card .top{align-items:stretch}.profile-dashboard .card .top button{max-width:100%}}
 
 </style>

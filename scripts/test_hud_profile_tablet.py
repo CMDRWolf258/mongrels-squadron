@@ -173,6 +173,17 @@ with TemporaryDirectory() as tmp:
                     assert detail.evaluate("(e)=>e.open")
                 assert page.locator("#directorListRows .director-list-row").count() == 2
                 assert page.locator("#surveyorBioCandidates").inner_text().find("Stratum Tectonicas") >= 0
+                # Long genus ranges must not crush species names into a narrow
+                # column even when the entire card has no horizontal overflow.
+                genus = page.locator("#surveyorBioCandidates .bio-roster-range").first
+                label = genus.locator(":scope > div").bounding_box()
+                value = genus.locator(":scope > strong").bounding_box()
+                if width <= 600:
+                    assert value["y"] >= label["y"] + label["height"] - 1
+                    assert label["width"] >= genus.bounding_box()["width"] - 2
+                else:
+                    assert label["width"] >= 120
+
                 if SCREENSHOTS:
                     page.evaluate("scrollTo(0,0)")
                     page.screenshot(path=str(SCREENSHOTS / f"exploration-open-{width}.png"), full_page=True)
