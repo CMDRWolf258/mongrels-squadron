@@ -21,7 +21,8 @@ if not getattr(sys,"frozen",False):
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"standalone"/"scout"))
 from hud_desktop import HudEndpoint,management_root
 import mongrel_hud as hud
-from hud_candidate_controls import CandidateControls,CandidateSupervisor
+from hud_candidate_controls import (CandidateControls,CandidateSupervisor,desktop_card,desktop_button,desktop_label,
+    DESKTOP_BG,DESKTOP_CARD,DESKTOP_MUTED,DESKTOP_ACCENT)
 from studio_layout import defaults,replace_panel,save
 from legacy_takeover import gate_window
 
@@ -312,7 +313,7 @@ class CandidateHud(hud.MongrelHudApp):
                     self._advanced_update_text=message
         if self.update_label:
             self.update_label.config(text=message if self._advanced_launcher
-                else "Local candidate · no downloadable update channel",wraplength=310,justify="left")
+                else "Local candidate · no downloadable update channel",wraplength=275,justify="left")
         if self.update_label and self._advanced_launcher:
             bar=self._advanced_progress_bar
             if busy and type(percent) is int and 0<=percent<=100:
@@ -329,12 +330,53 @@ class CandidateHud(hud.MongrelHudApp):
             self.update_button.config(text=text,state="normal" if self._advanced_launcher and not busy else "disabled",
                 command=self.install_available_update)
 
+    def _build_desktop_window(self,root):
+        """Build only the Advanced dashboard; do not inherit legacy-only layout controls."""
+        self.root=root
+        root.title("Mongrel HUD · Advanced" if self._advanced_launcher else "Mongrel HUD · Internal Advanced Candidate")
+        root.configure(bg=DESKTOP_BG)
+        # Let Tk request the height required by actual fonts, DPI and status
+        # messages rather than clipping the footer in a fixed-size window.
+        root.minsize(500,1)
+        header=tk.Frame(root,bg=DESKTOP_BG)
+        header.pack(fill="x",padx=18,pady=(14,10))
+        tk.Label(header,text="MONGREL HUD",bg=DESKTOP_BG,fg=DESKTOP_ACCENT,
+            font=("Segoe UI",18,"bold")).pack(anchor="w")
+        desktop_label(header,f"Advanced HUD · Build {self._advanced_sequence}" if self._advanced_launcher
+            else "Advanced HUD · Local candidate",color=DESKTOP_MUTED).pack(anchor="w",pady=(1,6))
+        self.status_label=desktop_label(header,"Scout: WAITING")
+        self.status_label.pack(anchor="w")
+        self.profile_label=desktop_label(header,"Profile: COMBAT")
+        self.profile_label.pack(anchor="w",pady=(2,0))
+
+        self.candidate_controls=CandidateControls(root,self.candidate_supervisor,
+            self.candidate_sidecar,self.candidate_layout,user_runtime=self.user_runtime,
+            master_toggle=self.toggle_overlay)
+
+        controller=desktop_card(root,"IPAD CONTROLLER")
+        desktop_label(controller,hud.CONTROLLER_STABLE_URL,color=DESKTOP_MUTED).pack(anchor="w",padx=12)
+        self.pin_label=tk.Label(controller,text=f"Pairing PIN: {self.pin}",bg=DESKTOP_CARD,
+            fg=DESKTOP_ACCENT,font=("Segoe UI",12,"bold"))
+        self.pin_label.pack(anchor="w",padx=12,pady=(4,0))
+        self.paired_label=desktop_label(controller,color=DESKTOP_MUTED)
+        self.paired_label.pack(anchor="w",padx=12,pady=(0,5))
+        self._refresh_pairing_label()
+        desktop_button(controller,"Connect / Reconnect Controller",self.show_controller_connection).pack(fill="x",padx=12)
+        pairing=tk.Frame(controller,bg=DESKTOP_CARD)
+        pairing.pack(fill="x",padx=12,pady=(6,10))
+        desktop_button(pairing,"Pair New Device",self.regenerate_pin).pack(side="left",padx=(0,6))
+        desktop_button(pairing,"Forget Paired Devices",self.forget_paired_devices).pack(side="right")
+
+        updates=desktop_card(root,"UPDATES")
+        update_box=tk.Frame(updates,bg=DESKTOP_CARD)
+        update_box.pack(fill="x",padx=12,pady=(0,10))
+        update_box.columnconfigure(0,weight=1)
+        self.update_label=desktop_label(update_box,self._advanced_update_text,color=DESKTOP_MUTED,wraplength=275)
+        self.update_label.grid(row=0,column=0,sticky="w",padx=(0,8))
+        self.update_button=desktop_button(update_box,"Check for Update",self.install_available_update)
+        self.update_button.grid(row=0,column=1,sticky="e")
+
     def _create_panel_window(self,panel_id):
-        if self.candidate_controls is None:
-            self.root.title("Mongrel HUD · Advanced" if self._advanced_launcher else "Mongrel HUD · Internal Advanced Candidate")
-            self.root.geometry("540x650")
-            self.candidate_controls=CandidateControls(self.root,self.candidate_supervisor,
-                self.candidate_sidecar,self.candidate_layout,user_runtime=self.user_runtime)
         super()._create_panel_window(panel_id)
         # Gate only candidate-owned Tk show operations, while keeping the
         # logical HUD layout and advanced renderer source visibility intact.
@@ -414,7 +456,13 @@ class CandidateHud(hud.MongrelHudApp):
     def start_gui(self):
         self.candidate_supervisor.start()
         try:
-            super().start_gui()
+            root=tk.Tk()
+            self._build_desktop_window(root)
+            for panel_id in hud.PANEL_IDS:
+                self._create_panel_window(panel_id)
+            root.after(1200,lambda:self.check_for_update(False))
+            root.after(200,self.refresh_ui)
+            root.mainloop()
         finally:
             try:
                 if self.desktop_management:self.desktop_management.close()
@@ -522,13 +570,51 @@ def qualify(report,sidecar,*,user_runtime=None):
                 last_scout_success_monotonic=time.monotonic(),target_scan_status={})
             supervisor=CandidateSupervisor(app,layout,sidecar,user_runtime=user_runtime)
             root=tk.Tk()
-            root.title("Mongrel HUD candidate qualification")
-            controls=CandidateControls(root,supervisor,sidecar,layout,user_runtime=user_runtime)
+            # Build the exact main Advanced desktop, not an isolated set of
+            # renderer buttons. Synthetic callbacks keep pairing and settings inert.
+            actions=[]
+            visibility={"masterVisible":True,"locked":True}
+            app.layout_snapshot=lambda:dict(visibility)
+            app.toggle_overlay=lambda:visibility.update(masterVisible=not visibility["masterVisible"])
+            app.candidate_supervisor=supervisor
+            app.candidate_sidecar,app.candidate_layout=sidecar,layout
+            app._advanced_launcher=True if user_runtime is None else None
+            app._advanced_sequence=142
+            app._advanced_update_text="Installed advanced build 142"
+            app.user_runtime=user_runtime
+            app.pin="012345"
+            app._refresh_pairing_label=lambda:app.paired_label.config(text="Trusted devices: 2")
+            app.show_controller_connection=lambda:actions.append("connect")
+            app.regenerate_pin=lambda:actions.append("pair")
+            app.forget_paired_devices=lambda:actions.append("forget")
+            app.install_available_update=lambda:actions.append("update")
+            CandidateHud._build_desktop_window(app,root)
+            controls=app.candidate_controls
+            root.update()
+            def desktop_buttons(widget):
+                for child in widget.winfo_children():
+                    if isinstance(child,tk.Button):yield child
+                    yield from desktop_buttons(child)
+            buttons={str(w.cget("text")):w for w in desktop_buttons(root)}
+            assert not any(t in buttons for t in ("Lock / Unlock Layout","Reset Position","Recover Off-Screen Overlays"))
+            assert controls.toggle.winfo_ismapped() and controls.editor.winfo_ismapped()
+            assert controls.toggle.winfo_rooty()==controls.editor.winfo_rooty()
+            assert controls.toggle.winfo_rooty()<buttons["Connect / Reconnect Controller"].winfo_rooty()<app.update_button.winfo_rooty()
+            for widget in buttons.values():
+                assert widget.winfo_rootx()+widget.winfo_width()<=root.winfo_rootx()+root.winfo_width()+1
+                assert widget.winfo_rooty()+widget.winfo_height()<=root.winfo_rooty()+root.winfo_height()+1
+            assert not actions and visibility["masterVisible"] is True
+            controls.master.invoke();controls.refresh_now()
+            assert not visibility["masterVisible"] and controls.master.cget("text")=="Show all overlays"
+            controls.master.invoke();controls.refresh_now()
+            assert visibility["masterVisible"] and controls.master.cget("text")=="Hide all overlays"
+            for text in ("Connect / Reconnect Controller","Pair New Device","Forget Paired Devices","Check for Update"):
+                buttons[text].invoke()
+            assert actions==["connect","pair","forget","update"]
+            result["desktopPrimaryLayout"]=True
             # Exercise the actual update control on Tk's owner thread without
             # network access, installation, or any game data.
-            update_box=tk.Frame(root);update_box.pack(fill="x")
-            label=tk.Label(update_box);label.pack(side="left")
-            button=tk.Button(update_box);button.pack(side="right")
+            label,button=app.update_label,app.update_button
             update_ui=SimpleNamespace(_advanced_update_lock=threading.Lock(),_advanced_busy=True,
                 _advanced_offer=None,_advanced_ready=None,_advanced_update_text="Downloading · 42%",
                 _advanced_download_percent=42,_advanced_auto_restart=False,_advanced_launcher=True,
@@ -541,7 +627,16 @@ def qualify(report,sidecar,*,user_runtime=None):
             update_ui._advanced_update_text="Verifying package SHA-256…"
             CandidateHud._apply_update_status_ui(update_ui)
             assert not update_ui._advanced_progress_bar.winfo_manager()
-            update_ui._advanced_progress_bar.destroy();update_box.destroy()
+            update_ui._advanced_progress_bar.destroy()
+            update_ui._advanced_progress_bar=None
+            update_ui._advanced_busy=False
+            update_ui._advanced_offer={"sequence":143}
+            update_ui._advanced_update_text="Build 143 available (298 MB)."
+            CandidateHud._apply_update_status_ui(update_ui)
+            root.update()
+            assert button.cget("text")=="Update & restart (143)" and str(button.cget("state"))=="normal"
+            assert button.winfo_rootx()+button.winfo_width()<=root.winfo_rootx()+root.winfo_width()+1
+            assert button.winfo_rooty()+button.winfo_height()<=root.winfo_rooty()+root.winfo_height()+1
             def wait(predicate,timeout=40):
                 deadline=time.monotonic()+timeout
                 while time.monotonic()<deadline:
@@ -608,7 +703,8 @@ def qualify(report,sidecar,*,user_runtime=None):
                 supervisor.start()
                 root.update()
                 assert not supervisor.enabled.is_set()
-                assert controls.status.cget("text")=="Legacy renderer active"
+                assert controls.status.cget("text")=="Advanced renderer off"
+                assert controls.legacy_state.cget("text")=="Legacy overlays: enabled"
                 assert ("USER-MANAGED RUNTIME" in controls.note.cget("text"))==(user_runtime is not None)
                 controls.toggle.invoke()
                 wait(standby)
@@ -678,11 +774,13 @@ def qualify(report,sidecar,*,user_runtime=None):
                 if user_runtime is None:
                     assert supervisor.legacy_hidden() and legacy.state()=="withdrawn"
                     assert controls.legacy_toggle.cget("state")=="normal"
-                    assert controls.status.cget("text")=="Advanced renderer off · Legacy disabled"
+                    assert controls.status.cget("text")=="Advanced renderer off"
+                    assert controls.legacy_state.cget("text")=="Legacy overlays: disabled"
                     controls.legacy_toggle.invoke()
                     legacy.deiconify();root.update_idletasks()
                     assert not load_legacy_disabled(supervisor.legacy_preference)
-                assert controls.status.cget("text")=="Legacy renderer active"
+                assert controls.status.cget("text")=="Advanced renderer off"
+                assert controls.legacy_state.cget("text")=="Legacy overlays: enabled"
                 assert legacy.state()=="normal" and not supervisor.legacy_hidden()
                 assert not supervisor.hide_legacy_requested.is_set()
                 legacy.destroy()
