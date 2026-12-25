@@ -384,6 +384,61 @@ with tempfile.TemporaryDirectory() as directory:
         scanner.snapshot.data["target"]["locked"]=False
         assert scanner.target_loadout_observation() is None
     print("Target scan: duplicate OCR reuse, early finish, changed-target rejection and locked-target scope passed")
+
+    # New parity instruments: same verified site geometry, selection,
+    # route progress and local-only notes used by the production bridge.
+    from utility_frame import mining_intel,route_itinerary,sanitize_notes
+    from live_navigation_bridge import capture_navigation
+    from qt_live_utility import display_model
+    current="Fixture"
+    site_body=current+" A 1"
+    mining_state={"system":{"name":current,"address":"123"},
+        "surfaceDisplay":{"bodyName":site_body,"systemAddress":"123","latitude":0,"longitude":0,
+                          "planetRadius":1000000,"heading":90,"hasLatLong":True}}
+    sites=[{"id":i,"body":site_body,"signal":3,"latitude":0,"longitude":i*.01,"commodity":f"Deposit {i}","rigs":2} for i in range(1,8)]
+    selection={"systemName":current,"systemAddress":"123","body":site_body,"signal":3,"deposit":sites[-1]}
+    extra=[{**sites[0],"id":99,"systemAddress":"456"},{**sites[0],"id":98,"body":"Fixture B 2"}]
+    rank=mining_intel(mining_state,selection,sites+extra,connected=True,age=0)
+    assert rank["total"]==7 and len(rank["rows"])==6 and rank["rows"][-1]["selected"]
+    assert [r["commodity"] for r in rank["rows"]]==[f"Deposit {i}" for i in (1,2,3,4,5,7)]
+    assert "latitude" not in json.dumps(rank) and rank["rows"][0]["distance"]<rank["rows"][1]["distance"]
+    assert "OUTSIDE NEAREST FIVE" in display_model("miningIntel",rank)["rows"][0][2]
+    no_fix=deepcopy(mining_state);no_fix["surfaceDisplay"]["hasLatLong"]=False
+    rank_no_fix=mining_intel(no_fix,selection,sites,connected=True,age=0)
+    assert all("distance" not in r for r in rank_no_fix["rows"])
+    assert display_model("miningIntel",rank_no_fix)["status"]=="POSITION UNAVAILABLE"
+    assert mining_intel(mining_state,{**selection,"systemAddress":"999"},sites,connected=True,age=0) is None
+    assert mining_intel(mining_state,selection,sites,connected=False,age=0) is None
+    route={"id":"fixture-route","destination":"Destination","routeType":"galaxy_exact_jumps",
+           "waypoints":[{"system":current}]+[{"system":f"Step {i}","neutron":i==2,"fuelStop":i==7} for i in range(1,8)]+[{"system":"Destination"}]}
+    route_nav={"active":True,"completed":False,"currentSystem":current,"nextSystem":"Step 1","destination":"Destination",
+          "routeType":route["routeType"],"routeId":route["id"],"waypointIndex":0,
+          "navigationTargetCount":8,"completedTargets":0,"remainingTargets":8,"refuelPending":False}
+    utility_state={**mining_state,"updatedAt":datetime.now(timezone.utc).isoformat(),
+                   "siteFeed":{"navigationRoute":route},"siteFeedStatus":{"ok":True},"navigation":route_nav}
+    utility_app=SimpleNamespace(lock=RLock(),store=SimpleNamespace(lock=RLock(),data={"profile":"surface","miningBrowserNavigation":selection}),
+        layout_snapshot=lambda:{"masterVisible":True},snapshot=SimpleNamespace(data=utility_state,connected=True),
+        last_scout_success_monotonic=time.monotonic(),target_scan_status={},notes_text=lambda:"Return to deposit.\n<literal> note.",
+        sites_for_current_body=lambda state:sites+extra,navigation_arrival={"routeId":route["id"],"index":0,"system":current,"kind":"waypoint","atMonotonic":time.monotonic()})
+    projected=capture_panels(utility_app,None,selected=("miningIntel","notes","routeItinerary"))
+    assert projected["miningIntel"]==rank and projected["notes"]=="Return to deposit.\n<literal> note."
+    itinerary=projected["routeItinerary"]
+    assert len(itinerary["rows"])==6 and itinerary["nextFuel"]=={"system":"Step 7","ahead":7} and itinerary["arrival"]=="waypoint"
+    assert "NEXT" in display_model("routeItinerary",itinerary)["rows"][0][1]
+    assert decode(encode(projected,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==projected
+    utility_state["navigation"]["routeId"]="other"
+    assert "routeItinerary" not in capture_navigation(utility_app,itinerary=True)
+    utility_state["navigation"]["routeId"]=route["id"]
+    utility_app.navigation_arrival["atMonotonic"]-=10
+    assert "arrival" not in capture_navigation(utility_app,itinerary=True)["routeItinerary"]
+    utility_app.snapshot.connected=False
+    offline_notes=capture_panels(utility_app,None,selected=("miningIntel","notes","routeItinerary"))
+    assert offline_notes=={**OFFLINE,"presentationPanels":["notes"],"notes":"Return to deposit.\n<literal> note."}
+    assert decode(encode(offline_notes,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==offline_notes
+    assert "notes" not in decode(encode({**OFFLINE,"notes":"private"},UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+    assert capture_panels(utility_app,None,selected=())==OFFLINE
+    assert sanitize_notes("x"*4001) is None and sanitize_notes("a\x00b")=="ab"
+    print("Utility projections: verified mining rank and unknown position, route/fuel/arrival matching, notes opt-in and offline passed")
     if "--offline" in sys.argv: raise SystemExit(0)
     # Exercise the actual Qt editor without requiring gameplay.
     from PySide6.QtWidgets import QApplication
@@ -428,7 +483,7 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","target"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","target"]
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
         assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion","discoveryLogMotion"))
         print(json.dumps(result),flush=True)
@@ -593,6 +648,43 @@ with tempfile.TemporaryDirectory() as directory:
         wait("targetLoadout_frame",visible=True,state="READY",rows=[],omitted=0)
         send(OFFLINE)
         wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
+        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
+
+    # All three additions run in the installed renderer, independently of
+    # the old overlays. The local note survives a Scout disconnect; a lost
+    # frame or capture gate still hides every window.
+    cfg=defaults();cfg["enabled"]=True
+    for i,key in enumerate(("miningIntel","notes","routeItinerary")):
+        cfg=replace_panel(cfg,"surface",key,{"visible":True,"x":i*.30,"y":.10,"width":.38,"height":.78,"scale":.75})
+    save(path,cfg)
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","surface"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    events=Queue();backlog=[]
+    Thread(target=read,daemon=True).start()
+    try:
+        wait("studio_layout",profile="surface")
+        for key in ("miningIntel","notes","routeItinerary"):wait(key+"_ready",visible=False)
+        # Keep the deterministic fixture short enough to verify the complete
+        # actual DOM on a small Windows runner.
+        utility_packet=deepcopy(projected)
+        utility_packet["miningIntel"]={"body":site_body,"signal":3,"total":2,"rows":rank["rows"][:2]}
+        utility_packet["navigation"]={**projected["navigation"],"navigationTargetCount":3,"remainingTargets":3}
+        utility_packet["routeItinerary"]={k:v for k,v in itinerary.items() if k!="nextFuel"}
+        utility_packet["routeItinerary"].update(remaining=3,rows=itinerary["rows"][:3])
+        send(utility_packet)
+        wait("miningIntel_frame",visible=True,state="NEAREST FIRST",rowCount=2,omitted=0)
+        wait("notes_frame",visible=True,state="LOCAL",rowCount=2,omitted=0)
+        wait("routeItinerary_frame",visible=True,state="GALAXY ROUTE",rowCount=3,omitted=0)
+        send({**offline_notes,"notes":"Changed offline"})
+        wait("notes_frame",visible=True,state="LOCAL",rowCount=1,omitted=0)
+        wait("miningIntel_frame",visible=False,state="STANDBY",rowCount=0)
+        wait("routeItinerary_frame",visible=False,state="STANDBY",rowCount=0)
+        send(OFFLINE)
+        wait("notes_frame",visible=False,state="LOCAL",rowCount=0)
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:

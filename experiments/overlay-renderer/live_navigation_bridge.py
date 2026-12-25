@@ -22,8 +22,9 @@ from cargo_mining_frame import cargo_mining_frame
 from operations_frame import operations_frame
 from scout_intel_frame import scout_intel_frame
 from alerts_frame import alerts_frame
+from utility_frame import mining_intel,route_itinerary,sanitize_notes
 
-def capture_navigation(app,clock=None):
+def capture_navigation(app,clock=None,*,itinerary=False):
     # Capture connection, timestamp, and route projection under the SAME
     # HUD lock. Never copy or serialize the full private snapshot.
     with app.lock:
@@ -73,8 +74,12 @@ def capture_navigation(app,clock=None):
                 matched=index==len(waypoints)-1 and mapping(waypoints[index]).get("system")==nav.get("destination")
             if not matched:
                 nav={}
-        return navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
+        frame=navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
                                 connected=connected,age=age)
+        if itinerary and frame.get("navigation"):
+            data=route_itinerary(frame,route,nav.get("waypointIndex"),getattr(app,"navigation_arrival",{}),time.monotonic())
+            if data is not None:frame["routeItinerary"]=data
+        return frame
 
 def panel_enabled(app,panel_id,*,studio_selected=False):
     """Mirror the existing HUD panel profile and visibility gates."""
@@ -203,6 +208,11 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_discoveries=master and want("discoveryAlerts",False)
     show_discovery_log=master and want("discoveryLog",False)
     show_loadout=master and want("targetLoadout",False)
+    show_rank=master and want("miningIntel",False)
+    show_itinerary=master and want("routeItinerary",False)
+    show_notes=master and want("notes",False)
+    notes_reader=getattr(app,"notes_text",None)
+    notes=sanitize_notes(notes_reader()) if show_notes and callable(notes_reader) else None
     limit_reader=getattr(app,"discovery_log_limit",None)
     discovery_limit=limit_reader() if show_discovery_log and callable(limit_reader) else "10"
     director_reader=getattr(app,"target_director_settings",None)
@@ -220,10 +230,24 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     mode_reader=getattr(app,"mining_compass_mode",None)
     mining_mode=mode_reader() if unified and callable(mode_reader) else None
     mining_selection,from_browser=capture_mining_selection(app,mode=mining_mode) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
+    rank_selection,rank_rows={},[]
+    if show_rank:
+        rank_selection,_=capture_mining_selection(app)
+        # Scope the record read to a detached body snapshot. Revalidate each
+        # row and selection against the latest live snapshot below.
+        with app.lock:
+            from copy import deepcopy
+            rank_state={k:deepcopy(app.snapshot.data.get(k)) for k in ("system","status","surfaceDisplay") if k in app.snapshot.data}
+            rank_connected=app.snapshot.connected
+        reader=getattr(app,"sites_for_current_body",None)
+        if rank_connected and rank_selection and callable(reader):
+            rank_rows=reader(rank_state)
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
         if mapping(app.target_scan_status).get("phase")=="capturing": return dict(OFFLINE)
-        frame = capture_navigation(app)
+        frame = capture_navigation(app,itinerary=show_itinerary)
+        stamp=getattr(app,"last_scout_success_monotonic",None)
+        age=time.monotonic()-stamp if type(stamp) in (int,float) else None
         discovery_queue=getattr(app,"_advanced_discovery_queue",None)
         if show_discoveries and discovery_queue is None:
             discovery_queue=app._advanced_discovery_queue=DiscoveryAlertQueue()
@@ -234,6 +258,9 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         if frame["connected"]:
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+            if show_rank:
+                rank=mining_intel(app.snapshot.data,rank_selection,rank_rows,connected=True,age=age)
+                if rank is not None:frame["miningIntel"]=rank
             if (show_mining if unified else want("miningCompass",surface_mode)):
                 mining=target_projection(app.snapshot.data,mining_selection,connected=True,age=age,browser=from_browser)
                 if mining_mode is not None:
@@ -301,11 +328,16 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                              cart.get("mode")=="automatic" and cart.get("autoVisible") is True))
             frame["presentationPanels"]=[key for key,enabled in (
                 ("navigation",want("navigation",False)),("mining",show_mining),
-                ("survey",show_survey),("own",show_own),("target",show_target),("targetLoadout",show_loadout),
+                ("survey",show_survey),("own",show_own),("target",show_target),
                 ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
                 ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
-                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties),("explorationSummary",show_exploration),("exobiology",show_biology),("bodyIntelligence",show_body),("discoveryAlerts",show_discoveries),("discoveryLog",show_discovery_log)) if enabled]
+                ("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts),("bounties",show_bounties),("explorationSummary",show_exploration),("exobiology",show_biology),("bodyIntelligence",show_body),("discoveryAlerts",show_discoveries),("discoveryLog",show_discovery_log),("targetLoadout",show_loadout),("miningIntel",show_rank),("routeItinerary",show_itinerary)) if enabled]
+        # Notes are a local, explicitly enabled instrument independent of
+        # Scout availability. The early capture gate suppresses them too.
+        if show_notes and notes is not None:
+            frame["notes"]=notes
+            frame.setdefault("presentationPanels",[]).append("notes")
         if activity_modes and focus_latch is not None:
             state=app.snapshot.data
             scope=(str(state.get("commander") or ""),frame.get("currentSystem"))

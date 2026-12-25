@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel HUD | Mining Intel, Notes, Route Itinerary</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:14px "Segoe UI",system-ui,sans-serif;pointer-events:none}
+main{padding:6px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.panel{min-width:0;padding:12px;position:relative;background:linear-gradient(145deg,var(--panel-top),var(--panel));border:1px solid var(--line);border-radius:12px 3px 12px 3px}
+header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-bottom:1px solid var(--chrome-rule);padding-bottom:9px}
+.mark{color:var(--cyan);flex:none}.kicker{color:var(--muted);font-weight:700}.status{color:var(--cyan);font-weight:700;margin-left:auto}h1{margin:2px 0}
+.subject{font-size:16px;font-weight:650;margin-top:9px;overflow-wrap:anywhere}.summary{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.subject:empty,.summary:empty,.cue:empty,.more:empty{display:none}
+.rows{margin-top:8px}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 7px;border-top:1px solid var(--chrome-divider);padding:6px 0;line-height:1.25}.name{font-size:14px;font-weight:600;overflow-wrap:anywhere;white-space:pre-wrap}.detail{color:var(--muted);grid-column:1/-1;overflow-wrap:anywhere}.detail:empty{display:none}.value{color:var(--cyan);text-align:right;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-width:110px}.value:empty{display:none}
+.row[data-tone=selected]{border-left:2px solid var(--cyan);padding-left:7px}.row[data-tone=selected] .name{color:var(--cyan)}
+.row[data-tone=fuel] .value,.row[data-tone=fuel] .name{color:var(--green)}.row[data-tone=neutron] .value,.row[data-tone=neutron] .name{color:var(--amber)}
+.row[data-tone=note]{border:0;padding:2px 0;grid-template-columns:1fr;min-height:1em}.row[data-tone=note] .name{font-weight:400;white-space:pre-wrap}
+.cue{font-size:13px;font-weight:700;color:var(--amber);padding:7px 8px;border:1px solid var(--amber);margin-top:8px;overflow-wrap:anywhere}
+.cue.pulse{animation:arrivalPulse .8s ease-in-out 2}@keyframes arrivalPulse{50%{background:#f0c77d33}}
+.more{font-size:12px;color:var(--muted);margin-top:6px}.preview{color:var(--muted);grid-column:1/-1}
+[hidden]{display:none!important}@media(max-width:300px){.panel{padding:8px}.name{font-size:13px}.subject{font-size:15px}}
+
+/* MONGREL_SHARED_STYLE_START */
+/* Mongrel cockpit design system; generated into offline templates. */
+:root{
+  color-scheme:dark;
+  --ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;
+  --amber:#f0c77d;--green:#88e2c0;--red:#ff9c9c;
+  --panel-top:rgba(27,49,68,.94);--panel:rgba(9,18,29,.92);
+  --chrome-radius:12px 3px 12px 3px;
+  --chrome-shadow:0 3px 14px #0005;
+  --chrome-rule:#48657a88;--chrome-divider:#48657a66;
+  --chrome-font:"Segoe UI",system-ui,sans-serif;
+  --chrome-icon:28px;--chrome-title:15px;
+  --chrome-label:10px;--chrome-detail:11px;
+  --chrome-heading-tracking:.10em;--chrome-label-tracking:.08em;
+  --chrome-duration:180ms;
+}
+/* Presets alter paint only, not window geometry or telemetry. */
+:root[data-appearance="glass"]{
+  --panel-top:rgba(27,49,68,.78);--panel:rgba(9,18,29,.70);
+  --chrome-shadow:0 2px 10px #0004;
+}
+:root[data-appearance="contrast"]{
+  --panel-top:rgba(17,34,48,.99);--panel:rgba(5,11,18,.98);
+  --muted:#c4d1db;--line:#7895a8;--chrome-rule:#7895a8;--chrome-divider:#48657a;
+}
+body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
+.panel,.instrument{
+  background:linear-gradient(145deg,var(--panel-top),var(--panel) 48%);
+  border-color:var(--line);border-radius:var(--chrome-radius);
+  box-shadow:var(--chrome-shadow);
+}
+.panel::before,.instrument::before,.panel::after,.instrument::after{pointer-events:none}
+.panel header,.instrument .head{border-bottom-color:var(--chrome-rule)}
+.panel .mark,.instrument .emblem{width:var(--chrome-icon);height:var(--chrome-icon)}
+.panel h1,.instrument .head strong{
+  font-size:var(--chrome-title);letter-spacing:var(--chrome-heading-tracking);
+}
+.label,.kicker,.panel .state,.panel .status{
+  font-size:var(--chrome-label);letter-spacing:var(--chrome-label-tracking);
+}
+.detail,.notice,.note{font-size:var(--chrome-detail)}
+.preview{font-size:9px;letter-spacing:.10em}
+.track i,#arc,#hullArc,.compass .arrow{transition-duration:var(--chrome-duration)}
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after{
+  animation:none!important;transition:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+/* MONGREL_SHARED_STYLE_END */
+</style></head><body><main>
+<section class="panel" id="miningIntel" aria-label="Mining intel preview">
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 20l7-13 6 7 3-4 6 10z"/><path d="M9 24h10M14 3v4"/></svg><div><div class="kicker">MONGREL // SURFACE</div><h1>MINING INTEL</h1></div><span class="status">STANDBY</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
+<section class="panel" id="notes" aria-label="Notes preview">
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M7 3h10l5 5v17H7zM17 3v6h5M10 12h9M10 16h9M10 20h6"/></svg><div><div class="kicker">MONGREL // PERSONAL</div><h1>NOTES</h1></div><span class="status">LOCAL</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
+<section class="panel" id="routeItinerary" aria-label="Route itinerary preview">
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="5" cy="22" r="3"/><circle cx="14" cy="13" r="3"/><circle cx="23" cy="5" r="3"/><path d="M7 20l5-5m4-4 5-4"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>ROUTE ITINERARY</h1></div><span class="status">STANDBY</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
+<div class="preview">SYNTHETIC PREVIEW</div></main>
+<script>
+function renderUtility(key,model){
+  const panel=document.getElementById(key),find=name=>panel.querySelector("."+name);
+  for(const k of ["status","subject","summary"])find(k).textContent=model[k];
+  const cue=find("cue");
+  if(cue.textContent!==model.cue){cue.classList.remove("pulse");cue.textContent=model.cue;if(model.cue){void cue.offsetHeight;cue.classList.add("pulse")}}
+  const root=find("rows"),more=find("more");root.replaceChildren();
+  for(const r of model.rows){
+    const row=document.createElement("div");row.className="row";row.dataset.tone=r[3];
+    for(let i=0;i<3;i++){const child=document.createElement("div");child.className=["name","value","detail"][i];child.textContent=r[i];row.append(child)}
+    root.append(row);
+  }
+  const all=Array.from(root.children),fits=()=>document.querySelector("main").getBoundingClientRect().bottom<=innerHeight+1&&document.documentElement.scrollWidth<=innerWidth+1;
+  let omitted=model.omitted;
+  const update=()=>more.textContent=omitted?"+"+omitted+" more "+model.unit:"";
+  update();
+  if(!document.querySelector(".preview")){
+    for(let i=all.length-1;i>=0&&!fits();i--){all[i].hidden=true;omitted++;update()}
+  }
+  return JSON.stringify({status:find("status").textContent,subject:find("subject").textContent,summary:find("summary").textContent,cue:cue.textContent,
+    rows:all.filter(x=>!x.hidden).map(x=>[...Array.from(x.children,c=>c.textContent),x.dataset.tone]),omitted,fits:fits()});
+}
+/* UTILITY_FIXTURES */
+renderUtility("miningIntel",{status:"NEAREST FIRST",subject:"Example System A 2",summary:"Signal #3 · 8 saved deposits",cue:"",rows:[["Monazite","1.3 km","3 rigs · TARGET","selected"],["Bastnaesite","4.8 km","2 rigs · PREFERRED",""],["Rhodplumsite","8.2 km","4 rigs",""]],omitted:5,unit:"deposits"});
+renderUtility("notes",{status:"LOCAL",subject:"",summary:"",cue:"",rows:[["Surface mining: return to signal 3.","","","note"],["Check carrier fuel before departure.","","","note"]],omitted:0,unit:"lines"});
+renderUtility("routeItinerary",{status:"GALAXY ROUTE",subject:"Destination: Diaba",summary:"8 jumps ahead · Fuel stop in 3 jumps: Example System",cue:"NEUTRON WAYPOINT REACHED · Example System",rows:[["01 · Next system","NEXT","","selected"],["02 · Neutron system","NEUTRON","","neutron"],["03 · Example system","FUEL STOP","","fuel"]],omitted:5,unit:"stops"});
+</script></body></html>
