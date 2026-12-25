@@ -18,6 +18,7 @@ from cargo_mining_frame import sanitize_cargo, sanitize_session
 from operations_frame import sanitize_mission, sanitize_trade
 from scout_intel_frame import sanitize_board, sanitize_local
 from alerts_frame import sanitize_alerts
+from utility_frame import sanitize_mining_intel,sanitize_itinerary,sanitize_notes
 
 MAX_BYTES=16384
 UNIFIED_MAX_BYTES=65536
@@ -84,13 +85,22 @@ def sanitize(frame):
     for kind,key in (("faction","factionAlerts"),("orders","orderAlerts")):
         value=sanitize_alerts(frame.get(key),result["connected"],kind)
         if value is not None: result[key]=value
+    rank=sanitize_mining_intel(frame.get("miningIntel"),result)
+    if rank is not None:result["miningIntel"]=rank
+    itinerary=sanitize_itinerary(frame.get("routeItinerary"),result)
+    if itinerary is not None:result["routeItinerary"]=itinerary
+    # Notes are local and only cross the pipe with explicit panel permission.
+    permission=frame.get("presentationPanels")
+    if isinstance(permission,list) and "notes" in permission:
+        notes=sanitize_notes(frame.get("notes"))
+        if notes is not None:result["notes"]=notes
     # Optional rendering permission is independent of data presence. Older
     # preview clients omit it and retain their existing hide-on-idle behavior.
     allowed=frame.get("presentationPanels")
     if result["connected"] and isinstance(allowed,list):
         keys=("navigation","mining","survey","own","target","carrier","logistics","cargo",
               "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
-              "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout")
+              "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","routeItinerary","notes")
         result["presentationPanels"]=[k for k in keys if k in allowed]
         if "mining" in result["presentationPanels"]:
             mode=frame.get("miningPresentation")
@@ -107,6 +117,7 @@ def sanitize(frame):
                 else:
                     result.pop("mining",None)
                     result["miningPresentation"]="standby"
+    if not result["connected"] and "notes" in result:result["presentationPanels"]=["notes"]
     from activity_focus import DIMMABLE
     focus=frame.get("activityFocus")
     if isinstance(focus,list) and result.get("presentationPanels"):

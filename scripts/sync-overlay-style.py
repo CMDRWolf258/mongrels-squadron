@@ -7,7 +7,7 @@ START="/* MONGREL_SHARED_STYLE_START */"
 END="/* MONGREL_SHARED_STYLE_END */"
 TEMPLATES=("navigation.html","flagship-showcase.html","ship-combat-showcase.html",
            "carrier-showcase.html","logistics-showcase.html","cargo-mining-showcase.html",
-           "operations-showcase.html","scout-intel-showcase.html","alerts-showcase.html","survey-instruments.html","target-loadout.html")
+           "operations-showcase.html","scout-intel-showcase.html","alerts-showcase.html","survey-instruments.html","target-loadout.html","utility-instruments.html")
 
 def sync(root=ROOT,write=False):
     css=(root/"shared-style.css").read_text(encoding="utf-8").strip()

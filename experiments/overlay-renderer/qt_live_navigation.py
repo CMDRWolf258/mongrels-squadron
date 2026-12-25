@@ -60,7 +60,7 @@ def main():
         if mixed: keys.append("miningCompass")
         if survey_enabled: keys.append("dss")
         if combat_enabled: keys.extend(("own","target"))
-        if unified: keys.extend(("targetLoadout","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
+        if unified: keys.extend(("miningIntel","notes","routeItinerary","targetLoadout","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
         if carrier_enabled: keys.append("carrier")
         if logistics_enabled: keys.append("logistics")
         if inventory_enabled: keys.extend(("cargo","miningSession"))
@@ -146,6 +146,7 @@ def main():
     operations=[]
     intel=[]
     alerts=[]
+    utility=[]
     dispatch=RenderDispatch(diagnostic=diagnostic)
     def shutdown(reason,error=False):
         if widget is not None: widget.hide()
@@ -158,7 +159,7 @@ def main():
         for panel in inventory: panel.hide()
         for panel in operations: panel.hide()
         for panel in intel: panel.hide()
-        for panel in alerts: panel.hide()
+        for panel in alerts+utility: panel.hide()
         state["exit"]=int(error)
         if diagnostic:report(event="render_dispatch",panels=dispatch.summary())
         report(event="exit",reason=reason,visible=bool(widget is not None and widget.isVisible()))
@@ -206,6 +207,10 @@ def main():
         from qt_live_alerts import FactionAlertsPanel,OrderAlertsPanel
         alerts=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                 for i,(key,cls) in enumerate((("factionAlerts",FactionAlertsPanel),("orderAlerts",OrderAlertsPanel)),1) if enabled(key)]
+    if unified:
+        from qt_live_utility import MiningIntelPanel,NotesPanel,RouteItineraryPanel
+        utility=[cls(root,profile,area,box,report,shutdown,slots=3,slot=1,placement=placement(key))
+                 for key,cls in (("miningIntel",MiningIntelPanel),("notes",NotesPanel),("routeItinerary",RouteItineraryPanel)) if enabled(key)]
     # Preserve the existing dispatch order and instrument instances. Do not
     # create more WebEngine pages, alter their geometry, or change motion.
     instruments={}
@@ -214,7 +219,7 @@ def main():
     for panel in survey_instruments+combat:instruments[panel.kind]=panel
     for key,panel in (("carrier",carrier),("logistics",logistics)):
         if panel is not None:instruments[key]=panel
-    for panel in inventory+operations+intel+alerts:instruments[panel.kind]=panel
+    for panel in inventory+operations+intel+alerts+utility:instruments[panel.kind]=panel
     checks={key:(lambda panel=panel: settled(panel)) for key,panel in instruments.items()}
     health_timer=None
     if health:
@@ -249,7 +254,7 @@ def main():
         health_timer.timeout.connect(pulse)
         health_timer.start()
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","targetLoadout","bounties","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
+        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","targetLoadout","miningIntel","notes","routeItinerary","bounties","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens

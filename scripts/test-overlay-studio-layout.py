@@ -15,7 +15,7 @@ def rejects(fn):
 
 base=defaults()
 assert validate(base)==base and base["enabled"] is False
-assert len(PANELS)==23 and PANELS["localIntel"] is None
+assert len(PANELS)==26 and PANELS["localIntel"] is None
 assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
 changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
     "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 23 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 26 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     old=defaults()
     for rows in old["profiles"].values():
-        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS,*DISCOVERY_LOG_KEYS,*LOADOUT_KEYS): rows.pop(k)
+        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS,*DISCOVERY_LOG_KEYS,*LOADOUT_KEYS,*PARITY_KEYS): rows.pop(k)
     path.write_text(json.dumps(old),encoding="utf-8")
     migrated=load(path)
     assert all(not rows["bounties"]["visible"] for rows in migrated["profiles"].values())
@@ -245,3 +245,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "targetLoadout" not in path_for(path).read_text()
     loadout_layout_path(path).unlink();assert not load(path)["profiles"]["combat"]["targetLoadout"]["visible"]
 print("Target Loadout layout, opacity, activity and rollback-safe opt-in passed")
+
+# Build 147 continues to read the existing sidecars. All new selections
+# are opt-in and independently retain configuration across a rollback.
+from studio_opacity import parity_opacity_path
+from studio_activity import parity_path
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"studio.json"
+    cfg=defaults()
+    for k in PARITY_KEYS:cfg=replace_panel(cfg,"surface",k,{"visible":True,"x":.32})
+    save(path,cfg);assert load(path)==cfg
+    op=opacity_defaults();activity=activity_defaults()
+    for k in PARITY_KEYS:
+        op["surface"][k]=.48;activity["surface"][k]="intelligent"
+        assert k not in path.read_text()
+    save_opacity(path,op);save_activity(path,activity)
+    assert load_opacity(path)==op and load_activity(path)==activity
+    assert all(not load(path)["profiles"]["combat"][k]["visible"] for k in PARITY_KEYS)
+    for f in (parity_layout_path(path),parity_opacity_path(path),parity_path(path)):f.unlink()
+    assert all(not load(path)["profiles"]["surface"][k]["visible"] and load_opacity(path)["surface"][k]==1 for k in PARITY_KEYS)
+print("Utility windows: independent opt-in placement, activity/opacity and Build 147 rollback format passed")
