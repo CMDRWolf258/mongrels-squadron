@@ -311,3 +311,53 @@ test('Ordinary polling does not replace unchanged deposit buttons',()=>{
   scope.renderSavedDepositGroups(rows,3,{id:'one'},'sys|body|3');
   assert.equal(writes,1,'retain focused/hovered buttons across ordinary polls');
 });
+
+test('Portable backup control previews, cancels, and confirms exact file bytes through paired endpoints',async()=>{
+  const controls=new Map(),requests=[];
+  const node=id=>{if(!controls.has(id))controls.set(id,{value:'',textContent:'',hidden:false,disabled:false,className:'',click(){}});return controls.get(id)};
+  const plan={ok:true,revision:'a'.repeat(64),addDeposits:2,addCenters:1,existingDeposits:1,existingCenters:1,
+    backupOnlyDeposits:0,backupOnlyCenters:1,conflictingCenters:1,ignoredReceipts:2};
+  const cfg={available:true,state:'protected',revision:'prior',deposits:1,centers:1,recoverableDeposits:0,recoverableCenters:1,problem:''};
+  const file={size:256,name:'Mongrel-Mining-Recovery.json'};
+  let nextResponse=plan, nextStatus=200;
+  const sandbox={el:node,setText:(e,v)=>e.textContent=String(v),state:{miningRecovery:cfg},advancedControllerReachable:true,
+    miningBrowser:{systems:[]},mutationQueue:Promise.resolve(),mutationEpoch:0,mutationPending:0,interactionUntil:0,
+    holdRefresh(){},load:async()=>{},api:async()=>({systems:[]}),diagnosticText:d=>d.error||'request failed',
+    fetch:async(path,opt)=>{requests.push([path,opt]);return {ok:nextStatus===200,status:nextStatus,json:async()=>nextResponse}},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(pick('var miningRecoveryBusy=false','function render(){')+
+    pick('el("miningRecoveryRestore").onclick=restoreMiningRecovery;','showControllerTab("hud");controllerReady=true;'),sandbox);
+  sandbox.renderMiningRecovery();
+  assert.equal(node('miningImportChoose').disabled,false);
+  await sandbox.previewMiningImport(file);
+  assert.equal(requests.length,1);assert.equal(requests[0][0],'/api/mining-recovery/import-preview');
+  assert.equal(requests[0][1].body,file);
+  assert.equal(requests[0][1].credentials,'same-origin');
+  assert.equal(node('miningImportApply').hidden,false);
+  assert.match(node('miningImportSummary').textContent,/Add 2 deposits and 1 center/);
+  assert.match(node('miningImportSummary').textContent,/conflicting center/);
+  assert.match(node('miningImportSummary').textContent,/will not be imported/);
+  assert.match(node('miningRecoveryNotice').textContent,/Nothing has been imported/);
+  node('miningImportCancel').onclick();
+  assert.equal(node('miningImportPreview').hidden,true);
+  assert.equal(requests.length,1);
+  await sandbox.previewMiningImport(file);
+  nextResponse={ok:true,importedDeposits:2,importedCenters:1,miningRecovery:{...cfg,deposits:3,centers:2}};
+  await sandbox.applyMiningImport();
+  assert.equal(requests.at(-1)[0],'/api/mining-recovery/import');
+  assert.equal(requests.at(-1)[1].body,file);
+  assert.equal(requests.at(-1)[1].headers['X-Mining-Recovery-Revision'],plan.revision);
+  assert.match(node('miningRecoveryNotice').textContent,/Imported 2 deposits and 1 center locally.*No archive submissions/);
+  assert.equal(node('miningImportPreview').hidden,true);assert.equal(sandbox.mutationPending,0);
+  nextResponse=plan;await sandbox.previewMiningImport(file);
+  nextStatus=400;nextResponse={ok:false,error:'mining_import_changed_preview_again'};
+  await sandbox.applyMiningImport();
+  assert.match(node('miningRecoveryNotice').textContent,/Preview the file again before retrying/);
+  assert.equal(node('miningImportPreview').hidden,true);
+  const calls=requests.length;
+  await sandbox.previewMiningImport({size:32*1024*1024+1});
+  assert.equal(requests.length,calls);
+  sandbox.advancedControllerReachable=false;sandbox.renderMiningRecovery();
+  assert.equal(node('miningImportChoose').disabled,true);
+});

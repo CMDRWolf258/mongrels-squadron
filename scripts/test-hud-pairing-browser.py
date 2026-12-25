@@ -408,6 +408,39 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.getElementById('miningSyncReview').textContent")=="1"
         assert execute("return document.getElementById('miningRecoveryExport').getAttribute('href')")=="/api/mining-recovery/download"
         print("Paired mining recovery: real local merge, archive review, backup export and responsive controls passed")
+        # Import a real exported backup from a second store. The paired controller
+        # must show a preview without mutation, then merge only on confirmation.
+        portable=hud.LocalStore(Path(tmp)/"portable"/"state.json")
+        portable.data["localMiningDeposits"]=[dict(store.data["localMiningDeposits"][0]),
+            {"id":1000000090,"systemAddress":"12345678901234568","systemName":"Travel Test",
+             "body":"Travel Test B 3","scopeKey":"12345678901234568:travel test b 3",
+             "signal":6,"latitude":22.1,"longitude":33.2,"commodity":"Silver","rigs":2,
+             "storage":"local_only","archiveSyncState":"acknowledged","sharedStatus":"approved","sharedId":881}]
+        portable.save()
+        portable_file=Path(tmp)/"travel-backup.json";portable_file.write_bytes(portable.mining_recovery_export())
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.getElementById('miningImportChoose').getBoundingClientRect().height>=44")
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        def select_backup():
+            file_input=element("#miningImportInput")
+            call(prefix+"/element/"+file_input+"/value",{"text":str(portable_file)})
+            wait("return !document.getElementById('miningImportPreview').hidden && document.getElementById('miningImportSummary').textContent.includes('Add 1 deposit and 0 centers') && !document.getElementById('miningImportApply').disabled")
+        select_backup()
+        assert len(store.data["localMiningDeposits"])==1
+        assert execute("return document.getElementById('miningImportSummary').textContent.includes('Keep 1 existing')")
+        execute("document.getElementById('miningImportCancel').click()")
+        wait("return document.getElementById('miningImportPreview').hidden")
+        assert len(store.data["localMiningDeposits"])==1
+        select_backup()
+        execute("document.getElementById('miningImportApply').click()")
+        wait("return document.getElementById('miningImportPreview').hidden && document.getElementById('miningRecoveryNotice').textContent.includes('Imported 1 deposit and 0 centers locally')")
+        assert len(store.data["localMiningDeposits"])==2
+        imported=next(row for row in store.data["localMiningDeposits"] if row["systemName"]=="Travel Test")
+        assert imported["archiveSyncState"]=="uncertain" and "sharedStatus" not in imported
+        wait("return document.getElementById('miningSyncReview').textContent==='2'")
+        print("Paired portable import: real file input, read-only preview, cancel, local-only merge and responsive controls passed")
         # Independent read-only overlay lab; no local server or credentials needed.
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/navigation.html").as_uri()})
         wait("return typeof window.renderOverlay==='function'")
