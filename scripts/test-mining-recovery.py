@@ -141,3 +141,117 @@ with tempfile.TemporaryDirectory() as tmp:
     assert store.mining_recovery.path.read_bytes()==b"broken-primary"
     assert store.mining_recovery.previous.read_bytes()==b"broken-previous"
 print("Mining recovery: migration, cumulative backup, failures, private export, paired merge, navigation and archive safety passed")
+
+# Portable source -> destination import is a separate, strictly local merge.
+# The file itself is untrusted even when its shape and location hashes are valid.
+with tempfile.TemporaryDirectory() as tmp:
+    source_root=Path(tmp)/"source";source_root.mkdir()
+    target_root=Path(tmp)/"target";target_root.mkdir()
+    source=make_store(source_root)
+    source.data["localMiningDeposits"] += [
+        point(signal=6, notes="Older copy of backed-up record"),
+        point(signal=7, archiveSyncState="acknowledged", sharedStatus="approved", sharedId=987654321,
+              sharedReportId="foreign-receipt", sharedAcknowledgedAt="2026-12-25T00:00:00Z"),
+    ]
+    source.data["localMiningCenters"][0]["latitude"]=89.0
+    source.data["localMiningCenters"].append(point("center",signal=8,sharedStatus="approved",sharedId=97654321))
+    source.save()
+    raw=source.mining_recovery_export()
+    target=make_store(target_root)
+    target.data["localMiningDeposits"].append(point(signal=6, notes="Destination backup wins"))
+    target.save()
+    target.data["localMiningDeposits"].pop()
+    target.data["activeMiningSiteId"]=1000000050
+    target.data["miningBrowserPendingNavigation"]={"center":{"id":1000000060}}
+    target.save()
+    rec=target.mining_recovery
+    with patch.object(threading.Thread,"start"),patch.multiple(hud.MongrelHudApp,
+        _restore_scheduled_voice=lambda self:None,_refresh_voice_pack_status=lambda self:None,_ensure_voice_worker=lambda self:None):
+        app=hud.MongrelHudApp(target,"<html></html>")
+    token=app.register_controller_device()
+    server=ThreadingHTTPServer(("127.0.0.1",0),hud.make_handler(app))
+    thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+    base="http://127.0.0.1:"+str(server.server_port)
+    opener=build_opener(ProxyHandler({}))
+    preview="/api/mining-recovery/import-preview"; apply="/api/mining-recovery/import"
+    def upload(path, payload=raw, revision=None, authorized=True, origin=None, content_type="application/json"):
+        headers={"Content-Type":content_type}
+        if authorized:headers["Cookie"]="mongrel_hud="+token
+        if origin:headers["Origin"]=origin
+        if revision is not None:headers["X-Mining-Recovery-Revision"]=revision
+        req=Request(base+path,data=payload,headers=headers)
+        try:
+            with opener.open(req,timeout=5) as res:return res.status,json.loads(res.read())
+        except HTTPError as e:return e.code,json.loads(e.read())
+    try:
+        before=[p.read_bytes() for p in (target.path,rec.path,rec.previous)]
+        assert upload(preview,authorized=False)[0]==401
+        assert upload(apply,authorized=False)[0]==401
+        assert upload(preview,origin="https://hostile.invalid")[0]==403
+        assert upload(preview,content_type="text/plain")[0]==400
+        assert upload(preview,b'{"schema":1,"schema":1}')[0]==400
+        assert upload(preview,b'{"secret":"never import configuration"}')[0]==400
+        with patch.object(hud,"MINING_RECOVERY_LIMIT",100):
+            assert upload(preview)[0]==400
+        malformed=json.loads(raw)
+        malformed["deposits"]["0"*64]=next(iter(malformed["deposits"].values()))
+        assert upload(preview,json.dumps(malformed).encode())[0]==400
+        code,plan=upload(preview)
+        assert code==200 and plan["ok"]
+        assert {key:plan[key] for key in ("addDeposits","addCenters","existingDeposits","existingCenters",
+            "backupOnlyDeposits","conflictingCenters","ignoredReceipts")}=={
+                "addDeposits":1,"addCenters":1,"existingDeposits":3,"existingCenters":1,
+                "backupOnlyDeposits":1,"conflictingCenters":1,"ignoredReceipts":1},plan
+        assert [p.read_bytes() for p in (target.path,rec.path,rec.previous)]==before
+        assert upload(apply)[0]==400
+        assert upload(apply,raw+b" ",revision=plan["revision"])[0]==400
+        # A competing new local record invalidates an earlier preview.
+        target.data["localMiningDeposits"].append(point(signal=9))
+        target.save()
+        assert upload(apply,revision=plan["revision"])[0]==400
+        code,plan=upload(preview);assert code==200
+        with patch.object(hud,"request_scout_json",side_effect=AssertionError("import must not publish")):
+            code,result=upload(apply,revision=plan["revision"])
+            assert code==200 and result["importedDeposits"]==result["importedCenters"]==1,result
+            assert result["miningRecovery"]["state"]=="protected"
+            dep=next(row for row in target.data["localMiningDeposits"] if row["signal"]==7)
+            cen=next(row for row in target.data["localMiningCenters"] if row["signal"]==8)
+            assert dep["archiveSyncState"]=="uncertain" and cen["recoveredVerifyArchive"] is True
+            assert all(k not in row for row in (dep,cen) for k in ("sharedStatus","sharedId","sharedReportId","archiveCommander"))
+            assert dep["id"]>1000000060 and cen["id"]>dep["id"]
+            assert target.data["activeMiningSiteId"]==1000000050
+            assert target.data["miningBrowserPendingNavigation"]=={"center":{"id":1000000060}}
+            assert next(row for row in target.data["localMiningCenters"] if row["signal"]==3)["latitude"]==12.3
+            for kind,row in (("deposit",dep),("center",cen)):
+                try:app.publish_local_mining_record(kind,str(row["id"]))
+                except ValueError:pass
+                else:raise AssertionError("imported location could be submitted")
+            assert app.mining_publish_status()["confirmed"]==1
+            assert b"foreign-receipt" not in target.mining_recovery_export()
+            assert upload(apply,revision=plan["revision"])[0]==400
+            code,again=upload(preview)
+            assert code==200 and again["addDeposits"]==again["addCenters"]==0
+            code,result=upload(apply,revision=again["revision"])
+            assert code==200 and result["importedDeposits"]==result["importedCenters"]==0
+        # A failed primary state save rolls the merge back without claiming success.
+        source.data["localMiningDeposits"].append(point(signal=11));source.save()
+        next_raw=source.mining_recovery_export()
+        code,plan=upload(preview,next_raw);assert code==200 and plan["addDeposits"]==1
+        with patch.object(target,"save",side_effect=OSError("disk full")):
+            assert upload(apply,next_raw,revision=plan["revision"])[0]==503
+        assert not any(row["signal"]==11 for row in target.data["localMiningDeposits"])
+        # A failed secondary backup is reported truthfully; primary location persists.
+        with patch.object(rec,"_write",side_effect=OSError("disk full")):
+            code,result=upload(apply,next_raw,revision=plan["revision"])
+            assert code==200 and result["miningRecovery"]["problem"]=="write_failed"
+        assert any(row["signal"]==11 for row in json.loads(target.path.read_text())["localMiningDeposits"])
+        code,again=upload(preview,next_raw)
+        assert code==200 and again["addDeposits"]==0
+        rec.last_attempt=0;target.save()
+        restarted=hud.LocalStore(target.path)
+        assert restarted.mining_recovery_status()["state"]=="protected"
+        assert next(r for r in restarted.data["localMiningDeposits"] if r["signal"]==11)["archiveSyncState"]=="uncertain"
+        assert next(r for r in restarted.mining_recovery.archive["deposits"].values() if r["signal"]==6)["notes"]=="Destination backup wins"
+    finally:
+        server.shutdown();server.server_close();thread.join()
+print("Portable mining import: paired raw-file preview, merge fence, conflicts, no receipt trust, no publication, storage failures and restart passed")

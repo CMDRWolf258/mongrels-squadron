@@ -1975,28 +1975,43 @@ class MiningRecovery:
         self._refresh_status()
 
     @staticmethod
+    def decode(raw):
+        """Validate the complete location-only export, including every key."""
+        if not 0 < len(raw) <= MINING_RECOVERY_LIMIT:
+            raise ValueError("mining_import_size_invalid")
+        def unique_pairs(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate backup key")
+                result[key] = value
+            return result
+        def invalid_constant(value):
+            raise ValueError("nonfinite backup value")
+        value = json.loads(raw, object_pairs_hook=unique_pairs, parse_constant=invalid_constant)
+        if (not isinstance(value, dict) or set(value) != {"schema","savedAt","deposits","centers","receipts"}
+                or type(value["schema"]) is not int or value["schema"] != 1
+                or not isinstance(value["savedAt"], str) or not 0 < len(value["savedAt"]) <= 64):
+            raise ValueError("invalid backup schema")
+        clean = {"schema": 1, "savedAt": value["savedAt"]}
+        for kind in _MINING_RECOVERY_COLLECTIONS:
+            if not isinstance(value[kind], dict):
+                raise ValueError("invalid backup collection")
+            clean[kind] = {}
+            for key, row in value[kind].items():
+                actual, checked = _mining_recovery_record(kind, row)
+                if key != actual or row != checked:
+                    raise ValueError("invalid backup record")
+                clean[kind][key] = checked
+        # Also reject malformed Unicode that cannot be saved/exported.
+        _mining_recovery_bytes(clean)
+        return clean
+
+    @staticmethod
     def _read(path):
         try:
             with path.open("rb") as stream:
-                raw = stream.read(MINING_RECOVERY_LIMIT + 1)
-            if len(raw) > MINING_RECOVERY_LIMIT:
-                return None
-            value = json.loads(raw)
-            if (not isinstance(value, dict) or set(value) != {"schema","savedAt","deposits","centers","receipts"}
-                    or type(value["schema"]) is not int or value["schema"] != 1
-                    or not isinstance(value["savedAt"], str) or not 0 < len(value["savedAt"]) <= 64):
-                return None
-            clean = {"schema": 1, "savedAt": value["savedAt"]}
-            for kind in _MINING_RECOVERY_COLLECTIONS:
-                if not isinstance(value[kind], dict):
-                    return None
-                clean[kind] = {}
-                for key, row in value[kind].items():
-                    actual, checked = _mining_recovery_record(kind, row)
-                    if key != actual or row != checked:
-                        return None
-                    clean[kind][key] = checked
-            return clean
+                return MiningRecovery.decode(stream.read(MINING_RECOVERY_LIMIT + 1))
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             return None
 
@@ -2167,58 +2182,142 @@ class LocalStore:
         """Merge missing locations locally. No network, selection or report queue."""
         with self.lock:
             self.mining_recovery.capture(self.data)
-            missing = self.mining_recovery.missing(revision)
-            keys = ("localMiningDeposits", "localMiningCenters", "nextLocalMiningId")
-            original = {k: self.data[k] for k in keys if k in self.data}
-            rows = {kind: self.data.get(_MINING_RECOVERY_COLLECTIONS[kind], []) for kind in missing}
-            if any(not isinstance(value, list) for value in rows.values()):
-                raise ValueError("mining_recovery_live_data_invalid")
-            reservations = [row.get("id") for value in rows.values() for row in value if isinstance(row, dict)]
-            reservations.extend([self.data.get("activeSite"), self.data.get("activeMiningSiteId")])
-            selections = self.data.get("localMiningSelections")
-            if isinstance(selections, dict):
-                reservations.extend(row.get("siteId") for row in selections.values() if isinstance(row, dict))
-            pending = self.data.get("miningBrowserPendingNavigation")
-            if isinstance(pending, dict):
-                reservations.extend(row.get("id") for row in (pending.get("center"), pending.get("deposit")) if isinstance(row, dict))
-            ids = {int(value) for value in reservations if str(value).isdigit()}
-            if not any(missing.values()):
-                return {"ok": True, "restoredDeposits": 0, "restoredCenters": 0,
-                        "miningRecovery": self.mining_recovery.status()}
-            try:
-                counter = max(1000000000, int(self.data.get("nextLocalMiningId") or 0), max(ids, default=0) + 1)
-            except (ValueError, TypeError, OverflowError):
-                counter = max(1000000000, max(ids, default=0) + 1)
-            at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            for kind, additions in missing.items():
-                merged = list(rows[kind])
-                for row in additions:
-                    row["id"] = counter
-                    counter += 1
-                    row["recoveredAt"] = at
-                    # A missing state file cannot prove that a previously
-                    # queued/sending/manual report was never accepted. Keep
-                    # recovered rows available for navigation only until review.
-                    if kind == "deposits":
-                        row["archiveSyncState"] = "acknowledged" if row.get("sharedStatus") else "uncertain"
-                    else:
-                        row["recoveredVerifyArchive"] = not bool(row.get("sharedStatus"))
-                    merged.append(row)
-                self.data[_MINING_RECOVERY_COLLECTIONS[kind]] = merged
-            if any(missing.values()):
-                self.data["nextLocalMiningId"] = counter
-                try:
-                    self.save()
-                except OSError:
-                    for key in keys:
-                        if key in original:
-                            self.data[key] = original[key]
-                        else:
-                            self.data.pop(key, None)
-                    raise
-            return {"ok": True, "restoredDeposits": len(missing["deposits"]),
-                    "restoredCenters": len(missing["centers"]), "miningRecovery": self.mining_recovery.status()}
+            return self._merge_mining_locations(self.mining_recovery.missing(revision))
 
+    def _import_mining_plan(self, imported, raw_digest):
+        """Inspect under the state lock; a preview never saves or changes live data."""
+        recovery = self.mining_recovery
+        if recovery.blocked:
+            raise ValueError("mining_import_backup_unreadable")
+        live = {}
+        for kind in ("deposits", "centers"):
+            rows = self.data.get(_MINING_RECOVERY_COLLECTIONS[kind], [])
+            if not isinstance(rows, list):
+                raise ValueError("mining_recovery_live_data_invalid")
+            live[kind] = {}
+            for row in rows:
+                try:
+                    key, clean = _mining_recovery_record(kind, row)
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    raise ValueError("mining_recovery_live_data_invalid") from None
+                live[kind][key] = clean
+        missing = {"deposits": [], "centers": []}
+        already = {"deposits": 0, "centers": 0}
+        backup_only = {"deposits": 0, "centers": 0}
+        conflicting_centers = 0
+        # Do not replace destination records or its independent recovery copy.
+        combined = {**recovery.archive, **{kind: {**recovery.archive[kind]}
+                                           for kind in _MINING_RECOVERY_COLLECTIONS}}
+        combined["savedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        for kind in missing:
+            for key, row in live[kind].items():
+                combined[kind].setdefault(key, row)
+            for key, row in imported[kind].items():
+                prior = live[kind].get(key) or recovery.archive[kind].get(key)
+                if prior is not None:
+                    already[kind] += 1
+                    if key not in live[kind]:
+                        backup_only[kind] += 1
+                    if kind == "centers" and any(row[f] != prior[f] for f in ("latitude", "longitude")):
+                        conflicting_centers += 1
+                    continue
+                # Foreign receipts have no locally verified owner or signature.
+                # Import the position and notes, not remote confirmation or a
+                # prior queue/permission. Imported rows cannot auto-publish.
+                safe = {field: value for field, value in row.items() if field not in
+                        ("sharedStatus", "sharedId", "sharedReportId", "sharedAcknowledgedAt", "archiveSyncState")}
+                if kind == "deposits":
+                    safe["archiveSyncState"] = "uncertain"
+                missing[kind].append(safe)
+                combined[kind][key] = safe
+        if len(_mining_recovery_bytes(combined)) > MINING_RECOVERY_LIMIT:
+            raise ValueError("mining_import_backup_capacity")
+        # Bind the exact uploaded bytes and current destination, not a browser
+        # supplied list or counts. A changed local set requires a fresh preview.
+        revision = hashlib.sha256(_mining_recovery_bytes({
+            "file": raw_digest, "backup": recovery.status()["revision"],
+            "live": live,
+        })).hexdigest()
+        plan = {"ok": True, "revision": revision, "sourceSavedAt": imported["savedAt"],
+                "addDeposits": len(missing["deposits"]), "addCenters": len(missing["centers"]),
+                "existingDeposits": already["deposits"], "existingCenters": already["centers"],
+                "backupOnlyDeposits": backup_only["deposits"], "backupOnlyCenters": backup_only["centers"],
+                "conflictingCenters": conflicting_centers, "ignoredReceipts": len(imported["receipts"])}
+        return plan, missing
+
+    def import_mining_recovery(self, raw, *, revision=None, apply=False):
+        """A stateless preview/merge; no retained upload, credentials or cloud mutation."""
+        try:
+            imported = MiningRecovery.decode(raw)
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            raise ValueError("mining_import_invalid_backup") from None
+        digest = hashlib.sha256(raw).hexdigest()
+        with self.lock:
+            plan, missing = self._import_mining_plan(imported, digest)
+            if not apply:
+                return plan
+            if (not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision)
+                    or not secrets.compare_digest(revision, plan["revision"])):
+                raise ValueError("mining_import_changed_preview_again")
+            result = self._merge_mining_locations(missing)
+            return {**result, **{"importedDeposits": result["restoredDeposits"],
+                                  "importedCenters": result["restoredCenters"],
+                                  "existingDeposits": plan["existingDeposits"],
+                                  "existingCenters": plan["existingCenters"],
+                                  "ignoredReceipts": plan["ignoredReceipts"]}}
+
+    def _merge_mining_locations(self, missing):
+        """Lock-owned merge of already validated missing records."""
+        keys = ("localMiningDeposits", "localMiningCenters", "nextLocalMiningId")
+        original = {k: self.data[k] for k in keys if k in self.data}
+        rows = {kind: self.data.get(_MINING_RECOVERY_COLLECTIONS[kind], []) for kind in missing}
+        if any(not isinstance(value, list) for value in rows.values()):
+            raise ValueError("mining_recovery_live_data_invalid")
+        reservations = [row.get("id") for value in rows.values() for row in value if isinstance(row, dict)]
+        reservations.extend([self.data.get("activeSite"), self.data.get("activeMiningSiteId")])
+        selections = self.data.get("localMiningSelections")
+        if isinstance(selections, dict):
+            reservations.extend(row.get("siteId") for row in selections.values() if isinstance(row, dict))
+        pending = self.data.get("miningBrowserPendingNavigation")
+        if isinstance(pending, dict):
+            reservations.extend(row.get("id") for row in (pending.get("center"), pending.get("deposit")) if isinstance(row, dict))
+        ids = {int(value) for value in reservations if str(value).isdigit()}
+        if not any(missing.values()):
+            return {"ok": True, "restoredDeposits": 0, "restoredCenters": 0,
+                    "miningRecovery": self.mining_recovery.status()}
+        try:
+            counter = max(1000000000, int(self.data.get("nextLocalMiningId") or 0), max(ids, default=0) + 1)
+        except (ValueError, TypeError, OverflowError):
+            counter = max(1000000000, max(ids, default=0) + 1)
+        at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        for kind, additions in missing.items():
+            merged = list(rows[kind])
+            for row in additions:
+                row["id"] = counter
+                counter += 1
+                row["recoveredAt"] = at
+                # A missing state file cannot prove that a previously
+                # queued/sending/manual report was never accepted. Keep
+                # recovered rows available for navigation only until review.
+                if kind == "deposits":
+                    row["archiveSyncState"] = "acknowledged" if row.get("sharedStatus") else "uncertain"
+                else:
+                    row["recoveredVerifyArchive"] = not bool(row.get("sharedStatus"))
+                merged.append(row)
+            self.data[_MINING_RECOVERY_COLLECTIONS[kind]] = merged
+        if any(missing.values()):
+            self.data["nextLocalMiningId"] = counter
+            try:
+                self.save()
+            except OSError:
+                for key in keys:
+                    if key in original:
+                        self.data[key] = original[key]
+                    else:
+                        self.data.pop(key, None)
+                raise
+        return {"ok": True, "restoredDeposits": len(missing["deposits"]),
+                "restoredCenters": len(missing["centers"]), "miningRecovery": self.mining_recovery.status()}
 
 @dataclass
 class ScoutSnapshot:
@@ -12271,6 +12370,36 @@ def make_handler(app: MongrelHudApp):
                 self.send_json({"ok": False, "error": "origin_rejected"}, 403)
                 return
             path = urlparse(self.path).path
+            if path in ("/api/mining-recovery/import-preview", "/api/mining-recovery/import"):
+                # Authenticate before reading a potentially large upload.
+                if not self.authorized():
+                    self.send_json({"ok": False, "error": "pair_required"}, 401)
+                    return
+                try:
+                    lengths = self.headers.get_all("Content-Length") or []
+                    if (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
+                            or self.headers.get("Transfer-Encoding")):
+                        raise ValueError("mining_import_size_invalid")
+                    length = int(lengths[0])
+                    if not 0 < length <= MINING_RECOVERY_LIMIT:
+                        raise ValueError("mining_import_size_invalid")
+                    if self.headers.get_content_type() != "application/json":
+                        raise ValueError("mining_import_json_required")
+                    self.connection.settimeout(30)
+                    raw = self.rfile.read(length)
+                    if len(raw) != length:
+                        raise ValueError("mining_import_incomplete")
+                    result = app.store.import_mining_recovery(raw,
+                        revision=self.headers.get("X-Mining-Recovery-Revision"),
+                        apply=path.endswith("/import"))
+                except ValueError as exc:
+                    self.send_json({"ok": False, "error": str(exc)}, 400)
+                    return
+                except OSError:
+                    self.send_json({"ok": False, "error": "mining_import_storage_or_connection_failed"}, 503)
+                    return
+                self.send_json(result)
+                return
             body = self.json_body()
             if path == "/api/pair":
                 pin = body.get("pin")

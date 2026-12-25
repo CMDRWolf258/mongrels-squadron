@@ -78,7 +78,7 @@
 .overlay-options-button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .overlay-options-content{margin-top:10px}
 /* Advanced overlay controls mirror Studio's saved configuration. */
-#miningRecoveryCard[hidden],#miningRecoveryRestore[hidden],#miningRecoveryExport[hidden]{display:none!important}
+#miningRecoveryCard[hidden],#miningRecoveryRestore[hidden],#miningRecoveryExport[hidden],#miningImportInput[hidden],#miningImportPreview[hidden],#miningImportApply[hidden]{display:none!important}
 .mining-recovery-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
 .mining-recovery-stats>div{border:1px solid var(--line);padding:10px;border-radius:9px;background:#07131a;display:flex;flex-direction:column;gap:4px;min-width:0}
 .mining-recovery-stats span{font-size:.78rem}.mining-recovery-stats strong{color:var(--accent);font-size:1.16rem;overflow-wrap:anywhere}
@@ -1235,6 +1235,17 @@ main.intel-wide{width:100%;min-width:0}
       <div class="mining-recovery-actions">
         <button type="button" id="miningRecoveryRestore" class="action" hidden>RESTORE MISSING</button>
         <a id="miningRecoveryExport" class="action mining-recovery-export" href="/api/mining-recovery/download" download="Mongrel-Mining-Recovery.json" hidden>EXPORT BACKUP</a>
+      </div>
+      <div class="mining-recovery-actions">
+        <button type="button" id="miningImportChoose" class="action">IMPORT BACKUP</button>
+        <input type="file" id="miningImportInput" accept=".json,application/json" aria-label="Choose Mongrel mining backup" hidden>
+      </div>
+      <div id="miningImportPreview" hidden>
+        <div class="status" id="miningImportSummary" role="status"></div>
+        <div class="mining-recovery-actions">
+          <button type="button" id="miningImportApply" class="action" hidden>MERGE LOCATIONS</button>
+          <button type="button" id="miningImportCancel" class="action">CANCEL</button>
+        </div>
       </div>
       <div class="notice" id="miningRecoveryNotice" role="status"></div>
     </div>
@@ -3501,7 +3512,7 @@ function renderOwnShipDisplay(display){
   el("ownMass").textContent=format(own.currentMass," t",1);
   var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4)?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
 }
-var miningRecoveryBusy=false;
+var miningRecoveryBusy=false,miningImportFile=null,miningImportPlan=null;
 function renderMiningRecovery(){
   var cfg=state&&state.miningRecovery,card=el("miningRecoveryCard");
   if(!card)return;
@@ -3522,6 +3533,75 @@ function renderMiningRecovery(){
   var restore=el("miningRecoveryRestore");restore.hidden=!cfg.available||missing===0;
   restore.disabled=miningRecoveryBusy||!online||cfg.problem==="unreadable";
   el("miningRecoveryExport").hidden=!cfg.available||!online||cfg.problem==="unreadable";
+  el("miningImportChoose").disabled=miningRecoveryBusy||!online||cfg.problem==="unreadable";
+  el("miningImportPreview").hidden=!miningImportPlan;
+  el("miningImportApply").hidden=!miningImportPlan||!(miningImportPlan.addDeposits+miningImportPlan.addCenters);
+  el("miningImportApply").disabled=miningRecoveryBusy||!online||cfg.problem==="unreadable";
+  el("miningImportCancel").disabled=miningRecoveryBusy;
+}
+function miningImportCount(count,name){return count+" "+name+(count===1?"":"s")}
+function clearMiningImport(){
+  miningImportFile=null;miningImportPlan=null;el("miningImportInput").value="";
+}
+async function miningImportRequest(path,file,revision){
+  // Send the chosen file byte-for-byte. Never parse ID64 values through JS
+  // numbers, store it in browser persistence, or send it to the squad site.
+  var headers={"Content-Type":"application/json"};
+  if(revision)headers["X-Mining-Recovery-Revision"]=revision;
+  var r=await fetch(path,{method:"POST",headers:headers,body:file,credentials:"same-origin",cache:"no-store"});
+  var data=await r.json().catch(function(){return {}});
+  if(!r.ok||data.ok!==true)throw new Error(diagnosticText(data,r.status));
+  return data;
+}
+async function previewMiningImport(file){
+  if(miningRecoveryBusy||!advancedControllerReachable)return;
+  clearMiningImport();
+  if(!file){renderMiningRecovery();return}
+  var notice=el("miningRecoveryNotice");
+  if(file.size<1||file.size>32*1024*1024){
+    notice.className="notice review";setText(notice,"Choose a nonempty Mongrel JSON backup up to 32 MiB.");renderMiningRecovery();return
+  }
+  miningRecoveryBusy=true;renderMiningRecovery();
+  notice.className="notice";setText(notice,"Checking backup against locations on this PC…");
+  try{
+    var plan=await miningImportRequest("/api/mining-recovery/import-preview",file);
+    miningImportFile=file;miningImportPlan=plan;
+    var summary="Add "+miningImportCount(plan.addDeposits,"deposit")+" and "+miningImportCount(plan.addCenters,"center")+". Keep "+miningImportCount(plan.existingDeposits,"existing or backed-up deposit")+" and "+miningImportCount(plan.existingCenters,"center")+".";
+    if(plan.conflictingCenters)summary+=" "+miningImportCount(plan.conflictingCenters,"conflicting center")+" — destination coordinates kept.";
+    if(plan.backupOnlyDeposits+plan.backupOnlyCenters)summary+=" "+(plan.backupOnlyDeposits+plan.backupOnlyCenters)+" already in the local backup; use Restore Missing to recover them.";
+    if(plan.ignoredReceipts)summary+=" "+miningImportCount(plan.ignoredReceipts,"10-16 receipt")+" will not be imported (evidence only).";
+    if(plan.addDeposits+plan.addCenters)summary+=" New locations remain local and require archive verification. No existing locations or navigation targets will change.";
+    setText(el("miningImportSummary"),summary);
+    notice.className="notice "+(plan.addDeposits+plan.addCenters?"":"success");
+    setText(notice,plan.addDeposits+plan.addCenters?"Review the proposed merge. Nothing has been imported.":"No new locations to import.");
+  }catch(e){
+    clearMiningImport();notice.className="notice review";setText(notice,"Backup could not be previewed · "+e.message)
+  }finally{miningRecoveryBusy=false;renderMiningRecovery()}
+}
+async function applyMiningImport(){
+  if(!miningImportPlan||!miningImportFile||miningRecoveryBusy||!advancedControllerReachable)return;
+  var file=miningImportFile,plan=miningImportPlan;
+  if(!(plan.addDeposits+plan.addCenters))return;
+  miningRecoveryBusy=true;renderMiningRecovery();
+  var notice=el("miningRecoveryNotice");notice.className="notice";setText(notice,"Merging locations on this PC…");
+  holdRefresh(900);mutationEpoch++;mutationPending++;
+  var task=mutationQueue.then(function(){return miningImportRequest("/api/mining-recovery/import",file,plan.revision)});
+  mutationQueue=task.catch(function(){});
+  try{
+    var result=await task;
+    if(result.miningRecovery)state.miningRecovery=result.miningRecovery;
+    var protectedBackup=result.miningRecovery&&result.miningRecovery.state==="protected";
+    notice.className="notice "+(protectedBackup?"success":"review");
+    setText(notice,"Imported "+miningImportCount(result.importedDeposits,"deposit")+" and "+miningImportCount(result.importedCenters,"center")+" locally. "+(protectedBackup?"Backed up on this PC.":"Local records retained; backup status needs review.")+" No archive submissions.");
+  }catch(e){
+    notice.className="notice review";setText(notice,"Import not confirmed · "+e.message+". Preview the file again before retrying.")
+  }finally{
+    mutationPending=Math.max(0,mutationPending-1);interactionUntil=Math.max(interactionUntil,Date.now()+250);
+    clearMiningImport();miningRecoveryBusy=false;renderMiningRecovery();
+  }
+  await load(true);
+  try{var catalog=await api("/api/mining-browser/catalog?local=1");miningBrowser.systems=Array.isArray(catalog.systems)?catalog.systems:[]}
+  catch(e){setText(notice,notice.textContent+" Refresh saved systems to browse them.")}
 }
 async function restoreMiningRecovery(){
   var cfg=state&&state.miningRecovery;if(!cfg||!cfg.available||miningRecoveryBusy||!advancedControllerReachable)return;
@@ -4659,6 +4739,10 @@ if(status==="duplicate_review_local"&&r.deposit.site&&r.deposit.site.id){
 }
 notice.className="notice "+(["approved","existing","saved"].includes(status)?"success":"review");notice.textContent=status==="archive_queued"?("SAVED LOCALLY · ARCHIVE QUEUED · "+(lastSavedMiningDeposit?lastSavedMiningDeposit.label:commodity)):status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="pending"?("ARCHIVE ACCEPTED · AWAITING REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=e.message}finally{button.disabled=false}};
 el("miningRecoveryRestore").onclick=restoreMiningRecovery;
+el("miningImportChoose").onclick=function(){if(!this.disabled)el("miningImportInput").click()};
+el("miningImportInput").onchange=function(){previewMiningImport(this.files&&this.files[0])};
+el("miningImportApply").onclick=applyMiningImport;
+el("miningImportCancel").onclick=function(){if(!miningRecoveryBusy){clearMiningImport();setText(el("miningRecoveryNotice"),"Import cancelled. No locations changed.");renderMiningRecovery()}};
 showControllerTab("hud");controllerReady=true;pairNotice("");load();setInterval(load,1000);setInterval(expireRouteDisplay,200);
 document.addEventListener("visibilitychange",function(){
   if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();if(state)renderRouteControls()}

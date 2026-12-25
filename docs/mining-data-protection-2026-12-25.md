@@ -26,6 +26,27 @@ and restore only missing off-system locations, with confirmation and a revision 
 Existing records/centers and selection/pending navigation are not changed. Restored
 unconfirmed records are kept out of automatic publication and require archive review;
 acknowledged records retain their receipts. There is no new remote mutation from restore.
-Export is for safekeeping; a separate arbitrary-file import/reconciliation UI is not part
-of this change. Keep a separate exported copy outside the PC for disk-failure protection.
-Data already lost before this feature was installed cannot be recreated by this ledger.
+Keep a separate exported copy outside the PC for disk-failure protection. Data already
+lost before this feature was installed cannot be recreated by this ledger.
+
+## Portable backup import (manual PC-to-PC transfer)
+
+On the source PC use **Export Backup** under Surface Mining / Mining Data Protection.
+Move the exported JSON file to the destination PC (or a paired browser that can access
+the file). On the destination select **Import Backup**, review the counts, then
+**Merge Locations**. Cancel does not write anything.
+
+The entire version-1 location-only file is validated (32 MiB maximum) and an exact
+file/destination revision fences confirmation. Duplicate deposits and signal centers
+already present in live state or the destination's recovery ledger are retained.
+A conflicting center's destination coordinates win; an existing backup-only location
+can still be recovered through Restore Missing. New records receive new local IDs;
+the import never changes the selected site, navigation targets or existing notes.
+No credentials, arbitrary application state, or 10-16 receipts are imported. Off-system
+archive acknowledgements from another file are not locally verified: new imported
+deposits are marked uncertain and centers require archive verification; neither is
+automatically submitted. Validated imported locations participate in normal independent
+local backup. If the destination has two unreadable recovery files, import is blocked
+rather than silently overwriting them. No cloud sync or automatic cross-PC upload is
+part of this change.
+
