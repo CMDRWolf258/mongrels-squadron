@@ -344,7 +344,8 @@ with tempfile.TemporaryDirectory() as tmp:
         app.advanced_overlay_action=lambda body:apply(app,body,pending=pending)
         app.set_profile("combat")
         legacy_before=app.layout_snapshot()
-        execute("load(true)")
+        # Let the ordinary paired poll discover the newly available capability.
+        # The controller intentionally keeps load() private in its closure.
         wait("return !document.getElementById('advancedOverlayCard').hidden && document.getElementById('advancedCount').textContent==='1 / 10'")
         execute("document.getElementById('overlayOptions').open=true")
         assert execute("return !document.getElementById('legacyOverlayOptions').open")
@@ -374,7 +375,7 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return document.getElementById('advancedOpenStudio').disabled && document.getElementById('advancedRendererState').textContent.includes('close Studio')")
         assert pending.is_set()
         assert execute("return document.querySelector('[data-advanced-visible=own]').disabled")
-        pending.clear();execute("load(true)")
+        pending.clear()
         wait("return !document.getElementById('advancedOpenStudio').disabled")
         execute("document.getElementById('navigationButton').click()")
         wait("return document.getElementById('advancedCount').textContent==='0 / 10' && document.getElementById('advancedProfileName').textContent==='Navigation'")
