@@ -3536,9 +3536,9 @@ function render(){
   setText(el("voiceRuntime"),carrierName+" · "+runtime+(voiceStatus.lastCue?" · last: "+String(voiceStatus.lastCue).replaceAll("."," "):"")+lastRole+lastRoom);
   var scout=state.scout||{},own=scout.ship||{},target=scout.target||{},status=scout.status||{};
   var scan=state.targetScan||{},recent=Array.isArray(state.recentTargets)?state.recentTargets:[];
-  var scanButton=el("scanTargetLoadout");scanButton.disabled=Boolean(scan.active)||!target||!(target.pilotName||target.ship);
-  scanButton.textContent=scan.active?"SCANNING — SCROLL / PAUSE":"SCAN LOADOUT";
-  var ocr=scan.ocr||{};el("targetScanStatus").textContent=scan.active?(scan.message||"SCANNING — SCROLL / PAUSE"):scan.phase==="error"?("Scan failed · "+String(scan.error||"unknown error").replaceAll("_"," ")):ocr.ready===false&&ocr.error?("Scanner "+String(ocr.error).replaceAll("_"," ")):(scan.message||"Ready — open Target → Sub-Targets, then tap Scan.");
+  var scanButton=el("scanTargetLoadout");scanButton.disabled=scan.active?scan.phase!=="capturing":target.locked!==true||!target.pilotName||!target.ship;
+  scanButton.textContent=scan.active?(scan.phase==="capturing"?"FINISH SCAN":"READING LOADOUT…"):"SCAN LOADOUT";
+  var ocr=scan.ocr||{};el("targetScanStatus").textContent=scan.active?(scan.message||"SCANNING — SCROLL / PAUSE"):scan.phase==="error"?("Scan failed · "+String(scan.error||"unknown error").replaceAll("_"," ")):ocr.ready===false&&ocr.error?("Scanner "+String(ocr.error).replaceAll("_"," ")):(scan.message||"Open Target → Sub-Targets, tap Scan, scroll and pause. Finish early if done.");
   el("targetScanProgress").style.width=Math.max(0,Math.min(100,Number(scan.progress)||0))+"%";
   el("recentTargetIntel").innerHTML=recent.length?recent.map(function(row){var g=row.groups||{},count=function(k){return (g[k]||[]).reduce(function(n,x){return n+(Number(x.count)||1)},0)},frames=Number(row.framesCaptured)||0,read=Number(row.framesRead)||0,frameText=frames?(" · FRAMES "+read+"/"+frames):"";return '<div class="recent-target"><strong>'+escapeHtml(row.pilotName||row.ship||"Target")+(row.ship&&row.pilotName?' · '+escapeHtml(row.ship):'')+'</strong><small>OFF '+count("offense")+' · DEF '+count("defense")+' · SPECIAL '+count("special")+frameText+' · '+escapeHtml(age(row.capturedAt))+' ago</small></div>'}).join(""):'<span class="muted">No captured targets this session.</span>';
   var feed=state.siteFeed||scout.siteFeed||{},feedStatus=state.siteFeedStatus||scout.siteFeedStatus||{};
@@ -4144,7 +4144,7 @@ document.querySelectorAll("[data-panel-profile]").forEach(select=>{select.innerH
 document.querySelectorAll("[data-panel-profile]").forEach(function(select){select.onchange=async function(){holdRefresh(1200);try{var value=select.value,profiles=profileSelections.find(s=>profileSelectionKey(s)===value);if(!profiles)throw Error("Choose at least one profile");var r=await mutate("/api/panel",{panel:select.getAttribute("data-panel-profile"),profiles:profiles});applyLayoutResult(r,"Panel profile updated")}catch(e){showLayoutStatus("Panel profile failed · "+e.message,true)}}});
 el("hudNotes").addEventListener("input",function(){notesDirty=true;el("notesNotice").textContent="Unsaved changes"});
 el("saveHudNotes").onclick=async function(){try{var r=await api("/api/notes",{notes:el("hudNotes").value});notesDirty=false;el("notesNotice").textContent="Saved";state.notes=r.notes;await load()}catch(e){el("notesNotice").textContent=e.message}};
-el("scanTargetLoadout").onclick=async function(){try{var r=await api("/api/target-scan",{});state=state||{};if(r.scan)state.targetScan=r.scan;render();await load(true)}catch(e){el("targetScanStatus").textContent="Scan failed · "+e.message}};
+el("scanTargetLoadout").onclick=async function(){try{var action=(state&&state.targetScan&&state.targetScan.phase==="capturing")?"finish":"start";this.disabled=true;var r=await api("/api/target-scan",{action:action});state=state||{};if(r.scan)state.targetScan=r.scan;render();await load(true)}catch(e){el("targetScanStatus").textContent="Scan failed · "+e.message;this.disabled=false}};
 el("routeCopyNext").onclick=async function(){
   expireRouteDisplay();
   if(routeControlBusy||!state||state.connected!==true||!routeLeaseCurrent()||!displayedCopyContext||el("routeCopyNext").disabled)return;

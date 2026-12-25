@@ -7,7 +7,7 @@ START="/* MONGREL_SHARED_STYLE_START */"
 END="/* MONGREL_SHARED_STYLE_END */"
 TEMPLATES=("navigation.html","flagship-showcase.html","ship-combat-showcase.html",
            "carrier-showcase.html","logistics-showcase.html","cargo-mining-showcase.html",
-           "operations-showcase.html","scout-intel-showcase.html","alerts-showcase.html","survey-instruments.html")
+           "operations-showcase.html","scout-intel-showcase.html","alerts-showcase.html","survey-instruments.html","target-loadout.html")
 
 def sync(root=ROOT,write=False):
     css=(root/"shared-style.css").read_text(encoding="utf-8").strip()
@@ -41,3 +41,4 @@ if __name__=="__main__":
     print(("Updated: " if args.write else "Stale styles: ")+", ".join(changes) if changes else
           f"Verified {len(TEMPLATES)} shared cockpit style blocks.")
     sys.exit(0 if args.write or not changes else 1)
+

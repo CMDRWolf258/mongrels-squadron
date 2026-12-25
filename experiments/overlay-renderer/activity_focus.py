@@ -6,7 +6,7 @@ from survey_frame import observed_time
 
 # Only these passive instruments can be dimmed with verified context.
 DIMMABLE=("survey","explorationSummary","exobiology","bodyIntelligence",
-          "discoveryLog","miningSession","bounties","cargo","target","logistics")
+          "discoveryLog","miningSession","bounties","cargo","target","targetLoadout","logistics")
 DIM_FACTOR=.42
 STABLE_SECONDS=2.0
 
@@ -50,7 +50,7 @@ def candidates(frame,snapshot,modes,age,now=None):
     dim=set()
     if session.get("status")=="ended": dim.add("miningSession")
     if fresh_status and not danger and not target and (mining or travel or surface):
-        dim.update(("target","bounties"))
+        dim.update(("target","targetLoadout","bounties"))
     if survey.get("historicalOnly") is True or (unrelated and not focused and not expedition.get("active")):
         dim.update(("survey","explorationSummary","discoveryLog"))
     if not bio_work and (survey.get("historicalOnly") is True or (unrelated and not focused and not surface)):

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Mongrel HUD | Target Loadout</title>
+<style>
+:root{color-scheme:dark;--ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;--red:#ff9c9c;--amber:#f0c77d}*{box-sizing:border-box}
+body{margin:0;background:transparent;color:var(--ink);font:14px "Segoe UI",system-ui,sans-serif;pointer-events:none}
+main{padding:6px;max-width:100%}.panel{padding:12px;position:relative;min-width:0;background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.92) 48%);border:1px solid var(--line);border-radius:12px 3px 12px 3px}
+header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-bottom:1px solid #48657a88;padding-bottom:9px}
+.mark{height:28px;width:28px;color:var(--cyan);flex:none}.kicker{font-size:10px;letter-spacing:.08em;color:var(--muted);font-weight:700}h1{font-size:15px;margin:2px 0;letter-spacing:.09em}.status{color:var(--cyan);font-size:11px;font-weight:700;margin-left:auto}
+#pilot{font-size:18px;font-weight:650;margin:9px 0 2px;overflow-wrap:anywhere}#ship{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.group{margin-top:9px;border-top:1px solid #48657a66;padding-top:6px}.group[hidden],.module[hidden]{display:none!important}.group h2{display:flex;justify-content:space-between;gap:6px;font-size:11px;letter-spacing:.08em;margin:0 0 4px}.offense{color:var(--red)}.defense{color:var(--cyan)}.special{color:var(--amber)}
+.module{display:flex;justify-content:space-between;gap:8px;color:var(--ink);padding:2px 0;line-height:1.25}.module span{overflow-wrap:anywhere}.module b{flex:none;font-variant-numeric:tabular-nums;color:inherit}
+#message,#omitted{color:var(--muted);font-size:12px;margin-top:9px}#message:empty,#omitted:empty{display:none}.preview{font-size:10px;color:var(--muted);margin-top:6px}
+@media(max-width:300px){.panel{padding:8px}#pilot{font-size:16px}.module{font-size:13px}}
+
+/* MONGREL_SHARED_STYLE_START */
+/* Mongrel cockpit design system; generated into offline templates. */
+:root{
+  color-scheme:dark;
+  --ink:#e9f1f8;--muted:#a6b6c6;--cyan:#7bdcff;--line:#48657a;
+  --amber:#f0c77d;--green:#88e2c0;--red:#ff9c9c;
+  --panel-top:rgba(27,49,68,.94);--panel:rgba(9,18,29,.92);
+  --chrome-radius:12px 3px 12px 3px;
+  --chrome-shadow:0 3px 14px #0005;
+  --chrome-rule:#48657a88;--chrome-divider:#48657a66;
+  --chrome-font:"Segoe UI",system-ui,sans-serif;
+  --chrome-icon:28px;--chrome-title:15px;
+  --chrome-label:10px;--chrome-detail:11px;
+  --chrome-heading-tracking:.10em;--chrome-label-tracking:.08em;
+  --chrome-duration:180ms;
+}
+/* Presets alter paint only, not window geometry or telemetry. */
+:root[data-appearance="glass"]{
+  --panel-top:rgba(27,49,68,.78);--panel:rgba(9,18,29,.70);
+  --chrome-shadow:0 2px 10px #0004;
+}
+:root[data-appearance="contrast"]{
+  --panel-top:rgba(17,34,48,.99);--panel:rgba(5,11,18,.98);
+  --muted:#c4d1db;--line:#7895a8;--chrome-rule:#7895a8;--chrome-divider:#48657a;
+}
+body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
+.panel,.instrument{
+  background:linear-gradient(145deg,var(--panel-top),var(--panel) 48%);
+  border-color:var(--line);border-radius:var(--chrome-radius);
+  box-shadow:var(--chrome-shadow);
+}
+.panel::before,.instrument::before,.panel::after,.instrument::after{pointer-events:none}
+.panel header,.instrument .head{border-bottom-color:var(--chrome-rule)}
+.panel .mark,.instrument .emblem{width:var(--chrome-icon);height:var(--chrome-icon)}
+.panel h1,.instrument .head strong{
+  font-size:var(--chrome-title);letter-spacing:var(--chrome-heading-tracking);
+}
+.label,.kicker,.panel .state,.panel .status{
+  font-size:var(--chrome-label);letter-spacing:var(--chrome-label-tracking);
+}
+.detail,.notice,.note{font-size:var(--chrome-detail)}
+.preview{font-size:9px;letter-spacing:.10em}
+.track i,#arc,#hullArc,.compass .arrow{transition-duration:var(--chrome-duration)}
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after{
+  animation:none!important;transition:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+/* MONGREL_SHARED_STYLE_END */
+</style></head><body><main>
+<section class="panel" aria-label="Target loadout preview">
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2v6m0 12v6M2 14h6m12 0h6M6 6l4 4m8 8 4 4M22 6l-4 4M10 18l-4 4"/><circle cx="14" cy="14" r="6"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>TARGET LOADOUT</h1></div><span class="status" id="state">STANDBY</span></header>
+<div id="pilot">—</div><div id="ship"></div><div id="message"></div>
+<div id="groups"></div><div id="omitted"></div></section>
+<div class="preview">SYNTHETIC PREVIEW</div></main>
+<script>
+const $=id=>document.getElementById(id), categories=["offense","defense","special"];
+function renderLoadout(frame){
+  const data=frame.connected===true?frame.targetLoadout:null;
+  $("state").textContent=data?.state||"STANDBY";
+  $("pilot").textContent=data?.pilotName||"—";
+  $("ship").textContent=data?.ship||"";
+  const messages={READY:"Open Sub-Targets and tap Scan Loadout.",READING:"Reading captured modules…",FAILED:"Scan unsuccessful · try again.",OBSERVED:""};
+  $("message").textContent=data?messages[data.state]:"Waiting for a locked target.";
+  $("groups").replaceChildren();$("omitted").textContent="";
+  const all=[];
+  for(const key of categories){
+    const rows=data?.groups?.[key]||[];
+    if(!rows.length)continue;
+    const box=document.createElement("div");box.className="group "+key;
+    const head=document.createElement("h2"), total=document.createElement("span");
+    head.textContent=key.toUpperCase();total.textContent=String(rows.reduce((n,r)=>n+r.count,0));head.append(total);box.append(head);
+    $("groups").append(box);
+    for(const r of rows){
+      const item=document.createElement("div"),name=document.createElement("span"),count=document.createElement("b");
+      item.className="module";name.textContent=r.name;count.textContent=String(r.count);
+      item.append(name,count);box.append(item);all.push(item);
+    }
+  }
+  if(data?.state==="OBSERVED"&&!all.length)$("message").textContent="No tactical modules observed.";
+  // Preserve category totals. Fit by hiding trailing rows, not by hiding
+  // entire categories or repeatedly changing text size during OCR.
+  let omitted=0;
+  const fits=()=>document.querySelector("main").getBoundingClientRect().bottom<=innerHeight+1&&document.documentElement.scrollWidth<=innerWidth+1;
+  if(!document.querySelector(".preview")){
+    for(let i=all.length-1;i>=0&&!fits();i--){
+      all[i].hidden=true;omitted++;
+      $("omitted").textContent="+"+omitted+" more module types";
+    }
+  }
+  return JSON.stringify({state:$("state").textContent,pilot:$("pilot").textContent,ship:$("ship").textContent,
+    rows:all.filter(e=>!e.hidden).map(e=>[e.parentElement.classList[1],e.firstChild.textContent,Number(e.lastChild.textContent)]),
+    totals:Array.from($("groups").children,e=>[e.classList[1],Number(e.querySelector("h2 span").textContent)]),omitted,fits:fits()});
+}
+renderLoadout({connected:true,targetLoadout:{pilotName:"CMDR Example",ship:"Alliance Chieftain",state:"OBSERVED",groups:{offense:[{name:"Plasma Accelerator",count:3},{name:"Rail Gun",count:2}],defense:[{name:"Shield Booster",count:3}],special:[{name:"Kill Warrant Scanner",count:1}]}}});
+</script></body></html>

@@ -23,7 +23,7 @@ ROOT=asset_root()
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","Exploration Target Director",
     "Own ship","Target intelligence","Fleet Carrier Director","Colonization logistics",
     "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
-    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log")))
+    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log","Target Loadout")))
 
 def screen_snapshot():
     app=QApplication.instance()

@@ -11,7 +11,7 @@ PANEL_INPUTS={
     "dss":("survey",),
     "explorationSummary":("survey",),"exobiology":("survey",),
     "bodyIntelligence":("survey",),"discoveryAlerts":("survey",),"discoveryLog":("survey",),
-    **{key:(key,) for key in ("own","target","bounties","carrier","logistics","cargo",
+    **{key:(key,) for key in ("own","target","targetLoadout","bounties","carrier","logistics","cargo",
         "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
         "factionAlerts","orderAlerts")}
 }

@@ -14,6 +14,7 @@ TEMPLATES={
  "exobiology":("survey-instruments.html","Exobiology preview"),
  "own":("ship-combat-showcase.html","Own ship preview"),
  "target":("ship-combat-showcase.html","Target preview"),
+ "targetLoadout":("target-loadout.html","Target loadout preview"),
  "bounties":("ship-combat-showcase.html","Bounties preview"),
  "carrier":("carrier-showcase.html","Fleet carrier director"),
  "logistics":("logistics-showcase.html","Colonization logistics"),

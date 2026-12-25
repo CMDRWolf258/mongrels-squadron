@@ -76,7 +76,7 @@ layout["panels"]["alerts"]["visible"]=False
 assert "factionAlerts" not in capture_panels(app,None,selected=keys)
 layout["panels"]["alerts"]["visible"]=True
 app.target_scan_status={"phase":"capturing"}
-assert not any(k in capture_panels(app,None,selected=keys) for k in keys[1:] if k!="bounties")
+assert capture_panels(app,None,selected=keys)==OFFLINE
 app.target_scan_status={}
 # Wider transport must be explicit and still fail closed.
 box=LatestFrame(limit=UNIFIED_MAX_BYTES)
@@ -330,6 +330,60 @@ with tempfile.TemporaryDirectory() as directory:
     del state["status"]
     if old_source is None: del state["source"]
     else: state["source"]=old_source
+    # Exercise the real backend with synthetic images; no Elite process,
+    # screenshot access, OCR model, or Windows display is needed for this regression.
+    sys.path.insert(0,str(root/"downloads/mongrel-hud"))
+    import mongrel_hud as hud
+    from unittest.mock import patch
+    import threading
+    class FakeFrame:
+        size=(10,10);mode="RGB"
+        def tobytes(self):return b"same-frame"
+    scanner=hud.MongrelHudApp.__new__(hud.MongrelHudApp)
+    scanner.lock=RLock();scanner.ocr_lock=RLock()
+    scanner.ocr_status={"ready":True};scanner.target_scan_finish=threading.Event()
+    scanner.last_scout_success_monotonic=time.monotonic()
+    scanner.snapshot=SimpleNamespace(connected=True,data={
+        "source":"standalone-scout-hud-compatibility","sessionId":"fixture-session",
+        "supportedCapabilities":["combatTarget"],"system":{"name":"Fixture","address":1},
+        "target":{"source":"standalone_live_ship_targeted","locked":True,"pilotName":"Contact","ship":"Chieftain",
+                  "systemName":"Fixture","systemAddress":1,"timestamp":datetime.now(timezone.utc).isoformat()}})
+    scanner.recent_targets=[]
+    scanner._ocr_engine_ready=lambda:object()
+    calls=[]
+    scanner._ocr_modules_from_image=lambda frame,engine:(calls.append(frame) or ["Rail Gun","Rail Gun"])
+    scope=scanner._scan_target_scope()
+    assert scope
+    def reset_scan():
+        scanner.target_scan_finish.clear()
+        scanner.target_scan_status={"active":True,"phase":"capturing","targetKey":scope[-1],"scope":scope,"framesCaptured":0}
+    def run_scan():
+        scanner._run_target_scan(scope[-1],dict(scanner.snapshot.data["target"]),scope)
+    reset_scan();scanner._foreground_capture=lambda:FakeFrame()
+    with patch.object(hud,"deck_active_window",return_value=1),patch.object(hud,"TARGET_SCAN_DURATION",.02),patch.object(hud,"TARGET_SCAN_FRAMES",3):
+        run_scan()
+        assert len(calls)==1 and scanner.target_scan_status["framesCaptured"]==3
+        assert scanner.target_loadout_observation()["state"]=="OBSERVED"
+        reset_scan()
+        def finish_capture():
+            scanner.finish_target_scan()
+            return FakeFrame()
+        scanner._foreground_capture=finish_capture
+        run_scan()
+        assert scanner.target_scan_status["framesCaptured"]==1
+        reset_scan()
+        def changed_capture():
+            scanner.snapshot.data["target"]["pilotName"]="Different"
+            return FakeFrame()
+        scanner._foreground_capture=changed_capture
+        run_scan()
+        assert scanner.target_scan_status["phase"]=="error"
+        assert scanner.target_loadout_observation()["state"]=="READY"
+        assert scanner.target_intel() is None
+        scanner.snapshot.data["target"]["pilotName"]="Contact"
+        scanner.snapshot.data["target"]["locked"]=False
+        assert scanner.target_loadout_observation() is None
+    print("Target scan: duplicate OCR reuse, early finish, changed-target rejection and locked-target scope passed")
     if "--offline" in sys.argv: raise SystemExit(0)
     # Exercise the actual Qt editor without requiring gameplay.
     from PySide6.QtWidgets import QApplication
@@ -374,7 +428,7 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","target"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","target"]
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
         assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion","discoveryLogMotion"))
         print(json.dumps(result),flush=True)
@@ -518,6 +572,32 @@ with tempfile.TemporaryDirectory() as directory:
         finally:
             if proc.poll() is None: proc.kill();proc.wait(timeout=10)
             if not proc.stdin.closed:proc.stdin.close()
+    # The new independent loadout window receives only categorized readings,
+    # stays idle before a scan, and must discard the previous target on loss.
+    loadcfg=defaults();loadcfg["enabled"]=True
+    save(path,replace_panel(loadcfg,"combat","targetLoadout",{"visible":True,"width":.35,"height":.60,"scale":1.0}))
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","combat"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    events=Queue();backlog=[]
+    Thread(target=read,daemon=True).start()
+    try:
+        load={"state":"READING","pilotName":"Synthetic contact","ship":"Chieftain","groups":{
+            "offense":[{"name":"Rail Gun","count":2}],"defense":[],"special":[]}}
+        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout"],"targetLoadout":load}
+        send(packet)
+        wait("targetLoadout_frame",visible=True,state="READING",rows=[["offense","Rail Gun",2]],omitted=0)
+        load={**load,"state":"OBSERVED","groups":{**load["groups"],"defense":[{"name":"Shield Booster","count":3}]}}
+        send({**packet,"targetLoadout":load})
+        wait("targetLoadout_frame",visible=True,state="OBSERVED",rows=[["offense","Rail Gun",2],["defense","Shield Booster",3]],omitted=0)
+        send({**packet,"targetLoadout":{**load,"pilotName":"New contact","state":"READY","groups":{}}})
+        wait("targetLoadout_frame",visible=True,state="READY",rows=[],omitted=0)
+        send(OFFLINE)
+        wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
+        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
     # Four dedicated instruments alone (no DSS or Navigation) must render,
     # verify health and clear on disconnect using the actual native child.
     cfg=defaults();cfg["enabled"]=True

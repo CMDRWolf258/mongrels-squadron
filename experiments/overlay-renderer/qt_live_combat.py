@@ -223,3 +223,64 @@ class BountyPanel(MiningPanel):
             self.finish_presentation(self.kind,same,scope)
             self.report(event="bounties_frame",visible=self.widget.isVisible(),values=observed["values"])
         self.page.runJavaScript(script,0,done)
+
+
+def loadout_html(root):
+    html=(root/"experiments/overlay-renderer/target-loadout.html").read_text(encoding="utf-8")
+    start=html.index("renderLoadout({connected:true")
+    end=html.index("</script>",start)
+    return (html[:start]+"renderLoadout({connected:false});\n"+html[end:]).replace(
+        '<div class="preview">SYNTHETIC PREVIEW</div>',"")
+
+class TargetLoadoutPanel(MiningPanel):
+    kind="targetLoadout"
+    title="Mongrel HUD | Advanced Target Loadout"
+    template=staticmethod(loadout_html)
+
+    def on_load(self,ok):
+        if not ok: self.shutdown("target_loadout_page_load_failed",True);return
+        self.loaded=True
+        self.page.setVisible(True)
+        self.report(event=self.kind+"_ready",visible=self.widget.isVisible())
+
+    def tick(self,frame):
+        if not self.loaded:return
+        projected=project(frame,self.kind)
+        data=projected.get(self.kind)
+        scope=(frame.get("currentSystem"),data["pilotName"],data["ship"]) if data else None
+        self.begin_presentation(frame,self.kind,scope!=self.body,strict=True)
+        if self.pending:
+            if time.monotonic()-self.started>2:self.shutdown(self.kind+"_render_timeout",True)
+            return
+        signature=(projected,frame.get("currentSystem"))
+        if signature==self.last:return
+        self.pending,self.started=True,time.monotonic()
+        self.page.setVisible(True)
+        raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
+        def done(raw):
+            self.pending=False
+            if self.box.closed:self.hide();return
+            try:
+                observed=json.loads(raw)
+                expected_rows=[[k,r["name"],r["count"]] for k,rows in (data or {}).get("groups",{}).items() for r in rows]
+                totals=[[k,sum(r["count"] for r in rows)] for k,rows in (data or {}).get("groups",{}).items() if rows]
+                omitted=observed["omitted"]
+                if (type(omitted) is not int or not 0<=omitted<=len(expected_rows)
+                        or observed["rows"]!=expected_rows[:len(expected_rows)-omitted] or observed["totals"]!=totals
+                        or observed["state"]!=((data or {}).get("state") or "STANDBY")
+                        or observed["pilot"]!=((data or {}).get("pilotName") or "—")
+                        or observed["ship"]!=((data or {}).get("ship") or "")
+                        or type(observed["fits"]) is not bool):
+                    raise ValueError("loadout_render_mismatch")
+            except (ValueError,TypeError,AttributeError,KeyError):
+                self.shutdown(self.kind+"_invalid_render",True);return
+            latest=self.box.current()
+            same=(project(latest,self.kind),latest.get("currentSystem"))==signature
+            before=self.view.zoomFactor()
+            if not self.fit_frame(observed):
+                self.last=signature if same and before<=.5 else None
+                return
+            self.last=signature if same else None
+            self.finish_presentation(self.kind,same,scope)
+            self.report(event=self.kind+"_frame",state=observed["state"],visible=self.widget.isVisible(),rows=observed["rows"],omitted=omitted)
+        self.page.runJavaScript("renderLoadout(JSON.parse("+json.dumps(raw)+"))",0,done)

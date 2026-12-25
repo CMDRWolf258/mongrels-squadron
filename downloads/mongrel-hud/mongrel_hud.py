@@ -3565,6 +3565,7 @@ class MongrelHudApp:
         self.ocr_init_lock = threading.Lock()
         self.ocr_engine: Any = None
         self.ocr_status = {"available": OCR_AVAILABLE, "ready": False, "error": "" if OCR_AVAILABLE else "ocr_unavailable"}
+        self.target_scan_finish = threading.Event()
         self.target_scan_status = {"active": False, "phase": "idle", "progress": 0, "message": "Ready", "error": ""}
         self.recent_targets: list[dict[str, Any]] = []
         self.restored_target_until = 0.0
@@ -5953,21 +5954,22 @@ class MongrelHudApp:
     def _foreground_capture() -> Any:
         if os.name != "nt" or ImageGrab is None:
             raise RuntimeError("screen_capture_unavailable")
-        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        hwnd = deck_active_window()
         if not hwnd:
-            raise RuntimeError("foreground_window_unavailable")
+            raise RuntimeError("elite_not_in_foreground")
         rect = wintypes.RECT()
         if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
             raise RuntimeError("foreground_window_rect_failed")
         if rect.right <= rect.left or rect.bottom <= rect.top:
             raise RuntimeError("foreground_window_rect_invalid")
-        image = ImageGrab.grab(bbox=(rect.left, rect.top, rect.right, rect.bottom), all_screens=True)
-        width, height = image.size
+        width, height = rect.right-rect.left, rect.bottom-rect.top
         left = max(0, min(width - 1, round(width * TARGET_CAPTURE_REGION[0])))
         top = max(0, min(height - 1, round(height * TARGET_CAPTURE_REGION[1])))
         right = max(left + 1, min(width, round(width * TARGET_CAPTURE_REGION[2])))
         bottom = max(top + 1, min(height, round(height * TARGET_CAPTURE_REGION[3])))
-        crop = image.crop((left, top, right, bottom))
+        crop = ImageGrab.grab(bbox=(rect.left+left, rect.top+top, rect.left+right, rect.top+bottom), all_screens=True)
+        if deck_active_window() != hwnd:
+            raise RuntimeError("elite_focus_changed")
         if crop.width > 1600:
             ratio = 1600.0 / crop.width
             crop = crop.resize((1600, max(1, round(crop.height * ratio))))
@@ -6012,8 +6014,9 @@ class MongrelHudApp:
         if not key:
             return None
         with self.lock:
+            scope=self._scan_target_scope()
             for row in self.recent_targets:
-                if row.get("key") == key:
+                if scope and scope[-1]==key and row.get("scope")==scope:
                     return json.loads(json.dumps(row))
         return None
 
@@ -6027,16 +6030,70 @@ class MongrelHudApp:
             status["ocr"] = dict(self.ocr_status)
             return status
 
-    def start_target_scan(self) -> dict[str, Any]:
-        state = self.scout_state()
-        target = state.get("target") if isinstance(state.get("target"), dict) else {}
-        key = self.target_identity(target)
-        if not key:
-            raise ValueError("target_required")
+    def _scan_target_scope(self):
+        # Called under the HUD lock; refuse ambiguous, stale, or disconnected targets.
+        state = self.snapshot.data
+        target = state.get("target") or {}
+        system = state.get("system") or {}
+        if not isinstance(target,dict) or not isinstance(system,dict): return None
+        if not self.snapshot.connected or time.monotonic()-getattr(self,"last_scout_success_monotonic",0) > 5:
+            return None
+        if target.get("locked") is not True or not target.get("pilotName") or not target.get("ship"):
+            return None
+        if state.get("source") == "standalone-scout-hud-compatibility":
+            try:
+                stamp = datetime.fromisoformat(str(target.get("timestamp")).replace("Z","+00:00"))
+                age = (datetime.now(timezone.utc)-stamp).total_seconds()
+            except (ValueError, TypeError):
+                return None
+            if ("combatTarget" not in (state.get("supportedCapabilities") or [])
+                    or "combatTarget" in (state.get("unsupportedCapabilities") or [])
+                    or target.get("source") != "standalone_live_ship_targeted"
+                    or not 0 <= age <= 120 or not system.get("address")
+                    or str(system.get("address")) != str(target.get("systemAddress"))
+                    or not system.get("name")
+                    or str(system.get("name")).casefold() != str(target.get("systemName")).casefold()):
+                return None
+        if not state.get("sessionId"):
+            return None
+        return [str(state["sessionId"]), str(system.get("address") or system.get("name") or ""), self.target_identity(target)]
+
+    def target_loadout_observation(self):
         with self.lock:
+            scope = self._scan_target_scope()
+            if not scope:
+                return None
+            t = self.snapshot.data["target"]
+            base = {"pilotName":str(t["pilotName"]), "ship":str(t["ship"])}
+            scan = self.target_scan_status
+            if scan.get("scope")==scope and scan.get("phase") in ("capturing","reading","aborting","error"):
+                phase=scan["phase"]
+                return {**base,"state":"READING" if phase in ("capturing","reading") else "FAILED",
+                        "groups":scan.get("groups",{}) if phase=="reading" else {}}
+            for row in self.recent_targets:
+                if row.get("scope")==scope:
+                    return {**base,"state":"OBSERVED","groups":row["groups"]}
+            return {**base,"state":"READY","groups":{}}
+
+    def finish_target_scan(self):
+        with self.lock:
+            if self.target_scan_status.get("phase") == "capturing":
+                self.target_scan_finish.set()
+                self.target_scan_status["message"] = "FINISHING CAPTURE"
+            return self.scan_status_snapshot()
+
+    def start_target_scan(self) -> dict[str, Any]:
+        with self.lock:
+            scope = self._scan_target_scope()
+            if not scope:
+                raise ValueError("locked_identified_target_required")
+            target = dict(self.snapshot.data["target"])
+            key = scope[-1]
             if self.target_scan_status.get("active"):
                 raise ValueError("target_scan_active")
+            self.target_scan_finish.clear()
             self.target_scan_status = {
+                "scope": scope,
                 "active": True,
                 "phase": "capturing",
                 "progress": 0,
@@ -6051,21 +6108,37 @@ class MongrelHudApp:
                 "framesRead": 0,
                 "analyzedFrames": 0,
             }
-        threading.Thread(target=self._run_target_scan, args=(key, dict(target)), name="MongrelHudTargetScan", daemon=True).start()
+        threading.Thread(target=self._run_target_scan, args=(key, dict(target), scope), name="MongrelHudTargetScan", daemon=True).start()
         return self.scan_status_snapshot()
 
-    def _run_target_scan(self, target_key: str, target: dict[str, Any]) -> None:
+    def _run_target_scan(self, target_key: str, target: dict[str, Any], scope: list[str]) -> None:
         try:
-            engine = self._ocr_engine_ready()
-            if engine is None:
-                raise RuntimeError(self.ocr_status.get("error") or "ocr_unavailable")
+            # Even a cold OCR startup should not delay collecting the scroll.
+            # The single worker initializes the engine while capture proceeds.
+            engine = None
 
             recognized_by_index: dict[int, list[str]] = {}
             futures = []
             frames_captured = 0
+            previous_digest = None
+            previous_modules = []
+            def require_same_target():
+                with self.lock:
+                    if self._scan_target_scope() != scope:
+                        raise RuntimeError("target_changed_during_capture")
 
             def analyze_frame(index: int, frame: Any) -> list[str]:
-                modules = self._ocr_modules_from_image(frame, engine)
+                nonlocal previous_digest, previous_modules, engine
+                if engine is None:
+                    engine = self._ocr_engine_ready()
+                    if engine is None:
+                        raise RuntimeError(self.ocr_status.get("error") or "ocr_unavailable")
+                digest = (frame.size, frame.mode, hashlib.sha256(frame.tobytes()).digest())
+                if digest == previous_digest:
+                    modules = previous_modules
+                else:
+                    modules = self._ocr_modules_from_image(frame, engine)
+                    previous_digest, previous_modules = digest, modules
                 if modules:
                     recognized_by_index[index] = modules
                 ordered_frames = [recognized_by_index[key] for key in sorted(recognized_by_index)]
@@ -6075,6 +6148,7 @@ class MongrelHudApp:
                 with self.lock:
                     if (
                         self.target_scan_status.get("active")
+                        and self.target_scan_status.get("phase") in ("capturing","reading")
                         and self.target_scan_status.get("targetKey") == target_key
                     ):
                         analyzed = int(self.target_scan_status.get("analyzedFrames") or 0) + 1
@@ -6090,7 +6164,7 @@ class MongrelHudApp:
                             )
                             self.target_scan_status["progress"] = min(
                                 98,
-                                72 + round((analyzed / max(1, TARGET_SCAN_FRAMES)) * 26),
+                                72 + round((analyzed / max(1, self.target_scan_status["framesCaptured"])) * 26),
                             )
                 return modules
 
@@ -6098,24 +6172,48 @@ class MongrelHudApp:
             # OCR worker analyzes earlier frames. This turns the old
             # capture-then-read pipeline into capture-and-read, so most of the
             # tactical result is ready when the overlay returns.
-            time.sleep(0.22)
+            time.sleep(0.45)
+            if not deck_active_window():
+                with self.lock:
+                    self.target_scan_status["message"]="RETURN TO ELITE TO SCAN"
+                deadline=time.monotonic()+3
+                while not deck_active_window():
+                    require_same_target()
+                    if time.monotonic()>=deadline:
+                        raise RuntimeError("elite_not_in_foreground")
+                    time.sleep(.05)
+                with self.lock:
+                    self.target_scan_status["message"]="SCANNING — SCROLL / PAUSE"
             started = time.monotonic()
             capture_interval = TARGET_SCAN_DURATION / max(1, TARGET_SCAN_FRAMES - 1)
             with ThreadPoolExecutor(max_workers=1, thread_name_prefix="MongrelHudTargetOCR") as executor:
-                for index in range(TARGET_SCAN_FRAMES):
-                    if index:
-                        next_at = started + (index * capture_interval)
-                        remaining = next_at - time.monotonic()
-                        if remaining > 0:
-                            time.sleep(remaining)
-                    frame = self._foreground_capture()
-                    frames_captured += 1
-                    futures.append(executor.submit(analyze_frame, index, frame))
+                try:
+                    for index in range(TARGET_SCAN_FRAMES):
+                        if index:
+                            next_at = started + (index * capture_interval)
+                            remaining = next_at - time.monotonic()
+                            if remaining > 0 and self.target_scan_finish.wait(remaining):
+                                break
+                            if self.target_scan_finish.is_set():
+                                break
+                        require_same_target()
+                        frame = self._foreground_capture()
+                        require_same_target()
+                        frames_captured += 1
+                        futures.append(executor.submit(analyze_frame, index, frame))
+                        with self.lock:
+                            self.target_scan_status["framesCaptured"] = frames_captured
+                            self.target_scan_status["progress"] = round(
+                                (frames_captured / TARGET_SCAN_FRAMES) * 70
+                            )
+                except Exception:
+                    # Restore the HUD immediately on an interrupted scan;
+                    # discard queued OCR and wait only for any in-flight call.
                     with self.lock:
-                        self.target_scan_status["framesCaptured"] = frames_captured
-                        self.target_scan_status["progress"] = round(
-                            (frames_captured / TARGET_SCAN_FRAMES) * 70
-                        )
+                        self.target_scan_status.update(phase="aborting",message="SCAN STOPPED",groups={})
+                    for future in futures:
+                        future.cancel()
+                    raise
 
                 # Capturing is over, so HUD overlays can reappear immediately.
                 # Any already-recognized tactical groups become visible while
@@ -6150,6 +6248,7 @@ class MongrelHudApp:
             frames_read = len(recognized_frames)
             row = {
                 "key": target_key,
+                "scope": scope,
                 "pilotName": str(target.get("pilotName") or ""),
                 "ship": str(target.get("ship") or ""),
                 "faction": str(target.get("faction") or ""),
@@ -6174,6 +6273,7 @@ class MongrelHudApp:
                 self.target_scan_status = {
                     "active": False,
                     "phase": "complete",
+                    "scope": scope,
                     "progress": 100,
                     "message": (
                         f"{tactical_count} TACTICAL MODULES · {frames_read}/{frames_captured} FRAMES"
@@ -6194,6 +6294,7 @@ class MongrelHudApp:
                 self.target_scan_status = {
                     "active": False,
                     "phase": "error",
+                    "scope": scope,
                     "progress": 0,
                     "message": "LOADOUT SCAN FAILED",
                     "error": str(exc)[:120],
@@ -8318,6 +8419,7 @@ class MongrelHudApp:
             scan.get("active")
             and key
             and str(scan.get("targetKey") or "") == key
+            and scan.get("scope")==self._scan_target_scope()
             and any(scan_groups.get(category) for category in ("offense", "defense", "special"))
         ):
             return {
@@ -11938,7 +12040,10 @@ def make_handler(app: MongrelHudApp):
                     ids = values if isinstance(values, list) else [body.get("alertId")]
                     result = app.acknowledge_alerts(ids)
                 elif path == "/api/target-scan":
-                    result = {"ok": True, "scan": app.start_target_scan()}
+                    action = body.get("action","start")
+                    if action not in ("start","finish"):
+                        raise ValueError("invalid_scan_action")
+                    result = {"ok": True, "scan": app.finish_target_scan() if action=="finish" else app.start_target_scan()}
                 elif path == "/api/site-center":
                     result = {"ok": True, "site": app.set_site_center(int(body.get("siteNumber") or 0), str(body.get("commodity") or ""))}
                 elif path == "/api/location-select":
