@@ -155,7 +155,7 @@ f=current("rhino_observed")
 assert "mining" not in f["presentationPanels"] and "miningPresentation" not in f and "miningNavigation" not in f
 app.layout_snapshot=lambda:{"masterVisible":True,"panels":{"surface":{"visible":False}}}
 f=current("rhino_observed")
-assert "mining" not in f["presentationPanels"] and "miningPresentation" not in f and "miningNavigation" not in f
+assert "mining" in f["presentationPanels"] and f["miningPresentation"]=="active"
 assert "mining" not in capture_panels(app,None,selected=())["presentationPanels"]
 # Transport separately enforces standby stripping and permission.
 active={**f0,"miningPresentation":"active"}

@@ -8,22 +8,20 @@ from PySide6.QtCore import Qt,QTimer,QRectF,QPointF,Signal
 from PySide6.QtGui import QColor,QBrush,QPen,QPainter,QFont
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFormLayout,
     QComboBox,QCheckBox,QSpinBox,QLabel,QPushButton,QMessageBox,QGraphicsScene,QGraphicsView,
-    QSplitter,QScrollArea)
+    QSplitter,QScrollArea,QMenu,QInputDialog,QFileDialog)
 from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,panel_defaults,
-    load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT)
+    load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT,TITLES)
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
 from studio_activity import load as load_activity,save as save_activity
 from studio_geometry import screen_at,move_panel,resize_panel
 from studio_startup import announce_ready,ready_path
+import studio_library as library
+from copy import deepcopy
 
 ROOT=asset_root()
-TITLES=dict(zip(PANELS,("Route Director","Mining compasses","Exploration Target Director",
-    "Own ship","Target intelligence","Fleet Carrier Director","Colonization logistics",
-    "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
-    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log","Target Loadout","Mining Intel","Notes","Route Itinerary")))
 
 def screen_snapshot():
     app=QApplication.instance()
@@ -266,12 +264,13 @@ class Studio(QWidget):
         self.hud_profile=profile
         self.root=root
         self.screen_provider=screens
-        self.baseline=load(path)
-        self.draft=load(path)
-        self.baseline_opacity=load_opacity(path)
-        self.draft_opacity=load_opacity(path)
-        self.baseline_activity=load_activity(path)
-        self.draft_activity=load_activity(path)
+        saved=library.current(path)
+        self.baseline=saved["layout"]
+        self.draft=deepcopy(self.baseline)
+        self.baseline_opacity=saved["opacity"]
+        self.draft_opacity=deepcopy(self.baseline_opacity)
+        self.baseline_activity=saved["activity"]
+        self.draft_activity=deepcopy(self.baseline_activity)
         self.loading=False
         self.guide=None
         self.setWindowTitle("Mongrel Overlay Studio" if profile else "Mongrel Overlay Studio | Development preview")
@@ -329,6 +328,15 @@ class Studio(QWidget):
         self.map.edited.connect(self.map_edited)
         reset=QPushButton("Reset selected instrument")
         reset.clicked.connect(self.reset_selected);controls.addWidget(reset)
+        self.library_button=QPushButton("Layout library")
+        self.library_button.setToolTip("Save separate display setups, copy profiles, import/export and restore backups.")
+        self.library_menu=QMenu(self.library_button)
+        for title,handler in (("Save named layout…",self.save_named_layout),("Load named layout…",self.load_named_layout),
+                              ("Copy selected profile…",self.copy_selected_profile),("Recommended starting layout…",self.recommended_layout),
+                              ("Export layout set…",self.export_layout_set),("Import layout set…",self.import_layout_set),
+                              ("Restore previous layout…",self.restore_layout_history)):
+            self.library_menu.addAction(title,handler)
+        self.library_button.setMenu(self.library_menu);controls.addWidget(self.library_button)
         # Scroll only the editor controls. The preview and save/revert footer
         # stay outside the scroll area, including on 768px work areas.
         self.controls_scroll=QScrollArea()
@@ -577,10 +585,110 @@ class Studio(QWidget):
         self.draft_activity=deepcopy(self.baseline_activity)
         self.populate()
 
+    def draft_bundle(self):
+        return library.bundle(self.draft,self.draft_opacity,self.draft_activity)
+
+    def baseline_bundle(self):
+        return library.bundle(self.baseline,self.baseline_opacity,self.baseline_activity)
+
+    def load_bundle_as_draft(self,value):
+        # No disk mutation or renderer change until the regular Save/Apply.
+        clean=library.validate(value)
+        self.draft=clean["layout"];self.draft_opacity=clean["opacity"];self.draft_activity=clean["activity"]
+        self.close_guide();self.populate()
+
+    def confirm_replace_draft(self):
+        return self.draft_bundle()==self.baseline_bundle() or QMessageBox.question(
+            self,"Replace unsaved draft?","Your saved settings will not change until Save and apply layout. Replace these unsaved edits?",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)==QMessageBox.StandardButton.Yes
+
+    def document_error(self,exc):
+        QMessageBox.warning(self,"Layout library",str(exc))
+
+    def save_named_layout(self):
+        name,ok=QInputDialog.getText(self,"Save named layout","Layout name (for example, Serenity or Laptop):")
+        if not ok:return
+        try:
+            target=library.named_path(self.path,name)
+            if target.exists() and QMessageBox.question(self,"Replace saved layout?",f"Replace the named layout {target.stem}?",
+                    QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)!=QMessageBox.StandardButton.Yes:return
+            library.write(target,self.draft_bundle())
+            self.status.setText(f"Named layout saved: {target.stem} · active layout unchanged.")
+        except (OSError,ValueError,TypeError,RecursionError) as exc:self.document_error(exc)
+
+    def choose_layout(self,paths,title,description):
+        if not paths:
+            QMessageBox.information(self,title,"No saved layouts are available yet.");return None
+        names=[p.stem for p in paths]
+        name,ok=QInputDialog.getItem(self,title,description,names,0,False)
+        return paths[names.index(name)] if ok and name in names else None
+
+    def load_layout_file(self,target):
+        if target is None:return
+        try:
+            value=library.read(target)
+            if self.confirm_replace_draft():
+                self.load_bundle_as_draft(value)
+                self.status.setText("Layout loaded as a draft · Save and apply when ready.")
+        except (OSError,ValueError,TypeError,RecursionError) as exc:self.document_error(exc)
+
+    def load_named_layout(self):
+        self.load_layout_file(self.choose_layout(library.named_sets(self.path),"Load named layout","Select a saved display setup:"))
+
+    def restore_layout_history(self):
+        self.load_layout_file(self.choose_layout(library.history(self.path),"Restore previous layout","Choose a pre-change snapshot (UTC, newest first):"))
+
+    def export_layout_set(self):
+        name,_=QFileDialog.getSaveFileName(self,"Export layout set","Mongrel-layout.json","Layout sets (*.json)")
+        if not name:return
+        try:
+            if Path(name).resolve().parent==self.path.resolve().parent:
+                raise ValueError("Export to a separate folder, not the live HUD settings folder.")
+            library.write(Path(name),self.draft_bundle())
+            self.status.setText("Layout set exported · contains overlay configuration only.")
+        except (OSError,ValueError,TypeError,RecursionError) as exc:self.document_error(exc)
+
+    def import_layout_set(self):
+        name,_=QFileDialog.getOpenFileName(self,"Import layout set","","Layout sets (*.json)")
+        if name:self.load_layout_file(Path(name))
+
+    def copy_selected_profile(self):
+        source,_=self.selection()
+        choices=[p for p in PROFILES if p!=source]
+        labels={"combat":"Combat","surface":"Surface mining","navigation":"Navigation","exploration":"Exploration"}
+        name,ok=QInputDialog.getItem(self,"Copy profile",f"Copy {labels[source]} into (replaces the destination draft):",[labels[p] for p in choices],0,False)
+        if not ok:return
+        destination=next(p for p in choices if labels[p]==name)
+        try:
+            clean=library.copy_profile(self.draft_bundle(),source,destination)
+            self.load_bundle_as_draft(clean)
+            self.profile.setCurrentIndex(self.profile.findData(destination))
+            self.status.setText(f"{labels[source]} copied into {name} draft · Save and apply when ready.")
+        except (ValueError,TypeError) as exc:self.document_error(exc)
+
+    def recommended_layout(self):
+        profile,_=self.selection()
+        modes=["Wide / ultrawide","Compact / laptop"]
+        name,ok=QInputDialog.getItem(self,"Recommended starting layout",
+            "Choose a starting layout for the selected profile. This replaces only that profile's draft visibility, positions and sizes.",modes,0,False)
+        if not ok:return
+        try:
+            clean=library.starter_profile(self.draft_bundle(),profile,"wide" if name==modes[0] else "compact")
+            self.load_bundle_as_draft(clean)
+            self.status.setText("Starting layout loaded as draft · adjust positions before Save and apply.")
+        except (ValueError,TypeError) as exc:self.document_error(exc)
+
     def commit(self):
         try:
-            # Keep the original layout schema byte-compatible with old
-            # releases. Save each independently and record only what succeeded.
+            # Save the complete previous settings before any companion is
+            # changed. Library files remain separate from rollback formats.
+            before=self.baseline_bundle();after=self.draft_bundle()
+            if before!=after:
+                validate_runtime_profiles(after["layout"])
+                if library.current(self.path)!=before:
+                    raise ValueError("Saved layout changed outside Studio. Close and reopen Studio before applying edits.")
+                library.backup(self.path,before)
+            # Record only components that were successfully saved.
             if self.draft!=self.baseline: self.baseline=save(self.path,self.draft)
             if self.draft_opacity!=self.baseline_opacity:
                 self.baseline_opacity=save_opacity(self.path,self.draft_opacity)

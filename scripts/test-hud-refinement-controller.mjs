@@ -27,8 +27,10 @@ assert.ok(profileIndex>=0&&profileIndex<drawerIndex&&drawerIndex<navIndex,
 const drawer=html.slice(drawerIndex,navIndex);
 assert.match(drawer,/<summary class="overlay-options-button">/);
 assert.match(drawer,/OVERLAY OPTIONS/);
-assert.match(drawer,/<h2>OVERLAY LAYOUT<\/h2>/);
-assert.match(drawer,/<h2>NAVIGATION OVERLAYS<\/h2>/);
+assert.match(drawer,/<h2>LEGACY LAYOUT<\/h2>/);
+assert.match(drawer,/<h2>ADVANCED OVERLAYS<\/h2>/);
+assert.match(drawer,/<details id="legacyOverlayOptions"/);
+assert.match(drawer,/<h2>LEGACY NAVIGATION OVERLAYS<\/h2>/);
 assert.match(drawer,/data-panel-visible="navcourse"/);
 assert.match(drawer,/data-panel-visible="surveyor_bio"/);
 assert.match(drawer,/id="layoutReset"/);
@@ -136,3 +138,51 @@ assert.match(script,/\["ravenCartPanel","commoditySourcingPanel"\]\.forEach\(id=
 assert.match(drawer,/data-panel-profile="colonization"/);
 assert.match(drawer,/data-panel-visible="colonization"/);
 assert.match(html,/id="ownShipObservation"/);
+
+// Actual controller functions: capability detection, stable polling DOM,
+// current profile and ten-window budget, escaped labels and exact writes.
+const advancedNodes={};
+function advancedEl(id){
+  if(!advancedNodes[id]){
+    let content="",writes=0;
+    advancedNodes[id]={hidden:false,disabled:false,open:false,textContent:"",
+      get innerHTML(){return content},set innerHTML(value){content=value;writes++},
+      get writes(){return writes},classList:{toggle(){}},setAttribute(){}};
+  }return advancedNodes[id];
+}
+const advancedFixture={available:true,profile:"combat",count:10,limit:10,revision:"a".repeat(64),configured:true,
+  rendererEnabled:true,rendererStatus:"running",studioBusy:false,legacyDisabled:true,
+  groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship <safe>",visible:true,scale:1,mode:"intelligent"},{key:"targetLoadout",label:"Target Loadout",visible:false,scale:1.125}]}]};
+let calls=[];
+const advScope={state:{profile:"combat",layout:{masterVisible:true}},el:advancedEl,
+  setText:(node,v)=>node.textContent=v,escapeHtml,escapeAttr:escapeHtml,
+  mutate:async(path,body)=>{calls.push([path,body]);return {advancedLayout:{...advancedFixture,revision:"b".repeat(64),count:9}}},load:async()=>{}};
+vm.createContext(advScope);
+const advStart=script.indexOf("var advancedShowAll="),advEnd=script.indexOf("function renderLayoutControls(",advStart);
+vm.runInContext(script.slice(advStart,advEnd),advScope);
+advScope.renderAdvancedLayout();
+assert.equal(advancedEl("advancedOverlayCard").hidden,true);
+assert.equal(advancedEl("legacyOverlayOptions").open,true);
+advScope.state.advancedLayout=advancedFixture;advScope.renderAdvancedLayout();
+assert.equal(advancedEl("advancedOverlayCard").hidden,false);
+assert.equal(advancedEl("legacyOverlayOptions").open,false);
+assert.equal(advancedEl("advancedCount").textContent,"10 / 10");
+assert.match(advancedEl("advancedPanelRows").innerHTML,/Own Ship &lt;safe&gt;/);
+assert.doesNotMatch(advancedEl("advancedPanelRows").innerHTML,/targetLoadout/);
+const priorWrites=advancedEl("advancedPanelRows").writes;
+advScope.renderAdvancedLayout();assert.equal(advancedEl("advancedPanelRows").writes,priorWrites);
+advScope.advancedShowAll=true;advScope.renderAdvancedLayout();
+assert.match(advancedEl("advancedPanelRows").innerHTML,/data-advanced-visible="targetLoadout"[^>]+disabled/);
+assert.match(advancedEl("advancedPanelRows").innerHTML,/112.5%/);
+await advScope.updateAdvancedLayout("panel",{panel:"own",changes:{visible:false}});
+assert.equal(calls.length,1);
+assert.equal(calls[0][0],"/api/advanced-overlays");
+assert.equal(calls[0][1].profile,"combat");assert.equal(calls[0][1].revision,"a".repeat(64));
+assert.equal(calls[0][1].panel,"own");assert.equal(calls[0][1].changes.visible,false);
+advScope.state.profile="navigation";advScope.renderAdvancedLayout();
+assert.equal(advancedEl("advancedRendererToggle").disabled,true);
+await advScope.updateAdvancedLayout("panel",{panel:"own",changes:{visible:true}});assert.equal(calls.length,1);
+advScope.state.profile="combat";advScope.state.advancedLayout={...advancedFixture,studioBusy:true};advScope.renderAdvancedLayout();
+assert.equal(advancedEl("advancedOpenStudio").disabled,true);
+assert.match(advancedEl("advancedRendererState").textContent,/close Studio/);
+console.log("Advanced controller model: independent selection, revision and profile guard, limit, stable DOM and Studio ownership passed");

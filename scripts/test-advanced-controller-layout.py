@@ -1,0 +1,106 @@
+"""One authoritative Advanced controller model, safe history and portable sets."""
+from pathlib import Path
+from types import SimpleNamespace
+from threading import RLock,Lock,Event
+from copy import deepcopy
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import json
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
+import studio_layout as sl
+import studio_opacity as so
+import studio_activity as sa
+import studio_library as library
+from advanced_controller import view,apply
+from studio_supervisor import StudioSupervisor
+
+def reject(fn,match=None):
+    try:fn()
+    except (ValueError,OSError,TypeError) as exc:
+        if match:assert match in str(exc),exc
+    else:raise AssertionError("invalid edit accepted")
+
+with TemporaryDirectory() as tmp:
+    path=Path(tmp)/"studio.json"
+    original=sl.replace_panel(sl.defaults(),"combat","targetLoadout",{"visible":True,"x":.42,"scale":1.2,"appearance":"glass"})
+    original=sl.replace_panel(original,"exploration","notes",{"visible":True,"x":.63})
+    original["enabled"]=True
+    sl.save(path,original)
+    opacity=so.defaults();opacity["combat"]["targetLoadout"]=.55;so.save(path,opacity)
+    activity=sa.defaults();activity["combat"]["targetLoadout"]="intelligent";sa.save(path,activity)
+    old=library.current(path);old_legacy={"masterVisible":True,"panels":{"subsystems":{"visible":False},"own":{"visible":False}}}
+    controls=SimpleNamespace(lock=Lock(),editor_worker=None,studio=None,editor_status="")
+    app=SimpleNamespace(store=SimpleNamespace(lock=RLock(),data={"profile":"combat"}),candidate_controls=controls,layout_snapshot=lambda:old_legacy)
+    s=StudioSupervisor(app,path,mode="unified");s.enabled=Event();s.retry_requested=Event();s.legacy_hidden=lambda:True
+    app.candidate_supervisor=s;pending=Event()
+    def get():return view(app,pending=pending)
+    def action(body):return apply(app,body,pending=pending)
+    def change(panel,**fields):
+        cfg=get();return action({"action":"panel","profile":cfg["profile"],"revision":cfg["revision"],"panel":panel,"changes":fields})
+    cfg=get();assert cfg["count"]==1 and len([p for g in cfg["groups"] for p in g["panels"]])==26
+    assert cfg["legacyDisabled"] and cfg["available"] and cfg["configured"]
+    assert s.desired()[0][0]=="combat" and len(s.desired()[0][1])==1
+    # Legacy visibility remains untouched and is not the source of Advanced
+    # selections. A second device cannot apply a stale full-profile revision.
+    result=change("own",visible=True,scale=.85)
+    assert result["advancedLayout"]["count"]==2
+    assert library.read(library.history(path)[0])==old
+    live=library.current(path)
+    assert live["opacity"]==old["opacity"] and live["activity"]==old["activity"]
+    assert live["layout"]["profiles"]["exploration"]==old["layout"]["profiles"]["exploration"]
+    assert live["layout"]["profiles"]["combat"]["targetLoadout"]==old["layout"]["profiles"]["combat"]["targetLoadout"]
+    assert old_legacy["panels"]["own"]["visible"] is False and len(s.desired()[0][1])==2
+    reject(lambda:action({"action":"panel","profile":"combat","revision":cfg["revision"],"panel":"own","changes":{"visible":False}}),"advanced_layout_changed")
+    reject(lambda:action({"action":"panel","profile":"surface","revision":get()["revision"],"panel":"own","changes":{"visible":False}}),"advanced_profile_changed")
+    reject(lambda:change("own",visible=1));reject(lambda:change("own",scale=100));reject(lambda:change("own",x=.1))
+    reject(lambda:change("unrecognized",visible=True))
+    assert library.current(path)==live
+    pending.set();assert get()["studioBusy"];reject(lambda:change("own",visible=False),"studio_open")
+    pending.clear();controls.studio=SimpleNamespace(poll=lambda:None)
+    reject(lambda:change("own",visible=False),"studio_open")
+    controls.studio=None
+    assert action({"action":"studio"})["advancedLayout"]["studioBusy"] and pending.is_set()
+    pending.clear()
+    # Cap remains per profile and backed up before a successful new revision.
+    for key in [k for k in sl.PANELS if k not in ("own","targetLoadout")][:8]:change(key,visible=True)
+    assert get()["count"]==10
+    before=library.current(path);count=len(library.history(path))
+    off=next(key for key,row in before["layout"]["profiles"]["combat"].items() if not row["visible"])
+    reject(lambda:change(off,visible=True),"maximum is 10")
+    assert library.current(path)==before and len(library.history(path))==count
+    with patch("studio_library.backup",side_effect=OSError("disk full")):
+        reject(lambda:change("own",visible=False),"disk full")
+    assert library.current(path)==before
+    cfg=get()
+    action({"action":"renderer","profile":"combat","revision":cfg["revision"],"enabled":True})
+    assert s.enabled.is_set()
+    action({"action":"retry"});assert s.retry_requested.is_set()
+    action({"action":"renderer","profile":"combat","revision":get()["revision"],"enabled":False})
+    assert not s.enabled.is_set() and library.current(path)==before
+    app.store.data["profile"]="exploration"
+    assert get()["count"]==1
+    # Portable layout sets keep all four profile settings and no app data.
+    named=library.named_path(path,"Serenity")
+    library.write(named,before)
+    assert library.named_sets(path)==[named] and library.read(named)==before
+    assert set(json.loads(named.read_text()))=={"schema","layout","opacity","activity"}
+    reject(lambda:library.named_path(path,"../evil"));reject(lambda:library.named_path(path,"CON"))
+    clone=library.copy_profile(before,"combat","surface")
+    assert clone["layout"]["profiles"]["surface"]==before["layout"]["profiles"]["combat"]
+    assert clone["opacity"]["surface"]==before["opacity"]["combat"] and clone["activity"]["surface"]==before["activity"]["combat"]
+    assert clone["layout"]["profiles"]["exploration"]==before["layout"]["profiles"]["exploration"]
+    for profile in sl.PROFILES:
+        for mode in ("wide","compact"):
+            preset=library.starter_profile(before,profile,mode)
+            assert 4<=len(sl.visible_keys(preset["layout"],profile))<=7
+            assert preset["opacity"]==before["opacity"] and preset["activity"]==before["activity"]
+            assert all(preset["layout"]["profiles"][p]==before["layout"]["profiles"][p] for p in sl.PROFILES if p!=profile)
+    assert library.current(path)==before
+    malformed=Path(tmp)/"invalid.json";malformed.write_text('{"schema":99}')
+    reject(lambda:library.read(malformed))
+    malformed.write_bytes(b"x"*(library.MAX_BYTES+1));reject(lambda:library.read(malformed),"too large")
+    for _ in range(15):library.backup(path,before)
+    assert len(library.history(path))==library.HISTORY_LIMIT
+    assert library.read(library.history(path)[0])==before and named.exists()
+print("Advanced controller: 26 keys, independent profiles/legacy, revision and Studio race guards, renderer actions, cap, backup-before-write, named/copy/preset/portable layouts and bounded history passed")

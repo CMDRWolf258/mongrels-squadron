@@ -82,13 +82,13 @@ def capture_navigation(app,clock=None,*,itinerary=False):
         return frame
 
 def panel_enabled(app,panel_id,*,studio_selected=False):
-    """Mirror the existing HUD panel profile and visibility gates."""
+    """Studio owns unified selection; retain the common master and legacy gates."""
     with app.store.lock:
         layout=app.layout_snapshot()
         profile=str(app.store.data.get("profile","combat"))
     panel=mapping(mapping(layout.get("panels")).get(panel_id))
-    return (layout.get("masterVisible") is True and panel.get("visible",True) is True
-            and (studio_selected or profile in (panel.get("profiles") or [])))
+    return (layout.get("masterVisible") is True and (studio_selected or
+            panel.get("visible",True) is True and profile in (panel.get("profiles") or [])))
 
 def dss_enabled(app):
     return panel_enabled(app,"surveyor_dss")

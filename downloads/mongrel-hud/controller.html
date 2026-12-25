@@ -77,6 +77,20 @@
 .overlay-options[open]>.overlay-options-button{border-color:var(--accent);border-radius:12px}
 .overlay-options-button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .overlay-options-content{margin-top:10px}
+/* Advanced overlay controls mirror Studio's saved configuration. */
+#advancedOverlayCard[hidden]{display:none!important}
+.advanced-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.advanced-heading h2{margin-bottom:2px}.advanced-count{font-variant-numeric:tabular-nums;font-size:1.15rem;color:var(--accent);white-space:nowrap}
+.advanced-state{padding:9px 11px;border:1px solid #2d5160;border-radius:8px;background:#0b1d28;color:var(--muted);margin:10px 0}
+.advanced-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+.advanced-filter{display:flex;gap:8px;margin:12px 0 6px}.advanced-filter button{flex:1}
+.advanced-group{margin-top:13px}.advanced-group h3{margin:0 0 5px;font-size:.79rem;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.advanced-row{display:grid;grid-template-columns:minmax(0,1fr) 78px 88px;gap:7px;align-items:center;border-top:1px solid #264251;padding:8px 0}
+.advanced-row strong{font-size:.91rem}.advanced-row small{display:block;color:var(--muted);font-size:.72rem;margin-top:3px}
+.advanced-row select,.advanced-row button{min-height:44px;width:100%;padding:6px;font-size:.8rem}.advanced-row button[aria-pressed="true"]{color:#bcecf5;border-color:#62b7ca;background:#164151}
+.legacy-overlay-options>summary{padding:12px 8px;color:var(--muted);cursor:pointer;font-weight:700}.legacy-overlay-options .card{margin-top:8px}
+@media(max-width:550px){.advanced-actions{grid-template-columns:1fr 1fr}.advanced-actions #advancedRetry{grid-column:1/-1}.advanced-row{grid-template-columns:minmax(0,1fr) 65px 76px;gap:5px}.advanced-row strong{font-size:.83rem}}
+
 @media(max-width:740px){.carrier-route-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.carrier-route-metrics>div:last-child{grid-column:1/-1}}
 @media(max-width:520px){.carrier-route-locations,.carrier-route-metrics{grid-template-columns:1fr}.carrier-route-metrics>div:last-child{grid-column:auto}}
 
@@ -827,20 +841,33 @@ main.intel-wide{width:100%;min-width:0}
 
   <details class="overlay-options" id="overlayOptions">
     <summary class="overlay-options-button">
-      <span><span class="overlay-options-title">OVERLAY OPTIONS</span><span class="overlay-options-subtitle">Visibility · Size · Profiles · Layout</span></span>
+      <span><span class="overlay-options-title">OVERLAY OPTIONS</span><span class="overlay-options-subtitle">Advanced visibility · Size · Studio</span></span>
     </summary>
     <div class="overlay-options-content">
+  <div class="card" id="advancedOverlayCard" hidden>
+    <div class="advanced-heading"><div><h2>ADVANCED OVERLAYS</h2><div class="layout-hint" id="advancedProfileName">Current profile</div></div><strong class="advanced-count" id="advancedCount">—</strong></div>
+    <div class="advanced-state" id="advancedRendererState" role="status">Waiting for HUD</div>
+    <div class="layout-actions advanced-actions"><button type="button" id="advancedRendererToggle">ENABLE ADVANCED</button><button type="button" id="advancedOpenStudio">OPEN STUDIO ON PC</button><button type="button" id="advancedRetry">RETRY RENDERER</button></div>
+    <div class="advanced-filter"><button type="button" id="advancedSelected" class="active" aria-pressed="true">SELECTED</button><button type="button" id="advancedAll" aria-pressed="false">ALL INSTRUMENTS</button></div>
+    <div id="advancedPanelRows"></div>
+    <div class="notice" id="advancedLayoutNotice" aria-live="polite"></div>
+  </div>
   <div class="card">
-    <h2>OVERLAY LAYOUT</h2>
+    <h2>OVERLAY CONTROLS</h2>
+    <div class="layout-actions"><button type="button" id="overlayMaster">OVERLAY ON</button></div>
+    <div class="notice" id="layoutStatus" aria-live="polite"></div>
     <label for="miningCompassMode">Advanced mining compass behavior</label>
     <div class="layout-actions"><select id="miningCompassMode"><option value="automatic">Activity-aware</option><option value="always">Always available</option></select><button type="button" id="miningCompassClear">CLEAR COMPASS TARGET</button></div>
     <div class="layout-hint">Activity-aware: standby for a mining-capable hangar, full guidance when a selected site has a fix. Always available keeps standby even without a hangar. Overlay visibility still takes priority.</div>
     <div class="notice" id="miningCompassNotice" aria-live="polite"></div>
-    <div class="layout-actions"><button type="button" id="overlayMaster">OVERLAY ON</button><button type="button" id="layoutLock">UNLOCK LAYOUT</button><button type="button" id="layoutReset">RESET LAYOUT</button></div>
+<details class="panel-extra"><summary>Mission Control display system</summary><div class="layout-hint">Tap a system to show its orders in the HUD.</div><div id="missionSystemChoices" class="mission-system-choices" role="group" aria-label="Mission Control display system"></div></details>
+  </div>
+  <details id="legacyOverlayOptions" class="legacy-overlay-options"><summary id="legacyOverlaySummary">LEGACY OVERLAY SETTINGS</summary>
+  <div class="card"><h2>LEGACY LAYOUT</h2>
+    <div class="layout-actions"><button type="button" id="layoutLock">UNLOCK LAYOUT</button><button type="button" id="layoutReset">RESET LAYOUT</button></div>
     <div class="layout-hint" id="layoutHint">Locked: overlays are transparent and click-through.</div>
     <div class="layout-hint">POSITION RECOVERY · Keeps sizes, visibility and profiles unchanged.</div>
     <div class="layout-actions" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin:8px 0"><select id="recoveryPanel" aria-label="Overlay to recover"><option value="surveyor_bio">Biological Intelligence</option><option value="surveyor_body">Body Intelligence</option><option value="bounties">Bounties</option><option value="cargo">Cargo</option><option value="colonization" selected>Colonization Logistics</option><option value="orderalerts">Daily Order Changes</option><option value="surveyor_dss">Dss Target Director</option><option value="surveyor">Expedition Telemetry</option><option value="surveyor_alert">Exploration Alerts</option><option value="surveyor_log">Exploration Discovery Log</option><option value="alerts">Faction Alerts</option><option value="navcarrier">Fleet Carrier Director</option><option value="navfuel">Fuel Status</option><option value="miningintel">Mining Intel</option><option value="miningsession">Mining Session</option><option value="mission">Mission Control</option><option value="scoutnearby">Nearest Scout Jobs</option><option value="notes">Notes</option><option value="own">Own Ship</option><option value="navcourse">Route Director</option><option value="navsteps">Route Waypoints</option><option value="scoutboard">Scout Board</option><option value="navscout">Scout Network</option><option value="surface">Surface Navigation</option><option value="target">Target</option><option value="subsystems">Target Loadout</option><option value="trade">Trader'S Outpost</option><option value="navsignal">Waypoint Signal</option></select><button type="button" id="recoverPanelPosition">RESET POSITION</button><button type="button" id="recoverOffscreen">RECOVER OFF-SCREEN</button></div>
-    <div class="notice" id="layoutStatus"></div>
     <div id="panelControls">
       <div class="panel-control"><strong>Own Ship</strong><button class="panel-toggle" type="button" data-panel-visible="own">ON</button><select data-panel-scale="own" aria-label="Own Ship panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="own" aria-label="Own Ship profiles"></select></div>
       <div class="panel-control"><strong>Target</strong><button class="panel-toggle" type="button" data-panel-visible="target">ON</button><select data-panel-scale="target" aria-label="Target panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="target" aria-label="Target profiles"></select></div>
@@ -855,7 +882,7 @@ main.intel-wide{width:100%;min-width:0}
       <div class="panel-control"><strong>Exploration Alerts</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_alert">ON</button><select data-panel-scale="surveyor_alert" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_alert" aria-label="Mongrel Surveyor profiles"></select></div>
       <div class="panel-control"><strong>Exploration Discovery Log</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_log">ON</button><select data-panel-scale="surveyor_log" aria-label="Mongrel Surveyor panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_log" aria-label="Mongrel Surveyor profiles"></select></div>
       <div class="panel-control"><strong>Biological Intelligence</strong><button class="panel-toggle" type="button" data-panel-visible="surveyor_bio">ON</button><select data-panel-scale="surveyor_bio" aria-label="Biological Intelligence panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="surveyor_bio" aria-label="Biological Intelligence profiles"></select></div>
-      <div class="panel-control"><strong>Mission Control</strong><button class="panel-toggle" type="button" data-panel-visible="mission">ON</button><select data-panel-scale="mission" aria-label="Mission Control panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="mission" aria-label="Mission Control profiles"></select></div><details class="panel-extra"><summary>Mission Control display system</summary><div class="layout-hint">Tap a system to show its orders in the HUD.</div><div id="missionSystemChoices" class="mission-system-choices" role="group" aria-label="Mission Control display system"></div></details>
+      <div class="panel-control"><strong>Mission Control</strong><button class="panel-toggle" type="button" data-panel-visible="mission">ON</button><select data-panel-scale="mission" aria-label="Mission Control panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="mission" aria-label="Mission Control profiles"></select></div>
       <div class="panel-control"><strong>Trader's Outpost</strong><button class="panel-toggle" type="button" data-panel-visible="trade">OFF</button><select data-panel-scale="trade" aria-label="Trader's Outpost panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="trade" aria-label="Trader's Outpost profiles"></select></div>
 
       <div class="panel-control"><strong>Scout Board</strong><button class="panel-toggle" type="button" data-panel-visible="scoutboard">OFF</button><select data-panel-scale="scoutboard" aria-label="Scout Board panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="scoutboard" aria-label="Scout Board profiles"></select></div><div class="panel-control"><strong>Nearest Scout Jobs</strong><button class="panel-toggle" type="button" data-panel-visible="scoutnearby">OFF</button><select data-panel-scale="scoutnearby" aria-label="Nearest Scout Jobs panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="scoutnearby" aria-label="Nearest Scout Jobs profiles"></select></div>
@@ -865,7 +892,7 @@ main.intel-wide{width:100%;min-width:0}
   </div>
 
   <div class="card">
-    <h2>NAVIGATION OVERLAYS</h2>
+    <h2>LEGACY NAVIGATION OVERLAYS</h2>
     <div class="layout-hint">Five independent instruments. Resize and assign each to any HUD profile; drag windows on Serenity after unlocking the layout.</div>
     <div class="panel-control"><strong>Route Director</strong><button class="panel-toggle" type="button" data-panel-visible="navcourse">ON</button><select data-panel-scale="navcourse" aria-label="Route Director panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="navcourse" aria-label="Route Director profiles"></select></div>
 <div class="panel-control"><strong>Upcoming Waypoints</strong><button class="panel-toggle" type="button" data-panel-visible="navsteps">ON</button><select data-panel-scale="navsteps" aria-label="Upcoming Waypoints panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="navsteps" aria-label="Upcoming Waypoints profiles"></select></div>
@@ -876,6 +903,7 @@ main.intel-wide{width:100%;min-width:0}
 <div class="panel-control"><strong>Colonization Logistics</strong><button class="panel-toggle" type="button" data-panel-visible="colonization">ON</button><select data-panel-scale="colonization" aria-label="Colonization Logistics panel size"><option value="0.75">75%</option><option value="0.8">80%</option><option value="0.85">85%</option><option value="0.9">90%</option><option value="1">100%</option><option value="1.1">110%</option><option value="1.25">125%</option><option value="1.5">150%</option></select><select data-panel-profile="colonization" aria-label="Colonization Logistics profiles"></select></div>
 
   </div>
+  </details>
     </div>
   </details>
 
@@ -2546,8 +2574,64 @@ el("dataDetail").addEventListener("change",function(e){if(e.target.id==="dataPho
 function el(id){return document.getElementById(id)}
 function holdRefresh(ms){interactionUntil=Math.max(interactionUntil,Date.now()+(ms||900))}
 function setText(node,value){if(node&&node.textContent!==value)node.textContent=value}
+var advancedShowAll=false,advancedBusy=false,advancedControllerReachable=true,advancedCapability=null,advancedRowsSignature=null;
+function advancedSnapshot(){return state&&state.advancedLayout||null}
+function renderAdvancedLayout(){
+  var cfg=advancedSnapshot(),card=el("advancedOverlayCard"),legacy=el("legacyOverlayOptions");
+  card.hidden=!cfg;
+  if(advancedCapability!==Boolean(cfg)){advancedCapability=Boolean(cfg);legacy.open=!cfg}
+  setText(el("legacyOverlaySummary"),cfg?(cfg.legacyDisabled?"LEGACY OVERLAYS · DISABLED":"LEGACY OVERLAY SETTINGS"):"LEGACY OVERLAY SETTINGS");
+  if(!cfg)return;
+  var sameProfile=cfg.profile===(state&&state.profile),ready=cfg.available===true&&sameProfile&&advancedControllerReachable;
+  var editing=cfg.studioBusy===true,busy=advancedBusy||editing,disabled=!ready||busy;
+  var profileNames={combat:"Combat",surface:"Surface mining",navigation:"Navigation",exploration:"Exploration"};
+  setText(el("advancedProfileName"),profileNames[cfg.profile]||"Current profile");
+  setText(el("advancedCount"),ready?cfg.count+" / "+cfg.limit:"—");
+  var configured=cfg.configured===true,enabled=cfg.rendererEnabled===true;
+  var labels={running:"Renderer running",starting:"Starting renderer…",hidden:"No active windows",child_exited:"Renderer stopped · retry",start_failed:"Renderer start failed · retry",invalid_layout:"Layout requires review",changed_during_start:"Applying layout…",monitor_changed:"Display changed · reconnecting"};
+  var status=!advancedControllerReachable?"HUD disconnected · retained selection":!sameProfile?"Refreshing active profile…":!cfg.available?"Layout unavailable · open Studio to review":editing?(cfg.studioMessage||"Studio is open on the PC")+ " · close Studio to edit here":!enabled?"Advanced renderer off":!configured?"Saved layout disabled · tap Enable Advanced":state.layout&&state.layout.masterVisible===false?"All overlays hidden":cfg.count===0?"No instruments selected in this profile":labels[cfg.rendererStatus]||"Renderer · "+String(cfg.rendererStatus||"waiting").replaceAll("_"," ");
+  setText(el("advancedRendererState"),status);
+  setText(el("advancedRendererToggle"),enabled&&configured?"DISABLE ADVANCED":"ENABLE ADVANCED");
+  el("advancedRendererToggle").classList.toggle("active",enabled&&configured);
+  el("advancedRendererToggle").disabled=disabled;
+  el("advancedOpenStudio").disabled=advancedBusy||editing||!advancedControllerReachable;
+  el("advancedRetry").disabled=advancedBusy||!advancedControllerReachable||!enabled||!configured;
+  el("advancedSelected").classList.toggle("active",!advancedShowAll);
+  el("advancedAll").classList.toggle("active",advancedShowAll);
+  el("advancedSelected").setAttribute("aria-pressed",String(!advancedShowAll));
+  el("advancedAll").setAttribute("aria-pressed",String(advancedShowAll));
+  var rows=(Array.isArray(cfg.groups)?cfg.groups:[]).map(function(group){
+    var panels=(Array.isArray(group.panels)?group.panels:[]).filter(p=>advancedShowAll||p.visible===true);
+    if(!panels.length)return "";
+    return '<section class="advanced-group"><h3>'+escapeHtml(group.name)+'</h3>'+panels.map(function(p){
+      var on=p.visible===true,deny=disabled||(!on&&cfg.count>=cfg.limit),values=[75,80,85,90,100,110,125,150],scale=Math.round(Number(p.scale)*10000)/100;
+      if(!values.includes(scale))values.push(scale);values.sort((a,b)=>a-b);
+      var options=values.map(v=>'<option value="'+(v/100)+'" '+(v===scale?'selected':'')+'>'+v+'%</option>').join("");
+      return '<div class="advanced-row"><div><strong>'+escapeHtml(p.label)+'</strong>'+(on&&p.mode==="intelligent"?'<small>Intelligent</small>':'')+'</div><button type="button" data-advanced-visible="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' '+(on?"disable":"enable"))+'" aria-pressed="'+on+'" '+(deny?'disabled':'')+'>'+ (on?"ON":"OFF")+'</button><select data-advanced-scale="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' content scale')+'" '+(disabled?'disabled':'')+'>'+options+'</select></div>';
+    }).join("")+'</section>';
+  }).join("");
+  var html=rows||(ready?'<p class="layout-hint">No overlays selected. Tap All instruments to choose from the full catalog.</p>':'');
+  if(advancedRowsSignature!==html){advancedRowsSignature=html;el("advancedPanelRows").innerHTML=html}
+}
+async function updateAdvancedLayout(action,change){
+  var cfg=advancedSnapshot();if(!cfg||advancedBusy||!advancedControllerReachable)return;
+  var body=Object.assign({action:action},change||{});
+  if(action==="panel"||action==="renderer"){
+    if(cfg.available!==true||cfg.profile!==state.profile||cfg.studioBusy)return;
+    body.profile=cfg.profile;body.revision=cfg.revision;
+  }
+  advancedBusy=true;setText(el("advancedLayoutNotice"),action==="studio"?"Requesting Studio on the PC…":"Applying…");renderAdvancedLayout();
+  try{
+    var r=await mutate("/api/advanced-overlays",body);
+    if(r.advancedLayout)state.advancedLayout=r.advancedLayout;
+    setText(el("advancedLayoutNotice"),action==="studio"?"Studio requested on the PC.":action==="retry"?"Renderer retry requested.":"Saved · renderer will apply the change.");
+  }catch(e){
+    setText(el("advancedLayoutNotice"),"Not changed · "+e.message);await load(true);
+  }finally{advancedBusy=false;renderAdvancedLayout()}
+}
 function renderLayoutControls(layout){
   layout=layout||{};var panels=layout.panels||{};
+  renderAdvancedLayout();
   var master=el("overlayMaster"),masterText=layout.masterVisible===false?"OVERLAY OFF":"OVERLAY ON";
   setText(master,masterText);master.classList.toggle("active",layout.masterVisible!==false);
   var lock=el("layoutLock"),lockText=layout.locked===false?"LOCK LAYOUT":"UNLOCK LAYOUT";
@@ -3962,6 +4046,7 @@ async function load(force,pairing){
     if(!acceptSnapshotOrder(next))return;
     stateAcceptedSeq=Math.max(stateAcceptedSeq,seq);
     acceptState(next,started);
+    advancedControllerReachable=true;
     render();
     el("pair").classList.add("hidden");
     restoreSavedCarrierPlan();
@@ -3970,6 +4055,7 @@ async function load(force,pairing){
     stateAcceptedSeq=seq;
     if(state){
       state.connected=false;invalidateRouteDisplay();
+      advancedControllerReachable=false;renderAdvancedLayout();
       renderRouteControls();
       renderDataDisplay();
     }
@@ -4119,6 +4205,13 @@ el("surveyorLogLimit").onchange=async function(){
     renderSurveyorControls();
   }
 };
+el("advancedSelected").onclick=function(){advancedShowAll=false;renderAdvancedLayout()};
+el("advancedAll").onclick=function(){advancedShowAll=true;renderAdvancedLayout()};
+el("advancedOpenStudio").onclick=function(){updateAdvancedLayout("studio")};
+el("advancedRetry").onclick=function(){updateAdvancedLayout("retry")};
+el("advancedRendererToggle").onclick=function(){var c=advancedSnapshot();if(c)updateAdvancedLayout("renderer",{enabled:!(c.rendererEnabled&&c.configured)})};
+el("advancedPanelRows").onclick=function(e){var button=e.target.closest("[data-advanced-visible]");if(button&&!button.disabled)updateAdvancedLayout("panel",{panel:button.getAttribute("data-advanced-visible"),changes:{visible:button.getAttribute("aria-pressed")!=="true"}})};
+el("advancedPanelRows").onchange=function(e){var select=e.target.closest("[data-advanced-scale]");if(select&&!select.disabled)updateAdvancedLayout("panel",{panel:select.getAttribute("data-advanced-scale"),changes:{scale:Number(select.value)}})};
 el("overlayMaster").onclick=async function(){holdRefresh(1200);try{var r=await mutate("/api/layout",function(){var layout=(state&&state.layout)||{};return {masterVisible:layout.masterVisible===false}});applyLayoutResult(r,r.layout&&r.layout.masterVisible===false?"Overlay hidden":"Overlay shown")}catch(e){showLayoutStatus("Display control failed · "+e.message,true)}};
 el("layoutLock").onclick=async function(){holdRefresh(1200);try{var r=await mutate("/api/layout",function(){var layout=(state&&state.layout)||{};return {locked:layout.locked===false}});applyLayoutResult(r,r.layout&&r.layout.locked===false?"Layout unlocked":"Layout locked")}catch(e){showLayoutStatus("Layout lock failed · "+e.message,true)}};
 el("layoutReset").onclick=async function(){holdRefresh(1200);try{var r=await mutate("/api/layout-reset",{});applyLayoutResult(r,"Layout positions reset")}catch(e){showLayoutStatus("Layout reset failed · "+e.message,true)}};

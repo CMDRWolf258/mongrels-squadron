@@ -137,6 +137,19 @@ with tempfile.TemporaryDirectory() as directory:
     from studio_opacity import load as load_opacity
     assert load_opacity(path)["navigation"]["navigation"]==.63
     assert saved["profiles"]["navigation"]["navigation"]["scale"]==1.25
+    import studio_library as library
+    assert len(library.history(path))==1
+    assert not library.read(library.history(path)[0])["layout"]["profiles"]["combat"]["own"]["visible"]
+    assert len(studio.library_menu.actions())==7
+    before=studio.draft_bundle()
+    studio.load_bundle_as_draft(library.copy_profile(before,"combat","surface"))
+    assert studio.draft["profiles"]["surface"]==saved["profiles"]["combat"]
+    assert load(path)==saved and studio.save_button.isEnabled()
+    studio.revert()
+    studio.load_bundle_as_draft(library.starter_profile(before,"exploration","compact"))
+    assert studio.draft["profiles"]["exploration"]["discoveryAlerts"]["visible"]
+    assert load(path)==saved
+    studio.revert()
     studio.reset_selected()
     assert not studio.panel()["visible"] and studio.save_button.isEnabled()
     studio.revert()

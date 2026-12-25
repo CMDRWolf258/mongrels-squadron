@@ -11942,6 +11942,12 @@ def make_handler(app: MongrelHudApp):
                         result = {"ok": True, "layout": app.set_master_overlay(bool(body.get("masterVisible")))}
                     else:
                         raise ValueError("layout_setting_required")
+                elif path == "/api/advanced-overlays":
+                    action = getattr(app, "advanced_overlay_action", None)
+                    if not callable(action):
+                        self.send_json({"ok": False, "error": "advanced_unavailable"}, 404)
+                        return
+                    result = action(body)
                 elif path == "/api/panel":
                     panel_id = str(body.get("panel") or "")
                     result = {"ok": True, "layout": app.set_panel_settings(panel_id, visible=body.get("visible") if "visible" in body else None, scale=body.get("scale") if "scale" in body else None, profiles=body.get("profiles") if "profiles" in body else None)}
