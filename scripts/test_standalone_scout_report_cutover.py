@@ -349,7 +349,8 @@ print("Live release-version and post-catch-up journal evidence fixtures passed")
 
 # A running Scout retains authority across an observed clean shutdown and a
 # verified next session. Startup events never become reports before identity.
-for new_commander,skip in (("Pilot",False),("Other",False),("Pilot",True)):
+for new_commander,skip,split in (("Pilot",False,False),("Other",False,False),
+        ("Pilot",True,False),("Pilot",False,True)):
     with TemporaryDirectory() as tmp:
         root=Path(tmp)
         path=root/"Journal.2026-12-13T100000.01.log"
@@ -371,9 +372,19 @@ for new_commander,skip in (("Pilot",False),("Other",False),("Pilot",True)):
                 intermediate=root/"Journal.2026-12-13T100009.01.log"
                 append(intermediate,event("Fileheader",9,part=1,gameversion="4.0"))
             new=root/"Journal.2026-12-13T100010.01.log"
-            append(new,event("Fileheader",10,part=1,gameversion="4.0"))
+            if split:
+                new.touch()
+            else:
+                append(new,event("Fileheader",10,part=1,gameversion="4.0"))
             assert reader.poll()["unread"] # drain old session before moving on
             assert cap.reason=="session_ended"
+            if split:
+                assert reader.poll()["unread"] and cap.reason=="session_ended"
+                header=(json.dumps(event("Fileheader",10,part=1,gameversion="4.0"))+"\n").encode()
+                new.write_bytes(header[:10])
+                assert reader.poll()["unread"] and cap.reason=="session_ended"
+                assert not cap.active and cap.run==original_run
+                with new.open("ab") as stream:stream.write(header[10:])
             reader.poll()
             if skip:
                 assert not cap.active and cap.reason=="session_continuity_unverified"

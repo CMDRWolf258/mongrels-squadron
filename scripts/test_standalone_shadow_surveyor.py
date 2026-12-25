@@ -520,7 +520,8 @@ print("Standalone live mining statistics, verified cargo hold, SRV separation an
 
 # Clean game restart without restarting Scout: reuse the same persistent
 # ledger only after a verified header, matching LoadGame and location.
-for next_commander in ("Pilot","Other"):
+for next_commander,header_mode in (("Pilot","complete"),("Other","complete"),
+        ("Pilot","split"),("Pilot","invalid"),("Pilot","replaced"),("Pilot","timeout"),("Pilot","future")):
     with TemporaryDirectory() as tmp:
         root=Path(tmp)/"MongrelScoutStandaloneDev"
         directory=Path(tmp)/"journals"
@@ -549,13 +550,42 @@ for next_commander in ("Pilot","Other"):
             append_event("Shutdown")
             assert reader.poll()["persistentSurveyor"]["status"]=="session_ended"
             journal=directory/"Journal.2026-12-13T080100.01.log"
-            append_event("Fileheader",part=1,gameversion="4.0")
+            if header_mode=="complete":
+                append_event("Fileheader",part=1,gameversion="4.0")
+            else:
+                journal.touch()
+                prior_path=reader.path
+                assert reader.poll()["persistentSurveyor"]["status"]=="session_ended"
+                assert reader.path==prior_path
+                header_at=datetime.now(timezone.utc)
+                if header_mode=="future":header_at+=timedelta(seconds=1)
+                header=(json.dumps({"event":"Fileheader","timestamp":header_at.isoformat(),
+                    "part":1,"gameversion":"4.0"})+"\n").encode()
+                journal.write_bytes(header[:15])
+                assert reader.poll()["persistentSurveyor"]["status"]=="session_ended"
+                if header_mode=="invalid":
+                    with journal.open("ab") as stream:stream.write(b"invalid\n")
+                elif header_mode=="replaced":
+                    replacement=journal.with_suffix(".tmp")
+                    replacement.write_bytes(header)
+                    replacement.replace(journal)
+                else:
+                    with journal.open("ab") as stream:stream.write(header[15:])
+                    if header_mode=="future":
+                        assert reader.poll()["persistentSurveyor"]["status"]=="session_ended"
+                        sleep(max(0,(header_at-datetime.now(timezone.utc)).total_seconds())+0.05)
+                    elif header_mode=="timeout":
+                        with patch("journal_reader.monotonic",return_value=reader._restart_header_wait[1]+121):
+                            assert reader.poll()["persistentSurveyor"]["status"]=="session_continuity_unverified"
             append_event("LoadGame",Commander=next_commander,GameMode="Solo")
             append_event("Location",StarSystem="Diaba",SystemAddress=123)
             append_event("Scan",BodyID=5,BodyName="Diaba 5",SystemAddress=123,
                 PlanetClass="Water world",MassEM=.9,WasDiscovered=False,WasMapped=False,ScanType="Detailed")
             view=reader.poll()["persistentSurveyor"]
-            if next_commander=="Pilot":
+            if header_mode in ("invalid","replaced","timeout"):
+                assert view["status"]=="session_continuity_unverified"
+                assert runtime.ledger.snapshot("Pilot")["knownBodies"]==2
+            elif next_commander=="Pilot":
                 assert view["status"]=="active" and view["data"]["knownBodies"]==3
                 assert reader.persistent_surveyor is runtime
                 assert view["data"]["persistentLedger"]
@@ -564,7 +594,7 @@ for next_commander in ("Pilot","Other"):
                 assert runtime.ledger.snapshot("Pilot")["knownBodies"]==2
         finally:
             shadow.close()
-print("Persistent Surveyor clean game restart and mismatched commander fixtures passed")
+print("Persistent Surveyor clean/split/future-header game restart, invalid/replaced/timed-out header and mismatched commander fixtures passed")
 
 # Community lookup: no network, no ledger writes, no stale result applied
 # after a jump, opt-out, or reader/commander change. Fake clock avoids sleeps

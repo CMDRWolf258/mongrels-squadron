@@ -1036,7 +1036,8 @@ print("Standalone Raven delivery preview, captured dock, authoritative reconcili
 
 # A clean Elite shutdown may suspend the healthy writer in Scout memory.
 # An unverified shutdown, identity/key change or uncertain delivery must not.
-for scenario in ("clean","different_commander","changed_key","unclean","blocked","manual_stop"):
+for scenario in ("clean","split_header","coalesced","coalesced_delivery","different_commander",
+                 "changed_key","unclean","blocked","manual_stop"):
     with TemporaryDirectory() as tmp:
         directory=Path(tmp)
         journal=directory/"Journal.2026-12-13T100000.01.log"
@@ -1064,7 +1065,11 @@ for scenario in ("clean","different_commander","changed_key","unclean","blocked"
                 old_scope=hud.raven.scope
                 if scenario=="blocked":
                     writer.block("Uncertain delivery")
-                if scenario!="unclean":
+                if scenario in ("coalesced","coalesced_delivery"):
+                    if scenario=="coalesced_delivery":
+                        add("ColonisationContribution",MarketID=42,Contributions=[{"Name":"Steel","Amount":5}])
+                    add("Shutdown")
+                elif scenario!="unclean":
                     add("Shutdown")
                     _,sample=desktop.Desktop.read(reader,directory)
                     assert sample["ravenShutdown"]["commander"]=="Synthetic"
@@ -1084,7 +1089,28 @@ for scenario in ("clean","different_commander","changed_key","unclean","blocked"
                 if scenario=="changed_key":
                     credential.return_value=("different-key","loaded")
                 journal=directory/"Journal.2026-12-13T100100.01.log"
-                add("Fileheader",gameversion="4.0",part=1)
+                if scenario=="split_header":
+                    journal.touch()
+                    _,sample=desktop.Desktop.read(reader,directory)
+                    hud.publish(sample)
+                    assert sample["unread"] and hud.raven.game_restart and hud.raven.writer is writer
+                    header=(json.dumps({"event":"Fileheader","timestamp":datetime.now(timezone.utc).isoformat(),
+                        "gameversion":"4.0","part":1})+"\n").encode()
+                    journal.write_bytes(header[:15])
+                    _,sample=desktop.Desktop.read(reader,directory)
+                    hud.publish(sample)
+                    assert sample["unread"] and hud.raven.game_restart and hud.raven.writer is writer
+                    with journal.open("ab") as stream:stream.write(header[15:])
+                else:
+                    add("Fileheader",gameversion="4.0",part=1)
+                if scenario in ("coalesced","coalesced_delivery"):
+                    _,sample=desktop.Desktop.read(reader,directory)
+                    assert sample["unread"] and sample["observation"]["shutdown_observed"]
+                    hud.publish(sample)
+                    if scenario=="coalesced":
+                        assert hud.raven.game_restart and hud.raven.writer is writer
+                    else:
+                        assert hud.raven.writer is None and update_review_path(directory,"Synthetic").exists()
                 add("LoadGame",Commander="Other" if scenario=="different_commander" else "Synthetic",
                     GameMode="Solo",Ship="sidewinder",ShipID=42)
                 add("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,
@@ -1099,7 +1125,7 @@ for scenario in ("clean","different_commander","changed_key","unclean","blocked"
                 assert sample["hudCompatibilityReady"]
                 hud.publish(sample)
                 send.assert_not_called()
-                if scenario=="clean":
+                if scenario in ("clean","split_header","coalesced"):
                     assert hud.raven.writer is writer and hud.raven.game_restart is None
                     assert hud.raven.scope!=old_scope and writer.scope==hud.raven.scope
                     assert hud.raven.view()["reportingEnabled"] and hud.raven.cursor==0
