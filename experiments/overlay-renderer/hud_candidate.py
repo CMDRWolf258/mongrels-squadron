@@ -24,6 +24,7 @@ import mongrel_hud as hud
 from hud_candidate_controls import (CandidateControls,CandidateSupervisor,desktop_card,desktop_button,desktop_label,
     DESKTOP_BG,DESKTOP_CARD,DESKTOP_MUTED,DESKTOP_ACCENT)
 from studio_layout import defaults,replace_panel,save
+from advanced_controller import view as advanced_controller_view,apply as advanced_controller_apply
 from legacy_takeover import gate_window
 
 def stable_voice_root(store):
@@ -132,6 +133,7 @@ class CandidateHud(hud.MongrelHudApp):
         self._advanced_progress_bar=None
         self._advanced_auto_restart=False
         self._studio_close_deadline=None
+        self._controller_studio_requested=threading.Event()
         self._advanced_result=None
         if self._advanced_launcher:
             from advanced_setup import take_in_app_result
@@ -214,6 +216,17 @@ class CandidateHud(hud.MongrelHudApp):
             except Exception as exc:
                 self._update_finished("Update check failed ("+type(exc).__name__+").")
         threading.Thread(target=check_worker,name="AdvancedUpdateCheck",daemon=True).start()
+
+    def controller_state(self):
+        state=super().controller_state()
+        if getattr(self,"candidate_controls",None) is not None:
+            state["advancedLayout"]=advanced_controller_view(self,pending=self._controller_studio_requested)
+        return state
+
+    def advanced_overlay_action(self,body):
+        if getattr(self,"candidate_controls",None) is None:
+            raise ValueError("advanced_controls_not_ready")
+        return advanced_controller_apply(self,body,pending=self._controller_studio_requested)
 
     def _studio_open(self):
         controls=self.candidate_controls
@@ -438,6 +451,11 @@ class CandidateHud(hud.MongrelHudApp):
         return True
 
     def refresh_ui(self):
+        if self._controller_studio_requested.is_set() and self.candidate_controls is not None:
+            # Publish a busy state through the Studio worker before removing
+            # the request flag, so no HTTP edit can race the editor startup.
+            self.candidate_controls.request_studio()
+            self._controller_studio_requested.clear()
         management=getattr(self,"desktop_management",None)
         if management is not None:
             management.tick(self.desktop_management_state,self.desktop_management_action)

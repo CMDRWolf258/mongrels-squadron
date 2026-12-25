@@ -323,6 +323,63 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert execute("return getComputedStyle(document.querySelector('.controller-tabs')).gridTemplateColumns.split(' ').length===3")
         call(prefix+"/window/rect",{"width":1280,"height":900})
         print("Real Chromium pairing, actual state builder, Scout reconnect, structured HTTP errors and responsive tab geometry passed")
+        # The Advanced candidate exposes the real layout facade through the
+        # same authenticated handler. Switch capabilities without changing the
+        # stable controller or injecting fake front-end settings.
+        sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+        import studio_layout as sl
+        import studio_library as library
+        from advanced_controller import view,apply
+        from threading import Lock,RLock,Event
+        config=Path(tmp)/"studio.json"
+        selected=sl.replace_panel(sl.defaults(),"combat","targetLoadout",{"visible":True})
+        selected["enabled"]=True;sl.save(config,selected)
+        app.candidate_supervisor=types.SimpleNamespace(path=config,config_lock=RLock(),enabled=Event(),
+            retry_requested=Event(),status="running",legacy_hidden=lambda:True)
+        app.candidate_supervisor.enabled.set()
+        app.candidate_controls=types.SimpleNamespace(lock=Lock(),editor_worker=None,studio=None,editor_status="")
+        pending=Event()
+        stable_state=app.controller_state
+        app.controller_state=lambda:{**stable_state(),"advancedLayout":view(app,pending=pending)}
+        app.advanced_overlay_action=lambda body:apply(app,body,pending=pending)
+        app.set_profile("combat")
+        legacy_before=app.layout_snapshot()
+        execute("load(true)")
+        wait("return !document.getElementById('advancedOverlayCard').hidden && document.getElementById('advancedCount').textContent==='1 / 10'")
+        execute("document.getElementById('overlayOptions').open=true")
+        assert execute("return !document.getElementById('legacyOverlayOptions').open")
+        click("#advancedAll")
+        wait("return document.querySelectorAll('[data-advanced-visible]').length===26")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+            assert execute("return [...document.querySelectorAll('#advancedPanelRows button,#advancedPanelRows select')].every(b=>b.getBoundingClientRect().height>=44)")
+        execute("document.querySelector('[data-advanced-visible=own]').click()")
+        wait("return document.getElementById('advancedCount').textContent==='2 / 10'")
+        assert sl.load(config)["profiles"]["combat"]["own"]["visible"]
+        execute("const s=document.querySelector('[data-advanced-scale=own]');s.value='0.85';s.dispatchEvent(new Event('change',{bubbles:true}))")
+        wait("return document.querySelector('[data-advanced-scale=own]').value==='0.85' && !document.querySelector('[data-advanced-scale=own]').disabled")
+        assert sl.load(config)["profiles"]["combat"]["own"]["scale"]==.85
+        assert app.layout_snapshot()==legacy_before
+        assert library.history(config)
+        # No cookie, even with a valid-shaped command, cannot mutate the layout.
+        try:
+            opener.open(Request(f"http://127.0.0.1:{server.server_port}/api/advanced-overlays",data=b'{"action":"studio"}',
+                headers={"Content-Type":"application/json"}),timeout=5)
+        except HTTPError as e:assert e.code==401
+        else:raise AssertionError("unpaired Advanced mutation accepted")
+        assert not pending.is_set()
+        execute("document.getElementById('advancedOpenStudio').click()")
+        wait("return document.getElementById('advancedOpenStudio').disabled && document.getElementById('advancedRendererState').textContent.includes('close Studio')")
+        assert pending.is_set()
+        assert execute("return document.querySelector('[data-advanced-visible=own]').disabled")
+        pending.clear();execute("load(true)")
+        wait("return !document.getElementById('advancedOpenStudio').disabled")
+        execute("document.getElementById('navigationButton').click()")
+        wait("return document.getElementById('advancedCount').textContent==='0 / 10' && document.getElementById('advancedProfileName').textContent==='Navigation'")
+        assert sl.load(config)["profiles"]["combat"]["own"]["visible"]
+        print("Paired Advanced controller: all 26 instruments, actual save/scale, separate legacy, Studio guard, profile switch, unpaired rejection and responsive layout passed")
         # Independent read-only overlay lab; no local server or credentials needed.
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/navigation.html").as_uri()})
         wait("return typeof window.renderOverlay==='function'")

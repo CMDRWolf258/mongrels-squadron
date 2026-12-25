@@ -1,0 +1,86 @@
+"""Paired controller view and bounded edits of the actual Studio settings."""
+import studio_layout as layout
+import studio_library as library
+
+# Stable explicit categorization; every Studio key is represented once.
+GROUPS={
+    "Ship & combat":("own","target","targetLoadout","bounties","cargo"),
+    "Navigation":("navigation","routeItinerary","carrier"),
+    "Surface mining":("miningCompass","miningIntel","miningSession"),
+    "Exploration":("explorationSummary","dss","bodyIntelligence","exobiology","discoveryAlerts","discoveryLog"),
+    "Squadron & logistics":("logistics","trade","mission","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts"),
+    "Personal":("notes",),
+}
+assert len([k for keys in GROUPS.values() for k in keys])==len(layout.PANELS)
+assert {k for keys in GROUPS.values() for k in keys}==set(layout.PANELS)
+
+def editor_busy(controls,pending):
+    return (pending.is_set() or bool(controls.editor_worker and controls.editor_worker.is_alive())
+            or bool(controls.studio is not None and controls.studio.poll() is None))
+
+def view(app,*,pending):
+    supervisor=app.candidate_supervisor
+    controls=app.candidate_controls
+    with controls.lock,app.store.lock,supervisor.config_lock:
+        profile=app.store.data.get("profile","combat")
+        result={"available":True,"profile":profile,"rendererEnabled":supervisor.enabled.is_set(),
+                "rendererStatus":supervisor.status,"studioBusy":editor_busy(controls,pending),
+                "studioMessage":controls.editor_status[:180],
+                "legacyDisabled":supervisor.legacy_hidden(),"limit":layout.UNIFIED_LIMIT}
+        try:
+            saved=library.current(supervisor.path)
+            rows=saved["layout"]["profiles"][profile]
+            result.update(configured=saved["layout"]["enabled"],revision=library.revision(saved),
+                count=sum(p["visible"] for p in rows.values()),groups=[
+                    {"name":name,"panels":[{"key":key,"label":layout.TITLES[key],
+                        "visible":rows[key]["visible"],"scale":rows[key]["scale"],
+                        "mode":saved["activity"][profile][key]} for key in keys]}
+                    for name,keys in GROUPS.items()])
+        except (OSError,ValueError,TypeError,KeyError,RecursionError):
+            result.update(available=False,error="layout_unavailable",groups=[])
+        return result
+
+def apply(app,body,*,pending):
+    supervisor=app.candidate_supervisor;controls=app.candidate_controls
+    if not isinstance(body,dict):raise ValueError("invalid_advanced_action")
+    action=body.get("action")
+    # Studio is requested through a thread-safe event consumed by the Tk
+    # owner, never opened from the paired HTTP worker.
+    if action in ("studio","retry"):
+        if set(body)!={"action"}:raise ValueError("invalid_advanced_action")
+        with controls.lock:
+            if action=="studio":
+                if not editor_busy(controls,pending):pending.set()
+            elif supervisor.enabled.is_set():supervisor.retry_requested.set()
+            else:raise ValueError("renderer_disabled")
+        return {"ok":True,"advancedLayout":view(app,pending=pending)}
+    if action not in ("panel","renderer"):raise ValueError("invalid_advanced_action")
+    required={"action","profile","revision","panel","changes"} if action=="panel" else {"action","profile","revision","enabled"}
+    if set(body)!=required:raise ValueError("invalid_advanced_action")
+    with controls.lock,app.store.lock,supervisor.config_lock:
+        profile=app.store.data.get("profile","combat")
+        if body["profile"]!=profile:raise ValueError("advanced_profile_changed")
+        if editor_busy(controls,pending):raise ValueError("studio_open_save_or_close_first")
+        previous=library.current(supervisor.path)
+        if body["revision"]!=library.revision(previous):raise ValueError("advanced_layout_changed_refresh")
+        current=previous["layout"]
+        if action=="panel":
+            changes=body["changes"]
+            if not isinstance(changes,dict) or not changes or not set(changes)<={"visible","scale"}:
+                raise ValueError("invalid_advanced_panel_changes")
+            updated=layout.replace_panel(current,profile,body["panel"],changes)
+        else:
+            if type(body["enabled"]) is not bool:raise ValueError("invalid_renderer_setting")
+            # Explicit Enable also enables the saved layout, but Disable only
+            # switches off the process: selections remain intact.
+            updated={**current,"enabled":True} if body["enabled"] else current
+        layout.validate_runtime_profiles(updated)
+        if updated!=current:
+            library.backup(supervisor.path,previous)
+            layout.save(supervisor.path,updated)
+        if action=="renderer":
+            if body["enabled"]:
+                if not supervisor.enabled.is_set():supervisor.retry_requested.set()
+                supervisor.enabled.set()
+            else:supervisor.enabled.clear()
+    return {"ok":True,"advancedLayout":view(app,pending=pending)}

@@ -5,7 +5,7 @@ retire the old child before starting a replacement. Invalid layouts and
 master hide retire the child. Unexpected exits are not restarted in a loop.
 """
 from pathlib import Path
-from threading import Event,Thread
+from threading import Event,Thread,RLock
 from tempfile import TemporaryDirectory
 from studio_layout import load,save,PROFILES,PANELS
 from studio_runtime import selected_keys
@@ -32,6 +32,7 @@ class StudioSupervisor:
         self.app,self.path,self.mode=app,Path(path),mode
         self.interval,self.factory=interval,factory
         self.stop_event=Event()
+        self.config_lock=RLock()
         self.worker=None
         self.child=None
         self.snapshot_dir=None
@@ -45,15 +46,16 @@ class StudioSupervisor:
             profile=self.app.store.data.get("profile","combat")
             master=self.app.layout_snapshot().get("masterVisible") is True
         if not master or profile not in PROFILES: return None
-        layout=load(self.path)
-        if not layout["enabled"]: return None
-        panels=layout["profiles"][profile]
-        opacity=load_opacity(self.path)
-        activity=load_activity(self.path)
-        keys=selected_keys(layout,profile) if self.mode=="unified" else MODE_KEYS[self.mode]
-        # Only changes affecting this mode/profile require a replacement.
-        active=tuple((key,tuple(sorted(panels[key].items())),opacity[profile][key],activity[profile][key]) for key in keys
-                     if panels[key]["visible"])
+        with self.config_lock:
+            layout=load(self.path)
+            if not layout["enabled"]: return None
+            panels=layout["profiles"][profile]
+            opacity=load_opacity(self.path)
+            activity=load_activity(self.path)
+            keys=selected_keys(layout,profile) if self.mode=="unified" else MODE_KEYS[self.mode]
+            # Only changes affecting this mode/profile require a replacement.
+            active=tuple((key,tuple(sorted(panels[key].items())),opacity[profile][key],activity[profile][key]) for key in keys
+                         if panels[key]["visible"])
         if not active: return None
         return (profile,active),layout,opacity,activity
 

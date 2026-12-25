@@ -73,7 +73,9 @@ for partial in (True,False):
     assert cargo_expected(transfer,"cargo")==expected, (cargo_expected(transfer,"cargo"),expected)
     transfer_variants.append((cargo,expected))
 layout["panels"]["alerts"]["visible"]=False
-assert "factionAlerts" not in capture_panels(app,None,selected=keys)
+assert "factionAlerts" in capture_panels(app,None,selected=keys)
+assert "factionAlerts" not in capture_panels(app,None,alerts=True)
+assert "factionAlerts" not in capture_panels(app,None,selected=tuple(k for k in keys if k!="factionAlerts"))
 layout["panels"]["alerts"]["visible"]=True
 app.target_scan_status={"phase":"capturing"}
 assert capture_panels(app,None,selected=keys)==OFFLINE
@@ -439,6 +441,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert capture_panels(utility_app,None,selected=())==OFFLINE
     assert sanitize_notes("x"*4001) is None and sanitize_notes("a\x00b")=="ab"
     print("Utility projections: verified mining rank and unknown position, route/fuel/arrival matching, notes opt-in and offline passed")
+    import runpy
+    runpy.run_path(str(root/"scripts/test-advanced-controller-layout.py"),run_name="__main__")
     if "--offline" in sys.argv: raise SystemExit(0)
     # Exercise the actual Qt editor without requiring gameplay.
     from PySide6.QtWidgets import QApplication
