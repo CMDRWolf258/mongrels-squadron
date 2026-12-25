@@ -381,6 +381,33 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return document.getElementById('advancedCount').textContent==='0 / 10' && document.getElementById('advancedProfileName').textContent==='Navigation'")
         assert sl.load(config)["profiles"]["combat"]["own"]["visible"]
         print("Paired Advanced controller: all 26 instruments, actual save/scale, separate legacy, Studio guard, profile switch, unpaired rejection and responsive layout passed")
+        # Recovery uses production storage, paired state, and real browser controls.
+        # Seed a personal deposit, then simulate a replaced live state.
+        with store.lock:
+            store.data["localMiningDeposits"]=[{"id":1000000000,"systemAddress":"12345678901234567",
+                "systemName":"Recovery Test","body":"Recovery Test A 2 a","scopeKey":"12345678901234567:recovery test a 2 a",
+                "signal":4,"latitude":12.3,"longitude":44.2,"commodity":"Gold","rigs":3,
+                "storage":"local_only","archiveSyncState":"queued"}]
+            store.save()
+            store.data["localMiningDeposits"]=[]
+            store.save()
+        execute("document.getElementById('surfaceButton').click()")
+        wait("return !document.getElementById('surfacePanel').classList.contains('hidden') && !document.getElementById('miningRecoveryRestore').hidden && document.getElementById('miningRecoveryMissing').textContent.includes('1 missing deposits')")
+        assert execute("return document.getElementById('miningRecoveryDeposits').textContent")=="1"
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+            assert execute("return document.getElementById('miningRecoveryRestore').getBoundingClientRect().height>=44")
+        # Record confirmation through the browser's confirmation function, then
+        # accept it. All mutations use the actual paired HTTP handler.
+        execute("window.confirm=(message)=>{window.recoveryConfirmation=message;return true};document.getElementById('miningRecoveryRestore').click()")
+        wait("return document.getElementById('miningRecoveryRestore').hidden && document.getElementById('miningRecoveryNotice').textContent.includes('Restored 1 deposits')")
+        assert execute("return window.recoveryConfirmation.includes('will not be automatically submitted')")
+        assert store.data["localMiningDeposits"][0]["archiveSyncState"]=="uncertain"
+        assert execute("return document.getElementById('miningSyncReview').textContent")=="1"
+        assert execute("return document.getElementById('miningRecoveryExport').getAttribute('href')")=="/api/mining-recovery/download"
+        print("Paired mining recovery: real local merge, archive review, backup export and responsive controls passed")
         # Independent read-only overlay lab; no local server or credentials needed.
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/navigation.html").as_uri()})
         wait("return typeof window.renderOverlay==='function'")
