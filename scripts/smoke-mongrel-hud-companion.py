@@ -989,7 +989,9 @@ assert 'class="mining-select"' in html and "min-height:58px" in html
 assert "Known on this body" in html and "All surface mining commodities" in html
 assert '<select id="rigs" class="mining-select">' in html and "7+ rigs" in html
 assert 'el("rigs").value="1"' in html
-assert 'SAVED ✓' in html and 'POSSIBLE DUPLICATE — QUEUED FOR REVIEW ✓' in html
+assert 'SAVED ✓' in html and 'POSSIBLE DUPLICATE — QUEUED FOR REVIEW ·' in html
+assert 'POSSIBLE DUPLICATE — QUEUED FOR REVIEW ✓' not in html
+assert 'ARCHIVE ACCEPTED · AWAITING REVIEW' in html and 'SAVED LOCALLY · ARCHIVE QUEUED' in html
 assert 'el("depositCommodity").value=""' in html and 'el("notes").value=""' in html
 assert 'type="button" id="overlayMaster"' in html and 'type="button" id="layoutLock"' in html
 assert 'function holdRefresh' in html and 'interactionUntil' in html and 'applyLayoutResult' in html
