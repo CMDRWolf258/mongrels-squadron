@@ -69,7 +69,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","target","targetLoadout"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
