@@ -130,3 +130,27 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
         clean=sanitize_target({**target,"verifiedTarget":True},True)
         if clean is not None: frame["target"]=clean
     return frame
+
+
+LOADOUT_GROUPS=("offense","defense","special")
+
+def sanitize_loadout(value,connected):
+    """Only bounded, categorized OCR observations, never raw capture data."""
+    value=mapping(value)
+    state=value.get("state")
+    pilot,ship=label(value.get("pilotName")),label(value.get("ship"))
+    if not connected or state not in ("READY","READING","OBSERVED","FAILED") or not pilot or not ship:
+        return None
+    groups={}
+    raw=mapping(value.get("groups"))
+    for category in LOADOUT_GROUPS:
+        rows=raw.get(category,[]) if state in ("READING","OBSERVED") else []
+        if not isinstance(rows,list) or len(rows)>64: return None
+        clean=[]
+        for row in rows:
+            if not isinstance(row,dict): return None
+            name,count=label(row.get("name")),integer(row.get("count"),1,64)
+            if not name or count is None: return None
+            clean.append({"name":name,"count":count})
+        groups[category]=clean
+    return {"state":state,"pilotName":pilot,"ship":ship,"groups":groups}

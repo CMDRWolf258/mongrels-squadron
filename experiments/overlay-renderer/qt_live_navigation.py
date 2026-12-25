@@ -60,7 +60,7 @@ def main():
         if mixed: keys.append("miningCompass")
         if survey_enabled: keys.append("dss")
         if combat_enabled: keys.extend(("own","target"))
-        if unified: keys.extend(("bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
+        if unified: keys.extend(("targetLoadout","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
         if carrier_enabled: keys.append("carrier")
         if logistics_enabled: keys.append("logistics")
         if inventory_enabled: keys.extend(("cargo","miningSession"))
@@ -174,9 +174,11 @@ def main():
         survey_instruments=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                 for i,(key,cls) in enumerate((("explorationSummary",ExplorationPanel),("exobiology",ExobiologyPanel),("bodyIntelligence",BodyIntelligencePanel),("discoveryAlerts",DiscoveryAlertsPanel),("discoveryLog",DiscoveryLogPanel)),1) if enabled(key)]
     if combat_enabled:
-        from qt_live_combat import OwnShipPanel,TargetPanel,BountyPanel
+        from qt_live_combat import OwnShipPanel,TargetPanel,BountyPanel,TargetLoadoutPanel
         combat=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                 for i,(key,cls) in enumerate((('own',OwnShipPanel),('target',TargetPanel)),1) if enabled(key)]
+        if unified and enabled("targetLoadout"):
+            combat.append(TargetLoadoutPanel(root,profile,area,box,report,shutdown,slots=3,slot=1,placement=placement("targetLoadout")))
         if unified and enabled("bounties"):
             combat.append(BountyPanel(root,profile,area,box,report,shutdown,slots=3,slot=1,placement=placement("bounties")))
     if carrier_enabled and enabled("carrier"):
@@ -247,7 +249,7 @@ def main():
         health_timer.timeout.connect(pulse)
         health_timer.start()
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","bounties","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
+        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","targetLoadout","bounties","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens

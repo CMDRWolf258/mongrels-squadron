@@ -11,7 +11,7 @@ import time
 from frame_contract import navigation_frame, mapping, label
 from mining_frame import number, CENTRAL_SYSTEM, sanitize_mining_navigation
 from survey_frame import sanitize_survey
-from combat_frame import sanitize_own, sanitize_target, sanitize_bounties
+from combat_frame import sanitize_own, sanitize_target, sanitize_bounties,sanitize_loadout
 from carrier_frame import sanitize_carrier
 from logistics_frame import sanitize_logistics
 from cargo_mining_frame import sanitize_cargo, sanitize_session
@@ -54,6 +54,8 @@ def sanitize(frame):
         result["own"] = own
     if target is not None:
         result["target"] = target
+    loadout=sanitize_loadout(frame.get("targetLoadout"),result["connected"])
+    if loadout is not None: result["targetLoadout"]=loadout
     bounties=sanitize_bounties(frame.get("bounties"),result["connected"])
     if bounties is not None: result["bounties"]=bounties
     carrier = sanitize_carrier(frame.get("carrier"),result["connected"])
@@ -88,7 +90,7 @@ def sanitize(frame):
     if result["connected"] and isinstance(allowed,list):
         keys=("navigation","mining","survey","own","target","carrier","logistics","cargo",
               "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
-              "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog")
+              "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout")
         result["presentationPanels"]=[k for k in keys if k in allowed]
         if "mining" in result["presentationPanels"]:
             mode=frame.get("miningPresentation")

@@ -8,7 +8,7 @@ import json,subprocess,sys,time
 root=Path(__file__).resolve().parents[1]
 lab=root/"experiments/overlay-renderer"
 sys.path.insert(0,str(lab))
-from frame_transport import encode
+from frame_transport import encode,decode,OFFLINE
 from host import fixtures
 from qt_live_combat import combat_html
 from live_navigation_bridge import capture_panels
@@ -37,6 +37,22 @@ assert "own" not in capture_panels(app,None,combat=True)
 app.target_scan_status={}
 layout["panels"]["target"]["visible"]=False
 assert "target" not in capture_panels(app,None,combat=True)
+# Loadout projection is available without selecting the existing target overlay.
+from combat_frame import sanitize_loadout
+from qt_live_combat import loadout_html
+loadout={"state":"OBSERVED","pilotName":"Contact","ship":"Chieftain","groups":{"offense":[{"name":"Rail Gun","count":2}],"defense":[],"special":[]}}
+app.target_loadout_observation=lambda:loadout
+packet=capture_panels(app,None,selected=("targetLoadout",))
+assert packet["targetLoadout"]==loadout and "target" not in packet
+assert decode(encode(packet),16384)["targetLoadout"]==loadout
+assert sanitize_loadout({**loadout,"groups":{"offense":[{"name":"Rail Gun","count":False}]}},True) is None
+app.snapshot.data["target"]["locked"]=False
+assert "targetLoadout" not in capture_panels(app,None,selected=("targetLoadout",))
+app.snapshot.data["target"]["locked"]=True
+app.target_scan_status={"phase":"capturing"}
+assert capture_panels(app,None,selected=("targetLoadout","navigation"))==OFFLINE
+assert "SYNTHETIC PREVIEW" not in loadout_html(root)
+app.target_scan_status={}
 if "--offline" in sys.argv:
     raise SystemExit(0)
 proc=subprocess.Popen([sys.executable,str(lab/"qt_live_navigation.py"),"--diagnostic","--combat"],

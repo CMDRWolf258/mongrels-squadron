@@ -15,7 +15,7 @@ from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
 from mining_frame import target_projection, mining_activity
 from survey_frame import survey_frame, DiscoveryAlertQueue
-from combat_frame import combat_frame, sanitize_bounties
+from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
@@ -170,6 +170,8 @@ from activity_focus import candidates as focus_candidates,FocusLatch
 
 def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None, activity_modes=None, focus_latch=None):
     """Capture projected panels against the same Scout observation."""
+    with app.lock:
+        if mapping(app.target_scan_status).get("phase")=="capturing": return dict(OFFLINE)
     unified=selected is not None
     selected=frozenset(selected or ())
     def want(key,mode):
@@ -200,6 +202,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_body=master and want("bodyIntelligence",False)
     show_discoveries=master and want("discoveryAlerts",False)
     show_discovery_log=master and want("discoveryLog",False)
+    show_loadout=master and want("targetLoadout",False)
     limit_reader=getattr(app,"discovery_log_limit",None)
     discovery_limit=limit_reader() if show_discovery_log and callable(limit_reader) else "10"
     director_reader=getattr(app,"target_director_settings",None)
@@ -219,6 +222,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     mining_selection,from_browser=capture_mining_selection(app,mode=mining_mode) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
+        if mapping(app.target_scan_status).get("phase")=="capturing": return dict(OFFLINE)
         frame = capture_navigation(app)
         discovery_queue=getattr(app,"_advanced_discovery_queue",None)
         if show_discoveries and discovery_queue is None:
@@ -243,12 +247,15 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                     discovery_clock=time.monotonic(),discovery_log_limit=discovery_limit,target_director_settings=director_settings)
                 if "survey" in survey:
                     frame["survey"]=survey["survey"]
-            if (show_own or show_target) and mapping(app.target_scan_status).get("phase")!="capturing":
+            if (show_own or show_target or show_loadout) and mapping(app.target_scan_status).get("phase")!="capturing":
                 own,status,_=app.own_ship_display(app.snapshot.data) if show_own else ({},{},"")
                 observed=combat_frame(app.snapshot.data,connected=True,age=age,own=own,status=status)
                 for key,enabled in (("own",show_own),("target",show_target)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
+            if show_loadout and observed.get("target") and callable(getattr(app,"target_loadout_observation",None)):
+                loadout=sanitize_loadout(app.target_loadout_observation(),True)
+                if loadout is not None: frame["targetLoadout"]=loadout
             if show_bounties:
                 # Never attach a previous system/commander's faction to a new frame.
                 if any(bounty_state.get(k)!=app.snapshot.data.get(k) for k in ("commander","system","journalSystem")):
@@ -294,7 +301,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                              cart.get("mode")=="automatic" and cart.get("autoVisible") is True))
             frame["presentationPanels"]=[key for key,enabled in (
                 ("navigation",want("navigation",False)),("mining",show_mining),
-                ("survey",show_survey),("own",show_own),("target",show_target),
+                ("survey",show_survey),("own",show_own),("target",show_target),("targetLoadout",show_loadout),
                 ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),
                 ("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local),
