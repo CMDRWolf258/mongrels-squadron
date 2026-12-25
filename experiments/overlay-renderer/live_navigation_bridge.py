@@ -176,7 +176,9 @@ from activity_focus import candidates as focus_candidates,FocusLatch
 def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None, activity_modes=None, focus_latch=None):
     """Capture projected panels against the same Scout observation."""
     with app.lock:
-        if mapping(app.target_scan_status).get("phase")=="capturing": return dict(OFFLINE)
+        if mapping(app.target_scan_status).get("phase")=="capturing":
+            if focus_latch is not None: focus_latch.reset()
+            return dict(OFFLINE)
     unified=selected is not None
     selected=frozenset(selected or ())
     def want(key,mode):
@@ -244,7 +246,9 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             rank_rows=reader(rank_state)
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
-        if mapping(app.target_scan_status).get("phase")=="capturing": return dict(OFFLINE)
+        if mapping(app.target_scan_status).get("phase")=="capturing":
+            if focus_latch is not None: focus_latch.reset()
+            return dict(OFFLINE)
         frame = capture_navigation(app,itinerary=show_itinerary)
         stamp=getattr(app,"last_scout_success_monotonic",None)
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
@@ -340,7 +344,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             frame.setdefault("presentationPanels",[]).append("notes")
         if activity_modes and focus_latch is not None:
             state=app.snapshot.data
-            scope=(str(state.get("commander") or ""),frame.get("currentSystem"))
+            scope=(state.get("sessionId"),state.get("commander"),mapping(state.get("system")).get("address"),
+                   frame.get("currentSystem"),mapping(state.get("ship")).get("shipId")) if frame.get("connected") and state.get("sessionId") and state.get("commander") else None
             keys=focus_candidates(frame,state,activity_modes,age) if frame.get("presentationPanels") else ()
             focus=focus_latch.update(keys,scope,time.monotonic())
             if focus: frame["activityFocus"]=focus
@@ -427,13 +432,14 @@ class NavigationPreview:
                 try:
                     frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected,activity_modes=self.activity_modes,focus_latch=self.focus_latch) if self.studio_visible() else OFFLINE
                     if not self.studio_visible(): frame=OFFLINE
-                    if frame is OFFLINE: self.focus_latch.update((),None,time.monotonic())
+                    if frame.get("connected") is not True: self.focus_latch.reset()
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
-                    self.focus_latch.update((),None,time.monotonic())
+                    self.focus_latch.reset()
                 try:
                     raw=encode(frame,UNIFIED_MAX_BYTES) if self.unified else encode(frame)
                 except ValueError:
+                    self.focus_latch.reset()
                     raw=encode(OFFLINE)
                 self.proc.stdin.write(raw)
                 self.proc.stdin.flush()

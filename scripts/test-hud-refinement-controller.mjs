@@ -152,7 +152,7 @@ function advancedEl(id){
 }
 const advancedFixture={available:true,profile:"combat",count:10,limit:10,revision:"a".repeat(64),configured:true,
   rendererEnabled:true,rendererStatus:"running",studioBusy:false,legacyDisabled:true,
-  groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship <safe>",visible:true,scale:1,mode:"intelligent"},{key:"targetLoadout",label:"Target Loadout",visible:false,scale:1.125}]}]};
+  groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship <safe>",visible:true,scale:1,mode:"intelligent"},{key:"targetLoadout",label:"Target Loadout",visible:false,scale:1.125,activitySupported:true,mode:"always"}]}]};
 let calls=[];
 const advScope={state:{profile:"combat",layout:{masterVisible:true}},el:advancedEl,
   setText:(node,v)=>node.textContent=v,escapeHtml,escapeAttr:escapeHtml,
@@ -174,15 +174,23 @@ advScope.renderAdvancedLayout();assert.equal(advancedEl("advancedPanelRows").wri
 advScope.advancedShowAll=true;advScope.renderAdvancedLayout();
 assert.match(advancedEl("advancedPanelRows").innerHTML,/data-advanced-visible="targetLoadout"[^>]+disabled/);
 assert.match(advancedEl("advancedPanelRows").innerHTML,/112.5%/);
+assert.match(advancedEl("advancedPanelRows").innerHTML,/data-advanced-mode="targetLoadout"/);
+assert.doesNotMatch(advancedEl("advancedPanelRows").innerHTML,/data-advanced-mode="own"/);
+assert.match(advancedEl("advancedPanelRows").innerHTML,/value="always" selected/);
 await advScope.updateAdvancedLayout("panel",{panel:"own",changes:{visible:false}});
 assert.equal(calls.length,1);
 assert.equal(calls[0][0],"/api/advanced-overlays");
 assert.equal(calls[0][1].profile,"combat");assert.equal(calls[0][1].revision,"a".repeat(64));
 assert.equal(calls[0][1].panel,"own");assert.equal(calls[0][1].changes.visible,false);
+await advScope.updateAdvancedLayout("panel",{panel:"targetLoadout",changes:{mode:"intelligent"}});
+assert.equal(calls.length,2);
+assert.equal(calls[1][1].revision,"b".repeat(64));
+assert.equal(calls[1][1].changes.mode,"intelligent");
 advScope.state.profile="navigation";advScope.renderAdvancedLayout();
 assert.equal(advancedEl("advancedRendererToggle").disabled,true);
-await advScope.updateAdvancedLayout("panel",{panel:"own",changes:{visible:true}});assert.equal(calls.length,1);
+await advScope.updateAdvancedLayout("panel",{panel:"own",changes:{visible:true}});assert.equal(calls.length,2);
 advScope.state.profile="combat";advScope.state.advancedLayout={...advancedFixture,studioBusy:true};advScope.renderAdvancedLayout();
 assert.equal(advancedEl("advancedOpenStudio").disabled,true);
 assert.match(advancedEl("advancedRendererState").textContent,/close Studio/);
 console.log("Advanced controller model: independent selection, revision and profile guard, limit, stable DOM and Studio ownership passed");
+assert.match(advancedEl("advancedPanelRows").innerHTML,/data-advanced-mode="targetLoadout"[^>]+disabled/);

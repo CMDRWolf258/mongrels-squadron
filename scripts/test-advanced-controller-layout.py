@@ -56,6 +56,21 @@ with TemporaryDirectory() as tmp:
     reject(lambda:change("own",visible=1));reject(lambda:change("own",scale=100));reject(lambda:change("own",x=.1))
     reject(lambda:change("unrecognized",visible=True))
     assert library.current(path)==live
+    modes={p["key"]:p for g in get()["groups"] for p in g["panels"]}
+    assert modes["targetLoadout"]["activitySupported"] is True and modes["own"]["activitySupported"] is False
+    before=get()
+    result=change("targetLoadout",mode="always")
+    assert result["advancedLayout"]["revision"]!=before["revision"]
+    after=library.current(path)
+    assert after["layout"]==live["layout"] and after["opacity"]==live["opacity"]
+    assert after["activity"]["combat"]["targetLoadout"]=="always"
+    assert after["activity"]["exploration"]==live["activity"]["exploration"]
+    reject(lambda:change("own",mode="intelligent"))
+    reject(lambda:change("targetLoadout",mode="invalid"))
+    reject(lambda:change("targetLoadout",mode="intelligent",visible=False))
+    reject(lambda:action({"action":"panel","profile":"combat","revision":before["revision"],"panel":"targetLoadout","changes":{"mode":"intelligent"}}),"advanced_layout_changed")
+    change("targetLoadout",mode="intelligent")
+    assert library.current(path)==live
     pending.set();assert get()["studioBusy"];reject(lambda:change("own",visible=False),"studio_open")
     pending.clear();controls.studio=SimpleNamespace(poll=lambda:None)
     reject(lambda:change("own",visible=False),"studio_open")

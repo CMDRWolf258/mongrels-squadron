@@ -1,6 +1,8 @@
 """Paired controller view and bounded edits of the actual Studio settings."""
 import studio_layout as layout
 import studio_library as library
+import studio_activity as activity
+from activity_focus import STUDIO_DIMMABLE
 
 # Stable explicit categorization; every Studio key is represented once.
 GROUPS={
@@ -34,7 +36,7 @@ def view(app,*,pending):
                 count=sum(p["visible"] for p in rows.values()),groups=[
                     {"name":name,"panels":[{"key":key,"label":layout.TITLES[key],
                         "visible":rows[key]["visible"],"scale":rows[key]["scale"],
-                        "mode":saved["activity"][profile][key]} for key in keys]}
+                        "mode":saved["activity"][profile][key],"activitySupported":key in STUDIO_DIMMABLE} for key in keys]}
                     for name,keys in GROUPS.items()])
         except (OSError,ValueError,TypeError,KeyError,RecursionError):
             result.update(available=False,error="layout_unavailable",groups=[])
@@ -64,11 +66,21 @@ def apply(app,body,*,pending):
         previous=library.current(supervisor.path)
         if body["revision"]!=library.revision(previous):raise ValueError("advanced_layout_changed_refresh")
         current=previous["layout"]
+        updated_activity=None
         if action=="panel":
             changes=body["changes"]
-            if not isinstance(changes,dict) or not changes or not set(changes)<={"visible","scale"}:
+            if not isinstance(changes,dict) or not changes:
                 raise ValueError("invalid_advanced_panel_changes")
-            updated=layout.replace_panel(current,profile,body["panel"],changes)
+            if set(changes)=={"mode"}:
+                key=body["panel"]; mode=changes["mode"]
+                if not isinstance(key,str) or key not in layout.PANELS or mode not in ("always","intelligent") or (mode=="intelligent" and key not in STUDIO_DIMMABLE):
+                    raise ValueError("invalid_advanced_activity_mode")
+                updated=current
+                updated_activity={**previous["activity"],profile:{**previous["activity"][profile],key:mode}}
+            elif set(changes)<={"visible","scale"}:
+                updated=layout.replace_panel(current,profile,body["panel"],changes)
+            else:
+                raise ValueError("invalid_advanced_panel_changes")
         else:
             if type(body["enabled"]) is not bool:raise ValueError("invalid_renderer_setting")
             # Explicit Enable also enables the saved layout, but Disable only
@@ -78,6 +90,9 @@ def apply(app,body,*,pending):
         if updated!=current:
             library.backup(supervisor.path,previous)
             layout.save(supervisor.path,updated)
+        if updated_activity is not None and updated_activity!=previous["activity"]:
+            library.backup(supervisor.path,previous)
+            activity.save(supervisor.path,updated_activity)
         if action=="renderer":
             if body["enabled"]:
                 if not supervisor.enabled.is_set():supervisor.retry_requested.set()

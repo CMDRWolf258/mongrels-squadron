@@ -51,6 +51,9 @@ class MiningPanel:
         self.ghost = False
         self.presentation_allowed = False
         self.base_opacity = placement.get("opacity",1.0) if placement else 1.0
+        self._focus_opacity=self.base_opacity
+        self._focus_animation=None
+        self._focus_motion=(placement or {}).get("motion","system")=="on"
         self.widget = QWidget(None,Qt.WindowType.Tool|Qt.WindowType.FramelessWindowHint|
             Qt.WindowType.WindowStaysOnTopHint|Qt.WindowType.WindowTransparentForInput|
             Qt.WindowType.WindowDoesNotAcceptFocus)
@@ -74,6 +77,8 @@ class MiningPanel:
         self.view.resize(self.widget.size())
         self.page.setVisible(True)
         self.view.loadFinished.connect(self.on_load)
+        if (placement or {}).get("motion","system")=="system":
+            self.view.loadFinished.connect(self._check_focus_motion)
         html=self.template(root)
         if placement:
             from appearance import appearance_html
@@ -99,20 +104,56 @@ class MiningPanel:
     def allowed(frame,key):
         return frame.get("connected") is True and key in frame.get("presentationPanels",())
 
+    def _check_focus_motion(self,ok):
+        if ok:
+            self.page.runJavaScript("!window.matchMedia('(prefers-reduced-motion: reduce)').matches",0,
+                lambda value:setattr(self,"_focus_motion",value is True))
+
+    def _cancel_focus_animation(self):
+        animation=getattr(self,"_focus_animation",None)
+        if animation is not None:
+            self._focus_animation=None
+            animation.stop()
+            animation.deleteLater()
+
     def dim(self):
+        self._cancel_focus_animation()
         self.ghost=True
+        self._focus_opacity=None
         self.widget.setWindowOpacity(self.base_opacity*.20)
 
     def focus_opacity(self,frame,key):
         desired=activity_opacity(frame,key,self.base_opacity)
-        if getattr(self,"_focus_opacity",self.base_opacity)!=desired:
-            self._focus_opacity=desired
-            self.widget.setWindowOpacity(desired)
-            self.report(event="activity_opacity",title=self.title,dimmed=desired!=self.base_opacity,opacity=getattr(self.widget,"windowOpacity",lambda:desired)())
+        previous=getattr(self,"_focus_opacity",None)
+        if previous==desired:
+            return
+        self._cancel_focus_animation()
+        self._focus_opacity=desired
+        def report(animated=False):
+            if previous is not None or desired!=self.base_opacity:
+                self.report(event="activity_opacity",title=self.title,dimmed=desired!=self.base_opacity,
+                            opacity=getattr(self.widget,"windowOpacity",lambda:desired)(),animated=animated)
+        # Fade passive information, but immediately restore prominence
+        # when relevance/permission changes. Never animate a ghost upwards.
+        if (previous is not None and previous>desired and self.widget.isVisible()
+                and getattr(self,"_focus_motion",False)):
+            from PySide6.QtCore import QPropertyAnimation,QEasingCurve
+            animation=QPropertyAnimation(self.widget,b"windowOpacity",self.widget)
+            animation.setDuration(200)
+            animation.setStartValue(self.widget.windowOpacity())
+            animation.setEndValue(desired)
+            animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._focus_animation=animation
+            def finished():
+                if self._focus_animation is animation:
+                    self._focus_animation=None
+                    report(animated=True)
+                    animation.deleteLater()
+            animation.finished.connect(finished)
+            animation.start()
         else:
-            # A ghost or hide operation can have reset native opacity.
-            self._focus_opacity=desired
             self.widget.setWindowOpacity(desired)
+            report()
 
     def begin_presentation(self,frame,key,changed,*,strict=False):
         allowed=self.allowed(frame,key)
@@ -158,6 +199,7 @@ class MiningPanel:
             self.hide()
 
     def hide(self):
+        self._cancel_focus_animation()
         self.widget.hide()
         self.page.setVisible(True)
         self.body = None

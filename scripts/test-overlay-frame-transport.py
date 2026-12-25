@@ -150,7 +150,7 @@ class FakeWidget:
     def setWindowOpacity(self,v): self.opacity=v
 panel=MiningPanel.__new__(MiningPanel)
 panel.widget=FakeWidget();panel.base_opacity=.8;panel.body=None;panel.last=None
-panel.presentation_allowed=False;panel.ghost=False
+panel.presentation_allowed=False;panel.ghost=False;panel.report=lambda **r:None
 panel.page=SimpleNamespace(setVisible=lambda v:None,runJavaScript=lambda *args:None)
 current=[allowed];panel.box=SimpleNamespace(current=lambda:current[0])
 panel.begin_presentation(allowed,"cargo",False)
@@ -216,7 +216,8 @@ with TemporaryDirectory() as directory:
 now=datetime.now(timezone.utc)
 stamp=now.isoformat()
 state={"source":"standalone-scout-hud-compatibility","system":{"name":"Test","address":123},
-       "status":{"association":"current_journal_session","timestamp":stamp,"supercruise":True,"inDanger":False}}
+       "supportedCapabilities":["combatTarget"],"target":None,
+       "status":{"association":"current_journal_session","systemAddress":123,"timestamp":stamp,"supercruise":True,"inDanger":False}}
 focus_frame={"connected":True,"currentSystem":"Test","presentationPanels":["bounties","survey","exobiology","discoveryLog","miningSession","discoveryAlerts","logistics"],
              "navigation":{"active":True},"survey":{"historicalOnly":False},
              "miningSession":{"status":"ended"}}
@@ -224,26 +225,53 @@ modes={**{key:"intelligent" for key in focus_frame["presentationPanels"]},"dss":
 def focus(f=focus_frame,s=state):
     return candidates(f,s,modes,0,now)
 assert set(focus())=={"bounties","survey","exobiology","discoveryLog","miningSession"}
-assert set(focus({**focus_frame,"survey":{"biology":{"focus":"surface","samples":2},"expedition":{"active":True}}}))=={"miningSession"}
+assert set(focus({**focus_frame,"survey":{"biology":{"focus":"surface","samples":2},"expedition":{"active":True}}}))=={"bounties","miningSession"}
 assert set(focus(s={**state,"status":{**state["status"],"timestamp":(now-timedelta(seconds=31)).isoformat()}}))=={"miningSession"}
 assert set(focus(s={**state,"status":{**state["status"],"inDanger":True}}))=={"survey","exobiology","discoveryLog","miningSession"}
 assert "logistics" in focus({**focus_frame,"logistics":{"state":"CURRENT","remaining":0,"construction":False,"rows":[]}})
 assert "logistics" not in focus({**focus_frame,"logistics":{"state":"REPORT UNCERTAIN","remaining":0,"construction":False,"rows":[]}})
 assert not focus({**focus_frame,"connected":False})
 # Fresh real mining session qualifies even without the mining panel enabled.
-mining={**state,"miningSession":{"status":"active","system":"Test","startedAt":stamp,"lastAt":stamp,
+mining={**state,"status":{**state["status"],"supercruise":False},"miningSession":{"status":"active","system":"Test","startedAt":stamp,"lastAt":stamp,
         "elapsedSeconds":0,"refinedTons":0,"refined":[],"surfacePickups":[]}}
 assert "bounties" in focus({**focus_frame,"navigation":None,"miningSession":None},mining)
 assert "bounties" not in focus({**focus_frame,"navigation":None,"miningSession":None},
     {**mining,"miningSession":{**mining["miningSession"],"system":"Other"}})
+# Docked, approaching, station foot travel and surface work are explicit contexts.
+def location(**flags):
+    return {**state,"status":{**state["status"],"supercruise":False,**flags}}
+for status in (location(docked=True),location(onFootInStation=True),
+               {**location(),"docking":{"status":"granted","timestamp":stamp}}):
+    assert {"bounties","survey"}<=set(focus(s=status))
+    assert "survey" not in focus({**focus_frame,"survey":{"expedition":{"active":True}}},status)
+for status in (location(landed=True),location(inSrv=True),location(onFootOnPlanet=True)):
+    assert set(focus(s=status))=={"bounties","miningSession"}
+# Unknown/contradictory locations, stale reports and uncertain targets stay prominent.
+assert set(focus(s=location(docked=True,supercruise=True)))=={"miningSession"}
+assert set(focus(s=location(docked=True,systemAddress=456)))=={"miningSession"}
+assert set(focus(s=location(docked=True,inDanger=None)))=={"miningSession"}
+assert "bounties" not in focus(s={**location(docked=True),"target":{"locked":True}})
+assert "bounties" not in focus(s={**location(docked=True),"supportedCapabilities":[]})
+assert set(focus({**focus_frame,"navigation":None}))=={"bounties","miningSession"}
+assert candidates(focus_frame,state,modes,6,now)==()
+assert candidates(focus_frame,state,{},0,now)==()
 latch=FocusLatch()
 assert latch.update(("bounties",),"A",0)==[]
+assert latch.update(("bounties",),"A",1)==[]
 assert latch.update(("bounties",),"A",1.99)==[]
 assert latch.update(("bounties",),"A",2)==["bounties"]
 assert latch.update((),"A",2.1)==[]
 assert latch.update(("bounties",),"A",3)==[]
 assert latch.update(("bounties",),"B",6)==[]
+assert latch.update(("bounties",),"B",7)==[]
 assert latch.update(("bounties",),"B",8)==["bounties"]
+assert latch.update(("bounties",),"B",10)==[] # interrupted observation
+assert latch.update(("bounties",),"B",11)==[]
+assert latch.update(("bounties",),"B",12)==["bounties"]
+assert latch.update(("bounties",),"B",11.5)==[] # clock rollback
+latch.reset()
+assert latch.update(("bounties",),"B",20)==[]
+assert latch.update(("bounties",),None,21)==[]
 focused=decode(encode({**queued,"activityFocus":["bounties","own","discoveryAlerts","bounties",{"secret":1}]}))
 assert focused["activityFocus"]==["bounties"]
 assert "activityFocus" not in decode(encode({**focused,"connected":False}))

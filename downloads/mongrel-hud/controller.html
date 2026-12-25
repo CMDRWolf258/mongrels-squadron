@@ -93,7 +93,7 @@
 .advanced-filter{display:flex;gap:8px;margin:12px 0 6px}.advanced-filter button{flex:1}
 .advanced-group{margin-top:13px}.advanced-group h3{margin:0 0 5px;font-size:.79rem;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
 .advanced-row{display:grid;grid-template-columns:minmax(0,1fr) 78px 88px;gap:7px;align-items:center;border-top:1px solid #264251;padding:8px 0}
-.advanced-row strong{font-size:.91rem}.advanced-row small{display:block;color:var(--muted);font-size:.72rem;margin-top:3px}
+.advanced-row .advanced-mode{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(125px,45%);align-items:center;gap:7px}.advanced-mode label{color:var(--muted);font-size:.78rem}.advanced-row strong{font-size:.91rem}.advanced-row small{display:block;color:var(--muted);font-size:.72rem;margin-top:3px}
 .advanced-row select,.advanced-row button{min-height:44px;width:100%;padding:6px;font-size:.8rem}.advanced-row button[aria-pressed="true"]{color:#bcecf5;border-color:#62b7ca;background:#164151}
 .legacy-overlay-options>summary{padding:12px 8px;color:var(--muted);cursor:pointer;font-weight:700}.legacy-overlay-options .card{margin-top:8px}
 @media(max-width:550px){.advanced-actions{grid-template-columns:1fr 1fr}.advanced-actions #advancedRetry{grid-column:1/-1}.advanced-row{grid-template-columns:minmax(0,1fr) 65px 76px;gap:5px}.advanced-row strong{font-size:.83rem}}
@@ -856,6 +856,7 @@ main.intel-wide{width:100%;min-width:0}
     <div class="advanced-state" id="advancedRendererState" role="status">Waiting for HUD</div>
     <div class="layout-actions advanced-actions"><button type="button" id="advancedRendererToggle">ENABLE ADVANCED</button><button type="button" id="advancedOpenStudio">OPEN STUDIO ON PC</button><button type="button" id="advancedRetry">RETRY RENDERER</button></div>
     <div class="advanced-filter"><button type="button" id="advancedSelected" class="active" aria-pressed="true">SELECTED</button><button type="button" id="advancedAll" aria-pressed="false">ALL INSTRUMENTS</button></div>
+    <div class="layout-hint">Intelligent emphasis dims passive instruments without moving or disabling them.</div>
     <div id="advancedPanelRows"></div>
     <div class="notice" id="advancedLayoutNotice" aria-live="polite"></div>
   </div>
@@ -2659,7 +2660,8 @@ function renderAdvancedLayout(){
       var on=p.visible===true,deny=disabled||(!on&&cfg.count>=cfg.limit),values=[75,80,85,90,100,110,125,150],scale=Math.round(Number(p.scale)*10000)/100;
       if(!values.includes(scale))values.push(scale);values.sort((a,b)=>a-b);
       var options=values.map(v=>'<option value="'+(v/100)+'" '+(v===scale?'selected':'')+'>'+v+'%</option>').join("");
-      return '<div class="advanced-row"><div><strong>'+escapeHtml(p.label)+'</strong>'+(on&&p.mode==="intelligent"?'<small>Intelligent</small>':'')+'</div><button type="button" data-advanced-visible="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' '+(on?"disable":"enable"))+'" aria-pressed="'+on+'" '+(deny?'disabled':'')+'>'+ (on?"ON":"OFF")+'</button><select data-advanced-scale="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' content scale')+'" '+(disabled?'disabled':'')+'>'+options+'</select></div>';
+      var emphasis=p.activitySupported===true?'<div class="advanced-mode"><label for="advanced-mode-'+escapeAttr(p.key)+'">Emphasis</label><select id="advanced-mode-'+escapeAttr(p.key)+'" data-advanced-mode="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' activity emphasis')+'" '+(disabled?'disabled':'')+'><option value="always" '+(p.mode!=="intelligent"?'selected':'')+'>Always</option><option value="intelligent" '+(p.mode==="intelligent"?'selected':'')+'>Intelligent</option></select></div>':'';
+      return '<div class="advanced-row"><div><strong>'+escapeHtml(p.label)+'</strong>'+(on&&p.mode==="intelligent"&&p.activitySupported!==true?'<small>Intelligent</small>':'')+'</div><button type="button" data-advanced-visible="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' '+(on?"disable":"enable"))+'" aria-pressed="'+on+'" '+(deny?'disabled':'')+'>'+ (on?"ON":"OFF")+'</button><select data-advanced-scale="'+escapeAttr(p.key)+'" aria-label="'+escapeAttr(p.label+' content scale')+'" '+(disabled?'disabled':'')+'>'+options+'</select>'+emphasis+'</div>';
     }).join("")+'</section>';
   }).join("");
   var html=rows||(ready?'<p class="layout-hint">No overlays selected. Tap All instruments to choose from the full catalog.</p>':'');
@@ -4405,7 +4407,7 @@ el("advancedOpenStudio").onclick=function(){updateAdvancedLayout("studio")};
 el("advancedRetry").onclick=function(){updateAdvancedLayout("retry")};
 el("advancedRendererToggle").onclick=function(){var c=advancedSnapshot();if(c)updateAdvancedLayout("renderer",{enabled:!(c.rendererEnabled&&c.configured)})};
 el("advancedPanelRows").onclick=function(e){var button=e.target.closest("[data-advanced-visible]");if(button&&!button.disabled)updateAdvancedLayout("panel",{panel:button.getAttribute("data-advanced-visible"),changes:{visible:button.getAttribute("aria-pressed")!=="true"}})};
-el("advancedPanelRows").onchange=function(e){var select=e.target.closest("[data-advanced-scale]");if(select&&!select.disabled)updateAdvancedLayout("panel",{panel:select.getAttribute("data-advanced-scale"),changes:{scale:Number(select.value)}})};
+el("advancedPanelRows").onchange=function(e){var mode=e.target.closest("[data-advanced-mode]");if(mode&&!mode.disabled){updateAdvancedLayout("panel",{panel:mode.getAttribute("data-advanced-mode"),changes:{mode:mode.value}});return}var select=e.target.closest("[data-advanced-scale]");if(select&&!select.disabled)updateAdvancedLayout("panel",{panel:select.getAttribute("data-advanced-scale"),changes:{scale:Number(select.value)}})};
 el("overlayMaster").onclick=async function(){holdRefresh(1200);try{var r=await mutate("/api/layout",function(){var layout=(state&&state.layout)||{};return {masterVisible:layout.masterVisible===false}});applyLayoutResult(r,r.layout&&r.layout.masterVisible===false?"Overlay hidden":"Overlay shown")}catch(e){showLayoutStatus("Display control failed · "+e.message,true)}};
 el("layoutLock").onclick=async function(){holdRefresh(1200);try{var r=await mutate("/api/layout",function(){var layout=(state&&state.layout)||{};return {locked:layout.locked===false}});applyLayoutResult(r,r.layout&&r.layout.locked===false?"Layout unlocked":"Layout locked")}catch(e){showLayoutStatus("Layout lock failed · "+e.message,true)}};
 el("layoutReset").onclick=async function(){holdRefresh(1200);try{var r=await mutate("/api/layout-reset",{});applyLayoutResult(r,"Layout positions reset")}catch(e){showLayoutStatus("Layout reset failed · "+e.message,true)}};
