@@ -11,6 +11,9 @@ on:
       - 'scripts/test-surveyor-log-controller.mjs'
       - 'scripts/test_surveyor_multistar_discovery.py'
       - 'scripts/test-hud-refinement-controller.mjs'
+      - 'scripts/test-mining-recovery.py'
+      - 'scripts/test-mining-browser-controller.mjs'
+      - 'scripts/test-hud-pairing-browser.py'
       - 'scripts/test_hud_profile_tablet.py'
       - 'scripts/smoke-mongrel-scout.mjs'
       - '.github/workflows/hud-refinement-regression.yml'
@@ -40,6 +43,8 @@ jobs:
           node scripts/test-surveyor-log-controller.mjs
           python scripts/test_surveyor_multistar_discovery.py
           node scripts/test-hud-refinement-controller.mjs
+          python scripts/test-mining-recovery.py
+          node scripts/test-mining-browser-controller.mjs
           node scripts/smoke-mongrel-hud-controller.mjs
           python scripts/test-hud-pairing-browser.py
           python scripts/smoke-mongrel-hud.py

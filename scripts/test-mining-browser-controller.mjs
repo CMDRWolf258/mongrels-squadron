@@ -232,13 +232,13 @@ test('new automatic archive reports show truthful status and cannot be submitted
   rows.push(row);
   try{
     assert.match(html,/SAVE &amp; SHARE DEPOSIT/);
-    assert.match(run().html,/LOCAL BACKUP · ARCHIVE QUEUED/);
+    assert.match(run().html,/SAVED LOCALLY · ARCHIVE QUEUED/);
     assert.doesNotMatch(run().html,/data-browse-share-id="auto-report"/);
     assert.doesNotMatch(run().html,/data-browse-review-id="auto-report"/);
     row.archiveSyncState='sending';
-    assert.match(run().html,/LOCAL BACKUP · SUBMITTING/);
+    assert.match(run().html,/SAVED LOCALLY · SUBMITTING/);
     row.archiveSyncState='uncertain';
-    assert.match(run().html,/LOCAL BACKUP · VERIFY ARCHIVE/);
+    assert.match(run().html,/SAVED LOCALLY · VERIFY ARCHIVE/);
     assert.doesNotMatch(run().html,/data-browse-share-id="auto-report"/);
     row.archiveSyncState='acknowledged';row.sharedStatus='pending';
     assert.match(run().html,/SUBMITTED · AWAITING REVIEW/);
