@@ -31,6 +31,8 @@ MAX_REPLAY_PARTS = 16
 MAX_PRIOR_BYTES = 64 * 1024 * 1024
 MAX_CLI_POLLS = 64
 MAX_CLOCK_WAIT = 30
+MAX_RESTART_HEADER_WAIT = 120
+CLEAN_HEADER_PENDING = object()
 JOURNAL_NAME = re.compile(r"Journal\.\d{4}-\d{2}-\d{2}T\d{6}\.\d+\.log\Z", re.I)
 
 
@@ -208,6 +210,7 @@ class JournalReader:
         self.hud=HudObservation()
         self.raven_shutdown=None
         self.raven_restart=None
+        self._restart_header_wait=None
         self.mission_intelligence=MissionIntelligence()
         self.cargo_missions=CargoMissions()
         self.mining_history=None
@@ -226,6 +229,7 @@ class JournalReader:
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self.raven_shutdown=self.raven_restart=None
+        self._restart_header_wait=None
         self._caught_up=False
         self._append_continuity=False
         self._clock_wait=None
@@ -292,21 +296,41 @@ class JournalReader:
             old=self.path.stat()
             if (old.st_dev,old.st_ino)!=self.identity or old.st_size!=self.offset:
                 return None
-            raw=stream.readline(MAX_LINE+1)
-            if len(raw)>MAX_LINE or not raw.endswith(b"\n"):
+            incoming=os.fstat(stream.fileno())
+            key=(newest,(incoming.st_dev,incoming.st_ino))
+            if self._restart_header_wait is not None and (
+                    self._restart_header_wait[0]!=key
+                    or monotonic()-self._restart_header_wait[1]>=MAX_RESTART_HEADER_WAIT):
                 return None
+            raw=stream.readline(MAX_LINE+1)
+            if len(raw)>MAX_LINE:
+                return None
+            if not raw.endswith(b"\n"):
+                return self._wait_clean_header(key,MAX_RESTART_HEADER_WAIT)
             header=json.loads(raw)
             when=stamp(header.get("timestamp"))
             previous=stamp(self.observation.timestamp)
             if (header.get("event")=="Fileheader" and type(header.get("part")) is int
                     and header["part"]==1 and live_version(header.get("gameversion"))
                     and when is not None and previous is not None and previous<=when):
+                ahead=(when-datetime.now(timezone.utc)).total_seconds()
+                if ahead>0:
+                    return (self._wait_clean_header(key,MAX_CLOCK_WAIT)
+                            if ahead<=MAX_CLOCK_WAIT else None)
                 return header
         except (OSError,ValueError,UnicodeError,RecursionError,AttributeError):
             return None
         finally:
             stream.seek(0)
         return None
+
+    def _wait_clean_header(self,key,limit):
+        # Elite creates the next file before the complete header is visible.
+        # Keep the drained shutdown boundary, not a new capture authorization.
+        if self._restart_header_wait is None:
+            self._restart_header_wait=(key,monotonic())
+        return (CLEAN_HEADER_PENDING if monotonic()-self._restart_header_wait[1]<limit
+                else None)
 
     def _replay_parts(self, newest: Path) -> list[Path]:
         """Select a bounded contiguous suffix of the newest filename session."""
@@ -340,7 +364,7 @@ class JournalReader:
         if journal_key(self.path)[0] != journal_key(newest)[0]:
             # A new session may appear before we poll the old Shutdown line.
             # Finish reading that exact file before verifying the rollover.
-            if ((self.report_capture is not None and self.report_capture.active)
+            if (self._fresh_append or (self.report_capture is not None and self.report_capture.active)
                     or (self.persistent_surveyor is not None and self.persistent_surveyor.status=="active")) and not self.partial_line:
                 try:
                     stat=self.path.stat()
@@ -397,11 +421,17 @@ class JournalReader:
                 if newest != self.path:
                     # Reuse the journal reader's verified clean, unskipped part-1 rollover.
                     # An arbitrary new file, replacement or crash is not permission to re-arm.
+                    header=self._next_clean_session(newest,stream,candidates)
+                    if header is CLEAN_HEADER_PENDING:
+                        # The old session is still fully drained and ended.
+                        # Do not reset its scope or consume the partial header.
+                        self._caught_up=False
+                        return self.snapshot("observed",unread=True,replaying=True,
+                            drained_prior_shutdown=True)
                     raven_restart=(dict(self.raven_shutdown) if self.raven_shutdown is not None
-                                   and self._next_clean_session(newest,stream,candidates) is not None else None)
+                                   and header is not None else None)
                     surveyor_resumed=False
                     if self.persistent_surveyor is not None and self.persistent_surveyor.status=="session_ended":
-                        header=self._next_clean_session(newest,stream,candidates)
                         surveyor_resumed=self.persistent_surveyor.resume_clean_session(self,header)
                     retained = (self.observation, self.inventory, self.shadow, self.navigation, self.route) if self._continuous(newest, stream) else None
                     appending=prior_complete and retained is not None and newest==latest
@@ -409,7 +439,6 @@ class JournalReader:
                         capture=self.report_capture
                         resume=getattr(capture,"rotate_clean_session",None)
                         if resume is not None and capture.reason=="session_ended":
-                            header=self._next_clean_session(newest,stream,candidates)
                             resumed=resume(self.path.name if self.path else None,self.offset,newest.name,identity,header)
                             appending=bool(resumed)
                         else:
@@ -424,6 +453,8 @@ class JournalReader:
                         self.report_capture.halt("journal_replaced_or_truncated")
                     self._reset(newest, identity)
                 stream.seek(self.offset)
+                draining_session=journal_key(newest)[0]!=journal_key(latest)[0]
+                raven_drain_safe=True
                 self._caught_up=False
                 self.partial_line = False
                 remaining = MAX_READ
@@ -494,7 +525,7 @@ class JournalReader:
                         # observation or capture; never accept future reports.
                         when=stamp(event.get("timestamp"))
                         ahead=(when-datetime.now(timezone.utc)).total_seconds() if when else 0
-                        if appending and newest==latest and ahead>0:
+                        if appending and (newest==latest or draining_session) and ahead>0:
                             key=(identity,start,sha256(line).hexdigest())
                             if self._clock_wait is None or self._clock_wait[0]!=key:
                                 self._clock_wait=(key,monotonic())
@@ -514,7 +545,14 @@ class JournalReader:
                         # resets on Shutdown. Only a fully observed live append
                         # can establish this boundary; an old replay cannot.
                         shutdown_proof=None
-                        if (event.get("event")=="Shutdown" and appending and newest==latest
+                        # The old session cannot dispatch a new delivery during
+                        # rollover. If any potential delivery arrived in this
+                        # drain, require review instead of assuming it settled.
+                        if draining_session and event.get("event") in (
+                                "ColonisationConstructionDepot","ColonisationContribution","CargoTransfer","MarketBuy","MarketSell"):
+                            raven_drain_safe=False
+                        if (event.get("event")=="Shutdown" and appending and (newest==latest or draining_session)
+                                and raven_drain_safe
                                 and previous_commander and self._fresh_append
                                 and not self.observation.shutdown_observed
                                 and not (self.activity and self.activity.gap)
@@ -650,7 +688,11 @@ class JournalReader:
                 self._caught_up=not replaying and size==self.offset and not self.partial_line and not self.discarding and self._clock_wait is None
                 self._append_continuity=bool(appending and not replaying and not self.discarding
                     and not self.observation.shutdown_observed and not (self.activity and self.activity.gap))
-                return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying)
+                drained_shutdown=(draining_session and size==self.offset
+                    and not self.partial_line and not self.discarding and self._clock_wait is None
+                    and self.observation.shutdown_observed)
+                return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying,
+                    drained_prior_shutdown=drained_shutdown)
         except OSError:
             self._caught_up=False
             self._append_continuity=False
@@ -688,7 +730,8 @@ class JournalReader:
             return False
         return not require_recent or (now-proof[3]).total_seconds()<=120
 
-    def snapshot(self, status: str, unread: bool = False, replaying: bool = False) -> dict:
+    def snapshot(self, status: str, unread: bool = False, replaying: bool = False,
+                 drained_prior_shutdown: bool = False) -> dict:
         dashboard=status_snapshot(self.directory)
         if status=="observed" and not unread and not self.observation.shutdown_observed:
             self.inventory.observe_dashboard(dashboard,self.hud.view())
@@ -713,7 +756,7 @@ class JournalReader:
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
         # Private local lifecycle evidence, not part of the HUD HTTP projection.
-        if status=="observed" and not unread and not replaying and self._caught_up:
+        if status=="observed" and ((not unread and not replaying and self._caught_up) or drained_prior_shutdown):
             if (self.raven_shutdown is not None and self.observation.shutdown_observed
                     and self.hud.epoch==self.raven_shutdown["shutdownEpoch"]):
                 result["ravenShutdown"]=dict(self.raven_shutdown)

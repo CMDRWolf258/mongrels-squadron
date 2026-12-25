@@ -453,7 +453,10 @@ class RavenRuntime:
             if self.writer.future is not None and self.writer.future.done() and not self.writer.queue:
                 self.writer.tick()
             if (scope is None and RAVEN_WRITE_RELEASE_ENABLED
-                    and sample.get("status")=="observed" and sample.get("unread") is False
+                    and sample.get("status")=="observed"
+                    # A private reader shutdown proof can also be emitted when
+                    # the old file is fully drained but a new journal exists.
+                    and (sample.get("unread") is False or sample.get("replayingPriorPart") is True)
                     and obs.get("shutdown_observed") is True
                     and proof.get("commander")==self.scope[1] and proof.get("epoch")==self.epoch
                     and self.cursor is not None and proof.get("latest")==self.cursor
