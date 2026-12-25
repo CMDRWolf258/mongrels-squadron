@@ -361,3 +361,25 @@ test('Portable backup control previews, cancels, and confirms exact file bytes t
   sandbox.advancedControllerReachable=false;sandbox.renderMiningRecovery();
   assert.equal(node('miningImportChoose').disabled,true);
 });
+
+test('Personal sync controls require explicit consent, display last exchange and preserve separate sharing status',async()=>{
+  const nodes=new Map(), el=id=>{if(!nodes.has(id))nodes.set(id,{textContent:"",hidden:false,disabled:false});return nodes.get(id)};
+  const calls=[];let consent=false;
+  const syncContext={el,setText:(e,t)=>{e.textContent=t},state:{personalMiningSync:{enabled:false,state:"off",pending:0,conflicts:0}},
+    advancedControllerReachable:true,personalMiningBusy:false,confirm:()=>consent,load:async()=>{},
+    mutate:async(path,body)=>{calls.push([path,body.action]);return {personalMiningSync:{enabled:body.action!=="disable",state:body.action==="disable"?"off":"syncing",commander:"Wolf258",pending:2,conflicts:0}}}};
+  vm.createContext(syncContext);
+  vm.runInContext(pick('function renderPersonalMiningSync','function miningImportCount'),syncContext);
+  syncContext.renderPersonalMiningSync();
+  assert.equal(el("personalMiningEnable").hidden,false);
+  assert.equal(el("personalMiningDisable").hidden,true);
+  await syncContext.controlPersonalMining("enable");assert.equal(calls.length,0);
+  consent=true;await syncContext.controlPersonalMining("enable");
+  assert.deepEqual(calls,[["/api/mining-personal-sync","enable"]]);
+  assert.equal(el("personalMiningEnable").hidden,true);
+  assert.match(el("personalMiningDetails").textContent,/2 awaiting upload/);
+  syncContext.state.personalMiningSync={enabled:true,state:"review",commander:"Wolf258",pending:0,conflicts:1,lastSuccessAt:"2026-12-25T00:00:00Z"};
+  syncContext.renderPersonalMiningSync();assert.match(el("personalMiningDetails").textContent,/1 differing locations retained locally/);
+  await syncContext.controlPersonalMining("disable");assert.deepEqual(calls.at(-1),["/api/mining-personal-sync","disable"]);
+  assert.equal(el("personalMiningEnable").hidden,false);
+});

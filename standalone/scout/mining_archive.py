@@ -277,3 +277,85 @@ def write_archive(root,kind,body,commander,authority,*,guard,store_factory=Crede
     finally:
         if conn is not None:
             conn.close()
+
+
+# Personal vault: the main squadron origin only, never the shared 10-16 archive.
+PERSONAL_SYNC_PATH="/api/hud/mining-personal-sync"
+PERSONAL_SYNC_LIMIT=128*1024
+
+def personal_sync(root,command,commander,*,guard,store_factory=CredentialStore,
+                  connection_factory=http.client.HTTPSConnection):
+    from website_identity import HOST
+    if not isinstance(command,dict) or not isinstance(commander,str) or not commander:
+        return fail("mining_sync_invalid_request")
+    expected=command.get("expectedCommander")
+    if not isinstance(expected,str) or expected.casefold()!=commander.casefold():
+        return fail("mining_sync_identity_mismatch")
+    action=command.get("action")
+    if action=="identity":
+        if set(command)!={"action","expectedCommander"}:
+            return fail("mining_sync_invalid_request")
+    elif action=="exchange":
+        owner,cursor,rows=command.get("expectedOwnerId"),command.get("cursor"),command.get("rows")
+        if (set(command)!={"action","expectedCommander","expectedOwnerId","cursor","rows"}
+                or not isinstance(owner,str) or not 0<len(owner)<=128
+                or type(cursor) is not int or not 0<=cursor<2**53
+                or not isinstance(rows,list) or len(rows)>12):
+            return fail("mining_sync_invalid_request")
+        # Do not forward arbitrary nested data or local credentials.
+        common={"systemName","systemAddress","body","signal","latitude","longitude","scopeKey","storage"}
+        for e in rows:
+            if not isinstance(e,dict) or set(e)!={"kind","key","row"} or e["kind"] not in ("deposits","centers"):
+                return fail("mining_sync_invalid_request")
+            fields=common|({"commodity","rigs","notes","planetRadius"} if e["kind"]=="deposits" else set())
+            if not isinstance(e["row"],dict) or set(e["row"])!=fields or not isinstance(e["key"],str) or not re.fullmatch(r"[a-f0-9]{64}",e["key"]):
+                return fail("mining_sync_invalid_request")
+            if any(not isinstance(v,(str,int,float,type(None))) or type(v) is bool for v in e["row"].values()):
+                return fail("mining_sync_invalid_request")
+    else:
+        return fail("mining_sync_invalid_request")
+    if root is None or not guard():
+        return fail("mining_sync_context_changed")
+    token,state=store_factory(root).load()
+    if state!="loaded" or not valid_token(token):
+        return fail("scout_token_missing")
+    conn=None
+    try:
+        raw=json.dumps(command,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf-8")
+        if len(raw)>PERSONAL_SYNC_LIMIT:
+            return fail("mining_sync_invalid_request")
+        conn=connection_factory(HOST,443,timeout=8,context=website_tls_context())
+        conn.connect()
+        # Do not send data after a session change or credential replacement.
+        if not guard() or store_factory(root).load()!=(token,"loaded"):
+            return fail("mining_sync_context_changed")
+        conn.request("POST",PERSONAL_SYNC_PATH,body=raw,headers={
+            "Authorization":"Bearer "+token,"Accept":"application/json","Content-Type":"application/json",
+            "Cache-Control":"no-store","Connection":"close"})
+        response=conn.getresponse()
+        if response.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json":
+            return fail("mining_sync_unavailable")
+        raw=response.read(PERSONAL_SYNC_LIMIT+1)
+        if len(raw)>PERSONAL_SYNC_LIMIT or not guard() or store_factory(root).load()!=(token,"loaded"):
+            return fail("mining_sync_context_changed")
+        value=json.loads(raw)
+        if response.status!=200:
+            error=value.get("error") if isinstance(value,dict) else None
+            return fail(error if error in ("mining_sync_identity_required","mining_sync_identity_mismatch",
+                "mining_sync_storage_unavailable","mining_sync_invalid_request","mining_sync_invalid_key") else "mining_sync_unavailable")
+        if not isinstance(value,dict) or value.get("ok") is not True:
+            return fail("mining_sync_unavailable")
+        identity=identity_record(value)
+        if not identity or identity[1].casefold()!=commander.casefold() or (action=="exchange" and identity[0]!=command["expectedOwnerId"]):
+            return fail("mining_sync_identity_mismatch")
+        if action=="identity":
+            return {"ok":True,"ownerId":identity[0],"commander":identity[1]}
+        # The HUD independently validates every page and recomputes keys.
+        if set(value)!={"ok","ownerId","commander","acknowledged","conflicts","rows","nextCursor","more","capacity"}:
+            return fail("mining_sync_unavailable")
+        return value
+    except (OSError,http.client.HTTPException,ValueError,TypeError,RecursionError,OverflowError):
+        return fail("mining_sync_unavailable")
+    finally:
+        if conn is not None:
+            conn.close()
