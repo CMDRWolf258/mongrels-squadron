@@ -33,7 +33,7 @@ from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
 from hud_navigation import NavigationRuntime,route_observation_fresh,route_navigation_verified,unverified_navigation
 from hud_exploration import exploration_state
-from mining_archive import read_archive,write_archive,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
+from mining_archive import read_archive,write_archive,personal_sync,PERSONAL_SYNC_LIMIT,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
 from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 
@@ -317,6 +317,7 @@ class HudBridge:
         self.community=CommunityLookup()
         self.mining_reader=read_archive
         self.mining_writer=write_archive
+        self.personal_mining_sync=personal_sync
         self.alert_writer=acknowledge
         self.mining_authority=None
         self.mining_lock=threading.Lock()
@@ -457,6 +458,8 @@ class HudBridge:
                             state["supportedCapabilities"].append("cargoPriority")
                 if mission_status.get("ok"):
                     state["supportedCapabilities"].append("missionSyncRead")
+            if state is not None and self.preferences_root is not None and LIVE_RELEASE_ENABLED:
+                state["supportedCapabilities"].append("personalMiningSyncV1")
             self.route_authority=(route_authority or {}).get("credential") if state is not None else None
             self.mining_authority=mining_authority if state is not None else None
             if state is not None and self.mining_authority:
@@ -782,6 +785,25 @@ class HudBridge:
                     return bool(not self.mining_closed and current and current[:2]==context[:2]
                                 and self.mining_authority==authority)
             return self.mining_writer(self.preferences_root,path,body,context[1],authority,guard=guard)
+        finally:
+            self.mining_lock.release()
+
+    def mining_personal_exchange(self,body):
+        from live_reporting import LIVE_RELEASE_ENABLED
+        if not LIVE_RELEASE_ENABLED or self.preferences_root is None:
+            return fail("standalone_capability_unavailable")
+        if not self.mining_lock.acquire(blocking=False):
+            return fail("mining_request_busy")
+        try:
+            with self.lock:
+                context=self._route_context()
+                if self.mining_closed or context is None:
+                    return fail("mining_sync_context_changed")
+            def guard():
+                with self.lock:
+                    current=self._route_context()
+                    return bool(not self.mining_closed and current and current[:2]==context[:2])
+            return self.personal_mining_sync(self.preferences_root,body,context[1],guard=guard)
         finally:
             self.mining_lock.release()
 
@@ -1160,9 +1182,12 @@ class HudBridge:
                 route=self.path=="/v1/route"
                 surveyor=self.path=="/v1/exploration/control"
                 mining=self.path in MINING_WRITE_PATHS or self.path=="/v1/mining/auto-report"
+                personal_mining=self.path=="/v1/mining/personal-sync"
                 cargo_priority=self.path=="/v1/cargo-priority"
                 alert_ack=self.path=="/v1/site-feed/ack"
-                if alert_ack:
+                if personal_mining:
+                    header="X-Mongrel-HUD-Personal-Mining"
+                elif alert_ack:
                     if owner.mining_authority is None:
                         return self.reject()
                     header=None
@@ -1196,15 +1221,19 @@ class HudBridge:
                     return self.reply(403,{"ok":False,"error":"local_client_required"})
                 try:
                     lengths=self.headers.get_all("Content-Length")
-                    if (not lengths or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,5}",lengths[0])
+                    if (not lengths or len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,6}" if personal_mining else r"[0-9]{1,5}",lengths[0])
                             or self.headers.get("Transfer-Encoding") is not None
                             or self.headers.get("Content-Type","").split(";")[0].strip().lower()!="application/json"):
                         raise ValueError("invalid request")
                     length=int(lengths[0])
-                    if not 0<length<=16384:
+                    if not 0<length<=(PERSONAL_SYNC_LIMIT if personal_mining else 16384):
                         raise ValueError("invalid request")
                     self.connection.settimeout(2)
-                    body=json.loads(self.rfile.read(length))
+                    raw=self.rfile.read(length)
+                    if len(raw)!=length: raise ValueError("invalid request")
+                    body=json.loads(raw)
+                    if personal_mining:
+                        return self.reply(200,owner.mining_personal_exchange(body))
                     if alert_ack:
                         return self.reply(200,owner.acknowledge_alerts(body))
                     if cargo_priority:

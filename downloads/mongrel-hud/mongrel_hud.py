@@ -1939,6 +1939,71 @@ def _mining_recovery_bytes(archive):
                       separators=(",", ":")).encode("utf-8")
 
 
+# Private sync carries only geometry and personal mining metadata. No local
+# IDs, receipt, archive queue, account token, navigation selection or history.
+def _personal_mining_entry(kind,row):
+    _, checked = _mining_recovery_record(kind,row)
+    if kind not in ("deposits","centers"):
+        raise ValueError("mining_sync_invalid_kind")
+    fields=("systemName","systemAddress","body","signal","latitude","longitude","scopeKey","storage")
+    safe={f:checked[f] for f in fields}
+    if kind=="deposits":
+        notes=re.sub(r"mscout_[A-Za-z0-9_-]{43}","[redacted]",checked.get("notes",""))
+        notes=re.sub(r"[\x00-\x1f\x7f]"," ",notes)
+        safe.update(commodity=checked["commodity"],rigs=checked["rigs"],notes=notes,planetRadius=checked.get("planetRadius"))
+    # Website accepts canonical ID64 strings and bounded clean text only.
+    if (not re.fullmatch(r"[1-9][0-9]{0,19}",safe["systemAddress"])
+            or any(re.search(r"[\x00-\x1f\x7f]|mscout_[A-Za-z0-9_-]{43}",v) for v in safe.values() if isinstance(v,str))):
+        raise ValueError("mining_sync_invalid_row")
+    json.dumps(safe,ensure_ascii=False,allow_nan=False).encode("utf-8")
+    # Cross-language wire identity: normalized scope, integer signal, ASCII
+    # commodity case and exact IEEE-754 coordinate bytes. The HUD separately
+    # validates its existing recovery identity before merging.
+    import struct
+    identity=[kind,safe["scopeKey"],str(safe["signal"])]
+    if kind=="deposits":
+        identity.extend([re.sub(r"[A-Z]",lambda m:m[0].lower(),safe["commodity"]),
+                         struct.pack(">d",safe["latitude"] or 0.0).hex(),
+                         struct.pack(">d",safe["longitude"] or 0.0).hex()])
+    key=hashlib.sha256(json.dumps(identity,ensure_ascii=False,separators=(",",":")).encode("utf-8")).hexdigest()
+    return {"kind":kind,"key":key,"row":safe}
+
+
+def _personal_mining_response(value,command):
+    if (not isinstance(value,dict) or set(value)!={"ok","ownerId","commander","acknowledged","conflicts","rows","nextCursor","more","capacity"}
+            or value["ok"] is not True or value["ownerId"]!=command["expectedOwnerId"]
+            or not isinstance(value["commander"],str) or value["commander"].casefold()!=command["expectedCommander"].casefold()
+            or type(value["more"]) is not bool or type(value["capacity"]) is not bool):
+        raise ValueError("mining_sync_invalid_response")
+    sent={r["key"] for r in command["rows"]}
+    ack,conflicts=value["acknowledged"],value["conflicts"]
+    if (not isinstance(ack,list) or not isinstance(conflicts,list) or any(not isinstance(k,str) for k in ack+conflicts)
+            or len(set(ack))!=len(ack) or len(set(conflicts))!=len(conflicts) or not set(conflicts)<=set(ack)<=sent
+            or value["capacity"]!=(len(ack)<len(sent))):
+        raise ValueError("mining_sync_invalid_response")
+    rows=value["rows"]
+    if not isinstance(rows,list) or len(rows)>12 or (value["more"] and len(rows)!=12):
+        raise ValueError("mining_sync_invalid_response")
+    imported={"schema":1,"savedAt":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),
+              "deposits":{},"centers":{},"receipts":{}}
+    previous=command["cursor"]
+    seen=set()
+    for entry in rows:
+        if (not isinstance(entry,dict) or set(entry)!={"seq","key","kind","row"} or type(entry["seq"]) is not int
+                or not previous<entry["seq"]<2**53 or entry["kind"] not in ("deposits","centers")):
+            raise ValueError("mining_sync_invalid_response")
+        checked=_personal_mining_entry(entry["kind"],entry["row"])
+        if checked!={k:entry[k] for k in ("kind","key","row")} or checked["key"] in seen:
+            raise ValueError("mining_sync_invalid_response")
+        seen.add(checked["key"])
+        key,row=_mining_recovery_record(checked["kind"],checked["row"])
+        imported[checked["kind"]].setdefault(key,row)
+        previous=entry["seq"]
+    if type(value["nextCursor"]) is not int or value["nextCursor"]!=previous:
+        raise ValueError("mining_sync_invalid_response")
+    return imported,ack,conflicts
+
+
 class MiningRecovery:
     """Durable location-only ledger; previous copy remains recoverable."""
     def __init__(self, state_path):
@@ -2169,6 +2234,53 @@ class LocalStore:
             tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(self.path)
             self.mining_recovery.capture(self.data)
+
+    def personal_mining_config(self):
+        cfg=self.data.get("personalMiningSync")
+        if (not isinstance(cfg,dict) or cfg.get("schema")!=1 or type(cfg.get("enabled")) is not bool
+                or not isinstance(cfg.get("ownerId"),str) or not cfg["ownerId"]
+                or not isinstance(cfg.get("commander"),str) or not cfg["commander"]
+                or not isinstance(cfg.get("epoch"),str) or not re.fullmatch(r"[a-f0-9]{32}",cfg["epoch"])
+                or type(cfg.get("cursor")) is not int or not 0<=cfg["cursor"]<2**53
+                or not isinstance(cfg.get("pending"),dict) or not isinstance(cfg.get("conflicts"),list)):
+            return None
+        return cfg
+
+    def set_personal_mining_config(self,cfg):
+        before=self.data.get("personalMiningSync")
+        self.data["personalMiningSync"]=cfg
+        try:
+            self.save()
+        except (OSError,ValueError,TypeError,OverflowError):
+            if before is None:
+                self.data.pop("personalMiningSync",None)
+            else:
+                self.data["personalMiningSync"]=before
+            raise
+
+    def personal_mining_status(self):
+        with self.lock:
+            cfg=self.personal_mining_config()
+            if not cfg:
+                return {"enabled":False,"state":"review" if "personalMiningSync" in self.data else "off","commander":"","pending":0,"conflicts":0,"lastSuccessAt":None,"problem":"invalid_local_sync_config" if "personalMiningSync" in self.data else ""}
+            return {"enabled":cfg["enabled"],"state":"off" if not cfg["enabled"] else
+                    "review" if cfg.get("capacity") or cfg["conflicts"] else "syncing" if cfg["pending"] or cfg.get("more") or not cfg.get("lastSuccessAt") else "connected",
+                    "commander":cfg["commander"],"pending":len(cfg["pending"]),"conflicts":len(cfg["conflicts"]),
+                    "lastSuccessAt":cfg.get("lastSuccessAt"),"problem":"storage_capacity" if cfg.get("capacity") else ""}
+
+    def stage_personal_mining(self,kind,row,commander):
+        # Called only in the same durable save as a newly captured location.
+        # Restores/imports and any other commander's capture do not opt in.
+        cfg=self.personal_mining_config()
+        if not cfg or not cfg["enabled"] or not isinstance(commander,str) or commander.casefold()!=cfg["commander"].casefold():
+            return
+        try:
+            entry=_personal_mining_entry(kind,row)
+        except (ValueError,TypeError,OverflowError,RecursionError):
+            return
+        pending=dict(cfg["pending"])
+        pending.setdefault(entry["key"],entry)
+        self.data["personalMiningSync"]={**cfg,"pending":pending}
 
     def mining_recovery_status(self):
         with self.lock:
@@ -4017,6 +4129,9 @@ class MongrelHudApp:
         threading.Thread(target=self._warm_ocr, name="MongrelHudOcrWarmup", daemon=True).start()
         threading.Thread(target=self._mining_sync_loop, name="MongrelHudMiningSync", daemon=True).start()
         threading.Thread(target=self._mining_publish_loop, name="MongrelHudMiningPublish", daemon=True).start()
+        self.personal_mining_wake=threading.Event()
+        self.personal_mining_problem=""
+        threading.Thread(target=self._personal_mining_loop, name="MongrelPersonalMiningSync", daemon=True).start()
         self._restore_scheduled_voice()
         threading.Thread(target=self._refresh_voice_pack_status, name="MongrelHudVoicePackCheck", daemon=True).start()
         threading.Thread(target=self._voice_catalog_worker, name="MongrelHudVoiceCatalog", daemon=True).start()
@@ -8186,6 +8301,177 @@ class MongrelHudApp:
         self.store.data["nextLocalMiningId"] = counter + 1
         return counter
 
+    def _personal_mining_context(self):
+        """A live Scout observation, never a cached commander after disconnect."""
+        with self.lock:
+            state = self.snapshot.data
+            commander = state.get("commander") if isinstance(state, dict) else None
+            if (not self.snapshot.connected or not isinstance(commander, str) or not commander.strip()
+                    or time.monotonic() - self.last_scout_success_monotonic > 5
+                    or "personalMiningSyncV1" not in (state.get("supportedCapabilities") or [])):
+                return None
+            session=state.get("sessionId")
+            return (session, commander) if isinstance(session,str) and session else None
+
+    @staticmethod
+    def _personal_mining_request(command):
+        raw = json.dumps(command, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        if len(raw) > 128 * 1024:
+            raise ValueError("mining_sync_request_too_large")
+        return request_scout_json(urllib.request.Request(
+            "http://127.0.0.1:43857/v1/mining/personal-sync", data=raw,
+            headers={"Content-Type":"application/json","Accept":"application/json",
+                     "X-Mongrel-HUD-Personal-Mining":"1"}, method="POST"),
+            "mining_sync_unavailable", timeout=12)
+
+    def personal_mining_sync_control(self, body):
+        """Paired, explicit one-time opt-in for the verified account on this PC."""
+        if not isinstance(body, dict) or set(body) != {"action"} or body["action"] not in ("enable", "disable", "sync"):
+            raise ValueError("invalid_mining_sync_action")
+        action = body["action"]
+        if action == "disable":
+            with self.store.lock:
+                cfg = self.store.personal_mining_config()
+                if cfg:
+                    self.store.set_personal_mining_config({**cfg, "enabled": False, "epoch": secrets.token_hex(16)})
+            return {"ok": True, "personalMiningSync": self.personal_mining_sync_status()}
+        if action == "sync":
+            self.personal_mining_wake.set()
+            return {"ok": True, "personalMiningSync": self.personal_mining_sync_status()}
+        with self.store.lock:
+            original=self.store.personal_mining_config()
+            if self.store.mining_recovery.blocked:
+                raise ValueError("mining_sync_backup_unreadable")
+            if "personalMiningSync" in self.store.data and not original:
+                raise ValueError("mining_sync_invalid_local_config")
+            if original and original["enabled"]:
+                return {"ok":True,"personalMiningSync":self.store.personal_mining_status()}
+            original_epoch=original["epoch"] if original else None
+        context = self._personal_mining_context()
+        if not context:
+            raise ValueError("mining_sync_live_scout_required")
+        identity = self._personal_mining_request({"action":"identity","expectedCommander":context[1]})
+        owner, commander = identity.get("ownerId"), identity.get("commander")
+        if (not isinstance(owner,str) or not 0<len(owner)<=128 or not isinstance(commander,str)
+                or commander.casefold()!=context[1].casefold() or self._personal_mining_context()!=context):
+            raise ValueError("mining_sync_identity_mismatch")
+        with self.store.lock:
+            old = self.store.personal_mining_config()
+            if (old["epoch"] if old else None)!=original_epoch:
+                raise ValueError("mining_sync_context_changed")
+            # The local HUD state is not divided into multiple commanders.
+            # Never silently rebind an existing vault to a different account.
+            if old and (old["ownerId"] != owner or old["commander"].casefold()!=commander.casefold()):
+                raise ValueError("mining_sync_different_bound_account")
+            if old and old["enabled"]:
+                return {"ok":True,"personalMiningSync":self.store.personal_mining_status()}
+            pending = dict(old["pending"]) if old else {}
+            # Consent covers current, personally saved live records only.
+            # Known other-commanders' records and unvalidated rows are excluded.
+            for kind in ("deposits","centers"):
+                for row in self.store.data.get(_MINING_RECOVERY_COLLECTIONS[kind], []):
+                    observed=(row.get("personalMiningCommander") or row.get("archiveCommander")) if isinstance(row,dict) else None
+                    if observed and str(observed).casefold()!=commander.casefold():
+                        continue
+                    try:
+                        entry = _personal_mining_entry(kind,row)
+                    except (ValueError,TypeError,OverflowError,RecursionError):
+                        continue
+                    pending.setdefault(entry["key"],entry)
+            cfg = {"schema":1,"enabled":True,"ownerId":owner,"commander":commander,
+                   "epoch":secrets.token_hex(16),"pending":pending,"cursor":0,
+                   "conflicts":list(old["conflicts"]) if old else [],
+                   "lastSuccessAt":None,"capacity":False,"more":True}
+            self.store.set_personal_mining_config(cfg)
+        self.personal_mining_problem = ""
+        self.personal_mining_wake.set()
+        return {"ok":True,"personalMiningSync":self.personal_mining_sync_status()}
+
+    def personal_mining_sync_status(self):
+        status = self.store.personal_mining_status()
+        if status["enabled"]:
+            context = self._personal_mining_context()
+            problem = getattr(self,"personal_mining_problem","")
+            if not context:
+                status.update(state="waiting",problem="waiting_for_live_scout")
+            elif context[1].casefold()!=status["commander"].casefold():
+                status.update(state="paused",problem="commander_mismatch")
+            elif problem:
+                status.update(state="review",problem=problem)
+        return status
+
+    def _personal_mining_step(self):
+        context = self._personal_mining_context()
+        if not context:
+            return False
+        with self.store.lock:
+            cfg = self.store.personal_mining_config()
+            if not cfg or not cfg["enabled"] or cfg["commander"].casefold()!=context[1].casefold():
+                return False
+            if self.store.mining_recovery.blocked:
+                raise ValueError("mining_sync_backup_unreadable")
+            # Snapshot precisely the authorized bytes. A later local save can
+            # add more pending records without being lost by this exchange.
+            owner, commander, epoch, cursor = (cfg[k] for k in ("ownerId","commander","epoch","cursor"))
+            batch=[]
+            for key,entry in list(cfg["pending"].items())[:12]:
+                if not isinstance(entry,dict) or entry.get("kind") not in ("deposits","centers") or _personal_mining_entry(entry["kind"],entry.get("row"))!=entry or key!=entry["key"]:
+                    raise ValueError("mining_sync_invalid_local_config")
+                batch.append(entry)
+        command = {"action":"exchange","expectedCommander":commander,"expectedOwnerId":owner,
+                   "cursor":cursor,"rows":batch}
+        result = self._personal_mining_request(command)
+        if self._personal_mining_context()!=context:
+            raise ValueError("mining_sync_context_changed")
+        # Validate the entire page before touching the local vault or cursor.
+        imported, ack, conflicts = _personal_mining_response(result,command)
+        with self.store.lock:
+            cfg = self.store.personal_mining_config()
+            if not cfg or not cfg["enabled"] or cfg["epoch"]!=epoch or cfg["cursor"]!=cursor:
+                return False
+            plan,missing = self.store._import_mining_plan(imported,"personal-sync")
+            pending = dict(cfg["pending"])
+            for sent in batch:
+                if sent["key"] in ack and pending.get(sent["key"])==sent:
+                    pending.pop(sent["key"],None)
+            conflict_keys=set(cfg["conflicts"])|set(conflicts)
+            # Compare centers page-by-page, too: another device's existing
+            # center is retained on this PC, and the difference remains visible.
+            for key,row in imported["centers"].items():
+                prior=self.store.mining_recovery.live["centers"].get(key) or self.store.mining_recovery.archive["centers"].get(key)
+                if prior and any(prior[f]!=row[f] for f in ("latitude","longitude")):
+                    conflict_keys.add(_personal_mining_entry("centers",row)["key"])
+            updated={**cfg,"pending":pending,"cursor":result["nextCursor"],
+                     "conflicts":sorted(conflict_keys)[:10000],"capacity":result["capacity"],"more":result["more"],
+                     "lastSuccessAt":datetime.now(timezone.utc).isoformat().replace("+00:00","Z")}
+            before = self.store.data.get("personalMiningSync")
+            self.store.data["personalMiningSync"]=updated
+            try:
+                if any(missing.values()):
+                    self.store._merge_mining_locations(missing)
+                else:
+                    self.store.save()
+            except (OSError,ValueError,TypeError,OverflowError):
+                self.store.data["personalMiningSync"]=before
+                raise
+        self.personal_mining_problem=""
+        return bool(result["more"] or (pending and not result["capacity"]))
+
+    def _personal_mining_loop(self):
+        delay=1
+        while True:
+            self.personal_mining_wake.wait(delay)
+            self.personal_mining_wake.clear()
+            try:
+                more=self._personal_mining_step()
+                delay=2 if more else 60
+            except HudRequestError as exc:
+                self.personal_mining_problem=exc.error_code
+                delay=60
+            except (OSError,ValueError,TypeError,OverflowError,RecursionError):
+                self.personal_mining_problem="mining_sync_needs_review"
+                delay=60
+
     def _recover_mining_publish_queue(self):
         # A shutdown during an attempted write leaves an ambiguous outcome.
         # Never automatically resend a possibly accepted deposit.
@@ -8383,6 +8669,8 @@ class MongrelHudApp:
                 raise ValueError("invalid_signal")
             point = local_mining_point(state)
             scope = point["scope"]
+            sync_commander=state.get("commander")
+            sync_context=self._personal_mining_context() if hasattr(self,"personal_mining_wake") else None
             with self.store.lock:
                 rows = self.store.data.setdefault("localMiningCenters", [])
                 existing = next((row for row in rows if isinstance(row, dict)
@@ -8402,8 +8690,18 @@ class MongrelHudApp:
                 existing.update({"latitude": point["latitude"],
                                  "longitude": point["longitude"],
                                  "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
+                if isinstance(sync_commander,str) and sync_commander:
+                    existing["personalMiningCommander"]=sync_commander
                 saved = dict(existing)
-                self.store.save()
+                old_sync=self.store.data.get("personalMiningSync")
+                if sync_context and sync_context[0]==state.get("sessionId") and sync_context[1]==sync_commander:
+                    self.store.stage_personal_mining("centers",saved,sync_commander)
+                try:
+                    self.store.save()
+                except (OSError,ValueError,TypeError,OverflowError):
+                    if old_sync is not None: self.store.data["personalMiningSync"]=old_sync
+                    raise
+            if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
             self._select_mining(signal=signal, site_id=0)
             return saved
         status = state.get("status") or {}
@@ -8544,6 +8842,7 @@ class MongrelHudApp:
                 raise ValueError("signal_required")
             if not 1 <= int(rigs) <= 7:
                 raise ValueError("invalid_rig_count")
+            sync_context=self._personal_mining_context() if hasattr(self,"personal_mining_wake") else None
             with self.store.lock:
                 rows = self.store.data.setdefault("localMiningDeposits", [])
                 saved = {
@@ -8571,9 +8870,17 @@ class MongrelHudApp:
                 # Existing local-only rows retain their prior sharing choice.
                 commander = state.get("commander")
                 if isinstance(commander, str) and commander.strip():
-                    saved.update(archiveSyncState="queued", archiveCommander=commander)
+                    saved.update(archiveSyncState="queued", archiveCommander=commander, personalMiningCommander=commander)
                 rows.append(saved)
-                self.store.save()
+                old_sync=self.store.data.get("personalMiningSync")
+                if sync_context and sync_context[0]==state.get("sessionId") and sync_context[1]==commander:
+                    self.store.stage_personal_mining("deposits",saved,commander)
+                try:
+                    self.store.save()
+                except (OSError,ValueError,TypeError,OverflowError):
+                    if old_sync is not None: self.store.data["personalMiningSync"]=old_sync
+                    raise
+            if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
             self._select_mining(signal=chosen_signal, site_id=int(saved["id"]))
             return {
                 "ok": True, "status": "archive_queued" if saved.get("archiveSyncState") else "duplicate_review_local" if duplicate else "saved_local",
@@ -8782,6 +9089,7 @@ class MongrelHudApp:
             "miningStatus": self.mining_status_snapshot(),
             "miningPublish": self.mining_publish_status(),
             "miningRecovery": self.store.mining_recovery_status() if hasattr(self.store, "mining_recovery_status") else None,
+            "personalMiningSync": self.personal_mining_sync_status() if hasattr(self.store,"personal_mining_status") else None,
             "miningBrowserNavigation": self.mining_browser_navigation_status(),
             "miningStorage": (
                 "shared_10_16" if self._in_ten16(state)
@@ -12471,6 +12779,8 @@ def make_handler(app: MongrelHudApp):
                     result = {"ok": True, "voicePack": app.start_voice_pack_install(repair=True)}
                 elif path == "/api/voice-pack-remove":
                     result = {"ok": True, "voicePack": app.remove_voice_pack(), "voice": app.voice_settings_snapshot()}
+                elif path == "/api/mining-personal-sync":
+                    result = app.personal_mining_sync_control(body)
                 elif path == "/api/mining-recovery/restore":
                     if set(body) != {"revision"}:
                         raise ValueError("invalid_mining_recovery_request")

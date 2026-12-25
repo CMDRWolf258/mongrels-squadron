@@ -78,7 +78,7 @@
 .overlay-options-button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .overlay-options-content{margin-top:10px}
 /* Advanced overlay controls mirror Studio's saved configuration. */
-#miningRecoveryCard[hidden],#miningRecoveryRestore[hidden],#miningRecoveryExport[hidden],#miningImportInput[hidden],#miningImportPreview[hidden],#miningImportApply[hidden]{display:none!important}
+#personalMiningSyncCard[hidden],#personalMiningEnable[hidden],#personalMiningSyncNow[hidden],#personalMiningDisable[hidden],#miningRecoveryCard[hidden],#miningRecoveryRestore[hidden],#miningRecoveryExport[hidden],#miningImportInput[hidden],#miningImportPreview[hidden],#miningImportApply[hidden]{display:none!important}
 .mining-recovery-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
 .mining-recovery-stats>div{border:1px solid var(--line);padding:10px;border-radius:9px;background:#07131a;display:flex;flex-direction:column;gap:4px;min-width:0}
 .mining-recovery-stats span{font-size:.78rem}.mining-recovery-stats strong{color:var(--accent);font-size:1.16rem;overflow-wrap:anywhere}
@@ -1248,6 +1248,18 @@ main.intel-wide{width:100%;min-width:0}
         </div>
       </div>
       <div class="notice" id="miningRecoveryNotice" role="status"></div>
+      <div id="personalMiningSyncCard" hidden>
+        <h3>PERSONAL CROSS-PC SYNC</h3>
+        <div id="personalMiningStatus" class="notice" role="status"></div>
+        <div id="personalMiningDetails" class="status"></div>
+        <div class="status">Private website-account copies of off-system deposits and centers. Imported locations are not automatically shared with the squad.</div>
+        <div class="mining-recovery-actions">
+          <button type="button" id="personalMiningEnable" class="action">ENABLE PERSONAL SYNC</button>
+          <button type="button" id="personalMiningSyncNow" class="action" hidden>SYNC NOW</button>
+          <button type="button" id="personalMiningDisable" class="action" hidden>DISABLE SYNC</button>
+        </div>
+        <div class="notice" id="personalMiningNotice" role="status"></div>
+      </div>
     </div>
     <div class="card"><h2>DEPOSITS IN SELECTED LOCATION</h2><p class="muted">Tap a deposit to make it the second HUD navigation target. The location-center compass remains active at the same time.</p><div class="sites" id="sites"><span class="muted">Select a mining location first.</span></div></div>
     <div class="card" id="miningBrowserCard">
@@ -3512,7 +3524,7 @@ function renderOwnShipDisplay(display){
   el("ownMass").textContent=format(own.currentMass," t",1);
   var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4)?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
 }
-var miningRecoveryBusy=false,miningImportFile=null,miningImportPlan=null;
+var miningRecoveryBusy=false,miningImportFile=null,miningImportPlan=null,personalMiningBusy=false;
 function renderMiningRecovery(){
   var cfg=state&&state.miningRecovery,card=el("miningRecoveryCard");
   if(!card)return;
@@ -3538,6 +3550,37 @@ function renderMiningRecovery(){
   el("miningImportApply").hidden=!miningImportPlan||!(miningImportPlan.addDeposits+miningImportPlan.addCenters);
   el("miningImportApply").disabled=miningRecoveryBusy||!online||cfg.problem==="unreadable";
   el("miningImportCancel").disabled=miningRecoveryBusy;
+  renderPersonalMiningSync();
+}
+function renderPersonalMiningSync(){
+  var card=el("personalMiningSyncCard"),cfg=state&&state.personalMiningSync;
+  if(!card)return;
+  card.hidden=!cfg;if(!cfg)return;
+  var online=advancedControllerReachable;
+  var labels={off:"Personal sync off",waiting:"Waiting for a live Scout session",paused:"Paused · different commander",review:"Sync needs review",syncing:"Sync in progress",connected:"Personal sync connected"};
+  var problems={mining_sync_identity_required:"Verify your saved website identity in Scout.",mining_sync_identity_mismatch:"Website and game identity do not match.",scout_token_missing:"Saved website token unavailable.",storage_capacity:"Private storage capacity reached; queued records remain local.",mining_sync_storage_unavailable:"Private website storage unavailable; retrying.",mining_sync_needs_review:"Sync could not complete; local locations retained.",invalid_local_sync_config:"Local sync configuration needs review.",mining_sync_unavailable:"Website unavailable; retrying."};
+  var status=el("personalMiningStatus");
+  status.className="notice "+(online&&cfg.state==="connected"?"success":!online||["review","paused","waiting"].includes(cfg.state)?"review":"");
+  setText(status,!online?"HUD disconnected · last known sync status":labels[cfg.state]||"Personal sync unavailable");
+  var when=cfg.lastSuccessAt?new Date(cfg.lastSuccessAt):null;
+  setText(el("personalMiningDetails"),[cfg.commander?("CMDR "+cfg.commander):"",cfg.pending?cfg.pending+" awaiting upload":"",cfg.conflicts?cfg.conflicts+" differing locations retained locally":"",when&&Number.isFinite(when.getTime())?"Last exchange "+when.toLocaleString():"",problems[cfg.problem]||""].filter(Boolean).join(" · "));
+  el("personalMiningEnable").hidden=cfg.enabled===true;
+  el("personalMiningSyncNow").hidden=el("personalMiningDisable").hidden=cfg.enabled!==true;
+  ["personalMiningEnable","personalMiningSyncNow","personalMiningDisable"].forEach(id=>{el(id).disabled=personalMiningBusy||!online});
+}
+async function controlPersonalMining(action){
+  if(personalMiningBusy||!advancedControllerReachable)return;
+  if(action==="enable"&&!confirm("Enable private personal mining sync for the live, verified commander?\nThis authorizes uploading all currently saved personal off-system deposits and centers on this PC, plus future discoveries saved by that commander. Use the same website account on your other PC. Existing locations are kept on conflict. Only enable if these local records are yours. No squad sharing changes."))return;
+  if(action==="disable"&&!confirm("Stop personal sync on this PC? Existing local and private website copies will remain. An exchange already in flight may finish."))return;
+  personalMiningBusy=true;renderPersonalMiningSync();
+  var notice=el("personalMiningNotice");notice.className="notice";setText(notice,action==="enable"?"Verifying website identity…":action==="disable"?"Disabling personal sync…":"Requesting sync…");
+  try{
+    var result=await mutate("/api/mining-personal-sync",{action:action});
+    if(result.personalMiningSync)state.personalMiningSync=result.personalMiningSync;
+    notice.className="notice success";setText(notice,action==="enable"?"Personal sync enabled · initial exchange pending":action==="disable"?"Personal sync disabled on this PC":"Sync requested");
+    await load(true);
+  }catch(e){notice.className="notice review";setText(notice,"Personal sync could not complete · "+e.message)}
+  finally{personalMiningBusy=false;renderPersonalMiningSync()}
 }
 function miningImportCount(count,name){return count+" "+name+(count===1?"":"s")}
 function clearMiningImport(){
@@ -4739,6 +4782,9 @@ if(status==="duplicate_review_local"&&r.deposit.site&&r.deposit.site.id){
 }
 notice.className="notice "+(["approved","existing","saved"].includes(status)?"success":"review");notice.textContent=status==="archive_queued"?("SAVED LOCALLY · ARCHIVE QUEUED · "+(lastSavedMiningDeposit?lastSavedMiningDeposit.label:commodity)):status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="pending"?("ARCHIVE ACCEPTED · AWAITING REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=e.message}finally{button.disabled=false}};
 el("miningRecoveryRestore").onclick=restoreMiningRecovery;
+el("personalMiningEnable").onclick=function(){controlPersonalMining("enable")};
+el("personalMiningDisable").onclick=function(){controlPersonalMining("disable")};
+el("personalMiningSyncNow").onclick=function(){controlPersonalMining("sync")};
 el("miningImportChoose").onclick=function(){if(!this.disabled)el("miningImportInput").click()};
 el("miningImportInput").onchange=function(){previewMiningImport(this.files&&this.files[0])};
 el("miningImportApply").onclick=applyMiningImport;
