@@ -1,6 +1,7 @@
 """Optional offline Chromium check. Install Playwright and its Chromium for this test only."""
 from pathlib import Path
 import shutil
+import sys
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,76 @@ SUMMARY = {
         ("EDData", "TLS validation failed"), ("Raven", "unknown"), ("Ardent Insight", "not configured")]]
 }
 
+
+def check_overlay_layout(browser):
+    """Exercise the real isolated Studio HTML without game or network access."""
+    sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+    from studio_preview import preview_html,TEMPLATES
+    from studio_layout import default_panel
+    screenshots=ROOT/"hud-profile-screenshots"
+    screenshots.mkdir(exist_ok=True)
+    for key in ("exobiology","bodyIntelligence","miningSession","carrier"):
+        panel=default_panel()
+        panel["motion"]="off"
+        html=preview_html(ROOT,key,panel)
+        page=browser.new_page(viewport={"width":360,"height":1000})
+        errors=[]
+        page.on("pageerror",lambda exc:errors.append(str(exc)))
+        page.route("**/*",lambda route:route.fulfill(content_type="text/html",body=html)
+                   if route.request.resource_type=="document" else route.abort())
+        page.goto("http://localhost:43858/")
+        visible=page.locator("section:not([hidden])")
+        assert visible.count()==1
+        if key=="miningSession":
+            page.evaluate("""()=>{
+                const f=structuredClone(window.cargoMiningFixture);
+                f.miningSession.shipRefinedTons=165;f.miningSession.surfaceRefinedTons=55;
+                window.layoutFixture=f;renderCargoMining(f);
+            }""")
+            assert page.locator("#refinedSource").inner_text()=="SHIP 165 t · SURFACE 55 t"
+            assert page.locator("#refinedBreakdown").is_visible()
+            assert page.locator("#refinedShipBar").evaluate("e=>e.style.width")=="75%"
+        elif key=="bodyIntelligence":
+            assert page.locator("#bodyClass").inner_text()=="High Metal Content Body"
+            assert page.locator("#bodySignals").get_attribute("data-detected")=="true"
+        elif key=="exobiology":
+            assert page.locator("#bioSamples").inner_text()=="2 / 3"
+            assert page.locator("#bioSegments [data-filled=true]").count()==2
+        else:
+            assert page.locator("#progress").inner_text()=="7 / 18"
+            assert page.locator("#evidence").inner_text()=="ESTIMATED / UNVERIFIED"
+            assert page.locator("#route").get_attribute("data-qualified-route")=="true"
+        for width in (300,360,500):
+            page.set_viewport_size({"width":width,"height":1000})
+            result=visible.evaluate("""pane=>{
+                const r=pane.getBoundingClientRect();
+                return {width:document.documentElement.scrollWidth,
+                    panel:[r.left,r.right,r.bottom],
+                    outside:[...pane.querySelectorAll("strong,.label,.detail,.scope,.headline,.next,.bio-roster-entry")]
+                    .filter(e=>{const v=e.getBoundingClientRect();return v.width>0&&v.height>0&&
+                      (v.left<r.left-1||v.right>r.right+1)}).map(e=>e.id||e.className)};
+            }""")
+            assert result["width"] <= width and result["panel"][0]>=0 and result["panel"][1]<=width+1 and not result["outside"],(key,width,result)
+            if width==360:visible.screenshot(path=str(screenshots/f"overlay-{key}.png"))
+        if key=="miningSession":
+            page.evaluate("()=>{const f=structuredClone(window.layoutFixture);f.miningSession.shipRefinedTons=164;renderCargoMining(f)}")
+            assert page.locator("#refinedBreakdown").is_hidden()
+            page.evaluate("()=>renderCargoMining({schema:1,connected:false})")
+            assert page.locator("#refinedBreakdown").is_hidden() and page.locator("#rate").inner_text()=="—"
+        elif key=="bodyIntelligence":
+            page.evaluate("()=>renderSurveyInstruments({schema:1,connected:false})")
+            assert page.locator("#bodySignals").get_attribute("data-detected")=="false"
+        elif key=="exobiology":
+            page.evaluate("()=>renderSurveyInstruments({schema:1,connected:false})")
+            assert page.locator("#bioSegments").is_hidden()
+        else:
+            page.evaluate("()=>renderCarrier({schema:1,connected:false})")
+            assert page.locator("#progress").inner_text()=="—"
+            assert page.locator("#route").get_attribute("data-qualified-route")=="false"
+            assert page.locator("#bar").evaluate("e=>e.style.width")=="0%"
+        assert not errors,(key,errors)
+        page.close()
+    print("Four actual Studio previews: 300/360/500px fit, qualified graphics and offline clearing passed.")
 
 def check():
     with sync_playwright() as pw:
@@ -101,6 +172,7 @@ def check():
                 assert label in result["text"], (label,result)
             assert result["unchanged"] and not result["over"] and result["rows"], result
         assert not errors, errors
+        check_overlay_layout(browser)
         browser.close()
         print("Synthetic tablet orientations, touch targets, local actions and disclosure state passed")
 

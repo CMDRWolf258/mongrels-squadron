@@ -96,6 +96,34 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .route[data-complete="true"] .track i{background:var(--green)}
 
 #notice:empty{display:none}
+
+/* Carrier timing, next waypoint and route completion are separate evidence. */
+.phase{padding:9px 0 7px}
+.phase-head{display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);gap:5px;align-items:start}
+.phase-head strong,.phase-head .label{min-width:0;overflow-wrap:anywhere;line-height:1.25}
+.phase-head .label{text-align:right}
+.phase[data-tone="estimated"] .phase-head .label{color:var(--amber)}
+.phase[data-tone="ready"] .phase-head .label{color:var(--green)}
+.clock{font-size:clamp(27px,8.4vw,43px);line-height:1.15;margin:3px 0;font-weight:700;font-variant-numeric:tabular-nums}
+.phase[data-stage="unknown"] .clock,.phase[data-stage="cancelled"] .clock{color:var(--muted)}
+.pad{margin-top:6px;padding:5px 7px}
+.route{padding:8px 0 4px}
+.route-head{display:grid;grid-template-columns:minmax(0,1fr) fit-content(42%);gap:5px}
+.route-head>*{min-width:0;overflow-wrap:anywhere}
+.route-head strong{text-align:right;font-size:19px}
+.route .track{height:7px;margin:5px 0 7px;background:repeating-linear-gradient(132deg,#243c4f,#243c4f 4px,#2d475b 4px,#2d475b 6px)}
+.route .track i{background:linear-gradient(90deg,#318cc2,var(--cyan))}
+.route[data-complete="true"] .track i{background:var(--green)}
+.route-waypoint{border-left:2px solid var(--chrome-divider);padding:4px 7px;background:#17364a55;border-radius:2px}
+.route[data-qualified-route="true"] .route-waypoint{border-left-color:var(--cyan)}
+.route-waypoint .label{display:block}
+.route-waypoint .next{margin:2px 0 3px;font-size:clamp(13px,4.4vw,18px);line-height:1.2}
+.route[data-complete="true"] .route-waypoint{border-left-color:var(--green)}
+.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:5px}
+.metrics .metric{min-width:0;border-left:1px solid var(--chrome-divider);padding-left:6px}
+.metrics .metric .label{display:block;line-height:1.2;overflow-wrap:anywhere}
+.metrics strong{font-size:clamp(13px,4.4vw,18px);overflow-wrap:anywhere;line-height:1.2}
+@media(max-width:320px){.phase-head,.route-head{gap:4px}.route-waypoint{padding:3px 5px}.metrics .metric{padding-left:4px}}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -108,7 +136,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div id="phase" class="phase"><div class="phase-head"><strong id="phaseName">—</strong><span id="evidence" class="label">—</span></div>
 <div id="clock" class="clock">—</div><div id="timingDestination" class="scope">—</div><div id="pad" class="pad" hidden></div></div>
 <div id="route" class="route"><div class="route-head"><span id="routeState" class="label">NO ACTIVE ROUTE</span><strong id="progress">—</strong></div>
-<div class="track"><i id="bar"></i></div><div class="label">NEXT WAYPOINT</div><div id="next" class="next">—</div><div id="destination" class="scope">—</div></div>
+<div class="track"><i id="bar"></i></div><div class="route-waypoint"><div class="label">NEXT WAYPOINT</div><div id="next" class="next">—</div><div id="destination" class="scope">—</div></div></div>
 <div class="metrics"><div class="metric"><span class="label">REMAINING DISTANCE</span><strong id="distance">—</strong></div><div class="metric"><span class="label">TRITIUM REQUIRED (EST.)</span><strong id="tritium">—</strong></div></div>
 <div id="notice" class="notice">No qualified carrier observation.</div>
 </section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
@@ -198,6 +226,7 @@ function renderCarrier(frame){
  put("routeState",valid?r.status==="completed"?"ROUTE COMPLETED":r.paused===true?"ROUTE PAUSED":"ROUTE ACTIVE":"NO ACTIVE ROUTE");
  put("progress",valid?r.completedJumps+" / "+r.totalJumps:"—");
  carrierMotion(c,r,t,phase,valid);
+ const qualified=String(!!valid);if($("route").dataset.qualifiedRoute!==qualified)$("route").dataset.qualifiedRoute=qualified;
  $("bar").style.width=valid?r.completedJumps/r.totalJumps*100+"%":"0%";
  put("next",valid?r.status==="completed"?"DESTINATION REACHED":label(r.nextSystem):"—");
  put("destination",valid?"DESTINATION · "+label(r.destination):"—");
