@@ -84,6 +84,29 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+/* Mining productivity: verified tonnage and price quote remain separate. */
+[aria-label="Mining session preview"] .mining-context{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:baseline;gap:6px;margin:7px 0 3px}
+.mining-context #elapsed{margin:0;font-size:clamp(19px,5.5vw,28px);line-height:1.2;color:var(--ink)}
+.mining-context #miningSystem{text-align:right;min-width:0;overflow-wrap:anywhere}
+[aria-label="Mining session preview"] .metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:6px 0;gap:5px}
+[aria-label="Mining session preview"] .metrics>div{min-width:0;padding:5px 6px;background:#17364a66;border-left:2px solid var(--chrome-divider)}
+[aria-label="Mining session preview"] .metrics>div:last-child{border-left-color:var(--cyan)}
+[aria-label="Mining session preview"] .metrics strong{font-size:clamp(16px,5.2vw,24px);line-height:1.2}
+#rate{color:var(--cyan)}
+#refinedBreakdown{height:5px;display:flex;overflow:hidden;border-radius:2px;background:#38566b;margin:4px 0 3px}
+#refinedBreakdown[hidden]{display:none!important}
+#refinedShipBar{width:0;flex:none;background:var(--cyan)}
+#refinedSurfaceBar{flex:1;background:#9eafd8}
+#refinedSource{font-variant-numeric:tabular-nums}
+[aria-label="Mining session preview"] .row{grid-template-columns:minmax(0,1fr) fit-content(43%);gap:5px}
+[aria-label="Mining session preview"] .row>*{min-width:0;overflow-wrap:anywhere}
+[aria-label="Mining session preview"] .group{padding:6px 0 3px}
+.mining-value{padding:6px 7px 4px;background:#142a3b66;border-left:2px solid var(--chrome-divider);margin-top:4px}
+.mining-value .group{border:0;padding:0 0 3px;color:var(--muted)}
+.mining-value #output{margin-top:0;font-size:clamp(20px,6vw,29px);line-height:1.15;color:var(--ink)}
+.mining-value #revenue{color:var(--cyan);font-weight:650}
+.mining-value #price{font-size:10px;line-height:1.25}
+@media(max-width:320px){.mining-context{gap:4px}.mining-value{padding:5px}.mining-context #miningSystem{font-size:10px}}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -95,8 +118,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <section class="panel" aria-label="Cargo hold preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-construction-logistics"/></svg><div><div class="label">MONGREL // INVENTORY</div><h1>CARGO HOLD</h1></div><span id="cargoState" class="state">OFFLINE</span></header>
 <div id="hold" class="headline">—</div><div class="track"><i id="fill"></i></div><div class="metrics"><div><div class="label">FREE SPACE</div><strong id="free">—</strong></div><div><div class="label">LIMPETS</div><strong id="limpets">—</strong></div></div><div id="cargoRows"></div><div id="cargoNote" class="detail"></div></section>
 <section class="panel" aria-label="Mining session preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-mining-intel"/></svg><div><div class="label">MONGREL // EXTRACTION</div><h1>MINING SESSION</h1></div><span id="miningState" class="state">OFFLINE</span></header>
-<div id="elapsed" class="headline">—</div><div id="miningSystem" class="detail">—</div><div class="metrics"><div><div class="label">REFINED OUTPUT</div><strong id="refined">—</strong></div><div><div class="label">PRODUCTIVITY</div><strong id="rate">—</strong></div></div>
-<div id="refinedSource" class="detail" hidden></div><div id="miningRows"></div><div class="group">QUOTED SESSION OUTPUT · ESTIMATE</div><div id="output" class="headline">—</div><div id="revenue" class="detail">—</div><div id="price" class="detail"></div></section>
+<div class="mining-context"><div id="elapsed" class="headline">—</div><div id="miningSystem" class="detail">—</div></div><div class="metrics"><div><div class="label">REFINED OUTPUT</div><strong id="refined">—</strong></div><div><div class="label">PRODUCTIVITY</div><strong id="rate">—</strong></div></div>
+<div id="refinedBreakdown" aria-hidden="true" hidden><i id="refinedShipBar"></i><i id="refinedSurfaceBar"></i></div><div id="refinedSource" class="detail" hidden></div><div id="miningRows"></div><div class="mining-value"><div class="group">QUOTED SESSION OUTPUT · ESTIMATE</div><div id="output" class="headline">—</div><div id="revenue" class="detail">—</div><div id="price" class="detail"></div></div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
 /* MONGREL_PRESENTATION_START */
@@ -234,6 +257,11 @@ function renderCargoMining(f){
  const split=Number.isSafeInteger(ship)&&ship>=0&&Number.isSafeInteger(surface)&&surface>=0&&ship+surface===s?.refinedTons&&ship+surface>0;
  const sources=split?[ship>0?"SHIP "+qty(ship," t"):"",surface>0?"SURFACE "+qty(surface," t"):""].filter(Boolean).join(" · "):"";
  put("refinedSource",sources);$("refinedSource").hidden=!sources;
+ // The existing verified split alone can drive this passive graphic. Unknown
+ // pickups, incomplete counts, zero output and disconnect never imply a split.
+ if($("refinedBreakdown").hidden===split)$("refinedBreakdown").hidden=!split;
+ const shipWidth=split?Math.round(10000*ship/s.refinedTons)/100+"%":"0%";
+ if($("refinedShipBar").style.width!==shipWidth)$("refinedShipBar").style.width=shipWidth;
  const mr=$("miningRows");mr.replaceChildren();
  group(mr,"REFINED COMMODITIES",s?.refined,s?.refinedOmitted,n=>row(mr,label(n.name),qty(n.count," t")));
  group(mr,"SRV PICKUPS · ORIGIN UNKNOWN",s?.surfacePickups,s?.surfacePickupsOmitted,n=>row(mr,label(n.name),qty(n.count," t")));

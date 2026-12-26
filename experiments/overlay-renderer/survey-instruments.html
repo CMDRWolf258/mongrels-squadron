@@ -170,6 +170,54 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .log-lines{white-space:pre-line;line-height:1.45;font-size:12px}
 #logMore:empty{display:none}
 @media(max-width:340px){.discovery-banner{gap:6px}.discovery-banner .mark{width:24px;height:24px}#discoveryRows{font-size:14px}.discovery-body,.discovery-meta strong{font-size:12px}}
+
+/* Exploration instrument hierarchy: retain established compact heights and fit. */
+[aria-label="Exobiology preview"] header>div{min-width:0}
+[aria-label="Exobiology preview"] header .status{flex:none}
+.bio-specimen{background:linear-gradient(110deg,#15344a99,#0b1d2b66);border-left-color:var(--cyan);border-radius:3px}
+#bioSamples{color:var(--cyan);font-weight:750;font-variant-numeric:tabular-nums}
+.bio-specimen .segments{height:5px;margin:2px 0;gap:3px}
+.bio-specimen .segments i{height:5px;background:#37516566}
+.bio-specimen .segments i[data-filled="true"]{background:linear-gradient(90deg,#3194c8,var(--cyan))}
+.bio-specimen .segments[data-complete="true"] i[data-filled="true"]{background:var(--green)}
+.bio-specimen .meter{height:4px;margin:1px 0;background:#37516566}
+.bio-progress-line>*{min-width:0}
+.bio-current-value{white-space:normal;flex-wrap:wrap;justify-content:flex-end}
+.bio-specimen #bioValue{white-space:normal;overflow-wrap:anywhere;text-align:right}
+.bio-roster-heading{border-bottom:1px solid var(--chrome-divider);padding-bottom:1px}
+.bio-roster-entry{grid-template-columns:minmax(0,1fr) fit-content(43%);column-gap:6px;border-left:2px solid transparent;padding-left:4px}
+.bio-roster-entry[data-state="sampling"]{border-left-color:var(--cyan);background:#254e682e}
+.bio-roster-entry[data-state="completed"]{border-left-color:var(--green)}
+.bio-roster-entry[data-state="genus_confirmed"]{border-left-color:var(--amber)}
+.bio-roster-entry .bio-roster-state,.bio-roster-entry .bio-roster-coverage{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.bio-roster-entry .bio-roster-name{font-size:14px;line-height:1.1}
+.bio-totals .row{border-left:1px solid var(--chrome-divider);padding-left:5px}
+.bio-totals #bioSold{color:var(--ink)}
+/* Body data is a distinct scan card, not simulated planet artwork. */
+[aria-label="Body intelligence preview"] .body-identity{padding:5px 0 3px;border-bottom:1px solid var(--chrome-divider)}
+[aria-label="Body intelligence preview"] .body-identity .scope{margin:0 0 2px;font-size:15px;line-height:1.2}
+[aria-label="Body intelligence preview"] #bodyClass{font-size:15px;line-height:1.2;color:var(--ink)}
+[aria-label="Body intelligence preview"] #bodyFlags{line-height:1.25;font-size:10px}
+[aria-label="Body intelligence preview"] .body-facts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);margin-top:7px;gap:4px}
+.body-facts>div{min-width:0;padding:5px 4px;border-left:1px solid var(--chrome-divider);background:#15344a44}
+.body-facts .label{display:block;font-size:9px;line-height:1.15;letter-spacing:.025em;overflow-wrap:anywhere}
+.body-facts strong{font-size:clamp(12px,4vw,17px);line-height:1.15;overflow-wrap:anywhere}
+[aria-label="Body intelligence preview"] .body-environment .row{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);gap:5px;align-items:baseline;padding:4px 0}
+.body-environment .row>*{min-width:0;overflow-wrap:anywhere}
+#bodySignals[data-detected="true"]{color:var(--green)}
+[aria-label="Body intelligence preview"] .body-valuations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.body-valuations .row{display:block;min-width:0;padding:0;border-left:1px solid var(--chrome-divider);padding-left:5px}
+.body-valuations .label{display:block;font-size:9px;letter-spacing:.03em;line-height:1.15}
+.body-valuations strong{display:block;text-align:left;font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+@media(max-width:320px){
+  [aria-label="Exobiology preview"] header{gap:4px}
+  [aria-label="Exobiology preview"] header h1{font-size:13px}
+  .bio-roster-entry{column-gap:4px;padding-left:3px}
+  .bio-roster-entry .bio-roster-state,.bio-roster-entry .bio-roster-coverage{font-size:10px}
+  .body-facts>div{padding:4px 3px}
+  .body-valuations{gap:3px}
+  .body-valuations strong{font-size:12px}
+}
 </style></head><body>
 <main>
 <section class="panel" aria-label="Exploration summary preview">
@@ -202,12 +250,12 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 </section>
 <section class="panel" aria-label="Body intelligence preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="10" fill="none" stroke="currentColor" stroke-width="1.7"/><ellipse cx="16" cy="16" rx="15" ry="5" transform="rotate(-25 16 16)" fill="none" stroke="currentColor"/><path d="M16 4v3M16 25v3" stroke="currentColor"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>BODY INTELLIGENCE</h1></div><span class="status" id="bodyState">OFFLINE</span></header>
-<div class="scope" id="bodyName">—</div><div class="detail" id="bodyFocus">—</div>
-<div class="row"><strong id="bodyClass">—</strong></div><div class="detail" id="bodyFlags">—</div>
-<div class="metrics rule"><div><span class="label">GRAVITY</span><strong id="bodyGravity">—</strong></div><div><span class="label">TEMPERATURE</span><strong id="bodyTemp">—</strong></div><div><span class="label">FROM ARRIVAL</span><strong id="bodyDistance">—</strong></div></div>
-<div class="row"><span class="label">ATMOSPHERE</span><strong id="bodyAtmosphere">—</strong></div>
-<div class="row"><span class="label">BIO SIGNALS</span><strong id="bodySignals">—</strong></div>
-<div class="rule"><div class="row"><span class="label">PERSONAL SCAN / MAP EST.</span><strong id="bodyValue">—</strong></div>
+<div class="body-identity"><div class="scope" id="bodyName">—</div><div class="detail" id="bodyFocus">—</div>
+<div class="row"><strong id="bodyClass">—</strong></div><div class="detail" id="bodyFlags">—</div></div>
+<div class="metrics body-facts"><div><span class="label">GRAVITY</span><strong id="bodyGravity">—</strong></div><div><span class="label">TEMPERATURE</span><strong id="bodyTemp">—</strong></div><div><span class="label">FROM ARRIVAL</span><strong id="bodyDistance">—</strong></div></div>
+<div class="body-environment"><div class="row"><span class="label">ATMOSPHERE</span><strong id="bodyAtmosphere">—</strong></div>
+<div class="row"><span class="label">BIO SIGNALS</span><strong id="bodySignals">—</strong></div></div>
+<div class="rule body-valuations"><div class="row"><span class="label">PERSONAL SCAN / MAP EST.</span><strong id="bodyValue">—</strong></div>
 <div class="row"><span class="label">ADDITIONAL DSS GAIN</span><strong id="bodyGain">—</strong></div></div>
 </section>
 <section class="panel" aria-label="Discovery alerts preview">
@@ -397,7 +445,10 @@ function renderSurveyInstruments(frame){
  put("bodyFlags",flags.join(" · ")||"—");
  put("bodyGravity",number(body?.gravityG)?body.gravityG.toLocaleString("en-US",{maximumFractionDigits:2})+" g":"—");
  put("bodyTemp",number(body?.temperatureK)?fmt(body.temperatureK)+" K":"—");put("bodyDistance",number(body?.distanceLs)?fmt(body.distanceLs)+" ls":"—");put("bodyAtmosphere",label(mongrelDisplayLabel("atmosphere",body?.atmosphere)));
- put("bodySignals",n(body?.bioSignals));put("bodyValue",money(body?.currentValue));put("bodyGain",range(body,"mappingGainMin","mappingGainMax"));
+ put("bodySignals",n(body?.bioSignals));
+ const detected=String(s?.historicalOnly!==true&&count(body?.bioSignals)&&body.bioSignals>0);
+ if($("bodySignals").dataset.detected!==detected)$("bodySignals").dataset.detected=detected;
+ put("bodyValue",money(body?.currentValue));put("bodyGain",range(body,"mappingGainMin","mappingGainMax"));
  put("discoveryState",state);
  const major=disc?.banner, types={first_discovery_system:"POTENTIAL FIRST DISCOVERY · SYSTEM",first_discovery_body:"FIRST BODY CANDIDATE",hmc_bio:"HMC · BIO SIGNALS",bio_signals:"BIO SIGNALS DETECTED",high_value_body:"HIGH-VALUE BODY"};
  const compactName=name=>s?.system&&name.toLowerCase().startsWith((s.system+" ").toLowerCase())?name.slice(s.system.length+1):name;
