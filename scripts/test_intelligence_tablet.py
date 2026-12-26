@@ -2,7 +2,7 @@
 from pathlib import Path
 import shutil
 import sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "downloads/mongrel-hud/controller.html").read_text(encoding="utf-8")
@@ -103,7 +103,7 @@ def check():
         # Supply just the document and the paired local command response. No network access.
         page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                    body=HTML.replace("load();setInterval(load,1000);",
-                                     "window.presentationTest={dataBody,dataStation,dataStateChips};")) if
+                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report}};")) if
                    route.request.resource_type == "document" else route.abort())
         page.goto("http://localhost:43858/")
         page.evaluate("""summary=>{
@@ -144,23 +144,23 @@ def check():
         page.evaluate("""()=>{
             const stamp=new Date(Date.now()-2*86400000).toISOString();
             const system={name:"Test system",address:"123"};
-            state={connected:true,scout:{system}};
-            dataReport={name:system.name,address:system.address,status:"available",source:"Spansh",
+            window.presentationTest.setSourceFixture({connected:true,scout:{system}},
+              {name:system.name,address:system.address,status:"available",source:"Spansh",
                 fetchedAt:Date.now()/1000,data:{...system,population:6350000000,updatedAt:stamp,
                     bgsFields:{population:{source:"EliteHub Vault",updatedAt:stamp}},
                     stations:[{name:"Long station identifier for source checking",servicesSource:"Spansh + EDData",servicesUpdatedAt:stamp}],
-                    bodies:[{name:"Test A",source:"Local Surveyor",updatedAt:stamp}],factions:[]}};
+                    bodies:[{name:"Test A",source:"Local Surveyor",updatedAt:stamp}],factions:[]}});
         }""")
         page.tap("#intelTabButton")
         assert page.locator("#intelDisplaySourceRows").is_hidden()
         calls_before=page.evaluate("calls.length")
         page.tap("#intelDisplaySources > summary")
         page.wait_for_selector("#intelDisplaySourceRows",state="visible")
-        assert "Population" in page.locator("#intelDisplaySourceRows").inner_text()
+        expect(page.locator("#intelDisplaySourceRows")).to_contain_text("Population")
         assert "EliteHub Vault" in page.locator("#intelDisplaySourceRows").inner_text()
         assert "Retrieved" in page.locator("#intelDisplaySourceRows").inner_text()
         page.tap("#intelDirectorySources > summary")
-        assert "Spansh + EDData" in page.locator("#intelDirectorySourceRows").inner_text()
+        expect(page.locator("#intelDirectorySourceRows")).to_contain_text("Spansh + EDData")
         assert "Local Surveyor" in page.locator("#intelDirectorySourceRows").inner_text()
         page.fill("#intelSourceFilter","test a")
         assert "Long station identifier" not in page.locator("#intelDirectorySourceRows").inner_text()
