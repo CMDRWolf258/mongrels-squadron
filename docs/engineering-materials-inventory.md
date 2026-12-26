@@ -77,3 +77,35 @@ provider queries or new overlay frame data.
    automatically activate routes or copy waypoints. Generic nearest-engineer
    search is not a substitute for this workflow. Confirm the catalogue and
    route objective before implementing these later increments.
+
+## Material exchange calculator
+
+The independently selectable **Material Exchange** module and preset combine a
+trade preview with inventory and the nearby trader finder. Select a wanted
+material and desired ending stock or Fill to Capacity, and choose a reserve
+(0–90% of each offered material's capacity; defaults to 25%). The calculator
+shows a selected direct exchange or suggests one ranked by goal coverage, then
+fewest material units spent, smallest bundle excess, and lower grade. This is
+not an optimization of rarity or of a multi-step/multi-source trade sequence.
+
+The versioned factual family mapping covers 108 common ship engineering
+materials (28 raw, 50 manufactured, 30 encoded) in 23 families. Family
+membership is cross-checked against [community trader tables](https://inara.cz/elite/logbook/97949/)
+and [material trade rules](https://wiki.alioth.net/index.php/Elite_4/Material_Trader);
+IDs, grades and trader categories must agree with Scout's catalogue. A grade
+increase multiplies input by six, a grade decrease multiplies output by three,
+and a family change multiplies input by six. The result is reduced to an exact
+integer input/output bundle (e.g. cross-family G5 → G3 is 2:3). Only whole
+non-overflow bundles are modeled. A small remaining capacity may prevent a full
+bundle; no assumption is made about partial or lossy in-game transactions.
+Verify quotes at the actual trader. Guardian, Thargoid and unknown IDs, unknown
+capacity or inconsistent grades, and non-ready inventory reports cannot yield
+a feasible preview. Preserve the source reserve, never exceed target capacity,
+and show projected stock and remaining shortage.
+
+The inventory read is shared with the existing module, scope-bound and only
+performed while either module is visible. All mathematics is local and read-only;
+there is no external exchange provider, write, trade execution, clipboard copy,
+or change to the overlay frame. The next increment is the separate Odyssey
+inventory, followed by persistent engineering wishlists and wishlist-driven
+engineer route optimization.
