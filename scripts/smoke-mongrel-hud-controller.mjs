@@ -320,9 +320,55 @@ async function drain(h, expected) {
   assert.match(h.node('routeManifest').innerHTML,/is-next/);
   assert.match(h.node('routeManifest').innerHTML,/&lt;unsafe&gt;/,'System names must be escaped for iPad markup');
   assert.equal((h.node('routeManifest').innerHTML.match(/class="waypoint-line/g)||[]).length,4,'All waypoints render, not only first few');
-  h.controller.renderScoutNetwork({summary:{available:3,claimed:1,priority:2},jobs:[{system:'Miwae',rewardMillions:10,status:'available'}]});
-  assert.match(h.node('scoutNetworkJobs').innerHTML,/Miwae/);
-  assert.match(h.node('scoutNetworkStatus').textContent,/AVAILABLE 3/);
+  const stamp=new Date().toISOString(),ok={ok:true};
+  const board={summary:{available:1234,claimed:0,priority:null},jobs:[
+    {system:'Miwae',rewardMillions:10,status:'available'},
+    {system:'<unsafe>',rewardMillions:0,status:'claimed'},
+    {system:'Missing reward'},
+    {system:'Invalid reward',rewardMillions:'0',status:'<unsafe>'},
+    {system:'Negative reward',rewardMillions:-1,status:'available'},
+    null
+  ]};
+  const status=()=>h.node('scoutNetworkStatus').textContent;
+  const html=()=>h.node('scoutNetworkJobs').innerHTML;
+  h.controller.renderScoutNetwork(board,ok,stamp,true);
+  assert.match(status(),/CURRENT · AVAILABLE 1,234 · CLAIMED 0 · PRIORITY —/);
+  assert.match(html(),/Miwae.*Available.*10M Cr/);
+  assert.match(html(),/&lt;unsafe&gt;.*Claimed.*0M Cr/);
+  assert.match(html(),/Missing reward<\/strong><small> · —<\/small><\/div><strong>—<\/strong>/);
+  assert.match(html(),/Invalid reward<\/strong><small> · &lt;unsafe&gt;<\/small><\/div><strong>—<\/strong>/);
+  assert.match(html(),/Negative reward<\/strong><small> · Available<\/small><\/div><strong>—<\/strong>/);
+  for(const [feedStatus,when,connected] of [[ok,new Date(Date.now()-301000).toISOString(),true],
+      [ok,new Date(Date.now()+60000).toISOString(),true],[ok,stamp.slice(0,-1),true],
+      [ok,'2026-02-30T01:00:00Z',true],[{ok:false},stamp,true],[{},stamp,true],[ok,stamp,false]]){
+    h.controller.renderScoutNetwork(board,feedStatus,when,connected);
+    assert.match(status(),/STALE \/ UNVERIFIED/);
+    assert.doesNotMatch(status(),/AVAILABLE|CLAIMED|PRIORITY/);
+    assert.match(html(),/Miwae/);
+    assert.doesNotMatch(html(),/10M Cr|0M Cr| · Available| · Claimed/);
+  }
+  h.controller.renderScoutNetwork({summary:{available:0},jobs:[]},ok,stamp,true);
+  assert.match(status(),/CURRENT · AVAILABLE 0/);
+  assert.match(html(),/No Scout jobs listed in current snapshot/);
+  h.controller.renderScoutNetwork({summary:{available:0}},ok,stamp,true);
+  assert.match(status(),/unavailable/);
+  assert.match(html(),/list unavailable/);
+  h.controller.renderScoutNetwork({jobs:[]},ok,stamp,false);
+  assert.match(html(),/No verified current Scout job list/);
+  h.controller.renderScoutNetwork(null,ok,stamp,true);
+  assert.match(status(),/unavailable/);
+  // Exercise the actual controller entry point as well: board freshness is
+  // independent of the route observation lease.
+  h.controller.setState({connected:true,routeObservationFresh:false,scout:{
+    siteFeed:{generatedAt:stamp,scout:board},siteFeedStatus:ok
+  }});
+  h.controller.renderRouteControls();
+  assert.match(status(),/CURRENT · AVAILABLE 1,234/);
+  h.controller.setState({connected:true,routeObservationFresh:true,scout:{
+    siteFeed:{generatedAt:new Date(Date.now()-301000).toISOString(),scout:board},siteFeedStatus:ok
+  }});
+  h.controller.renderRouteControls();
+  assert.match(status(),/STALE \/ UNVERIFIED/);
 }
 
 {

@@ -73,6 +73,17 @@ assert.equal(squadronFeedValue("Trade","commodity","tritium"),"Tritium");
 assert.equal(squadronFeedValue("Trade","name","tritium"),"tritium");
 assert.equal(squadronFeedValue("Fleet carriers","name","wolf's little ship"),"wolf's little ship");
 assert.equal(squadronFeedValue("Mission Control","task","my custom task"),"my custom task");
+assert.equal(squadronFeedValue("Scout jobs","rewardMillions",0),"0");
+assert.equal(squadronFeedValue("Scout jobs","rewardMillions",1234.567),"1,234.57");
+assert.equal(squadronFeedValue("Scout jobs","rewardMillions",NaN),"—");
+assert.equal(squadronFeedMeta({name:"Scout jobs",count:12345,rows:[{},{}],omitted:1234}),"Available jobs: 12,345 · 2 displayed · 1,234 additional rows omitted");
+assert.equal(squadronFeedMeta({name:"Alerts",count:0,rows:[{}]}),"Unacknowledged alerts: 0 · 1 displayed");
+assert.equal(squadronFeedMeta({name:"Mission Control",count:null,rows:[]}),"Active orders: — · 0 displayed");
+assert.equal(squadronFeedMeta({name:"Trade",count:0,rows:[]}),"Active routes: 0 · 0 displayed");
+assert.equal(squadronFeedMeta({name:"Fleet carriers",count:2,rows:[{},{}]}),"Returned carriers: 2 · 2 displayed");
+assert.equal(squadronFeedFieldName("profitPerTon"),"Profit (Cr/t, est.)");
+assert.equal(squadronFeedFieldName("loopProfit"),"Loop Profit (Cr, est.)");
+assert.equal(squadronFeedFieldName("rewardMillions"),"Reward (M Cr)");
 """,text=True,encoding="utf-8",check=True)
     # Check the native verifier against every known label and spelling variant;
     # the exact-match renderer guard remains active and independent.
