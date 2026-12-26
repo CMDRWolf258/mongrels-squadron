@@ -313,6 +313,60 @@ def check():
         assert page.locator("#traderRows .trader-row").count()==0
         assert page.evaluate("traderCalls.length")==1
         print("Trader panel: touch filters, explicit lookup/copy, stable DOM and responsive geometry passed.")
+        # Exchange preset on a paired touch display. The same qualified
+        # inventory request serves both inventory and exchange. No trade API.
+        page.set_viewport_size({"width":1024,"height":768})
+        page.tap("#hudTabButton")
+        page.evaluate("""()=>{
+            window.presentationTest.setSourceFixture({connected:true,scout:{source:"standalone-scout-hud-compatibility",
+                sessionId:"c".repeat(32),commander:"Synthetic",supportedCapabilities:["materialInventory"],
+                system:{name:"Test system",address:"123"}}},null);
+            window.exchangeCalls=[];
+            window.exchangeInventory={status:"ready",updatedAt:new Date().toISOString(),rows:[
+                {key:"carbon",name:"Carbon",category:"raw",grade:1,count:10,capacity:300},
+                {key:"yttrium",name:"Yttrium",category:"raw",grade:4,count:50,capacity:150},
+                {key:"niobium",name:"Niobium",category:"raw",grade:3,count:150,capacity:200},
+                {key:"iron",name:"Iron",category:"raw",grade:1,count:300,capacity:300},
+                {key:"unknown",name:"Uncatalogued Material",category:"raw",grade:1,count:300,capacity:300}
+            ]};
+            window.fetch=async(path,options)=>{
+                exchangeCalls.push(path);
+                if(path==="/api/material-inventory")return {ok:true,json:async()=>({ok:true,sessionId:"c".repeat(32),inventory:exchangeInventory})};
+                return {ok:true,json:async()=>({})};
+            };
+        }""")
+        page.tap("#dataTabButton")
+        page.tap("#dataLayoutOpen")
+        page.select_option("#dataProfileSelect", label="Material Exchange (preset)")
+        page.tap("#dataProfileLoad")
+        page.tap("#dataLayoutClose")
+        page.wait_for_function("document.querySelector('#exchangeTarget option[value=carbon]')!==null")
+        assert "Uncatalogued" not in page.locator("#exchangeTarget").inner_text()
+        assert page.evaluate("exchangeCalls.filter(p=>p==='/api/material-inventory').length") == 1
+        page.tap("#dataExpandOps")
+        page.select_option("#exchangeTarget","carbon")
+        page.fill("#exchangeGoal","50")
+        page.wait_for_selector("#exchangePreview .exchange-card")
+        assert page.locator("#exchangePreview .exchange-give").inner_text()=="2"
+        assert page.locator("#exchangePreview .exchange-receive").inner_text()=="54"
+        assert "Minimum reserve 38" in page.locator("#exchangePreview").inner_text()
+        page.select_option("#exchangeSource","niobium")
+        assert page.locator("#exchangePreview .exchange-give").inner_text()=="5"
+        page.evaluate("()=>{window.exchangeNode=document.querySelector('#exchangePreview .exchange-card');window.presentationTest.renderMaterials()}")
+        assert page.evaluate("exchangeNode===document.querySelector('#exchangePreview .exchange-card')")
+        assert page.locator("#exchangeGoal").input_value()=="50"
+        page.select_option("#exchangeReserve","50")
+        page.tap("#exchangeFill")
+        assert page.locator("#exchangeGoal").input_value()=="300"
+        for width,height in [(320,768),*SIZES]:
+            page.set_viewport_size({"width":width,"height":height})
+            assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
+                document.querySelector('#dataNativeExchange').scrollWidth<=document.querySelector('#dataNativeExchange').clientWidth+1"""),(width,height)
+        assert page.evaluate("exchangeCalls.every(p=>!p.startsWith('/api/material-traders')&&!p.startsWith('/api/clipboard/'))")
+        page.evaluate("()=>window.presentationTest.materialScopeTest('c'.repeat(32),false)")
+        assert page.locator("#exchangePreview .exchange-card").count()==0
+        assert "Scout disconnected" in page.locator("#exchangeStatus").inner_text()
+        print("Exchange preset: touch selection, live preview, source reserve, shared read, stable DOM and narrow geometry passed.")
         assert not errors, errors
         check_overlay_layout(browser)
         browser.close()

@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1966,3 +1966,90 @@ console.log("✓ Engineering materials: demand-only private reads, independent m
   assert.equal(h.requests.filter(r=>r.path==="/api/material-traders").length,2);
 }
 console.log("✓ Typed trader search: explicit request, escaped results, explicit PC copy, filter and system isolation");
+
+{
+  const h=harness(),c=h.controller,session="a".repeat(32);
+  // Compare every explicit tradeable ID against the Scout factual catalogue.
+  const catalogue=fs.readFileSync(new URL("../standalone/scout/material_catalogue.py",import.meta.url),"utf8");
+  assert.equal(c.exchangeCatalogue.size,108);
+  const all=[];
+  for(const [key,fact] of c.exchangeCatalogue){
+    const match=catalogue.match(new RegExp('"'+key+'": \\("([a-z]+)", ([1-5]), "([^"]+)"\\)'));
+    assert.ok(match,key);assert.equal(fact.category,match[1],key);assert.equal(fact.grade,Number(match[2]),key);
+    all.push({key,name:match[3].trim(),category:fact.category,grade:fact.grade,count:0,capacity:[0,300,250,200,150,100][fact.grade]});
+  }
+  const by=(key,count=0)=>({...all.find(r=>r.key===key),count});
+  // Independently assert all 16/25 grade cells of both families and reject same IDs,
+  // special materials, cross-type trades, invalid grade metadata and invalid limits.
+  const same=[[0,6,36,216,1296],[3,0,6,36,216],[9,3,0,6,36],[27,9,3,0,6],[81,27,9,3,0]];
+  const sameSources=["chemicalstorageunits","chemicalprocessors","chemicaldistillery","chemicalmanipulators","pharmaceuticalisolators"];
+  const crossSources=["wornshieldemitters","shieldemitters","shieldingsensors","compoundshielding","imperialshielding"];
+  const cross=[[ [6,1],[36,1],[216,1],[1296,1],[7776,1] ],
+    [ [2,1],[6,1],[36,1],[216,1],[1296,1] ],
+    [ [2,3],[2,1],[6,1],[36,1],[216,1] ],
+    [ [2,9],[2,3],[2,1],[6,1],[36,1] ],
+    [ [2,27],[2,9],[2,3],[2,1],[6,1] ]];
+  for(let i=0;i<5;i++)for(let j=0;j<5;j++){
+    let r=c.exchangeRatio(by(sameSources[i]),by(sameSources[j]));
+    if(i===j)assert.equal(r,null);
+    else assert.deepEqual([r.give,r.receive],i<j?[same[i][j],1]:[1,same[i][j]]);
+    r=c.exchangeRatio(by(crossSources[i]),by(sameSources[j]));
+    assert.deepEqual([r.give,r.receive],cross[i][j]);
+  }
+  assert.equal(c.exchangeRatio(by("iron"),by("chemicalstorageunits")),null);
+  assert.equal(c.exchangeRatio({...by("iron"),grade:4},by("zinc")),null);
+  assert.equal(c.exchangeRatio({key:"guardian_powercell",category:"manufactured",grade:1},by("chemicalstorageunits")),null);
+  const source=by("yttrium",50),target=by("carbon",10);
+  let p=c.exchangePlan(source,target,50,25);
+  assert.equal(p.give,2);assert.equal(p.receive,54);assert.equal(p.keep,38);
+  assert.equal(p.sourceAfter,48);assert.equal(p.targetAfter,64);assert.equal(p.extra,14);
+  p=c.exchangePlan(by("yttrium",40),by("carbon",290),300,25);
+  assert.equal(p.batches,0);assert.equal(p.shortfall,10);assert.equal(p.maxReceive,0);
+  p=c.exchangePlan(by("iron",12),by("zinc",0),5,0);
+  assert.equal(p.give,12);assert.equal(p.receive,2);assert.equal(p.shortfall,3);
+  assert.equal(c.exchangePlan(by("carbon",301),by("vanadium"),20,0),null);
+  assert.equal(c.exchangePlan(source,target,301,25),null);
+  assert.equal(c.exchangePlan(source,target,10,25).give,0);
+  assert.equal(c.exchangePlan(source,target,30.5,25),null);
+  assert.equal(c.exchangePlan(source,target,50,101),null);
+  const rows=[source,target,by("niobium",150),by("iron",300),{key:"unknown",name:"Unknown Material",category:"raw",grade:1,count:300,capacity:300}];
+  const sc={source:"standalone-scout-hud-compatibility",sessionId:session,commander:"Synthetic",supportedCapabilities:["materialInventory"],system:{name:"Diaba",address:"123"}};
+  const report={status:"ready",updatedAt:new Date().toISOString(),rows};
+  c.setState({connected:true,scout:sc});
+  c.setDataReport({name:"Diaba",address:"123",status:"available",fetchedAt:Date.now()/1000,data:{}});
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-inventory").length,0);
+  c.setDataModule("Ops","exchange");
+  assert.equal(h.node("dataNativeExchange").parentNode,h.node("dataModuleHostOps"));
+  let req=h.requests.find(r=>r.path==="/api/material-inventory");assert.ok(req);
+  h.respond(req,null,{ok:true,sessionId:session,inventory:report});
+  await tick();
+  assert.match(h.node("exchangeTarget").innerHTML,/Carbon/);
+  assert.doesNotMatch(h.node("exchangeTarget").innerHTML,/Unknown Material/);
+  h.node("exchangeTarget").value="carbon";h.node("exchangeTarget").onchange();
+  h.node("exchangeGoal").value="50";h.node("exchangeGoal").oninput();
+  assert.match(h.node("exchangePreview").innerHTML,/Yttrium/);
+  assert.match(h.node("exchangePreview").innerHTML,/exchange-give">2/);
+  assert.match(h.node("exchangePreview").innerHTML,/exchange-receive">54/);
+  assert.match(h.node("exchangeStatus").textContent,/covered/);
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-inventory").length,1);
+  c.setDataModule("System","materials");
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-inventory").length,1);
+  h.node("exchangeSource").value="niobium";h.node("exchangeSource").onchange();
+  assert.match(h.node("exchangePreview").innerHTML,/Niobium/);
+  assert.match(h.node("exchangePreview").innerHTML,/exchange-give">5/);
+  h.node("exchangeGoal").value="301";h.node("exchangeGoal").oninput();
+  assert.equal(h.node("exchangePreview").innerHTML,"");
+  assert.match(h.node("exchangeStatus").textContent,/0 to 300/);
+  h.node("exchangeFill").onclick();
+  assert.equal(h.node("exchangeGoal").value,"300");
+  c.setMaterialsAttempt(0);const pending=c.refreshMaterials();
+  req=h.requests.filter(r=>r.path==="/api/material-inventory").at(-1);
+  h.respond(req,null,{ok:true,sessionId:session,inventory:{...report,status:"review"}});
+  await pending;
+  assert.match(h.node("exchangeStatus").textContent,/review/);assert.equal(h.node("exchangePreview").innerHTML,"");
+  c.setState({connected:false,scout:sc});c.renderMaterials();
+  assert.match(h.node("exchangeStatus").textContent,/disconnected/);
+  assert.equal(h.node("exchangeAlternatives").innerHTML,"");
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-traders"||r.path==="/api/clipboard/system").length,0);
+}
+console.log("✓ Material exchange: 108 catalogue facts, complete grade/ratio matrices, reserves, capacity, bundles, direct ranking, shared demand-only inventory, review/disconnect clearing");

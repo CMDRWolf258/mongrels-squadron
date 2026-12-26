@@ -423,7 +423,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-module-host .data-module-extra.hidden{display:none!important}
 .data-module-extra .data-list{max-height:none;overflow:visible}
 .data-module-extra .data-list button{min-height:42px}
-.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders,.data-native-module#dataNativeExchange{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .trader-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:.76rem;color:#a9c5d2}
 .trader-filters label{display:flex;align-items:center;gap:6px;min-height:34px}
 .trader-filters select{background:#0a1b25;color:#cceaf3;border:1px solid #365765;border-radius:5px;padding:6px;min-height:34px}
@@ -435,6 +435,27 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .trader-distance{font-weight:650;color:#9cdef0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .trader-row-bottom{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:.72rem;color:#a1b9c5}
 .trader-copy{min-height:32px;font-size:.68rem;padding:4px 8px}
+/* Native, responsive exchange preview; controls retain their DOM on state polls. */
+.exchange-field{display:flex;flex-direction:column;gap:4px;font-size:.72rem;color:#a6c3d0;min-width:0;flex:1}
+.exchange-field select,.exchange-field input{min-width:0;width:100%;box-sizing:border-box;background:#0a1b25;border:1px solid #365765;border-radius:5px;padding:7px 5px;color:#d9edf5;font-size:.82rem;min-height:35px}
+.exchange-fields{display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+.exchange-fields>.exchange-field{flex:1 1 110px}
+.exchange-fields .data-button{font-size:.69rem;padding:5px 7px;min-height:35px}
+.exchange-card{display:grid;gap:6px;padding:9px;border:1px solid #365768;border-radius:6px;background:linear-gradient(135deg,#17303d80,#0a1824);min-width:0}
+.exchange-card-head,.exchange-card-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.72rem;color:#abc9d7}
+.exchange-card-head strong{font-size:.87rem;color:#b3e6f1;font-variant-numeric:tabular-nums}
+.exchange-flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px;text-align:center}
+.exchange-flow-col{display:flex;flex-direction:column;min-width:0;gap:2px}
+.exchange-flow-col>span{color:#b5c8d3;font-size:.65rem;letter-spacing:.08em}
+.exchange-flow-col>strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.exchange-flow-col small{color:#a6c8d7;font-size:.72rem;overflow-wrap:anywhere}
+.exchange-give{color:#e2b983}.exchange-receive{color:#8cdeef}.exchange-arrow{color:#7ab8ca;font-size:1.15rem}
+.exchange-alternatives h4{font-size:.72rem;letter-spacing:.04em;margin:9px 0 3px;color:#b4d4e2}
+.exchange-option{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;text-align:left;align-items:center;min-height:42px;width:100%;border:1px solid #294b5b;border-radius:5px;margin:4px 0;background:#102735;color:#dceef5;font-size:.78rem;padding:6px}
+.exchange-option.active{border-color:#70c1d6;background:#1a4050}
+.exchange-option strong,.exchange-option small{overflow-wrap:anywhere}
+.exchange-option small{display:block;font-size:.65rem;color:#a6bdc8;margin-top:2px}
+.exchange-option-cost{text-align:right;font-weight:650;font-variant-numeric:tabular-nums;color:#9cdef0}
 .material-controls{display:grid;gap:5px;flex:none;min-width:0;padding-bottom:5px}
 .material-controls .data-section-tabs{margin:0;gap:3px}
 .material-controls .data-section-tabs button{min-width:0;min-height:34px;font-size:.71rem;padding:4px;overflow-wrap:anywhere}
@@ -764,6 +785,17 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <button id="traderSearch" class="data-button" type="button">FIND TRADERS</button>
         <div id="traderStatus" class="material-status" role="status"></div>
       </div><div id="traderRows" class="material-scroll" aria-label="Nearest material traders"></div>
+    </div><div id="dataNativeExchange" class="data-native-module">
+      <div class="material-controls">
+        <div class="data-section-tabs" aria-label="Exchange category"><button id="exchangeRaw" type="button" aria-pressed="true" class="active">RAW</button><button id="exchangeManufactured" type="button" aria-pressed="false">MANUFACTURED</button><button id="exchangeEncoded" type="button" aria-pressed="false">ENCODED</button></div>
+        <label class="exchange-field">Material to receive<select id="exchangeTarget" aria-label="Material to receive"><option value="">Choose material</option></select></label>
+        <div id="exchangeTargetInfo" class="material-summary"></div>
+        <div class="exchange-fields"><label class="exchange-field">Desired total<input id="exchangeGoal" type="number" inputmode="numeric" min="0" max="300" step="1" placeholder="Quantity" value="" aria-label="Desired ending stock"></label><button id="exchangeFill" class="data-button" type="button">FILL TO CAPACITY</button></div>
+        <div class="exchange-fields"><label class="exchange-field">Keep in reserve<select id="exchangeReserve" aria-label="Source inventory reserve"><option value="0">None</option><option value="10">10% capacity</option><option value="25" selected>25% capacity</option><option value="50">50% capacity</option><option value="75">75% capacity</option><option value="90">90% capacity</option></select></label><label class="exchange-field">Material to give<select id="exchangeSource" aria-label="Material to give"><option value="">Best direct option</option></select></label></div>
+        <div id="exchangeStatus" class="material-status" role="status"></div>
+      </div>
+      <div id="exchangePreview" class="exchange-preview" aria-label="Exchange preview"></div>
+      <div id="exchangeAlternatives" class="exchange-alternatives" aria-label="Alternative exchange options"></div>
     </div></div><div class="data-footer">READ ONLY · SPANSH / SCOUT · Report age may differ from retrieval age · − Hide · ⛶ Expand · Layout restores panels</div>
   </section>
   <div id="dataOverlay" class="data-overlay hidden" role="dialog" aria-modal="true" aria-label="Directory detail"><div class="data-detail"><div class="data-detail-head"><div class="data-kicker">MONGREL // OBJECT INTELLIGENCE</div><div class="data-detail-actions"><button id="dataPin" class="data-button" type="button">PIN TO TARGET</button><button id="dataClose" class="data-button" type="button">CLOSE</button></div></div><div id="dataDetail"></div></div></div>
@@ -1769,7 +1801,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders",exchange:"Exchange"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders",exchange:"Material Exchange"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1890,7 +1922,8 @@ function dataProfilePresets(){
     {name:"Navigation",layout:{visible:["System","Target","Ops"],primary:"Target",modules:{System:"context",Target:"target",Ops:"route",Contact:"contact"}}},
     {name:"Missions",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"missions",Target:"target",Ops:"cargo",Contact:"contact"}}},
     {name:"Engineering",layout:{visible:["System","Target","Ops"],primary:"Ops",directory:"stations",modules:{System:"directory",Target:"target",Contact:"contact",Ops:"materials"}}},
-    {name:"Material Trading",layout:{visible:["System","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"contact",Ops:"materials"}}}
+    {name:"Material Trading",layout:{visible:["System","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"contact",Ops:"materials"}}},
+    {name:"Material Exchange",layout:{visible:["System","Contact","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"materials",Ops:"exchange"}}}
   ];
 }
 function renderDataProfiles(){
@@ -2870,10 +2903,11 @@ function dataDiscoveryIntel(sc,connected){
 // replaced row DOM so typing, checkboxes and scroll survive every heartbeat.
 var materialCats=["All","Raw","Manufactured","Encoded"],materialGrades=["1","2","3","4","5","Unknown"],materialStocks=["Empty","Low","Stocked","Full","Unknown"];
 var materialCat="All",materialScope="",materialReport=null,materialReceived=0,materialAttempt=0,materialPending=null,materialFailed=false;
-function materialActive(){
+function materialPanelActive(){
   var slot=dataPanelKeys.find(k=>dataLayout.modules[k]==="materials");
   return controllerTab==="data"&&!!slot&&dataLayout.visible.includes(slot)&&(!dataFocus||dataFocus===slot);
 }
+function materialActive(){return materialPanelActive()||exchangeActive()}
 function materialSession(){
   var sc=dataObj(state&&state.scout);
   return state&&state.connected&&sc.source==="standalone-scout-hud-compatibility"&&
@@ -2935,13 +2969,15 @@ async function refreshMaterials(){
 function renderMaterials(){
   const scope=materialSyncScope();
   if(!materialActive())return;
+  const report=scope&&materialReport&&Date.now()-materialReceived<6000?materialReport:null;
+  renderExchange(scope,report);
+  if(!materialPanelActive()){refreshMaterials();return;}
   materialCats.forEach(cat=>{
     const b=el("materialCat"+cat);b.classList.toggle("active",cat===materialCat);b.setAttribute?.("aria-pressed",String(cat===materialCat));
   });
   const grades=materialGrades.filter(g=>el("materialGrade"+g).checked!==false),stocks=materialStocks.filter(k=>el("materialStock"+k).checked!==false);
   const count=materialGrades.length+materialStocks.length-grades.length-stocks.length;
   setText(el("materialFilterCount"),count?" · "+count+" excluded":"");
-  const report=scope&&materialReport&&Date.now()-materialReceived<6000?materialReport:null;
   if(!report||report.status==="waiting"){
     setText(el("materialSummary"),"");
     let msg=!state||!state.connected?"Scout disconnected. Inventory unavailable.":!scope?"Update Scout to enable engineering inventory.":
@@ -2971,6 +3007,161 @@ materialStocks.forEach(k=>el("materialStock"+k).onchange=renderMaterials);
 el("materialSearch").oninput=function(){el("dataNativeMaterials").scrollTop=0;renderMaterials()};
 el("materialSort").onchange=function(){el("dataNativeMaterials").scrollTop=0;renderMaterials()};
 el("materialReset").onclick=resetMaterialFilters;
+
+// Factual Elite trader families: category, family label, IDs in G1→Gn order.
+// Individual IDs/grades must also agree with the qualified Scout inventory.
+// Special/nontradable and unknown IDs are deliberately absent.
+const exchangeFamilies = [
+  ["raw","Carbon",["carbon","vanadium","niobium","yttrium"]],
+  ["raw","Phosphorus",["phosphorus","chromium","molybdenum","technetium"]],
+  ["raw","Sulphur",["sulphur","manganese","cadmium","ruthenium"]],
+  ["raw","Iron",["iron","zinc","tin","selenium"]],
+  ["raw","Nickel",["nickel","germanium","tungsten","tellurium"]],
+  ["raw","Rhenium",["rhenium","arsenic","mercury","polonium"]],
+  ["raw","Lead",["lead","zirconium","boron","antimony"]],
+  ["manufactured","Chemical",["chemicalstorageunits","chemicalprocessors","chemicaldistillery","chemicalmanipulators","pharmaceuticalisolators"]],
+  ["manufactured","Thermal Alloys",["temperedalloys","heatresistantceramics","precipitatedalloys","thermicalloys","militarygradealloys"]],
+  ["manufactured","Heat",["heatconductionwiring","heatdispersionplate","heatexchangers","heatvanes","protoheatradiators"]],
+  ["manufactured","Conductors",["basicconductors","conductivecomponents","conductiveceramics","conductivepolymers","biotechconductors"]],
+  ["manufactured","Mechanical",["mechanicalscrap","mechanicalequipment","mechanicalcomponents","configurablecomponents","improvisedcomponents"]],
+  ["manufactured","Capacitors",["gridresistors","hybridcapacitors","electrochemicalarrays","polymercapacitors","militarysupercapacitors"]],
+  ["manufactured","Shielding",["wornshieldemitters","shieldemitters","shieldingsensors","compoundshielding","imperialshielding"]],
+  ["manufactured","Composites",["compactcomposites","filamentcomposites","highdensitycomposites","fedproprietarycomposites","fedcorecomposites"]],
+  ["manufactured","Crystals",["crystalshards","uncutfocuscrystals","focuscrystals","refinedfocuscrystals","exquisitefocuscrystals"]],
+  ["manufactured","Alloys",["salvagedalloys","galvanisingalloys","phasealloys","protolightalloys","protoradiolicalloys"]],
+  ["encoded","Emissions",["scrambledemissiondata","archivedemissiondata","emissiondata","decodedemissiondata","compactemissionsdata"]],
+  ["encoded","Wake Scans",["disruptedwakeechoes","fsdtelemetry","wakesolutions","hyperspacetrajectories","dataminedwake"]],
+  ["encoded","Shields",["shieldcyclerecordings","shieldsoakanalysis","shielddensityreports","shieldpatternanalysis","shieldfrequencydata"]],
+  ["encoded","Encryption",["encryptedfiles","encryptioncodes","symmetrickeys","encryptionarchives","adaptiveencryptors"]],
+  ["encoded","Scan Archives",["bulkscandata","scanarchives","scandatabanks","encodedscandata","classifiedscandata"]],
+  ["encoded","Firmware",["legacyfirmware","consumerfirmware","industrialfirmware","securityfirmware","embeddedfirmware"]]
+];
+const exchangeCatalogue=new Map();
+exchangeFamilies.forEach(([category,family,keys])=>keys.forEach((key,i)=>exchangeCatalogue.set(key,{category,family,grade:i+1})));
+var exchangeCategory="Raw",exchangeTargetKey="",exchangeSourceKey="",exchangeOptions=[],exchangeCapacity=null;
+function exchangeActive(){
+  const slot=dataPanelKeys.find(k=>dataLayout.modules[k]==="exchange");
+  return controllerTab==="data"&&!!slot&&dataLayout.visible.includes(slot)&&(!dataFocus||dataFocus===slot);
+}
+function exchangeFact(row){
+  const fact=row&&exchangeCatalogue.get(row.key);
+  return fact&&row.category===fact.category&&row.grade===fact.grade?fact:null;
+}
+function exchangeStockValid(row){
+  return !!exchangeFact(row)&&Number.isSafeInteger(row.count)&&row.count>=0&&
+    Number.isSafeInteger(row.capacity)&&row.capacity>0&&row.capacity<=10000&&row.count<=row.capacity;
+}
+function exchangeRatio(source,target){
+  const a=exchangeFact(source),b=exchangeFact(target);
+  if(!a||!b||source.key===target.key||a.category!==b.category)return null;
+  const delta=b.grade-a.grade,same=a.family===b.family;
+  let give=(same?1:6)*6**Math.max(0,delta),receive=3**Math.max(0,-delta);
+  // Reduce exact rational quote to its smallest whole-material bundle.
+  let x=give,y=receive;
+  while(y){const z=x%y;x=y;y=z}
+  return {give:give/x,receive:receive/x,same};
+}
+function exchangePlan(source,target,goal,reserve){
+  const ratio=exchangeRatio(source,target);
+  if(!ratio||!exchangeStockValid(source)||!exchangeStockValid(target)||
+     !Number.isSafeInteger(goal)||goal<0||goal>target.capacity||
+     !Number.isInteger(reserve)||reserve<0||reserve>100)return null;
+  const keep=Math.ceil(source.capacity*reserve/100),available=Math.max(0,source.count-keep),
+    need=Math.max(0,goal-target.count),room=target.capacity-target.count,
+    batchesNeeded=Math.ceil(need/ratio.receive),
+    maxBatches=Math.min(Math.floor(available/ratio.give),Math.floor(room/ratio.receive)),
+    batches=Math.min(batchesNeeded,maxBatches),
+    give=batches*ratio.give,receive=batches*ratio.receive,
+    sourceAfter=source.count-give,targetAfter=target.count+receive,
+    shortfall=Math.max(0,goal-targetAfter);
+  return {source,target,ratio,keep,available,need,room,batches,maxBatches,give,receive,sourceAfter,
+    targetAfter,shortfall,extra:Math.max(0,receive-need),maxReceive:maxBatches*ratio.receive};
+}
+function exchangeRank(rows,target,goal,reserve){
+  return rows.map(row=>exchangePlan(row,target,goal,reserve)).filter(p=>p&&p.batches>0)
+    // Prefer meeting the desired total, then reducing any remaining shortage,
+    // then the fewest units spent, smallest excess and lower grade.
+    .sort((a,b)=>a.shortfall-b.shortfall||a.give-b.give||a.extra-b.extra||a.source.grade-b.source.grade||
+      b.sourceAfter/b.source.capacity-a.sourceAfter/a.source.capacity||a.source.name.localeCompare(b.source.name));
+}
+function exchangeSelect(id,html,value){
+  dataSet(id,html);
+  if(el(id).value!==value)el(id).value=value;
+}
+function exchangeOption(row){
+  return '<option value="'+dataText(row.key)+'">'+dataText(row.name)+' · G'+row.grade+' · '+dataFmt(row.count)+'</option>';
+}
+function exchangeResetTarget(){
+  exchangeTargetKey="";exchangeSourceKey="";el("exchangeGoal").value="";
+}
+function renderExchange(scope,report){
+  if(!exchangeActive())return;
+  ["Raw","Manufactured","Encoded"].forEach(k=>{
+    const b=el("exchange"+k);b.classList.toggle("active",k===exchangeCategory);
+    b.setAttribute?.("aria-pressed",String(k===exchangeCategory));
+  });
+  const ready=!!(scope&&report?.status==="ready"),category=exchangeCategory.toLowerCase();
+  const rows=ready?report.rows.filter(r=>exchangeStockValid(r)&&r.category===category).sort((a,b)=>a.name.localeCompare(b.name)):[];
+  const target=rows.find(r=>r.key===exchangeTargetKey);
+  exchangeCapacity=target?.capacity??null;
+  exchangeSelect("exchangeTarget",'<option value="">Choose material</option>'+rows.map(exchangeOption).join(""),target?.key||"");
+  const sources=target?rows.filter(r=>exchangeRatio(r,target)):[];
+  const source=sources.find(r=>r.key===exchangeSourceKey);
+  exchangeSelect("exchangeSource",'<option value="">Best direct option</option>'+sources.map(exchangeOption).join(""),source?.key||"");
+  el("exchangeTarget").disabled=!ready;el("exchangeSource").disabled=!target;el("exchangeGoal").disabled=!target;
+  el("exchangeReserve").disabled=!target;el("exchangeFill").disabled=!target;
+  el("exchangeGoal").max=String(target?.capacity??300);
+  setText(el("exchangeTargetInfo"),target?exchangeFact(target).family+" family · G"+target.grade+" · "+dataFmt(target.count)+" / "+dataFmt(target.capacity)+" in stock":"");
+  const raw=String(el("exchangeGoal").value??""),goal=/^\d{1,5}$/.test(raw)?Number(raw):null;
+  const reserveRaw=String(el("exchangeReserve").value||"25"),reserve=/^\d{1,3}$/.test(reserveRaw)?Number(reserveRaw):null;
+  let status="",preview="",alternatives="";
+  exchangeOptions=[];
+  if(!ready)status=!scope?(!state?.connected?"Scout disconnected. Inventory unavailable.":"Update Scout to enable engineering inventory."):
+    report?.status==="review"?"Inventory needs review. Re-enter Elite to refresh before planning exchanges.":
+    report?.status==="waiting"?"Waiting for a complete Materials snapshot.":materialFailed?"Inventory temporarily unavailable. Retrying…":"Reading engineering inventory…";
+  else if(!rows.length)status="No verified tradable materials in this category.";
+  else if(!target)status="Select the material you want to receive.";
+  else if(goal===null||goal>target.capacity)status=raw?"Enter a whole-number desired total from 0 to "+target.capacity+".":"Enter your desired ending stock, or fill to capacity.";
+  else if(goal<=target.count)status="Desired stock already reached. No trade needed.";
+  else if(reserve===null||reserve>100)status="Select a valid reserve.";
+  else{
+    const ranked=exchangeRank(sources,target,goal,reserve);
+    const selected=source?exchangePlan(source,target,goal,reserve):ranked[0];
+    if(!selected)status="No single direct exchange fits your available stock, reserve and target capacity.";
+    else{
+      const p=selected,fill=p.shortfall===0,trade=p.batches>0;
+      status=!trade?"No whole trade bundle fits this source, reserve and target capacity.":fill?
+        "Desired stock covered · Preview only":"Partial exchange · "+dataFmt(p.shortfall)+" still needed";
+      preview='<div class="exchange-card"><div class="exchange-card-head"><span class="material-grade">'+
+        (p.ratio.same?"Same family":"Cross-family")+'</span><strong>'+dataFmt(p.ratio.give)+' : '+dataFmt(p.ratio.receive)+'</strong></div>'+
+        '<div class="exchange-flow"><div class="exchange-flow-col"><span>GIVE</span><strong class="exchange-give">'+dataFmt(p.give)+'</strong><small>'+dataText(p.source.name)+'</small><small>'+dataFmt(p.source.count)+' → '+dataFmt(p.sourceAfter)+'</small></div>'+
+        '<span class="exchange-arrow" aria-hidden="true">→</span><div class="exchange-flow-col"><span>RECEIVE</span><strong class="exchange-receive">'+dataFmt(p.receive)+'</strong><small>'+dataText(p.target.name)+'</small><small>'+dataFmt(p.target.count)+' → '+dataFmt(p.targetAfter)+'</small></div></div>'+
+        '<div class="exchange-card-foot"><span>Minimum reserve '+dataFmt(p.keep)+'</span><span>Maximum receivable '+dataFmt(p.maxReceive)+'</span></div>'+
+        (p.extra?'<div class="data-sub">Whole trade bundle gives '+dataFmt(p.extra)+' extra.</div>':"")+
+        (trade?'<div class="data-sub">Confirm the quote in Elite. No materials are moved here.</div>':'<div class="data-sub">Required bundle: '+dataFmt(p.ratio.give)+' to receive '+dataFmt(p.ratio.receive)+'.</div>')+'</div>';
+    }
+    exchangeOptions=ranked.slice(0,5);
+    if(exchangeOptions.length){
+      alternatives='<h4>DIRECT SOURCE OPTIONS</h4><div class="data-sub">Goal coverage, then fewest units spent. Material rarity is not ranked.</div>'+
+        exchangeOptions.map((p,i)=>'<button class="exchange-option'+(selected?.source.key===p.source.key?' active':'')+'" type="button" data-exchange-index="'+i+'"><span><strong>'+dataText(p.source.name)+'</strong><small>G'+p.source.grade+' · '+dataFmt(p.source.count)+' in stock · '+(p.ratio.same?"Same family":"Cross-family")+'</small></span><span class="exchange-option-cost">'+dataFmt(p.give)+' → '+dataFmt(p.receive)+'<small>'+(p.shortfall?dataFmt(p.shortfall)+' short':'Goal covered')+'</small></span></button>').join("");
+    }
+  }
+  setText(el("exchangeStatus"),status);dataSet("exchangePreview",preview);dataSet("exchangeAlternatives",alternatives);
+}
+["Raw","Manufactured","Encoded"].forEach(k=>el("exchange"+k).onclick=function(){
+  if(exchangeCategory!==k){exchangeCategory=k;exchangeResetTarget()}
+  renderMaterials();
+});
+el("exchangeTarget").onchange=function(){exchangeTargetKey=el("exchangeTarget").value;exchangeSourceKey="";el("exchangeGoal").value="";renderMaterials()};
+el("exchangeSource").onchange=function(){exchangeSourceKey=el("exchangeSource").value;renderMaterials()};
+el("exchangeGoal").oninput=el("exchangeReserve").onchange=renderMaterials;
+el("exchangeFill").onclick=function(){if(exchangeCapacity!==null){el("exchangeGoal").value=String(exchangeCapacity);renderMaterials()}};
+el("exchangeAlternatives").onclick=function(e){
+  const button=e.target.closest?.("[data-exchange-index]"),p=button&&exchangeOptions[Number(button.dataset.exchangeIndex)];
+  if(p&&exchangeActive()){
+    exchangeSourceKey=p.source.key;renderMaterials();
+  }
+};
 
 // Explicit typed station search; no provider traffic from telemetry or layout renders.
 var traderKind="Raw",traderScope="",traderReport=null,traderPending=null,traderError="",traderCopyNotice="";
