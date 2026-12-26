@@ -2,6 +2,7 @@
 from datetime import datetime,timezone
 from frame_contract import mapping,fresh
 from logistics_frame import display_label
+from commodity_labels import commodity_display
 from mining_frame import number
 from survey_frame import observed_time
 
@@ -45,7 +46,8 @@ def route(row,current):
     result["legs"]=[]
     for raw in legs[:3]:
         leg=mapping(raw)
-        item=text_fields(leg,"commodity sourceSystem sourceStation destinationSystem destinationStation")
+        item=text_fields(leg,"sourceSystem sourceStation destinationSystem destinationStation")
+        if commodity:=commodity_display(leg.get("commodity")):item["commodity"]=commodity
         if current:
             for k in ("buyPrice","sellPrice","profitPerTon","tripProfit"):
                 v=number(leg.get(k),-MAX if "Profit" in k or k=="profitPerTon" else 0,MAX)

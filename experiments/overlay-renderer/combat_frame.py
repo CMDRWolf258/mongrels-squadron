@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from frame_contract import mapping, label, fresh
 from mining_frame import number
+from game_labels import ship_display
 from survey_frame import observed_time, integer, MAX_SAFE, address
 
 WARNINGS=("massLocked","silentRunning","lowFuel","overheating")
@@ -16,7 +17,7 @@ def sanitize_own(value, connected):
     mode=value.get("telemetryMode")
     if not connected or value.get("verifiedShip") is not True or mode not in MODES:
         return None
-    own={key:label(ship.get(key)) for key in ("name","type")}
+    own={"name":label(ship.get("name")),"type":ship_display(ship.get("type"))}
     own={key:v for key,v in own.items() if v}
     if not own:
         return None
@@ -52,7 +53,7 @@ def sanitize_target(value, connected):
         return None
     target={"verifiedTarget":True}
     for key in ("pilotName","ship","legalStatus"):
-        v=label(value.get(key))
+        v=ship_display(value.get(key)) if key=="ship" else label(value.get(key))
         if v: target[key]=v
     if not (target.get("pilotName") or target.get("ship")):
         return None
@@ -138,7 +139,7 @@ def sanitize_loadout(value,connected):
     """Only bounded, categorized OCR observations, never raw capture data."""
     value=mapping(value)
     state=value.get("state")
-    pilot,ship=label(value.get("pilotName")),label(value.get("ship"))
+    pilot,ship=label(value.get("pilotName")),ship_display(value.get("ship"))
     if not connected or state not in ("READY","READING","OBSERVED","FAILED") or not pilot or not ship:
         return None
     groups={}

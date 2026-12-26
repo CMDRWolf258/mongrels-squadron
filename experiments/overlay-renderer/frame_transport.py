@@ -10,6 +10,7 @@ from threading import Lock
 import time
 from frame_contract import navigation_frame, mapping, label
 from mining_frame import number, CENTRAL_SYSTEM, sanitize_mining_navigation
+from commodity_labels import commodity_display
 from survey_frame import sanitize_survey
 from combat_frame import sanitize_own, sanitize_target, sanitize_bounties,sanitize_loadout
 from carrier_frame import sanitize_carrier
@@ -152,8 +153,8 @@ def sanitize_mining(value, frame):
         if not isinstance(target,dict):
             continue
         clean = {}
-        if kind == "deposit" and label(target.get("commodity")):
-            clean["commodity"] = label(target["commodity"])
+        if kind == "deposit" and (commodity:=commodity_display(target.get("commodity"))):
+            clean["commodity"] = commodity
         nav = mapping(target.get("nav"))
         values = {}
         distance = number(nav.get("distance"),0,1e10)
