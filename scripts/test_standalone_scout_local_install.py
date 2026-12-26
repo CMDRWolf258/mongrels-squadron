@@ -80,7 +80,7 @@ with TemporaryDirectory() as tmp:
     run(one);run(two)
     real_replace=os.replace
     def interrupt_before(src,dst):
-        if Path(dst)==active:raise Interrupted()
+        if Path(dst).name==active.name:raise Interrupted()
         return real_replace(src,dst)
     try:
         with patch("local_install.os.replace",side_effect=interrupt_before): run(three)
@@ -95,7 +95,7 @@ with TemporaryDirectory() as tmp:
     assert not pending.exists()
     run(two)
     def interrupt_after(src,dst):
-        if Path(src)==pending and Path(dst)==previous:raise Interrupted()
+        if Path(src).name==pending.name and Path(dst).name==previous.name:raise Interrupted()
         return real_replace(src,dst)
     try:
         with patch("local_install.os.replace",side_effect=interrupt_after):run(three)
@@ -111,7 +111,7 @@ with TemporaryDirectory() as tmp:
     assert not pending.exists()
     # Ordinary promotion failure is a committed install with retained backup.
     def blocked_promotion(src,dst):
-        if Path(src)==pending and Path(dst)==previous:raise PermissionError("fixture")
+        if Path(src).name==pending.name and Path(dst).name==previous.name:raise PermissionError("fixture")
         return real_replace(src,dst)
     with patch("local_install.os.replace",side_effect=blocked_promotion):
         result=run(one)
