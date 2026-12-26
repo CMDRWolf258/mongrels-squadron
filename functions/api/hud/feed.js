@@ -8,7 +8,7 @@ import { readCurrentOrderCycle } from '../../../lib/order-activity.js';
 import { buildOrderProgressForHud } from '../operations/order-reports.js';
 import { loadRewardDiscordView } from '../../../lib/reward-discord.js';
 import { buildScoutJobBoard } from '../../../lib/scout-jobs.js';
-import { loadActiveMongrelSystems } from '../../../lib/scout-systems.js';
+import { loadActiveMongrelSystems, normalizeScoutCoordinates } from '../../../lib/scout-systems.js';
 import { isTradeRouteActive, readTradeRoutes } from '../../../lib/trade-intelligence.js';
 import { effectiveDialogueProfile, readCarrierDialogue } from '../../../lib/carrier-dialogue.js';
 
@@ -261,6 +261,15 @@ export function orderProgress(order,progressState={}){
   };
 }
 
+// Prices cannot be negative. Signed profit is an estimate, not a reward.
+// Absence is unknown, including an explicitly unavailable optimizer value;
+// an authoritative zero must never fall through to older route estimates.
+function tradeCredits(value,signed=false){
+  if(typeof value!=='number'||!Number.isFinite(value)||(!signed&&value<0))return null;
+  const rounded=Math.round(value);
+  return Number.isSafeInteger(rounded)?rounded:null;
+}
+
 export function summarizeTrades(routes){
   const priorityRank={critical:0,high:1,standard:2,low:3};
   const all=Array.isArray(routes)?routes:[];
@@ -285,13 +294,13 @@ export function summarizeTrades(routes){
         sourceStation:clean(leg?.sourceStation),
         destinationSystem:clean(leg?.destinationSystem),
         destinationStation:clean(leg?.destinationStation),
-        buyPrice:Math.max(0,Math.round(Number(leg?.buyPrice)||0)),
-        sellPrice:Math.max(0,Math.round(Number(leg?.sellPrice)||0)),
-        profitPerTon:Math.max(0,Math.round(Number(leg?.profitPerTon)||0)),
-        tripProfit:Math.max(0,Math.round(Number(leg?.tripProfit)||0)),
+        buyPrice:tradeCredits(leg?.buyPrice),
+        sellPrice:tradeCredits(leg?.sellPrice),
+        profitPerTon:tradeCredits(leg?.profitPerTon,true),
+        tripProfit:tradeCredits(leg?.tripProfit,true),
       })),
-      profitPerTon:Math.max(0,Math.round(Number(route?.profitPerTon)||0)),
-      loopProfit:Math.max(0,Math.round(Number(route?.optimizer?.currentProfit||route?.estimatedLoopProfit)||0)),
+      profitPerTon:tradeCredits(route?.profitPerTon,true),
+      loopProfit:tradeCredits(Object.hasOwn(route?.optimizer??{},'currentProfit')?route.optimizer.currentProfit:route?.estimatedLoopProfit,true),
       official:Boolean(route?.official),
       priority:clean(route?.intelligence?.priority)||'standard',
       state:clean(route?.optimizer?.state)||'',
@@ -315,7 +324,7 @@ export function summarizeScoutBoard(board){
       claimExpiresAt:job?.claim?.expiresAt||null,
       latestScoutAt:job?.latestScoutAt||null,
       coords:normalizeHudCoords(job?.coords),
-      coordinateSource:clean(job?.coordinateSource),
+      coordinateSource:normalizeHudCoords(job?.coords)?clean(job?.coordinateSource):'',
     }));
   const origin=board?.viewer?.lastScoutLocation&&typeof board.viewer.lastScoutLocation==='object'
     ?{
@@ -339,12 +348,8 @@ export function summarizeScoutBoard(board){
 }
 
 function normalizeHudCoords(value){
-  const source=Array.isArray(value)
-    ? value.slice(0,3)
-    : (value&&typeof value==='object'?[value.x,value.y,value.z]:null);
-  if(!source||source.length<3)return null;
-  const coords=source.map(Number);
-  return coords.every(Number.isFinite)?coords:null;
+  const coords=normalizeScoutCoordinates(value);
+  return coords?[coords.x,coords.y,coords.z]:null;
 }
 
 export function factionAlerts(state){

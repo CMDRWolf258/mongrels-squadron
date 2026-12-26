@@ -1,3 +1,4 @@
+import { normalizeScoutCoordinates } from '../lib/scout-systems.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -237,11 +238,11 @@ for(const pattern of [
   /lastCoords:snapshot\.starPos/,
 ])assert.match(ingest,pattern);
 
-const ingestFactory=new Function(
+const ingestFactory=new Function('normalizeCoordinates',
   ingest.replace(/^import[^\n]+\n/gm,'').replace(/\bexport\s+/g,'')+
   '; return {normalizeSnapshot,systemAuthorized,normalizeAllowedSystems,normalizeScope,normalizeCoordinates,consumeRateLimit,isFacilityPayload,isFacilityVisitPayload,isFacilityHostPayload,DEFAULT_RATE_LIMIT_PER_HOUR};'
 );
-const ingestHelpers=ingestFactory();
+const ingestHelpers=ingestFactory(normalizeScoutCoordinates);
 const boardInput={event:'Location',timestamp:'2026-12-11T00:19:18Z',system:'LP 45-128',
   security:'$GALAXY_MAP_SECURITY_high_criminal;',securityLocalized:'Translated',
   government:'$government_Anarchy;',governmentLocalized:'Translated government',
@@ -395,6 +396,11 @@ assert.match(rewardRuntime,/filter\(event=>event\?\.provisional!==true\)/,'Provi
 assert.deepEqual(ingestHelpers.normalizeCoordinates([-12.5,4,99.25]),{x:-12.5,y:4,z:99.25});
 assert.deepEqual(ingestHelpers.normalizeCoordinates({x:1,y:2,z:3}),{x:1,y:2,z:3});
 assert.equal(ingestHelpers.normalizeCoordinates(['bad',2,3]),null);
+for(const input of [[null,2,3],[false,2,3],['',2,3],[1000001,2,3]]){
+  assert.equal(ingestHelpers.normalizeSnapshot({...boardInput,starPos:input}).starPos,null);
+}
+assert.deepEqual(ingestHelpers.normalizeSnapshot({...boardInput,starPos:[0,-2,3]}).starPos,{x:0,y:-2,z:3});
+
 
 const rateStore=new Map();
 const rateEnv={DAILY_ORDERS:{
