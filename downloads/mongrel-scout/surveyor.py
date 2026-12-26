@@ -13,6 +13,7 @@ import os
 import sqlite3
 import threading
 import time
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -1314,10 +1315,13 @@ class Surveyor:
             if "cutoff_bio_rowid" not in columns:
                 conn.execute("ALTER TABLE expedition_exclusions ADD COLUMN cutoff_bio_rowid INTEGER NOT NULL DEFAULT 0")
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5)
-        conn.row_factory = sqlite3.Row
-        return conn
+    @contextmanager
+    def _connect(self):
+        # Transaction contexts commit or roll back, but do not close SQLite.
+        # Release every handle before the caller can reset or remove the ledger.
+        with closing(sqlite3.connect(self.path, timeout=5)) as conn, conn:
+            conn.row_factory = sqlite3.Row
+            yield conn
 
     @staticmethod
     def _load(conn: sqlite3.Connection, table: str, cmdr: str, address: str, body_id: str | None = None) -> dict[str, Any]:

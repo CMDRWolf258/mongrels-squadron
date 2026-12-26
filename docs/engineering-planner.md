@@ -23,8 +23,8 @@ the visible planner's bounded view is carried in recurring frames.
   from standard selectable blueprints. Experimental and modification menus
   describe known source applicability; special module/weapon variant
   availability and game changes should be confirmed in game. No credit costs,
-  engineer unlock checks, engineer assignments, route or completion tracking
-  are represented yet. Merc Coin requirements are shown separately; balance
+  engineer unlock prerequisites, optimized route or completion tracking
+  are represented yet; observed engineer access and assignments are described below. Merc Coin requirements are shown separately; balance
   is not compared.
 - Owned ship materials are compared only against a qualified ready snapshot.
   On-foot materials require both ready Ship Locker and Backpack observations;
@@ -57,3 +57,63 @@ relicensed as MIT. The intended application is a non-commercial, independent
 fan tool; no third-party artwork, UI, code, descriptions or assets are
 reproduced. Applicable upstream terms remain applicable. The full MIT notices
 are embedded in the shipped catalogue and accessible under Catalogue details.
+
+## Engineer directory and work assignment
+
+The dedicated planner now includes the 25 ship engineers and 13 Odyssey
+engineers, with journal IDs, workshop locations, Galactic XYZ coordinates,
+region, and known permit requirements. Ship provider choices are derived
+from the intersection of the provider lists for every requested grade of the
+specific blueprint within the selected module group. The group containing
+both missile types and the group containing both heat/caustic sink launchers
+use common grade providers; variant-only missile experimental effects are
+flagged for confirmation. Multi-cannon Phasing Sequence has no verified
+provider in this dataset, so it is explicitly left unassigned. No inferred
+compatibility is treated as a verified provider. Odyssey modification
+providers come from the existing recipe catalogue. Odyssey grade upgrades
+are Pioneer Supplies tasks rather than required engineer visits.
+
+Sources (factual identities, coordinates and capability sets only):
+
+- EDCD/FDevIDs [engineers.csv](https://github.com/EDCD/FDevIDs/blob/87e3d7922bf335ac20006fa4c30717937a359033/engineers.csv),
+  revision 87e3d7922bf335ac20006fa4c30717937a359033.
+- Odyssey Materials Helper, pinned 2e6d4c3e767d2b714ffddc5c9386831d66812916,
+  `enums/Engineer.java`, `constants/horizons/{core_internals,optional_internals,hardpoints,utilitymounts}/*Blueprints.java`
+  and `constants/horizons/ExperimentalEffectBlueprints.java`. Only factual
+  provider, location and grade lists are transformed; no upstream app logic,
+  visual assets, stats, descriptions or UI copied. Its MIT notice is included
+  with the existing catalogue. The same FSD lists are used for SCO and
+  ordinary FSD variants; current variant applicability must be verified in
+  the game.
+- Inara [engineer directory](https://inara.cz/elite/engineers/?param1=1)
+  (cross-reference of names, location and module grades), and per-grade
+  Operations recipe availability (fuel scoop rate enhancement and three
+  laser plasma conversions). Ship engineering availability is versioned,
+  not a live provider service.
+- Journal reference [EngineerProgress](https://elite-journal.readthedocs.io/en/latest/Station%20Services.html#engineerprogress):
+  startup summaries and incremental updates including rank-only ship
+  updates. Personal grade and modification separation is described in the
+  [Odyssey engineering guide](https://edfieldmanual.com/wiki/Suit_Engineering).
+
+Journal access is local-only, associated with the current Live journal
+commander. A startup summary before LoadGame may qualify once when the
+same commander/FID loads within the startup window. Rank-only ship updates
+are accepted, absent engineers remain unknown (not presumed locked), and
+invalid continuity clears previous access evidence. Explicit unlocked
+Odyssey status is distinct from ship reputation. No engineer access is
+published to Scout Link, squadron reporting or HUD state.
+
+The planner supports a saved compatible manual provider choice per work
+item and an Auto suggestion. Suggestions prefer observed ready access,
+then rank-up, then uncertain access, with proximity used where a current
+Galactic XYZ position is available. A known or invited locked engineer can
+be chosen manually for future work, never marked ready. Permit requirements
+are noted but permit ownership is not verified. Experimental effects are
+separate work units; an appropriate same-module engineer may be preferred
+without assuming that an effect can be fitted before the blueprint work.
+Current-grade and roll assumptions remain manual; no material requirement
+is modified by a suggestion. Assignments clear on editing/removing a
+planned item. Existing wishlist files without assignments remain valid.
+The suggestions are independent task choices, not an optimized route or
+guaranteed accessible workshop sequence. No automatic route activation,
+unlock-prerequisite tracking, or automatic engineer rank-up estimate.

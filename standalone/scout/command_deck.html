@@ -275,6 +275,21 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-short{color:var(--warn)}.eng-covered{color:var(--good)}
 .eng-pager{margin-top:12px}
 @media(max-width:890px){.eng-columns{grid-template-columns:1fr}.eng-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.eng-assignments{margin-top:12px;min-width:0}
+.eng-assignment-group{margin:12px 0;border-top:1px solid var(--line);padding:12px 0 0}
+.eng-assignment-group h3{margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
+.eng-work{display:grid;grid-template-columns:minmax(140px,.95fr) minmax(180px,1.3fr);gap:6px 12px;align-items:center;border-bottom:1px solid var(--line);padding:9px 0;min-width:0}
+.eng-work strong,.eng-work p{overflow-wrap:anywhere}
+.eng-work p{margin:2px 0;font-size:12px}
+.eng-work-detail{grid-column:2;overflow-wrap:anywhere}
+.eng-access{font-weight:600}
+.eng-directory{margin-top:12px}
+.eng-directory summary{cursor:pointer;font-weight:600;color:var(--accent)}
+.eng-directory-filter{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:10px;margin:12px 0}
+.eng-directory-rows{max-height:480px;overflow:auto}
+.eng-dir-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;border-top:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}
+.eng-dir-row p{margin:3px 0}
+@media(max-width:650px){.eng-work{grid-template-columns:minmax(0,1fr)}.eng-work-detail{grid-column:1}.eng-directory-filter,.eng-dir-row{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Presentation · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -394,7 +409,22 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <div class="eng-table-wrap"><table class="eng-table"><thead><tr><th>Material</th><th>Required</th><th>Owned</th><th>Missing</th></tr></thead><tbody id="eng-materials"></tbody></table></div>
     <div class="eng-pager"><span id="eng-page-count" class="muted"></span><div class="eng-actions"><button class="action" id="eng-prev">Previous</button><button class="action" id="eng-next">Next</button></div></div>
    </article>
+   <article class="card eng-assignments" id="eng-assignments">
+    <div class="eyebrow">Engineer assignments</div><h2>Workshops &amp; access</h2>
+    <div class="eng-summary" id="eng-assignment-summary"></div>
+    <p class="muted" id="eng-access-note"></p>
+    <div id="eng-assignment-rows"></div>
+   </article>
   </div>
+  <article class="card eng-directory">
+   <details id="eng-directory"><summary>Engineer directory</summary>
+    <div class="eng-directory-filter">
+     <label>Search engineers or systems<input id="eng-dir-query" type="search" placeholder="Name, system, workshop"></label>
+     <label>Specialization<select class="select" id="eng-dir-filter"><option value="all">All engineers</option><option value="ship">Ship modules</option><option value="odyssey">Personal equipment</option></select></label>
+    </div>
+    <p class="muted" id="eng-dir-count"></p><div class="eng-directory-rows" id="eng-directory-rows"></div>
+   </details>
+  </article>
  </div>
 </section>
 <section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
@@ -1504,8 +1534,96 @@ function engRows(view){
   $("eng-materials").append(tr)
  }
 }
+// Separate stable assignment/directory sections: ordinary telemetry heartbeats
+// never recreate an open choice list or edit the upgrade draft.
+let engAssignSig="",engDirSig="";
+function engAccess(info,required=null){
+ const [state,rank,towards]=info||["unknown",null,null];
+ if(state==="unlocked"){
+  if(required===null)return ["Unlocked", "eng-covered","ready"];
+  if(rank===null)return ["Unlocked · Rank unverified","eng-short","review"];
+  if(rank<required)return ["Unlocked · G"+rank+" → G"+required+" reputation needed","eng-short","review"];
+  return ["Unlocked · G"+rank+(typeof towards==="number"&&rank<5?" ("+towards+"%)":""),"eng-covered","ready"];
+ }
+ if(state==="invited")return ["Invited · Unlock required","eng-short","review"];
+ if(state==="known")return ["Known · Invitation / unlock required","eng-short","review"];
+ if(state==="barred")return ["Barred","eng-short","review"];
+ if(state==="locked")return ["Locked","eng-short","review"];
+ return ["Access unknown","muted","review"];
+}
+function engWorkLabel(task,entry){
+ if(task.work==="grade")return (engCatalogue.blueprints[entry.blueprint]?.name||"Blueprint")+" · G"+entry.from+" → G"+entry.to;
+ if(task.work==="experimental")return engCatalogue.experimentals[entry.mods[0]]?.name||"Experimental effect";
+ if(task.work==="vendor")return "Pioneer Supplies · G"+entry.from+" → G"+entry.to;
+ return engCatalogue.modifications[task.work]?.name||"Modification";
+}
+function drawEngineerDirectory(view){
+ if(!engReady()||!$("eng-directory").open||!engCatalogue?.engineers)return;
+ const progress=view?.engineers?.progress||{},query=$("eng-dir-query").value.trim().toLowerCase(),kind=$("eng-dir-filter").value;
+ const list=Object.values(engCatalogue.engineers).filter(x=>(kind==="all"||x.kind===kind)&&[x.name,x.station,x.system,x.region].join(" ").toLowerCase().includes(query)).sort((a,b)=>a.name.localeCompare(b.name));
+ const sig=JSON.stringify([list.map(x=>x.id),progress]);if(sig===engDirSig)return;engDirSig=sig;
+ text($("eng-dir-count"),list.length+" of "+Object.keys(engCatalogue.engineers).length+" engineers");
+ const host=$("eng-directory-rows");host.replaceChildren();
+ for(const engineer of list){
+  const row=node("div","eng-dir-row"),identity=node("div",""),location=node("div","");
+  identity.append(node("strong","",engineer.name),node("p","muted",engineer.kind==="ship"?"Ship modules":"Personal modifications"));
+  const state=engAccess(progress[String(engineer.id)],engineer.kind==="ship"?1:null);
+  identity.append(node("p",state[1],state[0]));
+  location.append(node("strong","",engineer.station),node("p","muted",engineer.system+" · "+engineer.region+(engineer.permit?" · Permit required":"")));
+  row.append(identity,location);host.append(row)
+ }
+}
+function drawEngineerAssignments(view){
+ const data=view.engineers||{},work=data.work||[],progress=data.progress||{},directory=engCatalogue?.engineers||{};
+ const stateFor=t=>{const id=t.selected??t.suggested;return id!==null&&id!==undefined?engAccess(progress[String(id)],t.grade):["No assignment","muted","review"]};
+ const engineers=work.filter(t=>t.work!=="vendor"),vendors=work.length-engineers.length;
+ const distinct=new Set(engineers.map(t=>t.selected??t.suggested).filter(x=>x!==null&&x!==undefined)).size;
+ const ready=engineers.filter(t=>stateFor(t)[2]==="ready"&&!t.variant).length;
+ const summary=$("eng-assignment-summary"),host=$("eng-assignment-rows");
+ const sig=JSON.stringify([view.active,view.entries,work,progress,data.distanceAvailable,data.observedAt]);
+ if(sig!==engAssignSig){
+  engAssignSig=sig;summary.replaceChildren();
+  for(const [name,val,cls] of [["Engineer tasks",engineers.length,""],["Access ready",ready,"eng-covered"],["Review needed",engineers.length-ready,"eng-short"],["Proposed workshops",distinct,""]]){
+   const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,val));summary.append(box)
+  }
+  text($("eng-access-note"),(data.observedAt?"Access from current journal session.":"Access unverified until Scout observes EngineerProgress.")+" "+(data.distanceAvailable?"Suggestions consider current system proximity.":"Position unavailable; suggestions use access and capability only.")+(vendors?" Personal grades are handled at Pioneer Supplies.":"")+" Route optimization is not yet active.");
+  host.replaceChildren();
+  for(const entry of view.entries){
+   const jobs=work.filter(t=>t.item===entry.id);if(!jobs.length)continue;
+   const group=node("section","eng-assignment-group");const meta=(entry.kind==="ship"?engCatalogue.groups:engCatalogue.equipment)[entry.equipment];
+   group.append(node("h3","", (entry.label||meta?.name||entry.equipment)+" · ×"+entry.quantity));
+   for(const task of jobs){
+    const row=node("div","eng-work");row.append(node("strong","",engWorkLabel(task,entry)));
+    if(task.work==="vendor"){row.append(node("span","eng-covered","Equipment service · No engineer visit"));group.append(row);continue}
+    const chosen=task.selected??task.suggested,engineer=directory[String(chosen)],select=node("select","select eng-assignment-choice");
+    select.setAttribute("aria-label","Engineer for "+engWorkLabel(task,entry));select.dataset.task=task.item+":"+task.work;
+    const auto=node("option","",task.suggested?"Auto — "+(directory[String(task.suggested)]?.name||"Unknown"):"Auto — no suggestion");auto.value="";select.append(auto);
+    for(const id of task.options){const e=directory[String(id)];if(!e)continue;const a=engAccess(progress[String(id)],task.grade);const op=node("option","",e.name+" · "+e.system+" · "+a[0]);op.value=String(id);select.append(op)}
+    select.value=task.selected===null||task.selected===undefined?"":String(task.selected);select.dataset.saved=select.value;
+    select.disabled=!task.options.length;
+    select.addEventListener("change",()=>{if(!engReady()||engPending){select.value=select.dataset.saved;return}
+      engSend("assign",{plan:engModel().active,task:select.dataset.task,engineer:select.value?Number(select.value):null});
+    });
+    row.append(select);
+    const detail=node("div","eng-work-detail");
+    if(engineer){const state=stateFor(task);detail.append(node("p",state[1]+" eng-access",state[0]),node("p","muted",engineer.station+" · "+engineer.system+" · "+engineer.region+(engineer.permit?" · Permit required":"")))}
+    else detail.append(node("p","muted",task.options.length?"Choose a compatible engineer. Access may require unlocking.":"No verified engineer match in this catalogue."));
+    if(task.variant)detail.append(node("p","eng-short","Variant check: "+task.variant+" only."));
+    row.append(detail);group.append(row)
+   }
+   host.append(group)
+  }
+  if(!work.length)host.append(node("p","muted","Add upgrades to see compatible engineers and workshop locations."));
+ }
+ // Restore a rejected/unacknowledged choice; otherwise preserve the user's
+ // open select on identical telemetry frames.
+ for(const select of host.querySelectorAll(".eng-assignment-choice")){
+  if(!engPending&&select.value!==select.dataset.saved)select.value=select.dataset.saved;
+ }
+}
+
 function engClear(){
- if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig="";$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
+ if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig="";$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
 }
 function drawEngineering(){
  const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
@@ -1524,16 +1642,19 @@ function drawEngineering(){
  }else if(engPending&&performance.now()-engPending.at>9000){engPending=null;text($("eng-feedback"),"No confirmation received. Review the wishlist before retrying.")}
  const sig=JSON.stringify([view.plans,view.active]);if(sig!==engPlansSig){engPlansSig=sig;engOptions("eng-plans",view.plans.map(p=>[p.id,p.name+" ("+p.count+")"]),view.active)}
  if(engPlan!==view.active){engPlan=view.active;engResetEditor()}
- const active=!!view.active;$("eng-active").classList.toggle("hidden",!active);
+ const active=!!view.active;$("eng-active").classList.toggle("hidden",!active);drawEngineerDirectory(view);
  $("eng-create").disabled=view.plans.length>=12||!!engPending;
  $("eng-rename").disabled=$("eng-delete").disabled=!active||!!engPending;$("eng-plans").disabled=!active||!!engPending;
  if(!active)return;
- engList(view);engRows(view);
+ engList(view);engRows(view);drawEngineerAssignments(view);
  text($("eng-page-count"),view.total?((view.page*40+1)+"–"+Math.min(view.total,(view.page+1)*40)+" / "+view.total):"No required materials");
  $("eng-prev").disabled=view.page===0||!!engPending;$("eng-next").disabled=!view.more||!!engPending;
 }
 for(let g=1;g<=5;g++){const label=node("label","","G"+g+" rolls"),input=document.createElement("input");input.id="eng-roll-"+g;input.type="number";input.min=1;input.max=30;input.value=g;label.append(input);$("eng-rolls").append(label)}
-window.setEngineeringCatalogue=value=>{if(!value?.groups||!value?.equipment)return;engCatalogue=value;text($("eng-catalogue-version"),"Recipe revision "+value.revision.slice(0,12));text($("eng-notice"),value.notice);engResetEditor();drawEngineering()};
+window.setEngineeringCatalogue=value=>{if(!value?.groups||!value?.equipment)return;engCatalogue=value;text($("eng-catalogue-version"),"Recipe revision "+value.revision.slice(0,12)+" · Engineers "+(value.engineerRevision||"").slice(0,12));text($("eng-notice"),value.notice);engResetEditor();drawEngineering()};
+for(const evt of ["input","change"])$("eng-dir-query").addEventListener(evt,()=>drawEngineerDirectory(engModel()));
+$("eng-dir-filter").addEventListener("change",()=>drawEngineerDirectory(engModel()));
+$("eng-directory").addEventListener("toggle",()=>drawEngineerDirectory(engModel()));
 $("eng-kind").addEventListener("change",()=>{engSet("eng-search","");engSet("eng-from",$("eng-kind").value==="ship"?0:1);engSet("eng-to",5);engSet("eng-slots",0);engEquipment("")});
 $("eng-search").addEventListener("input",()=>engEquipment());
 $("eng-equipment").addEventListener("change",()=>engRecipe());

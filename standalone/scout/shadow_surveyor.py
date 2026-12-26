@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from inventory import stamp
@@ -27,19 +26,7 @@ class ShadowSurveyor:
                 raise RuntimeError("shared_surveyor_unavailable")
             self.core = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.core)
-        class DisposableLedger(self.core.Surveyor):
-            @contextmanager
-            def _connect(self):
-                # SQLite's connection context commits/rolls back but does not
-                # close. Windows cannot remove the database with open handles.
-                conn = super()._connect()
-                try:
-                    with conn:
-                        yield conn
-                finally:
-                    conn.close()
-
-        self.ledger_type = DisposableLedger
+        self.ledger_type = self.core.Surveyor
         self.directory = None
         self.reset()
 

@@ -44,6 +44,28 @@ with TemporaryDirectory() as tmp:
     folder=Path(tmp)
     assert read_journal(folder,cmdr)["status"]=="no_ledger"
     ledger=module.Surveyor(destination(folder))
+    # The transaction context must close the handle even when a caller keeps
+    # its reference. Windows otherwise cannot remove a temporary ledger.
+    with ledger._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]==0
+    try:
+        conn.execute("SELECT 1")
+        raise AssertionError("SQLite handle remained open")
+    except sqlite3.ProgrammingError:
+        pass
+    try:
+        with ledger._connect() as failed_conn:
+            failed_conn.execute("INSERT INTO events VALUES (?,?)",(cmdr,"rollback-probe"))
+            raise RuntimeError("rollback-probe")
+    except RuntimeError as exc:
+        assert str(exc)=="rollback-probe"
+    try:
+        failed_conn.execute("SELECT 1")
+        raise AssertionError("Failed SQLite transaction retained handle")
+    except sqlite3.ProgrammingError:
+        pass
+    with ledger._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]==0
     assert read_journal(folder,cmdr)["status"]=="no_expeditions"
     ledger.apply(cmdr,event("FSDJump",0,SystemAddress=address,StarSystem="Survey A"))
     ledger.apply(cmdr,scan(1,1))
