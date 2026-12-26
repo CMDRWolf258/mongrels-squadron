@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataObservation(dataCurrent(),"journalSystem").timestamp||"";dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataObservation(dataCurrent(),"journalSystem").timestamp||"";dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1229,7 +1229,7 @@ console.log("✓ Remote navigation target summary, system identity and local tar
   assert.equal(c.dataStationMatches({services:["Black Market"]},"market"),false);
   assert.equal(c.dataStationMatches({services:["Market"]},"blackmarket"),false);
   const services=c.dataStation({name:"Port",type:"Orbis",services:["Black Market"],servicesSource:"Spansh + EDData",servicesSupplementAt:"2026-11-21"},true);
-  assert.match(services,/Black Market/);assert.match(services,/Spansh \+ EDData/);
+  assert.match(services,/Black Market/);assert.doesNotMatch(services,/Spansh \+ EDData/);
   const tree=c.dataSystemTree({bodies:[{name:"Star",bodyId:0},{name:"Planet",bodyId:1,parents:[{kind:"Star",id:0}]}],stations:[{name:"Port",body:"Planet",type:"Orbis"}]});
   assert.match(tree,/Port/);assert.match(tree,/data-object-index="1"/);
   assert.ok(tree.includes("<span>Star<small>") && tree.includes("<span>Planet<small>"));
@@ -1347,12 +1347,12 @@ console.log("✓ Orbital outpost photos restored; exact Raven matches preserved 
       {slot:"<slot>",item:"<unknown>"}]}};
   c.setState({connected:true,scout:sc});
   c.setDataReport({address:scope.address,status:"stale",data:{security:"Anarchy",stations:[station]}});
-  assert.match(h.node("dataSystemMeta").textContent,/Security: High \(Criminal\).*00:19:18Z/);
+  assert.match(h.node("dataSystemMeta").textContent,/Security: High \(Criminal\)/);
   assert.match(h.node("dataSystem").innerHTML,/Government<\/span><strong>Criminal<\/strong>.*Security<\/span><strong>High \(Criminal\)/);
   assert.match(h.node("dataSystem").innerHTML,/UnderworldContact/);
   assert.match(h.node("dataSystem").innerHTML,/Record Cleaner · UnderworldContact/);
   assert.doesNotMatch(h.node("dataSystem").innerHTML,/<untrusted>|Administrative Contact/);
-  assert.match(c.dataStation(station,true),/Journal services.*UnderworldContact.*REPORTED SERVICES.*Spansh/);
+  assert.match(c.dataStation(station,true),/Journal services.*UnderworldContact.*REPORTED SERVICES/);
   assert.doesNotMatch(c.dataStation({...station,marketId:"1"},true),/UnderworldContact/);
   assert.doesNotMatch(c.dataStation({...station,name:"Other"},true),/UnderworldContact/);
   for(const [filter,service] of [["cleaner","Record Cleaner"],["admincontact","Administrative Contact"]]){
@@ -1436,7 +1436,7 @@ console.log("✓ Journal and provider scope, contact filters, stale observations
   assert.ok(h.node('intelTab').classList.contains('hidden'));
   c.setState({connected:true,scout:{system:{name:'A',address:'123'}}});
   c.setDataReport({address:'123',data:{},status:'stale',fetchedAt:Date.now()/1000-3601});
-  assert.match(h.node('dataSource').textContent,/Spansh unavailable.*cached.*1 h ago/);
+  assert.match(h.node('dataSource').textContent,/Cached data/);
 }
 console.log("✓ Local Intelligence controls, missing vs zero, old Scout and stale directory age");
 
@@ -1567,9 +1567,9 @@ console.log("✓ Activity log redacted summary rendering and no automatic query"
  const h=harness(),c=h.controller;
  c.setState({connected:true,scout:{system:{name:"Test",address:"123"}}});
  c.setDataReport({address:"123",status:"local",data:{name:"Test",address:"123",partial:true,source:"Local journal",factions:[],stations:[],bodies:[]}});
- assert.match(h.node("dataSource").textContent,/local journal only/);
+ assert.match(h.node("dataSource").textContent,/Partial coverage/);
  assert.match(h.node("dataDirectory").innerHTML,/Missing records do not mean absent/);
- assert.match(c.dataBody({name:"Test A",source:"Local Surveyor",updatedAt:"2026-12-13T00:00:00Z"}),/Local Surveyor body report: 2026-12-13 00:00:00 UTC/);
+ assert.doesNotMatch(c.dataBody({name:"Test A",source:"Local Surveyor",updatedAt:"2026-12-13T00:00:00Z"}),/Local Surveyor|2026-12-13/);
 }
 console.log("✓ Partial local directory source labels");
 
@@ -1693,18 +1693,46 @@ console.log("✓ Clean government, security, ship type and shared main fuel data
   c.setDataReport({address:"123",name:"Test",status:"available",source:"Spansh",fetchedAt:Date.now()/1000,
     data:{...sys,source:"Spansh",population:6350000000,security:"HighCriminal",updatedAt:older,
       bgsFields:{population:{source:"EliteHub Vault",updatedAt:newer},security:{source:"EliteHub Vault",updatedAt:newer}},
-      bgsFactions:{source:"EliteHub Vault",updatedAt:newer},factions:[{name:"Mongrels",influence:71.5,states:["CivilLiberty"]}],stations:[],bodies:[]}});
+      bgsFactions:{source:"EliteHub Vault",updatedAt:newer},factions:[{name:"Mongrels",influence:71.5,states:["CivilLiberty"]}],stations:[{name:"Port <A>",servicesSource:"Spansh + EDData",servicesUpdatedAt:older,servicesSupplementAt:newer}],bodies:[{name:"Test A",source:"Local Surveyor",updatedAt:older}]}});
   assert.match(h.node("dataSystem").innerHTML,/6,350,000,000/);
   assert.doesNotMatch(h.node("dataSystem").innerHTML,/6,256,103,320/);
-  assert.match(h.node("dataSystem").innerHTML,/EliteHub Vault · Record .*1d ago/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/EliteHub Vault|Record .*ago/);
+  assert.match(h.node("dataSource").textContent,/Some data may be outdated/);
   assert.match(h.node("dataSystemMeta").textContent,/High \(Criminal\)/);
-  assert.match(h.node("dataDirectory").innerHTML,/Faction report · EliteHub Vault/);
+  assert.doesNotMatch(h.node("dataDirectory").innerHTML,/Faction report|EliteHub Vault/);
   assert.match(h.node("dataDirectory").innerHTML,/data-state-good.*Civil Liberty/);
+  h.node("intelDisplaySources").open=true;
+  h.node("intelDirectorySources").open=true;
+  c.renderIntelDataSources();
+  assert.match(h.node("intelDisplaySourceRows").innerHTML,/Population.*EliteHub Vault · Record .*1 d ago/);
+  assert.match(h.node("intelDisplaySourceRows").innerHTML,/Faction influence and states.*EliteHub Vault/);
+  assert.match(h.node("intelDisplaySourceRows").innerHTML,/Spansh · Report received · Retrieved/);
+  assert.match(h.node("intelDirectorySourceRows").innerHTML,/Mongrels.*EliteHub Vault/);
+  assert.match(h.node("intelDirectorySourceRows").innerHTML,/Port &lt;A&gt;.*Spansh \+ EDData/);
+  assert.match(h.node("intelDirectorySourceRows").innerHTML,/Test A.*Local Surveyor/);
+  h.node("intelSourceFilter").value="test a";c.renderIntelDataSources();
+  assert.doesNotMatch(h.node("intelDirectorySourceRows").innerHTML,/Port &lt;A&gt;|Mongrels/);
+  h.node("intelSourceFilter").value="";
+
+  assert.equal(h.requests.length,0,"Source inspection must not query community providers");
+
   c.setDataReport({address:"123",name:"Wrong",status:"available",data:{population:99999}});
   assert.doesNotMatch(h.node("dataSystem").innerHTML,/99,999/);
+  c.renderIntelDataSources();
+  assert.doesNotMatch(h.node("intelDisplaySourceRows").innerHTML,/EliteHub Vault/);
   c.setDataReport({address:"123",name:"Test",status:"available",source:"EliteHub Vault",data:{...sys,source:"EliteHub Vault",partial:true,population:6350000000,updatedAt:newer}});
-  assert.match(h.node("dataSource").textContent,/EliteHub Vault.*BGS only/);
-  assert.match(h.node("dataDirectory").innerHTML,/Directory unavailable/);
+  assert.match(h.node("dataSource").textContent,/Partial coverage/);
+  assert.match(h.node("dataDirectory").innerHTML,/Complete directory unavailable/);
   assert.doesNotMatch(h.node("dataSystem").innerHTML,/Reported 0 stations/);
 }
-console.log("✓ Data Display provenance, dated record vs retrieval, local precedence, exact scope and partial Vault coverage");
+{
+  const h=harness(),c=h.controller,stamp=new Date(Date.now()-60000).toISOString();
+  const sys={name:"Fresh",address:"321"};
+  c.setState({connected:true,scout:{system:sys}});
+  c.setDataReport({address:sys.address,name:sys.name,status:"available",fetchedAt:Date.now()/1000,data:{...sys,population:7,updatedAt:stamp}});
+  assert.equal(h.node("dataSource").textContent,"");
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/Spansh|Record .*ago/);
+  h.node("intelDisplaySources").open=true;c.renderIntelDataSources();
+  assert.match(h.node("intelDisplaySourceRows").innerHTML,/Population.*Spansh/);
+}
+console.log("✓ Clean Data Display, hidden source diagnostics, dated record vs retrieval, exact scope, partial coverage and no provider requests");

@@ -253,6 +253,8 @@ main.deck-wide .controller-tabs button{min-height:44px;font-size:.82rem;padding:
 .data-detail .data-hero{padding:12px 0}
 .data-detail .data-row{font-size:.94rem}
 .data-status{font-size:.74rem;color:#a2b9c4;text-align:right}
+.data-status:empty{display:none}
+.data-status.data-bgs-stale{color:#e5bd78}
 @media(min-width:900px){.data-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.data-panel{min-height:255px}.data-list{max-height:200px}}
 @media(max-width:620px){.data-grid{grid-template-columns:1fr}.controller-tabs button{font-size:.67rem;overflow-wrap:anywhere}.data-banner{align-items:flex-start}.data-status{max-width:35%}}
 
@@ -330,7 +332,12 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-economy-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.8rem;padding:3px 0}
 .data-faction-name{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:.79rem}
 .data-faction-name strong{color:#d8eff5;font-weight:650;min-width:0;overflow-wrap:anywhere}
-.data-bgs-source{font-size:.73rem;color:#a7c3ce;line-height:1.4;overflow-wrap:anywhere;margin:3px 0 8px}
+.intel-data-source{font-size:.79rem;color:var(--dim);line-height:1.4;overflow-wrap:anywhere;margin:3px 0 8px}
+.intel-data-source strong{color:#dcecff;font-weight:600}
+.intel-source-group{padding:8px 0;border-top:1px solid #203549}
+.intel-source-group:first-child{padding-top:0;border-top:0}
+.intel-source-group h4{font-size:.88rem;margin:0 0 6px;color:#dcecff;overflow-wrap:anywhere}
+#intelSourceFilter{width:100%;min-height:44px;box-sizing:border-box;margin:5px 0;background:#07121d;border:1px solid #385e7e;border-radius:8px;padding:8px;color:#dcecff;font:inherit}
 .data-bgs-stale{color:#e5bd78}
 .data-faction-name .data-influence{font-variant-numeric:tabular-nums;color:#b7e8f2;font-weight:750;white-space:nowrap}
 .data-faction.data-controlling{border-left:2px solid #80d9e6;padding-left:6px}
@@ -650,6 +657,17 @@ main.intel-wide{width:100%;min-width:0}
         <details class="intel-card" id="intelLocal" open>
           <summary>Local intelligence <span id="intelSpace"></span></summary>
           <div class="intel-content"><div id="intelCoverage"></div><div id="intelSources"></div></div>
+        </details>
+        <details class="intel-card" id="intelDisplaySources">
+          <summary>Data Display sources <span id="intelDisplaySourceStatus"></span></summary>
+          <div class="intel-content">
+            <div id="intelDisplaySourceRows"></div>
+            <details id="intelDirectorySources">
+              <summary>Station, body and faction records</summary>
+              <input id="intelSourceFilter" type="search" placeholder="Filter by name" aria-label="Filter source records">
+              <div id="intelDirectorySourceRows"></div>
+            </details>
+          </div>
         </details>
         <details class="intel-card" id="intelActivity">
           <summary>Commander Activity Log</summary>
@@ -1498,7 +1516,7 @@ function showControllerTab(name){
   el("controllerMain").classList.toggle("data-wide",controllerTab==="data");
   el("controllerMain").classList.toggle("intel-wide",controllerTab==="intel");
   if(controllerTab!=="data"){setDataFocus("");closeDataLayout()}else applyDataLayout();
-  if(controllerTab==="intel")refreshIntelligence("status");else clearActivity();
+  if(controllerTab==="intel"){renderIntelDataSources();refreshIntelligence("status");}else clearActivity();
   if(controllerTab==="deck")readDeck();
   if(controllerTab==="data"){renderDataDisplay();refreshDataDisplay(false)}
 }
@@ -1933,7 +1951,7 @@ function dataStateChips(f){
 }
 function dataFaction(f,controlling){
   var isControl=String(f.name||"").toLowerCase()===String(controlling||"").toLowerCase();
-  return '<div class="data-faction'+(isControl?' data-controlling':'')+'"><div class="data-faction-name"><strong>'+dataText(f.name)+'</strong><span class="data-influence">'+dataFmt(f.influence,"%")+'</span></div>'+dataBar(f.influence)+dataStateChips(f)+'<div class="data-faction-meta">'+[isControl?"Controlling faction":"",mongrelDisplayLabel("allegiance",f.allegiance),dataGovernment(f.government)].filter(Boolean).map(dataText).join(" · ")+'</div>'+(f.source==="EliteHub Vault"&&f.updatedAt?dataBgsNote(f,""):"")+'</div>';
+  return '<div class="data-faction'+(isControl?' data-controlling':'')+'"><div class="data-faction-name"><strong>'+dataText(f.name)+'</strong><span class="data-influence">'+dataFmt(f.influence,"%")+'</span></div>'+dataBar(f.influence)+dataStateChips(f)+'<div class="data-faction-meta">'+[isControl?"Controlling faction":"",mongrelDisplayLabel("allegiance",f.allegiance),dataGovernment(f.government)].filter(Boolean).map(dataText).join(" · ")+'</div>'+'</div>';
 }
 function dataGovernment(raw,localized){
   const key=String(raw||"").trim().replace(/^\$?government_/i,"").replace(/;$/,"");
@@ -1974,7 +1992,7 @@ function dataJournalStation(c,station){
   if(!o.marketId||!o.name||!Array.isArray(o.services))return "";
   if(station&&(String(station.marketId)!==String(o.marketId)||String(station.name||"").toLowerCase()!==String(o.name).toLowerCase()))return "";
   var title="Journal services · "+o.name;
-  var body='<div class="data-sub">'+dataText(mongrelDisplayTime(o.timestamp))+' · '+(state.connected?'Scout':'Scout disconnected')+'</div>'+
+  var body=(!state.connected?'<div class="data-sub">Scout disconnected · Last observed services</div>':"")+
     dataRows([["Station government",dataGovernment(o.government,o.governmentLocalized)]])+
     (o.services.length?dataServices(o.services.map(v=>/^underworldcontact$/i.test(String(v).trim())?"Record Cleaner · "+v:/^blackmarket$/i.test(String(v).trim())?"Black Market · "+v:v),true):'<div class="data-sub">No services listed in this observation.</div>');
   return station?'<h5>'+dataText(title)+'</h5>'+body:'<details class="data-evidence"><summary>'+dataText(title)+'</summary>'+body+'</details>';
@@ -1985,10 +2003,10 @@ function dataStation(s,detail){
   var economies=dataArray(s.economies),palette=["#74d4e6","#cca66b","#a6a1dc","#78bda0","#cf8fa0","#7897c5"];
   var max=Math.max(100,...economies.map(e=>Number(e.percent)||0)),scale=Math.ceil(max/100)*100;
   var economy='<h5>ECONOMY STRENGTHS</h5>'+(economies.length?'<div class="data-sub">Reported values · Independent scale 0–'+scale+'% · Not normalized</div>'+economies.map((e,i)=>'<div class="data-economy-row"><span><i class="data-economy-key" style="background:'+palette[i%palette.length]+'"></i>'+dataText(mongrelDisplayLabel("economy",e.name))+'</span><strong>'+dataFmt(e.percent,"%")+'</strong></div><div class="data-economy-track"><span style="width:'+Math.max(0,Math.min(100,(Number(e.percent)||0)/scale*100))+'%;background:'+palette[i%palette.length]+'"></span></div>').join(""):dataRows([["Primary economy",mongrelDisplayLabel("economy",s.primaryEconomy)],["Exact strengths","Not reported"]]));
-  var services=dataJournalStation(dataCurrent(),s)+'<h5>REPORTED SERVICES</h5>'+dataServices(s.services,detail)+(s.servicesSource?'<div class="data-sub">Services: '+dataText(s.servicesSource)+(s.servicesUpdatedAt?' · '+dataText(mongrelDisplayTime(s.servicesUpdatedAt)):'')+(s.servicesSupplementAt?' · EDData '+dataText(mongrelDisplayTime(s.servicesSupplementAt)):'')+'</div>':"");
+  var services=dataJournalStation(dataCurrent(),s)+'<h5>REPORTED SERVICES</h5>'+dataServices(s.services,detail);
   var overview='<div class="data-hero">'+dataStationVisual(s)+'<div><h4>'+dataText(s.name)+'</h4><div class="data-sub">'+dataText(mongrelDisplayLabel("station",s.type))+'</div>'+dataRavenCredit(s)+dataMetrics([["Arrival distance",dataFmt(s.distance," Ls")],...padRows])+'</div></div>';
   var info=dataRows(rows)+economy;
-  return overview+(detail?dataPhotoControls(s.type):'')+(detail?'<div class="data-detail-columns"><div class="data-detail-block">'+info+'</div><div class="data-detail-block">'+services+'</div></div>':info+services)+'<div class="data-sub">'+dataText(s.source||"Spansh")+' report: '+dataText(mongrelDisplayTime(s.updatedAt))+'</div>';
+  return overview+(detail?dataPhotoControls(s.type):'')+(detail?'<div class="data-detail-columns"><div class="data-detail-block">'+info+'</div><div class="data-detail-block">'+services+'</div></div>':info+services);
 }
 function dataBody(b){
   var rings=dataArray(b.rings),signals=Object.entries(dataObj(b.signals)),materials=dataArray(b.materials);
@@ -1997,7 +2015,7 @@ function dataBody(b){
     dataRows([["Atmosphere",mongrelDisplayLabel("atmosphere",b.atmosphere)],["Volcanism",mongrelDisplayLabel("volcanism",b.volcanism)],["Reserves",mongrelDisplayLabel("reserve",b.reserveLevel)]])+
     (rings.length?'<h5>RINGS</h5>'+dataRows(rings.map(r=>[String(r.name||"").startsWith(b.name+" ")?r.name.slice(b.name.length+1):r.name,mongrelDisplayLabel("ring",r.type)])):"")+
     (signals.length?'<h5>REPORTED SIGNALS</h5>'+dataMetrics(signals.map(r=>[dataSignalLabel(r[0]),r[1]])):"")+
-    (materials.length?'<h5>RAW MATERIALS · SURFACE ABUNDANCE</h5><div class="data-materials">'+materials.map(m=>'<div class="data-material"><span>'+dataText(mongrelDisplayLabel("material",m.name))+'</span><strong>'+dataFmt(m.percent,"%")+'</strong></div>').join("")+'</div>':b.landable===true?'<h5>RAW MATERIALS</h5><div class="data-sub">Material percentages not reported.</div>':"")+(b.updatedAt||b.source?'<div class="data-sub">'+dataText(b.source||"Spansh")+' body report: '+dataText(mongrelDisplayTime(b.updatedAt)||"Observation time unknown")+'</div>':"");
+    (materials.length?'<h5>RAW MATERIALS · SURFACE ABUNDANCE</h5><div class="data-materials">'+materials.map(m=>'<div class="data-material"><span>'+dataText(mongrelDisplayLabel("material",m.name))+'</span><strong>'+dataFmt(m.percent,"%")+'</strong></div>').join("")+'</div>':b.landable===true?'<h5>RAW MATERIALS</h5><div class="data-sub">Material percentages not reported.</div>':"");
 }
 function dataStationMatches(s,filter){
   var kind=String(s.type||"").toLowerCase(),services=dataArray(s.services).join(" ").toLowerCase();
@@ -2127,35 +2145,95 @@ function dataBgsDate(value){
   const t=Date.parse(iso);
   return Number.isFinite(t)&&t<=Date.now()?t:NaN;
 }
-function dataBgsNote(meta,label){
-  var t=dataBgsDate(meta.updatedAt),hours=(Date.now()-t)/3600000,known=Number.isFinite(t);
-  var elapsed=hours>=24?Math.floor(hours/24)+"d":hours>=1?Math.floor(hours)+"h":Math.floor(hours*60)+"m";
-  var date=known?mongrelDisplayTime(new Date(t).toISOString()):"";
-  return '<div class="data-bgs-source'+(known&&hours>=24?" data-bgs-stale":"")+'">'+dataText(label?label+" · ":"")+dataText(meta.source||"Unknown source")+' · '+dataText(known?(meta.source==="Local journal"?"Observed ":"Record ")+date+" ("+elapsed+" ago)": "Record time unknown")+'</div>';
-}
-function dataBgsRows(report,fields){
-  var html="",groups=new Map();
-  fields.forEach(([key,label,value])=>{
-    if(!dataKnown(value))return;
-    var meta=dataBgsMeta(report,key),id=JSON.stringify(meta);
-    if(!groups.has(id))groups.set(id,{meta,rows:[]});
-    groups.get(id).rows.push([label,value]);
+function dataSelectedBgs(c){
+  var observed=dataObservation(c,"journalSystem"),report=c.report;
+  // Use the backend's selected provenance. If a newer journal observation arrived
+  // during a lookup, display only its explicitly observed nonempty system fields.
+  var bgs={...report,bgsFields:{...dataObj(report.bgsFields)}};
+  var journalFields={population:observed.population,security:observed.securityLabel||observed.securityLocalized||observed.security,
+    government:observed.governmentLocalized||observed.government,allegiance:observed.allegiance,economy:observed.economy,controllingFaction:observed.controllingFaction};
+  Object.entries(journalFields).forEach(([key,val])=>{
+    if(key==="population"&&(!Number.isSafeInteger(val)||val<0))return;
+    var t=dataBgsDate(observed.timestamp),known=dataBgsDate(dataBgsMeta(report,key).updatedAt);
+    if(dataKnown(val)&&Number.isFinite(t)&&(!dataKnown(report[key])||!Number.isFinite(known)||t>known)){
+      bgs[key]=val;bgs.bgsFields[key]={source:"Local journal",updatedAt:observed.timestamp};
+    }
   });
-  groups.forEach(g=>{html+=dataRows(g.rows)+dataBgsNote(g.meta,"")});
-  return html;
+  return bgs;
+}
+var dataBgsLabels={population:"Population",security:"Security",government:"Government",allegiance:"Allegiance",economy:"Economy",controllingFaction:"Controlling faction",factions:"Faction influence and states"};
+function dataBgsFields(report){
+  return Object.entries(dataBgsLabels).filter(([key])=>key==="factions"?dataArray(report.factions).length||report.bgsFactionsKnown===true:dataKnown(report[key]));
+}
+function dataBgsFreshness(report){
+  var dates=dataBgsFields(report).map(([key])=>dataBgsDate(dataBgsMeta(report,key).updatedAt));
+  if(dates.some(t=>Number.isFinite(t)&&Date.now()-t>=86400000))return "Some data may be outdated";
+  if(dates.some(t=>!Number.isFinite(t)))return "Record dates unverified";
+  return "";
+}
+function dataDisplayNotice(source,report,connected,loading){
+  if(!connected)return "Scout disconnected · Last observation";
+  if(source.status==="stale")return "Cached data";
+  if(source.status==="local"||report.partial)return "Partial coverage";
+  if(source.status==="unavailable")return "Community data unavailable";
+  if(loading&&!source.data)return "Receiving data…";
+  if(source.status==="available")return dataBgsFreshness(report);
+  return "Awaiting data";
 }
 function dataPartialNote(report){
-  return report.partial?'<div class="data-sub">'+(report.source==="EliteHub Vault"?"BGS-only community report · Directory unavailable":"Partial local observations")+' · Missing records do not mean absent.</div>':"";
+  return report.partial?'<div class="data-sub">Partial coverage · '+(report.source==="EliteHub Vault"?"Complete directory unavailable. ":"")+'Missing records do not mean absent.</div>':"";
 }
-function dataBgsFactionNote(report){
-  return dataArray(report.factions).length?dataBgsNote(dataBgsMeta(report,"factions"),"Faction report"):"";
+function intelSourceNote(meta,label){
+  var t=dataBgsDate(meta.updatedAt),known=Number.isFinite(t),date=known?new Date(t).toISOString():"";
+  return '<div class="intel-data-source'+(known&&Date.now()-t>=86400000?" data-bgs-stale":"")+'"><strong>'+dataText(label)+'</strong> · '+dataText(meta.source||"Unknown source")+' · '+dataText(known?(meta.source==="Local journal"?"Observed ":"Record ")+mongrelDisplayTime(date)+" ("+intelAge(date)+")": "Record time unknown")+'</div>';
 }
-function dataSourceText(source){
-  var r=dataObj(source.data),provider=source.source||r.source||"Spansh";
-  if(source.status==="local")return "Community unavailable · local journal only · partial coverage";
-  if(source.status==="stale")return provider+" unavailable · cached data"+cachedAge(source);
-  if(source.status==="available")return provider+(source.fetchedAt?" · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":" · retrieval time unknown")+(r.partial?" · BGS only":"");
-  return source.status==="unavailable"?"Community providers unavailable":"Awaiting community data";
+function intelReportSource(scope,name,source,report){
+  var fields=dataBgsFields(report),groups=new Map();
+  fields.forEach(([key,label])=>{
+    var meta=dataBgsMeta(report,key),id=JSON.stringify(meta);
+    if(!groups.has(id))groups.set(id,{meta,labels:[]});
+    groups.get(id).labels.push(label);
+  });
+  var html='<section class="intel-source-group"><h4>'+dataText(scope+" · "+name)+'</h4>';
+  if(source.data){
+    var provider=source.source||dataObj(source.data).source||"Spansh";
+    html+='<div class="intel-sub">'+dataText(provider+" · "+(source.status==="local"?"Partial journal report":source.status==="stale"?"Cached report":"Report received"))+
+      (source.fetchedAt?' · Retrieved '+dataText(intelAge(source.fetchedAt)):"")+'</div>';
+    if(!report.partial)html+=intelSourceNote({source:provider,updatedAt:dataObj(source.data).updatedAt},"System directory");
+    if(source.bgsCrosscheck)html+='<div class="intel-sub">EliteHub Vault cross-check · '+dataText(source.bgsCrosscheck.charAt(0).toUpperCase()+source.bgsCrosscheck.slice(1))+'</div>';
+    if(report.serviceCrosscheck)html+='<div class="intel-sub">EDData station services · '+dataText(report.serviceCrosscheck.status||"Unknown")+'</div>';
+    if(report.ravenDesigns)html+='<div class="intel-sub">Raven Colonial facility designs · '+dataText(report.ravenDesigns.status||"Unknown")+'</div>';
+  }
+  if(!fields.length&&!source.data)html+='<div class="intel-sub">Open Data Display to load this report.</div>';
+  groups.forEach(g=>{html+=intelSourceNote(g.meta,g.labels.join(" · "))});
+  return html+'</section>';
+}
+function renderIntelDataSources(){
+  var c=dataCurrent(),report=dataSelectedBgs(c);
+  var remote=dataRemoteSelection(),dest=remote&&dataRemoteMatches(dataRemoteReport,remote)?dataRemoteReport:null;
+  var any=!!(c.source.data||dataBgsFields(report).length);
+  setText(el("intelDisplaySourceStatus"),any?"Available":"No report");
+  if(!el("intelDisplaySources").open)return;
+  var html=(state&&state.connected?"":'<div class="intel-sub">Scout disconnected · Last observations only.</div>')+
+    (c.addr&&c.sys.name?intelReportSource("Current system",c.sys.name,c.source,report):'<div class="intel-sub">Waiting for system telemetry.</div>');
+  if(remote)html+=intelReportSource("Destination",remote.name,dest||{},dataObj(dest&&dest.data));
+  if(c.source.data&&c.source.data.partial)html+='<div class="intel-sub">Partial coverage. Missing records do not mean absent.</div>';
+  dataSet("intelDisplaySourceRows",html);
+  if(!el("intelDirectorySources").open)return;
+  var search=String(el("intelSourceFilter").value||"").trim().toLowerCase(),rows=[];
+  dataArray(report.stations).forEach(st=>{
+    rows.push({name:st.name,kind:"Station",source:st.source||report.source||"Spansh",updatedAt:st.updatedAt,servicesSource:st.servicesSource,servicesUpdatedAt:st.servicesUpdatedAt,servicesSupplementAt:st.servicesSupplementAt,buildTypeSource:st.buildTypeSource});
+  });
+  dataArray(report.bodies).forEach(b=>rows.push({name:b.name,kind:"Body",source:b.source||report.source||"Spansh",updatedAt:b.updatedAt}));
+  dataArray(report.factions).forEach(f=>rows.push({name:f.name,kind:"Faction",...dataBgsMeta(report,"factions"),...(f.source?{source:f.source}:{}),...(f.updatedAt?{updatedAt:f.updatedAt}:{})}));
+  var observed=dataObservation(c,"journalStation");
+  if(observed.name)rows.unshift({name:observed.name,kind:"Observed station services",source:"Local journal",updatedAt:observed.timestamp});
+  var filtered=rows.filter(r=>String(r.name||"").toLowerCase().includes(search));
+  var detail=filtered.slice(0,40).map(r=>'<div class="intel-source-group"><h4>'+dataText(r.name||"Unnamed record")+'</h4>'+intelSourceNote(r,r.kind)+
+    (r.servicesSource?intelSourceNote({source:r.servicesSource,updatedAt:r.servicesUpdatedAt},"Services"):"")+
+    (r.servicesSupplementAt?intelSourceNote({source:"EDData",updatedAt:r.servicesSupplementAt},"Service supplement"):"")+
+    (r.buildTypeSource?'<div class="intel-sub">Facility design · '+dataText(r.buildTypeSource)+'</div>':"")+'</div>').join("");
+  dataSet("intelDirectorySourceRows",'<div class="intel-sub">'+(filtered.length>40?"Showing 40 of "+filtered.length+" matching records · Filter by name.":filtered.length+" matching records")+'</div>'+detail);
 }
 function closeDataDetail(){dataDetailKey="";dataDetailObject=null;el("dataOverlay").classList.add("hidden")}
 function openDataDetail(kind,index){
@@ -2236,10 +2314,6 @@ function intelAge(value){
   if(seconds<3600)return Math.floor(seconds/60)+" min ago";
   if(seconds<86400)return Math.floor(seconds/3600)+" h ago";
   return Math.floor(seconds/86400)+" d ago";
-}
-function cachedAge(source){
-  var observed=dataObj(source.data).updatedAt;
-  return observed&&Number.isFinite(Date.parse(observed))?" · reported "+intelAge(observed):" · retrieved "+intelAge(source.fetchedAt);
 }
 function intelFold(details){
   try{localStorage.setItem("mongrel.intel."+details.id,details.open?"open":"closed")}catch(_){}
@@ -2330,6 +2404,7 @@ function renderIntelligence(result){
   setText(el("intelNotice"),result.problem?intelRecovery(result.problem):s.error||intelFeedback||(s.enabled?"Observations stay on this PC.":"Enable collection in EDMC’s Mongrel Scout settings."));
   setText(el("intelHealthTime"),result.health?"Passive observations":"Offline");
   renderIntelChecks(result.health||[]);
+  renderIntelDataSources();
 }
 
 var activityRequest=0,activityBusy=false;
@@ -2388,7 +2463,9 @@ async function refreshIntelligence(action){
     intelOffline(e);
   }finally{intelBusy=false}
 }
-["intelEvidence","intelResearch","intelLocal","intelHealth"].forEach(id=>intelRestore(el(id)));
+["intelEvidence","intelResearch","intelLocal","intelHealth","intelDisplaySources","intelDirectorySources"].forEach(id=>intelRestore(el(id)));
+["intelDisplaySources","intelDirectorySources"].forEach(id=>{el(id).ontoggle=function(){intelFold(this);if(this.open)renderIntelDataSources()}});
+el("intelSourceFilter").oninput=renderIntelDataSources;
 el("intelTabButton").onclick=function(){showControllerTab("intel")};
 for(var [button,command] of Object.entries({intelRefresh:"status",intelScanNew:"incremental",intelFull:"full",intelCancel:"cancel",intelExport:"export"})){
   el(button).onclick=refreshIntelligence.bind(null,command);
@@ -2397,14 +2474,12 @@ for(var [button,command] of Object.entries({intelRefresh:"status",intelScanNew:"
 function dataRemoteTarget(selection){
   var source=dataRemoteMatches(dataRemoteReport,selection)?dataRemoteReport:{},r=dataObj(source.data);
   var header='<h4>'+dataText(selection.name)+'</h4><div class="data-sub">EXTERNAL SYSTEM · Selected navigation target</div>';
-  if(!source.data)return header+'<div class="data-sub">'+(source.status==="unavailable"?"Spansh system report unavailable":"Awaiting destination system report…")+'</div>';
+  if(!source.data)return header+'<div class="data-sub">'+(source.status==="unavailable"?"Destination report unavailable":"Awaiting destination system report…")+'</div>';
   var main=dataArray(r.bodies).find(b=>b.mainStar===true);
-  var freshness=source.status==="stale"?(source.source||r.source||"Spansh")+" unavailable · cached destination report"+cachedAge(source):dataSourceText(source);
+  var notice=dataDisplayNotice(source,r,true,false);
   return header+dataMetrics([["Population",dataFmt(r.population)],...(!r.partial?[["Reported facilities",dataArray(r.stations).length],["Reported bodies",dataArray(r.bodies).length]]:[])])+
-    (dataKnown(r.population)?dataBgsNote(dataBgsMeta(r,"population"),"Population"):"")+
-    dataBgsRows(r,[["security","Security",dataSecurity(r.security)],["allegiance","Allegiance",mongrelDisplayLabel("allegiance",r.allegiance)],["government","Government",dataGovernment(r.government)],["controllingFaction","Controlling faction",r.controllingFaction],["economy","Economy",mongrelDisplayLabel("economy",r.economy)]])+
-    dataRows([["Primary star",main&&main.type],["Power",r.power]])+dataPartialNote(r)+
-    '<div class="data-sub">'+dataText(freshness)+'</div>';
+    dataRows([["Security",dataSecurity(r.security)],["Allegiance",mongrelDisplayLabel("allegiance",r.allegiance)],["Government",dataGovernment(r.government)],["Controlling faction",r.controllingFaction],["Economy",mongrelDisplayLabel("economy",r.economy)],["Primary star",main&&main.type],["Power",r.power]])+
+    dataPartialNote(r)+(notice&&notice!=="Partial coverage"?'<div class="data-sub data-bgs-stale">'+dataText(notice)+'</div>':"");
 }
 function dataGauge(label,value,capacity,unit){
   var valid=typeof value==="number"&&typeof capacity==="number"&&capacity>0;
@@ -2557,7 +2632,7 @@ function dataModuleDirectory(module,report,slot){
   var source=dataPartialNote(report);
   if(module==="map")return source+ '<div class="data-list">'+dataSystemTree(report)+'</div>';
   var rows=dataArray(report[module]);
-  if(module==="factions")return source+dataBgsFactionNote(report)+(rows.length?rows.map(v=>dataFaction(v,report.controllingFaction)).join(""):dataIdle("Faction intelligence","No factions reported."));
+  if(module==="factions")return source+(rows.length?rows.map(v=>dataFaction(v,report.controllingFaction)).join(""):dataIdle("Faction intelligence","No factions reported."));
   var query=String(dataModuleFilters[slot]||"").toLowerCase().trim();
   var visible=rows.map((v,i)=>({v,i})).filter(x=>!query||[x.v.name,x.v.type,x.v.primaryEconomy,x.v.body,x.v.faction,...dataArray(x.v.services),...dataArray(x.v.economies).map(e=>e.name),...dataArray(x.v.materials).map(m=>m.name)].some(v=>String(v||"").toLowerCase().includes(query)));
   return source+'<div class="data-sub">'+visible.length+' / '+rows.length+' reported</div><div class="data-list">'+(visible.length?visible.map(({v,i})=>'<button type="button" data-object-kind="'+module+'" data-object-index="'+i+'"><span class="data-directory-title"><strong>'+dataText(v.name)+'</strong><small>'+[v.type,v.primaryEconomy].filter(Boolean).map(dataText).join(" · ")+'</small></span><small>'+dataFmt(v.distance," Ls")+' ›</small></button>').join(""):'<div class="data-sub">No matching objects.</div>')+'</div>';
@@ -2719,31 +2794,20 @@ function renderDataDisplay(){
   var display=dataDisplayShip(sc,status,ship);status=display.status;ship=display.ship;
   var pinned=pinnedDataTarget(c);
   setText(el("dataSystemName"),sys.name||"Awaiting telemetry");
-  var observed=dataObservation(c,"journalSystem"),source=c.source;
-  // Use the backend's selected provenance. If a newer journal observation arrived
-  // during a lookup, display only its explicitly observed nonempty system fields.
-  var bgs={...report,bgsFields:{...dataObj(report.bgsFields)}};
-  var journalFields={population:observed.population,security:observed.securityLabel||observed.securityLocalized||observed.security,
-    government:observed.governmentLocalized||observed.government,allegiance:observed.allegiance,economy:observed.economy,controllingFaction:observed.controllingFaction};
-  Object.entries(journalFields).forEach(([key,val])=>{
-    if(key==="population"&&(!Number.isSafeInteger(val)||val<0))return;
-    var t=dataBgsDate(observed.timestamp),known=dataBgsDate(dataBgsMeta(report,key).updatedAt);
-    if(dataKnown(val)&&Number.isFinite(t)&&(!dataKnown(report[key])||!Number.isFinite(known)||t>known)){
-      bgs[key]=val;bgs.bgsFields[key]={source:"Local journal",updatedAt:observed.timestamp};
-    }
-  });
-  var security=dataSecurity(bgs.security),securityMeta=dataBgsMeta(bgs,"security");
-  setText(el("dataSystemMeta"),[security?"Security: "+security:"",security&&securityMeta.source==="Local journal"?securityMeta.updatedAt:"",mongrelDisplayLabel("allegiance",bgs.allegiance),dataGovernment(bgs.government)].filter(Boolean).join(" · ")||(state&&state.connected?"Location via Scout":"Last location via Scout"));
-  setText(el("dataSource"),!(state&&state.connected)?"Scout disconnected · last observation"+(source.data?" · "+(report.source||"Spansh")+cachedAge(source):""):dataLoading&&!source.data?"Receiving community data…":dataSourceText(source));
-  var raven=dataObj(report.ravenDesigns);
-  dataSet("dataSystem",dataJournalStation(c)+dataBgsRows(bgs,[["government","Government",dataGovernment(bgs.government)],["security","Security",security],["population","Population",dataFmt(bgs.population)],["controllingFaction","Controlling faction",bgs.controllingFaction],["economy","Economy",mongrelDisplayLabel("economy",bgs.economy)],["allegiance","Allegiance",mongrelDisplayLabel("allegiance",bgs.allegiance)]])+dataRows([["Power",report.power]])+(source.data?dataPartialNote(report)+(!report.partial?'<div class="data-sub">Directory: Spansh'+(report.updatedAt?' · '+dataText(mongrelDisplayTime(report.updatedAt)):'')+' · Reported '+dataArray(report.stations).length+' stations · '+dataArray(report.bodies).length+' bodies · '+dataArray(report.factions).length+' factions</div>':""):"")+(raven.status==="available"?'<div class="data-sub">Raven designs · '+dataFmt(raven.matched)+' matched facilities</div>':raven.status==="unavailable"?'<div class="data-sub">Raven design lookup unavailable · Generic facility types only</div>':""));
+  var source=c.source,bgs=dataSelectedBgs(c);
+  var security=dataSecurity(bgs.security);
+  setText(el("dataSystemMeta"),[security?"Security: "+security:"",mongrelDisplayLabel("allegiance",bgs.allegiance),dataGovernment(bgs.government)].filter(Boolean).join(" · ")||(state&&state.connected?"Location via Scout":"Last location via Scout"));
+  var notice=dataDisplayNotice(source,bgs,!!(state&&state.connected),dataLoading);
+  setText(el("dataSource"),notice);
+  el("dataSource").classList.toggle("data-bgs-stale",!!notice&&notice!=="Receiving data…"&&notice!=="Awaiting data");
+  dataSet("dataSystem",dataJournalStation(c)+dataRows([["Government",dataGovernment(bgs.government)],["Security",security],["Population",dataFmt(bgs.population)],["Controlling faction",bgs.controllingFaction],["Economy",mongrelDisplayLabel("economy",bgs.economy)],["Allegiance",mongrelDisplayLabel("allegiance",bgs.allegiance)],["Power",report.power]])+(source.data?dataPartialNote(report)+(!report.partial?'<div class="data-sub">Reported '+dataArray(report.stations).length+' stations · '+dataArray(report.bodies).length+' bodies · '+dataArray(report.factions).length+' factions</div>':""):""));
   ["factions","stations","bodies","map"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataDirectoryMode===k));
   if(dataFilterAddress!==c.addr){dataFilterAddress=c.addr;dataFilter="";dataTreeClosed.clear();dataModuleFilters={};el("dataSearch").value=""}
   el("dataDirectorySearch").hidden=dataDirectoryMode==="factions"||dataDirectoryMode==="map";
   el("dataStationFilter").hidden=dataDirectoryMode!=="stations";
   var directory=dataArray(report[dataDirectoryMode]);
   var filter=dataFilter.trim().toLowerCase(),visible=directory.map((v,i)=>({v,i})).filter(x=>(dataDirectoryMode!=="stations"||dataStationMatches(x.v,dataStationFilter))&&(dataDirectoryMode==="factions"||!filter||[x.v.name,x.v.type,x.v.primaryEconomy,x.v.body,x.v.faction,...dataArray(x.v.services),...dataArray(x.v.economies).map(e=>e.name),...dataArray(x.v.materials).map(m=>m.name)].some(v=>String(v||"").toLowerCase().includes(filter))));
-  dataSet("dataDirectory",dataPartialNote(report)+(dataDirectoryMode==="factions"?dataBgsFactionNote(report):"")+(dataDirectoryMode==="map"?dataSystemTree(report):visible.length?visible.map(({v,i})=>dataDirectoryMode==="factions"?dataFaction(v,report.controllingFaction):'<button type="button" data-object-kind="'+dataDirectoryMode+'" data-object-index="'+i+'"><span class="data-directory-title"><strong>'+dataText(v.name)+'</strong><small>'+[v.type,v.primaryEconomy].filter(Boolean).map(dataText).join(" · ")+'</small></span><small>'+dataFmt(v.distance," Ls")+' ›</small></button>').join(""):'<div class="data-sub">'+(directory.length?"No matching objects.":"No "+dataDirectoryMode+" reported in the available data.")+'</div>'));
+  dataSet("dataDirectory",dataPartialNote(report)+(dataDirectoryMode==="map"?dataSystemTree(report):visible.length?visible.map(({v,i})=>dataDirectoryMode==="factions"?dataFaction(v,report.controllingFaction):'<button type="button" data-object-kind="'+dataDirectoryMode+'" data-object-index="'+i+'"><span class="data-directory-title"><strong>'+dataText(v.name)+'</strong><small>'+[v.type,v.primaryEconomy].filter(Boolean).map(dataText).join(" · ")+'</small></span><small>'+dataFmt(v.distance," Ls")+' ›</small></button>').join(""):'<div class="data-sub">'+(directory.length?"No matching objects.":"No "+dataDirectoryMode+" reported in the available data.")+'</div>'));
   var dname=String(dest.name||""),same=String(dest.systemAddress||"")===c.addr&&!!c.addr&&String(status.systemAddress||"")===c.addr,matchStation=same?dataArray(report.stations).find(s=>s.name.toLowerCase()===dname.toLowerCase()):null,matchBody=same?dataArray(report.bodies).find(b=>b.name.toLowerCase()===dname.toLowerCase()):null;
   var remote=dataRemoteSelection(),liveBody=same?dataArray(survey.bodies).find(b=>String(b.name||"").toLowerCase()===dname.toLowerCase()):null;
   dataSet("dataTarget",pinned?'<div class="data-pin-bar"><span>PINNED · '+(pinned.cached?"cached selection":source.status==="stale"?"cached report":"directory selection")+' · not in-game target</span><button class="data-button" id="dataUnpin" type="button">FOLLOW TARGET</button></div>'+(pinned.kind==="stations"?dataStation(pinned.entry,false):dataBody(pinned.entry)):!(state&&state.connected)?'<div class="data-sub">Scout disconnected. Target not live.</div>':matchStation?dataStation(matchStation,false):matchBody?dataBody(matchBody):remote?dataRemoteTarget(remote):dname?'<h4>'+dataText(dname)+'</h4><div class="data-sub">'+(same?"Local target · detail not reported":"Destination outside current system or scope unavailable")+'</div>'+(liveBody?dataRows([["Body class",mongrelDisplayLabel("body",liveBody.class||liveBody.planetClass)],["Estimated value",dataFmt(liveBody.currentValue," Cr")]]):""):dataIdle("Navigation standby","Select a system, station or body to view its reported details."));
