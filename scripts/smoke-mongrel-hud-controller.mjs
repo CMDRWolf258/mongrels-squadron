@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataObservation(dataCurrent(),"journalSystem").timestamp||"";dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1736,3 +1736,27 @@ console.log("✓ Clean government, security, ship type and shared main fuel data
   assert.match(h.node("intelDisplaySourceRows").innerHTML,/Population.*Spansh/);
 }
 console.log("✓ Clean Data Display, hidden source diagnostics, dated record vs retrieval, exact scope, partial coverage and no provider requests");
+{
+  const h=harness(),c=h.controller,now=Date.now();
+  const system={name:"Test",address:"123"},stamp=new Date(now-60000).toISOString(),recent=new Date(now-30000).toISOString();
+  const frame={connected:true,scout:{system,siteFeedStatus:{ok:true},
+    siteFeed:{generatedAt:new Date(now).toISOString(),bgsIntelligence:[{...system,updatedAt:stamp,population:99}]}}};
+  c.setState(frame);
+  c.setDataReport({address:"123",name:"Test",status:"available",source:"Spansh",
+    data:{...system,population:99,updatedAt:stamp}});
+  assert.equal(h.requests.length,0);
+  c.setState({...frame,scout:{...frame.scout,siteFeed:{...frame.scout.siteFeed,bgsIntelligence:[{...system,updatedAt:recent,population:100}]}}});
+  c.renderDataDisplay();
+  assert.equal(h.requests.length,1);
+  assert.equal(h.requests[0].path,"/api/data-display");
+  assert.match(h.node("dataSystem").innerHTML,/>99<\/strong>/);
+  h.respond(h.requests[0],null,{address:"123",name:"Test",status:"available",source:"Spansh",data:{...system,population:100,updatedAt:stamp,bgsFields:{population:{source:"Squadron Scout",updatedAt:recent}}}});
+  await tick();
+  assert.match(h.node("dataSystem").innerHTML,/>100<\/strong>/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/Squadron Scout/);
+  h.node("intelDisplaySources").open=true;c.renderIntelDataSources();
+  assert.match(h.node("intelDisplaySourceRows").innerHTML,/Population.*Squadron Scout · Observed/);
+  c.renderDataDisplay();
+  assert.equal(h.requests.length,1,"Unchanged squad report must not trigger another refresh");
+}
+console.log("✓ New relevant squad observation refreshes cached display without per-second provider calls");

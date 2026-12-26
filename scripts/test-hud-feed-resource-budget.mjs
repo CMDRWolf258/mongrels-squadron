@@ -74,6 +74,23 @@ assert.ok(formatterConstructions<=2,`245-system feed recreated ${formatterConstr
 assert.ok(partsConversions<=40,`245-system feed repeated ${partsConversions} identical calendar conversions`);
 console.log(`Full 245-system feed retains all legacy data with ${formatterConstructions} formatter construction and ${partsConversions} calendar conversions`);
 
+// An optional, accepted squadron observation reaches the actual authenticated
+// feed without an extra KV read. Empty feeds retain the exact historical hash.
+records.set('wolf-bgs-scout-snapshots-v1',{version:1,systems:{Diaba:{
+  event:'FSDJump',system:'Diaba',systemAddress:123,updatedAt:stamp,population:6350000000,
+  factions:[{name:'Regiment of Imperial Mongrels',influence:100,activeStates:[],pendingStates:[],recoveringStates:[]}],
+  scoutLabel:'PRIVATE-REPORTER',scoutTokenId:'PRIVATE-TOKEN'
+}}});
+readCounts.clear();
+const enriched=await buildHudFeed(new Request('https://example.invalid/api/hud/feed'),env,{ownerId:'fixture-admin',ownerCommander:'Fixture CMDR'});
+assert.equal(readCounts.get('wolf-bgs-scout-snapshots-v1'),1);
+assert.equal(enriched.bgsIntelligence.length,1);
+assert.equal(enriched.bgsIntelligence[0].population,6350000000);
+assert.equal(enriched.bgsIntelligence[0].address,'123');
+assert.equal(enriched.bgsIntelligence[0].bgsFactionsKnown,true);
+assert.ok(!JSON.stringify(enriched.bgsIntelligence).includes('PRIVATE-'));
+records.delete('wolf-bgs-scout-snapshots-v1');
+
 // Compare every exposed clock field with the two original uncached conversion
 // functions. All surrounding cycle logic is the same; only reuse is under test.
 const legacyConversions=`function zonedParts(date,timeZone){

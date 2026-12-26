@@ -418,13 +418,14 @@ class HudBridge:
             website_scope=(self.session,state["commander"],website_revision) if state is not None else None
             batch=None
             if self.feed_worker is not None:
-                from hud_website_feed import WebsiteReadBatch
+                from hud_website_feed import WebsiteReadBatch,scope_scout_bgs
                 if website_scope is not None:
                     batch=WebsiteReadBatch(self.preferences_root,state["commander"])
                 self.feed_worker.tick(website_scope,batch=batch)
                 if state is not None:
                     state["siteFeed"],state["siteFeedStatus"]=self.feed_worker.view()
                     if state["siteFeed"] is not None:
+                        state["siteFeed"]=scope_scout_bgs(state["siteFeed"],state)
                         state["supportedCapabilities"].append("siteFeed")
                         state["unsupportedCapabilities"].remove("siteFeed")
             local=(snapshot or {}).get("cargoMissions") or {}
