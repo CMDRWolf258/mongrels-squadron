@@ -103,7 +103,7 @@ def check():
         # Supply just the document and the paired local command response. No network access.
         page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                    body=HTML.replace("load();setInterval(load,1000);",
-                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report},renderMaterials,materialScopeTest(session,connected){state.scout.sessionId=session;state.connected=connected;materialAttempt=0;renderMaterials()}};")) if
+                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report},renderMaterials,renderTraders,materialScopeTest(session,connected){state.scout.sessionId=session;state.connected=connected;materialAttempt=0;renderMaterials()}};")) if
                    route.request.resource_type == "document" else route.abort())
         page.goto("http://localhost:43858/")
         page.evaluate("""summary=>{
@@ -270,6 +270,49 @@ def check():
         page.evaluate("()=>{window.materialCallsBefore=materialCalls;window.presentationTest.materialScopeTest('b'.repeat(32),true)}")
         assert page.evaluate("materialCalls===materialCallsBefore")
         print("Materials panel: category, grade/stock filters, search, capacity, stable DOM, responsive layout, scope and demand-only reads passed.")
+        # Actual touch layout: independent trader module, no ambient provider
+        # query, scope-safe explicit results and copy action.
+        page.evaluate("""()=>{
+            window.traderCalls=[]; window.copyCalls=[];
+            window.fetch=async(path,options)=>{
+                if(path==="/api/material-traders"){
+                    const b=JSON.parse(options.body);traderCalls.push(b);
+                    return {ok:true,json:async()=>({ok:true,...b,origin:"Test system",fetchedAt:Date.now()/1000,
+                        matches:1,partial:false,rows:[{marketId:"987",station:"Synthetic Trader Station",system:"Diaba",
+                         type:"Coriolis Starport",trader:b.kind,distance:3.5,arrival:1200,pad:"Large"}]})};
+                }
+                if(path==="/api/clipboard/system"){copyCalls.push(JSON.parse(options.body));return {ok:true,json:async()=>({ok:true,system:"Diaba"})}}
+                return {ok:true,json:async()=>({})};
+            };
+        }""")
+        page.tap("#dataTabButton")
+        page.tap("#dataLayoutOpen")
+        page.select_option("#dataModuleOps","traders")
+        page.tap("#dataLayoutClose")
+        assert page.evaluate("traderCalls.length")==0
+        page.tap("#traderEncoded")
+        page.check("#traderLarge")
+        page.select_option("#traderRadius","250")
+        page.tap("#traderSearch")
+        page.wait_for_selector("#traderRows .trader-row")
+        assert page.evaluate("traderCalls[0].kind==='Encoded' && traderCalls[0].pad==='large' && traderCalls[0].radius===250")
+        assert "Synthetic Trader Station" in page.locator("#traderRows").inner_text()
+        assert "3.5 Ly" in page.locator("#traderRows").inner_text()
+        page.tap("#dataExpandOps")
+        page.evaluate("()=>{window.traderNode=document.querySelector('#traderRows .trader-row');window.presentationTest.renderTraders()}")
+        assert page.evaluate("traderNode===document.querySelector('#traderRows .trader-row')")
+        assert page.evaluate("copyCalls.length")==0
+        page.tap("#traderRows .trader-copy")
+        page.wait_for_function("copyCalls.length===1")
+        assert page.evaluate("copyCalls[0].system")== "Diaba"
+        for width,height in [(320,768),*SIZES]:
+            page.set_viewport_size({"width":width,"height":height})
+            assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
+                document.querySelector('#dataNativeTraders').scrollWidth<=document.querySelector('#dataNativeTraders').clientWidth+1"""),(width,height)
+        page.tap("#traderRaw")
+        assert page.locator("#traderRows .trader-row").count()==0
+        assert page.evaluate("traderCalls.length")==1
+        print("Trader panel: touch filters, explicit lookup/copy, stable DOM and responsive geometry passed.")
         assert not errors, errors
         check_overlay_layout(browser)
         browser.close()

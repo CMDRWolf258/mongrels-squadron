@@ -3477,6 +3477,93 @@ SPANSH_STATION_TYPES = (
 SOURCING_TTL = 300
 SOURCING_MAX_MATERIALS = 40
 
+# Typed trader lookup, independent from commodity markets and the HUD frame.
+TRADER_TYPES = ("Raw", "Manufactured", "Encoded")
+TRADER_RADII = (25, 50, 100, 250, 500)
+TRADER_TTL = 300
+
+def material_trader_origin(state):
+    system = state.get("system") or {}
+    session, commander = state.get("sessionId"), state.get("commander")
+    address = str(system.get("address") or "")
+    if (not standalone_source(state) or not isinstance(session, str) or not session
+            or not isinstance(commander, str) or not commander
+            or not re.fullmatch(r"[1-9][0-9]{0,19}", address)):
+        raise ValueError("trader_origin_unavailable")
+    return (session, commander, address, _validate_clipboard_system_name(system.get("name")))
+
+def material_trader_payload(origin, kind, radius, pad):
+    if kind not in TRADER_TYPES or type(radius) is not int or radius not in TRADER_RADII or pad not in ("any", "large"):
+        raise ValueError("invalid_trader_filters")
+    filters = {"type": {"value": list(SPANSH_STATION_TYPES)},
+               "material_trader": {"value": [kind]},
+               "distance": {"min": "0", "max": str(radius)}}
+    if pad == "large":
+        filters["has_large_pad"] = {"value": True}
+    return {"reference_system": origin[3], "filters": filters,
+            "sort": [{"distance": {"direction": "asc"}}], "size": 100, "page": 0}
+
+def normalize_material_traders(data, kind, radius, pad):
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list) or len(data["results"]) > 100:
+        raise ValueError("unexpected_trader_response")
+    rows = {}
+    rejected = 0
+    for station in data["results"]:
+        if not isinstance(station, dict):
+            rejected += 1
+            continue
+        # The API's material_trader filter is typed. If the returned station
+        # also reports a conflicting type, never present it as a match.
+        typed = station.get("material_trader")
+        if typed is not None and typed != kind:
+            rejected += 1
+            continue
+        name, system = display_text(station.get("name")), display_text(station.get("system_name"))
+        mid = str(station.get("market_id") or "")
+        distance = display_number(station.get("distance"))
+        arrival = display_number(station.get("distance_to_arrival"))
+        station_type = station.get("type")
+        if (not name or not system or not re.fullmatch(r"[1-9][0-9]{0,19}", mid)
+                or station_type not in SPANSH_STATION_TYPES or distance is None
+                or not 0 <= distance <= radius):
+            rejected += 1
+            continue
+        large = station.get("has_large_pad") is True or (type(station.get("large_pads")) is int and station["large_pads"] > 0)
+        if large:
+            size = "Large"
+        elif type(station.get("medium_pads")) is int and station["medium_pads"] > 0:
+            size = "Medium"
+        elif type(station.get("small_pads")) is int and station["small_pads"] > 0:
+            size = "Small"
+        else:
+            size = "No large pad reported" if station.get("has_large_pad") is False else "Pad unknown"
+        if pad == "large" and not large:
+            rejected += 1
+            continue
+        row = {"marketId": mid, "station": name, "system": system, "type": station_type,
+               "trader": kind, "distance": distance, "arrival": arrival if arrival is not None and arrival >= 0 else None,
+               "pad": size}
+        prior = rows.get(mid)
+        if prior is not None and prior != row:
+            raise ValueError("conflicting_trader_identity")
+        rows[mid] = row
+    if data["results"] and not rows:
+        raise ValueError("unexpected_trader_response")
+    ranked = sorted(rows.values(), key=lambda r: (r["distance"], r["arrival"] if r["arrival"] is not None else float("inf"), r["system"].casefold(), r["station"].casefold()))
+    return {"rows": ranked[:20], "partial": rejected > 0 or len(data["results"]) == 100,
+            "matches": len(ranked)}
+
+def fetch_material_traders(origin, kind, radius, pad):
+    payload = material_trader_payload(origin, kind, radius, pad)
+    req = urllib.request.Request(SPANSH_STATION_SEARCH, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Accept": "application/json", "Content-Type": "application/json",
+                 "User-Agent": f"MongrelHUD/{APP_VERSION} (material trader lookup)"})
+    raw = sourcing_verified_read(req)
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("trader_response_too_large")
+    return normalize_material_traders(json.loads(raw), kind, radius, pad)
+
+
 def sourcing_request(state, body):
     cart = state.get("colonization") or {}
     if cart.get("offlineSnapshot"):
@@ -5114,6 +5201,8 @@ class MongrelHudApp:
         self.deck_binding_cache = None
         self.data_display_lock = threading.Lock()
         self.data_display_cache = {}
+        self.trader_lock = threading.Lock()
+        self.trader_cache = {}
         self.sourcing_lock = threading.RLock()
         self.sourcing_job = {}
         self.sourcing_cache = {}
@@ -8281,6 +8370,43 @@ class MongrelHudApp:
                 for key,label,profile,group,_ in DECK_ACTIONS]}
         finally:
             self.deck_lock.release()
+
+    def material_traders(self, body):
+        """Explicit paired-controller search only. Never block the overlay poll."""
+        if set(body) != {"kind", "radius", "pad", "sessionId", "address"}:
+            raise ValueError("invalid_trader_request")
+        with self.lock:
+            if not self.snapshot.connected:
+                raise ValueError("trader_origin_unavailable")
+            origin = material_trader_origin(self.snapshot.data)
+        if body["sessionId"] != origin[0] or body["address"] != origin[2]:
+            raise ValueError("trader_origin_changed")
+        kind, radius, pad = body["kind"], body["radius"], body["pad"]
+        material_trader_payload(origin, kind, radius, pad)
+        key = (origin, kind, radius, pad)
+        if not self.trader_lock.acquire(blocking=False):
+            raise ValueError("trader_search_in_progress")
+        try:
+            cached = self.trader_cache.get(key)
+            if cached and time.monotonic()-cached[0] < TRADER_TTL:
+                report = cached[1]
+            else:
+                try:
+                    report = fetch_material_traders(origin, kind, radius, pad)
+                except (OSError, ValueError, TypeError, RuntimeError, RecursionError) as exc:
+                    note_provider("Spansh", exc)
+                    raise ValueError("trader_search_unavailable") from None
+                report = {**report, "fetchedAt": time.time()}
+                if len(self.trader_cache) >= 24:
+                    self.trader_cache.pop(next(iter(self.trader_cache)))
+                self.trader_cache[key] = (time.monotonic(), report)
+            with self.lock:
+                if not self.snapshot.connected or material_trader_origin(self.snapshot.data) != origin:
+                    raise ValueError("trader_origin_changed")
+            return {"ok": True, "sessionId": origin[0], "address": origin[2], "origin": origin[3],
+                    "kind": kind, "radius": radius, "pad": pad, **report}
+        finally:
+            self.trader_lock.release()
 
     def commodity_sourcing(self, body):
         """Paired controller only; no queries from background state polling."""
@@ -14002,6 +14128,8 @@ def make_handler(app: MongrelHudApp):
                     result = app.colonization_control(body)
                 elif path == "/api/ship-deck":
                     result = app.ship_deck(body)
+                elif path == "/api/material-traders":
+                    result = app.material_traders(body)
                 elif path == "/api/commodity-sourcing":
                     result = app.commodity_sourcing(body)
                 elif path == "/api/surveyor":

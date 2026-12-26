@@ -83,6 +83,74 @@ class HudDiagnosticsTests(unittest.TestCase):
         handler.path="/api/material-inventory?scope=anything"
         handler.do_GET();self.assertEqual(sent.pop()[1],400)
 
+    def test_material_trader_typed_query_cache_and_scope(self):
+        scout={"source":"standalone-scout-hud-compatibility","commander":"Synthetic",
+               "sessionId":"a"*32,"system":{"name":"Diaba","address":"123"}}
+        self.app.snapshot=hud.ScoutSnapshot(scout,True,"")
+        body={"kind":"Raw","radius":100,"pad":"large","sessionId":scout["sessionId"],"address":"123"}
+        station={"name":"Synthetic Port","system_name":"Synthetic System","market_id":1234,
+                 "type":"Coriolis Starport","material_trader":"Raw","has_large_pad":True,
+                 "distance":12.5,"distance_to_arrival":300}
+        with patch.object(hud,"sourcing_verified_read",return_value=json.dumps({"results":[station]}).encode()) as read:
+            report=self.app.material_traders(body)
+            self.assertEqual(report["rows"][0]["pad"],"Large")
+            self.assertEqual(report["rows"][0]["arrival"],300)
+            self.assertEqual(report["origin"],"Diaba")
+            payload=json.loads(read.call_args.args[0].data)
+            self.assertEqual(payload["reference_system"],"Diaba")
+            self.assertEqual(payload["filters"]["material_trader"],{"value":["Raw"]})
+            self.assertEqual(payload["filters"]["has_large_pad"],{"value":True})
+            self.assertEqual(self.app.material_traders(body),report)
+            self.assertEqual(read.call_count,1)
+            with self.assertRaisesRegex(ValueError,"trader_origin_changed"):
+                self.app.material_traders({**body,"address":"999"})
+            with self.assertRaisesRegex(ValueError,"invalid_trader"):
+                self.app.material_traders({**body,"kind":"All"})
+            with self.assertRaisesRegex(ValueError,"invalid_trader"):
+                self.app.material_traders({**body,"radius":True})
+        normalized=hud.normalize_material_traders({"results":[
+            {**station,"market_id":5,"distance":5},
+            {**station,"market_id":6,"distance":2,"material_trader":"Encoded"},
+            {**station,"market_id":7,"distance":3,"has_large_pad":False},
+            station,station]}, "Raw",100,"large")
+        self.assertEqual([row["marketId"] for row in normalized["rows"]],["5","1234"])
+        self.assertTrue(normalized["partial"])
+        with self.assertRaises(ValueError):
+            hud.normalize_material_traders({"results":[{**station,"distance":-1}]},"Raw",100,"any")
+        self.assertEqual(hud.normalize_material_traders({"results":[]},"Raw",100,"any")["rows"],[])
+        def move(*args):
+            self.app.snapshot=hud.ScoutSnapshot({**scout,"system":{"name":"Sol","address":"456"}},True,"")
+            return {"rows":[],"partial":False,"matches":0}
+        with patch.object(hud,"fetch_material_traders",side_effect=move):
+            with self.assertRaisesRegex(ValueError,"trader_origin_changed"):
+                self.app.material_traders({**body,"radius":50})
+        self.app.snapshot=hud.ScoutSnapshot(scout,False,"")
+        with patch.object(hud,"fetch_material_traders") as read:
+            with self.assertRaisesRegex(ValueError,"trader_origin_unavailable"):
+                self.app.material_traders(body)
+            read.assert_not_called()
+
+    def test_material_trader_route_requires_pair_and_same_origin(self):
+        handler=object.__new__(hud.make_handler(self.app))
+        handler.path="/api/material-traders"
+        handler.json_body=lambda:{"kind":"Raw","radius":100,"pad":"any","sessionId":"a","address":"123"}
+        sent=[]
+        handler.send_json=lambda payload,status=200:sent.append((payload,status))
+        with patch.object(self.app,"material_traders",return_value={"ok":True}) as call:
+            handler.same_origin=lambda:False
+            handler.authorized=lambda:True
+            handler.do_POST()
+            self.assertEqual(sent.pop()[1],403)
+            handler.same_origin=lambda:True
+            handler.authorized=lambda:False
+            handler.do_POST()
+            self.assertEqual(sent.pop()[1],401)
+            call.assert_not_called()
+            handler.authorized=lambda:True
+            handler.do_POST()
+            self.assertEqual(sent.pop(),({"ok":True},200))
+            call.assert_called_once()
+
     def test_http_failure_retains_bridge_and_upstream_without_private_details(self):
         with patch.object(hud.urllib.request, "urlopen", side_effect=bridge_failure(hud.MINING_CENTERS_URL)):
             with self.assertRaises(hud.HudRequestError) as caught:
