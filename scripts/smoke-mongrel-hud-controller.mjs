@@ -1107,7 +1107,7 @@ console.log("✓ Data display station detail, type artwork and system scope");
   const h=harness();
   const body={name:"Test 3",type:"High metal content world",distance:123.43,gravity:2.02,temperature:612.99,landable:true,rings:[{name:"Test 3 A Ring",type:"Metallic"}],signals:{"$PlanetaryMiningLocation_Name;":17,"$SAA_SignalType_Geological;":3,"$SAA_SignalType_Human;":5}};
   const out=h.controller.dataBody(body);
-  assert.match(out,/Mining locations/);assert.match(out,/Geological/);assert.match(out,/Human/);
+  assert.match(out,/High Metal Content World/);assert.match(out,/Mining Locations/);assert.match(out,/Geological/);assert.match(out,/Human/);
   assert.doesNotMatch(out,/\$SAA_|\$Planetary/);
   assert.match(out,/A Ring/);assert.doesNotMatch(out,/Test 3 A Ring/);
   assert.match(h.controller.dataArtwork("Planet",true,true),/<ellipse/);
@@ -1569,7 +1569,7 @@ console.log("✓ Activity log redacted summary rendering and no automatic query"
  c.setDataReport({address:"123",status:"local",data:{name:"Test",address:"123",partial:true,source:"Local journal",factions:[],stations:[],bodies:[]}});
  assert.match(h.node("dataSource").textContent,/local journal only/);
  assert.match(h.node("dataDirectory").innerHTML,/Missing records do not mean absent/);
- assert.match(c.dataBody({name:"Test A",source:"Local Surveyor",updatedAt:"2026-12-13T00:00:00Z"}),/Local Surveyor body report/);
+ assert.match(c.dataBody({name:"Test A",source:"Local Surveyor",updatedAt:"2026-12-13T00:00:00Z"}),/Local Surveyor body report: 2026-12-13 00:00:00 UTC/);
 }
 console.log("✓ Partial local directory source labels");
 
@@ -1664,3 +1664,4 @@ console.log("✓ Partial local directory source labels");
   assert.match(markup,/Panther Clipper Mk II/);
 }
 console.log("✓ Clean government, security, ship type and shared main fuel data");
+

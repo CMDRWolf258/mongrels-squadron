@@ -1953,7 +1953,7 @@ function dataJournalStation(c,station){
   var title="Journal services · "+o.name;
   var body='<div class="data-sub">'+dataText(mongrelDisplayTime(o.timestamp))+' · '+(state.connected?'Scout':'Scout disconnected')+'</div>'+
     dataRows([["Station government",dataGovernment(o.government,o.governmentLocalized)]])+
-    (o.services.length?dataServices(o.services.map(v=>/^underworldcontact$/i.test(String(v).trim())?"Record Cleaner · "+mongrelDisplayLabel("service",v):/^blackmarket$/i.test(String(v).trim())?"Black Market · "+mongrelDisplayLabel("service",v):v),true):'<div class="data-sub">No services listed in this observation.</div>');
+    (o.services.length?dataServices(o.services.map(v=>/^underworldcontact$/i.test(String(v).trim())?"Record Cleaner · "+v:/^blackmarket$/i.test(String(v).trim())?"Black Market · "+v:v),true):'<div class="data-sub">No services listed in this observation.</div>');
   return station?'<h5>'+dataText(title)+'</h5>'+body:'<details class="data-evidence"><summary>'+dataText(title)+'</summary>'+body+'</details>';
 }
 function dataStation(s,detail){
