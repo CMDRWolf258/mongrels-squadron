@@ -80,9 +80,10 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     fields["fuelCapacity"]=numeric(ship.get("fuelCapacity"))
     fields["fuelReserveCapacity"]=numeric(ship.get("fuelReserveCapacity"))
     fields["cargoCapacity"]=numeric(ship.get("cargoCapacity"))
+    fields["cargoPartial"]=display.get("cargoPartial") is True if fields["cargo"] is not None else None
     fields["maxJumpRange"]=numeric(ship.get("maxJumpRange"))
     pips=display.get("pips")
-    fields["pips"]=[numeric(x) for x in pips] if isinstance(pips,list) and len(pips)==3 and all(numeric(x) is not None and x<=4 for x in pips) else None
+    fields["pips"]=[numeric(x) for x in pips] if isinstance(pips,list) and len(pips)==3 and all(numeric(x) is not None and x<=4 and (2*x)%1==0 for x in pips) else None
     fields["shieldsUp"]=display.get("shieldsUp") if type(display.get("shieldsUp")) is bool else None
     prefs=mapping(preferences)
     settings={k:prefs[k] for k in ("closeToTray","launchMinimized","startWithWindows","startupAvailable","trayAvailable","animations","compact","primaryDeck","launchAdvancedHud","hudStartupAvailable") if type(prefs.get(k)) is bool}

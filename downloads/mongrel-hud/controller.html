@@ -1710,7 +1710,7 @@ dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
 function dataArray(v){return Array.isArray(v)?v:[]}
-function dataFmt(v,suffix){return typeof v==="number"&&Number.isFinite(v)?v.toLocaleString(undefined,{maximumFractionDigits:2})+(suffix||""):"—"}
+function dataFmt(v,suffix){return typeof v==="number"&&Number.isFinite(v)?v.toLocaleString("en-US",{maximumFractionDigits:2})+(suffix||""):"—"}
 function dataText(v){return v===null||v===undefined||v===""?"—":escapeHtml(String(v))}
 function normalizeDataPreferences(value){
   var v=value&&typeof value==="object"?value:{};
@@ -2496,9 +2496,12 @@ function dataRemoteTarget(selection){
     dataRows([["Security",dataSecurity(r.security)],["Allegiance",mongrelDisplayLabel("allegiance",r.allegiance)],["Government",dataGovernment(r.government)],["Controlling faction",r.controllingFaction],["Economy",mongrelDisplayLabel("economy",r.economy)],["Primary star",main&&main.type],["Power",r.power]])+
     dataPartialNote(r)+(notice&&notice!=="Partial coverage"?'<div class="data-sub data-bgs-stale">'+dataText(notice)+'</div>':"");
 }
-function dataGauge(label,value,capacity,unit){
-  var valid=typeof value==="number"&&typeof capacity==="number"&&capacity>0;
-  return '<div class="data-gauge"><span>'+escapeHtml(label)+'</span><strong>'+dataFmt(value,unit)+(typeof capacity==="number"?" / "+dataFmt(capacity,unit):"")+'</strong>'+dataBar(valid?value/capacity*100:null)+'</div>';
+function dataGauge(label,value,capacity,unit,partial=false,decimals=null){
+  var known=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
+  var valid=!partial&&known(value)&&known(capacity)&&capacity>0&&value<=capacity;
+  var fmt=v=>known(v)?decimals===null?dataFmt(v,unit):v.toLocaleString("en-US",{minimumFractionDigits:decimals,maximumFractionDigits:decimals})+unit:"—";
+  var text=known(value)?(partial?"≥ ":"")+fmt(value):"—";
+  return '<div class="data-gauge"><span>'+escapeHtml(label)+'</span><strong>'+text+(!partial&&known(capacity)?" / "+fmt(capacity):"")+'</strong>'+dataBar(valid?value/capacity*100:null)+'</div>';
 }
 // EDCD FDevIDs 87e3d79. Shared stock/MERC symbols deliberately have no
 // variant label. The purchase reference is independent of installed items.
@@ -2601,18 +2604,22 @@ function dataOperations(mode,sc,status,ship,survey,nav){
   const display=dataDisplayShip(sc,status,ship);status=display.status;ship=display.ship;
   const observation=dataObj(sc.shipDisplay),displayAge=Date.now()-Date.parse(observation.timestamp||"");
   const displaySource=!(state&&state.connected)?"Scout disconnected · last telemetry":sc.source==="standalone-scout-hud-compatibility"&&(!Number.isFinite(displayAge)||displayAge<0||displayAge>300000)?"Live ship telemetry unavailable":sc.source==="standalone-scout-hud-compatibility"&&(observation.lastObserved===true||displayAge>30000)?"Retained ship observation":"Latest Scout telemetry";
-  var cargo=dataObj(sc.cargo),used=typeof cargo.used==="number"?cargo.used:status.cargo,cap=typeof cargo.capacity==="number"?cargo.capacity:ship.cargoCapacity;
+  var cargo=dataObj(sc.cargo),qty=v=>Number.isSafeInteger(v)&&v>=0;
+  var used=qty(cargo.used)?cargo.used:qty(status.cargo)?status.cargo:null,cap=qty(cargo.capacity)?cargo.capacity:qty(ship.cargoCapacity)?ship.cargoCapacity:null;
+  var partial=cargo.partial===true||status.cargoPartial===true;
+  var free=partial?null:qty(cargo.free)?cargo.free:qty(used)&&qty(cap)&&used<=cap?cap-used:null;
+  var jumpRange=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})+" LY":"—";
   if(mode==="cargo"){
     var items=dataArray(cargo.items),needs=dataArray(cargo.missionNeeds),stolen=dataArray(cargo.stolenItems);
-    return '<h4>CARGO MANIFEST</h4><div class="data-ops-gauges">'+dataGauge("Cargo hold",used,cap," t")+dataGauge("Free space",typeof cargo.free==="number"?cargo.free:typeof used==="number"&&typeof cap==="number"?Math.max(0,cap-used):null,null," t")+'</div>'+
+    return '<h4>CARGO MANIFEST</h4><div class="data-ops-gauges">'+dataGauge("Cargo hold",used,cap," t",partial)+dataGauge("Free space",free,null," t")+'</div>'+
       (needs.length?'<h5>MISSION NEEDS</h5>'+dataRows(needs.map(v=>[mongrelDisplayLabel("commodity",v.name||v.key||"Commodity")+" · "+(v.faction||"Unknown faction"),dataFmt(v.stillNeeded," t needed")])):"")+
-      (typeof cargo.limpets==="number"&&cargo.limpets>0?dataRows([["Limpets",dataFmt(cargo.limpets," t")]]):"")+
+      (!partial&&qty(cargo.limpets)?dataRows([["Limpets",dataFmt(cargo.limpets," t")]]):"")+
       (stolen.length?'<h5>STOLEN CARGO</h5>'+dataRows(stolen.map(v=>[mongrelDisplayLabel("commodity",v.name||v.key||"Cargo"),dataFmt(v.count," t")])):"")+
-      '<h5>HOLD CONTENTS</h5>'+(items.length?dataRows(items.map(v=>[mongrelDisplayLabel("commodity",v.name||v.key||"Cargo"),dataFmt(v.count," t")])):'<div class="data-sub">'+(used===0?"Hold empty.":"No inventory detail reported.")+'</div>');
+      '<h5>HOLD CONTENTS</h5>'+(items.length?dataRows(items.map(v=>[mongrelDisplayLabel("commodity",v.name||v.key||"Cargo"),dataFmt(v.count," t")])):'<div class="data-sub">'+(partial?"Full ship hold unverified.":used===0?"Hold empty.":"No inventory detail reported.")+'</div>');
   }
   if(mode==="route")return '<h4>ROUTE STATUS</h4>'+dataMetrics([["Remaining waypoints",dataFmt(nav.remainingTargets)]])+dataRows([["Destination",nav.destination],["Next system",nav.nextSystem],["Route",nav.active?"Active":nav.completed?"Complete":"Standby"]]);
   if(mode==="explore")return '<h4>EXPLORATION</h4>'+dataMetrics([["Known bodies",dataFmt(survey.knownBodies)],["Scanned",dataFmt(survey.personallyScannedBodies)],["Mapped",dataFmt(survey.personallyMappedBodies)]])+dataRows([["Estimated cartographic value",dataFmt(survey.currentSystemEstimate," Cr")],["Estimated completed biology",dataFmt(dataObj(survey.exobiology).currentSystemCompletedEstimate," Cr")]]);
-  return '<h4>'+dataText(ship.name||dataShipType(ship.type)||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t")+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t")+'</div>'+dataRows([["Ship type",dataShipType(ship.type)],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Jump range",dataFmt(ship.maxJumpRange," Ly")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+displaySource+' · '+dataText(mongrelDisplayTime(observation.timestamp||status.timestamp||sc.updatedAt))+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
+  return '<h4>'+dataText(ship.name||dataShipType(ship.type)||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t",partial)+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t",false,1)+'</div>'+dataRows([["Ship type",dataShipType(ship.type)],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Unladen jump range",jumpRange(ship.maxJumpRange)],["Current jump range",jumpRange(ship.currentJumpRange)],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+displaySource+' · '+dataText(mongrelDisplayTime(observation.timestamp||status.timestamp||sc.updatedAt))+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
 }
 function dataColonization(sc){
   var cart=dataObj(sc.colonization),projects=dataArray(cart.projects),rows=dataArray(cart.rows);
@@ -2658,19 +2665,19 @@ function dataMiningSession(sc,connected){
   var s=sc&&sc.miningSession;
   if(!s||typeof s!=="object")return dataIdle("Scout update required","Mining Intelligence needs Scout 1.14.19 or later.");
   if(s.status!=="active"&&s.status!=="ended")return dataIdle("Waiting for mining","A refined commodity or SRV pickup starts an observed local session.");
-  var fmt=(v,suffix)=>typeof v==="number"&&Number.isFinite(v)?dataFmt(v,suffix):"Unknown";
+  var fmt=(v,suffix)=>typeof v==="number"&&Number.isFinite(v)&&v>=0?dataFmt(v,suffix):"Unknown";
   var duration=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?Math.floor(v/3600)+"h "+Math.floor(v/60)%60+"m "+Math.floor(v)%60+"s":"Unknown";
   var html='<h4>'+dataText(s.status==="active"?"ACTIVE MINING SESSION":"LAST MINING SESSION")+'</h4>'+
-    dataRows([["System",s.system],["Started",s.startedAt],["Last collection",s.lastAt],["Ended by",s.endReason]])+
-    dataMetrics([["Elapsed",duration(s.elapsedSeconds)],["Refined output",fmt(s.refinedTons," t")],["Refined rate",fmt(s.refinedPerHour," t/hr")]])+
+    dataRows([["System",s.system],["Started",mongrelDisplayTime(s.startedAt)],["Last collection",mongrelDisplayTime(s.lastAt)],["Ended by",s.endReason]])+
+    dataMetrics([["Elapsed",duration(s.elapsedSeconds)],["Refined output",fmt(s.refinedTons," t")],["Refined rate",fmt(s.refinedPerHour," t/h")]])+
     (Number.isSafeInteger(s.shipRefinedTons)&&s.shipRefinedTons>=0&&Number.isSafeInteger(s.surfaceRefinedTons)&&s.surfaceRefinedTons>=0&&s.shipRefinedTons+s.surfaceRefinedTons===s.refinedTons&&s.refinedTons>0?dataRows([["Ship refinery",fmt(s.shipRefinedTons," t")],["Surface refinery",fmt(s.surfaceRefinedTons," t")]]):"")+
-    '<h5>REFINED COMMODITIES</h5>'+ (dataArray(s.refined).length?dataRows(dataArray(s.refined).map(v=>[v.name,fmt(v.count," t")])):'<div class="data-sub">No refined commodities observed.</div>');
-  if(dataArray(s.surfacePickups).length)html+='<h5>SRV CARGO PICKUPS · ORIGIN UNVERIFIED</h5>'+dataRows(s.surfacePickups.map(v=>[v.name,fmt(v.count," t")]))+'<div class="data-sub">Excluded from refined totals, rate and valuation; transfers are not new collection.</div>';
+    '<h5>REFINED COMMODITIES</h5>'+ (dataArray(s.refined).length?dataRows(dataArray(s.refined).map(v=>[mongrelDisplayLabel("commodity",v.name),fmt(v.count," t")])):'<div class="data-sub">No refined commodities observed.</div>');
+  if(dataArray(s.surfacePickups).length)html+='<h5>SRV CARGO PICKUPS · ORIGIN UNVERIFIED</h5>'+dataRows(s.surfacePickups.map(v=>[mongrelDisplayLabel("commodity",v.name),fmt(v.count," t")]))+'<div class="data-sub">Excluded from refined totals, rate and valuation; transfers are not new collection.</div>';
   var h=s.hold;
-  html+='<h5>CURRENT SHIP HOLD</h5>'+(h?dataMetrics([["Cargo",fmt(h.used)+" / "+fmt(h.capacity," t")],["Free space",fmt(h.free," t")],["Limpets",fmt(h.limpets," t")]])+'<div class="data-sub">Ship inventory · '+dataText(h.at)+'</div>':'<div class="data-sub">Current hold unknown for this session.</div>');
-  html+=dataRows([["Conditional time to full",duration(s.fillSeconds)],["Indicative hold value",fmt(s.holdValue," Cr")],["Indicative refined output value",fmt(s.outputValue," Cr")],["Gross output per hour",fmt(s.revenuePerHour," Cr/hr")]]);
+  html+='<h5>CURRENT SHIP HOLD</h5>'+(h?dataMetrics([["Cargo",fmt(h.used)+" / "+fmt(h.capacity," t")],["Free space",fmt(h.free," t")],["Limpets",fmt(h.limpets," t")]])+'<div class="data-sub">Ship inventory · '+dataText(mongrelDisplayTime(h.at))+'</div>':'<div class="data-sub">Current hold unknown for this session.</div>');
+  html+=dataRows([["Conditional time to full",duration(s.fillSeconds)],["Indicative hold value",fmt(s.priceSource?s.holdValue:null," Cr")],["Indicative refined output value",fmt(s.priceSource?s.outputValue:null," Cr")],["Gross output per hour",fmt(s.priceSource?s.revenuePerHour:null," Cr/h")]]);
   if(s.fillSeconds!==null&&s.fillSeconds!==undefined)html+='<div class="data-sub">Projection assumes net fill equals average refined rate; ignores limpet use, transfers and other cargo changes.</div>';
-  if(s.priceSource)html+='<div class="data-module-source">Observed station sell quote · '+dataText(s.priceSource.station)+' · '+dataText(s.priceSource.system)+' · '+dataText(s.priceSource.timestamp)+' · Indicative gross value, not profit or guaranteed sale.</div>';
+  if(s.priceSource)html+='<div class="data-module-source">Observed station sell quote · '+dataText(s.priceSource.station)+' · '+dataText(s.priceSource.system)+' · '+dataText(mongrelDisplayTime(s.priceSource.timestamp))+' · Indicative gross value, not profit or guaranteed sale.</div>';
   else html+='<div class="data-module-source">No sufficiently recent observed market quote covering the quantities. Value unknown.</div>';
   return html+'<div class="data-module-source">Local journal observations since Scout started; no historical replay. Rates include idle time. Refined output is not necessarily still in the hold.</div>';
 }
@@ -3262,7 +3269,7 @@ function renderSurveyorDiscovery(survey){
   var external=Array.isArray(intel.reportedBodies)?intel.reportedBodies:[],seen=new Set(),rows=[];
   function estimateTag(value,source){
     return typeof value==="number"&&Number.isFinite(value)&&value>=0?
-      '<strong>'+source+' '+Math.round(value).toLocaleString()+' CR</strong>':
+      '<strong>'+source+' '+dataFmt(value,' Cr')+'</strong>':
       '<small>'+source+' VALUE UNAVAILABLE</small>';
   }
   for(var body of owned.slice(0,40)){
@@ -3270,7 +3277,7 @@ function renderSurveyorDiscovery(survey){
     var name=String(body.name||"Unnamed body"),key=name.toLowerCase();
     seen.add(key);
     var discovered=body.wasDiscovered===true?"DISCOVERED BEFORE SCAN":
-      body.wasDiscovered===false?"POTENTIAL FIRST DISCOVERY":"DISCOVERY UNKNOWN";
+      body.wasDiscovered===false&&body.personallyScanned===true?"POTENTIAL FIRST DISCOVERY AT SCAN":"DISCOVERY UNKNOWN";
     var mapped=body.personallyMapped===true?"DSS MAPPED BY YOU":
       body.wasMapped===true?"PREVIOUSLY MAPPED":
       body.wasMapped===false?"NOT PREVIOUSLY MAPPED":"MAPPING UNKNOWN";
@@ -3282,7 +3289,7 @@ function renderSurveyorDiscovery(survey){
       estimateTag(body.currentValue,"JOURNAL EST.")+'</div></div>');
   }
   var historic=survey.eddiscoveryHistory||{};
-  var eddbodies=Array.isArray(historic.bodies)?historic.bodies:[];
+  var eddbodies=historic.verifiedSystemIdentity===true&&Array.isArray(historic.bodies)?historic.bodies:[];
   for(var old of eddbodies.slice(0,200)){
     if(!old||typeof old!=="object")continue;
     var historicName=String(old.name||""),oldKey=historicName.toLowerCase();
@@ -3290,7 +3297,7 @@ function renderSurveyorDiscovery(survey){
     seen.add(oldKey);
     var first=old.wasDiscovered===false?"POTENTIAL FIRST DISCOVERY AT SCAN":
       old.wasDiscovered===true?"PREVIOUSLY DISCOVERED":"DISCOVERY UNKNOWN";
-    var mapped=old.personallyMapped?"MAPPED IN EDD HISTORY":
+    var mapped=old.personallyMapped===true?"MAPPED IN EDD HISTORY":
       old.wasMapped===true?"PREVIOUSLY MAPPED":"MAPPING UNVERIFIED";
     rows.push('<div class="network-job"><div><strong>'+escapeHtml(historicName)+
       '</strong><small> · EDD HISTORICAL · '+escapeHtml(first)+' / '+
@@ -3389,6 +3396,8 @@ async function saveDirectorPreferences(){
 }
 
 var bioPreviewSystem = "";
+function surveyorCount(value){return Number.isSafeInteger(value)&&value>=0?value.toLocaleString("en-US"):"UNKNOWN";}
+function surveyorCredits(value){return Number.isSafeInteger(value)&&value>=0?value.toLocaleString("en-US")+" Cr":"UNKNOWN";}
 function renderBioSurvey(survey){
   var bio=survey&&survey.exobiology||{},system=survey&&survey.system||{};
   var rows=Array.isArray(bio.biologicalBodies)?bio.biologicalBodies:[],status=state&&state.scout&&state.scout.status||{};
@@ -3411,7 +3420,7 @@ function renderBioSurvey(survey){
     chosen=recent[0]||rows[0];
   }
   if(!chosen){
-    setText(el("surveyorBioStatus"),"NO FRONTIER BIO SIGNALS · FSS/DSS a biological planet");
+    setText(el("surveyorBioStatus"),"NO BIOLOGICAL OBSERVATIONS · FSS/DSS a biological planet");
     setText(el("surveyorBioGenetics"),"No genetic sample progress recorded.");
     el("surveyorBioCandidates").innerHTML='<div class="layout-hint">No biological candidates observed in current system.</div>';
   } else {
@@ -3419,23 +3428,23 @@ function renderBioSurvey(survey){
       sampled=Array.isArray(chosen.sampledSpecies)?chosen.sampledSpecies:[],
       genus=Array.isArray(chosen.confirmedGenuses)?chosen.confirmedGenuses:[],
       valid=genus.length?"DSS GENUS VERIFIED":"GENUS UNCONFIRMED";
-    setText(el("surveyorBioStatus"),String(chosen.bodyName||"Unknown world")+" · "+Number(chosen.signals||0)+
+    setText(el("surveyorBioStatus"),String(chosen.bodyName||"Unknown world")+" · "+surveyorCount(chosen.signals)+
       " BIO SIGNAL(S) · "+valid+" · "+(bio.habitatRuleCount||"PARTIAL")+" HABITAT RULES");
     var activeId=String(chosen.activeSpeciesId||"");
-    var unfinished=sampled.filter(function(v){return v&&!v.completed&&Number(v.samples||0)>0&&
-       Number(v.samples||0)<3&&(!Object.hasOwn(chosen,"activeSpeciesId")||String(v.speciesId||"")===activeId);});
+    var unfinished=sampled.filter(function(v){return v&&v.completed!==true&&Number.isSafeInteger(v.samples)&&v.samples>0&&
+       v.samples<3&&(!Object.hasOwn(chosen,"activeSpeciesId")||String(v.speciesId||"")===activeId);});
     unfinished.sort(function(a,b){return String(b.lastScanAt||"").localeCompare(String(a.lastScanAt||""));});
     var active=unfinished[0]||null;
     var html='';
     if(active){
-      var n=Math.max(0,Math.min(3,Number(active.samples||0)));
+      var n=active.samples;
       var slots='<div class="bio-sample-slots">'+[1,2,3].map(function(i){
         return '<span class="bio-sample-slot'+(n>=i?' filled':'')+'">'+i+'</span>';
       }).join('')+'</div>';
-      var value=Number.isFinite(active.estimatedBaseValue)?active.estimatedBaseValue:null;
+      var value=Number.isSafeInteger(active.estimatedBaseValue)&&active.estimatedBaseValue>=0?active.estimatedBaseValue:null;
       var first=active.footfallStatus==="first_footfall_indicated";
-      var price=value===null?"BASE VALUE UNKNOWN":'BASE ~'+value.toLocaleString()+' CR';
-      if(first&&value!==null)price+=' · POSSIBLE FIRST-LOG TOTAL ~'+(value*5).toLocaleString()+' CR';
+      var price=value===null?"BASE VALUE UNKNOWN":'BASE ~'+value.toLocaleString('en-US')+' Cr';
+      if(first&&value!==null)price+=' · POSSIBLE FIRST-LOG TOTAL ~'+(value*5).toLocaleString('en-US')+' Cr';
       html+='<div class="network-job"><div><strong>'+escapeHtml(String(active.species||"Active specimen"))+
         '</strong><small> · ACTIVE GENETIC SAMPLE</small>'+slots+
         '<div class="bio-payout">'+escapeHtml(price)+'</div></div><strong>'+n+'/3</strong></div>';
@@ -3444,9 +3453,9 @@ function renderBioSurvey(survey){
     html+='<div class="layout-hint">'+(genus.length?'DSS BIOLOGY · GENUS VALUE RANGES':'POSSIBLE GENERA · DSS NOT VERIFIED')+'</div>';
     html+=overview.map(function(g){
       var title=String(g.species||g.genus||"Unknown genus");
-      var low=Number.isFinite(g.minBase)?g.minBase:null,high=Number.isFinite(g.maxBase)?g.maxBase:null;
+      var low=Number.isSafeInteger(g.minBase)&&g.minBase>=0?g.minBase:null,high=Number.isSafeInteger(g.maxBase)&&g.maxBase>=g.minBase?g.maxBase:null;
       var price=(low===null||high===null)?"RANGE UNKNOWN":
-        (low===high?'~'+low.toLocaleString()+' CR':'~'+low.toLocaleString()+' - ~'+high.toLocaleString()+' CR');
+        (low===high?'~'+low.toLocaleString('en-US')+' Cr':'~'+low.toLocaleString('en-US')+' - ~'+high.toLocaleString('en-US')+' Cr');
       var completed=g.sampleComplete===true;
       var stateLabel=completed?'SAMPLE COMPLETE':
         g.exact?'SPECIES IDENTIFIED'+(g.variant?' · '+escapeHtml(String(g.variant)):''):
@@ -3487,7 +3496,7 @@ function renderBioSurvey(survey){
   }
   var expedition=survey&&survey.expedition||{},earned=expedition.exobiology||{};
   var historical=survey&&survey.historicalOnly===true;
-  var creditsText=function(value){return Number.isSafeInteger(value)&&value>=0?value.toLocaleString()+" CR":"UNKNOWN"};
+  var creditsText=surveyorCredits;
   var message=(historical?"VISTA SALES · BOUNDED REPLAY · ":"VISTA LIFETIME SALES · ")+creditsText(bio.confirmedSalesLifetime);
   if(expedition.active){
     message+=" · EXPEDITION BIO BASE ~"+creditsText(earned.estimatedBase);
@@ -3528,10 +3537,10 @@ function renderSurveyorControls(){
   var readOnly=survey.historicalOnly===true||exp.historicalOnly===true||
     (Array.isArray(state&&state.scout&&state.scout.unsupportedCapabilities)&&state.scout.unsupportedCapabilities.includes("explorationControl"));
   var current=survey.currentSystemEstimate;
-  setText(el("surveyorCurrentEstimate"),typeof current==="number"?current.toLocaleString()+" CR":"UNVALUED");
-  setText(el("surveyorExpeditionEstimate"),active?Number(exp.estimate||0).toLocaleString()+" CR":"NOT STARTED");
-  setText(el("surveyorExpeditionStatus"),active?("ACTIVE · "+String(system.name||"Unknown system")+(excluded?" · PRIOR DATA EXCLUDED":"")+" · "+Number(exp.countedScans||0)+" scans / "+Number(exp.countedMaps||0)+" maps counted"):("STANDBY · Start a new expedition when ready"));
-  if(readOnly)setText(el("surveyorExpeditionStatus"),"READ ONLY · "+(active?"HISTORICAL EXPEDITION · "+(excluded?"PRIOR DATA EXCLUDED · ":"")+Number(exp.countedScans||0)+" scans / "+Number(exp.countedMaps||0)+" maps counted":"Live expedition controls unavailable"));
+  setText(el("surveyorCurrentEstimate"),surveyorCredits(current));
+  setText(el("surveyorExpeditionEstimate"),active?surveyorCredits(exp.estimate):exp.active===false?"NOT STARTED":"UNVERIFIED");
+  setText(el("surveyorExpeditionStatus"),active?("ACTIVE · "+String(system.name||"Unknown system")+(excluded?" · PRIOR DATA EXCLUDED":"")+" · "+surveyorCount(exp.countedScans)+" scans / "+surveyorCount(exp.countedMaps)+" maps counted"):("STANDBY · Start a new expedition when ready"));
+  if(readOnly)setText(el("surveyorExpeditionStatus"),"READ ONLY · "+(active?"HISTORICAL EXPEDITION · "+(excluded?"PRIOR DATA EXCLUDED · ":"")+surveyorCount(exp.countedScans)+" scans / "+surveyorCount(exp.countedMaps)+" maps counted":"Live expedition controls unavailable"));
   el("surveyorStart").disabled=readOnly||active;
   el("surveyorEnd").disabled=readOnly||!active;
   el("surveyorMark").disabled=readOnly||!active||excluded||!system.address;
@@ -3550,7 +3559,7 @@ function renderSurveyorControls(){
     return '<label class="surveyor-prestart-row"><input type="checkbox" value="'+escapeAttr(id)+'"'+
       (selectedBefore.includes(id)?' checked':'')+'><span><strong>'+
       escapeHtml(candidate.name||"Unnamed body")+'</strong><small>'+
-      Number(candidate.estimatedValue||0).toLocaleString()+' CR estimated · '+escapeHtml(candidate.observedAt||"")+
+      (Number.isSafeInteger(candidate.estimatedValue)&&candidate.estimatedValue>=0?escapeHtml(surveyorCredits(candidate.estimatedValue))+' estimated':'Estimate unknown')+' · '+escapeHtml(mongrelDisplayTime(candidate.observedAt)||"")+
       '</small></span></label>';
   }).join("");
   el("surveyorIncludePrevious").disabled=readOnly||!active||excluded||!candidates.length;
@@ -3775,9 +3784,10 @@ function renderOwnShipDisplay(display){
   el("ownUnladenJump").textContent=format(own.maxJumpRange," LY",2);
   var total=valid(status.fuelMain)&&valid(status.fuelReserve)?status.fuelMain+status.fuelReserve:null;
   el("ownFuel").textContent=valid(total)?format(total," t",1):valid(status.fuelMain)?format(status.fuelMain," t",1)+" (main only)":"—";
-  el("ownCargo").textContent=(status.cargoPartial===true&&valid(status.cargo)?"≥ ":"")+format(status.cargo," t",0);
+  var cargoText=format(status.cargo," t",0);
+  el("ownCargo").textContent=(status.cargoPartial===true&&cargoText!=="—"?"≥ ":"")+cargoText;
   el("ownMass").textContent=format(own.currentMass," t",1);
-  var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4)?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
+  var p=status.pips;el("ownPips").textContent=Array.isArray(p)&&p.length===3&&p.every(v=>valid(v)&&v<=4&&Number.isInteger(v*2))?("SYS "+p[0].toFixed(1)+" · ENG "+p[1].toFixed(1)+" · WEP "+p[2].toFixed(1)):"—";
 }
 var miningRecoveryBusy=false,miningImportFile=null,miningImportPlan=null,personalMiningBusy=false;
 function renderMiningRecovery(){

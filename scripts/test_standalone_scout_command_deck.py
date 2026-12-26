@@ -16,6 +16,13 @@ bridge={"ship":{"fuelCapacity":32,"fuelReserveCapacity":1,"cargoCapacity":40,"ma
 model=frame(snapshot,bridge,age=1,bridge_open=True)
 assert model["commander"]=="Wolf <test>" and model["telemetry"]["cargo"]==0
 assert model["telemetry"]["currentMass"]==300 and model["telemetry"]["fuelMain"]==32
+assert model["telemetry"]["cargoPartial"] is False
+partial=frame(snapshot,{**bridge,"shipDisplay":{**bridge["shipDisplay"],"cargo":135,"cargoPartial":True,"pips":[2.5,1.5,2]}},age=1,bridge_open=True)
+assert partial["telemetry"]["cargo"]==135 and partial["telemetry"]["cargoPartial"] is True
+assert partial["telemetry"]["pips"]==[2.5,1.5,2]
+for invalid in ([1.2,2,2],[True,2,2],[1,4,5],[1,2],None):
+    assert frame(snapshot,{**bridge,"shipDisplay":{**bridge["shipDisplay"],"pips":invalid}},age=1,bridge_open=True)["telemetry"]["pips"] is None
+assert frame(snapshot,bridge,age=7)["telemetry"]["cargoPartial"] is None
 assert b"PRIVATE" not in encode(model)
 assert decode(encode(model))==model
 assert frame(snapshot,bridge,age=7)["telemetry"]["cargo"] is None

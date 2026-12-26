@@ -476,18 +476,22 @@ async function drain(h, expected) {
   // EDDiscovery archive values must be visible without inflating expedition earnings.
   const h=harness();
   h.controller.renderSurveyorDiscovery({
-    bodies:[{name:'TEST SYSTEM 1',currentValue:12345,personallyMapped:true,wasDiscovered:false}],
-    eddiscoveryHistory:{bodies:[
+    bodies:[{name:'TEST SYSTEM 1',currentValue:12345,personallyMapped:true,wasDiscovered:false,personallyScanned:true},{name:'Unproved',wasDiscovered:false}],
+    eddiscoveryHistory:{verifiedSystemIdentity:true,bodies:[
       {name:'TEST SYSTEM 1',estimatedValue:23456,personallyMapped:true},
       {name:'TEST SYSTEM 2',estimatedValue:null,personallyMapped:false},
     ]},
   });
   const shown=h.node('surveyorDiscoveryRows').innerHTML;
-  assert.match(shown,/JOURNAL EST\.<\/strong>|JOURNAL EST\. 12,345 CR/, 'Journal estimate remains visible');
-  assert.match(shown,/EDD HIST\. EST\. 23,456 CR/, 'Matching historical body retains its EDD value');
+  assert.match(shown,/JOURNAL EST\.<\/strong>|JOURNAL EST\. 12,345 Cr/, 'Journal estimate remains visible');
+  assert.match(shown,/EDD HIST\. EST\. 23,456 Cr/, 'Matching historical body retains its EDD value');
   assert.match(shown,/EDD HIST\. EST\. VALUE UNAVAILABLE/, 'Missing EDD values are not silently zero');
   assert.match(shown,/1 \/ 2 bodies/, 'The report discloses history-value coverage');
   assert.match(shown,/Not expedition credits/, 'Historical data must not be framed as new earnings');
+  assert.match(shown,/POTENTIAL FIRST DISCOVERY AT SCAN/);
+  assert.match(shown,/Unproved<\/strong><small> · JOURNAL: DISCOVERY UNKNOWN/);
+  h.controller.renderSurveyorDiscovery({eddiscoveryHistory:{verifiedSystemIdentity:false,bodies:[{name:"Unverified archive",estimatedValue:1000}]}});
+  assert.doesNotMatch(h.node('surveyorDiscoveryRows').innerHTML,/Unverified archive|1,000 Cr/);
 }
 
 {
@@ -1181,6 +1185,17 @@ console.log("✓ Fixed data viewport, expand controls, compact planet labels and
   assert.match(h.controller.dataFaction({name:"Control",states:["Boom"]},"Control"),/data-state-good/);
   const manifest=h.controller.dataOperations("cargo",{cargo:{used:25,capacity:100,free:75,items:[{name:"Steel",count:25}],missionNeeds:[{name:"Water",stillNeeded:8}]}},{},{},{},{});
   assert.match(manifest,/Steel/);assert.match(manifest,/8 t needed/);
+  const partial=h.controller.dataOperations("cargo",{cargo:{used:135,partial:true,free:65,limpets:0}},{},{cargoCapacity:200},{},{});
+  assert.match(partial,/≥ 135 t/);assert.match(partial,/Free space<\/span><strong>—/);
+  assert.doesNotMatch(partial,/data-bar|65 t|200 t|Limpets/);
+  const partialZero=h.controller.dataOperations("cargo",{cargo:{used:0,partial:true}},{},{cargoCapacity:200},{},{});
+  assert.match(partialZero,/≥ 0 t/);assert.doesNotMatch(partialZero,/Hold empty/);
+  const exact=h.controller.dataOperations("cargo",{cargo:{used:0,capacity:200,free:200,limpets:0}},{},{},{},{});
+  assert.match(exact,/0 t \/ 200 t/);assert.match(exact,/Hold empty/);assert.match(exact,/Limpets<\/span><strong>0 t/);
+  const fallback=h.controller.dataOperations("ship",{}, {cargo:135,cargoPartial:true},{cargoCapacity:200,currentJumpRange:25,maxJumpRange:30},{},{});
+  assert.match(fallback,/≥ 135 t/);assert.doesNotMatch(fallback,/135 t \/ 200 t/);
+  assert.match(fallback,/Current jump range<\/span><strong>25\.00 LY/);
+  assert.match(fallback,/Unladen jump range<\/span><strong>30\.00 LY/);
   h.controller.setState({connected:true,scout:{system:{name:"Test",address:"123"}}});
   h.controller.setDataReport({address:"123",status:"available",fetchedAt:Date.now()/1000,data:{stations:[{name:"Alpha",type:"Orbis"},{name:"Beta",type:"Coriolis"}],factions:[],bodies:[]}});
   h.node("dataStations").onclick();
@@ -1537,6 +1552,12 @@ console.log("✓ Context Intelligence: explicit local signals, no automatic layo
  const out=c.dataMiningSession(sc,true);
  assert.match(out,/Platinum/);assert.match(out,/SRV CARGO PICKUPS · ORIGIN UNVERIFIED/);assert.match(out,/Unknown/);assert.match(out,/&lt;Ring&gt;/);
  assert.doesNotMatch(out,/Surface refinery/);
+ const unpriced=c.dataMiningSession({miningSession:{...s,refined:[{name:"tritium",count:2}],surfacePickups:[{name:"gold",count:1}],refinedPerHour:50,outputValue:123456,revenuePerHour:123456,startedAt:"2026-12-13T01:00:00Z"}},true);
+ assert.match(unpriced,/Tritium/);assert.match(unpriced,/Gold/);assert.match(unpriced,/50 t\/h/);
+ assert.match(unpriced,/2026-12-13 01:00:00 UTC/);
+ assert.doesNotMatch(unpriced,/123,456 Cr/);
+ const priced=c.dataMiningSession({miningSession:{...s,outputValue:0,revenuePerHour:0,priceSource:{station:"Port",system:"System",timestamp:"2026-12-13T01:00:00Z"}}},true);
+ assert.match(priced,/0 Cr/);assert.match(priced,/0 Cr\/h/);
  const mixed=c.dataMiningSession({miningSession:{...s,shipRefinedTons:1,surfaceRefinedTons:1}},true);
  assert.match(mixed,/Ship refinery/);assert.match(mixed,/Surface refinery/);
  assert.doesNotMatch(c.dataMiningSession({miningSession:{...s,shipRefinedTons:1,surfaceRefinedTons:2}},true),/Surface refinery/);
@@ -1586,7 +1607,21 @@ console.log("✓ Personal mission display, expiry uncertainty, explicit cargo pr
  assert.match(h.node("surveyorBioSales").textContent,/VISTA SOLD DURING EXPEDITION UNKNOWN/);
  const zero={...historical,exploration:{...historical.exploration,exobiology:{...historical.exploration.exobiology,confirmedSalesLifetime:0}}};
  c.setState({connected:true,scout:zero});c.renderSurveyorControls();
- assert.match(h.node("surveyorBioSales").textContent,/VISTA SALES · BOUNDED REPLAY · 0 CR/);
+ assert.match(h.node("surveyorBioSales").textContent,/VISTA SALES · BOUNDED REPLAY · 0 Cr/);
+ c.setState({connected:true,scout:{...sc,exploration:{...survey,currentSystemEstimate:null,expedition:{active:true,estimate:null,prestartCandidates:[{bodyId:"8",name:"Unvalued",estimatedValue:null}]},exobiology:{biologicalBodies:[{bodyId:1,bodyName:"Unverified signals",signals:null,sampledSpecies:[{species:"Invalid specimen",samples:1.5}]}]}}}});
+ c.renderSurveyorControls();
+ assert.equal(h.node("surveyorCurrentEstimate").textContent,"UNKNOWN");
+ assert.equal(h.node("surveyorExpeditionEstimate").textContent,"UNKNOWN");
+ assert.match(h.node("surveyorExpeditionStatus").textContent,/UNKNOWN scans \/ UNKNOWN maps/);
+ assert.match(h.node("surveyorPrestartRows").innerHTML,/Estimate unknown/);
+ assert.doesNotMatch(h.node("surveyorPrestartRows").innerHTML,/0 Cr/);
+ assert.match(h.node("surveyorBioStatus").textContent,/UNKNOWN BIO SIGNAL/);
+ assert.doesNotMatch(h.node("surveyorBioCandidates").innerHTML,/Invalid specimen/);
+ c.setState({connected:true,scout:{...sc,exploration:{...survey,currentSystemEstimate:0,expedition:{active:true,estimate:0,countedScans:0,countedMaps:0}}}});
+ c.renderSurveyorControls();
+ assert.equal(h.node("surveyorCurrentEstimate").textContent,"0 Cr");
+ assert.equal(h.node("surveyorExpeditionEstimate").textContent,"0 Cr");
+ assert.match(h.node("surveyorExpeditionStatus").textContent,/0 scans \/ 0 maps/);
  const history=c.dataDiscoveryIntel(sc,true);assert.match(history,/Potential first discovery at scan/);assert.match(history,/Archived/);assert.match(history,/Catalogue/);
  assert.doesNotMatch(c.dataDiscoveryIntel({...sc,exploration:{...survey,eddiscoveryHistory:{verifiedSystemIdentity:false,bodies:[{name:"Hidden archive"}]}}},true),/Hidden archive/);
  c.setState({connected:true,profile:"exploration",scout:sc});
@@ -1694,6 +1729,12 @@ console.log("✓ Partial local directory source labels");
  assert.equal(h.node("ownFuel").textContent,"—");
  assert.equal(h.node("ownCargo").textContent,"—");
  assert.equal(h.node("ownPips").textContent,"—");
+ h.controller.renderOwnShipDisplay({ship:{},status:{cargo:135,cargoPartial:true,pips:[2.5,1.5,2]}});
+ assert.equal(h.node("ownCargo").textContent,"≥ 135 t");
+ assert.equal(h.node("ownPips").textContent,"SYS 2.5 · ENG 1.5 · WEP 2.0");
+ h.controller.renderOwnShipDisplay({ship:{},status:{cargo:1.5,cargoPartial:true,pips:[1.2,2,2]}});
+ assert.equal(h.node("ownCargo").textContent,"—");
+ assert.equal(h.node("ownPips").textContent,"—");
  assert.equal(h.requests.length,0);
 }
 
@@ -1726,7 +1767,7 @@ console.log("✓ Partial local directory source labels");
   // Raw status is missing main fuel; use the same detached presentation as Ship Status.
   c.setState({connected:true,ownShipDisplay:{ship:{type:"panthermkii"},status:{fuelMain:128}}});
   const markup=c.dataOperations("ship",{},{},{fuelCapacity:128,type:"panthermkii"},{},{});
-  assert.match(markup,/128 t \/ 128 t/);
+  assert.match(markup,/128\.0 t \/ 128\.0 t/);
   assert.match(markup,/Panther Clipper Mk II/);
 }
 console.log("✓ Clean government, security, ship type and shared main fuel data");
