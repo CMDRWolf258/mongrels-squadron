@@ -154,3 +154,93 @@ with TemporaryDirectory() as folder:
     assert set(r.snapshot())=={"historicalOnly","status","route"}
     r.reset();assert r.briefing.view()["plan"] is None
 print("Flight briefing: verified sidecar, consecutive arrivals, delayed matching, target conflict, divergence/clear/arrival, replay, scope, gap, long route cap and historical bridge isolation passed")
+
+# The private visited catalogue is independently persisted and scoped; it must
+# never make a historical point part of the session's ordered travel line.
+from unittest.mock import patch
+from contextlib import closing
+from travel_history import TravelHistory
+from journal_reader import live_version
+import sqlite3
+
+def journal_at(root,seconds,part=1):
+    return root/("Journal."+(base+timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H%M%S")+f".{part:02}.log")
+
+def closed_session(root,seconds,commander,rows,version="4.5.0.2",complete=True):
+    path=journal_at(root,seconds)
+    entries=[event("Fileheader",seconds,gameversion=version,part=1),
+             event("LoadGame",seconds+1,Commander=commander,GameMode="Solo",Ship="type8",ShipID=42)]
+    entries.extend(event("Location" if i==0 else "FSDJump",seconds+2+i,**row) for i,row in enumerate(rows))
+    if complete:entries.append(event("Shutdown",seconds+2+len(rows)))
+    write(path,*entries)
+    return path
+
+with TemporaryDirectory() as folder:
+    root=Path(folder);journals=root/"journals";state=root/"state";journals.mkdir()
+    # Same-commander previous Live observations, including a different
+    # release version, may seed the catalogue; not the ongoing flight trail.
+    closed_session(journals,-5000,"Synthetic",[point(1,"K"),point(2,"A"),point(80,"G")],version="4.4.0")
+    closed_session(journals,-4000,"Synthetic",[point(3,"L")],complete=False)
+    closed_session(journals,-3000,"Other",[point(4,"O")])
+    closed_session(journals,-2000,"Synthetic",[point(5,"M")],version="3.8.0")
+    path=journal_at(journals,0)
+    write(path,event("Fileheader",0,gameversion="4.5.0.2",part=1),
+          event("LoadGame",1,Commander="Synthetic",GameMode="Solo",Ship="type8",ShipID=42),
+          event("Location",2,**point(10,"G")))
+    reader=JournalReader(journals,mining_history_root=state)
+    snap,_=live(reader);chart=frame(snap,None,age=1)["navigationMap"]
+    assert chart["historyStatus"]=="ready" and chart["status"]=="local"
+    assert len(chart["trail"])==1 and chart["trail"][0]["name"]==point(10)["StarSystem"]
+    assert {r["name"] for r in chart["nearby"]}=={point(1)["StarSystem"],point(2)["StarSystem"]},chart
+    assert all(r["historical"] and r["lastVisited"] and "address" not in r for r in chart["nearby"])
+    assert not chart["route"]
+    assert "travel-history.sqlite3" not in encode(frame(snap,None,age=1)).decode()
+    # Unchanged polls and app restarts within the same session don't rescan files.
+    with patch("travel_history.recover_visits",side_effect=AssertionError("Repeated historical scan")):
+        snap,_=live(reader)
+        snap,_=live(JournalReader(journals,mining_history_root=state))
+        assert len(frame(snap,None,age=1)["navigationMap"]["nearby"])==2
+    write(path,event("FSDJump",5,**point(11,"N")))
+    snap,_=live(reader);chart=frame(snap,None,age=1)["navigationMap"]
+    assert len(chart["trail"])==2
+    assert next(r for r in chart["nearby"] if r["name"]==point(10)["StarSystem"])["historical"] is False
+    write(path,event("Shutdown",6));live(reader)
+    later=journal_at(journals,10)
+    write(later,event("Fileheader",10,gameversion="4.5.0.2",part=1),
+          event("LoadGame",11,Commander="Synthetic",GameMode="Solo",Ship="type8",ShipID=42),
+          event("Location",12,**point(9,"K")))
+    snap,_=live(JournalReader(journals,mining_history_root=state));chart=frame(snap,None,age=1)["navigationMap"]
+    assert len(chart["trail"])==1 and {r["name"] for r in chart["nearby"]}=={
+        point(i)["StarSystem"] for i in (1,2,10,11)}
+    assert all(r["historical"] for r in chart["nearby"])
+    # No saved catalogue geometry if the current scope is stale.
+    assert frame(snap,None,age=6)["navigationMap"]["nearby"]==[]
+    # Different folder/commander cannot retrieve the other catalogue.
+    other_dir=root/"other";other_dir.mkdir()
+    same=journal_at(other_dir,10)
+    write(same,event("Fileheader",10,gameversion="4.5.0.2",part=1),
+          event("LoadGame",11,Commander="Synthetic",GameMode="Solo",Ship="type8",ShipID=42),
+          event("Location",12,**point(9)))
+    s,_=live(JournalReader(other_dir,mining_history_root=state))
+    assert frame(s,None,age=1)["navigationMap"]["nearby"]==[]
+    write(later,event("Shutdown",13))
+    different=journal_at(journals,20)
+    write(different,event("Fileheader",20,gameversion="4.5.0.2",part=1),
+          event("LoadGame",21,Commander="Other",GameMode="Solo",Ship="type8",ShipID=42),
+          event("Location",22,**point(9)))
+    s,_=live(JournalReader(journals,mining_history_root=state))
+    assert {r["name"] for r in frame(s,None,age=1)["navigationMap"]["nearby"]}=={point(4)["StarSystem"]}
+    with closing(sqlite3.connect(state/"travel-history.sqlite3")) as db:
+        assert db.execute("SELECT count(*) FROM visits WHERE owner='synthetic'").fetchone()[0]>=4
+        # Replaying old journal records never rolls a newer last-visit backwards.
+        seen=db.execute("SELECT max(seen) FROM visits WHERE owner='synthetic'").fetchone()[0]
+    live(JournalReader(journals,mining_history_root=state))
+    with closing(sqlite3.connect(state/"travel-history.sqlite3")) as db:
+        assert db.execute("SELECT max(seen) FROM visits WHERE owner='synthetic'").fetchone()[0]==seen
+    # A corrupt local database cannot knock out the live map or journal reader.
+    badstate=root/"badstate";badstate.mkdir()
+    (badstate/"travel-history.sqlite3").write_bytes(b"not SQLite")
+    s,_=live(JournalReader(journals,mining_history_root=badstate))
+    chart=frame(s,None,age=1)["navigationMap"]
+    assert chart["historyStatus"]=="storage_warning" and chart["status"]=="local" and len(chart["trail"])==1
+print("Persistent tactical catalogue: bounded historical recovery, local scope, replay, session restart, separate trail, unchanged polls, storage failure passed")

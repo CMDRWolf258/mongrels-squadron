@@ -214,9 +214,12 @@ class JournalReader:
         self.mission_intelligence=MissionIntelligence()
         self.cargo_missions=CargoMissions()
         self.mining_history=None
+        self.travel_history=None
         if mining_history_root is not None:
             from mining_history import MiningHistory
             self.mining_history=MiningHistory(mining_history_root,self.directory)
+            from travel_history import TravelHistory
+            self.travel_history=TravelHistory(mining_history_root,self.directory)
         self.mining=MiningSession(self.mining_history.stage if self.mining_history else None)
         self.mining_vehicle=None
         self.mining_srv_type=None
@@ -738,6 +741,13 @@ class JournalReader:
         dashboard=status_snapshot(self.directory)
         if status=="observed" and not unread and not self.observation.shutdown_observed:
             self.inventory.observe_dashboard(dashboard,self.hud.view())
+        navigation_map=self.route.map_view() if (
+            status=="observed" and not unread and self.observation.commander and not self.observation.shutdown_observed
+            and not (self.activity and self.activity.gap) and self._clock_wait is None) else None
+        if (navigation_map is not None and self.travel_history is not None and self._caught_up
+                and live_version(self.observation.game_version) and self.observation.game_mode in ("Open","Solo","Group")):
+            navigation_map["history"]=self.travel_history.update(self.observation.commander,self.path,
+                self.navigation.system,navigation_map["visits"],self.observation.timestamp,live_version)
         result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
                 "unread": unread, "replayingPriorPart": replaying,
                 "liveAppendCatchup": bool(status=="observed" and unread and not replaying
@@ -751,9 +761,7 @@ class JournalReader:
                 "cargoMissions":self.cargo_missions.view() if status=="observed" else None,
                 "navigationObservation": self.navigation.snapshot() if status == "observed" else None,
                 "routeRecovery": self.route.snapshot(recovering=unread) if status == "observed" else None,
-                "navigationMap": self.route.map_view() if (
-                    status=="observed" and not unread and self.observation.commander and not self.observation.shutdown_observed
-                    and not (self.activity and self.activity.gap) and self._clock_wait is None) else None,
+                "navigationMap": navigation_map,
                 "flightBriefing": self.route.briefing.view(recovering=unread) if (
                     status=="observed" and self.observation.commander and not self.observation.shutdown_observed
                     and not (self.activity and self.activity.gap) and self._clock_wait is None) else None,

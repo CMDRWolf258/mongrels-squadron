@@ -277,7 +277,7 @@ TACTICAL_NEARBY_LY=100.0
 
 def tactical_projection(value, system, briefing, observed_at):
     """A bounded spatial projection, independent of the historical HTTP route summary."""
-    empty={"status":"unavailable","current":None,"trail":[],"nearby":[],"route":[],"routeOmitted":0}
+    empty={"status":"unavailable","current":None,"trail":[],"nearby":[],"route":[],"routeOmitted":0,"historyStatus":"unavailable"}
     if not isinstance(value,dict) or not isinstance(system,dict):
         return empty
     observed=instant(observed_at)
@@ -303,6 +303,7 @@ def tactical_projection(value, system, briefing, observed_at):
         return {k:row[k] for k in ("name","coordinates","starClass","arrival")}
     current={"name":name[:140],"coordinates":pos,"starClass":"","arrival":system.get("source","Location")}
     result={**empty,"status":"local","current":current}
+    unique={}
     visits=value.get("visits")
     if isinstance(visits,list) and 0<len(visits)<=TRAVEL_LIMIT:
         records=[reading(row) for row in visits]
@@ -314,12 +315,24 @@ def tactical_projection(value, system, briefing, observed_at):
             result["trail"]=[public(r) for r in records[-TACTICAL_TRAIL_LIMIT:]]
             # One marker per system, nearest known locations only. The ordered
             # route of actual arrivals is retained separately for the trail.
-            unique={}
             for r in records[:-1]:
                 if r["address"]!=mid:unique[r["address"]]=r
+            # Saved observations are only catalogue markers. They never
+            # enter the ordered, current-session flight trail.
+            history=value.get("history")
+            if isinstance(history,dict) and history.get("status") in ("ready","storage_warning"):
+                result["historyStatus"]=history["status"]
+                saved=history.get("nearby")
+                if history["status"]=="ready" and isinstance(saved,list) and len(saved)<=TACTICAL_NEARBY_LIMIT:
+                    for item in saved:
+                        r=reading(item)
+                        if r is not None and r["address"]!=mid and r["address"] not in unique:
+                            r["historical"]=True
+                            unique[r["address"]]=r
             nearby=sorted((r for r in unique.values() if math.dist(pos,r["coordinates"])<=TACTICAL_NEARBY_LY),
                           key=lambda r:math.dist(pos,r["coordinates"]))
-            result["nearby"]=[public(r) for r in nearby[:TACTICAL_NEARBY_LIMIT]]
+            result["nearby"]=[{**public(r),"historical":r.get("historical") is True,
+                "lastVisited":r["observedAt"]} for r in nearby[:TACTICAL_NEARBY_LIMIT]]
     plan=briefing.get("plan") if isinstance(briefing,dict) else None
     # A conflicting FSD target is not a confidently active plotted route.
     if not isinstance(plan,dict) or plan.get("targetStatus") in ("different","count_differs"):

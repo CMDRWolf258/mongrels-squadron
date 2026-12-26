@@ -354,7 +354,9 @@ def main(argv=None):
                     prior={"name":"Prior system","coordinates":[-26.5,32,-4],"starClass":"A","arrival":"Location"}
                     next_point={"name":"Synthetic waypoint","coordinates":[-12.5,46,8],"starClass":"K","arrival":"FSDJump","jump":2,"legLy":12.806}
                     end_point={"name":"Synthetic destination","coordinates":[-2.5,46,8],"starClass":"M","arrival":"FSDJump","jump":3,"legLy":10}
-                    data["navigationMap"]={"status":"route","current":origin,"trail":[prior,origin],"nearby":[prior],
+                    saved={"name":"Previously charted system","coordinates":[-17.5,44,-10],"starClass":"F","arrival":"Location",
+                           "historical":True,"lastVisited":"2026-09-30T12:00:00Z"}
+                    data["navigationMap"]={"status":"route","current":origin,"trail":[prior,origin],"nearby":[prior,saved],"historyStatus":"ready",
                         "route":[{**origin,"jump":1,"legLy":None},next_point,end_point],"routeOmitted":0}
                     data["flightBriefing"]={"status":"tracked","plan":{
                         "observedAt":"2026-10-01T12:00:00Z","locationAt":"2026-10-01T12:02:00Z","current":origin["name"],
@@ -372,12 +374,15 @@ def main(argv=None):
                         ok=ok&&id('navmap-selected').textContent==='Synthetic waypoint'&&id('navmap-selected-meta').textContent.includes('Standard scoop class');
                         id('navmap-xy').click();ok=ok&&marker()?.getAttribute('transform')!==old;
                         id('navmap-xz').click();id('navmap-plus').click();id('navmap-fit').click();
-                        id('navmap-local').click();ok=ok&&chart.querySelectorAll('.map-point').length===2&&id('navmap-caption').textContent.includes('nearby visited');
+                        id('navmap-local').click();ok=ok&&chart.querySelectorAll('.map-point').length===3&&id('navmap-caption').textContent.includes('nearby visited');
+                        const historical=chart.querySelector('[aria-label="Previously charted system · Previously visited"]');
+                        historical?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+                        ok=ok&&id('navmap-selected').textContent==='Previously charted system'&&id('navmap-selected-meta').textContent.includes('Last visit')&&id('navmap-saved-legend').hidden===false;
                         id('navmap-auto').click();ok=ok&&chart.querySelectorAll('.map-point').length===4&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
                         if(ok)window.pywebview.api.ack('map_verified');
                     })()""")
                     if not map_verified.wait(5):seventh=False
-                    data["navigationMap"]={"status":"local","current":origin,"trail":[prior,origin],"nearby":[prior],"route":[],"routeOmitted":0}
+                    data["navigationMap"]={"status":"local","current":origin,"trail":[prior,origin],"nearby":[prior,saved],"route":[],"routeOmitted":0,"historyStatus":"ready"}
                 if seventh:
                     data["flightBriefing"]={"status":"tracked","plan":{
                         "observedAt":"2026-10-01T12:00:00Z","locationAt":"2026-10-01T12:02:00Z",
