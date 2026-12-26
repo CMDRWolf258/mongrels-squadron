@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "945be5bfb11c56d3fd5b6428f211225281196218",
-  "scopeSHA256": "45d3cb98bfe579cc507aa8b70b321d5aac84d1e3687141823df47b7918705d1a",
+  "reviewedRevision": "349696d5391e4512aa2f3762977c483d779ba6a0",
+  "scopeSHA256": "40320d8531b55070ae0629d1c7224b56590ed358e368b033677e508cf21ebf38",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-material-exchange.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-odyssey-materials.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
