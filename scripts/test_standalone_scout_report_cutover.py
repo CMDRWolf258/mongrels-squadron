@@ -555,3 +555,102 @@ with TemporaryDirectory() as tmp:
         assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]==3
     cap.close()
 print("QA-D: uncertain and pending reports retain capacity and payload; archived source replay is deduplicated")
+
+# Live regression: a scheduled website report waits beyond Scout's 5-second
+# bridge lease. Real desktop journal polling and bridge publication must
+# continue, even through later due times and while the receipt is outstanding.
+# No real HTTP or game data; the delivery duration is simulated.
+from threading import Event, get_ident
+from desktop import Desktop
+from hud_bridge import HudBridge,MAX_AGE
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-25T100000.01.log"
+    append(path,recent("Fileheader",part=1,gameversion="4.0.0.102"),
+        recent("LoadGame",Commander="Pilot",GameMode="Solo"),
+        recent("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    reader.poll()
+    append(path,recent("Cargo",Vessel="Ship",Count=0))
+    assert reader.reporting_evidence(reader.poll())
+    worker=ReportingWorker(root/"prefs")
+    factory=Mock()
+    conn=factory.return_value
+    entered,release=Event(),Event()
+    response=Mock(status=200)
+    response.getheader.return_value="application/json"
+    response.read.return_value=b'{"ok":true,"accepted":true,"received":1,"normalized":1,"excluded":0,"rejected":0}'
+    owner_thread=get_ident()
+    def held_response():
+        assert get_ident()!=owner_thread, "Network send ran on journal thread"
+        entered.set()
+        assert release.wait(10),"Test did not release held report"
+        return response
+    conn.getresponse.side_effect=held_response
+    ticks=[0.]
+    bridge=HudBridge(clock=lambda:ticks[0])
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        worker.start(reader,"mscout_"+"x"*43,handoff_confirmed=True,connection_factory=factory)
+        cap=worker.capture
+        base=cap.clock()
+        cap.clock=lambda:base+timedelta(seconds=ticks[0])
+        # Ensure the sale lies strictly after the live acquisition boundary.
+        append(path,{"event":"RedeemVoucher","timestamp":(base+timedelta(milliseconds=1)).isoformat(),"Type":"bounty","Amount":100,"Faction":"Mongrels"})
+        try:
+            # Fresh timestamps cannot be in the future relative to real journal clock.
+            import time
+            time.sleep(.03)
+            ticks[0]=1.
+            _,snap=Desktop.read(reader,root,reporting=worker)
+            assert entered.wait(2)
+            bridge.publish(snap)
+            assert bridge.state is not None and bridge.record_hud_receipt(bridge.session)
+            session=bridge.session
+            assert cap.summary()["outboxStates"]=={"sending":1}
+            for second in range(2,81):
+                ticks[0]=float(second)
+                _,snap=Desktop.read(reader,root,reporting=worker)
+                bridge.publish(snap)
+                state,age=bridge.read_state()
+                assert state is not None and state["sessionId"]==session and 0<=age<=MAX_AGE
+                assert bridge.record_hud_receipt(session) and bridge.receipt_confirmed_locked()
+                assert cap.summary()["outboxStates"]=={"sending":1}
+                assert conn.request.call_count==1
+            # Reporter captures another new event while earlier receipt is delayed.
+            append(path,recent("RedeemVoucher",Type="bounty",Amount=200,Faction="Mongrels"))
+            _,snap=Desktop.read(reader,root,reporting=worker)
+            bridge.publish(snap)
+            assert cap.summary()["outboxStates"]=={"sending":1,"pending":1}
+            worker.begin_update_stop()
+            release.set()
+            assert cap.finish_delivery(wait=True)=="acknowledged"
+            _,snap=Desktop.read(reader,root,reporting=worker)
+            assert cap.summary()["outboxStates"]=={"acknowledged":1,"pending":1}
+            assert conn.request.call_count==1
+            # Actual invalidation still immediately drops live presentation.
+            bridge.publish({"status":"failed"})
+            assert bridge.read_state()[0] is None
+        finally:
+            release.set()
+            worker.close()
+            bridge.close()
+        assert inspect_live_outbox(root/"prefs")["states"]=={"acknowledged":1,"pending":1}
+print("Slow network regression: 79 seconds of current bridge state, one in-flight report, new journal capture, stop/drain and genuine invalidation passed")
+
+# Revocation during connection establishment cannot start a subsequent POST.
+from live_reporting import ConnectionNotSent
+with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+    factory=Mock()
+    transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+    stop=Event()
+    factory.return_value.connect.side_effect=stop.set
+    try:
+        transport("activity",b"{}",stop=stop)
+        raise AssertionError("Stopped request proceeded")
+    except ConnectionNotSent:
+        pass
+    factory.return_value.request.assert_not_called()
+    factory.return_value.close.assert_called_once()
+    transport.close()
+print("In-flight connection stopped before POST without ambiguous retry")

@@ -344,12 +344,14 @@ with TemporaryDirectory() as folder:
     def codec(data,protect): return b"TEST"+data if protect else data[4:]
     from update_ui import credential_digest,claim_resume
     def reporting_fixture():
-        return SimpleNamespace(capture=SimpleNamespace(commander="Synthetic",_delivery_allowed=lambda:True,send_blocked=False,transport=SimpleNamespace(_token=token)),
+        return SimpleNamespace(capture=SimpleNamespace(commander="Synthetic",_delivery_allowed=lambda:True,send_blocked=False,transport=SimpleNamespace(_token=token),delivery_stop=Event(),finish_delivery=Mock()),
             reader=SimpleNamespace(directory=root),stopping=Event(),telemetry=object(),request_stop=Mock(),close=Mock())
     with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40),patch("update_ui.matching_credential",return_value=token):
         reporting=reporting_fixture()
         site,share=close_reporting_for_restart(reporting,root,scope)
         assert site==credential_digest(token) and share is True
+        reporting.capture.finish_delivery.assert_called_once_with(wait=True)
+        assert reporting.capture.delivery_stop.is_set()
         reporting.request_stop.assert_called_once()
         reporting.close.assert_called_once()
         for mode in ("blocked","stopping","wrong_scope","no_credential"):
