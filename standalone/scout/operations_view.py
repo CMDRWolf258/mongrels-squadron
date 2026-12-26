@@ -40,6 +40,11 @@ def timestamp(v):
 
 FEED_RECOVERY={
     "not_started":"Wait for the initial squadron refresh.",
+    "credential_missing":"Open Website identity & credentials to save a standalone token.",
+    "credential_invalid":"Check or explicitly replace the unreadable saved standalone token.",
+    "credential_unavailable":"Check access to the protected standalone credential; do not bypass credential protection.",
+    "feed_identity_mismatch":"Verify the saved standalone token and matching commander.",
+    "feed_timestamp_unverified":"Check Windows date/time and allow a new website refresh.",
     "feed_expired":"Wait for the next refresh; if it remains expired, check website identity.",
     "invalid_or_revoked":"Open Website identity & credentials and verify your standalone token.",
     "commander_mismatch":"Check that your website identity matches the current journal commander.",
@@ -110,6 +115,18 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         rows["Raven Colonial"]["evidence"]=timestamp(raven.get("requirementsObservedAt")) or "—"
     if fresh and observed:
         rows["Journal"]["evidence"]=timestamp(observed.get("timestamp")) or "—"
+
+def dashboard_bridge_view(state,receipt_confirmed):
+    """Detach only evidence needed by both native and Command Deck dashboards."""
+    from copy import deepcopy
+    from hud_navigation import active_route
+    state=mapping(state)
+    out={k:deepcopy(state.get(k)) for k in ("colonization","siteFeedStatus","navigation","updatedAt")}
+    route=active_route(mapping(state.get("siteFeed")).get("navigationRoute"))
+    out["siteFeed"]={"navigationRoute":route} if route is not None else None
+    out["hudReceiptConfirmed"]=receipt_confirmed is True
+    return out
+
 
 def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None,reporting_action=None,restore_pending=False):
     snap=mapping(snapshot)
@@ -197,7 +214,17 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     else:
         rs=service("Raven Colonial","Waiting","muted","No current Raven project connection")
     feed=mapping(state.get("siteFeedStatus"))
-    fs=service("Squadron feed","Available","good","Verified read-only snapshot") if feed.get("ok") is True else service("Squadron feed","Unavailable","muted",human(feed.get("error"),"No current feed"))
+    feed_error=feed.get("error")
+    if feed.get("ok") is True:
+        fs=service("Squadron feed","Available","good","Verified read-only snapshot")
+    elif feed.get("refreshing") is True and feed_error in (None,"","not_started","feed_expired"):
+        fs=service("Squadron feed","Refreshing","muted","Checking website identity and retrieving snapshot")
+    elif feed_error=="credential_missing":
+        fs=service("Squadron feed","Not configured","muted","No saved standalone website token")
+    elif feed_error in ("credential_invalid","credential_unavailable","invalid_or_revoked","owner_not_bound","commander_mismatch","feed_identity_mismatch"):
+        fs=service("Squadron feed","Review","warn",human(feed_error))
+    else:
+        fs=service("Squadron feed","Unavailable","muted",human(feed_error,"No current feed"))
     survey=mapping(snap.get("persistentSurveyor")) if fresh else {}
     sv=survey.get("status")
     ss=service("Surveyor","Active","good","Persistent local exploration ledger") if sv=="active" and current else service("Surveyor","Waiting" if sv=="active" else human(sv,"Not enabled"),"warn" if sv in ("ledger_unavailable","journal_scope_changed","journal_coverage_unverified") else "muted","No qualified live ledger" if sv!="active" or not current else "Persistent ledger")

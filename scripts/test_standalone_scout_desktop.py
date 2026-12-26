@@ -1010,6 +1010,20 @@ assert next(r for r in stale_view["services"] if r["label"]=="Navigation")["stat
 from command_deck_model import frame as deck_frame
 assert deck_frame(snap,stale_bridge,age=1)["navigation"][1]=="—"
 assert deck_frame(snap,bridge,age=1)["navigation"][1]=="Next"
+# The actual desktop handoff must preserve enough read-only route evidence
+# to verify the next waypoint in both native Scout and Command Deck, without
+# handing the full site feed or credentials to a display.
+from operations_view import dashboard_bridge_view
+source={**bridge,"credential":"not-display","siteFeed":{**bridge["siteFeed"],"mission":{"private":"omit"},"viewer":{"userId":"omit"}}}
+detached=dashboard_bridge_view(source,True)
+assert set(detached["siteFeed"])=={"navigationRoute"} and "credential" not in detached
+assert detached["hudReceiptConfirmed"] and detached["navigation"] is not source["navigation"]
+assert project(snap,detached,age=1)["navigation"][1]=="Next"
+assert deck_frame(snap,detached,age=1)["navigation"][1]=="Next"
+assert project(snap,dashboard_bridge_view(stale_bridge,True),age=1)["navigation"][1]=="—"
+mismatch={**bridge,"navigation":{**bridge["navigation"],"nextSystem":"Wrong"}}
+assert deck_frame(snap,dashboard_bridge_view(mismatch,True),age=1)["navigation"][1]=="—"
+
 assert project({**snap,"hudCompatibilityReady":False},bridge,age=1)["mining"][1]=="—"
 snap["reportingRuntime"]={"reportingEnabled":True,"outboxStates":{"acknowledged":5},"shipTelemetry":{"status":"stored"}}
 assert {r["label"]:r["state"] for r in project(snap,bridge,age=1,reporting_capable=True)["services"]}["Website reporting"]=="Active"
@@ -1041,6 +1055,12 @@ s=service_map(project({**clean,"hudCompatibilityReady":False},None,age=1))
 assert s["Surveyor"]["state"]=="Waiting"
 s=service_map(project(clean,{"siteFeedStatus":{"ok":False,"error":"invalid_or_revoked"}},bridge_open=True,age=1))
 assert "verify your standalone token" in s["Squadron feed"]["recovery"]
+assert s["Squadron feed"]["state"]=="Review"
+for error,refreshing,label in (("not_started",True,"Refreshing"),("credential_missing",False,"Not configured"),
+                              ("commander_mismatch",False,"Review"),("tls_failed",False,"Unavailable")):
+    row=service_map(project(clean,{"siteFeedStatus":{"ok":False,"error":error,"refreshing":refreshing}},bridge_open=True,age=1))["Squadron feed"]
+    assert row["state"]==label and row["evidence"]=="—"
+
 s=service_map(project({**clean,"reportingRuntime":{"outboxStates":{"review":1}}},None,age=1,reporting_capable=True))
 assert "Do not resend" in s["Website reporting"]["recovery"]
 assert project({**clean,"persistentSurveyor":{"status":"ledger_unavailable"}},None,age=1)["health"][0]=="ATTENTION REQUIRED"

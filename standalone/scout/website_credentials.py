@@ -3,6 +3,7 @@
 Never reads EDMC settings or stores plaintext. No fallback on other platforms.
 """
 import ctypes
+import hashlib
 from ctypes import wintypes
 import os
 from pathlib import Path
@@ -62,6 +63,19 @@ class CredentialStore:
     @staticmethod
     def valid(token):
         return valid_token(token)
+
+    def revision(self):
+        """Local read-cache scope only; never decrypt, publish or persist it."""
+        try:
+            with self.path.open("rb") as stream:
+                raw=stream.read(MAX_BYTES+1)
+            if not 0<len(raw)<=MAX_BYTES:
+                return ("invalid",None)
+            return ("protected",hashlib.sha256(raw).digest())
+        except FileNotFoundError:
+            return ("missing",None)
+        except OSError:
+            return ("unavailable",None)
 
     def load(self):
         try:

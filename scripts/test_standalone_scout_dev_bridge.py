@@ -587,6 +587,68 @@ with patch("hud_website_feed._get",side_effect=[({"status":"ok"},{"ownerId":"own
 with patch("hud_website_feed._get",return_value=({"status":"ok"},{"ownerId":"owner","commander":"Other"})) as get:
     assert fetch_mission_requirements(Path("."),"Synthetic",store_factory=store)==("commander_mismatch",None)
     assert get.call_count==1
+# Same-cycle feed + mission reads share one identity check only. Each
+# protected endpoint is still requested and validates its own response.
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from hud_website_feed import WebsiteReadBatch
+mission_path=MISSION_SYNC_PATH+"?"+urlencode({"commander":"Synthetic"})
+store.reset_mock()
+def batch_get(token,path,limit,**kwargs):
+    if path==PATH:return auth
+    if path==FEED:return {"status":"ok"},data
+    if path==mission_path:return {"status":"ok"},{"ok":True,"version":1,"missions":[other]}
+    raise AssertionError(path)
+with patch("hud_website_feed._get",side_effect=batch_get) as get:
+    batch=WebsiteReadBatch(Path("."),"Synthetic",store_factory=store)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first=pool.submit(fetch_hud_feed,Path("."),"Synthetic",batch=batch)
+        second=pool.submit(fetch_mission_requirements,Path("."),"Synthetic",batch=batch)
+        assert first.result(timeout=4)[0]==second.result(timeout=4)[0]=="ok"
+    assert sorted(c.args[1] for c in get.call_args_list)==sorted([PATH,FEED,mission_path])
+    assert store.return_value.load.call_count==1
+    assert fetch_hud_feed(Path("."),"Other",batch=batch)==("commander_mismatch",None)
+    assert get.call_count==3
+    # Deliberately separate cycles reauthenticate (no TTL or cross-cycle cache).
+    assert fetch_hud_feed(Path("."),"Synthetic",store_factory=store)[0]=="ok"
+    assert get.call_count==5 and store.return_value.load.call_count==2
+with patch("hud_website_feed._get",return_value=({"status":"invalid_or_revoked"},None)) as get:
+    batch=WebsiteReadBatch(Path("."),"Synthetic",store_factory=store)
+    assert fetch_hud_feed(Path("."),"Synthetic",batch=batch)==("invalid_or_revoked",None)
+    assert fetch_mission_requirements(Path("."),"Synthetic",batch=batch)==("invalid_or_revoked",None)
+    assert [c.args[1] for c in get.call_args_list]==[PATH]
+def mixed_get(token,path,limit,**kwargs):
+    if path==mission_path:return {"status":"website_unavailable"},None
+    return batch_get(token,path,limit,**kwargs)
+with patch("hud_website_feed._get",side_effect=mixed_get):
+    batch=WebsiteReadBatch(Path("."),"Synthetic",store_factory=store)
+    assert fetch_hud_feed(Path("."),"Synthetic",batch=batch)[0]=="ok"
+    assert fetch_mission_requirements(Path("."),"Synthetic",batch=batch)==("website_unavailable",None)
+
+# Stale futures cannot populate either cache after credential changes, even
+# if the game session/commander remains the same. Read-success time isn't a
+# failed request timestamp.
+clock=[100.]
+gate=Event()
+worker=HudFeedWorker(Path("."),fetcher=lambda root,commander:(gate.wait(4),("ok",feed))[1],clock=lambda:clock[0])
+try:
+    worker.tick(("session","Synthetic","old"))
+    assert worker.view()[1]["refreshing"] and not worker.view()[1]["ok"]
+    old=worker.future
+    worker.tick(("session","Synthetic","new"))
+    gate.set()
+    old.result(timeout=4)
+    worker.fetcher=Mock(return_value=("credential_missing",None))
+    worker.tick(("session","Synthetic","new"))
+    assert worker.view()[0] is None and worker.view()[1]["updatedAt"] is None
+    worker.future.result(timeout=4)
+    worker.tick(("session","Synthetic","new"))
+    assert worker.view()[1]["error"]=="credential_missing" and worker.view()[1]["updatedAt"] is None
+finally:
+    gate.set()
+    worker.close()
+print("Website integration: same-cycle reads 4 to 3 requests, fresh next-cycle identity, endpoint isolation and old-credential result rejection passed")
+
 # Actual journal->HUD projection (no network or remote cargo inventory).
 with TemporaryDirectory() as tmp:
     directory=Path(tmp)
@@ -643,6 +705,25 @@ with TemporaryDirectory() as tmp:
         assert restored["epoch"]==sample["hudObservation"]["epoch"]
         assert restored["commander"]=="Synthetic"
         assert restored["missions"][0]["missionId"]==2
+        # Simulate atomic replacement of the protected credential; no DPAPI
+        # decrypt or real token is necessary for a cache-scope test.
+        from website_credentials import CredentialStore
+        credentials=CredentialStore(directory)
+        old_revision=credentials.revision()
+        credentials.path.write_bytes(b"synthetic-protected-token")
+        assert credentials.revision()!=old_revision and hud.mission_restore() is None
+        hud.publish(sample)
+        changed=hud_request()[1]
+        assert not changed["missionSyncStatus"]["ok"] and changed["siteFeed"] is None
+        assert len(changed["cargo"]["missionNeeds"])==1
+        assert "synthetic-protected-token" not in json.dumps(changed)
+        hud.mission_worker.future.result(timeout=4)
+        hud.publish(sample)
+        assert hud.mission_restore() is not None
+        credentials.remove()
+        assert hud.mission_restore() is None
+        hud.publish(sample)
+        assert not hud_request()[1]["missionSyncStatus"]["ok"]
         hud.publish(None)
         assert priority_request("Other")[0]==409
         hud.publish(sample)
