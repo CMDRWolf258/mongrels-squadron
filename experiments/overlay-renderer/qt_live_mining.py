@@ -190,7 +190,7 @@ class MiningPanel:
                 # previous ship/target/cargo values. Clarify idle vs disconnect.
                 self.body=None
                 message={"target":"NO TARGET","cargo":"WAITING FOR CARGO"}.get(key,"STANDBY")
-                self.page.runJavaScript("for(const e of document.querySelectorAll('.state,.status')){if(e.textContent==='OFFLINE')e.textContent="+json.dumps(message)+"}",0)
+                self.page.runJavaScript("for(const e of document.querySelectorAll('.state,.status')){if(e.textContent==='OFFLINE'){const label="+json.dumps(message)+";if(typeof writeOverlayText==='function')writeOverlayText(e,label);else e.textContent=label}}",0)
                 self.dim()
                 self.widget.show()
             elif self.widget.isVisible():

@@ -503,7 +503,8 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","target"]
+        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","orderAlerts","target"]
+        assert set(result["statusChrome"])==set(PANELS) and all(row["ok"] and row["within"] for row in result["statusChrome"].values())
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
         assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion","discoveryLogMotion"))
         print(json.dumps(result),flush=True)
