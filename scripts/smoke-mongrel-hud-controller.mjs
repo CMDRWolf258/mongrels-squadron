@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -959,7 +959,7 @@ console.log("✓ Quiet background Raven refresh, manual-only feedback and stable
   for(const source of ["raven","manual"]){
     h.controller.setState({connected:true,scout:{colonization:{enabled:true,source,projects:[project],availableProjects:[project]}}});
     h.controller.renderRavenCart();
-    assert.match(h.node("ravenProjects").innerHTML,/Hayden Vision \(eupraxia\)/);
+    assert.match(h.node("ravenProjects").innerHTML,/Hayden Vision \(Eupraxia\)/);
   }
   assert.ok(html.includes("COLONIZATION LOGISTICS"));
 }
@@ -1657,6 +1657,26 @@ console.log("✓ Partial local directory source labels");
   assert.equal(c.dataSecurity("$GALAXY_MAP_SECURITY_HIGH_CRIMINAL;"),"High (Criminal)");
   assert.equal(c.dataGovernment("$government_anarchy;","Anarchy"),"Criminal");
   assert.equal(c.dataShipType("panthermkii"),"Panther Clipper Mk II");
+  assert.equal(c.dataShipType("orca"),"Orca");
+  assert.equal(c.dataShipType("$orca_name;"),"Orca");
+  assert.equal(c.dataFacilityType("aphrodite"),"Aphrodite");
+  assert.equal(c.dataFacilityType("dual_truss (primary)"),"Dual Truss (Primary)");
+  const raw={connected:true,scout:{ship:{type:"orca"},system:{name:"lowercase system"},
+    colonization:{enabled:true,source:"manual",projects:[{id:"aphrodite",name:"orca",buildType:"aphrodite",system:"lowercase system"}],availableProjects:[{id:"aphrodite",name:"orca",buildType:"aphrodite",system:"lowercase system"}]}}};
+  const saved=clone(raw);
+  c.setState(raw);
+  assert.equal(c.dataContext(raw).ship,"Orca");
+  assert.equal(c.dataContext({...raw,scout:{...raw.scout,ship:{name:"orca",type:"orca"}}}).ship,"orca");
+  c.renderRavenCart();
+  assert.match(h.node("ravenProjects").innerHTML,/orca \(Aphrodite\)/);
+  assert.match(h.node("ravenProjects").innerHTML,/data-raven-project="aphrodite"/);
+  assert.match(h.node("ravenProjects").innerHTML,/lowercase system/);
+  h.node("browseCommodity").value="tritium";
+  c.browseFilterOptions("browseCommodity","All commodities",["tritium"]);
+  assert.match(h.node("browseCommodity").innerHTML,/<option value="tritium">Tritium<\/option>/);
+  assert.equal(h.node("browseCommodity").value,"tritium");
+  assert.deepEqual(raw,saved);
+
   // Raw status is missing main fuel; use the same detached presentation as Ship Status.
   c.setState({connected:true,ownShipDisplay:{ship:{type:"panthermkii"},status:{fuelMain:128}}});
   const markup=c.dataOperations("ship",{},{},{fuelCapacity:128,type:"panthermkii"},{},{});

@@ -6,6 +6,93 @@ outbox count is not a remote receipt. Unknown evidence stays unknown.
 from datetime import datetime,timezone
 import math
 
+# MONGREL_GAME_CATALOG_START
+DISPLAY_GAME_CATALOG = {'ship': {'adder': 'Adder',
+          'alliancechallenger': 'Alliance Challenger',
+          'alliancechieftain': 'Alliance Chieftain',
+          'alliancecrusader': 'Alliance Crusader',
+          'anaconda': 'Anaconda',
+          'anacondamkii': 'Anaconda Mk II',
+          'asp': 'Asp Explorer',
+          'aspexplorer': 'Asp Explorer',
+          'aspscout': 'Asp Scout',
+          'belugaliner': 'Beluga Liner',
+          'caspianexplorer': 'Caspian Explorer',
+          'cobramkiii': 'Cobra Mk III',
+          'cobramkiv': 'Cobra Mk IV',
+          'cobramkv': 'Cobra Mk V',
+          'copperhead': 'Copperhead',
+          'corsair': 'Corsair',
+          'cutter': 'Imperial Cutter',
+          'diamondback': 'Diamondback Scout',
+          'diamondbackexplorer': 'Diamondback Explorer',
+          'diamondbackscout': 'Diamondback Scout',
+          'diamondbackxl': 'Diamondback Explorer',
+          'dolphin': 'Dolphin',
+          'eagle': 'Eagle',
+          'empirecourier': 'Imperial Courier',
+          'empireeagle': 'Imperial Eagle',
+          'empiretrader': 'Imperial Clipper',
+          'federalassaultship': 'Federal Assault Ship',
+          'federalcorvette': 'Federal Corvette',
+          'federaldropship': 'Federal Dropship',
+          'federalgunship': 'Federal Gunship',
+          'federationcorvette': 'Federal Corvette',
+          'federationdropship': 'Federal Dropship',
+          'federationdropshipmkii': 'Federal Assault Ship',
+          'federationgunship': 'Federal Gunship',
+          'hauler': 'Hauler',
+          'imperialclipper': 'Imperial Clipper',
+          'imperialcourier': 'Imperial Courier',
+          'imperialcutter': 'Imperial Cutter',
+          'imperialeagle': 'Imperial Eagle',
+          'independanttrader': 'Keelback',
+          'keelback': 'Keelback',
+          'kraitlight': 'Krait Phantom',
+          'kraitmkii': 'Krait Mk II',
+          'kraitphantom': 'Krait Phantom',
+          'mamba': 'Mamba',
+          'mandalay': 'Mandalay',
+          'mediumsmuggler01': 'Copperhead',
+          'orca': 'Orca',
+          'pantherclippermkii': 'Panther Clipper Mk II',
+          'panthermkii': 'Panther Clipper Mk II',
+          'python': 'Python',
+          'pythonmkii': 'Python Mk II',
+          'pythonnx': 'Python Mk II',
+          'sidewinder': 'Sidewinder',
+          'type10defender': 'Type-10 Defender',
+          'type6': 'Type-6 Transporter',
+          'type6transporter': 'Type-6 Transporter',
+          'type7': 'Type-7 Transporter',
+          'type7transporter': 'Type-7 Transporter',
+          'type8': 'Type-8 Transporter',
+          'type8transporter': 'Type-8 Transporter',
+          'type9': 'Type-9 Heavy',
+          'type9heavy': 'Type-9 Heavy',
+          'type9military': 'Type-10 Defender',
+          'typex': 'Alliance Chieftain',
+          'typex2': 'Alliance Crusader',
+          'typex3': 'Alliance Challenger',
+          'viper': 'Viper Mk III',
+          'vipermkiii': 'Viper Mk III',
+          'vipermkiv': 'Viper Mk IV',
+          'vulture': 'Vulture'}}
+def display_game_label(kind,value):
+    # Only type/name fields at presentation boundaries; preserve custom text.
+    import re
+    if not isinstance(value,str) or not re.fullmatch(r"[ -~]+",value) or "<" in value or ">" in value:
+        return value
+    raw=value.strip().strip("$;")
+    primary=kind=="design" and raw.lower().endswith(" (primary)")
+    if primary:
+        raw=raw[:-10]
+    if kind in ("ship","commodity"):
+        raw=re.sub(r"_name$","",raw,flags=re.I)
+    result=DISPLAY_GAME_CATALOG.get(kind,{}).get(re.sub(r"[^a-z0-9]","",raw.lower()))
+    return result+(" (Primary)" if primary else "") if result else value
+# MONGREL_GAME_CATALOG_END
+
 def mapping(v):
     return v if isinstance(v,dict) else {}
 
@@ -262,7 +349,7 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         health=("STANDBY","muted")
     mining=mapping(snap.get("miningSession")) if current else {}
     exploration=mapping(survey.get("data")) if current and sv=="active" else {}
-    return {"commander":name(obs.get("commander"),"Commander not observed"),"ship":name(ship.get("ShipName") or ship.get("type") or obs.get("ship")),
+    return {"commander":name(obs.get("commander"),"Commander not observed"),"ship":name(ship.get("ShipName") or display_game_label("ship",ship.get("type") or obs.get("ship"))),
         "system":name(obs.get("system")),"health":health,"services":services,
         "pending":metric(pending),"review":metric(review),"acknowledged":metric(ack),
         "age":metric(int(age)," s") if fresh else "—",

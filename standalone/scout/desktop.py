@@ -20,6 +20,7 @@ import json
 from datetime import datetime, timezone
 from app_support import APP_VERSION, diagnostics, launch_restart
 
+from operations_view import display_game_label
 from command_theme import BG,PANEL,TEXT,MUTED,ACCENT,toggle,enable_dpi_awareness
 POLL_MS = 1000
 
@@ -43,7 +44,7 @@ def display_snapshot(snapshot):
     state = ("Recovering historical journal…" if pending else
              "Shutdown recorded · historical" if obs.get("shutdown_observed") else
              "Journal read · live game unverified")
-    ship_name = ship.get("ShipName") or ship.get("type") or obs.get("ship") or "Unknown"
+    ship_name = ship.get("ShipName") or display_game_label("ship",ship.get("type") or obs.get("ship")) or "Unknown"
     cargo_text = "Unknown"
     if cargo is not None:
         capacity = ship.get("CargoCapacity")
