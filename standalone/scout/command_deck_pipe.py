@@ -8,6 +8,7 @@ import os
 import time
 from command_deck_model import encode
 from command_deck_actions import decode_action,MAX_ACTION,ActionGate
+from map_browser import decode_request,MAX_WIRE,MapGate
 
 # Unchanged full snapshots are still delivered as heartbeats. The Deck's
 # six-second stale guard remains independent of the publication cadence.
@@ -33,13 +34,15 @@ class DeckPublisher:
         self.worker.start()
         self.actions=Queue(maxsize=1)
         self.action_gate=ActionGate()
+        self.map_requests=Queue(maxsize=1)
+        self.map_gate=MapGate()
         self.action_reader=Thread(target=self._read_actions,name="DeckActions",daemon=True)
         self.action_reader.start()
 
     def _read_actions(self):
         try:
             while not self.stop.is_set():
-                raw=self.process.stdout.readline(MAX_ACTION+1)
+                raw=self.process.stdout.readline(MAX_WIRE+1)
                 if not raw:
                     break
                 if raw==b"renderer_close\n":
@@ -49,12 +52,17 @@ class DeckPublisher:
                     self.ready.set()
                     continue
                 try:
+                    if raw.startswith(b"map:"):
+                        request=decode_request(raw)
+                        if self.map_gate.accept(request):
+                            self.map_requests.put_nowait(request)
+                        continue
                     action=decode_action(raw)
                     if self.action_gate.accept(action):
                         self.actions.put_nowait(action)
-                except (ValueError,UnicodeError,Full):
+                except (ValueError,UnicodeError,TypeError,RecursionError,Full):
                     # Reject invalid or excess requests; do not dispatch partial lines.
-                    if len(raw)>MAX_ACTION and not raw.endswith(b"\n"):
+                    if len(raw)>MAX_WIRE and not raw.endswith(b"\n"):
                         break
         except (OSError,ValueError):
             pass
@@ -69,6 +77,11 @@ class DeckPublisher:
             return self.actions.get_nowait()
         except Empty:
             return None
+
+    def take_map_request(self):
+        if self.stop.is_set() or self.process.poll() is not None:return None
+        try:return self.map_requests.get_nowait()
+        except Empty:return None
 
     def publish(self,model):
         if self.stop.is_set() or self.process.poll() is not None:

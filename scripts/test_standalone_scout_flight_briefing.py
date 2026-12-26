@@ -355,3 +355,53 @@ with TemporaryDirectory() as folder:
     assert not map_project(raw,{"status":"unavailable"},system,hud,z(50))
     assert map_project({"visits":visits},tactical,system,hud,z(50))[0]["fields"]["population"]==0
 print("Map intelligence: dated exact identities, cache fallback, Live-only observations, mobile facility exclusion, bounded nonblocking queue, zero population and private frame isolation passed")
+
+# Search is independent of the tactical radius, owner- and folder-scoped,
+# and a bookmark never grants access to a fabricated or unvisited position.
+from map_browser import project as browser_project
+from map_intelligence import candidates
+with TemporaryDirectory() as folder:
+    root=Path(folder);journals=root/"journals";state=root/"state";journals.mkdir()
+    closed_session(journals,-5000,"Synthetic",[point(i,"K") for i in range(30,61)])
+    closed_session(journals,-4000,"Other",[point(99,"G")])
+    path=journal_at(journals,0)
+    write(path,event("Fileheader",0,gameversion="4.5.0.2",part=1),
+          event("LoadGame",1,Commander="Synthetic",GameMode="Solo",Ship="type8",ShipID=42),
+          event("Location",2,**point(1,"G")))
+    reader=JournalReader(journals,mining_history_root=state)
+    snap,_=live(reader)
+    raw=snap["navigationMap"];nav=reader.navigation.system
+    browser=reader.travel_history.browser
+    def browse(request=None):return browser.view("Synthetic",nav,raw["history"],request)
+    initial=browse();scope=initial["scope"]
+    assert scope and initial["rows"]==[] and initial["bookmarks"]=={}
+    def req(kind,seq,**keys):return {"kind":kind,"scope":scope,"sequence":seq,**keys}
+    matches=browse(req("search",1,query="TEST SYSTEM"))
+    assert len(matches["rows"])==20 and matches["more"] and matches["sequence"]==1
+    exact=browse(req("search",2,query="test system 60"))
+    assert len(exact["rows"])==1 and exact["rows"][0]["coordinates"]==point(60)["StarPos"]
+    assert browse(req("search",3,query="test system 99"))["rows"]==[]
+    assert browse(req("search",4,query="' OR 1=1 --"))["rows"]==[]
+    pin=req("set_home",5,name=point(60)["StarSystem"],coordinates=point(60)["StarPos"])
+    result=browse(pin)
+    assert result["result"]=="ok" and result["bookmarks"]["home"]["name"]==pin["name"]
+    assert browse({**req("clear_home",6),"scope":"f"*32})["bookmarks"]["home"]["name"]==pin["name"]
+    assert browse(req("set_hq",7,name=point(99)["StarSystem"],coordinates=point(99)["StarPos"]))["result"]=="not_visited"
+    result=browse(req("search",8,query="test system 60"))
+    raw["browser"]=result
+    projected=browser_project(result,nav["observedAt"])
+    assert projected["rows"][0]["name"]==pin["name"] and "address" not in json.dumps(projected)
+    assert any(p["name"]==pin["name"] for p in candidates(raw,nav))
+    chart=frame(snap,None,age=1)["navigationMap"]
+    assert chart["browser"]["bookmarks"]["home"]["name"]==pin["name"]
+    assert not frame(snap,None,age=6)["navigationMap"].get("browser")
+    again=JournalReader(journals,mining_history_root=state)
+    snap2,_=live(again)
+    other=again.travel_history.browser
+    persisted=other.view("Synthetic",again.navigation.system,snap2["navigationMap"]["history"])
+    assert persisted["scope"]!=scope and persisted["bookmarks"]["home"]["name"]==pin["name"]
+    assert not other.view("Other",again.navigation.system,snap2["navigationMap"]["history"])["scope"]
+    assert not browser.view("Synthetic",nav,{"status":"unavailable"})["scope"]
+    renewed=browse();assert renewed["scope"]!=scope and renewed["bookmarks"]["home"]["name"]==pin["name"]
+    assert browse({**req("clear_home",9),"scope":renewed["scope"]})["bookmarks"]=={}
+print("Travel search: remote catalogue, bounded results, literal match, bookmark persistence, exact identity, scope and stale isolation passed")

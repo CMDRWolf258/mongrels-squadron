@@ -129,6 +129,7 @@ class Desktop:
         self.statistics_dialog = None
         self.mining_history_page=0
         self.mining_history_scope=None
+        self.map_request_pending=None
         self.last_poll_at = None
         self.hidden = False
         self.tray = Tray()
@@ -228,6 +229,7 @@ class Desktop:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
             published.pop("miningHistory",None)
             published.pop("flightBriefing",None)
+            published.pop("navigationMap",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
@@ -730,12 +732,13 @@ class Desktop:
         except (OSError, ValueError):
             self.settings_text.set("Using folder for this run only — preference not saved")
         self.generation += 1
+        self.map_request_pending=None
         self.reader = None
         self.path_text.set(str(self.directory))
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0, map_request=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -790,6 +793,18 @@ class Desktop:
             snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
                 snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
+            travel=getattr(reader,"travel_history",None)
+            if travel is not None:
+                try:
+                    if snapshot["hudCompatibilityReady"] and isinstance(snapshot.get("navigationMap"),dict):
+                        nav=reader.navigation.system or {}
+                        raw=snapshot["navigationMap"]
+                        raw["browser"]=travel.browser.view(reader.observation.commander,nav,raw.get("history"),map_request)
+                    else:
+                        travel.browser.invalidate()
+                except Exception:
+                    # Optional catalogue access cannot interrupt live telemetry.
+                    pass
             if intelligence is not None and snapshot["hudCompatibilityReady"] and isinstance(snapshot.get("navigationMap"),dict):
                 try:
                     from map_intelligence import candidates
@@ -913,8 +928,10 @@ class Desktop:
             intelligence=getattr(bridge,"intelligence",None)
             community=getattr(bridge,"community",None)
             if hasattr(self,"mining_history_page"):
+                map_request=getattr(self,"map_request_pending",None)
+                self.map_request_pending=None
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community,
-                                                 self.preferences_root,self.mining_history_page)
+                                                 self.preferences_root,self.mining_history_page,map_request)
             elif intelligence is not None or community is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community)
             elif command is not None:
@@ -1577,6 +1594,9 @@ class Desktop:
         deck_action=None
         if deck is not None:
             deck_action=deck.take_action()
+            request=deck.take_map_request() if hasattr(deck,"take_map_request") else None
+            if isinstance(request,dict) and self.deck_journal_scope():
+                self.map_request_pending=request
             if deck_action is not None:
                 from command_deck_actions import dispatch
                 try:
