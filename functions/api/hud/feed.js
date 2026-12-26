@@ -136,12 +136,15 @@ export async function buildHudFeed(request,env,auth){
     mission:summarizeMission(mission,currentOrders,orderProgress),
     trade:summarizeTrades(routes),
     scout:summarizeScoutBoard(scoutBoard),
-    bgsIntelligence:summarizeScoutBgs(await scoutSnapshots),
     alerts,
     unacknowledgedCount:alerts.filter(alert=>!alert.acknowledged).length,
   };
   // Never displace the existing authenticated feed with an optional block.
-  if(result.bgsIntelligence.length&&new TextEncoder().encode(JSON.stringify(result)).length>2*1024*1024)result.bgsIntelligence=[];
+  const bgsIntelligence=summarizeScoutBgs(await scoutSnapshots);
+  if(bgsIntelligence.length){
+    result.bgsIntelligence=bgsIntelligence;
+    if(new TextEncoder().encode(JSON.stringify(result)).length>2*1024*1024)delete result.bgsIntelligence;
+  }
   return result;
 }
 
