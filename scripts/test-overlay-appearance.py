@@ -11,7 +11,7 @@ for name in sync["TEMPLATES"]:
     html=(root/name).read_text(encoding="utf-8")
     script=html.split("<script>",1)[1].split("</script>",1)[0]
     assert script.count("function writeOverlayText(")==1
-    subprocess.run(["node","--check","-"],input=script,text=True,check=True)
+    subprocess.run(["node","--check","-"],input=script,text=True,encoding="utf-8",check=True)
     for appearance in APPEARANCES:
         for motion in MOTION:
             updated=appearance_html(html,appearance,motion)
@@ -41,5 +41,5 @@ for(const [label,tone] of [
 const other={matches:()=>false,dataset:{},textContent:""};
 writeOverlayText(other,"ARRIVED");assert.equal(other.textContent,"ARRIVED");
 assert.deepEqual(other.dataset,{});
-""",text=True,check=True)
+""",text=True,encoding="utf-8",check=True)
 print("All 12 templates accept only reviewed presets, synchronized styling and valid offline scripts; status tones and text-only updates passed.")
