@@ -477,6 +477,7 @@ class JournalReader:
                         self._discard_mining("Journal gap")
                         self.inventory.material_tracker.invalidate_continuity()
                         self.inventory.engineer_tracker.invalidate_continuity()
+                        self.inventory.ship_engineering.invalidate_continuity()
                         self.route.briefing.reset("unavailable")
                         self.route.clear_travel()
                         appending=False
@@ -505,6 +506,7 @@ class JournalReader:
                         self._discard_mining("Journal gap")
                         self.inventory.material_tracker.invalidate_continuity()
                         self.inventory.engineer_tracker.invalidate_continuity()
+                        self.inventory.ship_engineering.invalidate_continuity()
                         self.route.briefing.reset("unavailable")
                         self.route.clear_travel()
                         appending=False
@@ -523,6 +525,7 @@ class JournalReader:
                         self._discard_mining("Journal gap")
                         self.inventory.material_tracker.invalidate_continuity()
                         self.inventory.engineer_tracker.invalidate_continuity()
+                        self.inventory.ship_engineering.invalidate_continuity()
                         self.route.briefing.reset("unavailable")
                         self.route.clear_travel()
                         appending=False
@@ -783,6 +786,11 @@ class JournalReader:
                     and self._clock_wait is None and live_version(self.observation.game_version)
                     and self.observation.game_mode in ("Open","Solo","Group")) else None,
                 "engineerProgress": self.inventory.engineer_tracker.snapshot() if (
+                    status=="observed" and not unread and self.observation.commander
+                    and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)
+                    and self._clock_wait is None and live_version(self.observation.game_version)
+                    and self.observation.game_mode in ("Open","Solo","Group")) else None,
+                "shipEngineering": self.inventory.ship_engineering.snapshot() if (
                     status=="observed" and not unread and self.observation.commander
                     and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)
                     and self._clock_wait is None and live_version(self.observation.game_version)

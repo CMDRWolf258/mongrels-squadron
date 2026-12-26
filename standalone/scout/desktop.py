@@ -248,6 +248,7 @@ class Desktop:
             published.pop("miningHistory",None)
             published.pop("flightBriefing",None)
             published.pop("navigationMap",None)
+            published.pop("shipEngineering",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
@@ -602,7 +603,10 @@ class Desktop:
         def copy_next(system):
             try:self.copy_route_system(system)
             except tk.TclError as exc:raise ValueError("clipboard unavailable") from exc
-        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next)
+        def read_build_clipboard():
+            try:return self.root.clipboard_get()
+            except tk.TclError as exc:raise ValueError("Copy one exported ship JSON build first") from exc
+        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next,read_build_clipboard)
 
     def engineering_view(self):
         workspace=getattr(self,"engineering_workspace",None)
@@ -857,7 +861,7 @@ class Desktop:
                     # Optional cache work never interferes with journal capture.
                     pass
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip")})
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip","shipEngineering")})
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:

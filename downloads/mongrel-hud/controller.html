@@ -506,6 +506,17 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .material-line[data-stock="low"] .material-stockbar i{background:#e1b782}
 .material-line[data-stock="empty"] .material-quantity{color:#9aadb6}
 .material-line[data-stock="low"] .material-quantity{color:#e1c294}
+/* Keep the existing two text lines: name and count across the first;
+   category/grade and a thicker, wider capacity track share the second. */
+#dataNativeMaterials .material-line{grid-template-columns:minmax(min(110px,56%),1fr) minmax(0,.72fr) auto;column-gap:6px;row-gap:0}
+#dataNativeMaterials .material-line>div:first-child,#dataNativeMaterials .material-quantity{display:contents}
+#dataNativeMaterials .material-line strong{grid-column:1/3;grid-row:1;min-width:0}
+#dataNativeMaterials .material-line-meta{grid-column:1;grid-row:2}
+#dataNativeMaterials .material-count{grid-column:3;grid-row:1;text-align:right;white-space:nowrap}
+#dataNativeMaterials .material-stockbar{grid-column:2/4;grid-row:2;width:100%;max-width:none;height:7px;margin:0;border-radius:3px;align-self:center}
+#dataNativeMaterials .material-line:not(:has(.material-stockbar)){grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#dataNativeMaterials .material-line:not(:has(.material-stockbar))>div:first-child,#dataNativeMaterials .material-line:not(:has(.material-stockbar)) .material-quantity{display:block}
+
 
 .data-layout-option{flex-wrap:wrap}
 .data-layout-option label{flex:1;min-width:115px}
@@ -3024,7 +3035,7 @@ function renderMaterials(){
   setText(el("materialSummary"),visible.length+" / "+inCategory.length+" types · "+full+" full");
   dataSet("materialRows",visible.length?visible.map(r=>{
     const stock=materialStock(r),cap=r.capacity,percent=cap?Math.max(0,Math.min(100,r.count*100/cap)):null;
-    return '<div class="material-line" data-stock="'+stock.toLowerCase()+'"><div><strong>'+dataText(r.name)+'</strong><div class="material-line-meta"><small>'+dataText(r.category[0].toUpperCase()+r.category.slice(1))+'</small><span class="material-grade">'+(r.grade===null?"Grade unknown":"G"+r.grade)+'</span></div></div><div class="material-quantity">'+dataFmt(r.count)+(cap?'<small> / '+dataFmt(cap)+'</small>':'')+(percent===null?"":'<div class="material-stockbar" aria-label="'+Math.round(percent)+'% capacity"><i style="width:'+percent+'%"></i></div>')+'</div></div>';
+    return '<div class="material-line" data-stock="'+stock.toLowerCase()+'"><div><strong>'+dataText(r.name)+'</strong><div class="material-line-meta"><small>'+dataText(r.category[0].toUpperCase()+r.category.slice(1))+'</small><span class="material-grade">'+(r.grade===null?"Grade unknown":"G"+r.grade)+'</span></div></div><div class="material-quantity"><span class="material-count">'+dataFmt(r.count)+(cap?'<small> / '+dataFmt(cap)+'</small>':'')+'</span>'+(percent===null?"":'<div class="material-stockbar" aria-label="'+Math.round(percent)+'% capacity"><i style="width:'+percent+'%"></i></div>')+'</div></div>';
   }).join(""):'<div class="data-sub">No materials match these filters.</div>');
   refreshMaterials();
 }

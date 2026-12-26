@@ -191,3 +191,60 @@ receive the full wishlists, trip IDs, raw journal, or modify trip progress.
 The trip is not sent to website reporting, Scout Link, or the development
 bridge. This is not an automatically plotted hyperspace route; individual
 material quantities still rely on qualified journal inventory snapshots.
+
+## Ship builds and current engineering
+
+In Engineering, select **Ship builds**. Scout displays the current ship's
+qualified journal Loadout, including equipped module identities, recognized
+blueprints, grade, journal Quality, and installed experimental effects.
+This is the active ship only, not a historical fleet inventory. Module
+changes, engineering events, ship changes, journal gaps and logout
+invalidate the observation until a fresh qualified Loadout is received.
+An imported build never becomes observed current-ship evidence.
+
+To import a planned build, export its JSON in EDSY or Coriolis, preferably
+using SLEF (Ship Loadout Exchange Format), copy the single build JSON, then
+click **Paste exported build & preview**. This explicitly reads the PC
+clipboard, does not fetch URLs, and is local-only. Native Coriolis detailed
+JSON is also accepted where explicit Frontier blueprint IDs and grades
+are present; modified stats without a declared recipe and unsupported
+variants are flagged for review. Native exports cannot be matched to exact
+journal slot/item identities, so current-ship credit requires SLEF.
+
+Select **Compare against my currently observed ship** before previewing to
+subtract work only when the hull, exact per-slot module symbol, and
+blueprint agree. A different equipped module, blueprint or slot does not
+receive credit. A same-blueprint observed grade with Quality 1 satisfies
+that grade; partial/missing Quality budgets the full estimated rolls for
+that grade and all higher requested grades, without repeating earlier
+grades already reached. Same installed experimental is credited only on
+the exact matching blueprint/module. Higher observed grades can satisfy
+lower target grades. A partial target is estimated through the full chosen
+grade; per-grade rolls remain editable estimates, not exact recipe counts.
+Imported special/unknown recipes, invalid variants and modified-only
+native records remain excluded review items. Unengineered target modules
+are omitted, not instructions to remove engineering.
+
+Preview shows completed, pending and excluded modules before writing;
+an observed loadout change invalidates a comparison preview. Explicit
+**Create wishlist** imports supported remaining work into new private
+wishlists (one per 24 entries if necessary), never overwriting previous
+wishlists or changing an existing active trip. Imported wishlists use
+the existing editor and are a snapshot of the comparison: subsequent
+gameplay does not auto-update them or mark trip tasks complete. Compare
+again against a fresh Loadout when a new assessment is needed. Raw
+external exports and current ship engineering do not go to the website,
+HUD or developer bridge; only the existing compact itinerary projection
+is shared locally if explicitly activated.
+
+Interchange references (format and factual IDs only, no application code
+or UI copied): [SLEF specification](https://inara.cz/elite/inara-impexp-slef/),
+[Coriolis detailed schema](https://github.com/EDCD/coriolis/blob/master/src/schemas/ship-loadout/4.json)
+and its explicit export fields, and EDCD/FDevIDs
+[outfitting.csv](https://github.com/EDCD/FDevIDs/blob/master/outfitting.csv)
+(blob SHA 4222e51879b99418b54cf9ca74e3f719ec373f72). The embedded lookup
+maps exact ordinary module symbols and supported variant identities to
+the existing recipe families; unrecognized named special modules are
+not guessed. No EDSY/Coriolis share-link decoding, cross-ship current
+loadout matching or automatic material/engineer unlock planning is
+included.

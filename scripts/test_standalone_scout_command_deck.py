@@ -1620,3 +1620,119 @@ assert {"eng-trip","eng-trip-title","eng-trip-status","eng-trip-summary","eng-tr
         "eng-trip-copy","eng-trip-skip","eng-trip-stop-list","eng-trip-jobs","eng-trip-page",
         "eng-trip-prev","eng-trip-nextpage","eng-trip-materials","eng-trip-end","eng-planbar"}<=set(parser.ids)
 print("Command Deck static DOM bindings passed")
+
+# Current ship engineering and explicit target-build import (no network,
+# no arbitrary data over the renderer request pipe).
+from ship_engineering import import_build, compare_build, CurrentShipEngineering
+from copy import deepcopy
+def fitted(slot,item,bp=None,level=0,quality=1,effect=None):
+    mod={"Slot":slot,"Item":item}
+    if bp:mod["Engineering"]={"BlueprintName":bp,"Level":level,"Quality":quality,"ExperimentalEffect":effect}
+    return mod
+stock_modules=[
+    fitted("FrameShiftDrive","Int_Hyperdrive_Size5_Class5","FSD_LongRange",3,.5,"special_fsd_heavy"),
+    fitted("PowerPlant","Int_Powerplant_Size5_Class5","PowerPlant_Armoured",5,1,"special_powerplant_cooled"),
+    fitted("LargeHardpoint1","Hpt_MultiCannon_Gimbal_Large","MC_Overcharged",5,1,"special_auto_loader"),
+    fitted("LargeHardpoint2","Hpt_MultiCannon_Gimbal_Large"),
+    fitted("Slot01_Size3","Int_CargoRack_Size3_Class1"),
+]
+target_modules=[
+    fitted("frameshiftdrive","int_hyperdrive_size5_class5","fsd_longrange",5,1,"special_fsd_heavy"),
+    fitted("powerplant","int_powerplant_size5_class5","powerplant_armoured",5,1,"special_powerplant_cooled"),
+    fitted("largehardpoint2","hpt_multicannon_gimbal_large","mc_overcharged",5,1,"special_auto_loader"),
+    fitted("largehardpoint1","hpt_multicannon_gimbal_large","mc_overcharged",5,1,"special_corrosive_shell"),
+    fitted("slot02_size2","int_future_module","FSD_LongRange",5),
+    fitted("slot01_size3","int_cargorack_size3_class1"),
+]
+def export(app="EDSY",modules=target_modules,ship="Krait_MkII"):
+    return json.dumps([{"header":{"appName":app,"appVersion":"test"},"data":{"Ship":ship,"ShipName":"Refit <safe>","Modules":modules}}])
+tracker=CurrentShipEngineering()
+t="2026-10-01T12:00:00Z"
+tracker.observe({"event":"LoadGame","timestamp":t,"Commander":"Wolf","ShipID":7},"Wolf")
+tracker.observe({"event":"Loadout","timestamp":t,"ShipID":7,"Ship":"krait_mkii","ShipName":"Triad","Modules":stock_modules},"Wolf")
+current=tracker.snapshot()
+assert current["status"]=="ready" and len(current["rows"])==5
+for app in ("EDSY","Coriolis"):
+    target=import_build(export(app))
+    compared=compare_build(target,current,True)
+    rows={r["slot"]:r for r in compared["rows"]}
+    assert rows["frameshiftdrive"]["from"]==2 and rows["powerplant"]["state"]=="complete"
+    assert rows["largehardpoint2"]["from"]==0 and rows["largehardpoint1"]["from"]==5
+    assert rows["slot02_size2"]["state"]=="review" and compared["ignored"]==1
+    entries={e["equipment"]:e for e in compared["entries"]}
+    assert entries["frameShiftDrives"]["rolls"]==[0,0,3,4,5] and not entries["frameShiftDrives"]["mods"]
+    assert all(validate_entry(e) for e in compared["entries"])
+    blank=compare_build(target,current,False)
+    assert len(blank["entries"])==4 and all(e["from"]==0 for e in blank["entries"])
+try:compare_build(import_build(export(ship="Anaconda")),current,True);raise AssertionError("Compared different hulls")
+except ValueError:pass
+# Same slot but different variant or blueprint cannot receive credit.
+other=import_build(export(modules=[fitted("FrameShiftDrive","Int_Hyperdrive_Overcharge_Size5_Class5","FSD_LongRange",5)]))
+assert compare_build(other,current,True)["entries"][0]["from"]==0
+other=import_build(export(modules=[fitted("FrameShiftDrive","Int_Hyperdrive_Size5_Class5","FSD_FastBoot",5)]))
+assert compare_build(other,current,True)["entries"][0]["from"]==0
+for bad in ("https://edsy.org/#/L=foo","["+" "*300000+"]","[{},{}]",'{"Ship":"x","Ship":"y","Modules":[]}',export(modules=[target_modules[0],target_modules[0]])):
+    try:import_build(bad);raise AssertionError("Invalid import accepted")
+    except ValueError:pass
+native={"name":"Coriolis <refit>","ship":"Krait Mk II","components":{"standard":{"powerPlant":{"class":5,"rating":"A","blueprint":{"fdname":"PowerPlant_Armoured","grade":5,"special":{"id":3,"edname":"special_powerplant_cooled"}}}},"hardpoints":[{"group":"Multi-Cannon","modifications":{"damage":1}}],"utility":[],"internal":[]}}
+n=import_build(json.dumps(native));assert not n["exact"]
+assert compare_build(n,current,False)["entries"][0]["equipment"]=="powerPlants"
+assert compare_build(n,current,False)["rows"][1]["state"]=="review"
+try:compare_build(n,current,True);raise AssertionError("Inexact native match credited")
+except ValueError:pass
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");ws=EngineeringWorkspace(root);snap={**snapshot,"shipEngineering":current}
+    ws.request({"kind":"open","sequence":1},owner)
+    def send(kind,seq,at=snap,read=None,**extra):
+        v=ws.view(owner,at)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,at,read_build=read)
+    assert send("trip_mode",2,mode="ship")
+    assert ws.view(owner,snap)["ship"]["current"]["name"]=="Triad"
+    assert send("ship_preview",3,read=export,compare=True)
+    v=ws.view(owner,snap);token=v["ship"]["preview"]["id"]
+    assert not ws.store["plans"] and v["ship"]["preview"]["complete"]==1 and v["ship"]["preview"]["review"]==1
+    assert len(encode(frame(snapshot,bridge,age=1,engineering=v)))<=MAX_FRAME+1
+    assert "shipEngineering" not in frame(snap,bridge,age=1)
+    changed={**snap,"shipEngineering":{**current,"revision":999}}
+    assert ws.view(owner,changed)["ship"]["preview"]["stale"]
+    assert not send("ship_import",4,at=changed,preview=token)
+    assert not ws.store["plans"]
+    assert send("ship_preview",5,read=export,compare=True)
+    token=ws.view(owner,snap)["ship"]["preview"]["id"]
+    assert send("ship_import",6,preview=token)
+    v=ws.view(owner,snap)
+    assert v["mode"]=="planner" and len(v["entries"])==3 and sum(e["from"] for e in v["entries"])==7
+    assert ws.view((2,"Other"),snap)["plans"]==[]
+    assert ws.view(owner,snap)["plans"][0]["count"]==3
+tracker.observe({"event":"ModuleSwap","timestamp":t},"Wolf")
+assert tracker.snapshot()["status"]=="review" and "rows" not in tracker.snapshot()
+tracker.observe({"event":"Loadout","timestamp":t,"ShipID":7,"Ship":"krait_mkii","Modules":stock_modules},"Wolf")
+assert tracker.snapshot()["status"]=="ready"
+tracker.observe({"event":"Shutdown","timestamp":t},"Wolf")
+assert tracker.snapshot()["status"]!="ready"
+print("Ship engineering: explicit SLEF/native imports, exact-slot baseline, partial grade, effects, private preview, stale loadout rejection and atomic wishlist import passed")
+# Large ships import atomically in bounded independent wishlists; a preview
+# cannot overflow either the request pipe or the display frame.
+many=[fitted("slot"+str(i),"int_powerplant_size5_class5","PowerPlant_Armoured",5) for i in range(48)]
+with TemporaryDirectory() as root:
+    ws=EngineeringWorkspace(root);owner=(1,"Wolf");snap={**snapshot,"shipEngineering":None}
+    ws.request({"kind":"open","sequence":1},owner)
+    def request_ship(kind,seq,**extra):
+        v=ws.view(owner,snap)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},
+                          owner,snap,read_build=lambda:export(modules=many))
+    assert request_ship("trip_mode",2,mode="ship")
+    assert request_ship("ship_preview",3,compare=False)
+    v=ws.view(owner,snap)
+    assert v["ship"]["preview"]["wishlistCount"]==2 and len(v["ship"]["rows"])==16 and v["ship"]["more"]
+    assert request_ship("ship_page",4,page=2)
+    assert not ws.view(owner,snap)["ship"]["more"]
+    assert request_ship("ship_import",5,preview=v["ship"]["preview"]["id"])
+    assert [len(p["entries"]) for p in ws.store["plans"]]==[24,24]
+    assert len(encode(frame(snapshot,bridge,age=1,engineering=ws.view(owner,snap))))<=MAX_FRAME+1
+# No private payload traverses the child process API; only a typed preview request.
+for invalid in ({"kind":"ship_preview","compare":"true"},{"kind":"ship_preview","compare":True,"json":"secret"},
+                {"kind":"ship_import","preview":"../../../"}):
+    try:enc_eng({"scope":"a"*32,"revision":1,"sequence":1,**invalid});raise AssertionError("Unexpected payload accepted")
+    except ValueError:pass
+print("Large ship build atomic split, 16-row preview paging and narrow clipboard request validation passed")
