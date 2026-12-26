@@ -103,7 +103,7 @@ def check():
         # Supply just the document and the paired local command response. No network access.
         page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                    body=HTML.replace("load();setInterval(load,1000);",
-                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report},renderMaterials,renderTraders,materialScopeTest(session,connected){state.scout.sessionId=session;state.connected=connected;materialAttempt=0;renderMaterials()}};")) if
+                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report},renderMaterials,renderTraders,renderOdyssey,refreshOdysseyFixture(){odysseyAttempt=0;return refreshOdyssey()},materialScopeTest(session,connected){state.scout.sessionId=session;state.connected=connected;materialAttempt=0;renderMaterials()}};")) if
                    route.request.resource_type == "document" else route.abort())
         page.goto("http://localhost:43858/")
         page.evaluate("""summary=>{
@@ -404,13 +404,13 @@ def check():
         assert page.locator("#odysseyRows .odyssey-line strong").count()==4
         page.fill("#odysseySearch","graph")
         assert page.locator("#odysseyRows .odyssey-line strong").count()==1
-        page.evaluate("()=>{window.odyRow=document.querySelector('#odysseyRows .odyssey-line strong');renderOdyssey()}")
+        page.evaluate("()=>{window.odyRow=document.querySelector('#odysseyRows .odyssey-line strong');window.presentationTest.renderOdyssey()}")
         assert page.evaluate("odyRow===document.querySelector('#odysseyRows .odyssey-line strong')")
         for width,height in [(320,768),*SIZES]:
             page.set_viewport_size({"width":width,"height":height})
             assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
                 document.querySelector('#dataNativeOdyssey').scrollWidth<=document.querySelector('#dataNativeOdyssey').clientWidth+1"""),(width,height)
-        page.evaluate("()=>{odysseyFixture.backpack.status='review';odysseyAttempt=0;refreshOdyssey()}")
+        page.evaluate("()=>{odysseyFixture.backpack.status='review';window.presentationTest.refreshOdysseyFixture()}")
         page.wait_for_function("document.querySelector('#odysseyStatus').textContent.includes('last confirmed')")
         assert "—" in page.locator("#odysseyRows").inner_text()
         print("Odyssey preset: touch filters, independent stock, stable DOM, responsive geometry and review clearing passed.")
