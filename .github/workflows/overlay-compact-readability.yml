@@ -1,0 +1,28 @@
+name: Overlay compact readability
+on:
+  pull_request:
+    paths:
+      - 'experiments/overlay-renderer/**'
+      - 'scripts/test-overlay-compact-layout.py'
+      - '.github/workflows/overlay-compact-readability.yml'
+permissions:
+  contents: read
+jobs:
+  native-compact:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install existing pinned Qt renderer
+        run: python -m pip install -r experiments/overlay-renderer/requirements-qt.txt
+      - name: Audit native compact preview containment
+        run: python scripts/test-overlay-compact-layout.py --report-only
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compact-overlay-readability
+          path: compact-layout-report/
+          retention-days: 7
