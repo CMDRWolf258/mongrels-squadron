@@ -30,7 +30,10 @@ dependencies are introduced.
 ## Validation
 
 The overlay appearance test includes the presentation vocabulary, time
-formatting, complete inline JavaScript parsing and Scout field tests.
+formatting, complete inline JavaScript parsing and Scout field tests. The independent
+native exact-text rendering guard mirrors only the reviewed body/atmosphere
+catalog rather than accepting arbitrary rendered text. Automated parity
+checks enumerate every label and known spelling variant.
 Native desktop overlay fixtures and the existing offline tablet browser test
 exercise the actual display code. Browser execution is qualified in CI where
 the native/browser runtimes are available, not on the owner's gaming PC.

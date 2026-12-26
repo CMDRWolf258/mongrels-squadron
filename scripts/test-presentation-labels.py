@@ -2,6 +2,8 @@
 from pathlib import Path
 import runpy
 import subprocess
+import json
+import sys
 ROOT=Path(__file__).resolve().parents[1]
 
 def run():
@@ -54,6 +56,28 @@ assert.equal(squadronFeedValue("Trade","type","colonization"),"colonization");
 assert.equal(squadronFeedValue("Fleet carriers","name","wolf's little ship"),"wolf's little ship");
 assert.equal(squadronFeedValue("Mission Control","task","my custom task"),"my custom task");
 """,text=True,encoding="utf-8",check=True)
+    # Check the native verifier against every known label and spelling variant;
+    # the exact-match renderer guard remains active and independent.
+    sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+    from presentation_labels import BODY,ATMOSPHERE,display_label
+    native={"body":BODY,"atmosphere":ATMOSPHERE}
+    probe=subprocess.run(["node","-"],input=src+"""
+const groups=mongrelPresentationCatalog.groups;
+const cases=[];
+for(const kind of ["body","atmosphere"]){
+ for(const [key,canonical] of groups[kind]){
+  for(const raw of [canonical,canonical.toLowerCase(),canonical.toUpperCase(),key,"$"+key+";"])
+    cases.push([kind,raw,mongrelDisplayLabel(kind,raw)]);
+ }
+ for(const raw of ["Roche glacée","custom unknown class","  ","",null])
+   cases.push([kind,raw,mongrelDisplayLabel(kind,raw)]);
+}
+console.log(JSON.stringify({body:Object.fromEntries(groups.body),atmosphere:Object.fromEntries(groups.atmosphere),cases}));
+""",text=True,encoding="utf-8",check=True,capture_output=True)
+    result=json.loads(probe.stdout)
+    assert all(result[k]==native[k] for k in native), "Native and template label catalogs diverged"
+    assert all(display_label(kind,raw)==expected for kind,raw,expected in result["cases"])
+    print("Native independent body/atmosphere catalog and every known JS spelling passed.")
     print("Shared presentation vocabulary, nine inline copies, timestamp and Scout feed formatting passed.")
 
 if __name__=="__main__":run()
