@@ -404,7 +404,7 @@ function cards(container,rows){
   card.append(node("div","eyebrow",name));const v=node("div",tone?"status":"metric",value);
   if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted",detail));
   if(dialRow){card.classList.add("telemetry-dial");const dial=node("div","dial"+(known?"":" dial-unknown"));dial.style.setProperty("--progress",String(fraction));dial.append(node("strong","",known?Math.round(fraction*100)+"%":"—"));card.insertBefore(dial,v)}
-  else if(container.id==="telemetry"&&name==="Power distribution"){const bars=node("div","power-bars"),values=model?.telemetry?.pips;for(const [i,caption] of ["SYS","ENG","WEP"].entries()){const line=node("div","power-line"),segments=node("div","power-segments");for(let k=0;k<8;k++)segments.append(node("i",Array.isArray(values)&&k<Math.round(values[i]*2)?"on":""));line.append(node("span","muted",caption),segments);bars.append(line)}card.append(bars)}
+  else if(container.id==="telemetry"&&name==="Power distribution"){const bars=node("div","power-bars"),raw=model?.telemetry?.pips,values=Array.isArray(raw)&&raw.length===3&&raw.every(v=>validInstrument(v)&&v<=4&&Number.isInteger(v*2))?raw:null;for(const [i,caption] of ["SYS","ENG","WEP"].entries()){const line=node("div","power-line"),segments=node("div","power-segments");for(let k=0;k<8;k++)segments.append(node("i",Array.isArray(values)&&k<Math.round(values[i]*2)?"on":""));line.append(node("span","muted",caption),segments);bars.append(line)}card.append(bars)}
   else if(container.id==="telemetry"&&name==="Shields"){v.classList.add("shield-indicator");v.dataset.state=value==="UP"?"up":value==="DOWN"?"down":"unknown"}
   else if(Number.isFinite(ratio)){const gauge=node("div","gauge"),bar=node("span");bar.style.width=Math.max(0,Math.min(100,ratio*100))+"%";gauge.append(bar);card.append(gauge)}
   if(existing)existing.replaceWith(card);else container.append(card);
@@ -928,7 +928,7 @@ function syncPreferences(){
  }
  $("preferences").classList.toggle("hidden",current!=="Settings");
 }
-const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString(undefined,{maximumFractionDigits:2})+u:"—";
+const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2})+u:"—";
 const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
 const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
 function drawDashboard(m){
@@ -936,9 +936,17 @@ function drawDashboard(m){
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");
- let fuel=validInstrument(t.fuelMain)&&validInstrument(t.fuelReserve)?t.fuelMain+t.fuelReserve:null, cap=validInstrument(t.fuelCapacity)&&validInstrument(t.fuelReserveCapacity)?t.fuelCapacity+t.fuelReserveCapacity:null;
+ let fuel=validInstrument(t.fuelMain)&&validInstrument(t.fuelReserve)?t.fuelMain+t.fuelReserve:null;
  let fuelText=validInstrument(fuel)?instrument(fuel," t",1):validInstrument(t.fuelMain)?instrument(t.fuelMain," t",1)+" (main only)":"—";
- cards($("telemetry"),[["Fuel",fuelText,cap!==null?instrument(cap," t capacity",1):"",cap>0&&validInstrument(fuel)&&fuel<=cap?fuel/cap:null],["Cargo",instrument(t.cargo," t",0),instrument(t.cargoCapacity," t capacity",0),Number.isSafeInteger(t.cargoCapacity)&&t.cargoCapacity>0&&Number.isSafeInteger(t.cargo)&&t.cargo>=0&&t.cargo<=t.cargoCapacity?t.cargo/t.cargoCapacity:null],["Current mass",instrument(t.currentMass," t",1)],["Current jump",instrument(t.currentJumpRange," LY",2),"Unladen "+instrument(t.maxJumpRange," LY",2)],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",Array.isArray(t.pips)?t.pips.join(" / "):"—","SYS / ENG / WEP"]]);
+ // The Advanced overlay's gauge measures the main tank; reserve is included
+ // in the separate total readout, never in the percentage needed for jumps.
+ const mainKnown=validInstrument(t.fuelMain)&&validInstrument(t.fuelCapacity)&&t.fuelCapacity>0&&t.fuelMain<=t.fuelCapacity;
+ const mainDetail=mainKnown?"Main tank: "+instrument(t.fuelMain,"",1)+" / "+instrument(t.fuelCapacity," t",1):"Main tank unverified";
+ const partial=t.cargoPartial===true, cargo=instrument(t.cargo," t",0);
+ const cargoText=partial&&cargo!=="—"?"≥ "+cargo:cargo;
+ const cargoDetail=partial?"Known cargo only · Full hold unverified":instrument(t.cargoCapacity," t capacity",0);
+ const pips=Array.isArray(t.pips)&&t.pips.length===3&&t.pips.every(v=>validInstrument(v)&&v<=4&&Number.isInteger(v*2))?t.pips:null;
+ cards($("telemetry"),[["Fuel",fuelText,mainDetail,mainKnown?t.fuelMain/t.fuelCapacity:null],["Cargo",cargoText,cargoDetail,!partial&&Number.isSafeInteger(t.cargoCapacity)&&t.cargoCapacity>0&&Number.isSafeInteger(t.cargo)&&t.cargo>=0&&t.cargo<=t.cargoCapacity?t.cargo/t.cargoCapacity:null],["Current mass",instrument(t.currentMass," t",1)],["Current jump",instrument(t.currentJumpRange," LY",2),"Unladen "+instrument(t.maxJumpRange," LY",2)],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",pips?pips.map(v=>v.toFixed(1)).join(" / "):"—","SYS / ENG / WEP"]]);
  const serviceRows=services.map(s=>[s.label,s.state,s.detail,null,s.tone]);
  cards($("services"),serviceRows);
 }

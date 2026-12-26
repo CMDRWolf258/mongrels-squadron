@@ -202,11 +202,12 @@ def main(argv=None):
                 first=verified.wait(10) and action_verified.wait(10) and renderer_ready.wait(10)
                 if first:
                     window.run_js("window.qaFuelDial=document.querySelector('#telemetry .dial');window.qaMass=document.querySelectorAll('#telemetry .card')[2];window.qaHiddenFuel=document.getElementById('telemetry').textContent")
-                    data["telemetry"].update(fuelReserve=5,fuelCapacity=20,fuelReserveCapacity=10)
+                    data["telemetry"].update(fuelReserve=2,fuelCapacity=20,fuelReserveCapacity=10,cargo=135,cargoCapacity=200,cargoPartial=True,pips=[2.5,1.5,2])
                     window.run_js(script_for(data))
                     window.run_js("""(()=>{const deferred=document.getElementById('telemetry').textContent===window.qaHiddenFuel;
                     document.querySelector('#nav button[aria-label=Dashboard]').click();
-                    const updated=window.qaFuelDial===document.querySelector('#telemetry .dial')&&window.qaMass===document.querySelectorAll('#telemetry .card')[2]&&window.qaFuelDial.textContent==='50%'&&document.getElementById('telemetry').textContent.includes('15.0 t');
+                    const cargo=document.querySelector('#telemetry [data-row-name="Cargo"]');
+                    const updated=window.qaFuelDial===document.querySelector('#telemetry .dial')&&window.qaMass===document.querySelectorAll('#telemetry .card')[2]&&window.qaFuelDial.textContent==='50%'&&document.getElementById('telemetry').textContent.includes('12.0 t')&&document.getElementById('telemetry').textContent.includes('Main tank: 10.0 / 20.0 t')&&cargo.querySelector('.metric').textContent==='≥ 135 t'&&cargo.querySelector('.dial').textContent==='—'&&cargo.textContent.includes('Full hold unverified')&&document.querySelectorAll('.power-segments .on').length===12;
                     document.querySelector('#nav button[aria-label=Connections]').click();
                     if(deferred&&updated)window.pywebview.api.ack('stable_cards_verified')})()""")
                     first=stable_cards_verified.wait(5)
