@@ -85,14 +85,53 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
-/* Keep source/destination columns aligned, with more space for each name
-   at compact widths without increasing the height of ordinary routes. */
+/* Read the value and its meaning on one line, without burying estimates
+   in cyan prose. Route endpoints are explicitly directional at every size. */
+.summary>strong{font-variant-numeric:tabular-nums}
+.summary>.label{text-align:right}
+.progress-figures,.profit-row,.quote-row{
+  display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;
+  min-width:0;font-variant-numeric:tabular-nums
+}
+.progress-amount,.profit-label,.quote-label{min-width:0;overflow-wrap:anywhere}
+.progress-percent,.profit-value,.quote-value{margin-left:auto;text-align:right;min-width:0;overflow-wrap:anywhere}
+.progress-percent{color:var(--ink);font-weight:700}
+.progress-figures.met .progress-percent{color:var(--green)}
+.progress-met{color:var(--green);font-weight:700;margin-top:2px}
+.profit-row{margin-top:2px}
+.profit-label,.quote-label{font-size:var(--chrome-label);color:var(--muted)}
+.profit-value{font-size:14px;font-weight:650;color:var(--cyan)}
+.profit-value.loss{color:var(--red)}
+.quote-row{margin-top:2px}
+.quote-value{color:var(--ink);font-size:var(--chrome-detail)}
+.leg{padding:4px 0 4px 8px;margin-top:7px}
+.leg .system{font-size:12px;line-height:1.35}
+.places{margin-top:4px;gap:5px;align-items:start}
+.place{display:grid;gap:2px;min-width:0}
+.place-endpoint{min-width:0}
+.place-separator{display:none}
+.place-label{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--muted);white-space:nowrap;overflow-wrap:normal!important}
+.place-system{color:var(--ink);font-weight:600;line-height:1.32}
+.place-station{line-height:1.3}
+.arrow{align-self:center;font-weight:700}
+.notice:empty{display:none}
+@media(min-width:421px){
+  .place{grid-template-columns:max-content minmax(0,1fr);gap:1px 6px}
+  .place-label{padding-top:2px}
+}
 @media(max-width:340px){
-  .places{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);gap:3px}
-  .places>div:not(.arrow){min-width:0;line-height:1.3}
-  .places .detail{line-height:1.3}
+  .places{grid-template-columns:minmax(0,1fr);gap:3px}
+  .places .arrow{display:none}
+  .place{grid-template-columns:max-content minmax(0,1fr);gap:1px 6px}
+  .place-label{align-self:start;padding-top:2px}
+  .place-endpoint{line-height:1.35}
+  .place-endpoint>div{display:inline}
+  .place-endpoint>.place-separator{display:inline;color:var(--muted)}
+  .place + .arrow + .place{border-top:1px solid var(--chrome-divider);padding-top:3px}
   .entry{padding-block:8px}
   .summary{margin-top:9px}
+  .leg .system{font-size:11px}
+  .profit-value{font-size:13px}
 }
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
@@ -243,19 +282,38 @@ function cell(parent,cls,text=""){const e=document.createElement("div");e.classN
 function priority(parent,value){const v=(value||"").toUpperCase();cell(parent,"priority "+(["CRITICAL","URGENT"].includes(v)?"critical":["HIGH","PRIORITY"].includes(v)?"high":""),v)}
 function setState(id,d){put(id,d?.state||"OFFLINE");$(id).dataset.warning=String(!!d&&d.state!=="CURRENT")}
 function notice(d){return d?[(d.state!=="CURRENT"?"Historical only · current state unverified.":""),d.omitted?d.omitted+" additional entries not shown.":"",d.generatedAt?"Feed · "+mongrelDisplayTime(d.generatedAt):""].filter(Boolean).join(" "):"Awaiting qualified feed."}
-function profit(parent,value,unit){if(num(value))cell(parent,"profit "+(value<0?"loss":""),fmt(value)+" Cr "+unit+" · est.")}
+function countLabel(value,singular){return fmt(value)+" "+singular+(value===1?"":"S")}
+function profit(parent,value,label){
+ if(!num(value))return;
+ const row=cell(parent,"profit-row");
+ cell(row,"profit-label",label+" · est.");
+ cell(row,"profit profit-value "+(value<0?"loss":""),fmt(value)+" Cr");
+}
+function quote(parent,value,label){
+ const row=cell(parent,"quote-row");
+ cell(row,"quote-label",label);
+ cell(row,"quote-value",fmt(value)+" Cr/t");
+}
+function place(parent,label,system,station){
+ const endpoint=cell(parent,"place");
+ cell(endpoint,"place-label",label);
+ const info=cell(endpoint,"place-endpoint");
+ cell(info,"place-system",system||"Unknown");
+ cell(info,"place-separator"," · ");
+ cell(info,"place-station detail",station||"Station unknown");
+}
 function renderOperations(f){
  const m=f?.schema===1?f.mission:null,t=f?.schema===1?f.trade:null;
  setState("missionState",m);setState("tradeState",t);
- put("orderCount",m?fmt(m.total)+" ORDERS":"—");put("missionFilter",m?.filter==="all"?"ALL SYSTEMS":m?.filter||"—");
- put("routeCount",t?fmt(t.total)+" ROUTES":"—");put("tradeFilter",t?.filter==="selected"?"SELECTED ROUTES":t?.filter==="all"?"ALL ROUTES":"—");
+ put("orderCount",m?countLabel(m.total,"ORDER"):"—");put("missionFilter",m?.filter==="all"?"ALL SYSTEMS":m?.filter||"—");
+ put("routeCount",t?countLabel(t.total,"ROUTE"):"—");put("tradeFilter",t?.filter==="selected"?"SELECTED ROUTES":t?.filter==="all"?"ALL ROUTES":"—");
  const orders=$("orders");orders.replaceChildren();
  for(const o of m?.orders||[]){const e=cell(orders,"entry"),h=cell(e,"line");cell(h,"system",o.system);priority(h,o.priority);cell(e,"task",o.task);if(o.faction)cell(e,"detail",o.faction);
-  const p=m.state==="CURRENT"?o.progress:null;if(p&&num(p.current)&&num(p.target)){if(num(p.percent)){const b=cell(e,"track"),i=document.createElement("i");i.style.width=Math.max(0,Math.min(100,p.percent))+"%";if(p.met)i.style.background="var(--green)";b.append(i)}cell(e,"detail "+(p.met?"met":""),fmt(p.current)+" / "+fmt(p.target)+(p.unit?" "+p.unit:"")+(num(p.percent)?" · "+fmt(p.percent)+"%":"")+(p.met?" · TARGET MET":""))}}
+  const p=m.state==="CURRENT"?o.progress:null;if(p&&num(p.current)&&num(p.target)){if(num(p.percent)){const b=cell(e,"track"),i=document.createElement("i");i.style.width=Math.max(0,Math.min(100,p.percent))+"%";if(p.met)i.style.background="var(--green)";b.append(i)}const figures=cell(e,"progress-figures detail "+(p.met?"met":""));cell(figures,"progress-amount",fmt(p.current)+" / "+fmt(p.target)+(p.unit?" "+p.unit:""));if(num(p.percent))cell(figures,"progress-percent",fmt(p.percent)+"%");if(p.met)cell(e,"progress-met detail","TARGET MET")}}
  const routes=$("routes");routes.replaceChildren();
- for(const r of t?.routes||[]){const e=cell(routes,"entry"),h=cell(e,"line");cell(h,"task",r.title);priority(h,r.priority);if(r.state)cell(e,"detail",r.state.toUpperCase());if(t.state==="CURRENT"){profit(e,r.loopProfit,"/ loop");profit(e,r.profitPerTon,"/ t")}
-  for(const [i,l] of (r.legs||[]).entries()){const leg=cell(e,"leg");cell(leg,"system","LEG "+(i+1)+(l.commodity?" · "+mongrelDisplayLabel("commodity",l.commodity):""));if(t.state==="CURRENT"){profit(leg,l.tripProfit,"/ trip");if(num(l.buyPrice)||num(l.sellPrice))cell(leg,"detail","BUY "+fmt(l.buyPrice)+" · SELL "+fmt(l.sellPrice)+" Cr/t")}
-   const places=cell(leg,"places"),a=cell(places,""),b=cell(places,"arrow","→"),c=cell(places,"");cell(a,"",l.sourceSystem||"Unknown");cell(a,"detail",l.sourceStation||"Station unknown");cell(c,"",l.destinationSystem||"Unknown");cell(c,"detail",l.destinationStation||"Station unknown")}
+ for(const r of t?.routes||[]){const e=cell(routes,"entry"),h=cell(e,"line");cell(h,"task",r.title);priority(h,r.priority);if(r.state)cell(e,"detail",mongrelDisplayLabel("status",r.state));if(t.state==="CURRENT"){profit(e,r.loopProfit,"Loop profit");profit(e,r.profitPerTon,"Profit / t")}
+  for(const [i,l] of (r.legs||[]).entries()){const leg=cell(e,"leg");cell(leg,"system","LEG "+(i+1)+(l.commodity?" · "+mongrelDisplayLabel("commodity",l.commodity):""));if(t.state==="CURRENT"){profit(leg,l.tripProfit,"Trip profit");if(num(l.buyPrice)||num(l.sellPrice)){quote(leg,l.buyPrice,"Buy");quote(leg,l.sellPrice,"Sell")}}
+   const places=cell(leg,"places");place(places,"FROM",l.sourceSystem,l.sourceStation);cell(places,"arrow","→");place(places,"TO",l.destinationSystem,l.destinationStation)}
   if(r.legsOmitted)cell(e,"notice",r.legsOmitted+" additional legs not shown.")}
  put("missionNote",notice(m));put("tradeNote",notice(t));
 }

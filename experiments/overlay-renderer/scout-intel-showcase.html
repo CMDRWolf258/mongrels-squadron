@@ -81,15 +81,33 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
-/* Faction names and population are often much longer than neighboring facts. */
+/* Reserve horizontal space only for the value actually displayed. Keep
+   claims, rewards and observation details visually distinct. */
+.line{grid-template-columns:minmax(0,1fr) fit-content(40%)}
+.job-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 9px;margin-top:4px}
+.job-meta>div{min-width:0;overflow-wrap:anywhere;font-size:var(--chrome-detail)}
+.job-claim{color:var(--amber);font-weight:700}
+.job-status{color:var(--muted);font-weight:600}
+.job-status.priority{color:var(--amber)}
+.job-reward{color:var(--green);font-weight:650}
+.job-provenance{font-size:var(--chrome-label);color:var(--muted);line-height:1.4;margin-top:4px}
+.job-bonus{color:var(--muted);line-height:1.35}
+.note:empty{display:none}
+.facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:10px 0}
+.facts>div{min-width:0}
+.facts>div:nth-child(4){text-align:right}
+.facts>div:nth-child(4) strong{min-width:0;text-align:right;font-size:16px;font-variant-numeric:tabular-nums}
+#localSystem{font-size:15px;line-height:1.35}
+#factions .entry{padding-block:8px}
+#factions .track{height:4px}
 @media(max-width:340px){
-  .facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
-  .facts>div{min-width:0}
+  .facts{gap:6px;margin:8px 0}
   .facts>div:nth-child(3){grid-column:1/-1}
-  .facts>div:nth-child(4){grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
-  .facts>div:nth-child(4) strong{min-width:0;text-align:right}
+  .facts>div:nth-child(4){grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:6px;text-align:left}
+  .facts>div:nth-child(4) strong{font-size:14px}
   .line{grid-template-columns:minmax(0,1fr) fit-content(38%);gap:6px}
   .entry{padding-block:7px}
+  #localSystem{font-size:14px}
 }
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
@@ -244,15 +262,32 @@ const fmt=(v,suffix="")=>num(v)?v.toLocaleString("en-US",{maximumFractionDigits:
 function cell(parent,cls,text=""){const e=document.createElement("div");e.className=cls;e.textContent=text;parent.append(e);return e}
 function status(id,d){put(id,d?.state||"OFFLINE");$(id).dataset.warning=String(!!d&&d.state!=="CURRENT")}
 function note(d){return d?[(d.state!=="CURRENT"?"Historical list · availability and rewards unverified.":""),d.omitted?d.omitted+" additional jobs not shown.":"",d.generatedAt?"Website feed · "+mongrelDisplayTime(d.generatedAt):""].filter(Boolean).join(" "):"Awaiting qualified Scout feed."}
-function jobRow(parent,r,current,nearby){const e=cell(parent,"entry"),l=cell(e,"line");cell(l,"system",r.system);cell(l,nearby?"distance":"reward",current?(nearby?fmt(r.distanceLy," LY"):fmt(r.rewardMillions,"M Cr")):"—");if(current){const d=[r.claimMine===true?"YOUR CLAIM":"",r.status?.replaceAll("_"," ").toUpperCase(),nearby&&num(r.rewardMillions)?fmt(r.rewardMillions,"M Cr"):"",r.bonusReason].filter(Boolean);if(d.length)cell(e,"detail "+(r.claimMine||r.status?.toUpperCase().includes("PRIORITY")?"priority":""),d.join(" · "))}const provenance=[r.coordinateSource,r.latestScoutAt?"Last scout "+mongrelDisplayTime(r.latestScoutAt):r.observedAt?"Observed "+mongrelDisplayTime(r.observedAt):""].filter(Boolean);if(provenance.length)cell(e,"detail",provenance.join(" · "))}
+function jobRow(parent,r,current,nearby){
+ const e=cell(parent,"entry"),l=cell(e,"line");
+ cell(l,"system",r.system);
+ cell(l,nearby?"distance":"reward",current?(nearby?fmt(r.distanceLy," LY"):fmt(r.rewardMillions,"M Cr")):"—");
+ if(current){
+  const state=typeof r.status==="string"?mongrelDisplayLabel("status",r.status.replaceAll("_"," ")):"";
+  const listedReward=nearby&&num(r.rewardMillions);
+  if(r.claimMine===true||state||listedReward||r.bonusReason){
+   const meta=cell(e,"job-meta");
+   if(r.claimMine===true)cell(meta,"job-claim","Your claim");
+   if(state)cell(meta,"job-status "+(state.toUpperCase().includes("PRIORITY")?"priority":""),state);
+   if(listedReward)cell(meta,"job-reward",fmt(r.rewardMillions,"M Cr"));
+   if(r.bonusReason)cell(meta,"job-bonus",r.bonusReason);
+  }
+ }
+ const provenance=[r.coordinateSource,r.latestScoutAt?"Last scout "+mongrelDisplayTime(r.latestScoutAt):r.observedAt?"Observed "+mongrelDisplayTime(r.observedAt):""].filter(Boolean);
+ if(provenance.length)cell(e,"job-provenance",provenance.join(" · "));
+}
 function renderScoutIntel(f){
  const b=f?.schema===1?f.scoutBoard:null,n=f?.schema===1&&f.connected===true?f.scoutNearby:null,l=f?.schema===1&&f.connected===true&&f.localIntel?.verifiedSystem===true?f.localIntel:null;
  status("boardState",b);status("nearState",n);
  for(const key of ["available","claimed","priority"])put(key,b?.state==="CURRENT"?fmt(b.summary?.[key]):"—");
  $("jobs").replaceChildren();for(const r of b?.jobs||[])jobRow($("jobs"),r,b.state==="CURRENT",false);put("boardNote",note(b));
- put("origin",n?"FROM "+n.origin+" · "+n.originSource:"Coordinates unavailable");$("nearby").replaceChildren();for(const r of n?.jobs||[])jobRow($("nearby"),r,true,true);put("nearNote",note(n));
- put("localState",l?"JOURNAL OBSERVED":"OFFLINE");put("localSystem",l?.system||"—");put("security",l?.security||"—");put("government",l?.government||"—");put("controller",l?.controllingFaction||"—");put("population",fmt(l?.population));
- $("factions").replaceChildren();for(const r of l?.factions||[]){const e=cell($("factions"),"entry"),row=cell(e,"line");cell(row,"system",r.name);cell(row,"distance",fmt(r.influence,"%"));if(num(r.influence)){const t=cell(e,"track"),i=document.createElement("i");i.style.width=Math.min(100,r.influence)+"%";t.append(i)}if(r.state)cell(e,"detail",r.state)}
+ put("origin",n?"FROM "+n.origin+" · "+n.originSource:"Coordinates unavailable");$("nearby").replaceChildren();for(const r of n?.jobs||[])jobRow($("nearby"),r,n.state==="CURRENT",true);put("nearNote",note(n));
+ put("localState",l?"JOURNAL OBSERVED":"OFFLINE");put("localSystem",l?.system||"—");put("security",l?.security||"—");put("government",mongrelDisplayLabel("government",l?.government)||"—");put("controller",l?.controllingFaction||"—");put("population",fmt(l?.population));
+ $("factions").replaceChildren();for(const r of l?.factions||[]){const e=cell($("factions"),"entry"),row=cell(e,"line");cell(row,"system",r.name);cell(row,"distance",fmt(r.influence,"%"));if(num(r.influence)){const t=cell(e,"track"),i=document.createElement("i");i.style.width=Math.min(100,r.influence)+"%";t.append(i)}if(r.state)cell(e,"detail",mongrelDisplayLabel("state",r.state))}
  put("localNote",l?["Local journal snapshot · "+mongrelDisplayTime(l.timestamp),l.omitted?l.omitted+" additional factions not shown.":""].filter(Boolean).join(" "):"No verified current-system journal observation.");
 }
 window.renderScoutIntel=renderScoutIntel;
