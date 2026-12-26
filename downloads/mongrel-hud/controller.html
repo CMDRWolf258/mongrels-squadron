@@ -337,6 +337,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .intel-source-group{padding:8px 0;border-top:1px solid #203549}
 .intel-source-group:first-child{padding-top:0;border-top:0}
 .intel-source-group h4{font-size:.88rem;margin:0 0 6px;color:#dcecff;overflow-wrap:anywhere}
+#intelDisplaySources>.intel-content{max-height:55vh;overflow:auto;overscroll-behavior:contain;padding:4px 0 8px}
 #intelSourceFilter{width:100%;min-height:44px;box-sizing:border-box;margin:5px 0;background:#07121d;border:1px solid #385e7e;border-radius:8px;padding:8px;color:#dcecff;font:inherit}
 .data-bgs-stale{color:#e5bd78}
 .data-faction-name .data-influence{font-variant-numeric:tabular-nums;color:#b7e8f2;font-weight:750;white-space:nowrap}
@@ -658,17 +659,6 @@ main.intel-wide{width:100%;min-width:0}
           <summary>Local intelligence <span id="intelSpace"></span></summary>
           <div class="intel-content"><div id="intelCoverage"></div><div id="intelSources"></div></div>
         </details>
-        <details class="intel-card" id="intelDisplaySources">
-          <summary>Data Display sources <span id="intelDisplaySourceStatus"></span></summary>
-          <div class="intel-content">
-            <div id="intelDisplaySourceRows"></div>
-            <details id="intelDirectorySources">
-              <summary>Station, body and faction records</summary>
-              <input id="intelSourceFilter" type="search" placeholder="Filter by name" aria-label="Filter source records">
-              <div id="intelDirectorySourceRows"></div>
-            </details>
-          </div>
-        </details>
         <details class="intel-card" id="intelActivity">
           <summary>Commander Activity Log</summary>
           <div class="intel-content">
@@ -682,7 +672,18 @@ main.intel-wide{width:100%;min-width:0}
       <details class="intel-card" id="intelHealth" open>
         <summary>Connection health <span id="intelHealthTime"></span></summary>
         <div class="intel-content"><div id="intelChecks"></div>
-          <div class="intel-sub">Tap a row for details. Refresh reads local status only.</div>
+        <details id="intelDisplaySources">
+          <summary>Data Display sources <span id="intelDisplaySourceStatus"></span></summary>
+          <div class="intel-content">
+            <div class="intel-sub">Record dates and retrieval times are separate. Refresh reads local status only.</div>
+            <div id="intelDisplaySourceRows"></div>
+            <details id="intelDirectorySources">
+              <summary>Station, body and faction records</summary>
+              <input id="intelSourceFilter" type="search" placeholder="Filter by name" aria-label="Filter source records">
+              <div id="intelDirectorySourceRows"></div>
+            </details>
+          </div>
+        </details>
         </div>
       </details>
     </div>
