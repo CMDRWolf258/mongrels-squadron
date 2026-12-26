@@ -1,7 +1,8 @@
 """Per-instrument idle dispatch gate for the GUI-thread immutable display frame.
 
-Correlate only display inputs consumed by each instrument. No data conversion,
-time sampling, display validation, freshness, or visibility authority lives here.
+Correlate only display inputs consumed by each instrument. Survey projections
+are shared with the live renderers, after receiver validation. No time sampling,
+display validation, freshness, or visibility authority lives here.
 Unknown future instruments are always dispatched until explicitly supported.
 """
 COMMON=("schema","connected","currentSystem","presentationPanels")
@@ -17,18 +18,93 @@ PANEL_INPUTS={
 }
 KNOWN_FRAME_FIELDS=frozenset(COMMON+("activityFocus",)).union(*(frozenset(fields) for fields in PANEL_INPUTS.values()))
 
+SURVEY_INSTRUMENTS=frozenset(("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
+SURVEY_FIELDS=("verifiedSystem","system","historicalOnly")
+
+def _pick(value,keys):
+    return {k:value[k] for k in keys if k in value}
+
+def dss_projection(frame):
+    """The existing director display projection; exclude independently shown instruments."""
+    survey=frame.get("survey")
+    if frame.get("connected") is not True or not isinstance(survey,dict):
+        return {"schema":1,"connected":False}
+    panels=frame.get("presentationPanels",())
+    if "survey" in panels:
+        survey={k:v for k,v in survey.items() if k not in ("expedition","bodyIntel","discoveries")
+                and not (k=="overview" and "explorationSummary" in panels)
+                and not (k=="biology" and "exobiology" in panels)}
+    if survey.get("director") is not None:
+        survey={k:v for k,v in survey.items() if k not in ("overview","biology")}
+    return {"schema":1,"connected":True,"survey":survey}
+
+def survey_instrument_projection(frame,kind):
+    """Only data for this instrument, including identity and transition evidence."""
+    s=frame.get("survey")
+    if frame.get("connected") is not True or not isinstance(s,dict):
+        return {"schema":1,"connected":False}
+    if kind not in SURVEY_INSTRUMENTS:
+        raise ValueError("unknown survey instrument")
+    result=_pick(s,SURVEY_FIELDS)
+    if kind=="explorationSummary":
+        if not s.get("overview") and not s.get("expedition"):
+            return {"schema":1,"connected":False}
+        result.update(_pick(s,("overview",)))
+        if "expedition" in s:
+            result["expedition"]=_pick(s["expedition"],("active","startedAt","estimate","countedScans","countedMaps"))
+    elif kind=="exobiology":
+        if not s.get("biology") and not (s.get("expedition") or {}).get("active"):
+            return {"schema":1,"connected":False}
+        result.update(_pick(s,("biology",)))
+        if "expedition" in s:
+            result["expedition"]=_pick(s["expedition"],("active","startedAt","exobiology"))
+    elif kind=="bodyIntelligence":
+        if "bodyIntel" not in s:return {"schema":1,"connected":False}
+        result["bodyIntel"]=s["bodyIntel"]
+    else:
+        if "discoveries" not in s:return {"schema":1,"connected":False}
+        discoveries=s["discoveries"]
+        if kind=="discoveryAlerts":
+            # Keep the entire validated banner, especially phase, identity
+            # and timestamp. Log changes must never restart a banner.
+            if not discoveries.get("banner"):return {"schema":1,"connected":False}
+            result["discoveries"]={"banner":discoveries["banner"]}
+        else:
+            # The selected log is authoritative even if it is empty.
+            # Explicitly exclude banner phase and the short recent list
+            # when a full log is provided.
+            field="log" if "log" in discoveries else "events"
+            result["discoveries"]=_pick(discoveries,(field,"count"))
+    return {"schema":1,"connected":True,"survey":result}
+
 def inputs(key,frame):
     fields=PANEL_INPUTS.get(key)
     if fields is None or any(name not in KNOWN_FRAME_FIELDS for name in frame):return None
-    # The entire presentation list is deliberate: DSS also uses the presence
-    # of independent exploration/exobiology instruments to adjust its content.
+    # Keep the entire presentation list: DSS can change its own content
+    # depending on the visibility of separate exploration instruments.
     focus_key={"dss":"survey","miningCompass":"mining"}.get(key,key)
-    return tuple((name in frame,frame.get(name)) for name in COMMON+fields)+(focus_key in frame.get("activityFocus",()),)
+    common=tuple((name in frame,frame.get(name)) for name in COMMON)
+    focus=(focus_key in frame.get("activityFocus",()),)
+    if key=="dss":return common+(dss_projection(frame),)+focus
+    if key in SURVEY_INSTRUMENTS:return common+(survey_instrument_projection(frame,key),)+focus
+    return common+tuple((name in frame,frame.get(name)) for name in fields)+focus
 
 def settled(panel):
     # A fit retry clears last; an asynchronous DOM/target-animation callback
     # keeps pending true. Neither may ever be suppressed by this gate.
-    return panel.loaded and not panel.pending and panel.last is not None and not getattr(panel,"alert_pending",False)
+    if not (panel.loaded and not panel.pending and panel.last is not None
+            and not getattr(panel,"alert_pending",False)):
+        return False
+    # These two panels calculate stable zoom using their live viewport.
+    # A resize must still run their tick even if their data is unchanged.
+    if getattr(panel,"kind",None)=="exobiology":
+        geometry=(panel.view.width(),panel.view.height())
+        if min(geometry)>0 and geometry!=panel.bio_fit_geometry:return False
+    elif getattr(panel,"director_fit",None) is not None and isinstance(panel.last,dict):
+        if (panel.last.get("survey") or {}).get("director") is not None:
+            geometry=(panel.view.width(),panel.view.height())
+            if min(geometry)>0 and geometry!=panel.director_fit[0]:return False
+    return True
 
 class RenderDispatch:
     def __init__(self,*,diagnostic=False):

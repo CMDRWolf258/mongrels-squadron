@@ -3,6 +3,7 @@ import json
 import time
 import math
 from qt_live_mining import MiningPanel
+from render_dispatch import dss_projection as projection
 
 def survey_html(root):
     html = (root/"experiments/overlay-renderer/flagship-showcase.html").read_text(encoding="utf-8")
@@ -20,19 +21,6 @@ def survey_html(root):
     html = html[:start]+"renderShowcase({schema:1,connected:false});\n"+html[end:]
     return html.replace('<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
         "</style>", "html,body{overflow:hidden} .panel:not([data-director=true]) .world,.panel:not([data-director=true]) .meta{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n</style>")
-
-def projection(frame):
-    survey = frame.get("survey")
-    if frame.get("connected") is True and isinstance(survey,dict):
-        if "survey" in frame.get("presentationPanels",()):
-            survey={k:v for k,v in survey.items() if k not in ("expedition","bodyIntel","discoveries")
-                    and not (k=="overview" and "explorationSummary" in frame["presentationPanels"])
-                    and not (k=="biology" and "exobiology" in frame["presentationPanels"])}
-        if survey.get("director") is not None:
-            survey={k:v for k,v in survey.items() if k not in ("overview","biology")}
-        return {"schema":1,"connected":True,"survey":survey}
-    return {"schema":1,"connected":False}
-
 
 def compact_name(name,system):
     return name[len(system)+1:] if system and name.casefold().startswith((system+" ").casefold()) else name
