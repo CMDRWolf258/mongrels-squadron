@@ -665,3 +665,69 @@ with TemporaryDirectory() as tmp:
     assert reader.poll()["odysseyInventory"]==JournalReader(root).poll()["odysseyInventory"]==snap
     add(ody("Shutdown",6));assert reader.poll()["odysseyInventory"] is None
 print("Odyssey inventory: sidecar timing, transfer/reward guards, mission stock, deltas, mixed event review and replay passed")
+
+# Real Live startup ordering discovered in a previously supplied journal:
+# Commander, Materials, then LoadGame. Synthetic quantities/identity here.
+def startup_commander(sec, name="Synthetic", fid="F1000000"):
+    return mat_event("Commander",sec,Name=name,FID=fid)
+def startup_load(sec, name="Synthetic", fid="F1000000"):
+    return mat_event("LoadGame",sec,Commander=name,FID=fid,GameMode="Solo",Ship="Type8",ShipID=42)
+def startup_stock(sec,qty=11):
+    return mat_event("Materials",sec,Raw=[{"Name":"iron","Count":qty}],Manufactured=[],Encoded=[])
+t=MaterialInventory()
+t.observe(startup_commander(1),"Synthetic")
+t.observe(startup_stock(1),"Synthetic")
+t.observe(startup_load(2),"Synthetic")
+assert t.snapshot()["status"]=="ready" and raw_counts(t.snapshot())["iron"]["count"]==11
+t.observe(mat_event("MaterialCollected",3,Name="iron",Category="Raw",Count=1),"Synthetic")
+assert raw_counts(t.snapshot())["iron"]["count"]==12
+# No second load can carry old stock by reusing consumed startup evidence.
+t.observe(startup_load(4),"Synthetic")
+assert t.snapshot()["status"]=="waiting" and not t.snapshot()["rows"]
+# Re-login same owner with a newly observed inventory replaces, never adds.
+t.observe(startup_commander(5),"Synthetic");t.observe(startup_stock(5,4),"Synthetic")
+t.observe(startup_load(6),"Synthetic");assert raw_counts(t.snapshot())["iron"]["count"]==4
+# Invalid/missing identity, reversed timestamps, expired startup, and
+# a missing journal record cannot authorize a stale baseline.
+for cmd,load,break_gap in [(startup_commander(10),startup_load(12,fid="F2000000"),False),
+                           (startup_commander(10),startup_load(9),False),
+                           (startup_commander(10),startup_load(311),False),
+                           (startup_commander(10),startup_load(12),True),
+                           (startup_commander(10),startup_load(12,name="Other"),False)]:
+    t=MaterialInventory();t.observe(cmd,"Synthetic");t.observe(startup_stock(11),"Synthetic")
+    if break_gap:t.invalidate_continuity()
+    t.observe(load,load["Commander"])
+    assert t.snapshot()["status"]=="waiting" and not t.snapshot()["rows"]
+t=MaterialInventory();t.observe(startup_commander(1),"Synthetic");t.observe(startup_stock(1),"Synthetic")
+t.observe(mat_event("Shutdown",2),"Synthetic");t.observe(startup_load(3),"Synthetic")
+assert t.snapshot()["status"]=="waiting"
+# Partial startup snapshot cannot qualify.
+t=MaterialInventory();t.observe(startup_commander(1),"Synthetic")
+t.observe(mat_event("Materials",1,Raw=[]),"Synthetic");t.observe(startup_load(2),"Synthetic")
+assert t.snapshot()["status"]=="waiting"
+
+# Actual reader and cold reconstruction with the same event order, replay
+# across verified split parts, incremental mutation, and a journal gap.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);prefix="Journal."+base.strftime("%Y-%m-%dT%H%M%S")
+    first=root/(prefix+".01.log");second=root/(prefix+".02.log")
+    def add(path,*rows):
+        with path.open("a",encoding="utf-8") as f:
+            for row in rows:f.write(json.dumps(row)+"\n")
+    add(first,mat_event("Fileheader",0,gameversion="4.5.0.2",part=1),
+        startup_commander(1),startup_stock(1),startup_load(2),
+        mat_event("Location",3,StarSystem="Diaba",SystemAddress=12,StarPos=[0,0,0]))
+    reader=JournalReader(root);report=reader.poll()["materialInventory"]
+    assert report["status"]=="ready" and raw_counts(report)["iron"]["count"]==11
+    add(second,mat_event("Fileheader",4,gameversion="4.5.0.2",part=2),
+        mat_event("MaterialCollected",5,Name="iron",Category="Raw",Count=2))
+    report=reader.poll()["materialInventory"]
+    assert report["status"]=="ready" and raw_counts(report)["iron"]["count"]==13
+    cold=JournalReader(root)
+    for _ in range(3):replayed=cold.poll()
+    assert replayed["materialInventory"]==report
+    with second.open("a",encoding="utf-8") as f:f.write("invalid journal record\n")
+    assert reader.poll()["materialInventory"]["status"]=="review"
+    add(second,startup_stock(7,9));assert raw_counts(reader.poll()["materialInventory"])["iron"]["count"]==9
+    add(second,mat_event("Shutdown",8));assert reader.poll()["materialInventory"] is None
+print("Real-order startup materials: login baseline, one-use owner/FID window, re-login, gap and split replay passed")

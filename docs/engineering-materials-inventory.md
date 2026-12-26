@@ -109,3 +109,30 @@ there is no external exchange provider, write, trade execution, clipboard copy,
 or change to the overlay frame. The next increment is the separate Odyssey
 inventory, followed by persistent engineering wishlists and wishlist-driven
 engineer route optimization.
+
+
+## Live startup inventory correction
+
+Actual Live journal evidence shows Commander, complete Materials, then
+LoadGame (not the reverse). Scout now preserves a complete, ready Materials
+baseline during the immediately preceding same-owner startup window, qualified
+by matching commander, FID if present, ordered timestamps, and a bounded
+five-minute interval. Startup evidence is consumed once. A bare or mismatched
+LoadGame, commander change, shutdown, missing snapshot, or broken journal
+continuity never restores previous stock. Scout restart reconstructs from
+the bounded current session journal replay; an ordinary gameplay event is not
+a substitute for an initial complete snapshot. No HUD update is necessary
+for this fix.
+
+## Engineering planner workspace
+
+The approved direction is a dedicated Engineering page in standalone Scout,
+with a compact active-wishlist / materials shortage / engineer route progress
+Data Display companion. Keep blueprint selection, current and desired item
+grades, experimental/modification choices, quantities, named wishlist editing,
+aggregate requirements and engineer assignment in the full Scout workspace.
+Use the existing local authority and explicit action pattern; do not put the
+full recipe catalogue or personal wishlist into the regular fast HUD frame
+or reporting feed. Future route preview and explicit activation remain
+separate. This section defines the agreed architecture; the planner itself
+is not implemented by the startup correction.
