@@ -423,7 +423,7 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-module-host .data-module-extra.hidden{display:none!important}
 .data-module-extra .data-list{max-height:none;overflow:visible}
 .data-module-extra .data-list button{min-height:42px}
-.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders,.data-native-module#dataNativeExchange{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders,.data-native-module#dataNativeExchange,.data-native-module#dataNativeOdyssey{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .trader-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:.76rem;color:#a9c5d2}
 .trader-filters label{display:flex;align-items:center;gap:6px;min-height:34px}
 .trader-filters select{background:#0a1b25;color:#cceaf3;border:1px solid #365765;border-radius:5px;padding:6px;min-height:34px}
@@ -456,6 +456,16 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .exchange-option strong,.exchange-option small{overflow-wrap:anywhere}
 .exchange-option small{display:block;font-size:.65rem;color:#a6bdc8;margin-top:2px}
 .exchange-option-cost{text-align:right;font-weight:650;font-variant-numeric:tabular-nums;color:#9cdef0}
+/* Odyssey stock uses quantities, not fabricated per-item capacity bars. */
+.odyssey-tabs{display:flex!important;flex-wrap:wrap;gap:3px}
+.odyssey-tabs button{flex:1 1 64px}
+.odyssey-line{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,.42fr));align-items:center;gap:5px;padding:7px 2px;border-bottom:1px solid #29424c99;font-size:.76rem;color:#dceef5;font-variant-numeric:tabular-nums}
+.odyssey-line strong{overflow-wrap:anywhere}
+.odyssey-line small{display:block;font-size:.68rem;color:#a8c4ce}
+.odyssey-line .material-quantity{font-size:.76rem;white-space:normal;overflow-wrap:anywhere}
+.odyssey-head{color:#9dd5e2;font-size:.67rem;background:#132c39;position:sticky;top:0;z-index:1}
+.odyssey-head span:not(:first-child){text-align:right;overflow-wrap:anywhere}
+.odyssey-mission{color:#e2bf83!important}
 .material-controls{display:grid;gap:5px;flex:none;min-width:0;padding-bottom:5px}
 .material-controls .data-section-tabs{margin:0;gap:3px}
 .material-controls .data-section-tabs button{min-width:0;min-height:34px;font-size:.71rem;padding:4px;overflow-wrap:anywhere}
@@ -785,6 +795,13 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <button id="traderSearch" class="data-button" type="button">FIND TRADERS</button>
         <div id="traderStatus" class="material-status" role="status"></div>
       </div><div id="traderRows" class="material-scroll" aria-label="Nearest material traders"></div>
+    </div><div id="dataNativeOdyssey" class="data-native-module">
+      <div class="material-controls">
+        <div class="data-section-tabs odyssey-tabs" aria-label="Odyssey resource category"><button id="odysseyCatAll" type="button" aria-pressed="true" class="active">ALL</button><button id="odysseyCatAssets" type="button" aria-pressed="false">ASSETS</button><button id="odysseyCatGoods" type="button" aria-pressed="false">GOODS</button><button id="odysseyCatData" type="button" aria-pressed="false">DATA</button><button id="odysseyCatConsumables" type="button" aria-pressed="false">CONSUMABLES</button></div>
+        <div class="material-tools"><input id="odysseySearch" type="search" placeholder="Find resource" maxlength="100" autocomplete="off" aria-label="Search Odyssey resources"><select id="odysseySort" aria-label="Sort Odyssey resources"><option value="name">Name A–Z</option><option value="stock">Quantity: high first</option></select></div>
+        <details class="material-filter" open><summary>Stock filters</summary><fieldset><legend>Availability</legend><label><input type="checkbox" id="odysseyOwned" checked>Owned</label><label><input type="checkbox" id="odysseyEmpty">Empty</label><label><input type="checkbox" id="odysseyMission" checked>Mission items</label><label><input type="checkbox" id="odysseyUnknown">Unconfirmed</label></fieldset><button type="button" id="odysseyReset" class="data-button material-filter-reset">RESET FILTERS</button></details>
+        <div id="odysseySummary" class="material-summary" aria-live="polite"></div><div id="odysseyStatus" class="material-status" role="status"></div>
+      </div><div id="odysseyRows" class="material-scroll" aria-label="Odyssey inventory"></div>
     </div><div id="dataNativeExchange" class="data-native-module">
       <div class="material-controls">
         <div class="data-section-tabs" aria-label="Exchange category"><button id="exchangeRaw" type="button" aria-pressed="true" class="active">RAW</button><button id="exchangeManufactured" type="button" aria-pressed="false">MANUFACTURED</button><button id="exchangeEncoded" type="button" aria-pressed="false">ENCODED</button></div>
@@ -1801,7 +1818,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders",exchange:"Exchange"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders",exchange:"Material Exchange"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders",exchange:"Exchange",odyssey:"Odyssey"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders",exchange:"Material Exchange",odyssey:"Odyssey Materials"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1881,6 +1898,7 @@ function applyDataLayout(){
   setText(el("dataLayoutOpen"),"LAYOUT · "+count);
   if(dataLayoutOpen)renderDataLayoutMenu();
   if(typeof materialScope==="string")renderMaterials();
+  if(typeof odysseyScope==="string")renderOdyssey();
   if(typeof traderScope==="string")renderTraders();
 }
 function setDataFocus(key){
@@ -1923,7 +1941,8 @@ function dataProfilePresets(){
     {name:"Missions",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"missions",Target:"target",Ops:"cargo",Contact:"contact"}}},
     {name:"Engineering",layout:{visible:["System","Target","Ops"],primary:"Ops",directory:"stations",modules:{System:"directory",Target:"target",Contact:"contact",Ops:"materials"}}},
     {name:"Material Trading",layout:{visible:["System","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"contact",Ops:"materials"}}},
-    {name:"Material Exchange",layout:{visible:["System","Contact","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"materials",Ops:"exchange"}}}
+    {name:"Material Exchange",layout:{visible:["System","Contact","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"materials",Ops:"exchange"}}},
+    {name:"Odyssey Materials",layout:{visible:["System","Ops"],primary:"Ops",modules:{System:"target",Target:"directory",Contact:"contact",Ops:"odyssey"}}}
   ];
 }
 function renderDataProfiles(){
@@ -3008,6 +3027,89 @@ el("materialSearch").oninput=function(){el("dataNativeMaterials").scrollTop=0;re
 el("materialSort").onchange=function(){el("dataNativeMaterials").scrollTop=0;renderMaterials()};
 el("materialReset").onclick=resetMaterialFilters;
 
+// Private, demand-only Odyssey inventory. Keep the filter DOM and scroll stable.
+var odysseyCats={All:"all",Assets:"asset",Goods:"good",Data:"data",Consumables:"consumable"};
+var odysseyCat="All",odysseyScope="",odysseyReport=null,odysseyReceived=0,odysseyAttempt=0,odysseyPending=null,odysseyFailed=false;
+function odysseyActive(){
+  const slot=dataPanelKeys.find(k=>dataLayout.modules[k]==="odyssey");
+  return controllerTab==="data"&&!!slot&&dataLayout.visible.includes(slot)&&(!dataFocus||dataFocus===slot);
+}
+function odysseySession(){
+  const sc=dataObj(state&&state.scout);
+  return state&&state.connected&&sc.source==="standalone-scout-hud-compatibility"&&
+    typeof sc.sessionId==="string"&&sc.sessionId&&typeof sc.commander==="string"&&sc.commander&&
+    dataArray(sc.supportedCapabilities).includes("odysseyInventory")?JSON.stringify([sc.sessionId,sc.commander]):"";
+}
+function odysseyValid(report){
+  if(!report||!Array.isArray(report.rows)||report.rows.length>384)return false;
+  const locs=["locker","backpack"],keys=new Set();
+  if(!locs.every(k=>report[k]&&["waiting","review","ready"].includes(report[k].status)&&
+    (report[k].status==="waiting"?report[k].updatedAt===null:typeof report[k].updatedAt==="string"&&Number.isFinite(Date.parse(report[k].updatedAt)))))return false;
+  if(locs.every(k=>report[k].status==="waiting"))return report.rows.length===0;
+  return report.rows.length>0&&report.rows.every(r=>{
+    if(!r||typeof r.key!=="string"||! /^[a-z0-9_]{1,100}$/.test(r.key)||
+      !["asset","good","data","consumable"].includes(r.category)||typeof r.name!=="string"||!r.name.trim()||r.name.length>120)return false;
+    const key=r.category+":"+r.key;if(keys.has(key))return false;keys.add(key);
+    return locs.every(k=>[k,k+"Mission"].every(f=>report[k].status==="waiting"?r[f]===null:Number.isSafeInteger(r[f])&&r[f]>=0&&r[f]<=2147483647));
+  });
+}
+function odysseySyncScope(){
+  const scope=odysseySession();
+  if(scope!==odysseyScope){odysseyScope=scope;odysseyReport=null;odysseyReceived=odysseyAttempt=0;odysseyPending=null;odysseyFailed=false}
+  return scope;
+}
+async function refreshOdyssey(){
+  const scope=odysseySyncScope(),now=Date.now();
+  if(!scope||!odysseyActive()||odysseyPending||now-odysseyAttempt<2000)return;
+  const pending={scope};odysseyPending=pending;odysseyAttempt=now;
+  try{
+    const r=await api("/api/odyssey-inventory",undefined,2500);
+    if(odysseyPending!==pending||scope!==odysseySession())return;
+    if(r&&r.ok===true&&r.sessionId===JSON.parse(scope)[0]&&odysseyValid(r.inventory)){
+      odysseyReport=r.inventory;odysseyReceived=Date.now();odysseyFailed=false;
+    }else{odysseyReport=null;odysseyFailed=true}
+  }catch(_){if(odysseyPending===pending&&scope===odysseySession()){odysseyReport=null;odysseyFailed=true}}
+  finally{if(odysseyPending===pending)odysseyPending=null;if(odysseyActive())renderOdyssey()}
+}
+function odysseyFilterRows(report,cat,filters,query,sort){
+  const q=String(query||"").trim().toLowerCase(),ready=report.locker.status==="ready"&&report.backpack.status==="ready";
+  return report.rows.filter(r=>{
+    if(cat!=="All"&&r.category!==odysseyCats[cat]||q&&!r.name.toLowerCase().includes(q)&&!r.key.includes(q))return false;
+    const quantity=(r.locker||0)+(r.backpack||0),bound=(r.lockerMission||0)+(r.backpackMission||0);
+    return filters.owned&&quantity>0||filters.mission&&bound>0||filters.empty&&ready&&quantity===0&&bound===0||filters.unknown&&!ready&&quantity===0&&bound===0;
+  }).sort((a,b)=>(sort==="stock"?((b.locker||0)+(b.backpack||0))-((a.locker||0)+(a.backpack||0)):0)||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
+}
+function renderOdyssey(){
+  const scope=odysseySyncScope();if(!odysseyActive())return;
+  for(const cat of Object.keys(odysseyCats)){const b=el("odysseyCat"+cat);b.classList.toggle("active",cat===odysseyCat);b.setAttribute?.("aria-pressed",String(cat===odysseyCat))}
+  const r=scope&&odysseyReport&&Date.now()-odysseyReceived<6000?odysseyReport:null;
+  if(!r){
+    setText(el("odysseySummary"),"");
+    setText(el("odysseyStatus"),!state||!state.connected?"Scout disconnected.":!scope?"Update Scout to enable Odyssey inventory.":odysseyFailed?"Inventory temporarily unavailable. Retrying…":"Reading Odyssey inventory…");
+    dataSet("odysseyRows","");refreshOdyssey();return;
+  }
+  const ready=r.locker.status==="ready"&&r.backpack.status==="ready";
+  const status=["locker","backpack"].filter(k=>r[k].status!=="ready").map(k=>(k==="locker"?"Locker":"Backpack")+": "+(r[k].status==="review"?"last confirmed, awaiting refresh":"awaiting observation"));
+  setText(el("odysseyStatus"),status.join(" · "));
+  const visible=odysseyFilterRows(r,odysseyCat,{owned:el("odysseyOwned").checked,empty:el("odysseyEmpty").checked,mission:el("odysseyMission").checked,unknown:el("odysseyUnknown").checked},el("odysseySearch").value,el("odysseySort").value);
+  setText(el("odysseySummary"),visible.length+" resource types · Available stock (mission items separate)");
+  const names={asset:"Asset",good:"Good",data:"Data",consumable:"Consumable"};
+  const cell=(n,b)=>'<div class="material-quantity">'+dataFmt(n)+(b?'<small class="odyssey-mission">+'+dataFmt(b)+' mission</small>':'')+'</div>';
+  dataSet("odysseyRows",visible.length?'<div class="odyssey-line odyssey-head"><span>RESOURCE</span><span>LOCKER</span><span>PACK</span><span>TOTAL</span></div>'+visible.map(row=>{
+    return '<div class="odyssey-line"><div><strong>'+dataText(row.name)+'</strong><small>'+names[row.category]+'</small></div>'+cell(row.locker,row.lockerMission)+cell(row.backpack,row.backpackMission)+cell(ready?row.locker+row.backpack:null,0)+'</div>';
+  }).join(""):'<div class="data-sub">'+(r.rows.length?"No resources match these filters.":"Waiting for an Odyssey inventory snapshot.")+'</div>');
+  refreshOdyssey();
+}
+function resetOdyssey(){
+  odysseyCat="All";el("odysseySearch").value="";el("odysseySort").value="name";
+  for(const k of ["Owned","Mission"])el("odyssey"+k).checked=true;
+  el("odysseyEmpty").checked=false;el("odysseyUnknown").checked=false;el("dataNativeOdyssey").scrollTop=0;renderOdyssey();
+}
+Object.keys(odysseyCats).forEach(cat=>el("odysseyCat"+cat).onclick=()=>{odysseyCat=cat;el("dataNativeOdyssey").scrollTop=0;renderOdyssey()});
+["Owned","Empty","Mission","Unknown"].forEach(k=>el("odyssey"+k).onchange=renderOdyssey);
+el("odysseySearch").oninput=()=>{el("dataNativeOdyssey").scrollTop=0;renderOdyssey()};
+el("odysseySort").onchange=renderOdyssey;el("odysseyReset").onclick=resetOdyssey;
+
 // Factual Elite trader families: category, family label, IDs in G1→Gn order.
 // Individual IDs/grades must also agree with the qualified Scout inventory.
 // Special/nontradable and unknown IDs are deliberately absent.
@@ -3249,6 +3351,7 @@ el("traderRows").onclick=async function(e){
 };
 
 function renderDataModules(c,status,ship,survey,nav){
+  renderOdyssey();
   renderTraders();
   renderMaterials();
   dataPanelKeys.forEach(k=>{

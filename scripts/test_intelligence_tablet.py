@@ -367,6 +367,53 @@ def check():
         assert page.locator("#exchangePreview .exchange-card").count()==0
         assert "Scout disconnected" in page.locator("#exchangeStatus").inner_text()
         print("Exchange preset: touch selection, live preview, source reserve, shared read, stable DOM and narrow geometry passed.")
+        # Odyssey module: touch categories, independent inventory locations,
+        # no invented totals and a stable compact layout.
+        page.set_viewport_size({"width":1024,"height":768})
+        page.tap("#hudTabButton")
+        page.evaluate("""()=>{
+            const stamp=new Date().toISOString();
+            window.presentationTest.setSourceFixture({connected:true,scout:{source:"standalone-scout-hud-compatibility",
+                sessionId:"d".repeat(32),commander:"Synthetic",supportedCapabilities:["odysseyInventory"],
+                system:{name:"Test system",address:"123"}}},null);
+            window.odysseyFixture={locker:{status:"ready",updatedAt:stamp},backpack:{status:"ready",updatedAt:stamp},rows:[
+                {key:"graphene",name:"Graphene",category:"asset",locker:8,backpack:2,lockerMission:0,backpackMission:0},
+                {key:"mission",name:"Mission Data",category:"data",locker:0,backpack:0,lockerMission:3,backpackMission:0},
+                {key:"healthpack",name:"Medkit",category:"consumable",locker:1,backpack:2,lockerMission:0,backpackMission:0},
+                {key:"empty",name:"Empty Good",category:"good",locker:0,backpack:0,lockerMission:0,backpackMission:0}]};
+            window.odysseyCalls=0;
+            window.fetch=async(path)=>{
+                if(path==="/api/odyssey-inventory"){odysseyCalls++;return {ok:true,json:async()=>({ok:true,sessionId:"d".repeat(32),inventory:odysseyFixture})}}
+                return {ok:true,json:async()=>({})};
+            };
+        }""")
+        page.tap("#dataTabButton")
+        page.tap("#dataLayoutOpen")
+        page.select_option("#dataProfileSelect", label="Odyssey Materials (preset)")
+        page.tap("#dataProfileLoad")
+        page.tap("#dataLayoutClose")
+        page.wait_for_selector("#odysseyRows .odyssey-line strong")
+        assert page.locator("#odysseyRows .odyssey-line strong").count()==3
+        assert "+3 mission" in page.locator("#odysseyRows").inner_text()
+        page.tap("#dataExpandOps")
+        page.tap("#odysseyCatAssets")
+        assert page.locator("#odysseyRows .odyssey-line strong").count()==1
+        assert page.locator("#odysseyRows .odyssey-line strong").inner_text()=="Graphene"
+        page.tap("#odysseyReset")
+        page.check("#odysseyEmpty")
+        assert page.locator("#odysseyRows .odyssey-line strong").count()==4
+        page.fill("#odysseySearch","graph")
+        assert page.locator("#odysseyRows .odyssey-line strong").count()==1
+        page.evaluate("()=>{window.odyRow=document.querySelector('#odysseyRows .odyssey-line strong');renderOdyssey()}")
+        assert page.evaluate("odyRow===document.querySelector('#odysseyRows .odyssey-line strong')")
+        for width,height in [(320,768),*SIZES]:
+            page.set_viewport_size({"width":width,"height":height})
+            assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
+                document.querySelector('#dataNativeOdyssey').scrollWidth<=document.querySelector('#dataNativeOdyssey').clientWidth+1"""),(width,height)
+        page.evaluate("()=>{odysseyFixture.backpack.status='review';odysseyAttempt=0;refreshOdyssey()}")
+        page.wait_for_function("document.querySelector('#odysseyStatus').textContent.includes('last confirmed')")
+        assert "—" in page.locator("#odysseyRows").inner_text()
+        print("Odyssey preset: touch filters, independent stock, stable DOM, responsive geometry and review clearing passed.")
         assert not errors, errors
         check_overlay_layout(browser)
         browser.close()

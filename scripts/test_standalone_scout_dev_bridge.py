@@ -178,6 +178,20 @@ try:
     assert hud_request("/v1/materials")[0]==503
     hud.publish(sample)
     assert hud_request("/v1/materials")[0]==503
+    assert "odysseyInventory" in state["supportedCapabilities"] and "odysseyInventory" not in state
+    assert hud_request("/v1/odyssey-materials")[0]==503
+    material={"locker":{"status":"ready","updatedAt":now},"backpack":{"status":"waiting","updatedAt":None},"rows":[{"key":"graphene","name":"Graphene","category":"asset","locker":21,"backpack":None,"lockerMission":0,"backpackMission":None}]}
+    hud.publish({**sample,"odysseyInventory":material})
+    assert hud_request("/v1/odyssey-materials")== (200,{"ok":True,"sessionId":hud.session,"inventory":material})
+    assert "odysseyInventory" not in hud_request()[1]
+    assert hud_request("/v1/odyssey-materials?extra=1")[0]==400
+    assert hud_request("/v1/odyssey-materials",headers={"Origin":"https://example.com"})[0]==403
+    assert hud_request("/v1/odyssey-materials",method="POST")[0]==501
+    clock[0]+=6;assert hud_request("/v1/odyssey-materials")[0]==503
+    hud.publish({**sample,"odysseyInventory":material,"hudCompatibilityReady":False})
+    assert hud_request("/v1/odyssey-materials")[0]==503
+    hud.publish(sample)
+    assert hud_request("/v1/odyssey-materials")[0]==503
     receipt="/v1/state-receipt"
     assert not hud.hud_receipt
     assert hud_request(receipt)[0]==400

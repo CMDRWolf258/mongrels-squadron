@@ -592,3 +592,76 @@ with TemporaryDirectory() as tmp:
     assert snap["inventory"]["materials"] is None # existing conservative field unchanged
     add(mat_event("Shutdown",5));assert reader.poll()["materialInventory"] is None
 print("Read-only materials: normalized identities, grades, complete/empty baseline, deltas, atomic trade, uncertainty, restart replay and commander isolation passed")
+
+# Odyssey inventory: exact sidecar qualification, independent locations,
+# mission segregation, no guessed locker movements or duplicate consumption.
+from odyssey_inventory import OdysseyInventory
+from odyssey_catalogue import CATALOGUE as ODYSSEY_CATALOGUE
+assert len(ODYSSEY_CATALOGUE)==196
+def ody(k,sec,**values):return mat_event(k,sec,**values)
+def full(k,sec,components=None,items=None,data=None,consumables=None):
+    return ody(k,sec,Components=components or [],Items=items or [],Data=data or [],Consumables=consumables or [])
+def graphene(q,**extra):return {"Name":"$Graphene_Name;","Category":"$MICRORESOURCE_CATEGORY_Component;","Count":q,**extra}
+def graph(t):return next(r for r in t.snapshot()["rows"] if r["key"]=="graphene")
+def observe(t,event,cmd="Synthetic"):t.observe(event,cmd)
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);t=OdysseyInventory()
+    def side(name,event):(root/name).write_text(json.dumps(event))
+    observe(t,ody("LoadGame",1))
+    observe(t,ody("ShipLocker",2))
+    side("ShipLocker.json",full("ShipLocker",3,[graphene(20)]))
+    t.resolve(root);assert t.snapshot()["rows"]==[]
+    side("ShipLocker.json",full("ShipLocker",2,[graphene(20),graphene(3,MissionID=7)]))
+    t.resolve(root);assert graph(t)["locker"]==20 and graph(t)["lockerMission"]==3 and graph(t)["backpack"] is None
+    observe(t,ody("Backpack",3))
+    observe(t,ody("BackpackChange",4,Added=[graphene(2)]))
+    side("Backpack.json",full("Backpack",3,[graphene(4)]))
+    t.resolve(root);assert graph(t)["backpack"]==6
+    # Transfer changes backpack exactly once; locker awaits authoritative event.
+    observe(t,ody("TransferMicroResources",5,Transfers=[graphene(2,Direction="ToShipLocker")]))
+    assert graph(t)["backpack"]==4 and t.snapshot()["locker"]["status"]=="review"
+    observe(t,ody("ShipLocker",5))
+    side("ShipLocker.json",full("ShipLocker",5,[graphene(22),graphene(3,MissionID=7)]))
+    t.resolve(root);assert graph(t)["locker"]==22
+    observe(t,ody("UpgradeSuit",6,Resources=[graphene(4)]))
+    assert t.snapshot()["locker"]["status"]=="review" and graph(t)["locker"]==22
+    observe(t,ody("ShipLocker",6))
+    side("ShipLocker.json",full("ShipLocker",6,[graphene(18)]))
+    t.resolve(root);assert graph(t)["locker"]==18
+    t.resolve(root);assert graph(t)["locker"]==18
+    observe(t,ody("CollectItems",7,Name="graphene",Count=3))
+    observe(t,ody("BackpackChange",7,Added=[graphene(3)]))
+    assert graph(t)["backpack"]==7
+    observe(t,ody("BackpackChange",8,Removed=[graphene(100)]))
+    assert t.snapshot()["backpack"]["status"]=="review" and graph(t)["backpack"]==7
+    observe(t,full("Backpack",9,[graphene(7)]))
+    observe(t,ody("TransferMicroResources",10,Transfers=[graphene(1,Direction="ToShipLocker")]))
+    observe(t,ody("BackpackChange",10,Removed=[graphene(1)]))
+    assert t.snapshot()["backpack"]["status"]=="review" and graph(t)["backpack"]==6
+    observe(t,full("Backpack",11,[graphene(6)]))
+    observe(t,ody("Embark",12,SRV=False,Taxi=False,Multicrew=False))
+    assert graph(t)["backpack"]==0
+    observe(t,ody("Disembark",12));assert t.snapshot()["backpack"]["status"]=="review"
+    observe(t,ody("ShipLocker",13,Components=[]));assert t.snapshot()["locker"]["status"]=="review"
+    observe(t,ody("LoadGame",14),"Other");assert not t.snapshot()["rows"]
+    observe(t,full("ShipLocker",15,[graphene(10)]),"Other")
+    observe(t,ody("Shutdown",16),"Other");assert not t.snapshot()["rows"]
+
+# Replay of markers and queued deltas from actual reader (only latest matching sidecar).
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);path=root/("Journal."+base.strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    def add(*rows):
+        with path.open("a",encoding="utf-8") as f:
+            for row in rows:f.write(json.dumps(row)+"\n")
+    add(ody("Fileheader",0,gameversion="4.5.0.2",part=1),ody("LoadGame",1,Commander="Synthetic",GameMode="Solo",Ship="Type8",ShipID=42),
+        ody("Location",2,StarSystem="Diaba",SystemAddress=12,StarPos=[0,0,0]),ody("ShipLocker",3),ody("Backpack",4),
+        ody("BackpackChange",5,Added=[graphene(2)]))
+    (root/"ShipLocker.json").write_text(json.dumps(full("ShipLocker",3,[graphene(12)])))
+    (root/"Backpack.json").write_text(json.dumps(full("Backpack",4,[graphene(3)])))
+    reader=JournalReader(root);snap=reader.poll()["odysseyInventory"]
+    assert snap["locker"]["status"]==snap["backpack"]["status"]=="ready"
+    g=next(r for r in snap["rows"] if r["key"]=="graphene")
+    assert (g["locker"],g["backpack"])==(12,5)
+    assert reader.poll()["odysseyInventory"]==JournalReader(root).poll()["odysseyInventory"]==snap
+    add(ody("Shutdown",6));assert reader.poll()["odysseyInventory"] is None
+print("Odyssey inventory: sidecar timing, transfer/reward guards, mission stock, deltas, mixed event review and replay passed")

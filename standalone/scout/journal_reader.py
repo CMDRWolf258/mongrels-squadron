@@ -771,6 +771,11 @@ class JournalReader:
                     and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)
                     and self._clock_wait is None and live_version(self.observation.game_version)
                     and self.observation.game_mode in ("Open","Solo","Group")) else None,
+                "odysseyInventory": self.inventory.odyssey_tracker.snapshot() if (
+                    status=="observed" and not unread and self.observation.commander
+                    and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)
+                    and self._clock_wait is None and live_version(self.observation.game_version)
+                    and self.observation.game_mode in ("Open","Solo","Group")) else None,
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
