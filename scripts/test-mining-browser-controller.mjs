@@ -16,6 +16,9 @@ assert.match(script,/\/api\/mining-browser\/catalog/);
 assert.match(script,/\/api\/mining-browser\/system/);
 assert.doesNotMatch(script.slice(script.indexOf('async function pickMiningSystem'),script.indexOf('async function loadMiningBrowserCatalog')),/\/api\/site-select|\/api\/location-select/);
 const pick=(start,end)=>script.slice(script.indexOf(start),script.indexOf(end));
+// Execute the actual embedded presentation catalog in each isolated renderer harness.
+const presentationCode=pick('/* MONGREL_PRESENTATION_START */','/* MONGREL_PRESENTATION_END */');
+assert.ok(presentationCode.includes('function mongrelDisplayLabel'));
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 const elements=new Map();
 function el(id){
@@ -43,7 +46,7 @@ assert.equal(context.browserMatches('888')[0].systemName,'Old System One');
 assert.equal(context.browserMatches('UNKNOWN').length,0);
 const resultCode=pick('function renderMiningBrowseResults','async function browseSelectedMiningSystem');
 const optionCode=pick('function browseFilterOptions','function renderMiningBrowseResults');
-vm.runInContext(optionCode+resultCode+'this.renderMiningBrowseResults=renderMiningBrowseResults;this.populateMiningSignalOptions=populateMiningSignalOptions;this.populateMiningFilters=populateMiningFilters;',context);
+vm.runInContext(presentationCode+optionCode+resultCode+'this.renderMiningBrowseResults=renderMiningBrowseResults;this.populateMiningSignalOptions=populateMiningSignalOptions;this.populateMiningFilters=populateMiningFilters;',context);
 const run=(commodity='',body='',rig=0,signal='')=>{
   el('browseCommodity').value=commodity;el('browseBody').value=body;el('browseRigs').value=String(rig);el('browseSignal').value=String(signal);
   context.renderMiningBrowseResults();
@@ -141,7 +144,7 @@ test('Saved deposits collapse by commodity and preserve expansion across refresh
   const scope={el(id){return id==='sites'?node:{value:'',classList:{add(){},remove(){}}}},
     escapeHtml,escapeAttr:escapeHtml,savedDepositScope:'',savedDepositOpen:{}};
   vm.createContext(scope);
-  vm.runInContext(pick('function renderSavedDepositGroups','function browserMatches')+'this.renderSavedDepositGroups=renderSavedDepositGroups;',scope);
+  vm.runInContext(presentationCode+pick('function renderSavedDepositGroups','function browserMatches')+'this.renderSavedDepositGroups=renderSavedDepositGroups;',scope);
   const rows=[
     {id:'a',commodity:'Gold',rigs:3,latitude:12.3,longitude:42.4,signal:13},
     {id:'b',commodity:'Gold',rigs:4,latitude:12.4,longitude:42.5,signal:13},
@@ -305,7 +308,7 @@ test('Ordinary polling does not replace unchanged deposit buttons',()=>{
   const node={get innerHTML(){return html},set innerHTML(value){writes++;html=value},querySelectorAll(){return []}};
   const scope={el(){return node},escapeHtml,escapeAttr:escapeHtml,savedDepositScope:'',savedDepositOpen:{}};
   vm.createContext(scope);
-  vm.runInContext(pick('function renderSavedDepositGroups','function browserMatches')+'this.renderSavedDepositGroups=renderSavedDepositGroups;',scope);
+  vm.runInContext(presentationCode+pick('function renderSavedDepositGroups','function browserMatches')+'this.renderSavedDepositGroups=renderSavedDepositGroups;',scope);
   const rows=[{id:'one',commodity:'Monazite',rigs:4,signal:3}];
   scope.renderSavedDepositGroups(rows,3,{id:'one'},'sys|body|3');
   scope.renderSavedDepositGroups(rows,3,{id:'one'},'sys|body|3');
@@ -382,4 +385,17 @@ test('Personal sync controls require explicit consent, display last exchange and
   syncContext.renderPersonalMiningSync();assert.match(el("personalMiningDetails").textContent,/1 differing locations retained locally/);
   await syncContext.controlPersonalMining("disable");assert.deepEqual(calls.at(-1),["/api/mining-personal-sync","disable"]);
   assert.equal(el("personalMiningEnable").hidden,false);
+});
+
+test('recognized lowercase commodity displays canonically while raw filter and row identity remain intact',()=>{
+  const rows=context.miningBrowser.data.deposits;
+  const row={id:'lowercase-test',body:'Icy Test A 1',commodity:'tritium',rigs:3,signal:9,storage:'local_only'};
+  rows.push(row);
+  try{
+    const result=run('tritium');
+    assert.match(result.status,/1 matching deposits/);
+    assert.match(result.html,/Tritium · 1 deposit/);
+    assert.match(result.html,/data-browse-group="commodity:tritium"/);
+    assert.equal(row.commodity,'tritium');
+  }finally{rows.pop();run()}
 });
