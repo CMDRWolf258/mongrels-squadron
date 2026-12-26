@@ -520,7 +520,14 @@ def run_live(sidecar,layout,takeover,*,user_runtime=None):
     try:
         data=Path(os.environ.get("LOCALAPPDATA") or Path.home())/"MongrelHUD-Candidate"
         controller=hud.resource_path("controller.html").read_text(encoding="utf-8")
-        app=CandidateHud(hud.LocalStore(data/"state.json"),controller,sidecar,layout,takeover,user_runtime=user_runtime)
+        store=hud.open_local_store(data/"state.json")
+        try:
+            from studio_library import protect_existing
+            protect_existing(layout)
+        except (OSError,ValueError,TypeError,KeyError,RecursionError):
+            # Do not alter an unreadable layout or stop Scout connectivity.
+            print("Advanced saved layout recovery checkpoint unavailable",file=sys.stderr)
+        app=CandidateHud(store,controller,sidecar,layout,takeover,user_runtime=user_runtime)
         server.RequestHandlerClass=hud.make_handler(app)
         threading.Thread(target=app.poll_scout,name="CandidateHudScoutPoll",daemon=True).start()
         threading.Thread(target=server.serve_forever,name="CandidateHudController",daemon=True).start()

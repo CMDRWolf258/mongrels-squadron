@@ -1,7 +1,6 @@
 """Paired controller view and bounded edits of the actual Studio settings."""
 import studio_layout as layout
 import studio_library as library
-import studio_activity as activity
 from activity_focus import STUDIO_DIMMABLE
 
 # Stable explicit categorization; every Studio key is represented once.
@@ -30,7 +29,10 @@ def view(app,*,pending):
                 "studioMessage":controls.editor_status[:180],
                 "legacyDisabled":supervisor.legacy_hidden(),"limit":layout.UNIFIED_LIMIT}
         try:
-            saved=library.current(supervisor.path)
+            saved,recovery_pending=library.current_with_status(supervisor.path)
+            if recovery_pending:
+                result.update(available=False,error="layout_recovery_required",groups=[])
+                return result
             rows=saved["layout"]["profiles"][profile]
             result.update(configured=saved["layout"]["enabled"],revision=library.revision(saved),
                 count=sum(p["visible"] for p in rows.values()),groups=[
@@ -87,12 +89,8 @@ def apply(app,body,*,pending):
             # switches off the process: selections remain intact.
             updated={**current,"enabled":True} if body["enabled"] else current
         layout.validate_runtime_profiles(updated)
-        if updated!=current:
-            library.backup(supervisor.path,previous)
-            layout.save(supervisor.path,updated)
-        if updated_activity is not None and updated_activity!=previous["activity"]:
-            library.backup(supervisor.path,previous)
-            activity.save(supervisor.path,updated_activity)
+        library.commit(supervisor.path,previous,library.bundle(updated,previous["opacity"],
+                        updated_activity if updated_activity is not None else previous["activity"]))
         if action=="renderer":
             if body["enabled"]:
                 if not supervisor.enabled.is_set():supervisor.retry_requested.set()

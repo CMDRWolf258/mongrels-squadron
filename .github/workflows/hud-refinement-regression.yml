@@ -12,6 +12,7 @@ on:
       - 'scripts/test_surveyor_multistar_discovery.py'
       - 'scripts/test-hud-refinement-controller.mjs'
       - 'scripts/test-mining-recovery.py'
+      - 'scripts/test-hud-saved-data.py'
       - 'scripts/test-personal-mining-sync.py'
       - 'scripts/test-personal-mining-sync.mjs'
       - 'functions/api/hud/mining-personal-sync.js'
@@ -49,6 +50,7 @@ jobs:
           python scripts/test_surveyor_multistar_discovery.py
           node scripts/test-hud-refinement-controller.mjs
           python scripts/test-mining-recovery.py
+          python scripts/test-hud-saved-data.py
           python scripts/test-personal-mining-sync.py
           node --experimental-default-type=module scripts/test-personal-mining-sync.mjs
           node scripts/test-mining-browser-controller.mjs

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import ctypes
 from ctypes import wintypes
 import difflib
@@ -18,6 +19,7 @@ import ssl
 import subprocess
 import tarfile
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -2199,16 +2201,88 @@ class MiningRecovery:
         return _mining_recovery_bytes(self.archive)
 
 
+class HudStateError(OSError):
+    """A previously saved state is unavailable; never start writers on defaults."""
+    def __init__(self, path, reason, revision=None):
+        self.path, self.reason, self.revision = Path(path), reason, revision
+        super().__init__(f"HUD saved state {reason}. No reset performed: {self.path}")
+
+
+def _state_revision(path):
+    try:
+        st = path.stat()
+        return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+    except FileNotFoundError:
+        return None
+
+
+def _state_atomic_write(path, raw, *, expected=None, check=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix="."+path.name+"-", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if check and _state_revision(path) != expected:
+            raise HudStateError(path, "changed while HUD was running")
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _normalized_target_director_settings(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    return {"mode": raw.get("mode") if raw.get("mode") in ("combined","cartography","biology") else "combined",
+            "mappingCount": raw["mappingCount"] if type(raw.get("mappingCount")) is int and 1<=raw["mappingCount"]<=5 else 3,
+            "bioCount": raw["bioCount"] if type(raw.get("bioCount")) is int and 1<=raw["bioCount"]<=5 else 3,
+            "bioSort": raw.get("bioSort") if raw.get("bioSort") in ("value","signals","distance") else "value",
+            "showCompleted": raw.get("showCompleted") is True}
+
+
+_STATE_PREFERENCE_KEYS = ("profile","layout","voice","voiceProfiles","notes","missionSystem",
+                          "discoveryLogLimit","targetDirectorSettings","miningCompassMode")
+
+
+def _state_preferences(data):
+    # Deliberately excludes device authorization, telemetry/cursors, routes,
+    # delivery/report queues, mining records and personal sync consent.
+    profile = data.get("profile")
+    notes = data.get("notes")
+    mission = data.get("missionSystem")
+    voices = data.get("voiceProfiles")
+    voices = voices if isinstance(voices,dict) else {}
+    limit = str(data.get("discoveryLogLimit") or "10")
+    compass = data.get("miningCompassMode")
+    return {"profile": profile if profile in VALID_PROFILES else "combat",
+            "layout": normalized_layout(data.get("layout")),
+            "voice": normalized_voice_settings(data.get("voice")),
+            "voiceProfiles": {key:normalized_voice_settings(value) for key,value in voices.items()
+                              if isinstance(key,str) and 0<len(key)<=110 and isinstance(value,dict)},
+            "notes": notes if isinstance(notes, str) else "",
+            "missionSystem": mission if isinstance(mission, str) else "all",
+            "discoveryLogLimit": limit if limit in ("5","10","15","all") else "10",
+            "targetDirectorSettings": _normalized_target_director_settings(data.get("targetDirectorSettings")),
+            "miningCompassMode": compass if compass in ("automatic","always") else "automatic"}
+
+
 class LocalStore:
     def __init__(self, path: Path):
-        self.path = path
+        self.path = Path(path)
+        self.preferences_path = self.path.with_name(self.path.stem + "-preferences-recovery.json")
+        self.storage_problem = ""
+        self._saved_preferences = None
+        self._saved_preferences_input = None
         self.lock = threading.RLock()
         self.data: dict[str, Any] = {"profile": "combat", "sites": {}, "activeSite": None, "activeMiningLocationSignal": None, "activeMiningSiteId": None, "miningCenters": [], "deposits": [], "bounty": {"unclaimed": 0}, "eventCursor": {"sessionId": "", "seq": 0}, "layout": default_layout(), "notes": "", "missionSystem": "all", "controllerAuth": {"tokenHashes": []}, "voice": default_voice_settings(), "voiceSchedule": []}
         self.load()
-        self.mining_recovery = MiningRecovery(path)
+        try:
+            self.data["layout"] = normalized_layout(self.data.get("layout"))
+            self.data["voice"] = normalized_voice_settings(self.data.get("voice"))
+        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
+            raise HudStateError(self.path, "damaged", self._revision) from exc
+        self.mining_recovery = MiningRecovery(self.path)
         self.mining_recovery.capture(self.data)
-        self.data["layout"] = normalized_layout(self.data.get("layout"))
-        self.data["voice"] = normalized_voice_settings(self.data.get("voice"))
         auth = self.data.get("controllerAuth")
         hashes = auth.get("tokenHashes") if isinstance(auth, dict) else []
         hashes = hashes if isinstance(hashes, list) else []
@@ -2219,20 +2293,132 @@ class LocalStore:
             ][-MAX_TRUSTED_CONTROLLER_TOKENS:]
         }
 
+        if self._revision is not None:
+            self._backup_preferences()
+
     def load(self) -> None:
         try:
-            value = json.loads(self.path.read_text(encoding="utf-8"))
-            if isinstance(value, dict):
-                self.data.update(value)
-        except Exception:
-            pass
+            revision = _state_revision(self.path)
+            if revision is None:
+                # A missing file with evidence of a previous installation is
+                # not a fresh installation. Never silently discard its state.
+                evidence = (self.preferences_path, self.path.with_suffix(".tmp"),
+                            self.path.with_name(self.path.stem+"-mining-recovery.json"),
+                            self.path.with_name(self.path.stem+"-mining-recovery.previous.json"))
+                if any(_state_revision(p) is not None for p in evidence) or any(
+                        self.path.parent.glob("."+self.path.name+"-*.tmp")):
+                    raise HudStateError(self.path, "missing", None)
+                self._revision = None
+                return
+            raw = self.path.read_bytes()
+            if _state_revision(self.path) != revision:
+                raise HudStateError(self.path, "changed during load")
+        except HudStateError:
+            raise
+        except OSError as exc:
+            raise HudStateError(self.path, "unreadable") from exc
+        try:
+            def unique_pairs(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("duplicate state key")
+                    result[key] = value
+                return result
+            value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_pairs)
+            if (not isinstance(value, dict)
+                    or any(key in value and not isinstance(value[key], dict)
+                           for key in ("layout","voice","controllerAuth","eventCursor","bounty"))
+                    or any(key in value and not isinstance(value[key], list)
+                           for key in ("localMiningDeposits","localMiningCenters","deposits","miningCenters","voiceSchedule"))):
+                raise ValueError("invalid state container")
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise HudStateError(self.path, "damaged", revision) from exc
+        self._revision = revision
+        self.data.update(value)
+
+    def _backup_preferences(self):
+        # Compare only the small allowlisted projection, not the growing
+        # event/mining ledger. Do not write a second file on every event.
+        try:
+            observed = {key:self.data.get(key) for key in _STATE_PREFERENCE_KEYS}
+            if observed == self._saved_preferences_input:
+                self.storage_problem = ""
+                return
+            prefs = _state_preferences(observed)
+            if prefs != self._saved_preferences:
+                raw = json.dumps({"schema":1,"preferences":prefs}, ensure_ascii=False,
+                                 allow_nan=False, indent=2).encode("utf-8")
+                _state_atomic_write(self.preferences_path, raw)
+                self._saved_preferences = prefs
+            self._saved_preferences_input = copy.deepcopy(observed)
+            self.storage_problem = ""
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+            # The primary commit succeeded. Do not claim it failed or roll
+            # back in memory. The next successful save retries this backup.
+            self.storage_problem = "Preferences recovery backup unavailable"
+
+    @classmethod
+    def recovery_preferences(cls, error):
+        if error.reason not in ("missing", "damaged"):
+            raise error
+        path = error.path.with_name(error.path.stem+"-preferences-recovery.json")
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(value, dict) or set(value) != {"schema","preferences"}
+                or type(value["schema"]) is not int or value["schema"] != 1
+                or not isinstance(value["preferences"], dict)
+                or set(value["preferences"]) != set(_STATE_PREFERENCE_KEYS)):
+            raise ValueError("Invalid local preferences recovery copy")
+        clean = _state_preferences(value["preferences"])
+        if clean != value["preferences"]:
+            raise ValueError("Invalid local preferences recovery copy")
+        return clean
+
+    @classmethod
+    def recover_preferences(cls, error):
+        """Local desktop-confirmed recovery only; no prior authority restored."""
+        clean = cls.recovery_preferences(error)
+        path = error.path
+        if _state_revision(path) != error.revision:
+            raise HudStateError(path, "changed before recovery")
+        if error.revision is not None:
+            raw = path.read_bytes()
+            if _state_revision(path) != error.revision:
+                raise HudStateError(path, "changed before recovery")
+            # Keep exact damaged bytes, including unknown fields, in the
+            # same private folder before writing any replacement state.
+            retained = path.with_name(path.name+".damaged-"+secrets.token_hex(8))
+            _state_atomic_write(retained, raw)
+        clean["controllerAuth"] = {"tokenHashes":[]}
+        clean["voiceSchedule"] = []
+        # Recovery is not a new installation. Do not let the Advanced HUD
+        # re-import obsolete stable voice profiles after an explicit repair.
+        clean["advancedVoiceImportV1"] = True
+        _state_atomic_write(path, json.dumps(clean, ensure_ascii=False, allow_nan=False,
+                                             indent=2).encode("utf-8"),
+                            expected=error.revision, check=True)
+        return cls(path)
 
     def save(self) -> None:
         with self.lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(self.path)
+            try:
+                raw = json.dumps(self.data, ensure_ascii=False, indent=2).encode("utf-8")
+                _state_atomic_write(self.path, raw, expected=self._revision, check=True)
+            except OSError:
+                self.storage_problem = "HUD state not saved; check storage or restart HUD"
+                raise
+            try:
+                self._revision = _state_revision(self.path)
+                if self._revision is None:
+                    raise OSError("saved state unavailable")
+            except OSError:
+                # Activation has committed. Block further replacement until
+                # a fresh load verifies the file rather than reporting a false
+                # pre-commit failure to the event/permission caller.
+                self._revision = ("unverified",)
+                self.storage_problem = "HUD state committed; restart HUD to verify storage"
+                return
+            self._backup_preferences()
             self.mining_recovery.capture(self.data)
 
     def personal_mining_config(self):
@@ -6922,13 +7108,7 @@ class MongrelHudApp:
 
     def target_director_settings(self) -> dict[str, Any]:
         with self.store.lock:
-            raw = self.store.data.get("targetDirectorSettings")
-            raw = dict(raw) if isinstance(raw, dict) else {}
-        return {"mode": raw.get("mode") if raw.get("mode") in ("combined","cartography","biology") else "combined",
-                "mappingCount": raw["mappingCount"] if type(raw.get("mappingCount")) is int and 1<=raw["mappingCount"]<=5 else 3,
-                "bioCount": raw["bioCount"] if type(raw.get("bioCount")) is int and 1<=raw["bioCount"]<=5 else 3,
-                "bioSort": raw.get("bioSort") if raw.get("bioSort") in ("value","signals","distance") else "value",
-                "showCompleted": raw.get("showCompleted") is True}
+            return _normalized_target_director_settings(self.store.data.get("targetDirectorSettings"))
 
     def set_target_director_settings(self, value: Any) -> dict[str, Any]:
         if (not isinstance(value,dict) or value.get("mode") not in ("combined","cartography","biology")
@@ -11741,7 +11921,9 @@ class MongrelHudApp:
                 connected = self.snapshot.connected
                 error = self.snapshot.error
             if self.status_label:
-                self.status_label.config(text="Scout: CONNECTED" if connected else f"Scout: WAITING ({error[:45]})")
+                status = "Scout: CONNECTED" if connected else f"Scout: WAITING ({error[:45]})"
+                problem = getattr(self.store, "storage_problem", "")
+                self.status_label.config(text=status+("\n"+problem if problem else ""))
             with self.store.lock:
                 profile = str(self.store.data.get("profile", "combat"))
             if self.profile_label:
@@ -12894,6 +13076,38 @@ class HudControllerServer(ThreadingHTTPServer):
         super().server_bind()
 
 
+def open_local_store(path):
+    try:
+        return LocalStore(path)
+    except HudStateError as error:
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        try:
+            try:
+                LocalStore.recovery_preferences(error)
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+                messagebox.showerror("HUD saved state unavailable",
+                    str(error)+"\n\nExisting files were kept. Close HUD and inspect or restore the saved file.",
+                    parent=root)
+                raise SystemExit(2) from None
+            if not messagebox.askyesno("Recover HUD preferences?",
+                    str(error)+"\n\nRecover the last saved display, notes and voice preferences? "
+                    "The original damaged file will be retained. Paired devices must be paired again; "
+                    "pending actions and sharing permissions will not be restored. "
+                    "Use Mining Recovery to recover saved locations separately.", parent=root,
+                    default=messagebox.NO):
+                raise SystemExit(2) from None
+            try:
+                return LocalStore.recover_preferences(error)
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+                messagebox.showerror("HUD recovery not completed",
+                    "Could not recover preferences safely. Existing saved files were retained.",parent=root)
+                raise SystemExit(2) from None
+        finally:
+            root.destroy()
+
+
 def main(*, preview_factory=None) -> None:
     # Acquire the actual listening socket before reading saved state or
     # creating any HUD workers. A probe followed by bind would leave a race.
@@ -12907,7 +13121,7 @@ def main(*, preview_factory=None) -> None:
     try:
         controller = resource_path("controller.html").read_text(encoding="utf-8")
         data_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "MongrelHUD"
-        app = MongrelHudApp(LocalStore(data_dir / "state.json"), controller)
+        app = MongrelHudApp(open_local_store(data_dir / "state.json"), controller)
         server.RequestHandlerClass = make_handler(app)
         threading.Thread(target=app.poll_scout, name="MongrelHudScoutPoll", daemon=True).start()
         threading.Thread(target=server.serve_forever, name="MongrelHudController", daemon=True).start()

@@ -7,11 +7,12 @@ master hide retire the child. Unexpected exits are not restarted in a loop.
 from pathlib import Path
 from threading import Event,Thread,RLock
 from tempfile import TemporaryDirectory
-from studio_layout import load,save,PROFILES,PANELS
+from studio_layout import save,PROFILES,PANELS
+from studio_library import current as current_bundle
 from studio_runtime import selected_keys
-from studio_opacity import load as load_opacity,save as save_opacity
+from studio_opacity import save as save_opacity
 from live_navigation_bridge import NavigationPreview
-from studio_activity import load as load_activity,save as save_activity
+from studio_activity import save as save_activity
 
 MODE_KEYS={
     "unified":tuple(PANELS),
@@ -47,11 +48,12 @@ class StudioSupervisor:
             master=self.app.layout_snapshot().get("masterVisible") is True
         if not master or profile not in PROFILES: return None
         with self.config_lock:
-            layout=load(self.path)
+            saved=current_bundle(self.path)
+            layout=saved["layout"]
             if not layout["enabled"]: return None
             panels=layout["profiles"][profile]
-            opacity=load_opacity(self.path)
-            activity=load_activity(self.path)
+            opacity=saved["opacity"]
+            activity=saved["activity"]
             keys=selected_keys(layout,profile) if self.mode=="unified" else MODE_KEYS[self.mode]
             # Only changes affecting this mode/profile require a replacement.
             active=tuple((key,tuple(sorted(panels[key].items())),opacity[profile][key],activity[profile][key]) for key in keys

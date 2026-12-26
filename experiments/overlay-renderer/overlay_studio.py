@@ -680,22 +680,14 @@ class Studio(QWidget):
 
     def commit(self):
         try:
-            # Save the complete previous settings before any companion is
-            # changed. Library files remain separate from rollback formats.
-            before=self.baseline_bundle();after=self.draft_bundle()
-            if before!=after:
-                validate_runtime_profiles(after["layout"])
-                if library.current(self.path)!=before:
-                    raise ValueError("Saved layout changed outside Studio. Close and reopen Studio before applying edits.")
-                library.backup(self.path,before)
-            # Record only components that were successfully saved.
-            if self.draft!=self.baseline: self.baseline=save(self.path,self.draft)
-            if self.draft_opacity!=self.baseline_opacity:
-                self.baseline_opacity=save_opacity(self.path,self.draft_opacity)
-            if self.draft_activity!=self.baseline_activity:
-                self.baseline_activity=save_activity(self.path,self.draft_activity)
+            # Publish one complete settings generation. On interruption
+            # readers continue the pre-change bundle, never a half-save.
+            saved=library.commit(self.path,self.baseline_bundle(),self.draft_bundle())
+            self.baseline=saved["layout"]
+            self.baseline_opacity=saved["opacity"]
+            self.baseline_activity=saved["activity"]
         except (OSError,ValueError) as exc:
-            QMessageBox.warning(self,"Settings not fully saved",str(exc));self.refresh();return False
+            QMessageBox.warning(self,"Settings not fully saved",str(exc)+"\nIf a save was interrupted, close and reopen Studio to recover the previous complete layout.");self.refresh();return False
         self.close_guide()
         self.refresh();return True
 
@@ -730,8 +722,16 @@ def main():
     parser.add_argument("--save-close-request",type=Path,help=argparse.SUPPRESS)
     args=parser.parse_args()
     app=QApplication([])
-    try: studio=Studio(args.layout,profile=args.profile)
-    except (OSError,ValueError,TypeError) as exc:
+    try:
+        if library.requires_recovery(args.layout):
+            if QMessageBox.question(None,"Recover saved layout?",
+                    "A saved layout is incomplete or unreadable. Restore the last available validated layout, opacity and emphasis snapshot? It may be older than your latest edits. Existing files will be retained for inspection.",
+                    QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel)!=QMessageBox.StandardButton.Yes:
+                return 2
+            library.recover(args.layout)
+        studio=Studio(args.layout,profile=args.profile)
+    except (OSError,ValueError,TypeError,RecursionError) as exc:
         QMessageBox.critical(None,"Overlay Studio cannot load layout",str(exc))
         return 2
     request=args.save_close_request
