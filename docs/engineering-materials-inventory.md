@@ -36,3 +36,44 @@ and backpack resources, which are reserved for a subsequent increment.
 Future: nearest verified material traders, Odyssey assets/goods/data inventory,
 engineering blueprint requirements, and route planning that accounts for
 engineering unlocks, material deficits and observed locations.
+
+## Nearest material traders
+
+The Material Traders module is independently selectable. The Material Trading
+preset places it beside the inventory without changing the Engineering preset or
+existing saved layouts. Raw, Manufactured and Encoded searches are explicit,
+using the current qualified standalone Scout location, selectable search radius,
+and an optional large-pad requirement. Spansh's typed station search
+(`material_trader`, rather than guessing from station economy) returns stations
+sorted by distance. Only the closest 20 eligible responses are shown, with
+arrival distance and reported pad availability when known. A five-minute bounded
+cache avoids repeated identical searches. Search results are discarded if the
+commander, session, system or filters change; service availability is not
+guaranteed. Copy System is an explicit clipboard-only action, never an active
+navigation route. Provider health goes to Intelligence; no periodic trader
+provider queries or new overlay frame data.
+
+## Remaining engineering roadmap
+
+1. Material exchange calculator: explicit selected source and target, exchange
+   ratios by grade and family, stock and capacity constraints; no automatic trades.
+2. Odyssey inventory: separate locker and backpack assets, goods and data, with
+   verified snapshot/mutation semantics.
+3. **Engineering wishlists**: save multiple named plans for ship modules,
+   on-foot weapons and suits. Offer a complete versioned catalogue of applicable
+   blueprint grades, modifications, experimental effects and upgrade steps.
+   Support individual equipment, quantities, current vs desired grades, unlocks,
+   and manual edits when a loadout cannot be observed. Aggregate required
+   resources across the whole wishlist; distinguish available, required and
+   missing amounts, estimated vs known costs, and ship vs Odyssey resources.
+   Completion should be tracked against the wishlist, not a generic checklist.
+4. **Wishlist-driven engineering route**: assign wishlist work to compatible
+   engineers with required grade/modification capability and access, respecting
+   unlock and prerequisite ordering. Consolidate several tasks at one engineer
+   where possible. Preview a route from the current qualified location (or
+   explicit alternate origin) optimizing total distance and/or estimated jumps,
+   with clear unmet requirements, each stop's upgrades and material needs, and
+   optional return destination. Recalculate after wishlist changes; never
+   automatically activate routes or copy waypoints. Generic nearest-engineer
+   search is not a substitute for this workflow. Confirm the catalogue and
+   route objective before implementing these later increments.

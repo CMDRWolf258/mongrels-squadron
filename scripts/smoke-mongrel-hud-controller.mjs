@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1922,3 +1922,47 @@ console.log("✓ Selected fleet carrier identity, observed services, isolated co
   assert.match(h.node("materialStatus").textContent,/Scout disconnected/);
 }
 console.log("✓ Engineering materials: demand-only private reads, independent module, grades, quantity filters, search and scope");
+
+
+{
+  const h=harness(),c=h.controller;
+  const sc={source:"standalone-scout-hud-compatibility",commander:"Synthetic",sessionId:"a".repeat(32),system:{name:"Diaba",address:"123"}};
+  const report={ok:true,sessionId:sc.sessionId,address:"123",origin:"Diaba",kind:"Raw",radius:100,pad:"any",fetchedAt:Date.now()/1000,matches:1,partial:false,rows:[
+    {marketId:"1000",station:"<Trader Port>",system:"Sol",type:"Coriolis Starport",trader:"Raw",distance:4.2,arrival:300,pad:"Large"}]};
+  c.setState({connected:true,scout:sc});
+  c.setDataReport({name:"Diaba",address:"123",status:"available",fetchedAt:Date.now()/1000,data:{}});
+  c.setDataModule("Ops","traders");
+  c.renderTraders();
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-traders").length,0);
+  assert.equal(h.node("dataNativeTraders").parentNode,h.node("dataModuleHostOps"));
+  const search=c.searchTraders();
+  const req=h.requests.find(r=>r.path==="/api/material-traders");
+  assert.deepEqual(req.body,{kind:"Raw",radius:100,pad:"any",sessionId:sc.sessionId,address:"123"});
+  h.respond(req,null,report);
+  await search;
+  assert.match(h.node("traderRows").innerHTML,/&lt;Trader Port&gt;/);
+  assert.match(h.node("traderRows").innerHTML,/4.2 Ly/);
+  assert.equal(h.requests.filter(r=>r.path==="/api/clipboard/system").length,0);
+  c.renderTraders();
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-traders").length,1);
+  const copying=h.node("traderRows").onclick({target:{closest:()=>({dataset:{traderIndex:"0"}})}});
+  const copy=h.requests.find(r=>r.path==="/api/clipboard/system");
+  assert.deepEqual(copy.body,{action:"copy_to_pc",system:"Sol"});
+  h.respond(copy,null,{ok:true,system:"Sol"});await copying;
+  h.node("traderEncoded").onclick();
+  assert.equal(h.node("traderRows").innerHTML,"");
+  const pending=c.searchTraders();
+  const second=h.requests.filter(r=>r.path==="/api/material-traders").at(-1);
+  assert.equal(second.body.kind,"Encoded");
+  c.setState({connected:true,scout:{...sc,system:{name:"Another System",address:"456"}}});
+  c.renderTraders();
+  h.respond(second,null,{...report,kind:"Encoded",rows:[{...report.rows[0],trader:"Encoded"}]});
+  await pending;
+  assert.equal(h.node("traderRows").innerHTML,"");
+  assert.match(h.node("traderOrigin").textContent,/Another System/);
+  c.setState({connected:false,scout:sc});c.renderTraders();
+  assert.equal(h.node("traderSearch").disabled,true);
+  await c.searchTraders();
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-traders").length,2);
+}
+console.log("✓ Typed trader search: explicit request, escaped results, explicit PC copy, filter and system isolation");

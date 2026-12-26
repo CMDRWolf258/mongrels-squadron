@@ -423,7 +423,18 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-module-host .data-module-extra.hidden{display:none!important}
 .data-module-extra .data-list{max-height:none;overflow:visible}
 .data-module-extra .data-list button{min-height:42px}
-.data-native-module#dataNativeMaterials{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.trader-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:.76rem;color:#a9c5d2}
+.trader-filters label{display:flex;align-items:center;gap:6px;min-height:34px}
+.trader-filters select{background:#0a1b25;color:#cceaf3;border:1px solid #365765;border-radius:5px;padding:6px;min-height:34px}
+.trader-pad input{accent-color:#78d5eb;width:15px;height:15px}
+.trader-row{border-bottom:1px solid #29424c99;padding:8px 2px;display:grid;gap:4px;min-width:0}
+.trader-row-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;font-size:.83rem;color:#dceef5}
+.trader-row-top strong,.trader-system{overflow-wrap:anywhere}
+.trader-system{font-size:.73rem;color:#a7cbdc;margin-top:3px}
+.trader-distance{font-weight:650;color:#9cdef0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trader-row-bottom{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:.72rem;color:#a1b9c5}
+.trader-copy{min-height:32px;font-size:.68rem;padding:4px 8px}
 .material-controls{display:grid;gap:5px;flex:none;min-width:0;padding-bottom:5px}
 .material-controls .data-section-tabs{margin:0;gap:3px}
 .material-controls .data-section-tabs button{min-width:0;min-height:34px;font-size:.71rem;padding:4px;overflow-wrap:anywhere}
@@ -745,6 +756,14 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <div class="material-summary" id="materialSummary" aria-live="polite"></div><div class="material-status" id="materialStatus" role="status"></div>
       </div>
       <div class="material-scroll" id="materialRows" aria-label="Engineering material inventory"></div>
+    </div><div id="dataNativeTraders" class="data-native-module">
+      <div class="material-controls">
+        <div class="data-section-tabs" aria-label="Material trader category"><button id="traderRaw" type="button" aria-pressed="true" class="active">RAW</button><button id="traderManufactured" type="button" aria-pressed="false">MANUFACTURED</button><button id="traderEncoded" type="button" aria-pressed="false">ENCODED</button></div>
+        <div class="data-sub" id="traderOrigin"></div>
+        <div class="trader-filters"><label>Radius<select id="traderRadius" aria-label="Trader search radius"><option value="25">25 Ly</option><option value="50">50 Ly</option><option value="100" selected>100 Ly</option><option value="250">250 Ly</option><option value="500">500 Ly</option></select></label><label class="trader-pad"><input type="checkbox" id="traderLarge">Large pad only</label></div>
+        <button id="traderSearch" class="data-button" type="button">FIND TRADERS</button>
+        <div id="traderStatus" class="material-status" role="status"></div>
+      </div><div id="traderRows" class="material-scroll" aria-label="Nearest material traders"></div>
     </div></div><div class="data-footer">READ ONLY · SPANSH / SCOUT · Report age may differ from retrieval age · − Hide · ⛶ Expand · Layout restores panels</div>
   </section>
   <div id="dataOverlay" class="data-overlay hidden" role="dialog" aria-modal="true" aria-label="Directory detail"><div class="data-detail"><div class="data-detail-head"><div class="data-kicker">MONGREL // OBJECT INTELLIGENCE</div><div class="data-detail-actions"><button id="dataPin" class="data-button" type="button">PIN TO TARGET</button><button id="dataClose" class="data-button" type="button">CLOSE</button></div></div><div id="dataDetail"></div></div></div>
@@ -1750,7 +1769,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1830,6 +1849,7 @@ function applyDataLayout(){
   setText(el("dataLayoutOpen"),"LAYOUT · "+count);
   if(dataLayoutOpen)renderDataLayoutMenu();
   if(typeof materialScope==="string")renderMaterials();
+  if(typeof traderScope==="string")renderTraders();
 }
 function setDataFocus(key){
   if(key&&!dataLayout.visible.includes(key))return;
@@ -1869,7 +1889,8 @@ function dataProfilePresets(){
     {name:"Context Intelligence",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"context",Target:"target",Ops:"operations",Contact:"contact"}}},
     {name:"Navigation",layout:{visible:["System","Target","Ops"],primary:"Target",modules:{System:"context",Target:"target",Ops:"route",Contact:"contact"}}},
     {name:"Missions",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"missions",Target:"target",Ops:"cargo",Contact:"contact"}}},
-    {name:"Engineering",layout:{visible:["System","Target","Ops"],primary:"Ops",directory:"stations",modules:{System:"directory",Target:"target",Contact:"contact",Ops:"materials"}}}
+    {name:"Engineering",layout:{visible:["System","Target","Ops"],primary:"Ops",directory:"stations",modules:{System:"directory",Target:"target",Contact:"contact",Ops:"materials"}}},
+    {name:"Material Trading",layout:{visible:["System","Ops"],primary:"Ops",modules:{System:"traders",Target:"target",Contact:"contact",Ops:"materials"}}}
   ];
 }
 function renderDataProfiles(){
@@ -2951,7 +2972,93 @@ el("materialSearch").oninput=function(){el("dataNativeMaterials").scrollTop=0;re
 el("materialSort").onchange=function(){el("dataNativeMaterials").scrollTop=0;renderMaterials()};
 el("materialReset").onclick=resetMaterialFilters;
 
+// Explicit typed station search; no provider traffic from telemetry or layout renders.
+var traderKind="Raw",traderScope="",traderReport=null,traderPending=null,traderError="",traderCopyNotice="";
+function traderActive(){
+  const slot=dataPanelKeys.find(k=>dataLayout.modules[k]==="traders");
+  return controllerTab==="data"&&!!slot&&dataLayout.visible.includes(slot)&&(!dataFocus||dataFocus===slot);
+}
+function traderContext(){
+  const sc=dataObj(state&&state.scout),sys=dataObj(sc.system),address=String(sys.address||"");
+  if(!state?.connected||sc.source!=="standalone-scout-hud-compatibility"||!sc.sessionId||!sc.commander||
+      !/^[1-9][0-9]{0,19}$/.test(address)||typeof sys.name!=="string"||!sys.name.trim())return null;
+  return {sessionId:sc.sessionId,commander:sc.commander,address,origin:sys.name,
+    kind:traderKind,radius:Number(el("traderRadius").value||100),pad:el("traderLarge").checked?"large":"any"};
+}
+function traderSync(){
+  const ctx=traderContext(),key=ctx?JSON.stringify(ctx):"";
+  if(key!==traderScope){traderScope=key;traderReport=null;traderError="";traderCopyNotice=""}
+  return ctx;
+}
+function traderValid(r,c){
+  if(!r||r.ok!==true||r.sessionId!==c.sessionId||r.address!==c.address||r.origin!==c.origin||
+     r.kind!==c.kind||r.radius!==c.radius||r.pad!==c.pad||!Number.isFinite(r.fetchedAt)||
+     r.fetchedAt<=0||r.fetchedAt>Date.now()/1000+60||typeof r.partial!=="boolean"||
+     !Number.isInteger(r.matches)||!Array.isArray(r.rows)||r.rows.length>20||r.matches<r.rows.length||r.matches>100)return false;
+  const seen=new Set();
+  return r.rows.every((v,i)=>{
+    if(!v||typeof v.marketId!=="string"||!/^[1-9][0-9]{0,19}$/.test(v.marketId)||seen.has(v.marketId)||
+       ![v.station,v.system,v.type,v.pad].every(x=>typeof x==="string"&&x.trim()&&x.length<=160)||
+       v.trader!==c.kind||!Number.isFinite(v.distance)||v.distance<0||v.distance>c.radius||
+       (i>0&&r.rows[i-1].distance>v.distance)||!(v.arrival===null||Number.isFinite(v.arrival)&&v.arrival>=0)||
+       (c.pad==="large"&&v.pad!=="Large"))return false;
+    seen.add(v.marketId);return true;
+  });
+}
+function renderTraders(){
+  const ctx=traderSync();
+  if(!traderActive())return;
+  ["Raw","Manufactured","Encoded"].forEach(k=>{const b=el("trader"+k);b.classList.toggle("active",k===traderKind);b.setAttribute?.("aria-pressed",String(k===traderKind));b.disabled=!!traderPending});
+  el("traderRadius").disabled=el("traderLarge").disabled=!!traderPending;
+  el("traderSearch").disabled=!ctx||!!traderPending;
+  setText(el("traderOrigin"),ctx?"From "+ctx.origin:"Current system unavailable");
+  const r=ctx?traderReport:null;
+  let status=!ctx?"Waiting for Scout location.":traderPending?"Searching nearby "+traderKind.toLowerCase()+" traders…":traderError||
+    (!r?"Choose a category and search.":r.rows.length?[
+      r.matches+" matching station"+(r.matches===1?"":"s"),r.matches>20?"Showing closest 20":"",
+      r.partial?"Some records excluded or results capped":"", Date.now()/1000-r.fetchedAt>300?"Search is over 5 minutes old; search again":"",
+      traderCopyNotice||"Reported service · Verify availability in Elite"
+    ].filter(Boolean).join(" · "):"No matching traders in this radius. Try a wider search.");
+  setText(el("traderStatus"),status);
+  dataSet("traderRows",r&&r.rows.length?r.rows.map((v,i)=>
+    '<div class="trader-row"><div class="trader-row-top"><div><strong>'+dataText(v.station)+'</strong><div class="trader-system">'+dataText(v.system)+'</div></div><div class="trader-distance">'+dataFmt(v.distance," Ly")+'</div></div>'+
+    '<div class="trader-row-bottom"><div class="material-line-meta"><span class="material-grade">'+dataText(v.trader)+'</span><small>'+dataText(v.type)+' · '+dataText(v.pad==="Large"||v.pad==="Medium"||v.pad==="Small"?v.pad+" pad":v.pad)+(v.arrival===null?"":" · "+dataFmt(v.arrival," Ls"))+'</small></div>'+
+    '<button type="button" class="data-button trader-copy" data-trader-index="'+i+'">COPY SYSTEM</button></div></div>'
+  ).join(""):"");
+}
+async function searchTraders(){
+  const ctx=traderSync();
+  if(!ctx||!traderActive()||traderPending)return;
+  const pending={key:traderScope};traderPending=pending;traderError="";traderCopyNotice="";traderReport=null;renderTraders();
+  try{
+    const r=await api("/api/material-traders",{kind:ctx.kind,radius:ctx.radius,pad:ctx.pad,sessionId:ctx.sessionId,address:ctx.address},30000);
+    traderSync();
+    if(traderPending!==pending||traderScope!==pending.key)return;
+    if(!traderValid(r,ctx))throw Error("invalid trader report");
+    traderReport=r;
+  }catch(e){
+    traderSync();
+    if(traderScope===pending.key)traderError=e.code==="trader_origin_changed"?"Location changed. Search again.":e.code==="trader_search_in_progress"?"A trader search is already in progress. Try again shortly.":"Trader lookup unavailable. Try again.";
+  }finally{
+    if(traderPending===pending)traderPending=null;
+    renderTraders();
+  }
+}
+["Raw","Manufactured","Encoded"].forEach(k=>el("trader"+k).onclick=function(){traderKind=k;renderTraders()});
+el("traderRadius").onchange=el("traderLarge").onchange=renderTraders;
+el("traderSearch").onclick=searchTraders;
+el("traderRows").onclick=async function(e){
+  const button=e.target.closest?.("[data-trader-index]"),ctx=traderSync();
+  const row=button&&ctx&&traderActive()&&traderReport?.rows[Number(button.dataset.traderIndex)];
+  if(!row)return;
+  const key=traderScope;
+  try{await api("/api/clipboard/system",{action:"copy_to_pc",system:row.system});if(traderScope===key)traderCopyNotice="Copied "+row.system+" to PC"}
+  catch(_){if(traderScope===key)traderCopyNotice="Could not copy system to PC"}
+  renderTraders();
+};
+
 function renderDataModules(c,status,ship,survey,nav){
+  renderTraders();
   renderMaterials();
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k];
