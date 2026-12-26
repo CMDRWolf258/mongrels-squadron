@@ -3,6 +3,7 @@ import { readActiveRoute } from '../../../lib/scout-route.js';
 import { buildMissionControlData } from '../../../lib/bgs-operations.js';
 import { readDailyOrderTimingControl } from '../../../lib/daily-order-cycle.js';
 import { readScoutSnapshots } from '../../../lib/scout-jobs.js';
+import { summarizeScoutBgs } from '../../../lib/scout-bgs-display.js';
 import { listOrderPublications } from '../../../lib/order-history.js';
 import { readCurrentOrderCycle } from '../../../lib/order-activity.js';
 import { buildOrderProgressForHud } from '../operations/order-reports.js';
@@ -121,7 +122,7 @@ export async function buildHudFeed(request,env,auth){
       acknowledgedAt:alert.acknowledgedAt||ackState.acks[alert.id]||null,
     }));
 
-  return{
+  const result={
     ok:true,
     generatedAt:new Date().toISOString(),
     viewer:{userId:auth.ownerId,commander:auth.ownerCommander||auth.label||'',spokenName:auth.ownerSpokenName||'',access},
@@ -135,9 +136,13 @@ export async function buildHudFeed(request,env,auth){
     mission:summarizeMission(mission,currentOrders,orderProgress),
     trade:summarizeTrades(routes),
     scout:summarizeScoutBoard(scoutBoard),
+    bgsIntelligence:summarizeScoutBgs(await scoutSnapshots),
     alerts,
     unacknowledgedCount:alerts.filter(alert=>!alert.acknowledged).length,
   };
+  // Never displace the existing authenticated feed with an optional block.
+  if(result.bgsIntelligence.length&&new TextEncoder().encode(JSON.stringify(result)).length>2*1024*1024)result.bgsIntelligence=[];
+  return result;
 }
 
 

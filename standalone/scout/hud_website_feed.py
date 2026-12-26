@@ -110,6 +110,72 @@ def dialogue(row):
     }
     return out
 
+def project_scout_bgs(value, now=None):
+    """Only approved, bounded system intel; optional so older feeds still work."""
+    now=now or datetime.now(timezone.utc)
+    if not isinstance(value,list) or len(value)>128:
+        return []
+    result=[]
+    seen=set()
+    for row in value:
+        if not isinstance(row,dict):
+            continue
+        name,address,updated=row.get("name"),row.get("address"),row.get("updatedAt")
+        if (not isinstance(name,str) or not name.strip() or len(name)>140
+                or not isinstance(address,str) or not address.isascii() or not address.isdecimal()
+                or len(address)>16 or not 0<int(address)<=2**53-1 or str(int(address))!=address
+                or not isinstance(updated,str) or len(updated)>64):
+            continue
+        observed=stamp(updated)
+        if observed is None or observed>now:
+            continue
+        key=(address,name.casefold())
+        if key in seen:
+            continue
+        seen.add(key)
+        entry=fields(row,"name address updatedAt security government controllingFaction")
+        population=row.get("population")
+        if type(population) is int and 0<=population<=2**53-1:
+            entry["population"]=population
+        entry["factions"]=[]
+        entry["bgsFactionsKnown"]=False
+        raw=row.get("factions")
+        if row.get("bgsFactionsKnown") is True and isinstance(raw,list) and 1<=len(raw)<=20:
+            factions=[]
+            names=set()
+            for f in raw:
+                if not isinstance(f,dict):
+                    break
+                n=f.get("name")
+                inf=f.get("influence")
+                if (not isinstance(n,str) or not n.strip() or len(n)>120 or n.casefold() in names
+                        or type(inf) not in (int,float) or not math.isfinite(inf) or not 0<=inf<=100):
+                    break
+                names.add(n.casefold())
+                values={k:f.get(k) for k in ("states","pending","recovering")}
+                if any(not isinstance(v,list) or len(v)>12 or any(not isinstance(x,str) or not x or len(x)>80 for x in v) for v in values.values()):
+                    break
+                factions.append({**fields(f,"name state government","influence"),**values})
+            if len(factions)==len(raw) and "regiment of imperial mongrels" in names and abs(sum(f["influence"] for f in factions)-100)<=1:
+                entry["factions"]=factions
+                entry["bgsFactionsKnown"]=True
+        result.append(entry)
+    return result if len(json.dumps(result,ensure_ascii=True,allow_nan=False).encode("ascii"))<=192*1024 else []
+
+
+def scope_scout_bgs(feed,state):
+    """Send at most the two relevant observations to the one-second HUD state."""
+    if not isinstance(feed,dict):
+        return feed
+    current=state.get("system") or {}
+    target=(state.get("status") or {}).get("destination") or {}
+    def scope(name,address):
+        return (name.casefold(),str(address)) if isinstance(name,str) and name and address else None
+    keys={scope(current.get("name"),current.get("address")),scope(target.get("name"),target.get("systemAddress"))}-{None}
+    data=feed.get("bgsIntelligence") or []
+    return {**feed,"bgsIntelligence":[r for r in data if isinstance(r,dict) and scope(r.get("name"),r.get("address")) in keys][:2]}
+
+
 def project_hud_feed(data,owner,commander,now=None):
     try:
         if not isinstance(data,dict):
@@ -133,6 +199,7 @@ def project_hud_feed(data,owner,commander,now=None):
                 "alerts":rows(data["alerts"],40,lambda row:fields(row,
                     "id type severity title detail createdAt acknowledgedAt source indicator","","acknowledged")),
                 **fields(data,"carrierDialogueUpdatedAt","unacknowledgedCount")}
+        result["bgsIntelligence"]=project_scout_bgs(data.get("bgsIntelligence"),now)
         library=data.get("carrierDialogue",{})
         if not isinstance(library,dict):
             raise ValueError("invalid dialogue")
@@ -144,6 +211,9 @@ def project_hud_feed(data,owner,commander,now=None):
             if nav is not None:
                 result["navigationRoute"]=nav
         raw=json.dumps(result,ensure_ascii=True,allow_nan=False).encode("ascii")
+        if len(raw)>MAX_FEED_BYTES and result["bgsIntelligence"]:
+            result["bgsIntelligence"]=[]
+            raw=json.dumps(result,ensure_ascii=True,allow_nan=False).encode("ascii")
         if len(raw)>MAX_FEED_BYTES:
             return "feed_too_large",None
         return "ok",result

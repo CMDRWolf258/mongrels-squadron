@@ -1703,7 +1703,7 @@ el("deckControls").onclick=async function(e){
 };
 
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
-var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteLastAttempt=0;
+var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
 var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
@@ -2186,11 +2186,11 @@ function dataDisplayNotice(source,report,connected,loading){
   return "Awaiting data";
 }
 function dataPartialNote(report){
-  return report.partial?'<div class="data-sub">Partial coverage · '+(report.source==="EliteHub Vault"?"Complete directory unavailable. ":"")+'Missing records do not mean absent.</div>':"";
+  return report.partial?'<div class="data-sub">Partial coverage · '+(["EliteHub Vault","Squadron Scout"].includes(report.source)?"Complete directory unavailable. ":"")+'Missing records do not mean absent.</div>':"";
 }
 function intelSourceNote(meta,label){
   var t=dataBgsDate(meta.updatedAt),known=Number.isFinite(t),date=known?new Date(t).toISOString():"";
-  return '<div class="intel-data-source'+(known&&Date.now()-t>=86400000?" data-bgs-stale":"")+'"><strong>'+dataText(label)+'</strong> · '+dataText(meta.source||"Unknown source")+' · '+dataText(known?(meta.source==="Local journal"?"Observed ":"Record ")+mongrelDisplayTime(date)+" ("+intelAge(date)+")": "Record time unknown")+'</div>';
+  return '<div class="intel-data-source'+(known&&Date.now()-t>=86400000?" data-bgs-stale":"")+'"><strong>'+dataText(label)+'</strong> · '+dataText(meta.source||"Unknown source")+' · '+dataText(known?(["Local journal","Squadron Scout"].includes(meta.source)?"Observed ":"Record ")+mongrelDisplayTime(date)+" ("+intelAge(date)+")": "Record time unknown")+'</div>';
 }
 function intelReportSource(scope,name,source,report){
   var fields=dataBgsFields(report),groups=new Map();
@@ -2268,10 +2268,20 @@ function pinnedDataTarget(c){
   // explicitly labelled as a cached selection, never a live game target.
   return {entry:entry||dataPinned.entry,kind:dataPinned.kind,cached:!entry};
 }
+function dataSquadObservation(sc,name,address){
+  if(dataObj(sc.siteFeedStatus).ok!==true)return "";
+  var feed=dataObj(sc.siteFeed),generated=Date.parse(feed.generatedAt);
+  if(!Number.isFinite(generated)||Date.now()-generated>300000||generated-Date.now()>5000)return "";
+  var report=dataArray(feed.bgsIntelligence).find(r=>r&&r.address===address&&String(r.name||"").toLowerCase()===String(name||"").toLowerCase());
+  return report&&Number.isFinite(dataBgsDate(report.updatedAt))?report.updatedAt:"";
+}
+function dataCurrentObservation(c){
+  return (dataObservation(c,"journalSystem").timestamp||"")+"|"+dataSquadObservation(c.sc,c.sys.name,c.addr);
+}
 async function refreshDataDisplay(force){
   if(controllerTab!=="data"||dataLoading||!(state&&state.connected))return;
   var c=dataCurrent();if(!c.addr)return;
-  var now=Date.now(),observed=dataObservation(c,"journalSystem").timestamp||"";
+  var now=Date.now(),observed=dataCurrentObservation(c);
   if(!force&&c.addr===dataRequestedAddress&&observed===dataRequestedObservation&&now-dataLastAttempt<300000)return;
   if(force&&c.addr===dataRequestedAddress&&now-dataLastAttempt<30000)return;
   dataRequestedAddress=c.addr;dataRequestedObservation=observed;dataLastAttempt=now;dataLoading=true;
@@ -2290,9 +2300,9 @@ function dataRemoteMatches(r,selection){
 async function refreshDataRemote(force){
   if(controllerTab!=="data"||dataRemoteLoading||!(state&&state.connected)||dataPinned||!dataLayout.visible.some(k=>dataLayout.modules[k]==="target"))return;
   var selection=dataRemoteSelection();if(!selection)return;
-  var now=Date.now();
-  if(selection.key===dataRemoteRequestedKey&&now-dataRemoteLastAttempt<(force?30000:300000))return;
-  dataRemoteRequestedKey=selection.key;dataRemoteLastAttempt=now;dataRemoteLoading=true;
+  var now=Date.now(),observed=dataSquadObservation(dataCurrent().sc,selection.name,selection.address);
+  if(selection.key===dataRemoteRequestedKey&&(force||observed===dataRemoteRequestedObservation)&&now-dataRemoteLastAttempt<(force?30000:300000))return;
+  dataRemoteRequestedKey=selection.key;dataRemoteRequestedObservation=observed;dataRemoteLastAttempt=now;dataRemoteLoading=true;
   try{
     var r=await api("/api/data-display?target=1"+(force?"&refresh=1":"")),current=dataRemoteSelection();
     if(current&&current.key===selection.key){

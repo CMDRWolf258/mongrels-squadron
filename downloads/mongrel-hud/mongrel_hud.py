@@ -4412,17 +4412,70 @@ def cached_display_vault(app, name, address):
     return result["data"],result["status"]
 
 
+def squad_display_bgs(scout, name, address):
+    """A detached, exact-system observation from the existing authorized feed."""
+    feed=scout.get("siteFeed")
+    if not isinstance(feed,dict) or (scout.get("siteFeedStatus") or {}).get("ok") is not True:
+        return None
+    generated=display_service_time(feed.get("generatedAt"))
+    now=datetime.now(timezone.utc)
+    if generated is None or not -5<=(now-generated).total_seconds()<=300:
+        return None
+    rows=feed.get("bgsIntelligence")
+    if not isinstance(rows,list) or len(rows)>128:
+        return None
+    for row in rows:
+        if (not isinstance(row,dict) or row.get("address")!=address
+                or display_text(row.get("name")).casefold()!=name.casefold()
+                or display_bgs_time(row.get("updatedAt")) is None):
+            continue
+        stamp=row["updatedAt"]
+        report={"name":name,"address":address,"source":"Squadron Scout","updatedAt":stamp,
+                "population":display_bgs_population(row.get("population")),"partial":True,
+                "stations":[],"bodies":[],"factions":[],
+                **{k:display_text(row.get(k)) for k in ("security","government","controllingFaction")}}
+        values=row.get("factions")
+        if row.get("bgsFactionsKnown") is True and isinstance(values,list) and 1<=len(values)<=20:
+            factions=[]
+            seen=set()
+            for f in values:
+                if not isinstance(f,dict):
+                    break
+                n=display_text(f.get("name"))
+                v=display_number(f.get("influence"))
+                if not n or n.casefold() in seen or v is None or not 0<=v<=100:
+                    break
+                seen.add(n.casefold())
+                states={k:f.get(k) for k in ("states","pending","recovering")}
+                if any(not isinstance(arr,list) or len(arr)>12 or any(not display_text(x) for x in arr) for arr in states.values()):
+                    break
+                factions.append({"name":n,"influence":v,"state":display_text(f.get("state")),
+                    "government":display_text(f.get("government")),"source":"Squadron Scout","updatedAt":stamp,**states})
+            if len(factions)==len(values) and "regiment of imperial mongrels" in seen and abs(sum(f["influence"] for f in factions)-100)<=1:
+                report.update(factions=sorted(factions,key=lambda f:-f["influence"]),bgsFactionsKnown=True)
+        return report
+    return None
+
+
 def project_display_bgs(response, scout, name, address, target):
-    if target:
-        return response
+    squad=squad_display_bgs(scout,name,address)
+    local=None if target else local_display_directory(scout,name,address)
     if response.get("data") and response.get("status") != "local":
-        merged = merge_display_bgs(response["data"],local_display_bgs(scout,name,address))
-        if merged.get("partial"):
-            local=local_display_directory(scout,name,address)
-            if local:
+        merged=merge_display_bgs(response["data"],squad)
+        if not target:
+            merged=merge_display_bgs(merged,local_display_bgs(scout,name,address))
+            if merged.get("partial") and local:
                 merged={**merged,"stations":local["stations"],"bodies":local["bodies"]}
         return {**response,"data":merged}
-    local = local_display_directory(scout,name,address)
+    if squad:
+        merged=squad
+        if not target:
+            merged=merge_display_bgs(merged,local_display_bgs(scout,name,address))
+            if local:
+                merged={**merged,"stations":local["stations"],"bodies":local["bodies"]}
+        return {**response,"status":"squad","source":"Squadron Scout","data":merged,"fetchedAt":None}
+    if target:
+        return response
     if local:
         return {**response,"status":"local","source":"Local journal","data":local,"fetchedAt":None}
     return {**response,"status":"unavailable","source":"Spansh","data":None}
