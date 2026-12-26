@@ -573,6 +573,123 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.assertTrue(self.app.mining_status["ok"])
             self.assertEqual(self.app.mining_status["depositsCheckedAt"],stamp)
 
+    def test_periodic_identical_centers_do_not_rewrite_store(self):
+        # A minute-by-minute identical response updates freshness, not the
+        # entire disk-backed HUD store or its recovery archive.
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[CENTER]):
+            with patch.object(self.app.store,"save",wraps=self.app.store.save) as save:
+                self.assertTrue(self.app._refresh_mining_data_once(deposits_due=False))
+                self.assertEqual(save.call_count,1)
+                prior=list(self.app.store.data["miningCenters"])
+                for _ in range(3):
+                    self.assertTrue(self.app._refresh_mining_data_once(deposits_due=False))
+                self.assertEqual(save.call_count,1)
+        changed={**CENTER,"latitude":-22.8}
+        with patch.object(self.app,"_load_mining_bridge_payload",return_value=[changed]):
+            with patch.object(self.app.store,"save",side_effect=OSError("storage temporarily busy")):
+                self.assertFalse(self.app._refresh_mining_data_once(deposits_due=False))
+            self.assertEqual(self.app.store.data["miningCenters"],prior)
+            with patch.object(self.app.store,"save",wraps=self.app.store.save) as save:
+                self.assertTrue(self.app._refresh_mining_data_once(deposits_due=False))
+                self.assertEqual(save.call_count,1)
+            self.assertEqual(self.app.store.data["miningCenters"][0]["latitude"],-22.8)
+
+    def test_state_transport_retry_never_renews_or_overrides_authority(self):
+        old={**STATE,"sessionId":"old"}
+        new={**STATE,"sessionId":"new"}
+        self.app.snapshot=hud.ScoutSnapshot(old,True,"")
+        self.app.last_scout_success_monotonic=hud.time.monotonic()
+        original=self.app.last_scout_success_monotonic
+        with patch.object(hud.urllib.request,"urlopen",
+                          side_effect=[urllib.error.URLError(TimeoutError("busy")),Response(new)]) as read:
+            self.assertEqual(self.app._read_scout_state(),new)
+            self.assertEqual([call.kwargs["timeout"] for call in read.call_args_list],[1.0,.35])
+        # The request helper does not alter snapshot identity or freshness.
+        self.assertEqual(self.app.snapshot.data,old)
+        self.assertEqual(self.app.last_scout_success_monotonic,original)
+        self.assertEqual(self.app._scout_poll_counts,{"transportRetries":1,"transportRecovered":1})
+        with patch.object(hud.urllib.request,"urlopen",
+                          side_effect=[ConnectionResetError("busy"),Response(new)]), \
+             patch.object(self.app,"poll_scout_events") as received, \
+             patch.object(hud.time,"sleep",side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):
+                self.app.poll_scout()
+        self.assertTrue(self.app.snapshot.connected)
+        self.assertEqual(self.app.snapshot.data,new)
+        self.assertGreaterEqual(self.app.last_scout_success_monotonic,original)
+        received.assert_called_once_with(new)
+        unavailable=urllib.error.HTTPError(hud.SCOUT_STATE_URL,503,"Unavailable",Message(),io.BytesIO(b"{}"))
+        for error in (unavailable, urllib.error.URLError(ConnectionRefusedError("closed")), ValueError("bad JSON")):
+            with patch.object(hud.urllib.request,"urlopen",side_effect=error) as read:
+                with self.assertRaises(type(error)):
+                    self.app._read_scout_state()
+                self.assertEqual(read.call_count,1)
+        self.app.last_scout_success_monotonic=hud.time.monotonic()-3
+        with patch.object(hud.urllib.request,"urlopen",side_effect=TimeoutError("expired")) as read:
+            with self.assertRaises(TimeoutError):
+                self.app._read_scout_state()
+            self.assertEqual(read.call_count,1)
+        # Two interrupted reads still invalidate immediately through the
+        # normal polling loop. An explicit 503 does so without any retry.
+        for failures,attempts in (([TimeoutError("one"),TimeoutError("two")],2),([unavailable],1)):
+            self.app.snapshot=hud.ScoutSnapshot(old,True,"")
+            self.app.last_scout_success_monotonic=hud.time.monotonic()
+            stamp=self.app.last_scout_success_monotonic
+            with patch.object(hud.urllib.request,"urlopen",side_effect=failures) as read, \
+                 patch.object(hud.time,"sleep",side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    self.app.poll_scout()
+            self.assertFalse(self.app.snapshot.connected)
+            self.assertEqual(self.app.last_scout_success_monotonic,stamp)
+            self.assertEqual(read.call_count,attempts)
+
+    def test_slow_travel_event_burst_yields_to_live_state_without_event_loss(self):
+        # One normally sized queue would take over 10 seconds of simulated
+        # checkpoint latency. Exercise the real poll and durable cursor,
+        # including transition events and one bounty, not an alternate queue.
+        clock=[100.0]
+        session="travel"
+        state={**STATE,"sessionId":session}
+        events=[{"sessionId":session,"seq":i,"type":
+                 "travel.supercruise_entry" if i%2 else "travel.supercruise_exit"}
+                for i in range(1,41)]
+        events[-1].update(type="bounty.awarded",totalReward=99)
+        from urllib.parse import urlparse,parse_qs
+        samples=[]
+        actual=self.app.process_scout_event
+        def read(url,timeout):
+            if url==hud.SCOUT_STATE_URL:
+                samples.append(clock[0])
+                return Response(state)
+            after=int(parse_qs(urlparse(url).query)["after"][0])
+            return Response({"sessionId":session,"after":after,"latestSeq":len(events),
+                             "events":events[after:]})
+        def slow_commit(event,cursor):
+            actual(event,cursor=cursor)
+            clock[0]+=.26
+        def sleep(delay):
+            clock[0]+=delay
+            if self.app.store.data.get("eventCursor",{}).get("seq")==len(events):
+                raise InterruptedError
+            self.assertLess(len(samples),30,"event processing stopped advancing")
+        with patch.object(hud.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(hud.time,"sleep",side_effect=sleep), \
+             patch.object(hud.urllib.request,"urlopen",side_effect=read), \
+             patch.object(self.app,"process_scout_event",side_effect=slow_commit) as process, \
+             patch.object(self.app,"handle_voice_event") as voice:
+            with self.assertRaises(InterruptedError):
+                self.app.poll_scout()
+        self.assertGreater(len(samples),1)
+        self.assertLessEqual(max(b-a for a,b in zip(samples,samples[1:])),1.0)
+        self.assertEqual(process.call_count,len(events))
+        self.assertEqual(voice.call_count,len(events))
+        self.assertTrue(self.app.snapshot.connected)
+        self.assertGreater(self.app._scout_poll_counts["eventBatchYields"],0)
+        self.assertEqual(self.app.scout_event_status,"Event queue synchronized")
+        persisted=hud.LocalStore(self.app.store.path)
+        self.assertEqual(persisted.data["eventCursor"],{"sessionId":session,"seq":len(events)})
+        self.assertEqual(persisted.data["bounty"]["unclaimed"],99)
+
     def test_event_session_mismatch_and_replay_protection(self):
         self.app.store.data["eventCursor"]={"sessionId":"old","seq":2}
         self.app.store.data["bounty"]={"unclaimed":10}
