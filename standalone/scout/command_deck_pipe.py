@@ -9,6 +9,8 @@ import time
 from command_deck_model import encode
 from command_deck_actions import decode_action,MAX_ACTION,ActionGate
 from map_browser import decode_request,MAX_WIRE,MapGate
+from engineering_planner import decode_request as decode_engineering,MAX_WIRE as ENGINEERING_MAX_WIRE,EngineeringGate
+MAX_INPUT=max(MAX_WIRE,ENGINEERING_MAX_WIRE,MAX_ACTION)
 
 # Unchanged full snapshots are still delivered as heartbeats. The Deck's
 # six-second stale guard remains independent of the publication cadence.
@@ -36,13 +38,15 @@ class DeckPublisher:
         self.action_gate=ActionGate()
         self.map_requests=Queue(maxsize=1)
         self.map_gate=MapGate()
+        self.engineering_requests=Queue(maxsize=1)
+        self.engineering_gate=EngineeringGate()
         self.action_reader=Thread(target=self._read_actions,name="DeckActions",daemon=True)
         self.action_reader.start()
 
     def _read_actions(self):
         try:
             while not self.stop.is_set():
-                raw=self.process.stdout.readline(MAX_WIRE+1)
+                raw=self.process.stdout.readline(MAX_INPUT+1)
                 if not raw:
                     break
                 if raw==b"renderer_close\n":
@@ -57,12 +61,17 @@ class DeckPublisher:
                         if self.map_gate.accept(request):
                             self.map_requests.put_nowait(request)
                         continue
+                    if raw.startswith(b"eng:"):
+                        request=decode_engineering(raw)
+                        if self.engineering_gate.accept(request):
+                            self.engineering_requests.put_nowait(request)
+                        continue
                     action=decode_action(raw)
                     if self.action_gate.accept(action):
                         self.actions.put_nowait(action)
                 except (ValueError,UnicodeError,TypeError,RecursionError,Full):
                     # Reject invalid or excess requests; do not dispatch partial lines.
-                    if len(raw)>MAX_WIRE and not raw.endswith(b"\n"):
+                    if len(raw)>MAX_INPUT and not raw.endswith(b"\n"):
                         break
         except (OSError,ValueError):
             pass
@@ -81,6 +90,11 @@ class DeckPublisher:
     def take_map_request(self):
         if self.stop.is_set() or self.process.poll() is not None:return None
         try:return self.map_requests.get_nowait()
+        except Empty:return None
+
+    def take_engineering_request(self):
+        if self.stop.is_set() or self.process.poll() is not None:return None
+        try:return self.engineering_requests.get_nowait()
         except Empty:return None
 
     def publish(self,model):

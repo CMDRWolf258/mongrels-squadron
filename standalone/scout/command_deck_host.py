@@ -9,6 +9,7 @@ from threading import Event,Thread,Lock
 from tempfile import TemporaryDirectory
 from command_deck_actions import encode_action,ActionGate
 from map_browser import encode_request,MapGate
+from engineering_planner import encode_request as encode_engineering,EngineeringGate,material_catalogue
 from command_deck_model import decode,MAX_FRAME
 
 def script_for(model):
@@ -74,6 +75,7 @@ def main(argv=None):
     mining_verified=Event()
     flight_verified=Event()
     map_verified=Event()
+    engineering_verified=Event()
     stale_verified=Event()
     renderer_ready=Event()
     engine_shutdown=Event()
@@ -82,6 +84,7 @@ def main(argv=None):
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
     map_gate=MapGate()
+    engineering_gate=EngineeringGate()
     lock=Lock()
     class RequestAPI:
         def ready(self):
@@ -143,6 +146,16 @@ def main(argv=None):
                         output.flush()
                     return True
             except (ValueError,TypeError,OSError,RecursionError):return False
+        def engineering_request(self,value):
+            try:
+                raw=encode_engineering(value)
+                with lock:
+                    if not engineering_gate.accept(value):return False
+                    if output is not None and not test:
+                        output.write(raw)
+                        output.flush()
+                    return True
+            except (ValueError,TypeError,OSError,RecursionError):return False
     class TestAck(RequestAPI):
         def ack(self,value):
             if value=="Synthetic <test>":
@@ -157,6 +170,7 @@ def main(argv=None):
             elif value=="mining_verified":mining_verified.set()
             elif value=="flight_verified":flight_verified.set()
             elif value=="map_verified":map_verified.set()
+            elif value=="engineering_verified":engineering_verified.set()
             elif value=="stale_verified":
                 stale_verified.set()
     checkpoint("create_window")
@@ -189,6 +203,8 @@ def main(argv=None):
                         "events":{name:event.is_set() for name,event in observed.items()},
                         "renderer":getattr(window.gui,"renderer","unknown")}),encoding="utf-8")
                 raise RuntimeError("Deck did not load")
+            literal=json.dumps(json.dumps(material_catalogue(),ensure_ascii=True,allow_nan=False),ensure_ascii=True)
+            window.run_js("window.setEngineeringCatalogue(JSON.parse("+literal+"))")
             if test:
                 checkpoint("read_model")
                 if args.pipe_test:
@@ -491,13 +507,41 @@ def main(argv=None):
                     })()""")
                     if not flight_verified.wait(5):seventh=False
                 if seventh:
+                    from engineering_planner import coverage
+                    entry={"id":"b"*32,"kind":"ship","equipment":"powerPlants","label":"6A <test>","quantity":1,
+                           "from":0,"to":1,"blueprint":"PowerPlant_Armoured","rolls":[1,0,0,0,0],"mods":[],"existingSlots":0}
+                    rows,_=coverage([entry],{"status":"ready","rows":[{"key":"wornshieldemitters","count":4}]},None)
+                    data["engineering"]={"status":"ready","scope":"c"*32,"revision":1,"owner":"Synthetic <test>",
+                        "plans":[{"id":"a"*32,"name":"Test wishlist","count":1}],"active":"a"*32,"entries":[entry],
+                        "rows":rows,"page":0,"total":1,"more":False,"merc":0,"covered":1,"short":0,"unknown":0,"result":None}
+                    window.run_js(script_for(data))
+                    window.run_js("""(() => {
+                      const id=x=>document.getElementById(x);
+                      document.querySelector('#nav button[aria-label=Engineering]').click();
+                      const initial=!id('eng-content').classList.contains('hidden')&&id('eng-items').textContent.includes('6A <test>')&&
+                        id('eng-materials').textContent.includes('Worn Shield Emitters')&&id('eng-summary').textContent.includes('Covered')&&
+                        id('eng-equipment').options.length===48;
+                      id('eng-kind').value='suit';id('eng-kind').dispatchEvent(new Event('change'));
+                      const suit=id('eng-equipment').options.length===3&&id('eng-mods').querySelectorAll('input').length>0;
+                      id('eng-label').value='Draft item';const editor=id('eng-equipment');
+                      window.renderScout({...model,engineering:{...model.engineering}});
+                      const stable=id('eng-label').value==='Draft item'&&id('eng-equipment')===editor;
+                      const saved=model;window.renderScout({...model,engineering:{status:'waiting'}});
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value;
+                      window.renderScout(saved);
+                      if(initial&&suit&&stable&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                    })()""")
+                    if not engineering_verified.wait(5):seventh=False
+                    data.pop("engineering",None)
+                    window.run_js(script_for(data))
+                if seventh:
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
                         window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow');document.querySelector('#nav button[aria-label=Dashboard]').click();const mapCleared=!document.querySelector('#navmap-chart .map-point')&&document.getElementById('navmap-route').disabled&&document.getElementById('navmap-overview').disabled&&document.getElementById('navmap-overview-summary').hidden&&document.getElementById('navmap-intel').hidden;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&mapCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and map_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
-                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"flightBriefing":flight_verified.is_set(),"navigationMap":map_verified.is_set(),"staleControls":stale_verified.is_set(),
+                test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and map_verified.is_set() and engineering_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
+                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"flightBriefing":flight_verified.is_set(),"navigationMap":map_verified.is_set(),"engineeringPlanner":engineering_verified.is_set(),"staleControls":stale_verified.is_set(),
                     "initialInstrument":verified.is_set(),"stableCards":stable_cards_verified.is_set(),
                     "scoutProgress":scout_progress_verified.is_set(),"hudProgress":hud_progress_verified.is_set(),"websiteDialog":action_verified.is_set(),
                     "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),"hudDesktopStudio":hud_studio_requested.is_set(),

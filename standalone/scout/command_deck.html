@@ -241,6 +241,40 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 :root[data-animations=false] .map-pulse{opacity:0}
 @media(max-width:480px){.tactical-tools button{padding:5px 7px}.map-detail{grid-template-columns:1fr}.map-metrics strong{font-size:13px}}
 
+#engineering-page{display:grid;gap:12px;min-width:0}
+#engineering-page.hidden,#engineering-page .hidden{display:none!important}
+.eng-header,.eng-planbar,.eng-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.eng-header h2,.eng-columns h2,.eng-requirements h2{margin:5px 0 9px}
+.eng-info{max-width:320px;font-size:12px;color:var(--muted)}
+.eng-info summary{cursor:pointer}.eng-info pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 inherit}
+.eng-planbar label{flex:1;min-width:165px}
+#engineering-page label{display:grid;gap:5px;font-size:12px;color:var(--muted)}
+#engineering-page input:not([type=checkbox]),#engineering-page select{min-width:0;width:100%;box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px;font:inherit}
+#engineering-page select option{background:var(--panel);color:var(--text)}
+#engineering-page :disabled{opacity:.55}
+.eng-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px;margin-bottom:12px}
+.eng-columns>.card{min-width:0;align-self:start}
+#eng-editor{display:grid;gap:10px}
+.eng-actions{display:flex;gap:8px;flex-wrap:wrap}
+.eng-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.eng-rolls{grid-template-columns:repeat(5,minmax(0,1fr))}
+#eng-mod-field{min-width:0;border:1px solid var(--line);padding:10px}
+#eng-mods{display:grid;gap:6px;max-height:230px;overflow:auto}
+#eng-mods label{display:flex;align-items:center;gap:8px;color:var(--text)}
+.eng-item{display:grid;gap:8px;border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}
+.eng-item h3{margin:0;font-size:15px}.eng-item p{margin:0}
+.eng-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.eng-metric{border:1px solid var(--line);padding:10px;min-width:0;overflow-wrap:anywhere}
+.eng-metric strong{font-size:21px;display:block;margin-top:6px}
+.eng-table-wrap{overflow:auto;max-height:480px}
+.eng-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+.eng-table th,.eng-table td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--line)}
+.eng-table th:first-child,.eng-table td:first-child{text-align:left;overflow-wrap:anywhere}
+.eng-table th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-size:11px}
+.eng-table small{display:block;color:var(--muted);margin-top:3px}
+.eng-short{color:var(--warn)}.eng-covered{color:var(--good)}
+.eng-pager{margin-top:12px}
+@media(max-width:890px){.eng-columns{grid-template-columns:1fr}.eng-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Presentation · No writer authority<br><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -323,7 +357,47 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <div class="journal-rows" id="journal-rows"></div>
  <div class="journal-footer"><p class="muted" id="journal-page"></p><div class="journal-cursor"><button type="button" class="action" id="journal-prev">Previous page</button><button type="button" class="action" id="journal-next">Next page</button></div></div>
  </div>
-</section><section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
+</section><section id="engineering-page" class="hidden">
+ <article class="card eng-header"><div><div class="eyebrow">Engineering / Personal planning</div><h2>Upgrade wishlists</h2><p class="muted" id="eng-status" role="status">Waiting for Scout…</p></div><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
+ <div id="eng-content" class="hidden">
+  <article class="card eng-planbar">
+   <label>Saved wishlist<select id="eng-plans" class="select"></select></label>
+   <label>Wishlist name<input id="eng-name" maxlength="70" placeholder="e.g. Albatross outfitting"></label>
+   <div class="eng-actions"><button class="action" id="eng-create">Create</button><button class="action" id="eng-rename">Rename</button><button class="action" id="eng-delete">Delete</button></div>
+  </article>
+  <p id="eng-feedback" class="muted" role="status"></p>
+  <div id="eng-active" class="hidden">
+   <div class="eng-columns">
+    <article class="card"><div class="eyebrow">Upgrade catalogue</div><h2 id="eng-editor-title">Add an upgrade</h2>
+     <form id="eng-editor">
+      <label>Equipment category<select id="eng-kind" class="select"><option value="ship">Ship modules</option><option value="suit">On-foot suits</option><option value="weapon">On-foot weapons</option></select></label>
+      <label>Find equipment<input id="eng-search" type="search" placeholder="Filter by name"></label>
+      <label>Equipment<select id="eng-equipment" class="select"></select></label>
+      <label id="eng-blueprint-field">Blueprint<select id="eng-blueprint" class="select"></select></label>
+      <label>Item name (optional)<input id="eng-label" maxlength="70" placeholder="e.g. 6A FSD"></label>
+      <div class="eng-fields">
+       <label>Current grade<input id="eng-from" type="number" min="0" max="5" value="0" required></label>
+       <label>Target grade<input id="eng-to" type="number" min="1" max="5" value="5" required></label>
+       <label>Quantity<input id="eng-quantity" type="number" min="1" max="20" value="1" required></label>
+      </div>
+      <div id="eng-roll-field"><div class="eng-fields eng-rolls" id="eng-rolls"></div><p class="muted">Roll estimate assumes maximum engineer reputation (1–5 rolls); adjust for partial grades or lower access. Only grades above the current completed grade are counted.</p></div>
+      <label id="eng-slots-field" class="hidden">Existing occupied modification slots<input id="eng-slots" type="number" min="0" max="4" value="0" required></label>
+      <label id="eng-experimental-field">Experimental effect<select id="eng-experimental" class="select"></select></label>
+      <fieldset id="eng-mod-field" class="hidden"><legend>New modifications</legend><div id="eng-mods"></div></fieldset>
+      <p id="eng-editor-hint" class="muted"></p>
+      <div class="eng-actions"><button class="action" id="eng-add" type="submit">Add to wishlist</button><button class="action hidden" id="eng-cancel" type="button">Cancel edit</button></div>
+     </form>
+    </article>
+    <article class="card"><div class="eyebrow">Planned work</div><h2 id="eng-list-title">Wishlist</h2><p id="eng-list-count" class="muted"></p><div id="eng-items"></div></article>
+   </div>
+   <article class="card eng-requirements"><div class="eyebrow">Material requirements</div><h2>Combined shopping list</h2><div class="eng-summary" id="eng-summary"></div><p class="muted" id="eng-stock-note"></p>
+    <div class="eng-table-wrap"><table class="eng-table"><thead><tr><th>Material</th><th>Required</th><th>Owned</th><th>Missing</th></tr></thead><tbody id="eng-materials"></tbody></table></div>
+    <div class="eng-pager"><span id="eng-page-count" class="muted"></span><div class="eng-actions"><button class="action" id="eng-prev">Previous</button><button class="action" id="eng-next">Next</button></div></div>
+   </article>
+  </div>
+ </div>
+</section>
+<section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
 <div class="notice">Manage connections here. Protected credential entry and first reporting handoff confirmations use native dialogs.</div></main>
 <script>
 "use strict";
@@ -426,7 +500,7 @@ function mongrelDisplayTime(value){
   return /^\d{4}-/.test(iso)?iso.slice(0,19).replace("T"," ")+" UTC":value;
 }
 /* MONGREL_PRESENTATION_END */
-const $=id=>document.getElementById(id), pages=["Dashboard","Connections","HUD","Reporting","Exploration","Expedition Journal","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▣","▤","◎","▧","◇","➤","≡","⚙"];
+const $=id=>document.getElementById(id), pages=["Dashboard","Connections","HUD","Reporting","Exploration","Expedition Journal","Engineering","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▣","▤","◎","▧","⚒","◇","➤","≡","⚙"];
 let current="Dashboard", model=null, received=0, actionBusy=false, pendingPreference=null;
 const actions={HUD:[["Launch HUD","hud_application"]],Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
 function drawActions(){
@@ -453,7 +527,7 @@ function drawActions(){
 }
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawUpdates();drawJournal();announceReady()});
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawUpdates();drawJournal();drawEngineering();announceReady()});
 const text=(el,v)=>{const next=String(v??"—");if(el.textContent!==next)el.textContent=next};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){
@@ -1333,6 +1407,155 @@ function drawDashboard(m){
  const serviceRows=services.map(s=>[s.label,s.state,s.detail,null,s.tone]);
  cards($("services"),serviceRows);
 }
+// Engineering is a separate local request plane. Never rebuild a user's
+// recipe editor from automatic journal heartbeats.
+let engCatalogue=null,engScope=null,engPlan=null,engEditing=null,engListSig="",engRowsSig="",engPlansSig="",engSeq=0,engPending=null,engLastOpen=0,engLastClose=0;
+const engSet=(id,value)=>{if($(id).value!==String(value))$(id).value=String(value)};
+const engOptions=(id,items,selected)=>{const el=$(id);el.replaceChildren(...items.map(([key,name])=>{const o=node("option","",name);o.value=key;return o}));if(items.some(x=>x[0]===selected))el.value=selected};
+const engSorted=(data,keys)=>keys.map(k=>[k,data[k].name]).sort((a,b)=>a[1].localeCompare(b[1]));
+const engModel=()=>model?.engineering;
+const engReady=()=>engModel()?.status==="ready"&&current==="Engineering";
+const engCurrentItem=()=>{const k=$("eng-kind").value,id=$("eng-equipment").value;return k==="ship"?engCatalogue?.groups[id]:engCatalogue?.equipment[id]};
+function engEquipment(selected){
+ if(!engCatalogue)return;
+ const kind=$("eng-kind").value,query=$("eng-search").value.trim().toLowerCase();
+ const source=kind==="ship"?engCatalogue.groups:engCatalogue.equipment;
+ const keys=Object.keys(source).filter(k=>(kind==="ship"||source[k].kind===kind)&&source[k].name.toLowerCase().includes(query));
+ engOptions("eng-equipment",engSorted(source,keys),selected??$("eng-equipment").value);
+ engRecipe();
+}
+function engRecipe(blueprint,mods=[]){
+ const ship=$("eng-kind").value==="ship",item=engCurrentItem();
+ $("eng-blueprint-field").classList.toggle("hidden",!ship);$("eng-experimental-field").classList.toggle("hidden",!ship);
+ $("eng-roll-field").classList.toggle("hidden",!ship);$("eng-mod-field").classList.toggle("hidden",ship);$("eng-slots-field").classList.toggle("hidden",ship);
+ engOptions("eng-blueprint",ship&&item?engSorted(engCatalogue.blueprints,item.blueprints):[],blueprint??$("eng-blueprint").value);
+ engOptions("eng-experimental",[["","None"],...(ship&&item?engSorted(engCatalogue.experimentals,item.experimentals):[])],mods[0]||"");
+ $("eng-mods").replaceChildren();
+ if(!ship&&item)for(const [id,name] of engSorted(engCatalogue.modifications,item.mods)){
+  const label=node("label",""),input=document.createElement("input");input.type="checkbox";input.value=id;input.checked=mods.includes(id);input.addEventListener("change",engGrades);label.append(input,node("span","",name));$("eng-mods").append(label)
+ }
+ engGrades();
+}
+function engGrades(){
+ const ship=$("eng-kind").value==="ship",item=engCurrentItem(),bp=engCatalogue?.blueprints[$("eng-blueprint").value];
+ const max=ship&&bp?Math.max(...Object.keys(bp.grades).map(Number)):5;
+ const from=$("eng-from"),to=$("eng-to");from.min=ship?0:1;from.max=max;to.min=ship?1:1;to.max=max;
+ // Avoid rewriting an empty field while the user is typing.
+ if(from.value!==""&&(Number(from.value)<Number(from.min)||Number(from.value)>max))from.value=Math.max(Number(from.min),Math.min(Number(from.value),max));
+ if(to.value!==""&&(Number(to.value)<Number(to.min)||Number(to.value)>max))to.value=Math.max(Number(to.min),Math.min(Number(to.value),max));
+ const start=Number(from.value),end=Number(to.value);
+ for(let g=1;g<=5;g++){const input=$("eng-roll-"+g),needed=ship&&start<g&&g<=end;input.disabled=!needed;input.required=needed;}
+ const slots=$("eng-slots");slots.max=Math.max(0,start-1);slots.disabled=ship;
+ if(ship)slots.value=0;
+ const selected=Array.from($("eng-mods").querySelectorAll("input:checked")).length,remaining=Math.max(0,end-1-Number(slots.value));
+ text($("eng-editor-hint"),!item?"Choose matching equipment.":start>end?"Target grade must be at least the current grade.":ship?"One experimental effect per module.":selected+" of "+remaining+" remaining modification slots selected.");
+ $("eng-add").disabled=!engReady()||!engModel().active||!item;
+}
+function engResetEditor(){
+ engEditing=null;text($("eng-editor-title"),"Add an upgrade");text($("eng-add"),"Add to wishlist");$("eng-cancel").classList.add("hidden");
+ engSet("eng-kind","ship");engSet("eng-search","");engSet("eng-label","");engSet("eng-from",0);engSet("eng-to",5);engSet("eng-quantity",1);engSet("eng-slots",0);
+ for(let g=1;g<=5;g++)engSet("eng-roll-"+g,g);
+ engEquipment("");
+}
+function engEdit(e){
+ engEditing=e.id;text($("eng-editor-title"),"Edit upgrade");text($("eng-add"),"Save changes");$("eng-cancel").classList.remove("hidden");
+ engSet("eng-kind",e.kind);engSet("eng-search","");engSet("eng-label",e.label);engSet("eng-quantity",e.quantity);
+ engSet("eng-from",e.from);engSet("eng-to",e.to);engEquipment(e.equipment);engRecipe(e.blueprint,e.mods);
+ engSet("eng-from",e.from);engSet("eng-to",e.to);engSet("eng-slots",e.existingSlots);
+ for(let g=1;g<=5;g++)engSet("eng-roll-"+g,e.rolls[g-1]||g);
+ engGrades();$("eng-editor-title").scrollIntoView({block:"nearest"});
+}
+async function engSend(kind,extra={}){
+ const api=window.pywebview?.api,view=engModel(),navigation=kind==="open"||kind==="close";
+ if(!api?.engineering_request||(!navigation&&(!engReady()||engPending)))return;
+ const sequence=++engSeq,request={kind,sequence,...extra};
+ if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),"Saving request…");}
+ try{
+  const accepted=await api.engineering_request(request);
+  if(!accepted&&!navigation&&engPending?.sequence===sequence){engPending=null;text($("eng-feedback"),"Request not accepted. Review and try again.")}
+ }catch{if(!navigation&&engPending?.sequence===sequence){engPending=null;text($("eng-feedback"),"Scout controls unavailable.")}}
+}
+function engList(view){
+ const plan=view.plans.find(p=>p.id===view.active);
+ text($("eng-list-title"),plan?.name||"Wishlist");text($("eng-list-count"),view.entries.length+" / 24 planned items");
+ const sig=JSON.stringify([view.scope,view.active,view.entries]);
+ if(sig===engListSig)return;engListSig=sig;$("eng-items").replaceChildren();
+ for(const e of view.entries){
+  const ship=e.kind==="ship",item=(ship?engCatalogue.groups:engCatalogue.equipment)[e.equipment],recipe=ship?engCatalogue.blueprints[e.blueprint]?.name:null;
+  const article=node("div","eng-item");article.append(node("h3","",e.label||item?.name||e.equipment));
+  article.append(node("p","muted",[e.label?item?.name:null,recipe,"G"+e.from+" → G"+e.to,"×"+e.quantity].filter(Boolean).join(" · ")));
+  if(e.mods.length)article.append(node("p","",e.mods.map(k=>(ship?engCatalogue.experimentals:engCatalogue.modifications)[k]?.name||k).join(" · ")));
+  const buttons=node("div","eng-actions"),edit=node("button","action","Edit"),remove=node("button","action","Remove");edit.type=remove.type="button";
+  edit.addEventListener("click",()=>engEdit(e));remove.addEventListener("click",()=>{if(engReady()&&window.confirm("Remove this planned upgrade?"))engSend("remove",{plan:engModel().active,item:e.id})});
+  buttons.append(edit,remove);article.append(buttons);$("eng-items").append(article);
+ }
+ if(!view.entries.length)$("eng-items").append(node("p","muted","No upgrades yet. Choose equipment from the catalogue."));
+}
+function engRows(view){
+ const sig=JSON.stringify([view.rows,view.total,view.covered,view.short,view.unknown,view.merc]);if(sig===engRowsSig)return;engRowsSig=sig;
+ $("eng-summary").replaceChildren();for(const [name,value,cls] of [["Material types",view.total,""],["Covered",view.covered,"eng-covered"],["Shortages",view.short,"eng-short"],["Stock unknown",view.unknown,""]]){
+  const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,value));$("eng-summary").append(box)
+ }
+ text($("eng-stock-note"),"Owned = qualified inventory; Odyssey includes unbound Ship Locker and Backpack stock. — means unknown. "+(view.merc?"Merc Coins needed: "+view.merc.toLocaleString()+" (balance not compared).":""));
+ $("eng-materials").replaceChildren();
+ for(const r of view.rows){
+  const tr=node("tr",""),name=node("td","",r.name);name.append(node("small","",r.domain==="ship"?"Ship engineering":"On-foot engineering"));tr.append(name);
+  for(const k of ["required","owned","missing"])tr.append(node("td",k==="missing"?(r[k]>0?"eng-short":r[k]===0?"eng-covered":"muted"):"",r[k]===null?"—":r[k].toLocaleString()));
+  $("eng-materials").append(tr)
+ }
+}
+function engClear(){
+ if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig="";$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
+}
+function drawEngineering(){
+ const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
+ if(!visible){if(engScope!==null)engClear();if(view&&performance.now()-engLastClose>800){engLastClose=performance.now();engSend("close")}return}
+ if(!view&&performance.now()-engLastOpen>800){engLastOpen=performance.now();engSend("open")}
+ const ready=view?.status==="ready"&&!!engCatalogue;
+ $("eng-content").classList.toggle("hidden",!ready);
+ if(!ready){engClear();text($("eng-status"),view?.status==="storage_error"?"Saved wishlists could not be read. Scout has preserved the existing file.":view?.status==="frame_limit"?"Planner view exceeds the local display limit.":"Waiting for a qualified Live commander session and the local catalogue.");return}
+ text($("eng-status"),"CMDR "+view.owner+" · Saved on this PC");
+ if(engScope!==view.scope){engClear();engScope=view.scope;engPlan=null;engResetEditor()}
+ if(engPending&&view.result?.sequence===engPending.sequence){
+  text($("eng-feedback"),view.result.message);
+  if(view.result.ok&&["add","edit"].includes(engPending.kind))engResetEditor();
+  if(view.result.ok&&["create","rename"].includes(engPending.kind))engSet("eng-name","");
+  engPending=null;
+ }else if(engPending&&performance.now()-engPending.at>9000){engPending=null;text($("eng-feedback"),"No confirmation received. Review the wishlist before retrying.")}
+ const sig=JSON.stringify([view.plans,view.active]);if(sig!==engPlansSig){engPlansSig=sig;engOptions("eng-plans",view.plans.map(p=>[p.id,p.name+" ("+p.count+")"]),view.active)}
+ if(engPlan!==view.active){engPlan=view.active;engResetEditor()}
+ const active=!!view.active;$("eng-active").classList.toggle("hidden",!active);
+ $("eng-create").disabled=view.plans.length>=12||!!engPending;
+ $("eng-rename").disabled=$("eng-delete").disabled=!active||!!engPending;$("eng-plans").disabled=!active||!!engPending;
+ if(!active)return;
+ engList(view);engRows(view);
+ text($("eng-page-count"),view.total?((view.page*40+1)+"–"+Math.min(view.total,(view.page+1)*40)+" / "+view.total):"No required materials");
+ $("eng-prev").disabled=view.page===0||!!engPending;$("eng-next").disabled=!view.more||!!engPending;
+}
+for(let g=1;g<=5;g++){const label=node("label","","G"+g+" rolls"),input=document.createElement("input");input.id="eng-roll-"+g;input.type="number";input.min=1;input.max=30;input.value=g;label.append(input);$("eng-rolls").append(label)}
+window.setEngineeringCatalogue=value=>{if(!value?.groups||!value?.equipment)return;engCatalogue=value;text($("eng-catalogue-version"),"Recipe revision "+value.revision.slice(0,12));text($("eng-notice"),value.notice);engResetEditor();drawEngineering()};
+$("eng-kind").addEventListener("change",()=>{engSet("eng-search","");engSet("eng-from",$("eng-kind").value==="ship"?0:1);engSet("eng-to",5);engSet("eng-slots",0);engEquipment("")});
+$("eng-search").addEventListener("input",()=>engEquipment());
+$("eng-equipment").addEventListener("change",()=>engRecipe());
+$("eng-blueprint").addEventListener("change",engGrades);
+for(const id of ["eng-from","eng-to","eng-slots"])$(id).addEventListener("input",engGrades);
+$("eng-cancel").addEventListener("click",engResetEditor);
+$("eng-create").addEventListener("click",()=>{const name=$("eng-name").value.trim();if(name)engSend("create",{name});else text($("eng-feedback"),"Enter a wishlist name.")});
+$("eng-rename").addEventListener("click",()=>{const name=$("eng-name").value.trim();if(name&&engReady())engSend("rename",{plan:engModel().active,name});else text($("eng-feedback"),"Enter a new wishlist name.")});
+$("eng-delete").addEventListener("click",()=>{if(engReady()&&window.confirm("Delete this wishlist and all its planned upgrades?"))engSend("delete",{plan:engModel().active})});
+$("eng-plans").addEventListener("change",()=>engSend("select",{plan:$("eng-plans").value}));
+$("eng-prev").addEventListener("click",()=>engSend("page",{page:engModel().page-1}));
+$("eng-next").addEventListener("click",()=>engSend("page",{page:engModel().page+1}));
+$("eng-editor").addEventListener("submit",event=>{
+ event.preventDefault();if(!engReady()||!engModel().active||!engCurrentItem())return;
+ const kind=$("eng-kind").value,ship=kind==="ship",from=Number($("eng-from").value),to=Number($("eng-to").value);
+ const mods=ship?[$("eng-experimental").value].filter(Boolean):Array.from($("eng-mods").querySelectorAll("input:checked"),x=>x.value);
+ const slots=ship?0:Number($("eng-slots").value);
+ if(from>to||from===to&&!mods.length||!ship&&(slots>from-1||slots+mods.length>to-1)){text($("eng-feedback"),"Check the grade range and available modification slots.");return}
+ const entry={kind,equipment:$("eng-equipment").value,label:$("eng-label").value,quantity:Number($("eng-quantity").value),from,to,blueprint:ship?$("eng-blueprint").value:"",rolls:Array.from({length:5},(_,i)=>ship&&from<i+1&&i+1<=to?Number($("eng-roll-"+(i+1)).value):0),mods,existingSlots:slots};
+ const extra={plan:engModel().active,entry};if(engEditing)extra.item=engEditing;engSend(engEditing?"edit":"add",extra)
+});
+
 function draw(){
  const m=model||{};
  text($("health"),m.health||"WAITING FOR ENGINE");text($("build-label"),m.build);
@@ -1343,11 +1566,11 @@ function draw(){
  if(current==="Dashboard"||!model)drawDashboard(m);
  const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Mongrel destination","Mongrel next waypoint","Mongrel remaining","Mongrel completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
  cards($("page-cards"),rows);
- text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
- syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();
+ text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
+ syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
-for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{current=p;for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
+for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{const before=current;current=p;if(p==="Engineering"&&before!==p){engLastOpen=performance.now();engSend("open")}if(before==="Engineering"&&p!==before){engLastClose=performance.now();engSend("close")}for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
 window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw();announceReady()};
 setInterval(()=>{if(model&&performance.now()-received>6000){model=null;draw()}},1000);
 initPreferences();initTimeline();initFeed();initOperations();initJournal();initMining();draw();drawActions();

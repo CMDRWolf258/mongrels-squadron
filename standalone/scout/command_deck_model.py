@@ -66,7 +66,7 @@ def local_ship_projection(snapshot):
     manifest={"used":cargo.get("count"),"updatedAt":cargo.get("timestamp")} if cargo and not inv.get("cargoAwaitingSidecar") else None
     return ship,ship_display(snapshot,ship,manifest)
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None,expedition_journal=None):
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None,expedition_journal=None,engineering=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
@@ -179,9 +179,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "miningLive":project_mining_live(mapping(snapshot).get("miningSession") if mining_scope else None),
             "exploration":[label(x) for x in view["exploration"]],
             "expeditionJournal":project_journal(expedition_journal if fresh else None)}
+    if isinstance(engineering,dict):
+        result["engineering"]=engineering if fresh else {"status":"waiting"}
     # Preserve the qualified journal page and frame budget. Trim only display
     # activity rows if the two independent views would exceed the wire cap.
-    if result["expeditionJournal"]["status"]=="ready" or result["miningHistory"]["status"] in ("ready","storage_warning") or result["flightBriefing"]["plan"] is not None or result["navigationMap"]["status"]!="unavailable":
+    if "engineering" in result or result["expeditionJournal"]["status"]=="ready" or result["miningHistory"]["status"] in ("ready","storage_warning") or result["flightBriefing"]["plan"] is not None or result["navigationMap"]["status"]!="unavailable":
         while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
             # The map is optional. Shed its geometry before displacing any
             # existing qualified records or briefing.
@@ -214,6 +216,8 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
                 result["flightBriefing"]={"status":"unavailable","plan":None}
             elif result["miningHistory"]["status"] in ("ready","storage_warning"):
                 result["miningHistory"]=empty_mining_history()
+            elif "engineering" in result and result["engineering"].get("status")=="ready":
+                result["engineering"]={"status":"frame_limit"}
             else:break
     return result
 
