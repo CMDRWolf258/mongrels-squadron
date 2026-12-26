@@ -9,7 +9,7 @@ transparency, appearance and motion preferences all remain authoritative.
   label and detail type increase by one pixel at ordinary widths. The compact
   breakpoint keeps the established smaller type sizes and reduces header
   spacing/ornament without changing saved window geometry.
-- Header status text remains the original verified renderer label. Blue
+- Header and compact Discovery Alerts status text remains the original verified renderer label. Blue
   indicates recognized current/active labels, amber explicit attention or
   uncertainty, green explicit completion/arrival, and muted neutral idle,
   historical, offline or unknown labels. The default is neutral. Existing

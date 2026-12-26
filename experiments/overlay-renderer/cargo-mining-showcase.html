@@ -55,7 +55,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .detail,.notice,.note{font-size:var(--chrome-detail)}
 /* State is always explicit text. The quiet chip uses the source label,
    never infers freshness, safety, or authorization from visual color. */
-.panel header .state,.panel header .status,.instrument .head #state{
+.panel header .state,.panel header .status,.panel .discovery-meta .status,.instrument .head #state{
   flex:0 1 auto;min-width:0;max-width:100%;overflow-wrap:anywhere;
   font-size:var(--chrome-status);font-weight:700;letter-spacing:.05em;line-height:1.25;
   color:var(--muted);padding:2px 5px;border-radius:3px;
@@ -64,15 +64,16 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   box-shadow:inset 0 0 0 1px rgba(183,198,212,.24);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 26%,transparent);
 }
-.panel header [data-tone="live"],.instrument .head #state[data-tone="live"]{color:var(--cyan)}
-.panel header [data-tone="positive"],.instrument .head #state[data-tone="positive"]{color:var(--green)}
-.panel header [data-tone="attention"],.instrument .head #state[data-tone="attention"],
+.panel header [data-tone="live"],.panel .discovery-meta [data-tone="live"],.instrument .head #state[data-tone="live"]{color:var(--cyan)}
+.panel header [data-tone="positive"],.panel .discovery-meta [data-tone="positive"],.instrument .head #state[data-tone="positive"]{color:var(--green)}
+.panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
+.panel .discovery-meta .status{font-size:10px;padding:1px 4px}
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}
   .panel header,.instrument .head{gap:6px}
-  .panel header .state,.panel header .status,.instrument .head #state{padding:1px 4px}
+  .panel header .state,.panel header .status,.panel .discovery-meta .status,.instrument .head #state{padding:1px 4px}
 }
 .preview{font-size:9px;letter-spacing:.10em}
 .track i,#arc,#hullArc,.compass .arrow{transition-duration:var(--chrome-duration)}
@@ -119,7 +120,7 @@ function overlayStatusTone(text){
   return "neutral"; // Includes offline, standby, historical and unknown labels.
 }
 function writeOverlayText(element,value){
-  if(!element.matches("header .state,header .status,.instrument .head #state")){
+  if(!element.matches("header .state,header .status,.discovery-meta .status,.instrument .head #state")){
     element.textContent=value;
     return;
   }

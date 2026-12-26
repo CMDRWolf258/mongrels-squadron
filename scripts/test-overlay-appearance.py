@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import subprocess
+from html.parser import HTMLParser
 root=Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"
 sys.path.insert(0,str(root))
 from appearance import appearance_html,APPEARANCES,MOTION
@@ -22,6 +23,30 @@ for name in sync["TEMPLATES"]:
         except ValueError: pass
         else: raise AssertionError("unqualified appearance")
 assert not sync["sync"]()
+# Every isolated instrument exposes exactly one status element; Discovery
+# Alerts uses a deliberately compact banner rather than a header.
+from studio_preview import TEMPLATES,preview_html
+from studio_layout import default_panel
+class StatusNodes(HTMLParser):
+    def __init__(self):
+        super().__init__();self.stack=[];self.matches=0
+    def handle_starttag(self,tag,attrs):
+        attrs=dict(attrs)
+        visible=any(t=="section" and "hidden" not in a for t,a in self.stack)
+        chrome=any(t=="header" or "discovery-meta" in a.get("class","").split() for t,a in self.stack)
+        if visible and chrome and (set(attrs.get("class","").split())&{"state","status"} or attrs.get("id")=="state"):
+            self.matches+=1
+        if tag not in {"meta","link","img","input","br","hr","source","wbr","area","base","col","embed","param","track"}:
+            self.stack.append((tag,attrs))
+    def handle_startendtag(self,tag,attrs): pass
+    def handle_endtag(self,tag):
+        for i in range(len(self.stack)-1,-1,-1):
+            if self.stack[i][0]==tag:
+                del self.stack[i:];break
+for key in TEMPLATES:
+    parser=StatusNodes();parser.feed(preview_html(root.parents[1],key,default_panel()))
+    assert parser.matches==1,(key,parser.matches)
+
 # The shared function changes only presentation; repeated status writes are
 # inert, unknown labels remain neutral, and no text is interpreted as markup.
 subprocess.run(["node","-"],input=(root/"shared-status.js").read_text(encoding="utf-8")+"""

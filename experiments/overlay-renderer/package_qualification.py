@@ -100,7 +100,7 @@ def main():
                     synthetic:document.body.textContent.includes('SYNTHETIC'),
                     chrome:(()=>{
                         const section=document.querySelector('section[aria-label]:not([hidden])');
-                        const chip=section?.querySelector('header .status,header .state,.head #state');
+                        const chip=section?.querySelector('header .status,header .state,.discovery-meta .status,.head #state');
                         if(!chip)return {ok:false,missing:true};
                         const original=chip.textContent,tone=chip.dataset.tone,warning=chip.getAttribute('data-warning');
                         const before=chip.getBoundingClientRect(),panel=section.getBoundingClientRect();

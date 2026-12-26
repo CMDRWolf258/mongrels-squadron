@@ -18,7 +18,7 @@ function overlayStatusTone(text){
   return "neutral"; // Includes offline, standby, historical and unknown labels.
 }
 function writeOverlayText(element,value){
-  if(!element.matches("header .state,header .status,.instrument .head #state")){
+  if(!element.matches("header .state,header .status,.discovery-meta .status,.instrument .head #state")){
     element.textContent=value;
     return;
   }
