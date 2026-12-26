@@ -4,6 +4,7 @@ import math
 import time
 from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
+from render_dispatch import survey_instrument_projection as projection
 from layout_fit import exobiology_geometry_zoom,exobiology_overflow_zoom
 
 LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview","discoveryLog":"Discovery log preview"}
@@ -27,25 +28,6 @@ def survey_instrument_html(root,kind):
     end=html.index("</script>",start)
     return (html[:start]+"renderSurveyInstruments({schema:1,connected:false});\n"+html[end:]).replace(
         '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>',"")
-
-def projection(frame,kind):
-    s=frame.get("survey")
-    if frame.get("connected") is not True or not isinstance(s,dict):
-        return {"schema":1,"connected":False}
-    if kind=="explorationSummary":
-        if not s.get("overview") and not s.get("expedition"):
-            return {"schema":1,"connected":False}
-        keys=("verifiedSystem","system","historicalOnly","overview","expedition")
-    elif kind in ("bodyIntelligence","discoveryAlerts","discoveryLog"):
-        field="bodyIntel" if kind=="bodyIntelligence" else "discoveries"
-        if field not in s:return {"schema":1,"connected":False}
-        if kind=="discoveryAlerts" and not s[field].get("banner"):return {"schema":1,"connected":False}
-        keys=("verifiedSystem","system","historicalOnly",field)
-    else:
-        if not s.get("biology") and not (s.get("expedition") or {}).get("active"):
-            return {"schema":1,"connected":False}
-        keys=("verifiedSystem","system","historicalOnly","biology","expedition")
-    return {"schema":1,"connected":True,"survey":{k:s[k] for k in keys if k in s}}
 
 def qty(value):
     return f"{value:,}" if value is not None else "—"

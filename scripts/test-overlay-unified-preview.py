@@ -312,6 +312,105 @@ with tempfile.TemporaryDirectory() as directory:
     assert decode(encode(director_payload,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==director_payload
     assert not {"biology","overview"}.intersection(dss_projection(director_payload)["survey"])
 
+    # Compare the old full-survey dispatch token against precisely the
+    # same canonical receiver frames and panel selection. Only a panel's
+    # actual display payload, scope, presentation or emphasis can invalidate it.
+    exploration_keys=("dss",*survey_keys)
+    survey_base=decode(encode(director_payload,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+    def changed_survey(change,base=survey_base):
+        variant=deepcopy(base)
+        change(variant["survey"])
+        return decode(encode(variant,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+    def affected(variant,base=survey_base):
+        return {key for key in exploration_keys if inputs(key,variant)!=inputs(key,base)}
+    assert affected(changed_survey(lambda s:s["biology"].update(nearestMeters=321.4)))=={"exobiology"}
+    assert affected(changed_survey(lambda s:s["overview"].update(estimate=4700000)))=={"explorationSummary"}
+    assert affected(changed_survey(lambda s:s["expedition"]["exobiology"].update(completedSpecies=5)))=={"exobiology"}
+    assert affected(changed_survey(lambda s:s["expedition"].update(estimate=13000000)))=={"explorationSummary"}
+    assert affected(changed_survey(lambda s:s["expedition"].update(startedAt=(now-timedelta(minutes=2)).isoformat())))=={"explorationSummary","exobiology"}
+    assert affected(changed_survey(lambda s:s["bodyIntel"].update(currentValue=95000)))=={"bodyIntelligence"}
+    assert affected(changed_survey(lambda s:s["director"]["mappingTargets"][0].update(distanceLs=125)))=={"dss"}
+    assert affected(changed_survey(lambda s:s["discoveries"]["banner"].update(phase="dim")))=={"discoveryAlerts"}
+    assert affected(changed_survey(lambda s:s["discoveries"]["banner"].update(timestamp=(now-timedelta(seconds=2)).isoformat())))=={"discoveryAlerts"}
+    assert affected(changed_survey(lambda s:s["discoveries"].pop("banner")))=={"discoveryAlerts"}
+    assert affected(changed_survey(lambda s:s["discoveries"].update(count=s["discoveries"]["count"]+1)))=={"discoveryLog"}
+    # An empty explicit log must never fall back to the short recent list.
+    empty_log=changed_survey(lambda s:s["discoveries"].update(log=[]))
+    short_list=changed_survey(lambda s:s["discoveries"].pop("log"),empty_log)
+    assert affected(empty_log)=={"discoveryLog"}
+    assert affected(short_list,empty_log)=={"discoveryLog"}
+    assert survey_projection(empty_log,"discoveryLog")["survey"]["discoveries"]["log"]==[]
+    assert "events" in survey_projection(short_list,"discoveryLog")["survey"]["discoveries"]
+    previous=changed_survey(lambda s:s["discoveries"]["banner"].update(phase="dim"))
+    assert affected(survey_base,previous)=={"discoveryAlerts"}
+    reconfigured={**survey_base,"presentationPanels":[k for k in survey_base["presentationPanels"] if k!="exobiology"]}
+    assert affected(reconfigured)==set(exploration_keys)
+    emphasis={**survey_base,"activityFocus":["exobiology"]}
+    assert affected(emphasis)=={"exobiology"}
+    assert affected(OFFLINE)==set(exploration_keys)
+    assert not {"estimate","countedScans","countedMaps"}.intersection(survey_projection(survey_base,"exobiology")["survey"]["expedition"])
+    assert "exobiology" not in survey_projection(survey_base,"explorationSummary")["survey"]["expedition"]
+    assert set(survey_projection(survey_base,"discoveryAlerts")["survey"]["discoveries"])=={"banner"}
+    assert "banner" not in survey_projection(survey_base,"discoveryLog")["survey"]["discoveries"]
+
+    # Deterministic 100-frame active survey workload, with real immutable
+    # wire frames and multiple independently evolving sections. This is a
+    # dispatch/tick measurement, not a claimed CPU, memory or gameplay FPS gain.
+    from render_dispatch import COMMON
+    scope_clock=[300.]
+    survey_mailbox=LatestFrame(limit=UNIFIED_MAX_BYTES,clock=lambda:scope_clock[0])
+    survey_reader=RendererFrameReader(survey_mailbox)
+    survey_dispatch=RenderDispatch(diagnostic=True)
+    old_tokens={};old_count=0
+    working=deepcopy(survey_base)
+    for i in range(100):
+        scope_clock[0]=300.+i/10
+        s=working["survey"]
+        s["biology"]["nearestMeters"]=100.+i
+        if i and i%10==0:s["expedition"]["estimate"]+=1000
+        if i and i%20==0:s["bodyIntel"]["currentValue"]+=1000
+        if i and i%25==0:s["director"]["mappingTargets"][0]["distanceLs"]+=1
+        if i and i%40==0:s["discoveries"]["count"]+=1
+        if i==50:s["discoveries"]["banner"]["phase"]="dim"
+        assert survey_mailbox.push(encode(working,UNIFIED_MAX_BYTES))
+        immutable=survey_reader.current()
+        for key in exploration_keys:
+            focus_key="survey" if key=="dss" else key
+            old_token=tuple((k in immutable,immutable.get(k)) for k in COMMON+("survey",))+(focus_key in immutable.get("activityFocus",()),)
+            if old_tokens.get(key)!=old_token:old_count+=1
+            old_tokens[key]=old_token
+            survey_dispatch.visit(key,immutable,lambda f:None,lambda:True)
+    summary=survey_dispatch.summary()
+    expected_counts={"dss":4,"explorationSummary":10,"exobiology":100,"bodyIntelligence":5,"discoveryAlerts":2,"discoveryLog":3}
+    new_count=sum(v["dispatched"] for v in summary.values())
+    assert {k:v["dispatched"] for k,v in summary.items()}==expected_counts,summary
+    assert old_count==600 and new_count==124,(old_count,new_count)
+    print(json.dumps({"event":"survey_dispatch_benchmark","windows":6,"frames":100,"oldDispatched":old_count,
+                      "newDispatched":new_count,"avoidableDispatches":old_count-new_count,"panels":summary}),flush=True)
+    scope_clock[0]+=MAX_AGE+1
+    assert survey_reader.current()==OFFLINE
+    for key in exploration_keys:
+        assert survey_dispatch.visit(key,survey_reader.current(),lambda f:None,lambda:True)
+        assert not survey_dispatch.visit(key,survey_reader.current(),lambda f:None,lambda:True)
+    assert survey_mailbox.push(encode(working,UNIFIED_MAX_BYTES))
+    for key in exploration_keys:assert survey_dispatch.visit(key,survey_reader.current(),lambda f:None,lambda:True)
+
+    # An unchanged display must not suppress geometry-aware fitting.
+    geometry=[360,338]
+    fake_view=SimpleNamespace(width=lambda:geometry[0],height=lambda:geometry[1])
+    bio_panel=SimpleNamespace(kind="exobiology",loaded=True,pending=False,last=survey_projection(survey_base,"exobiology"),
+                              view=fake_view,bio_fit_geometry=tuple(geometry))
+    director_panel=SimpleNamespace(loaded=True,pending=False,last=dss_projection(survey_base),
+                                    view=fake_view,director_fit=(tuple(geometry),"combined",3,3))
+    assert settled(bio_panel) and settled(director_panel)
+    geometry[0]=320
+    assert not settled(bio_panel) and not settled(director_panel)
+    bio_panel.bio_fit_geometry=tuple(geometry);director_panel.director_fit=(tuple(geometry),"combined",3,3)
+    assert settled(bio_panel) and settled(director_panel)
+    bio_panel.pending=True
+    assert not settled(bio_panel)
+    print("Survey panel scope, log/banner independence, expiry, emphasis, and geometry retry tests passed",flush=True)
+
     layout["masterVisible"]=False
     assert "survey" not in capture_panels(app,None,selected=survey_keys)
     layout["masterVisible"]=True
@@ -779,11 +878,17 @@ with tempfile.TemporaryDirectory() as directory:
             row=wait("exobiology_frame",visible=True,fits=True,bioScrollbars=False,**expected_fields)
             assert row["bioZoom"]==stable_zoom,(stable_zoom,row)
         print(json.dumps({"event":"bio_stable_layout_regression","zoom":stable_zoom,"rosters":[2,4,4,4,2,4],"scrollbars":False}),flush=True)
-        dimmed={**survey_payload,"survey":{**survey_payload["survey"],"discoveries":{**survey_payload["survey"]["discoveries"],
-            "banner":{**survey_payload["survey"]["discoveries"]["banner"],"phase":"dim"}}}}
+        updated_log=deepcopy(dense)
+        discovery=updated_log["survey"]["discoveries"]
+        discovery["count"]+=1
+        send(updated_log)
+        wait("discoveryLog_frame",visible=True,logCount="2 EVENTS")
+        dimmed=deepcopy(updated_log)
+        dimmed["survey"]["discoveries"]["banner"]["phase"]="dim"
         send(dimmed)
         wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryPhase="dim")
-        expired={**survey_payload,"survey":{**survey_payload["survey"],"discoveries":{k:v for k,v in survey_payload["survey"]["discoveries"].items() if k!="banner"}}}
+        expired=deepcopy(dimmed)
+        del expired["survey"]["discoveries"]["banner"]
         send(expired)
         wait("discoveryAlerts_frame",visible=False,discoveryRows="—")
         send(OFFLINE)
@@ -791,7 +896,11 @@ with tempfile.TemporaryDirectory() as directory:
         wait("discoveryLog_frame",visible=False,logRows="—",logState="OFFLINE")
         wait("explorationSummary_frame",visible=False,expTotal="—",expState="OFFLINE")
         wait("exobiology_frame",visible=False,bioSold="—",bioBearing="—",bioState="OFFLINE")
-        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        proc.stdin.close()
+        native_counts=wait("render_dispatch")["panels"]
+        assert set(native_counts)==set(exploration_keys) and all(v["dispatched"]>0 for v in native_counts.values())
+        print(json.dumps({"event":"survey_native_dispatch_sample","panels":native_counts}),flush=True)
+        wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:
         if proc.poll() is None:proc.kill();proc.wait(timeout=10)
