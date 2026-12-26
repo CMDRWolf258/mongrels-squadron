@@ -619,8 +619,8 @@ class Desktop:
                         if owner.get("commander") in (None,"",bridge.raven.game_restart_problem[0]):
                             raven_game_restore="review"
                 if bridge.state is not None and bridge.published is not None and 0<=bridge.clock()-bridge.published<=5:
-                    state={k:bridge.state.get(k) for k in ("colonization","siteFeedStatus","navigation")}
-                    state["hudReceiptConfirmed"]=bridge.receipt_confirmed_locked()
+                    from operations_view import dashboard_bridge_view
+                    state=dashboard_bridge_view(bridge.state,bridge.receipt_confirmed_locked())
                     preview_state={**state,**{k:bridge.state.get(k) for k in ("shipDisplay","ship")}}
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
         dialog=getattr(self,"statistics_dialog",None)

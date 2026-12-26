@@ -375,6 +375,13 @@ class HudBridge:
             state=project_state(snapshot,self.session)
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
             state=None
+        # One bounded protected-file fingerprint per publish. Both read caches
+        # invalidate together on local credential replacement/removal; keep the
+        # fingerprint internal and leave all reporting credentials untouched.
+        website_revision=None
+        if state is not None and self.feed_worker is not None:
+            from website_credentials import CredentialStore
+            website_revision=CredentialStore(self.preferences_root).revision()
         if state is not None and surface_directory is not None:
             self.retain_mothership_readings(snapshot,state,surface_directory)
         with self.lock:
@@ -408,9 +415,13 @@ class HudBridge:
                 if self.events:
                     last=self.events[-1]
                     state["lastEvent"]={k:last[k] for k in ("type","journalEvent","timestamp","seq")}
+            website_scope=(self.session,state["commander"],website_revision) if state is not None else None
+            batch=None
             if self.feed_worker is not None:
-                scope=(self.session,state["commander"]) if state is not None else None
-                self.feed_worker.tick(scope)
+                from hud_website_feed import WebsiteReadBatch
+                if website_scope is not None:
+                    batch=WebsiteReadBatch(self.preferences_root,state["commander"])
+                self.feed_worker.tick(website_scope,batch=batch)
                 if state is not None:
                     state["siteFeed"],state["siteFeedStatus"]=self.feed_worker.view()
                     if state["siteFeed"] is not None:
@@ -422,8 +433,8 @@ class HudBridge:
             if self.mission_worker is not None:
                 # Remote requirements need a current, complete Frontier board.
                 active=local.get("activeIds")
-                scope=(self.session,state["commander"]) if state is not None and isinstance(active,list) and active else None
-                self.mission_worker.tick(scope)
+                scope=website_scope if isinstance(active,list) and active else None
+                self.mission_worker.tick(scope,batch=batch if scope is not None else None)
                 if scope is not None:
                     cached,mission_status=self.mission_worker.view()
                     if cached is not None:
@@ -1051,6 +1062,10 @@ class HudBridge:
         # Called on the GUI thread; the journal worker receives a detached
         # owner/reader-scoped snapshot, never a live shared mission object.
         if self.mission_worker is None or self.state is None:
+            return None
+        from website_credentials import CredentialStore
+        scope=(self.session,self.state["commander"],CredentialStore(self.preferences_root).revision())
+        if self.mission_worker.scope!=scope:
             return None
         cached,status=self.mission_worker.view()
         if cached is None or not status.get("ok"):

@@ -9,6 +9,7 @@ import http.client
 import json
 import math
 import time
+from threading import Lock
 from urllib.parse import urlencode
 from mission_observation import normalize_requirement
 
@@ -149,37 +150,62 @@ def project_hud_feed(data,owner,commander,now=None):
     except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):
         return "invalid_response",None
 
-def fetch_hud_feed(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection):
-    token,state=store_factory(root).load()
-    if state!="loaded" or not token:
-        return "credential_"+state,None
-    status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
-    if data is None:
-        return status["status"],None
-    record=identity_record(data)
-    if not record:
-        return "invalid_response",None
-    owner,remote=record
-    if remote.casefold()!=commander.casefold():
-        return "commander_mismatch",None
-    status,data=_get(token,FEED,FEED_LIMIT,connection_factory=connection_factory)
-    if data is None:
-        return status["status"],None
-    return project_hud_feed(data,owner,commander)
+class WebsiteReadBatch:
+    """One GUI publish cycle, one credential/identity read, no TTL or global cache.
 
-def fetch_mission_requirements(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection):
-    """Read the existing private mission cache; never send cargo or mission changes."""
-    token,state=store_factory(root).load()
-    if state!="loaded" or not token:
-        return "credential_"+state,None
-    status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+    Only scheduled read-only workers for this exact root and commander share it.
+    Each protected website endpoint still authenticates the actual request.
+    """
+    def __init__(self,root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection):
+        self.root=root
+        self.commander=commander
+        self.store_factory=store_factory
+        self.connection_factory=connection_factory
+        self.lock=Lock()
+        self.result=None
+
+    def identity(self,root,commander):
+        if root!=self.root or commander!=self.commander:
+            return "commander_mismatch",None,None
+        with self.lock:
+            if self.result is None:
+                self.result=self.check()
+            return self.result
+
+    def check(self):
+        token,state=self.store_factory(self.root).load()
+        if state!="loaded" or not token:
+            return "credential_"+state,None,None
+        status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=self.connection_factory)
+        if data is None:
+            return status["status"],None,None
+        record=identity_record(data)
+        if not record:
+            return "invalid_response",None,None
+        if record[1].casefold()!=self.commander.casefold():
+            return "commander_mismatch",None,None
+        return "ok",token,record
+
+
+def fetch_hud_feed(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection,batch=None):
+    batch=batch or WebsiteReadBatch(root,commander,store_factory=store_factory,connection_factory=connection_factory)
+    status,token,record=batch.identity(root,commander)
+    if status!="ok":
+        return status,None
+    status,data=_get(token,FEED,FEED_LIMIT,connection_factory=batch.connection_factory)
     if data is None:
         return status["status"],None
-    record=identity_record(data)
-    if not record or record[1].casefold()!=commander.casefold():
-        return "commander_mismatch",None
+    return project_hud_feed(data,record[0],commander)
+
+
+def fetch_mission_requirements(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection,batch=None):
+    """Read the existing private mission cache; never send cargo or mission changes."""
+    batch=batch or WebsiteReadBatch(root,commander,store_factory=store_factory,connection_factory=connection_factory)
+    status,token,record=batch.identity(root,commander)
+    if status!="ok":
+        return status,None
     path=MISSION_SYNC_PATH+"?"+urlencode({"commander":record[1]})
-    status,data=_get(token,path,512*1024,connection_factory=connection_factory)
+    status,data=_get(token,path,512*1024,connection_factory=batch.connection_factory)
     if data is None:
         return status["status"],None
     missions=data.get("missions")
@@ -214,7 +240,7 @@ class HudFeedWorker:
         self.error="not_started"
         self.closed=False
 
-    def tick(self,scope):
+    def tick(self,scope,*,batch=None):
         now=self.clock()
         if self.closed:
             return
@@ -234,14 +260,15 @@ class HudFeedWorker:
                 status,feed="connection_unavailable",None
             if scope is not None and scope==self.pending_scope:
                 self.feed=feed if status=="ok" else None
-                self.updated=datetime.now(timezone.utc).isoformat()
+                if self.feed is not None:
+                    self.updated=datetime.now(timezone.utc).isoformat()
                 self.error="" if self.feed is not None else status
                 self.next_at=now+(self.refresh_seconds if self.feed is not None else FAILURE_SECONDS)
             self.future=None
             self.pending_scope=None
         if scope is not None and self.future is None and now>=self.next_at:
             self.pending_scope=scope
-            self.future=self.executor.submit(self.fetcher,self.root,scope[1])
+            self.future=self.executor.submit(self.fetcher,self.root,scope[1],**({"batch":batch} if batch is not None else {}))
 
     def view(self,now=None):
         now=now or datetime.now(timezone.utc)
@@ -251,6 +278,7 @@ class HudFeedWorker:
             if generated is None or not -5<=(now-generated).total_seconds()<=self.expiry_seconds:
                 feed=None
         return feed,{"ok":feed is not None,"updatedAt":self.updated,
+                     "refreshing":self.future is not None and self.pending_scope==self.scope and self.scope is not None,
                      "error":"" if feed is not None else self.error or "feed_expired"}
 
     def close(self):
