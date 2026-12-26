@@ -277,6 +277,14 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 @media(max-width:890px){.eng-columns{grid-template-columns:1fr}.eng-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .eng-assignments{margin-top:12px;min-width:0}
 .eng-route{margin-top:12px;min-width:0}
+.eng-trip{margin-bottom:12px;min-width:0}
+.eng-trip-progress{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.eng-trip-job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+.eng-trip-job p{margin:3px 0;font-size:12px}
+.eng-trip-stop{display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0;overflow-wrap:anywhere}
+.eng-trip #eng-trip-stops{margin:12px 0}
+@media(max-width:650px){.eng-trip-job{grid-template-columns:minmax(0,1fr)}.eng-trip-progress{justify-content:flex-start}}
+
 .eng-route-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
 .eng-route-head h2{margin:0}
 .eng-route-list{display:grid;gap:8px;margin-top:12px;min-width:0}
@@ -390,6 +398,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 </section><section id="engineering-page" class="hidden">
  <article class="card eng-header"><div><div class="eyebrow">Engineering / Personal planning</div><h2>Upgrade wishlists</h2><p class="muted" id="eng-status" role="status">Waiting for Scout…</p></div><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
  <div id="eng-content" class="hidden">
+  <div class="eng-actions" style="margin:8px 0"><button class="action" id="eng-plan-mode" type="button">Wishlists &amp; planner</button><button class="action" id="eng-trip-mode" type="button">Active itinerary</button></div>
   <article class="card eng-planbar">
    <label>Saved wishlist<select id="eng-plans" class="select"></select></label>
    <label>Wishlist name<input id="eng-name" maxlength="70" placeholder="e.g. Albatross outfitting"></label>
@@ -425,7 +434,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <div class="eng-pager"><span id="eng-page-count" class="muted"></span><div class="eng-actions"><button class="action" id="eng-prev">Previous</button><button class="action" id="eng-next">Next</button></div></div>
    </article>
    <article class="card eng-route" id="eng-route">
-    <div class="eng-route-head"><div><div class="eyebrow">Engineer itinerary</div><h2>Optimize workshop visits</h2></div><button class="action" id="eng-route-preview" type="button">Preview itinerary</button></div>
+    <div class="eng-route-head"><div><div class="eyebrow">Engineer itinerary</div><h2>Optimize workshop visits</h2></div><div class="eng-actions"><button class="action" id="eng-route-preview" type="button">Preview itinerary</button><button class="action" id="eng-route-activate" type="button" disabled>Activate itinerary</button></div></div>
     <label>Travel preference<select class="select" id="eng-route-preference"><option value="local">Prefer nearby region</option><option value="all">Consider all regions</option></select></label>
     <p class="muted" id="eng-route-status" role="status">Build a preview from your current system and wishlist.</p>
     <div class="eng-summary" id="eng-route-summary"></div>
@@ -440,7 +449,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <div id="eng-assignment-rows"></div>
    </article>
   </div>
-  <article class="card eng-directory">
+  <article class="card eng-directory" id="eng-directory-card">
    <details id="eng-directory"><summary>Engineer directory</summary>
     <div class="eng-directory-filter">
      <label>Search engineers or systems<input id="eng-dir-query" type="search" placeholder="Name, system, workshop"></label>
@@ -1560,7 +1569,7 @@ function engRows(view){
 }
 // Separate stable assignment/directory sections: ordinary telemetry heartbeats
 // never recreate an open choice list or edit the upgrade draft.
-let engAssignSig="",engDirSig="",engRouteSig="";
+let engAssignSig="",engDirSig="",engRouteSig="",engTripSig="";
 function engAccess(info,required=null){
  const [state,rank,towards]=info||["unknown",null,null];
  if(state==="unlocked"){
@@ -1655,6 +1664,8 @@ function engRouteWork(task,entry){
 function drawEngineerRoute(view){
  const route=view.itinerary,work=view.engineers?.work||[],entries=new Map(view.entries.map(e=>[e.id,e])),directory=engCatalogue?.engineers||{};
  const button=$("eng-route-preview");button.disabled=!work.length||!!engPending;$("eng-route-preference").disabled=!!engPending;
+ const activate=$("eng-route-activate");activate.disabled=!route?.previewId||route.stale||!["preview","no_visits"].includes(route.status)||!work.length||!!engPending||view.trip?.status==="storage_error";
+ text(activate,view.trip?.id?"Replace itinerary":"Activate itinerary");
  text(button,route?"Recalculate itinerary":"Preview itinerary");
  const sig=JSON.stringify([view.scope,view.active,view.entries,route]);
  if(sig===engRouteSig)return;engRouteSig=sig;
@@ -1703,8 +1714,57 @@ function drawEngineerRoute(view){
  }
 }
 
+const engTripReasons={...engRouteReasons,ready:"Ready",rank_up:"Reputation required",rank_unknown:"Rank unverified",unknown:"Access unverified",permit:"Permit unverified",variant:"Variant confirmation required",vendor:"Pioneer Supplies",known:"Invitation / unlock required",invited:"Unlock required",locked:"Locked",barred:"Barred"};
+function tripReason(reason){return reason?reason.split(" · ").map(x=>engTripReasons[x]||"Review required").join(" · "):""}
+function tripSend(kind,extra={}){
+ const t=engModel()?.trip;if(t?.id)engSend(kind,{trip:t.id,tripRevision:t.revision,...extra});
+}
+function drawEngineeringTrip(view){
+ const t=view.trip,host=$("eng-trip"),active=!!t&&t.status!=="none";
+ host.classList.toggle("hidden",!active);
+ if(!active)return;
+ const valid=!!t.id,n=t.next;
+ $("eng-trip-end").disabled=!valid||!!engPending;
+ $("eng-trip-nav").classList.toggle("hidden",!n);
+ for(const id of ["eng-trip-copy","eng-trip-skip"])$(id).disabled=!valid||!n||!!engPending;
+ $("eng-trip-prev").disabled=!valid||t.page===0||!!engPending;$("eng-trip-nextpage").disabled=!valid||!t.more||!!engPending;
+ const sig=JSON.stringify([view.scope,t]);
+ if(sig===engTripSig)return;engTripSig=sig;
+ const summary=$("eng-trip-summary"),next=$("eng-trip-next"),stops=$("eng-trip-stop-list"),jobs=$("eng-trip-jobs"),materials=$("eng-trip-materials");
+ for(const el of [summary,next,stops,jobs,materials])el.replaceChildren();
+ text($("eng-trip-title"),t.name||"Engineering itinerary");
+ text($("eng-trip-status"),t.status==="storage_error"?"Saved itinerary could not be read. No progress has been overwritten.":t.status==="complete"?"All planned units confirmed complete.":t.status==="remaining"?"No additional scheduled stops. Review unfinished, skipped or vendor work.":"Itinerary saved locally. Workshop order remains fixed as you travel.");
+ if(!valid){text($("eng-trip-page"),"");return}
+ for(const [name,value,cls] of [["Upgrades confirmed",t.unitsDone+" / "+t.unitsTotal,""],["Workshops complete",t.stopsDone+" / "+t.stopsTotal,""],["Visits observed",t.visitsDone,""],["Material shortages",t.shortageCount,t.shortageCount?"eng-short":""]]){
+  const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,value));summary.append(box)
+ }
+ if(n){const box=node("section","eng-route-stop"),detail=node("div","");
+  detail.append(node("h3","",n.engineer),node("p","eng-route-system",n.system+" · "+n.station),
+     node("p",n.docked?"eng-covered":"muted",n.docked?"Docked at workshop":n.distanceLy===null?"Distance unverified":n.distanceLy.toLocaleString(undefined,{maximumFractionDigits:2})+" ly straight-line"));
+  for(const j of n.jobs)detail.append(node("p","",j.item+" — "+j.work+" · "+(j.quantity-j.completed)+" remaining"));
+  if(n.jobCount>n.jobs.length)detail.append(node("p","muted","+"+(n.jobCount-n.jobs.length)+" additional tasks"));
+  box.append(node("span","eng-route-number",n.index+1),detail);next.append(box)
+ }
+ for(const stop of t.stops){const line=node("div","eng-trip-stop");line.append(node("strong","",(stop.index+1)+". "+stop.engineer),
+   node("span",stop.done?"eng-covered":"muted",stop.done?"Complete":stop.skipped?"Skipped":stop.visited?"Visited":n?.index===stop.index?"Next":"Pending"));
+  if(stop.skipped){const b=node("button","action","Restore");b.type="button";b.onclick=()=>tripSend("trip_restore",{stop:stop.index});line.append(b)}stops.append(line)}
+ for(const j of t.jobs){const line=node("div","eng-trip-job"),detail=node("div",""),buttons=node("div","eng-trip-progress");
+  detail.append(node("strong","",j.item+" — "+j.work),node("p","muted",j.stop===null?(tripReason(j.reason)||"Unassigned"):"Visit "+(j.stop+1)+(j.reason?" · "+tripReason(j.reason):"")));
+  buttons.append(node("span",j.completed===j.quantity?"eng-covered":"",j.completed+" / "+j.quantity));
+  for(const [label,done] of [["Undo",Math.max(0,j.completed-1)],["+1",Math.min(j.quantity,j.completed+1)],["Complete",j.quantity]]){
+   const b=node("button","action",label);b.type="button";b.disabled=done===j.completed;b.onclick=()=>tripSend("trip_progress",{task:j.task,completed:done});buttons.append(b)
+  }
+  line.append(detail,buttons);jobs.append(line)
+ }
+ text($("eng-trip-page"),t.total?((t.page*12+1)+"–"+Math.min(t.total,(t.page+1)*12)+" / "+t.total):"No tasks");
+ materials.append(node("h3","","Remaining material shortages"),node("p","muted",t.unknownCount?t.unknownCount+" material types have unverified stock.":"Based on observed inventory and manually confirmed units."));
+ if(t.shortages.length){const list=node("ul","");for(const m of t.shortages)list.append(node("li","",m.name+" — "+m.missing.toLocaleString()+" missing"));materials.append(list);
+ if(t.shortageCount>t.shortages.length)materials.append(node("p","muted","+"+(t.shortageCount-t.shortages.length)+" additional shortage types."))}
+ else materials.append(node("p","muted",t.unknownCount?"No confirmed shortages; some stock is unknown.":"No remaining confirmed material shortages."));
+}
+
 function engClear(){
- if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig="";for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
+ if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig="";$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
 }
 function drawEngineering(){
  const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
@@ -1721,6 +1781,12 @@ function drawEngineering(){
   if(view.result.ok&&["create","rename"].includes(engPending.kind))engSet("eng-name","");
   engPending=null;
  }else if(engPending&&performance.now()-engPending.at>9000){engPending=null;text($("eng-feedback"),"No confirmation received. Review the wishlist before retrying.")}
+ const tripMode=view.mode==="trip",hasTrip=!!view.trip?.id||view.trip?.status==="storage_error";
+ $("eng-plan-mode").disabled=tripMode?!!engPending:true;$("eng-trip-mode").disabled=tripMode||!hasTrip||!!engPending;
+ text($("eng-trip-mode"),hasTrip&&view.trip?.unitsTotal?"Active itinerary · "+view.trip.unitsDone+"/"+view.trip.unitsTotal:"Active itinerary");
+ $("eng-planbar").classList.toggle("hidden",tripMode);$("eng-directory-card").classList.toggle("hidden",tripMode);
+ if(tripMode){$("eng-active").classList.add("hidden");drawEngineeringTrip(view);return}
+ $("eng-trip").classList.add("hidden");
  const sig=JSON.stringify([view.plans,view.active]);if(sig!==engPlansSig){engPlansSig=sig;engOptions("eng-plans",view.plans.map(p=>[p.id,p.name+" ("+p.count+")"]),view.active)}
  if(engPlan!==view.active){engPlan=view.active;engResetEditor()}
  const active=!!view.active;$("eng-active").classList.toggle("hidden",!active);drawEngineerDirectory(view);
@@ -1747,6 +1813,17 @@ $("eng-rename").addEventListener("click",()=>{const name=$("eng-name").value.tri
 $("eng-delete").addEventListener("click",()=>{if(engReady()&&window.confirm("Delete this wishlist and all its planned upgrades?"))engSend("delete",{plan:engModel().active})});
 $("eng-plans").addEventListener("change",()=>engSend("select",{plan:$("eng-plans").value}));
 $("eng-route-preview").addEventListener("click",()=>{if(engReady()&&engModel().active)engSend("route",{plan:engModel().active,preference:$("eng-route-preference").value})});
+$("eng-route-activate").addEventListener("click",()=>{const v=engModel(),r=v?.itinerary,t=v?.trip;if(!engReady()||!r?.previewId||r.stale)return;
+ if(window.confirm(t?.id?"Replace the active engineering itinerary and its progress?":"Activate this engineering itinerary? Review access and permit warnings; no in-game route will be changed."))
+ engSend("trip_activate",{plan:v.active,preview:r.previewId,trip:t?.id||null,tripRevision:t?.revision||0});});
+$("eng-plan-mode").onclick=()=>engSend("trip_mode",{mode:"planner"});
+$("eng-trip-mode").onclick=()=>engSend("trip_mode",{mode:"trip"});
+$("eng-trip-end").onclick=()=>{if(window.confirm("End this itinerary and remove its saved progress? Your wishlist is retained."))tripSend("trip_end")};
+$("eng-trip-copy").onclick=()=>tripSend("trip_copy");
+$("eng-trip-skip").onclick=()=>{if(window.confirm("Skip this workshop? Its unfinished tasks remain in the itinerary."))tripSend("trip_skip",{stop:engModel().trip.next.index})};
+$("eng-trip-prev").onclick=()=>tripSend("trip_page",{page:engModel().trip.page-1});
+$("eng-trip-nextpage").onclick=()=>tripSend("trip_page",{page:engModel().trip.page+1});
+
 $("eng-prev").addEventListener("click",()=>engSend("page",{page:engModel().page-1}));
 $("eng-next").addEventListener("click",()=>engSend("page",{page:engModel().page+1}));
 $("eng-editor").addEventListener("submit",event=>{

@@ -423,7 +423,15 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-module-host .data-module-extra.hidden{display:none!important}
 .data-module-extra .data-list{max-height:none;overflow:visible}
 .data-module-extra .data-list button{min-height:42px}
-.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders,.data-native-module#dataNativeExchange,.data-native-module#dataNativeOdyssey{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.engineering-trip-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:5px 0}
+.engineering-trip-metric{border:1px solid rgba(103,191,222,.25);border-radius:5px;padding:7px;min-width:0}
+.engineering-trip-metric small,.engineering-trip-job small{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.engineering-trip-metric strong{display:block;font-size:17px;overflow-wrap:anywhere}
+.engineering-trip-stop{padding:10px;border:1px solid rgba(103,191,222,.30);border-radius:6px;margin:8px 0;overflow-wrap:anywhere}
+.engineering-trip-stop h4{margin:0 0 4px}
+.engineering-trip-job{padding:7px 0;border-bottom:1px solid rgba(103,191,222,.18);overflow-wrap:anywhere}
+.engineering-trip-shortage{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid rgba(103,191,222,.18);overflow-wrap:anywhere}
+.data-native-module#dataNativeMaterials,.data-native-module#dataNativeTraders,.data-native-module#dataNativeExchange,.data-native-module#dataNativeOdyssey,.data-native-module#dataNativeEngineering{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
 .trader-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:.76rem;color:#a9c5d2}
 .trader-filters label{display:flex;align-items:center;gap:6px;min-height:34px}
 .trader-filters select{background:#0a1b25;color:#cceaf3;border:1px solid #365765;border-radius:5px;padding:6px;min-height:34px}
@@ -802,6 +810,10 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <details class="material-filter" open><summary>Stock filters</summary><fieldset><legend>Availability</legend><label><input type="checkbox" id="odysseyOwned" checked>Owned</label><label><input type="checkbox" id="odysseyEmpty">Empty</label><label><input type="checkbox" id="odysseyMission" checked>Mission items</label><label><input type="checkbox" id="odysseyUnknown">Unconfirmed</label></fieldset><button type="button" id="odysseyReset" class="data-button material-filter-reset">RESET FILTERS</button></details>
         <div id="odysseySummary" class="material-summary" aria-live="polite"></div><div id="odysseyStatus" class="material-status" role="status"></div>
       </div><div id="odysseyRows" class="material-scroll" aria-label="Odyssey inventory"></div>
+    </div><div id="dataNativeEngineering" class="data-native-module">
+      <div class="material-controls"><div id="engineeringTripStatus" class="material-status" role="status"></div><div id="engineeringTripSummary" class="engineering-trip-summary"></div>
+      <button id="engineeringTripCopy" class="data-button hidden" type="button">COPY NEXT SYSTEM TO PC</button></div>
+      <div id="engineeringTripBody" class="material-scroll" aria-label="Active engineering itinerary"></div>
     </div><div id="dataNativeExchange" class="data-native-module">
       <div class="material-controls">
         <div class="data-section-tabs" aria-label="Exchange category"><button id="exchangeRaw" type="button" aria-pressed="true" class="active">RAW</button><button id="exchangeManufactured" type="button" aria-pressed="false">MANUFACTURED</button><button id="exchangeEncoded" type="button" aria-pressed="false">ENCODED</button></div>
@@ -1818,7 +1830,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders",exchange:"Exchange",odyssey:"Odyssey"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders",exchange:"Material Exchange",odyssey:"Odyssey Materials"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders",exchange:"Exchange",odyssey:"Odyssey",engineering:"Engineering"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders",exchange:"Material Exchange",odyssey:"Odyssey Materials",engineering:"Engineering Itinerary"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1899,6 +1911,7 @@ function applyDataLayout(){
   if(dataLayoutOpen)renderDataLayoutMenu();
   if(typeof materialScope==="string")renderMaterials();
   if(typeof odysseyScope==="string")renderOdyssey();
+  if(typeof engineeringTripScope==="string")renderEngineeringTrip();
   if(typeof traderScope==="string")renderTraders();
 }
 function setDataFocus(key){
@@ -3350,8 +3363,100 @@ el("traderRows").onclick=async function(e){
   renderTraders();
 };
 
+var engineeringTripScope="",engineeringTripReport=null,engineeringTripReceived=0,engineeringTripAttempt=0,engineeringTripPending=null,engineeringTripFailed=false,engineeringTripCopyNotice="";
+function engineeringTripActive(){
+  const slot=dataPanelKeys.find(k=>dataLayout.modules[k]==="engineering");
+  return controllerTab==="data"&&!!slot&&dataLayout.visible.includes(slot)&&(!dataFocus||dataFocus===slot);
+}
+function engineeringTripSession(){
+  const sc=dataObj(state&&state.scout);
+  return state&&state.connected&&sc.source==="standalone-scout-hud-compatibility"&&typeof sc.sessionId==="string"&&sc.sessionId&&typeof sc.commander==="string"&&sc.commander&&
+    dataArray(sc.supportedCapabilities).includes("engineeringTrip")?JSON.stringify([sc.sessionId,sc.commander]):"";
+}
+function engineeringTripValid(t){
+  if(!t||!["none","storage_error","active","remaining","complete"].includes(t.status))return false;
+  if(t.status==="none"||t.status==="storage_error")return true;
+  const txt=(v,n=180)=>typeof v==="string"&&v.length>0&&[...v].length<=n;
+  const num=(v,max=2400)=>Number.isSafeInteger(v)&&v>=0&&v<=max;
+  if(!txt(t.name,70)||!num(t.unitsDone)||!num(t.unitsTotal)||t.unitsDone>t.unitsTotal||
+    !num(t.stopsTotal,120)||!num(t.stopsDone,120)||!num(t.visitsDone,120)||t.stopsDone>t.stopsTotal||t.visitsDone>t.stopsTotal||
+    !num(t.shortageCount,1000)||!num(t.unknownCount,1000)||!Array.isArray(t.shortages)||t.shortages.length>8||
+    !t.shortages.every(m=>m&&txt(m.name)&&num(m.missing,100000000)&&m.missing>0))return false;
+  if(t.next===null)return t.status!=="active";
+  const n=t.next;
+  return t.status==="active"&&n&&txt(n.engineer)&&txt(n.system)&&txt(n.station)&&typeof n.docked==="boolean"&&
+    (n.distanceLy===null||typeof n.distanceLy==="number"&&Number.isFinite(n.distanceLy)&&n.distanceLy>=0)&&
+    num(n.jobCount,120)&&Array.isArray(n.jobs)&&n.jobs.length<=8&&n.jobs.length<=n.jobCount&&
+    n.jobs.every(j=>j&&txt(j.item,180)&&txt(j.work,180)&&num(j.quantity,20)&&num(j.completed,20)&&j.completed<=j.quantity&&
+      (j.reason===null||txt(j.reason,180)));
+}
+function engineeringTripSync(){
+  const scope=engineeringTripSession();
+  if(scope!==engineeringTripScope){
+    engineeringTripScope=scope;engineeringTripReport=null;engineeringTripReceived=engineeringTripAttempt=0;engineeringTripPending=null;
+    engineeringTripFailed=false;engineeringTripCopyNotice="";dataSet("engineeringTripSummary","");dataSet("engineeringTripBody","");
+    setText(el("engineeringTripStatus"),"");el("engineeringTripCopy").classList.add("hidden");
+  }
+  return scope;
+}
+async function refreshEngineeringTrip(){
+  const scope=engineeringTripSync(),now=Date.now();
+  if(!scope||!engineeringTripActive()||engineeringTripPending||now-engineeringTripAttempt<2000)return;
+  const pending={scope};engineeringTripPending=pending;engineeringTripAttempt=now;
+  try{
+    const r=await api("/api/engineering-trip",undefined,2500);
+    if(engineeringTripPending!==pending||scope!==engineeringTripSession())return;
+    if(r&&r.ok===true&&r.sessionId===JSON.parse(scope)[0]&&engineeringTripValid(r.trip)){
+      if(engineeringTripReport?.next?.system!==r.trip?.next?.system)engineeringTripCopyNotice="";
+      engineeringTripReport=r.trip;engineeringTripReceived=Date.now();engineeringTripFailed=false;
+    }else{engineeringTripReport=null;engineeringTripFailed=true}
+  }catch(_){if(engineeringTripPending===pending&&scope===engineeringTripSession()){engineeringTripReport=null;engineeringTripFailed=true}}
+  finally{if(engineeringTripPending===pending)engineeringTripPending=null;if(engineeringTripActive())renderEngineeringTrip()}
+}
+const engineeringTripReasons={rank_up:"Reputation required",rank_unknown:"Rank unverified",unknown:"Access unverified",permit:"Permit unverified",variant:"Variant confirmation required",known:"Invitation / unlock required",invited:"Unlock required",locked:"Locked",barred:"Barred"};
+function renderEngineeringTrip(){
+  const scope=engineeringTripSync();if(!engineeringTripActive())return;
+  const t=scope&&engineeringTripReport&&Date.now()-engineeringTripReceived<6000?engineeringTripReport:null;
+  const copy=el("engineeringTripCopy");
+  copy.classList.toggle("hidden",!t?.next);
+  if(!t||t.status==="none"||t.status==="storage_error"){
+    dataSet("engineeringTripSummary","");dataSet("engineeringTripBody","");
+    setText(el("engineeringTripStatus"),!state||!state.connected?"Scout disconnected.":!scope?"Update Scout to enable engineering itineraries.":t?.status==="none"?"Activate an itinerary in Scout Engineering.":t?.status==="storage_error"?"Scout could not read the saved itinerary.":engineeringTripFailed?"Itinerary temporarily unavailable. Retrying…":"Reading active itinerary…");
+    refreshEngineeringTrip();return
+  }
+  const msg=t.status==="complete"?"All upgrade units confirmed complete.":t.status==="remaining"?"No more scheduled workshops. Review remaining work in Scout.":t.next?.docked?"Docked at next workshop.":"Active itinerary";
+  setText(el("engineeringTripStatus"),msg+(engineeringTripCopyNotice?" · "+engineeringTripCopyNotice:""));
+  dataSet("engineeringTripSummary",[
+    ["Upgrade units",t.unitsDone+" / "+t.unitsTotal],["Workshops",t.stopsDone+" / "+t.stopsTotal],
+    ["Visits observed",t.visitsDone],["Shortage types",t.shortageCount]
+  ].map(([label,value])=>'<div class="engineering-trip-metric"><small>'+dataText(label)+'</small><strong>'+dataText(value)+'</strong></div>').join(""));
+  const n=t.next;
+  let html='<div class="data-sub">'+dataText(t.name)+'</div>';
+  if(n){
+    html+='<div class="engineering-trip-stop"><div class="data-sub">NEXT WORKSHOP</div><h4>'+dataText(n.engineer)+'</h4><strong>'+dataText(n.system)+'</strong><div class="data-sub">'+dataText(n.station)+(n.docked?' · Docked':n.distanceLy===null?' · Location unverified':' · '+dataFmt(n.distanceLy," ly"))+'</div></div>';
+    html+='<div class="data-sub">Planned work at next stop</div>'+n.jobs.map(j=>'<div class="engineering-trip-job"><strong>'+dataText(j.item)+'</strong><div>'+dataText(j.work)+' · '+dataFmt(j.quantity-j.completed)+' remaining</div>'+
+      (j.reason?'<small>'+dataText(j.reason.split(" · ").map(x=>engineeringTripReasons[x]||"Review access").join(" · "))+'</small>':'')+'</div>').join("");
+    if(n.jobCount>n.jobs.length)html+='<div class="data-sub">+'+dataFmt(n.jobCount-n.jobs.length)+' more tasks in Scout</div>';
+  }
+  html+='<div class="engineering-trip-stop"><h4>Material shortages</h4>';
+  if(t.unknownCount)html+='<div class="data-sub">'+dataFmt(t.unknownCount)+' material types have unverified stock.</div>';
+  html+=t.shortages.length?t.shortages.map(m=>'<div class="engineering-trip-shortage"><span>'+dataText(m.name)+'</span><strong>'+dataFmt(m.missing)+'</strong></div>').join(""):'<div class="data-sub">No confirmed shortages.</div>';
+  if(t.shortageCount>t.shortages.length)html+='<div class="data-sub">+'+dataFmt(t.shortageCount-t.shortages.length)+' more types in Scout</div>';
+  html+='</div><div class="data-sub">Confirm upgrades and manage the itinerary in Scout.</div>';
+  dataSet("engineeringTripBody",html);refreshEngineeringTrip()
+}
+el("engineeringTripCopy").onclick=async function(){
+  const scope=engineeringTripSync(),t=engineeringTripReport;
+  if(!scope||!engineeringTripActive()||!t?.next||Date.now()-engineeringTripReceived>=6000)return;
+  const system=t.next.system;
+  try{const r=await api("/api/clipboard/system",{action:"copy_to_pc",system});if(scope===engineeringTripSession())engineeringTripCopyNotice=r?.ok===false?"Copy failed":"Copied "+system+" to PC"}
+  catch(_){if(scope===engineeringTripSession())engineeringTripCopyNotice="Could not copy system to PC"}
+  renderEngineeringTrip()
+};
+
 function renderDataModules(c,status,ship,survey,nav){
   renderOdyssey();
+  renderEngineeringTrip();
   renderTraders();
   renderMaterials();
   dataPanelKeys.forEach(k=>{

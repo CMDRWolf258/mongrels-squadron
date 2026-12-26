@@ -192,6 +192,20 @@ try:
     assert hud_request("/v1/odyssey-materials")[0]==503
     hud.publish(sample)
     assert hud_request("/v1/odyssey-materials")[0]==503
+    assert "engineeringTrip" in state["supportedCapabilities"] and "engineeringTrip" not in state
+    assert hud_request("/v1/engineering-trip")[0]==503
+    trip={"status":"active","name":"Trip","unitsDone":1,"unitsTotal":2}
+    hud.publish({**sample,"engineeringTrip":trip})
+    assert hud_request("/v1/engineering-trip")== (200,{"ok":True,"sessionId":hud.session,"trip":trip})
+    assert "engineeringTrip" not in hud_request()[1]
+    assert hud_request("/v1/engineering-trip?extra=1")[0]==400
+    assert hud_request("/v1/engineering-trip",headers={"Origin":"https://example.com"})[0]==403
+    assert hud_request("/v1/engineering-trip",method="POST")[0]==501
+    clock[0]+=6;assert hud_request("/v1/engineering-trip")[0]==503
+    hud.publish({**sample,"engineeringTrip":trip,"hudCompatibilityReady":False})
+    assert hud_request("/v1/engineering-trip")[0]==503
+    hud.publish(sample)
+    assert hud_request("/v1/engineering-trip")[0]==503
     receipt="/v1/state-receipt"
     assert not hud.hud_receipt
     assert hud_request(receipt)[0]==400

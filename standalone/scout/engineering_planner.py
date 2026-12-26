@@ -16,6 +16,7 @@ from time import monotonic
 from engineering_catalogue import DATA,NOTICE
 from engineer_assignment import static_directory,tasks,task_id,engineer_id,assignment_view,MAX_ASSIGNMENTS
 from engineer_route import preview as route_preview,context_key as route_context
+from engineering_trip import ActiveTrip
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -107,6 +108,9 @@ def requirements(entries):
 
 def coverage(entries,ship,odyssey):
     needed,coins=requirements(entries)
+    return coverage_needed(needed,coins,ship,odyssey)
+
+def coverage_needed(needed,coins,ship,odyssey):
     ship=ship if isinstance(ship,dict) else {}
     odyssey=odyssey if isinstance(odyssey,dict) else {}
     ship_ready=ship.get("status")=="ready" and isinstance(ship.get("rows"),list)
@@ -134,10 +138,14 @@ def validate_request(v):
     if kind in ("open","close"):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
-    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route"):raise ValueError("kind")
+    trip_kinds=("trip_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
+    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode")+trip_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
-           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"}}[kind]
+           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
+           "trip_activate":{"plan","preview","trip","tripRevision"},"trip_progress":{"trip","tripRevision","task","completed"},
+           "trip_skip":{"trip","tripRevision","stop"},"trip_restore":{"trip","tripRevision","stop"},
+           "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
     for k in ("plan","item"):
@@ -147,6 +155,19 @@ def validate_request(v):
     if "name" in extra:r["name"]=clean(v["name"])
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
     if "page" in extra:r["page"]=number(v["page"],0,100)
+    if kind=="trip_mode":
+        if v["mode"] not in ("planner","trip"):raise ValueError("trip view mode")
+        r["mode"]=v["mode"]
+    if kind in trip_kinds:
+        if v["trip"] is None:
+            if kind!="trip_activate":raise ValueError("trip identity")
+        elif not identifier(v["trip"]):raise ValueError("trip identity")
+        r["trip"]=v["trip"];r["tripRevision"]=number(v["tripRevision"],0,MAX_REVISION)
+        if kind=="trip_activate":
+            if not identifier(v["preview"]):raise ValueError("preview identity")
+            r["preview"]=v["preview"]
+        for k in ("task","stop","completed"):
+            if k in extra:r[k]=number(v[k],0,119 if k!="completed" else 20)
     if kind=="route":
         if v["preference"] not in ("local","all"):raise ValueError("route preference")
         r["preference"]=v["preference"]
@@ -228,20 +249,23 @@ class EngineeringWorkspace:
         self.store=None;self.error=False;self.page=0;self.result=None
         self._cached=None;self._cache_inputs=None
         self._assignment_cache=None;self._assignment_inputs=None
-        self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local"
+        self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
+        self.trip=ActiveTrip(self.root);self.mode="planner"
     def invalidate(self):
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
         self._assignment_cache=self._assignment_inputs=None
-        self._route=self._route_context=None;self._route_requested=False;self._route_preference="local"
+        self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
+        self.trip.sync(None);self.mode="planner"
     def synchronize(self,identity):
         if identity==self.identity:return
         self.invalidate()
         if not identity:return
-        self.identity=identity;self.token=secrets.token_hex(16)
+        self.identity=identity;self.token=secrets.token_hex(16);self.trip.sync(identity)
+        if self.trip.trip is not None or self.trip.error:self.mode="trip"
         try:self.store=read_store(owner_path(self.root,identity[1]))
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError):self.error=True
-    def request(self,v,identity):
+    def request(self,v,identity,snapshot=None,clipboard=None):
         r=validate_request(v);kind=r["kind"]
         if kind=="close":self.visible=False;self.invalidate();return True
         if kind=="open":
@@ -252,10 +276,23 @@ class EngineeringWorkspace:
         if r["revision"]!=self.store["revision"]:
             self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist changed. Review and try again."};return False
         try:
-            if kind=="page":self.page=r["page"];self._cached=None
+            message=None
+            if kind=="trip_activate":
+                p=next((p for p in self.store["plans"] if p["id"]==self.store["active"]),None)
+                if (p is None or p["id"]!=r["plan"] or not self._route or self._route_token!=r["preview"]
+                        or self._route_context!=route_context(snapshot)):
+                    raise ValueError("preview changed")
+                self.trip.activate(p,self._route,r["trip"],r["tripRevision"]);self.mode="trip";message="Engineering itinerary activated"
+            elif kind=="trip_mode":
+                if r["mode"]=="trip" and self.trip.trip is None and not self.trip.error:raise ValueError("No active itinerary")
+                self.mode=r["mode"];message="Engineering view selected"
+            elif kind.startswith("trip_"):
+                message=self.trip.change(kind,r,clipboard)
+                if kind=="trip_end":self.mode="planner"
+            elif kind=="page":self.page=r["page"];self._cached=None
             elif kind=="route":
                 if r["plan"]!=self.store["active"]:raise ValueError("Select wishlist first")
-                self._route_requested=True;self._route_preference=r["preference"];self._route=self._route_context=None
+                self._route_requested=True;self._route_preference=r["preference"];self._route=self._route_context=self._route_token=None
             else:
                 data=deepcopy(self.store);plans=data["plans"]
                 plan=next((p for p in plans if p["id"]==r.get("plan")),None)
@@ -290,12 +327,17 @@ class EngineeringWorkspace:
                 data["revision"]+=1
                 write_store(owner_path(self.root,identity[1]),data)
                 self.store=data;self.page=0;self._cached=None
-                self._route=self._route_context=None;self._route_requested=False;self._route_preference="local"
-            self.result={"sequence":r["sequence"],"ok":True,"message":MESSAGE.get(kind,"Page loaded")}
+                self._route=self._route_context=self._route_token=None;self._route_requested=False;self._route_preference="local"
+            self.result={"sequence":r["sequence"],"ok":True,"message":message or MESSAGE.get(kind,"Page loaded")}
             return True
         except (ValueError,OSError,TypeError,RecursionError):
-            self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist change could not be saved or is invalid."}
+            self.result={"sequence":r["sequence"],"ok":False,"message":"Engineering request could not be applied. Check current scope and progress."}
             return False
+    def trip_hud_view(self,identity,snapshot):
+        self.synchronize(identity)
+        if not identity:return None
+        self.trip.observe(snapshot)
+        return self.trip.project(snapshot,hud=True)
     def view(self,identity,snapshot):
         if not self.visible:return None
         self.synchronize(identity)
@@ -303,6 +345,9 @@ class EngineeringWorkspace:
         if self.error:return {"status":"storage_error"}
         if self.store is None:return {"status":"waiting"}
         data=self.store
+        if self.mode=="trip":
+            return {"status":"ready","mode":"trip","scope":self.token,"revision":data["revision"],"owner":identity[1],
+                    "active":data["active"],"result":self.result,"trip":self.trip.project(snapshot)}
         p=next((p for p in data["plans"] if p["id"]==data["active"]),None)
         entries=p["entries"] if p else []
         ship=(snapshot or {}).get("materialInventory");ody=(snapshot or {}).get("odysseyInventory")
@@ -324,14 +369,17 @@ class EngineeringWorkspace:
         if self._route_requested:
             self._route=route_preview(entries,self._assignment_cache,snap,self._route_preference)
             self._route_context=route_context(snap)
+            self._route_token=secrets.token_hex(16)
             self._route_requested=False
         itinerary=None
         if self._route is not None:
-            itinerary={**self._route,"stale":self._route_context!=route_context(snap)}
+            itinerary={**self._route,"stale":self._route_context!=route_context(snap),"previewId":self._route_token}
         page=min(self.page,max(0,(len(rows)-1)//PAGE_SIZE));self.page=page
-        return {"status":"ready","scope":self.token,"revision":data["revision"],"owner":identity[1],
+        trip=self.trip.project(snap)
+        summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
+        return {"status":"ready","mode":"planner","scope":self.token,"revision":data["revision"],"owner":identity[1],
                 "plans":[{"id":x["id"],"name":x["name"],"count":len(x["entries"])} for x in data["plans"]],
                 "active":data["active"],"entries":entries,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
                 "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
                 "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
-                "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache,"itinerary":itinerary}
+                "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache,"itinerary":itinerary,"trip":summary}

@@ -510,12 +510,20 @@ def main(argv=None):
                     from engineering_planner import coverage
                     from engineer_assignment import assignment_view
                     from engineer_route import preview as engineer_preview
+                    from engineering_trip import ActiveTrip
+                    from tempfile import TemporaryDirectory
                     entry={"id":"b"*32,"kind":"ship","equipment":"powerPlants","label":"6A <test>","quantity":1,
                            "from":0,"to":1,"blueprint":"PowerPlant_Armoured","rolls":[1,0,0,0,0],"mods":[],"existingSlots":0}
                     rows,_=coverage([entry],{"status":"ready","rows":[{"key":"wornshieldemitters","count":4}]},None)
                     engineer_snap={"engineerProgress":{"status":"observed","updatedAt":"2026-10-01T12:00:00Z",
                         "rows":{"300100":["unlocked",5,0]}},"navigationObservation":{"system":{"name":"Deciat","coordinates":[122.625,-0.8125,-47.28125]}}}
                     assigned=assignment_view([entry],{},engineer_snap)
+                    route=engineer_preview([entry],assigned,engineer_snap)
+                    with TemporaryDirectory() as trip_folder:
+                        trip=ActiveTrip(trip_folder);trip.sync((1,"Synthetic <test>"))
+                        trip.activate({"id":"a"*32,"name":"Test itinerary","entries":[entry]},route,None,0)
+                        trip_display=trip.project(engineer_snap)
+                    window.run_js("window.__testEngineeringTrip="+json.dumps(trip_display,ensure_ascii=True))
                     data["engineering"]={"status":"ready","scope":"c"*32,"revision":1,"owner":"Synthetic <test>",
                         "plans":[{"id":"a"*32,"name":"Test wishlist","count":1}],"active":"a"*32,"entries":[entry],
                         "rows":rows,"page":0,"total":1,"more":False,"merc":0,"covered":1,"short":0,"unknown":0,"result":None,
@@ -542,10 +550,19 @@ def main(argv=None):
                       const stable=id('eng-label').value==='Draft item'&&id('eng-equipment')===editor&&id('eng-assignment-rows').querySelector('select')===choice&&id('eng-route-stops').querySelector('.eng-route-stop')===routeStop;
                       window.renderScout({...model,engineering:{...model.engineering,itinerary:{...model.engineering.itinerary,stale:true}}});
                       const stale=id('eng-route-status').textContent.includes('Preview out of date');
-                      const saved=model;window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent;
+                      const saved=model;
+                      const tripModel={...model,engineering:{status:'ready',mode:'trip',scope:model.engineering.scope,revision:1,owner:model.engineering.owner,
+                        active:model.engineering.active,result:null,trip:window.__testEngineeringTrip}};
+                      window.renderScout(tripModel);
+                      const tripVisible=!id('eng-trip').classList.contains('hidden')&&id('eng-active').classList.contains('hidden')&&
+                        id('eng-trip-next').textContent.includes('Farseer Inc')&&id('eng-trip-jobs').textContent.includes('6A <test>')&&
+                        id('eng-trip-materials').textContent.includes('Remaining material shortages')&&!id('eng-trip-copy').disabled;
+                      const tripJob=id('eng-trip-jobs').firstElementChild;window.renderScout(tripModel);
+                      const tripStable=id('eng-trip-jobs').firstElementChild===tripJob;
+                      window.renderScout({...model,engineering:{status:'waiting'}});
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

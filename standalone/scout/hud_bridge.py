@@ -259,7 +259,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem","hudStateReceipt","materialInventory","odysseyInventory"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
@@ -302,6 +302,7 @@ class HudBridge:
         self.state=None
         self.material_view=None
         self.odyssey_view=None
+        self.engineering_trip_view=None
         self.published=None
         self.hud_receipt=None
         self.surface_scope=None
@@ -543,6 +544,7 @@ class HudBridge:
             self.state=state
             self.material_view=(snapshot.get("materialInventory") if state is not None else None)
             self.odyssey_view=(snapshot.get("odysseyInventory") if state is not None else None)
+            self.engineering_trip_view=(snapshot.get("engineeringTrip") if state is not None else None)
             self.published=self.clock()
             self._tick_completion()
 
@@ -1149,6 +1151,17 @@ class HudBridge:
                                   and isinstance(material,dict) else None)
                     return self.reply(200,response) if response is not None else self.reply(
                         503,{"ok":False,"error":"odyssey_inventory_unavailable"})
+                if path.path=="/v1/engineering-trip":
+                    if path.query:return self.reply(400,{"ok":False,"error":"invalid_engineering_query"})
+                    with owner.lock:
+                        state=owner.state
+                        age=owner.clock()-owner.published if owner.published is not None else None
+                        trip=owner.engineering_trip_view
+                        response=({"ok":True,"sessionId":state["sessionId"],"trip":trip}
+                                  if state is not None and age is not None and 0<=age<=MAX_AGE
+                                  and isinstance(trip,dict) else None)
+                    return self.reply(200,response) if response is not None else self.reply(
+                        503,{"ok":False,"error":"engineering_trip_unavailable"})
                 if path.path=="/v1/state-receipt":
                     sessions=self.headers.get_all("X-Mongrel-HUD-Session") or []
                     if path.query or len(sessions)!=1 or not re.fullmatch(r"[0-9a-f]{32}",sessions[0]):
@@ -1353,5 +1366,6 @@ class HudBridge:
             self.state=self.published=None
             self.material_view=None
             self.odyssey_view=None
+            self.engineering_trip_view=None
             self.surface_scope=None
             self.hud_receipt=None

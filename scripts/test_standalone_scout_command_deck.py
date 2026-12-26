@@ -1505,3 +1505,97 @@ max_frame=frame(snapshot,bridge,age=1,engineering=view)
 assert max_frame["engineering"]["status"]=="ready" and len(encode(max_frame))<=MAX_FRAME+1
 assert sum(len(s["jobs"]) for s in view["itinerary"]["stops"])+len(view["itinerary"]["vendors"])+len(view["itinerary"]["deferred"])==120
 print("Engineer itinerary optimization, dependencies, explicit local preview, stale origin/access, scope, and maximal frame passed")
+
+# Active engineering trip: explicit activation, frozen copy, separate progress,
+# exact workshop dock, partial quantities, local navigation and privacy.
+from engineering_trip import ActiveTrip,remaining_requirements,path_for,validate as validate_trip
+from engineer_assignment import ENGINEERS
+from copy import deepcopy
+with TemporaryDirectory() as d:
+    owner=(5,"Trip owner");w=EngineeringWorkspace(d)
+    w.request({"kind":"open","sequence":1},owner)
+    def send_trip(kind,seq,snap=route_snap,**extra):
+        v=w.view(owner,snap)
+        return w.request({"kind":kind,"sequence":seq,"scope":v["scope"],"revision":v["revision"],**extra},owner,snap,copied.append)
+    copied=[]
+    assert send_trip("create",2,name="Trip plan")
+    plan=w.store["active"]
+    assert send_trip("add",3,plan=plan,entry={k:v for k,v in e1.items() if k!="id"})
+    assert send_trip("add",4,plan=plan,entry={k:v for k,v in e2.items() if k!="id"})
+    assert send_trip("route",5,plan=plan,preference="local")
+    v=w.view(owner,route_snap)
+    preview=v["itinerary"];assert preview["previewId"]
+    activate={"plan":plan,"preview":preview["previewId"],"trip":None,"tripRevision":0}
+    assert not send_trip("trip_activate",6,**{**activate,"preview":"a"*32})
+    assert not send_trip("trip_activate",7,snap=jumped,**activate)
+    raw=owner_path(d,owner[1]).read_bytes()
+    assert send_trip("trip_activate",8,**activate)
+    trip=w.trip.trip;initial=deepcopy(trip)
+    assert owner_path(d,owner[1]).read_bytes()==raw and not copied
+    req,coins=requirements(initial["entries"])
+    assert remaining_requirements(initial["entries"],tasks(initial["entries"]),initial["progress"])==(req,coins)
+    assert path_for(d,owner[1]).exists()
+    def trip_send(kind,seq,**extra):
+        t=w.trip.trip
+        return send_trip(kind,seq,trip=t["id"],tripRevision=t["revision"],**extra)
+    v=w.trip_hud_view(owner,route_snap);assert v["status"]=="active" and v["unitsDone"]==0 and v["visitsDone"]==0
+    assert "id" not in v and "entries" not in v and "task" not in v["next"]["jobs"][0]
+    assert trip_send("trip_copy",9);assert copied==[v["next"]["system"]]
+    assert w.trip.trip["revision"]==initial["revision"]
+    i=next(i for i,s in enumerate(trip["stops"]) if s["engineer"] in ENGINEERS or str(s["engineer"]) in ENGINEERS)
+    eng=ENGINEERS[str(trip["stops"][i]["engineer"])]
+    actual={**route_snap,"navigationObservation":{"system":{"name":eng["system"],"address":eng["systemAddress"],"coordinates":eng["xyz"]}},
+            "hudObservation":{"station":{"marketId":eng["marketId"],"name":eng["station"]}}}
+    wrong={**actual,"hudObservation":{"station":{"marketId":"999"}}}
+    assert w.trip_hud_view(owner,wrong)["visitsDone"]==0
+    dock=w.trip_hud_view(owner,actual)
+    assert dock["visitsDone"]==1 and dock["unitsDone"]==0 and dock["next"]["docked"]
+    assert w.trip_hud_view(owner,actual)["visitsDone"]==1
+    # Arrival in the system, targeting the port or a same-name station is not a dock.
+    task=trip["stops"][i]["jobs"][0]
+    oldrev=w.trip.trip["revision"]
+    assert trip_send("trip_progress",10,task=task,completed=1)
+    assert not send_trip("trip_progress",11,trip=trip["id"],tripRevision=oldrev,task=task,completed=0)
+    assert w.trip_hud_view(owner,route_snap)["unitsDone"]==1
+    assert not trip_send("trip_progress",12,task=task,completed=20)
+    req_after,_=remaining_requirements(w.trip.trip["entries"],tasks(w.trip.trip["entries"]),w.trip.trip["progress"])
+    assert sum(req_after.values())<sum(req.values())
+    assert trip_send("trip_progress",13,task=task,completed=0)
+    assert w.trip_hud_view(owner,route_snap)["unitsDone"]==0
+    assert trip_send("trip_skip",14,stop=i)
+    assert w.trip_hud_view(owner,route_snap)["next"]["engineer"]!=eng["name"]
+    assert trip_send("trip_restore",15,stop=i)
+    assert w.trip_hud_view(owner,route_snap)["next"]["engineer"]==eng["name"]
+    # Editing/removing the wishlist doesn't mutate the frozen trip.
+    assert send_trip("rename",16,plan=plan,name="Renamed")
+    assert w.trip.trip["name"]=="Trip plan" and w.trip.trip["entries"]==initial["entries"]
+    assert w.request({"kind":"close","sequence":17},owner)
+    assert w.view(owner,route_snap) is None
+    assert w.trip_hud_view(owner,route_snap)["visitsDone"]==1
+    other=EngineeringWorkspace(d)
+    assert other.trip_hud_view((6,"Other"),route_snap)=={"status":"none"}
+    assert other.trip_hud_view(owner,route_snap)["unitsDone"]==0
+    assert other.trip_hud_view(None,route_snap) is None
+    w.request({"kind":"open","sequence":18},owner)
+    assert w.view(owner,route_snap)["mode"]=="trip" and w.view(owner,route_snap)["trip"]["name"]=="Trip plan"
+    assert send_trip("trip_mode",55,mode="planner")
+    assert w.view(owner,route_snap)["mode"]=="planner" and "jobs" not in w.view(owner,route_snap)["trip"]
+    assert send_trip("trip_mode",56,mode="trip")
+    for j,t in enumerate(tasks(w.trip.trip["entries"])):
+        q=next(e["quantity"] for e in w.trip.trip["entries"] if e["id"]==t["item"])
+        assert trip_send("trip_progress",19+j,task=j,completed=q)
+    done=w.trip_hud_view(owner,route_snap);assert done["status"]=="complete" and done["next"] is None and done["shortageCount"]==done["unknownCount"]==0
+    assert trip_send("trip_end",50)
+    assert w.trip_hud_view(owner,route_snap)=={"status":"none"}
+    assert owner_path(d,owner[1]).exists()
+# Maximal combined planner + frozen trip (long UTF-8 names and 120 jobs).
+with TemporaryDirectory() as d:
+    a=ActiveTrip(d);a.sync((1,"Stress"))
+    a.activate({"id":"a"*32,"name":"😀"*70,"entries":entries},itinerary(entries),None,0)
+    t=a.project(route_snap)
+    plan_view={**view,"mode":"planner","trip":{k:t[k] for k in ("status","id","revision","name","unitsDone","unitsTotal")}}
+    trip_view={"status":"ready","mode":"trip","scope":"a"*32,"revision":1,"owner":"Stress","active":"a"*32,"result":None,"trip":t}
+    for v in (plan_view,trip_view):
+        wire=frame(snapshot,bridge,age=1,engineering=v)
+        assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+print("Active itinerary activation, frozen wishlist, exact docking, manual units, remaining costs, clipboard, skipped stops, restart and separate bounded frames passed")

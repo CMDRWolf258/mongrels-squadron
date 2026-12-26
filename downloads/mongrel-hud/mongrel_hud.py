@@ -652,6 +652,7 @@ APP_VERSION = "0.18.81"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_MATERIALS_URL = "http://127.0.0.1:43857/v1/materials"
 SCOUT_ODYSSEY_URL = "http://127.0.0.1:43857/v1/odyssey-materials"
+SCOUT_ENGINEERING_TRIP_URL = "http://127.0.0.1:43857/v1/engineering-trip"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
 SCOUT_CARGO_PRIORITY_URL = "http://127.0.0.1:43857/v1/cargo-priority"
@@ -10287,6 +10288,33 @@ class MongrelHudApp:
         except (OSError,ValueError,TypeError,RecursionError):
             return {"ok":False,"error":"odyssey_inventory_unavailable"}
 
+    def engineering_trip(self):
+        # Local, demand-only read, never included in fast controller state.
+        def scope():
+            with self.lock:
+                sc=self.snapshot.data
+                if (not self.snapshot.connected or not isinstance(sc,dict)
+                        or sc.get("source")!="standalone-scout-hud-compatibility"
+                        or "engineeringTrip" not in (sc.get("supportedCapabilities") or [])
+                        or not isinstance(sc.get("sessionId"),str) or not sc.get("commander")):
+                    return None
+                return sc["sessionId"],sc["commander"]
+        expected=scope()
+        failure={"ok":False,"error":"engineering_trip_unavailable"}
+        if expected is None:return failure
+        try:
+            with urllib.request.urlopen(SCOUT_ENGINEERING_TRIP_URL,timeout=1.0) as response:
+                raw=response.read(32*1024+1)
+            if len(raw)>32*1024:return failure
+            result=json.loads(raw)
+            if (not isinstance(result,dict) or result.get("ok") is not True
+                    or result.get("sessionId")!=expected[0] or scope()!=expected
+                    or not isinstance(result.get("trip"),dict)):
+                return failure
+            return {"ok":True,"sessionId":expected[0],"trip":result["trip"]}
+        except (OSError,ValueError,TypeError,RecursionError):
+            return failure
+
     def data_display(self, force=False, target=False):
         # Only the paired Data Display tab calls this. Never query Spansh
         # from the regular 1-second controller state polling endpoint.
@@ -13935,6 +13963,15 @@ def make_handler(app: MongrelHudApp):
                     self.send_json({"ok":False,"error":"invalid_odyssey_query"},400)
                     return
                 self.send_json(app.odyssey_inventory())
+                return
+            if path == "/api/engineering-trip":
+                if not self.authorized():
+                    self.send_json({"ok":False,"error":"pair_required"},401)
+                    return
+                if urlparse(self.path).query:
+                    self.send_json({"ok":False,"error":"invalid_engineering_query"},400)
+                    return
+                self.send_json(app.engineering_trip())
                 return
             if path == "/api/data-display":
                 if not self.authorized():

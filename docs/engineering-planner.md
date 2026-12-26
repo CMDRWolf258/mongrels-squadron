@@ -159,3 +159,35 @@ indexes resolved against the same scoped wishlist frame and is not stored
 in the wishlist or published to HUD, website, or other commanders. A
 dedicated navigation handoff and compact in-flight companion are future
 work.
+
+## Active engineering itinerary and Data Display
+
+Activate a current, non-stale preview explicitly. The active itinerary is a
+separate locally stored, commander-scoped snapshot of its source wishlist,
+including its workshop order, vendor and deferred work, per-task quantities,
+and manually confirmed completed units. One active trip is kept per commander.
+Replacing or ending it requires explicit confirmation in the Scout UI;
+editing/switching/deleting a wishlist does not change the saved trip. The
+planner and active trip use separate views to keep the local frame bounded.
+An active itinerary survives page closure, Scout restart, and game relogin.
+
+Scout records a visit only when the journal-derived current system address
+and the docked station market ID both match the next workshop. Visits and
+jumps never mark upgrades complete. Use the manual unit controls to confirm
+or undo work, and skip/restore a workshop if needed. Skipped or deferred
+work remains outstanding. Material requirements subtract only confirmed
+completed units using the chosen grade/roll assumptions; stock unknowns
+remain unknown. No game action or automatic route activation is performed.
+The explicit Copy Next System button copies the next workshop's system name
+to the PC clipboard; plot the desired jump route in the game.
+
+The HUD Data Display layout offers **Engineering Itinerary** as a selectable
+module. It shows the next workshop, current dock/distance, outstanding work,
+observed visits, manually confirmed completion and up to eight verified
+material shortages. It can explicitly copy the next system to the PC.
+The paired controller reads the compact local projection only when the
+module is visible, via a session-matched demand-only endpoint; it does not
+receive the full wishlists, trip IDs, raw journal, or modify trip progress.
+The trip is not sent to website reporting, Scout Link, or the development
+bridge. This is not an automatically plotted hyperspace route; individual
+material quantities still rely on qualified journal inventory snapshots.
