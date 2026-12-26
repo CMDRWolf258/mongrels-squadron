@@ -35,7 +35,7 @@ assert.match(el("surveyorBioCandidates").innerHTML,/ACTIVE GENETIC SAMPLE/);
 assert.match(el("surveyorBioCandidates").innerHTML,/bio-sample-slots/);
 assert.match(el("surveyorBioCandidates").innerHTML,/bio-sample-slot filled/);
 assert.match(el("surveyorBioGenetics").textContent,/Range unverified/);
-assert.match(el("surveyorBioSales").textContent,/1,234 CR/);
+assert.match(el("surveyorBioSales").textContent,/1,234 Cr/);
 // An iPad controller may show an old Status after a system jump. Never
 // calculate genetic spacing unless Scout tagged that fix to this system.
 const sample=scan.exobiology.biologicalBodies[0].sampledSpecies[0];
@@ -52,9 +52,9 @@ scope.state.scout.status.onFootOnPlanet=false; // In ship or Nomad
 scan.exobiology.biologicalBodies[0].sampledSpecies[0].estimatedBaseValue=1949000;
 scan.exobiology.biologicalBodies[0].sampledSpecies[0].footfallStatus="first_footfall_indicated";
 scope.renderBioSurvey(scan);
-assert.match(el("surveyorBioCandidates").innerHTML,/POSSIBLE FIRST-LOG TOTAL ~9,745,000 CR/);
+assert.match(el("surveyorBioCandidates").innerHTML,/POSSIBLE FIRST-LOG TOTAL ~9,745,000 Cr/);
 assert.match(el("surveyorBioGenetics").textContent,/GENETIC DISTANCE MET/);
 scope.renderBioSurvey({system:{address:"1000"},exobiology:{biologicalBodies:[]}});
-assert.match(el("surveyorBioStatus").textContent,/NO FRONTIER BIO SIGNALS/);
+assert.match(el("surveyorBioStatus").textContent,/NO BIOLOGICAL OBSERVATIONS/);
 assert.doesNotMatch(el("surveyorBioStatus").textContent,/test world/);
 console.log("iPad Surveyor biological controls and HTML escaping PASSED");
