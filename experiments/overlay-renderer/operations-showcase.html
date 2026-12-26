@@ -282,7 +282,7 @@ function cell(parent,cls,text=""){const e=document.createElement("div");e.classN
 function priority(parent,value){const v=(value||"").toUpperCase();cell(parent,"priority "+(["CRITICAL","URGENT"].includes(v)?"critical":["HIGH","PRIORITY"].includes(v)?"high":""),v)}
 function setState(id,d){put(id,d?.state||"OFFLINE");$(id).dataset.warning=String(!!d&&d.state!=="CURRENT")}
 function notice(d){return d?[(d.state!=="CURRENT"?"Historical only · current state unverified.":""),d.omitted?d.omitted+" additional entries not shown.":"",d.generatedAt?"Feed · "+mongrelDisplayTime(d.generatedAt):""].filter(Boolean).join(" "):"Awaiting qualified feed."}
-function countLabel(value,singular){return num(value)?fmt(value)+" "+singular+(value===1?"":"S"):"—"}
+function countLabel(value,singular){return fmt(value)+" "+singular+(value===1?"":"S")}
 function profit(parent,value,label){
  if(!num(value))return;
  const row=cell(parent,"profit-row");

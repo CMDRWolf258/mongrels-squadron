@@ -48,6 +48,11 @@ assert.equal(find(get("routes"),"profit-row").length,0);
 assert.equal(find(get("routes"),"quote-row").length,0);
 assert.match(get("tradeNote").textContent,/current state unverified/);
 assert.deepEqual(texts(get("routes"),"place-label"),["FROM","TO"]);
+draw({schema:1,connected:false,mission:{...mission,total:null,state:"SAVED / UNVERIFIED"}});
+assert.equal(get("orderCount").textContent,"— ORDERS");
+assert.equal(find(get("orders"),"progress-figures").length,0);
+draw({...fixture,trade:{...trade,total:null,state:"STALE / UNVERIFIED"}});
+assert.equal(get("routeCount").textContent,"— ROUTES");
 draw({schema:1,connected:false});assert.equal(get("orders").children.length,0);assert.equal(get("routes").children.length,0);
 """)
     check("scout-intel-showcase.html",r"""

@@ -47,7 +47,10 @@ def expected(frame,kind):
     d=frame.get(kind)
     if not d: return {"state":"OFFLINE","total":"—"}
     total=d.get("total")
-    return {"state":d["state"],"total":(f"{total:,}" if total is not None else "—")+(" ORDERS" if kind=="mission" else " ROUTES")}
+    noun="ORDER" if kind=="mission" else "ROUTE"
+    # Independently check the exact visible count label, including unknown
+    # historical totals. Do not relax state, count or metric qualification.
+    return {"state":d["state"],"total":(f"{total:,}" if total is not None else "—")+" "+noun+("" if total==1 else "S")}
 
 class OperationsPanel(MiningPanel):
     def on_load(self,ok):
