@@ -854,7 +854,7 @@ with tempfile.TemporaryDirectory() as directory:
         wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21",expBioWorlds="1")
         initial=wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="BEARING 270° · NORTH REF",bioRosterCount=2,bioScrollbars=False,fits=True)
         stable_zoom=initial["bioZoom"]
-        wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High metal content body")
+        wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High Metal Content Body")
         wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryTarget=body,discoveryGain="3 BIO SIGNALS")
         wait("discoveryLog_frame",visible=True,logCount="1 EVENTS")
         dense=deepcopy(survey_payload)

@@ -5,6 +5,7 @@ import time
 from decimal import Decimal, ROUND_HALF_UP
 from qt_live_mining import MiningPanel
 from render_dispatch import survey_instrument_projection as projection
+from presentation_labels import display_label
 from layout_fit import exobiology_geometry_zoom,exobiology_overflow_zoom
 
 LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview","discoveryLog":"Discovery log preview"}
@@ -78,16 +79,16 @@ def expected(frame,kind):
         if r.get("terraformState")=="Terraformable":flags.append("TERRAFORMABLE")
         def unit(key,suffix,places=1):
             return metric(r[key],places)+suffix if key in r else "—"
-        return dict(zip(FIELDS[kind],(state,r.get("name","—"),focus,r.get("planetClass",r.get("starType","Waiting for local scan" if r else "—")),
+        return dict(zip(FIELDS[kind],(state,r.get("name","—"),focus,display_label("body",r.get("planetClass") or r.get("starType") or ("Waiting for local scan" if r else "—")),
             " · ".join(flags) or "—",unit("gravityG"," g",2),unit("temperatureK"," K"),unit("distanceLs"," ls"),
-            r.get("atmosphere","—"),qty(r.get("bioSignals")),credits(r.get("currentValue")),gain(r,"mappingGainMin","mappingGainMax"))))
+            display_label("atmosphere",r.get("atmosphere") or "—"),qty(r.get("bioSignals")),credits(r.get("currentValue")),gain(r,"mappingGainMin","mappingGainMax"))))
     if kind in ("discoveryAlerts","discoveryLog"):
         r=s.get("discoveries") or {}
         names={"first_discovery_system":"POTENTIAL FIRST DISCOVERY · SYSTEM","first_discovery_body":"FIRST BODY CANDIDATE","hmc_bio":"HMC · BIO SIGNALS","bio_signals":"BIO SIGNALS DETECTED","high_value_body":"HIGH-VALUE BODY"}
         if kind=="discoveryAlerts":
             v=r.get("banner") or {}
             detail=(qty(v["signals"])+" BIO SIGNALS" if "signals" in v else
-                    (gain(v,"dssGainMin","dssGainMax") if "dssGainMin" in v else v.get("planetClass","—")) if v.get("kind")=="high_value_body"
+                    (gain(v,"dssGainMin","dssGainMax") if "dssGainMin" in v else display_label("body",v.get("planetClass","—"))) if v.get("kind")=="high_value_body"
                     else "FIRST ARRIVAL CANDIDATE" if v else "—")
             return dict(zip(FIELDS[kind],(state,names.get(v.get("kind"),"—"),v.get("name","—"),detail)))
         events=r.get("log",r.get("events",[]))
@@ -95,7 +96,7 @@ def expected(frame,kind):
         def compact(name):
             return name[len(system)+1:] if system and name.casefold().startswith((system+" ").casefold()) else name
         rows=[names[v["kind"]]+" · "+compact(v["name"])+(" · "+qty(v["signals"])+" BIO" if "signals" in v else
-            " · "+(gain(v,"dssGainMin","dssGainMax") if "dssGainMin" in v else v.get("planetClass","—")) if v["kind"]=="high_value_body" else "") for v in events]
+            " · "+(gain(v,"dssGainMin","dssGainMax") if "dssGainMin" in v else display_label("body",v.get("planetClass","—"))) if v["kind"]=="high_value_body" else "") for v in events]
         more=max(0,r.get("count",len(events))-len(events))
         return dict(zip(FIELDS[kind],(state,s.get("system","—"),qty(r.get("count",len(events)))+" EVENTS" if r else "—",
             "\n".join(rows) or ("No discoveries this visit" if s else "—"),"+"+qty(more)+" earlier events" if more else "")))

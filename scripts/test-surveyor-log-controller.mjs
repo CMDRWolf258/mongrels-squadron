@@ -52,7 +52,8 @@ assert.ok(directorStart>=0&&directorEnd>directorStart);
 scope.escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 scope.dataSurveyScope=()=>({error:"Waiting"});
 scope.mutate=async(path,body)=>{apiCalls.push({path,body});return {ok:true,targetDirectorSettings:body}};
-vm.runInContext(inline.slice(directorStart,directorEnd),scope);
+const presentation=inline.slice(inline.indexOf("/* MONGREL_PRESENTATION_START */"),inline.indexOf("/* MONGREL_PRESENTATION_END */"));
+vm.runInContext(presentation+"\n"+inline.slice(directorStart,directorEnd),scope);
 const d={mappingTotal:2,mappingUnvalued:0,bioTotal:3,bioIncompleteTotal:2,mappingTargets:[
   {rank:1,name:"Test A 1",planetClass:"Water world",distanceLs:100,dssGainMin:100000,dssGainMax:120000,bioSignals:3},
   {rank:2,name:"Test A 2",planetClass:"Rocky body",distanceLs:200,dssGainMin:20000,dssGainMax:25000,bioSignals:null}],
@@ -60,6 +61,7 @@ const d={mappingTotal:2,mappingUnvalued:0,bioTotal:3,bioIncompleteTotal:2,mappin
   {name:"Test <A 3>",signals:5,completed:0,remainingSignals:5,distanceLs:20,coverage:"unknown"},
   {name:"Test A 4",signals:1,completed:1,remainingSignals:0,distanceLs:100,coverage:"complete",collectionComplete:true}]};
 let htmlResult=scope.directorListHtml(d,scope.directorPrefs({bioSort:"signals"}),"Test","");
+assert.match(htmlResult,/Water World/);assert.match(htmlResult,/Rocky Body/);
 assert.match(htmlResult,/CARTOGRAPHIC TARGETS/);assert.match(htmlResult,/BIOLOGICAL TARGETS/);
 assert.match(htmlResult,/3 BIO/);assert.match(htmlResult,/DSS \+100,000 – 120,000 Cr/);
 assert.match(htmlResult,/&lt;A 3&gt;/);assert.doesNotMatch(htmlResult,/<A 3>/);
@@ -72,3 +74,4 @@ await scope.saveDirectorPreferences();
 assert.equal(apiCalls.at(-1).path,"/api/target-director-settings");
 assert.deepEqual(JSON.parse(JSON.stringify(scope.state.targetDirectorSettings)),{mode:"biology",mappingCount:4,bioCount:5,bioSort:"distance",showCompleted:true});
 console.log("Director full list, independent counts, unknown values, escaping, priority modes and save PASSED");
+

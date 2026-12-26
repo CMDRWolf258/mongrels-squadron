@@ -68,3 +68,5 @@ writeOverlayText(other,"ARRIVED");assert.equal(other.textContent,"ARRIVED");
 assert.deepEqual(other.dataset,{});
 """,text=True,encoding="utf-8",check=True)
 print("All 12 templates accept only reviewed presets, synchronized styling and valid offline scripts; status tones and text-only updates passed.")
+
+runpy.run_path(str(root.parents[1]/"scripts/test-presentation-labels.py"))["run"]()

@@ -4,6 +4,7 @@ import time
 import math
 from qt_live_mining import MiningPanel
 from render_dispatch import dss_projection as projection
+from presentation_labels import display_label
 
 def survey_html(root):
     html = (root/"experiments/overlay-renderer/flagship-showcase.html").read_text(encoding="utf-8")
@@ -50,7 +51,7 @@ def expected_director(d,system):
         n=r["bioSignals"]
         return "" if n is None else "BIO OBSERVED" if n==0 else f"{n:,} BIO"+(" · COLLECTED" if r["bioComplete"] else "")
     coverage={"complete":"COMPLETE","unknown":"UNVALUED","partial":"PARTIAL BASE","modeled":"MODELED BASE","identified":"IDENTIFIED BASE"}
-    maps=[[r["name"],compact_name(r["name"],system),target_gain(r),r["planetClass"]+" · "+target_distance(r)+
+    maps=[[r["name"],compact_name(r["name"],system),target_gain(r),display_label("body",r["planetClass"])+" · "+target_distance(r)+
            (" · FIRST MAP CANDIDATE" if r["firstMappingCandidate"] else ""),map_tag(r)] for r in d["mappingTargets"]]
     bios=[[r["name"],compact_name(r["name"],system),bio_value(r),bio_indicator(r)+" · "+bio_progress(r)+" · "+target_distance(r)+" · "+coverage[r["coverage"]],
            "DSS "+target_gain(r) if r["dssGainMin"] is not None else ""] for r in d["bioTargets"]]
