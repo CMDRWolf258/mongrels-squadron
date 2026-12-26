@@ -790,6 +790,14 @@ class Desktop:
             snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
                 snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
+            if intelligence is not None and snapshot["hudCompatibilityReady"] and isinstance(snapshot.get("navigationMap"),dict):
+                try:
+                    from map_intelligence import candidates
+                    nav=reader.navigation.system or {}
+                    snapshot["navigationMap"]["cachedIntelligence"]=intelligence.map_observations(candidates(snapshot["navigationMap"],nav))
+                except Exception:
+                    # Optional cache work never interferes with journal capture.
+                    pass
             if reporting is not None:
                 reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap")})
                 if reporting.capture is not None:

@@ -10,6 +10,7 @@ from threading import Lock
 from lifecycle import InstanceLock
 from shadow_intelligence import load_core
 from local_market import LocalMarket,lookup
+from map_intelligence import MapCache,read_cache
 
 MAX_REQUEST=2200000
 ROOT_NAME="intelligence-live"
@@ -28,11 +29,13 @@ class LocalIntelligence:
         # Keep the store lease until the worker actually exits, including after
         # a bounded close timeout. Never reopen a busy SQLite store.
         class OwnedCollector(self.core.Collector):
+            read_map_cache=staticmethod(read_cache)
             def run(self,days,size):
                 try: super().run(days,size)
                 finally: lease.close()
         try:
             self.collector=OwnedCollector(version,str(self.directory),True,90,64,root=self.root)
+            self.map_cache=MapCache(self.submit_map_cache)
         except BaseException:
             lease.close()
             raise
@@ -42,6 +45,17 @@ class LocalIntelligence:
             if not self.closed and Path(directory).resolve()==self.directory:
                 self.collector.observe(commander,event,version)
                 self.market.observe(commander,event)
+
+    def submit_map_cache(self,batch,reply):
+        # No lock or blocking request on the journal polling thread.
+        c=self.collector
+        if self.closed or not c.enabled or c.stop.is_set() or not c.ready.is_set() or not c.thread.is_alive():
+            return False
+        c.jobs.put_nowait(("_map_read",batch,reply))
+        return True
+
+    def map_observations(self,rows):
+        return self.map_cache.view(rows) if not self.closed else []
 
     def authorized(self,supplied):
         secret=self.collector.secret

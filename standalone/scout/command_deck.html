@@ -200,7 +200,18 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .map-legend{display:flex;flex-wrap:wrap;gap:5px 13px;font-size:11px;color:var(--muted)}
 .map-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 .map-detail{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px;border:1px solid var(--line);border-radius:6px;background:#0b1927;align-items:center}
-.map-detail[hidden],.map-legend [hidden]{display:none}
+.map-detail[hidden],.map-legend [hidden],.map-intel[hidden],.map-intel-section[hidden]{display:none}
+.map-intel{border:1px solid var(--line);background:#0b1927;border-radius:6px;padding:10px;display:grid;gap:9px;min-width:0}
+.map-intel-head{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+.map-intel-head strong{font-size:12px}.map-intel-head span{font-size:10px;color:var(--muted)}
+.map-intel-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.map-intel-facts div{min-width:0}.map-intel-facts span,.map-intel-facilities span{display:block;color:var(--muted);font-size:10px}
+.map-intel-facts strong,.map-intel-facilities strong{display:block;font-size:12px;color:var(--text);overflow-wrap:anywhere;line-height:1.35}
+.map-intel-facilities{display:grid;gap:5px;border-top:1px solid var(--line);padding-top:8px}
+.map-intel-station{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.map-intel-station strong{min-width:0}.map-intel-station span{text-align:right;flex-shrink:0;max-width:45%;overflow-wrap:anywhere}
+.map-intel-empty{font-size:11px;color:var(--muted)}
+@media(max-width:480px){.map-intel-facts{grid-template-columns:1fr}}
 .map-detail strong{display:block;overflow-wrap:anywhere;font-size:14px}
 .map-detail .muted{font-size:11px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
 .map-detail .map-distance{font-variant-numeric:tabular-nums;font-size:17px;color:var(--accent);white-space:nowrap}
@@ -229,6 +240,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <div class="map-caption-row"><span id="navmap-caption">Awaiting observed coordinates</span><span id="navmap-scope">Local journal</span></div>
 <div class="map-legend"><span><i style="background:#6bd7ef"></i>Plotted route</span><span id="navmap-trail-legend"><i style="background:#7896ae"></i>Flight trail</span><span id="navmap-completed-legend" hidden><i style="background:#7896ae"></i>Completed route</span><span id="navmap-saved-legend" hidden><i style="border:1px solid #91a9be;background:transparent"></i>Saved visits</span><span><i style="background:#83d7b5"></i>Standard scoop class</span></div>
 <div class="map-detail"><div><strong id="navmap-selected">No system selected</strong><div class="muted" id="navmap-selected-meta">Select a map marker to inspect its information.</div></div><strong id="navmap-selected-distance" class="map-distance">—</strong></div>
+<div class="map-intel" id="navmap-intel" hidden><div class="map-intel-head"><strong>System intelligence</strong><span>Last known</span></div><div class="map-intel-facts map-intel-section" id="navmap-intel-facts" hidden></div><div class="map-intel-facilities map-intel-section" id="navmap-intel-facilities" hidden><span>Known fixed facilities</span><div id="navmap-intel-stations"></div><span id="navmap-intel-more"></span></div><div class="map-intel-empty" id="navmap-intel-empty">No additional intelligence available.</div></div>
 <div class="map-detail" id="navmap-overview-summary" hidden><div><span class="muted">Destination</span><strong id="navmap-destination">—</strong></div><div><strong id="navmap-overview-left" class="map-distance">—</strong><div class="muted" id="navmap-overview-total">—</div></div></div>
 <div class="map-metrics" id="navmap-metrics" hidden><div><strong id="navmap-next-distance">—</strong><span>Next plotted leg</span></div><div><strong id="navmap-remaining-distance">—</strong><span>Remaining distance</span></div><div><strong id="navmap-progress">—</strong><span>Jumps completed</span><div class="map-progress" role="progressbar" id="navmap-progress-bar" aria-label="Route completion" aria-valuemin="0" aria-valuemax="100"><i></i></div></div></div>
 <div class="tactical-info"><div><span class="muted">Observed system</span><strong id="tactical-system">—</strong></div><div><span class="muted">Galactic XYZ (LY)</span><strong id="tactical-coords">—</strong></div><div><span class="muted">In-game FSD target</span><strong id="tactical-target">—</strong></div><div><span class="muted">Target star class</span><strong id="tactical-class">—</strong></div><div><span class="muted">Remaining game jumps</span><strong id="tactical-jumps">—</strong></div></div></article></div>
@@ -976,7 +988,7 @@ const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
 const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
 // Tactical chart coordinates are galactic projections, not ship-relative heading.
 const NAVMAP_W=640,NAVMAP_H=340;
-const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",drag:null};
+const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",focus:null,intelSignature:"",drag:null};
 function navMapSvg(tag,attrs={},content){
  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
@@ -1005,6 +1017,36 @@ function navMapProjection(points,current,plane,mode,zoom,panX,panY){
 }
 function navMapStep(scale){const desired=65/scale,power=10**Math.floor(Math.log10(desired));return [1,2,5,10].map(x=>x*power).find(x=>x>=desired)||10*power}
 function navMapSetMode(mode){navMap.mode=mode;navMapFit();navMapRedraw();}
+function drawMapIntelligence(focus,currentPoint,data){
+ const panel=$("navmap-intel"),rows=Array.isArray(data.intelligence)?data.intelligence:[];
+ const intel=focus?rows.find(r=>navMapKey(r)===navMapKey(focus)):null;
+ const sig=JSON.stringify([focus,currentPoint,intel]);
+ if(sig===navMap.intelSignature)return;navMap.intelSignature=sig;
+ panel.hidden=!focus||!currentPoint;
+ const facts=$("navmap-intel-facts"),facilities=$("navmap-intel-facilities"),stations=$("navmap-intel-stations");
+ facts.replaceChildren();stations.replaceChildren();facts.hidden=true;facilities.hidden=true;text($("navmap-intel-more"),"");
+ if(!focus||!currentPoint)return;
+ const cls=navMapClass(focus),visit=focus.lastVisited||intel?.lastVisited,last=visit?new Date(visit):null;
+ const meta=[focus.kind,last&&Number.isFinite(last.getTime())?"Last visit "+last.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"",cls?"Class "+cls:"Star class unreported",navMapScoop(focus)?"Standard scoop class":"",Number.isFinite(focus.legLy)?fmt(focus.legLy," ly")+" plotted leg":""].filter(Boolean).join(" · ");
+ text($("navmap-selected"),focus.name);text($("navmap-selected-meta"),meta);text($("navmap-selected-distance"),fmt(navMapDistance(focus,currentPoint)," ly"));
+ const values=intel?.fields||{};
+ for(const [key,name] of [["population","Population"],["controllingFaction","Controlling faction"],["government","Government"],["security","Security"],["economy","Economy"],["secondaryEconomy","Secondary economy"],["allegiance","Allegiance"]]){
+  const v=values[key],shown=key==="population"&&Number.isSafeInteger(v)&&v>=0?fmt(v):typeof v==="string"&&v.trim()?v:"";
+  if(!shown)continue;
+  const row=node("div","");row.append(node("span","",name),node("strong","",shown));facts.append(row);
+ }
+ facts.hidden=!facts.childElementCount;
+ const list=Array.isArray(intel?.stations)?intel.stations.slice(0,4):[];
+ for(const station of list){
+  if(typeof station?.name!=="string"||typeof station?.type!=="string")continue;
+  const row=node("div","map-intel-station");row.append(node("strong","",station.name),node("span","",station.type));stations.append(row);
+ }
+ facilities.hidden=!stations.childElementCount;
+ const more=Number.isSafeInteger(intel?.knownStations)?Math.max(0,intel.knownStations-stations.childElementCount):0;
+ text($("navmap-intel-more"),more?"+"+fmt(more)+" more known facilities":"");
+ $("navmap-intel-more").hidden=!more;
+ $("navmap-intel-empty").hidden=!facts.hidden||!facilities.hidden;
+}
 function drawNavigationMap(m){
  const data=m.navigationMap||{},currentPoint=navMapPosition(data.current)?data.current:null,chart=$("navmap-chart");
  const route=Array.isArray(data.route)?data.route.filter(navMapPosition):[],plan=m.flightBriefing?.plan;
@@ -1041,7 +1083,7 @@ function drawNavigationMap(m){
  // user view. Ordinary telemetry heartbeats do not replace map markers.
  const geometry=fullMode?[currentPoint,overview,route.slice(0,2)]:[currentPoint,data.status,data.trail,data.nearby,route,data.routeOmitted,data.historyStatus];
  const key=JSON.stringify([geometry,mode,navMap.plane,navMap.zoom,navMap.panX,navMap.panY,navMap.selected,plan?.remaining,plan?.remainingLy,plan?.completed,plan?.total]);
- if(key===navMap.signature)return;navMap.signature=key;
+ if(key===navMap.signature){drawMapIntelligence(navMap.focus,currentPoint,data);return}navMap.signature=key;
  chart.replaceChildren();
  const append=(tag,attrs,content)=>{const el=navMapSvg(tag,attrs,content);chart.append(el);return el};
  const metrics=(routeAvailable||fullMode)&&plan&&Number.isInteger(plan.total)&&plan.total>0;
@@ -1058,7 +1100,7 @@ function drawNavigationMap(m){
   append("text",{x:320,y:153,fill:"#a8c3d5","font-size":14,"text-anchor":"middle"},"Awaiting observed location");
   append("text",{x:320,y:174,fill:"#6d899e","font-size":11,"text-anchor":"middle"},"No coordinates plotted");
   text($("navmap-caption"),"Position unverified");text($("navmap-scope"),"");
-  text($("navmap-selected"),"No system selected");text($("navmap-selected-meta"),"");text($("navmap-selected-distance"),"—");return;
+  text($("navmap-selected"),"No system selected");text($("navmap-selected-meta"),"");text($("navmap-selected-distance"),"—");navMap.focus=null;drawMapIntelligence(null,null,data);return;
  }
  const nearby=(Array.isArray(data.nearby)?data.nearby:[]).filter(navMapPosition),trail=(Array.isArray(data.trail)?data.trail:[]).filter(navMapPosition);
  // Nearby history is limited by 3-D distance; old long-distance travel
@@ -1106,7 +1148,7 @@ function drawNavigationMap(m){
  }
  markerMap.set(currentKey,{...currentPoint,kind:"Current system"});
  if(!markerMap.has(navMap.selected)){navMap.selected=currentKey;navMap.signature="";}
- const focus=markerMap.get(navMap.selected);
+ const focus=markerMap.get(navMap.selected);navMap.focus=focus;
  // Draw selection last and use stable keyboard-accessible marker groups.
  const markers=[...markerMap.entries()].sort(([a],[b])=>Number(a===navMap.selected)-Number(b===navMap.selected));
  for(const [id,p] of markers){
@@ -1137,9 +1179,7 @@ function drawNavigationMap(m){
  text($("navmap-caption"),fullMode?(done===total?"Destination reached":"Full route · "+fmt(done)+" of "+fmt(total)+" jumps completed"):mode==="route"?"Matched route · "+fmt(Math.max(0,chartRoute.length-1))+" plotted legs":"Local sector · "+fmt(nearby.length)+(nearby.length===1?" nearby visited system":" nearby visited systems"));
  text($("navmap-scope"),mode==="route"&&data.routeOmitted?fmt(data.routeOmitted)+" further jumps not drawn":
   "Galactic "+navMap.plane.toUpperCase()+" projection"+(mode==="local"&&data.historyStatus==="storage_warning"?" · Saved history unavailable":""));
- text($("navmap-selected"),focus.name);
- const cls=navMapClass(focus),last=focus.lastVisited?new Date(focus.lastVisited):null,meta=[focus.kind,last&&Number.isFinite(last.getTime())?"Last visit "+last.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"",cls?"Class "+cls:"Star class unreported",navMapScoop(focus)?"Standard scoop class":"",Number.isFinite(focus.legLy)?fmt(focus.legLy," ly")+" plotted leg":""].filter(Boolean).join(" · ");
- text($("navmap-selected-meta"),meta);text($("navmap-selected-distance"),fmt(navMapDistance(focus,currentPoint)," ly"));
+ drawMapIntelligence(focus,currentPoint,data);
 }
 for(const mode of ["auto","local","route","overview"])$("navmap-"+mode).addEventListener("click",()=>navMapSetMode(mode));
 for(const plane of ["xz","xy","yz"])$("navmap-"+plane).addEventListener("click",()=>{navMap.plane=plane;navMapFit();navMapRedraw()});

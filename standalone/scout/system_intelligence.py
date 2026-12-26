@@ -36,7 +36,7 @@ def project_system(value,system,now=None):
         return None
     result={"system":name,"address":ident,"timestamp":row["timestamp"],"source":row["source"]}
     for key in ("security","securityLocalized","government","governmentLocalized",
-                "controllingFaction","allegiance","economy"):
+                "controllingFaction","allegiance","economy","secondaryEconomy"):
         value=label(row.get(key))
         if value: result[key]=value
     pop=row.get("population")
@@ -45,7 +45,7 @@ def project_system(value,system,now=None):
     if isinstance(factions,list):
         result["factions"]=[f for raw in factions[:64] if (f:=clean_faction(raw)) is not None]
     # An absent faction list is not evidence of zero factions.
-    return result if any(k in result for k in ("security","securityLocalized","government","governmentLocalized","population","controllingFaction","allegiance","economy","factions")) else None
+    return result if any(k in result for k in ("security","securityLocalized","government","governmentLocalized","population","controllingFaction","allegiance","economy","secondaryEconomy","factions")) else None
 
 def arrival_system(event,system,now=None):
     if event.get("event") not in ARRIVALS: return None
@@ -55,6 +55,7 @@ def arrival_system(event,system,now=None):
          "government":event.get("SystemGovernment"),"governmentLocalized":event.get("SystemGovernment_Localised"),
          "population":event.get("Population"),"allegiance":event.get("SystemAllegiance"),
          "economy":event.get("SystemEconomy_Localised") or event.get("SystemEconomy"),
+         "secondaryEconomy":event.get("SystemSecondEconomy_Localised") or event.get("SystemSecondEconomy"),
          "controllingFaction":mapping(event.get("SystemFaction")).get("Name")}
     if isinstance(event.get("Factions"),list):
         row["factions"]=[]

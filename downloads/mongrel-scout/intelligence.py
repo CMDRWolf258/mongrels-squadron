@@ -106,6 +106,9 @@ def project(entry, category):
     fields = clean_fields(entry, COMMON + " " + FIELDS.get(category, ""))
     if category == "system":
         fields.update(clean_fields(entry, FIELDS["services"]))
+        faction=entry.get("SystemFaction")
+        if isinstance(faction,dict) and isinstance(faction.get("Name"),str) and 0<len(faction["Name"])<=256:
+            fields["SystemFactionName"]=faction["Name"]
     if fields.get("StationType") == "FleetCarrier":
         fields.pop("StationName", None)
         fields.pop("StationName_Localised", None)
@@ -610,7 +613,7 @@ class Collector:
                 action, value, reply = "", None, None
             try:
                 result = None
-                if action and action != "live":
+                if action and action not in ("live","_map_read"):
                     self.error = ""
                 if action == "live" and self.enabled:
                     cmdr, row, version = value
@@ -662,6 +665,10 @@ class Collector:
                     dirty = True
                 elif action == "recall" and self.enabled:
                     result = store.recall(value["address"], value["name"])
+                elif action == "_map_read" and self.enabled and callable(getattr(self,"read_map_cache",None)):
+                    # Internal Standalone-only display work; not a public
+                    # HTTP action. SQL remains owned by this collector.
+                    result = self.read_map_cache(store,value)
                 elif action == "activity":
                     result = store.activity(value) if self.enabled else {"disabled": True}
                 if reply:

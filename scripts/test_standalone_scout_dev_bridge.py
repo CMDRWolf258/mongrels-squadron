@@ -2007,12 +2007,24 @@ with TemporaryDirectory() as folder:
         activity=intelligence_request("activity",{"category":"trade","query":"gold"})[1]["result"]
         assert activity["rows"][0]["details"]["TotalSale"]==300
         assert "PrivateSynthetic" not in json.dumps(activity)
-        item={"address":"123","name":"Diaba","fetchedAt":_time.time(),"data":{"address":"123","name":"Diaba","population":0}}
+        item={"address":"123","name":"Diaba","fetchedAt":_time.time(),"data":{"address":"123","name":"Diaba","population":0,"updatedAt":at}}
         assert intelligence_request("remember",item)[0]==200
         assert intelligence_request("recall",{"address":"123","name":"Diaba"})[1]["result"]["data"]["population"]==0
         assert intelligence_request("remember",{**item,"address":"456"})[0]==400
         assert intelligence_request("local_market",{})[0]==400
         local=hud.intelligence
+        # Internal cached-map job uses the real collector and is not an
+        # address-bearing HTTP command or a synchronous journal-poll read.
+        identity={"address":"123","name":"Diaba","coordinates":[0,0,0]}
+        assert intelligence_request("_map_read",[identity])[0]==400
+        deadline=_time.monotonic()+8
+        facts=[]
+        while not facts:
+            facts=local.map_observations([identity])
+            assert _time.monotonic()<deadline,collector.status()
+            if not facts:_time.sleep(.02)
+        assert facts[0]["fields"]["population"]["value"]==0
+        assert local.map_observations([{**identity,"name":"Other"}])==[]
         dock={"event":"Docked","timestamp":at,"StarSystem":"Diaba","SystemAddress":123,
               "StationName":"Port","StationType":"Coriolis","MarketID":456,"LandingPads":{"Large":1}}
         market={"event":"Market","timestamp":at,"MarketID":456,"Items":[{"Name":"$gold_name;","Stock":20,"BuyPrice":100}]}
