@@ -1599,3 +1599,24 @@ with TemporaryDirectory() as d:
         wire=frame(snapshot,bridge,age=1,engineering=v)
         assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
 print("Active itinerary activation, frozen wishlist, exact docking, manual units, remaining costs, clipboard, skipped stops, restart and separate bounded frames passed")
+
+# Check literal DOM lookups before the WebView2 qualification: a missing
+# control used during script initialization disables the entire renderer.
+from html.parser import HTMLParser
+import re
+class DeckIds(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.ids=[]
+    def handle_starttag(self, tag, attrs):
+        value=dict(attrs).get("id")
+        if value: self.ids.append(value)
+deck=(Path(__file__).resolve().parents[1]/"standalone/scout/command_deck.html").read_text(encoding="utf-8")
+parser=DeckIds(); parser.feed(deck)
+assert len(parser.ids)==len(set(parser.ids)), "Duplicate static DOM IDs"
+script=deck.split("<script>",1)[1]
+missing=set(re.findall(r'\$\("([^"]+)"\)',script))-set(parser.ids)
+assert not missing, f"Missing static DOM IDs: {sorted(missing)}"
+assert {"eng-trip","eng-trip-title","eng-trip-status","eng-trip-summary","eng-trip-next","eng-trip-nav",
+        "eng-trip-copy","eng-trip-skip","eng-trip-stop-list","eng-trip-jobs","eng-trip-page",
+        "eng-trip-prev","eng-trip-nextpage","eng-trip-materials","eng-trip-end","eng-planbar"}<=set(parser.ids)
+print("Command Deck static DOM bindings passed")

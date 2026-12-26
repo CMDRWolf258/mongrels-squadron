@@ -282,7 +282,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-trip-job{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
 .eng-trip-job p{margin:3px 0;font-size:12px}
 .eng-trip-stop{display:flex;justify-content:space-between;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0;overflow-wrap:anywhere}
-.eng-trip #eng-trip-stops{margin:12px 0}
+.eng-trip #eng-trip-stop-list{margin:12px 0}
 @media(max-width:650px){.eng-trip-job{grid-template-columns:minmax(0,1fr)}.eng-trip-progress{justify-content:flex-start}}
 
 .eng-route-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
@@ -399,7 +399,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <article class="card eng-header"><div><div class="eyebrow">Engineering / Personal planning</div><h2>Upgrade wishlists</h2><p class="muted" id="eng-status" role="status">Waiting for Scout…</p></div><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
  <div id="eng-content" class="hidden">
   <div class="eng-actions" style="margin:8px 0"><button class="action" id="eng-plan-mode" type="button">Wishlists &amp; planner</button><button class="action" id="eng-trip-mode" type="button">Active itinerary</button></div>
-  <article class="card eng-planbar">
+  <article class="card eng-planbar" id="eng-planbar">
    <label>Saved wishlist<select id="eng-plans" class="select"></select></label>
    <label>Wishlist name<input id="eng-name" maxlength="70" placeholder="e.g. Albatross outfitting"></label>
    <div class="eng-actions"><button class="action" id="eng-create">Create</button><button class="action" id="eng-rename">Rename</button><button class="action" id="eng-delete">Delete</button></div>
@@ -449,6 +449,17 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <div id="eng-assignment-rows"></div>
    </article>
   </div>
+  <article class="card eng-trip hidden" id="eng-trip">
+   <div class="eng-route-head"><div><div class="eyebrow">Active engineering itinerary</div><h2 id="eng-trip-title">Engineering itinerary</h2></div><button class="action" id="eng-trip-end" type="button">End itinerary</button></div>
+   <p class="muted" id="eng-trip-status" role="status"></p>
+   <div class="eng-summary" id="eng-trip-summary"></div>
+   <div id="eng-trip-next"></div>
+   <div class="eng-actions" id="eng-trip-nav"><button class="action" id="eng-trip-copy" type="button">Copy next system</button><button class="action" id="eng-trip-skip" type="button">Skip workshop</button></div>
+   <h3>Workshop order</h3><div id="eng-trip-stop-list"></div>
+   <h3>Upgrade progress</h3><div id="eng-trip-jobs"></div>
+   <div class="eng-pager"><span class="muted" id="eng-trip-page"></span><div class="eng-actions"><button class="action" id="eng-trip-prev" type="button">Previous</button><button class="action" id="eng-trip-nextpage" type="button">Next</button></div></div>
+   <div id="eng-trip-materials"></div>
+  </article>
   <article class="card eng-directory" id="eng-directory-card">
    <details id="eng-directory"><summary>Engineer directory</summary>
     <div class="eng-directory-filter">
