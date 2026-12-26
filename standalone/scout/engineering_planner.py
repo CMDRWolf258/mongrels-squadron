@@ -1,0 +1,283 @@
+"""Private, owner-scoped engineering wishlist and material calculation.
+
+Only typed local planner operations. No game, reporting, provider or route writes.
+Catalogue choices are validated again in the engine, never trusted from the UI.
+"""
+from collections import defaultdict
+from copy import deepcopy
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+from tempfile import NamedTemporaryFile
+from time import monotonic
+from engineering_catalogue import DATA,NOTICE
+from material_catalogue import CATALOGUE as SHIP_MATERIALS
+from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
+
+MAX_WIRE=4096
+MAX_FILE=256*1024
+MAX_PLANS=12
+MAX_ENTRIES=24
+PAGE_SIZE=40
+ID=re.compile(r"[a-f0-9]{32}\Z")
+MAX_REVISION=2**53-1
+MESSAGE={"create":"Wishlist created","select":"Wishlist selected","rename":"Wishlist renamed",
+         "delete":"Wishlist deleted","add":"Upgrade added","edit":"Upgrade updated","remove":"Upgrade removed"}
+
+def identifier(v):
+    return isinstance(v,str) and ID.fullmatch(v) is not None
+
+def clean(v,limit=70,empty=False):
+    if not isinstance(v,str) or len(v)>limit or any(ord(c)<32 or ord(c)==127 for c in v):raise ValueError("text")
+    v=v.strip()
+    if not v and not empty:raise ValueError("text")
+    return v
+
+def number(v,low,high):
+    if type(v) is not int or not low<=v<=high:raise ValueError("number")
+    return v
+
+def material_name(domain,key):
+    info=(SHIP_MATERIALS if domain=="ship" else ODYSSEY_MATERIALS).get(key)
+    if info:return info[2] if domain=="ship" else info[1]
+    return DATA["fallbackNames"][domain].get(key,key.replace("_"," ").title())
+
+def material_catalogue():
+    """Static menu delivered once to the isolated renderer, not the fast frame."""
+    return {**{k:DATA[k] for k in ("revision","groups","blueprints","experimentals","equipment","modifications","omittedSpecialBlueprints")},"notice":NOTICE}
+
+def validate_entry(value):
+    if not isinstance(value,dict):raise ValueError("entry")
+    fields={"kind","equipment","label","quantity","from","to","blueprint","rolls","mods","existingSlots"}
+    if set(value)!=fields:raise ValueError("entry fields")
+    kind=value["kind"];equipment=value["equipment"]
+    if kind not in ("ship","suit","weapon") or not isinstance(equipment,str):raise ValueError("equipment")
+    qty=number(value["quantity"],1,20);name=clean(value["label"],70,True)
+    blueprint=value["blueprint"];rolls=value["rolls"];mods=value["mods"]
+    if not isinstance(mods,list) or len(mods)>4 or any(not isinstance(m,str) for m in mods) or len(set(mods))!=len(mods):raise ValueError("modifications")
+    if not isinstance(rolls,list) or len(rolls)!=5 or any(type(r) is not int or not 0<=r<=30 for r in rolls):raise ValueError("roll counts")
+    if kind=="ship":
+        group=DATA["groups"].get(equipment)
+        if not group or not isinstance(blueprint,str) or blueprint not in group["blueprints"]:raise ValueError("blueprint not offered")
+        grades=DATA["blueprints"][blueprint]["grades"]
+        start=number(value["from"],0,5);end=number(value["to"],1,max(map(int,grades)))
+        if start>end or not all(str(g) in grades and rolls[g-1]>0 for g in range(start+1,end+1)):raise ValueError("grade range")
+        if start==end and not mods:raise ValueError("no planned work")
+        if len(mods)>1 or any(m not in group["experimentals"] for m in mods):raise ValueError("experimental not offered")
+        if value["existingSlots"]!=0 or type(value["existingSlots"]) is not int:raise ValueError("slots")
+        # Reset irrelevant roll inputs, preserve only actual planned work.
+        rolls=[r if start<g<=end else 0 for g,r in enumerate(rolls,1)]
+        slots=0
+    else:
+        item=DATA["equipment"].get(equipment)
+        if not item or item["kind"]!=kind or blueprint!="" or any(rolls):raise ValueError("personal equipment")
+        start=number(value["from"],1,5);end=number(value["to"],start,5)
+        slots=number(value["existingSlots"],0,start-1)
+        if slots+len(mods)>end-1 or any(m not in item["mods"] for m in mods):raise ValueError("modification or slot limit")
+        if start==end and not mods:raise ValueError("no planned work")
+        if any(str(g) not in item["grades"] for g in range(start+1,end+1)):raise ValueError("missing recipe")
+    return {"kind":kind,"equipment":equipment,"label":name,"quantity":qty,"from":start,"to":end,
+            "blueprint":blueprint,"rolls":rolls,"mods":list(mods),"existingSlots":slots}
+
+def requirements(entries):
+    """Return exact sums for chosen roll assumptions, not inferred rep or upgrades."""
+    needed=defaultdict(int);coins=0
+    for raw in entries:
+        e=validate_entry({k:v for k,v in raw.items() if k!="id"})
+        domain="ship" if e["kind"]=="ship" else "odyssey"
+        qty=e["quantity"]
+        def add(cost,n=1):
+            for key,count in cost.items():needed[domain,key]+=count*n*qty
+        if domain=="ship":
+            recipe=DATA["blueprints"][e["blueprint"]]["grades"]
+            for grade in range(e["from"]+1,e["to"]+1):
+                cost=recipe[str(grade)];rolls=e["rolls"][grade-1]
+                add(cost["materials"],rolls);coins+=cost["merc"]*rolls*qty
+            for m in e["mods"]:add(DATA["experimentals"][m]["materials"])
+        else:
+            recipe=DATA["equipment"][e["equipment"]]["grades"]
+            for grade in range(e["from"]+1,e["to"]+1):add(recipe[str(grade)])
+            for m in e["mods"]:add(DATA["modifications"][m]["materials"])
+    return dict(needed),coins
+
+def coverage(entries,ship,odyssey):
+    needed,coins=requirements(entries)
+    ship=ship if isinstance(ship,dict) else {}
+    odyssey=odyssey if isinstance(odyssey,dict) else {}
+    ship_ready=ship.get("status")=="ready" and isinstance(ship.get("rows"),list)
+    ody_ready=all(isinstance(odyssey.get(k),dict) and odyssey[k].get("status")=="ready" for k in ("locker","backpack")) and isinstance(odyssey.get("rows"),list)
+    sm={r["key"]:r.get("count") for r in ship.get("rows",[]) if isinstance(r,dict) and isinstance(r.get("key"),str)} if ship_ready else {}
+    om={r["key"]:r for r in odyssey.get("rows",[]) if isinstance(r,dict) and isinstance(r.get("key"),str)} if ody_ready else {}
+    rows=[]
+    for (domain,key),required in needed.items():
+        available=None
+        if domain=="ship" and ship_ready:
+            n=sm.get(key)
+            if type(n) is int and n>=0:available=n
+        if domain=="odyssey" and ody_ready:
+            r=om.get(key,{})
+            a,b=r.get("locker"),r.get("backpack")
+            if type(a) is int and type(b) is int and a>=0 and b>=0:available=a+b
+        rows.append({"domain":domain,"key":key,"name":material_name(domain,key),"required":required,
+                     "owned":available,"missing":None if available is None else max(0,required-available)})
+    rows.sort(key=lambda r:(r["missing"] is not None, -(r["missing"] or 0),r["name"].casefold(),r["domain"]))
+    return rows,coins
+
+def validate_request(v):
+    if not isinstance(v,dict):raise ValueError("request")
+    kind=v.get("kind")
+    if kind in ("open","close"):
+        if set(v)!={"kind","sequence"}:raise ValueError("fields")
+        return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
+    if kind not in ("create","select","rename","delete","add","edit","remove","page"):raise ValueError("kind")
+    base={"kind","scope","revision","sequence"}
+    extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
+           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"}}[kind]
+    if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
+    r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
+    for k in ("plan","item"):
+        if k in extra:
+            if not identifier(v[k]):raise ValueError("identity")
+            r[k]=v[k]
+    if "name" in extra:r["name"]=clean(v["name"])
+    if "entry" in extra:r["entry"]=validate_entry(v["entry"])
+    if "page" in extra:r["page"]=number(v["page"],0,100)
+    return r
+
+def encode_request(v):
+    raw=b"eng:"+json.dumps(validate_request(v),ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")+b"\n"
+    if len(raw)>MAX_WIRE:raise ValueError("request too large")
+    return raw
+
+def decode_request(raw):
+    if len(raw)>MAX_WIRE or not raw.startswith(b"eng:") or not raw.endswith(b"\n"):raise ValueError("framing")
+    return validate_request(json.loads(raw[4:-1].decode("ascii")))
+
+class EngineeringGate:
+    def __init__(self,clock=monotonic):
+        self.clock=clock;self.last=None
+    def accept(self,v):
+        validate_request(v);now=self.clock()
+        if self.last is not None and now-self.last<.25:return False
+        self.last=now;return True
+
+def empty_store():return {"schema":1,"revision":0,"active":None,"plans":[]}
+def owner_path(root,owner):
+    # Never use user/commander text as a path.
+    return Path(root)/("engineering-"+sha256(owner.strip().casefold().encode("utf-8")).hexdigest()+".json")
+
+def validated_store(v):
+    if not isinstance(v,dict) or set(v)!={"schema","revision","active","plans"} or v["schema"]!=1:raise ValueError("store")
+    number(v["revision"],0,MAX_REVISION)
+    if not isinstance(v["plans"],list) or len(v["plans"])>MAX_PLANS:raise ValueError("plans")
+    ids=set()
+    for p in v["plans"]:
+        if not isinstance(p,dict) or set(p)!={"id","name","entries"} or not identifier(p["id"]) or p["id"] in ids:raise ValueError("plan")
+        ids.add(p["id"]);clean(p["name"])
+        if not isinstance(p["entries"],list) or len(p["entries"])>MAX_ENTRIES:raise ValueError("entries")
+        seen=set()
+        for e in p["entries"]:
+            if not isinstance(e,dict) or not identifier(e.get("id")) or e["id"] in seen:raise ValueError("item")
+            seen.add(e["id"]);validate_entry({k:v for k,v in e.items() if k!="id"})
+    if v["active"] not in ids and not(v["active"] is None and not ids):raise ValueError("active")
+    return v
+
+def read_store(path):
+    try:
+        with path.open("rb") as f:raw=f.read(MAX_FILE+1)
+    except FileNotFoundError:return empty_store()
+    if len(raw)>MAX_FILE:raise ValueError("store size")
+    return validated_store(json.loads(raw))
+
+def write_store(path,value):
+    validated_store(value)
+    raw=json.dumps(value,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+    if len(raw)>MAX_FILE:raise ValueError("store size")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temp=None
+    try:
+        with NamedTemporaryFile(dir=path.parent,prefix=path.name+".",delete=False) as f:
+            temp=Path(f.name);f.write(raw);f.flush();os.fsync(f.fileno())
+        os.replace(temp,path)
+    finally:
+        if temp is not None and temp.exists():temp.unlink()
+
+class EngineeringWorkspace:
+    def __init__(self,root):
+        self.root=Path(root);self.visible=False;self.identity=None;self.token=None
+        self.store=None;self.error=False;self.page=0;self.result=None
+        self._cached=None;self._cache_inputs=None
+    def invalidate(self):
+        self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
+        self._cached=self._cache_inputs=None
+    def synchronize(self,identity):
+        if identity==self.identity:return
+        self.invalidate()
+        if not identity:return
+        self.identity=identity;self.token=secrets.token_hex(16)
+        try:self.store=read_store(owner_path(self.root,identity[1]))
+        except (OSError,ValueError,TypeError,RecursionError,UnicodeError):self.error=True
+    def request(self,v,identity):
+        r=validate_request(v);kind=r["kind"]
+        if kind=="close":self.visible=False;self.invalidate();return True
+        if kind=="open":
+            self.visible=True;self.synchronize(identity);return True
+        if not self.visible:return False
+        self.synchronize(identity)
+        if not self.store or self.error or r["scope"]!=self.token:return False
+        if r["revision"]!=self.store["revision"]:
+            self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist changed. Review and try again."};return False
+        try:
+            if kind=="page":self.page=r["page"];self._cached=None
+            else:
+                data=deepcopy(self.store);plans=data["plans"]
+                plan=next((p for p in plans if p["id"]==r.get("plan")),None)
+                if kind=="create":
+                    if len(plans)>=MAX_PLANS:raise ValueError("Wishlist limit reached")
+                    plan={"id":secrets.token_hex(16),"name":r["name"],"entries":[]};plans.append(plan);data["active"]=plan["id"]
+                elif plan is None:raise ValueError("Wishlist unavailable")
+                elif kind=="select":data["active"]=plan["id"]
+                elif plan["id"]!=data["active"]:raise ValueError("Select wishlist first")
+                elif kind=="rename":plan["name"]=r["name"]
+                elif kind=="delete":
+                    plans.remove(plan);data["active"]=plans[0]["id"] if plans else None
+                elif kind=="add":
+                    if len(plan["entries"])>=MAX_ENTRIES:raise ValueError("Upgrade limit reached")
+                    plan["entries"].append({"id":secrets.token_hex(16),**r["entry"]})
+                else:
+                    item=next((e for e in plan["entries"] if e["id"]==r["item"]),None)
+                    if item is None:raise ValueError("Upgrade unavailable")
+                    if kind=="remove":plan["entries"].remove(item)
+                    elif kind=="edit":plan["entries"][plan["entries"].index(item)]={"id":item["id"],**r["entry"]}
+                data["revision"]+=1
+                write_store(owner_path(self.root,identity[1]),data)
+                self.store=data;self.page=0;self._cached=None
+            self.result={"sequence":r["sequence"],"ok":True,"message":MESSAGE.get(kind,"Page loaded")}
+            return True
+        except (ValueError,OSError,TypeError,RecursionError):
+            self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist change could not be saved or is invalid."}
+            return False
+    def view(self,identity,snapshot):
+        if not self.visible:return None
+        self.synchronize(identity)
+        if not identity:return {"status":"waiting"}
+        if self.error:return {"status":"storage_error"}
+        if self.store is None:return {"status":"waiting"}
+        data=self.store
+        p=next((p for p in data["plans"] if p["id"]==data["active"]),None)
+        entries=p["entries"] if p else []
+        ship=(snapshot or {}).get("materialInventory");ody=(snapshot or {}).get("odysseyInventory")
+        inputs=(data["revision"],ship,ody)
+        if self._cached is None or self._cache_inputs!=inputs:
+            self._cached=coverage(entries,ship,ody);self._cache_inputs=inputs
+        rows,coins=self._cached
+        page=min(self.page,max(0,(len(rows)-1)//PAGE_SIZE));self.page=page
+        return {"status":"ready","scope":self.token,"revision":data["revision"],"owner":identity[1],
+                "plans":[{"id":x["id"],"name":x["name"],"count":len(x["entries"])} for x in data["plans"]],
+                "active":data["active"],"entries":entries,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
+                "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
+                "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
+                "unknown":sum(r["missing"] is None for r in rows),"result":self.result}

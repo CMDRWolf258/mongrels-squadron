@@ -263,6 +263,7 @@ class Desktop:
             deck.close()
         try:
             from command_deck_pipe import DeckPublisher
+            self.engineering_workspace=None
             self.command_deck_preview=DeckPublisher()
             self.settings_text.set("Opening Command Deck · native recovery available")
             if primary:
@@ -567,6 +568,25 @@ class Desktop:
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
         return scoped_commander(self.last_snapshot,self.generation,age)
 
+    def engineering_scope(self):
+        snap=self.last_snapshot or {}
+        # Inventory projections exist only for qualified live-game evidence.
+        if not any(isinstance(snap.get(k),dict) for k in ("materialInventory","odysseyInventory")):
+            return None
+        return self.deck_journal_scope()
+
+    def request_engineering(self,request):
+        if self.closed or getattr(self,"command_deck_preview",None) is None:return False
+        workspace=getattr(self,"engineering_workspace",None)
+        if workspace is None:
+            from engineering_planner import EngineeringWorkspace
+            workspace=self.engineering_workspace=EngineeringWorkspace(self.preferences_root)
+        return workspace.request(request,self.engineering_scope())
+
+    def engineering_view(self):
+        workspace=getattr(self,"engineering_workspace",None)
+        return workspace.view(self.engineering_scope(),self.last_snapshot) if workspace is not None else None
+
     def request_expedition_journal(self,action):
         # Display-only cursor requests; never mutate or start an expedition.
         if self.closed or getattr(self,"command_deck_preview",None) is None:
@@ -650,6 +670,7 @@ class Desktop:
         if deck is not None and getattr(deck,"close_requested",None) is not None and deck.close_requested.is_set():
             primary=self.deck_hidden and self.deck_primary and not self.deck_legacy_override
             self.command_deck_preview=None
+            self.engineering_workspace=None
             self.deck_hidden=False
             self.deck_focus_deadline=None
             deck.close()
@@ -661,6 +682,7 @@ class Desktop:
         if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
             deck.close()
             self.command_deck_preview=None
+            self.engineering_workspace=None
             self.close_deck_identity()
             self.settings_text.set("Command Deck preview closed or unavailable")
             deck=None
@@ -675,7 +697,7 @@ class Desktop:
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
                     restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),
                     updates=self.update_controller.view(),hud_desktop=self.desktop_hud_view(),
-                    expedition_journal=self.expedition_journal_view(),controls={
+                    expedition_journal=self.expedition_journal_view(),engineering=self.engineering_view(),controls={
                         "surveyorActive":bool(self.surveyor_active),
                         "surveyorBusy":self.surveyor_action is not None,
                         "surveyorAvailable":self.reader is not None and self.reporting_action is None,
@@ -1592,11 +1614,17 @@ class Desktop:
             self._tray_display_ready=ready
         deck=getattr(self,"command_deck_preview",None)
         deck_action=None
+        engineering_requested=False
         if deck is not None:
             deck_action=deck.take_action()
             request=deck.take_map_request() if hasattr(deck,"take_map_request") else None
             if isinstance(request,dict) and self.deck_journal_scope():
                 self.map_request_pending=request
+            engineering_request=deck.take_engineering_request() if hasattr(deck,"take_engineering_request") else None
+            if isinstance(engineering_request,dict):
+                engineering_requested=True
+                try:self.request_engineering(engineering_request)
+                except (ValueError,TypeError,OSError,RecursionError):pass
             if deck_action is not None:
                 from command_deck_actions import dispatch
                 try:
@@ -1607,7 +1635,7 @@ class Desktop:
                     return
         # An explicit action or changed updater state should get feedback on
         # this 200ms tray tick, even if a routine refresh just occurred.
-        if (deck_action is not None or update_changed
+        if (deck_action is not None or engineering_requested or update_changed
                 or time.monotonic()-getattr(self,"_dashboard_refresh_at",0)>=1):
             self.refresh_command_shell()
         self.root.after(200, self.tray_tick)

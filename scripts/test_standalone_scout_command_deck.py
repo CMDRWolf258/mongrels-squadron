@@ -1220,3 +1220,99 @@ publisher._read_actions()
 assert publisher.map_requests.get_nowait()==request and publisher.actions.get_nowait()=="updates"
 assert publisher.channel_closed.is_set()
 print("Private map request wire validation, bounded gate and independent desktop-action channel passed")
+
+# Upgrade wishlists: factual costs, unique workspace scope, optimistic revision,
+# qualified inventory, strict transport, and atomic local persistence.
+from engineering_catalogue import DATA as ENG
+from engineering_planner import (EngineeringWorkspace, EngineeringGate, requirements, coverage, validate_entry,
+    encode_request as enc_eng, decode_request as dec_eng, owner_path, material_catalogue, PAGE_SIZE)
+from tempfile import TemporaryDirectory
+assert len(ENG["groups"])==48 and len(ENG["blueprints"])==85 and len(ENG["experimentals"])==86
+assert len(ENG["equipment"])==14 and len(ENG["modifications"])==31
+assert "Jixxed" in material_catalogue()["notice"]
+for key,group in ENG["groups"].items():
+    for bp in group["blueprints"]:
+        grades=ENG["blueprints"][bp]["grades"]
+        test_entry={"kind":"ship","equipment":key,"label":"","quantity":1,"from":0,"to":max(map(int,grades)),
+            "blueprint":bp,"rolls":[1,2,3,4,5],"mods":[],"existingSlots":0}
+        assert requirements([test_entry])[0]
+    assert all(m in ENG["experimentals"] for m in group["experimentals"])
+for key,item in ENG["equipment"].items():
+    test_entry={"kind":item["kind"],"equipment":key,"label":"","quantity":1,"from":1,"to":5,
+        "blueprint":"","rolls":[0]*5,"mods":[],"existingSlots":0}
+    assert requirements([test_entry])[0] and all(m in ENG["modifications"] for m in item["mods"])
+ship_entry={"kind":"ship","equipment":"powerPlants","label":"Albatross <test>","quantity":2,"from":0,"to":2,
+    "blueprint":"PowerPlant_Armoured","rolls":[1,2,0,0,0],"mods":["special_powerplant_cooled"],"existingSlots":0}
+suit_entry={"kind":"suit","equipment":"utilitysuit","label":"Maverick","quantity":1,"from":1,"to":2,
+    "blueprint":"","rolls":[0]*5,"mods":["suit_increasedmeleedamage"],"existingSlots":0}
+reqs,coins=requirements([ship_entry,suit_entry])
+assert reqs["ship","wornshieldemitters"]==2 and reqs["ship","carbon"]==4 and reqs["ship","gridresistors"]==10
+assert reqs["odyssey","suitschematic"]==1 and reqs["odyssey","microthrusters"]==8 and coins==0
+assert requirements([ship_entry,ship_entry])[0]["ship","carbon"]==8
+plasma={**ship_entry,"equipment":"pulseLasers","blueprint":"PulseLaser_ThermalPlasmaConversion","mods":[]}
+assert requirements([plasma])[1]==80
+stock={"status":"ready","rows":[{"key":"wornshieldemitters","count":1},{"key":"carbon","count":9}]}
+ody={"locker":{"status":"ready"},"backpack":{"status":"ready"},"rows":[
+    {"key":"microthrusters","locker":2,"backpack":1,"lockerMission":20,"backpackMission":20},
+    {"key":"suitschematic","locker":0,"backpack":0}]}
+rows,_=coverage([ship_entry,suit_entry],stock,ody)
+bykey={r["key"]:r for r in rows}
+assert (bykey["wornshieldemitters"]["owned"],bykey["wornshieldemitters"]["missing"])==(1,1)
+assert bykey["carbon"]["missing"]==0 and bykey["microthrusters"]["missing"]==5 and bykey["suitschematic"]["missing"]==1
+assert bykey["vanadium"]["owned"] is None
+assert all(r["missing"] is None for r in coverage([ship_entry,suit_entry],{"status":"review"}, {**ody,"backpack":{"status":"review"}})[0])
+for invalid_entry in ({**ship_entry,"quantity":True},{**ship_entry,"rolls":[1,0,0,0,0]},
+    {**ship_entry,"blueprint":"Weapon_Efficient"},{**ship_entry,"mods":["special_powerplant_cooled","special_powerplant_toughened"]},
+    {**suit_entry,"existingSlots":1},{**suit_entry,"mods":["weapon_backpackreloading"]},{**suit_entry,"to":1},
+    {**suit_entry,"private":"secret"},{**ship_entry,"label":"x\n"}):
+    try:validate_entry(invalid_entry);raise AssertionError("Invalid upgrade accepted")
+    except ValueError:pass
+with TemporaryDirectory() as d:
+    a=(5,"Wolf <test>");b=(6,"Other");ws=EngineeringWorkspace(d)
+    assert ws.view(a,{}) is None
+    assert ws.request({"kind":"open","sequence":1},a)
+    def call(kind,sequence,owner=a,**extra):
+        view=ws.view(owner,{})
+        return ws.request({"kind":kind,"sequence":sequence,"scope":view["scope"],"revision":view["revision"],**extra},owner)
+    assert call("create",2,name="Albatross")
+    plan=ws.view(a,{})["active"]
+    stale_req={"kind":"add","sequence":3,"scope":ws.token,"revision":0,"plan":plan,"entry":ship_entry}
+    assert not ws.request(stale_req,a) and ws.view(a,{})["result"]["ok"] is False
+    assert call("add",4,plan=plan,entry=ship_entry)
+    assert call("add",5,plan=plan,entry=suit_entry)
+    v=ws.view(a,{"materialInventory":stock,"odysseyInventory":ody})
+    assert v["short"]>=2 and v["unknown"]>0 and len(v["entries"])==2
+    assert "engineering" not in frame(None,None,age=None)
+    assert frame(snapshot,bridge,age=7,engineering=v)["engineering"]=={"status":"waiting"}
+    assert len(encode(frame(snapshot,bridge,age=1,engineering=v)))<=MAX_FRAME+1
+    assert "blueprints" not in v and "groups" not in v
+    old_scope=ws.token;item=v["entries"][0]["id"]
+    assert call("edit",6,plan=plan,item=item,entry={**ship_entry,"quantity":3})
+    assert call("rename",7,plan=plan,name="Albatross refit")
+    assert call("create",8,name="Triad")
+    assert call("select",9,plan=plan)
+    assert ws.view(b,{})["plans"]==[] and ws.token!=old_scope
+    assert not ws.request({**stale_req,"scope":old_scope},b)
+    assert ws.view(None,{})=={"status":"waiting"}
+    assert ws.view(a,{})["plans"][0]["name"]=="Albatross refit"
+    assert ws.request({"kind":"close","sequence":10},a) and ws.view(a,{}) is None
+    assert not ws.request(stale_req,a)
+    ws2=EngineeringWorkspace(d);ws2.request({"kind":"open","sequence":1},a)
+    assert ws2.view(a,{})["entries"][0]["quantity"]==3
+    assert ws2.view(a,{})["entries"][1]["label"]=="Maverick"
+    path=owner_path(d,a[1]);path.write_text("invalid")
+    ws3=EngineeringWorkspace(d);ws3.request({"kind":"open","sequence":1},a)
+    assert ws3.view(a,{})=={"status":"storage_error"} and path.read_text()=="invalid"
+request={"kind":"add","sequence":1,"scope":"a"*32,"revision":0,"plan":"b"*32,"entry":ship_entry}
+assert dec_eng(enc_eng(request))==request
+for value in ({**request,"scope":"../../secret"},{**request,"kind":"navigate"},{**request,"sequence":False},{**request,"raw":"private"}):
+    try:enc_eng(value);raise AssertionError("Invalid planner request accepted")
+    except ValueError:pass
+clock=[0.];eg=EngineeringGate(lambda:clock[0]);assert eg.accept(request) and not eg.accept(request)
+clock[0]=.25;assert eg.accept(request)
+publisher=DeckPublisher.__new__(DeckPublisher)
+publisher.process=Mock(stdout=BytesIO(enc_eng(request)+b"updates\n"));publisher.stop=Event();publisher.ready=Event();publisher.close_requested=Event();publisher.channel_closed=Event()
+publisher.engineering_requests=Queue(maxsize=1);publisher.engineering_gate=EngineeringGate();publisher.actions=Queue(maxsize=1);publisher.action_gate=ActionGate()
+publisher._read_actions()
+assert publisher.engineering_requests.get_nowait()==request and publisher.actions.get_nowait()=="updates"
+print("Engineering recipe coverage, live inventory unknown/mission handling, private wishlist storage, stale revisions and independent local request plane passed")
