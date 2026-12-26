@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "21b16d3864bf02d0acb816f7df2d09b5700815d3",
-  "scopeSHA256": "12137207bcdab7041f020925072f11a5751b65f77d7373cda60cb40c651f122e",
+  "reviewedRevision": "7441c1a1b1b329490a3c5a5e58b9a603d1af174c",
+  "scopeSHA256": "c8bcd9557bd2b34f84704463beece3a09f84a6271c0956deddcf59bf0880c227",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-live-state-continuity.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-colonization-logistics.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
