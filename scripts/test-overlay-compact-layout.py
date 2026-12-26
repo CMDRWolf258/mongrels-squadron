@@ -14,8 +14,6 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from offline_web import offline_profile
-from studio_preview import preview_html,TEMPLATES
-from studio_layout import default_panel
 
 STRESS=r"""(key)=>{
  const system="NGC 2546 Sector UZ-G d10-16",body=system+" 3 A",
@@ -62,11 +60,20 @@ STRESS=r"""(key)=>{
  if(key==="bounties"){renderBounties({schema:1,connected:true,bounties:{unclaimed:9876543210,runEarned:9876543210,runKills:12345,last:1234567,controllingFaction:{name:"Regiment of Imperial Mongrels Expedition Command",unclaimed:9876543210,runEarned:9876543210}}});return;}
  if(key==="factionAlerts"&&f.factionAlerts?.alerts?.length)f.factionAlerts.alerts[0].title="Faction security warning · "+system;
  if(key==="orderAlerts"&&f.orderAlerts?.alerts?.length)f.orderAlerts.alerts[0].title="Construction delivery priorities changed · "+name;
+ if(key==="dss"){
+   const maps=f.survey.targets.map((r,i)=>({...r,name:system+" "+(i+4)+" A",firstMappingCandidate:i===0,bioSignals:i===0?3:null,bioComplete:false,dssGainMin:12500000,dssGainMax:22999999}));
+   delete f.survey.overview;delete f.survey.biology;
+   f.survey.director={schema:1,mode:"combined",mappingCount:3,bioCount:3,mappingTotal:4,bioTotal:3,mappingTargets:maps,bioTargets:[
+     {name:system+" 4 A",signals:3,completed:1,collectionComplete:false,coverage:"identified",distanceLs:420,bioBaseMin:19010800,bioBaseMax:21010800,dssGainMin:12500000,dssGainMax:22999999},
+     {name:system+" 7 A",signals:2,completed:0,collectionComplete:false,coverage:"partial",distanceLs:860,bioBaseMin:1000000,bioBaseMax:4000000,dssGainMin:180000,dssGainMax:260000},
+     {name:system+" 8 A",signals:1,completed:0,collectionComplete:false,coverage:"unknown",distanceLs:null,bioBaseMin:null,bioBaseMax:null,dssGainMin:null,dssGainMax:null}
+   ]};
+ }
  window[renderer](f);
 }"""
 CHECK=r"""()=>{
  const p=document.querySelector('section[aria-label]:not([hidden])'),b=p.getBoundingClientRect(),limit=1.5;
- const out=[];const overlaps=[];
+ const out=[],numberWrap=[];
  const visible=e=>{const c=getComputedStyle(e);return e.getClientRects().length&&c.visibility!=="hidden"&&c.display!=="none"};
  const path=e=>e.id?"#"+e.id:e.tagName.toLowerCase()+[...e.classList].slice(0,3).map(v=>"."+v).join("");
  const leafText=e=>[...e.childNodes].filter(n=>n.nodeType===3&&n.textContent.trim());
@@ -76,17 +83,29 @@ CHECK=r"""()=>{
    if(er.right>b.right+limit||er.left<b.left-limit)out.push([path(e),"box-outside",Math.round(Math.max(er.right-b.right,b.left-er.left)),e.textContent.trim().slice(0,80)]);
    if(e.clientWidth>0&&e.scrollWidth>e.clientWidth+limit&&["hidden","clip","auto","scroll"].includes(style.overflowX)&&leafText(e).length)out.push([path(e),"text-clip",e.scrollWidth-e.clientWidth,e.textContent.trim().slice(0,80)]);
    for(const n of leafText(e)){
-     const r=document.createRange();r.selectNodeContents(n);
+     // A pre-wrapped trailing space can hang beyond a text box but
+     // does not clip visible glyphs. Measure the visible text range.
+     const text=n.textContent, leading=text.length-text.trimStart().length, trailing=text.trimEnd().length;
+     if(trailing<=leading)continue;
+     const r=document.createRange();r.setStart(n,leading);r.setEnd(n,trailing);
+     for(const m of text.matchAll(/\d[\d,]{3,}(?:\.\d+)?/g)){
+       const nr=document.createRange();nr.setStart(n,m.index);nr.setEnd(n,m.index+m[0].length);
+       const lines=new Set([...nr.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top)));
+       if(lines.size>1)numberWrap.push([path(e),m[0]]);
+     }
      for(const t of r.getClientRects()){
        if(t.left<b.left-limit||t.right>b.right+limit)out.push([path(e),"text-outside",Math.round(Math.max(t.right-b.right,b.left-t.left)),n.textContent.trim().slice(0,80)]);
        if(t.width>0&&style.display!=="inline"&&(t.left<er.left-limit||t.right>er.right+limit))out.push([path(e),"text-outside-cell",Math.round(Math.max(t.right-er.right,er.left-t.left)),n.textContent.trim().slice(0,80)]);
      }
    }
  }
- return {height:Math.round(b.height),docOverflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),issues:out.filter((x,i,a)=>a.findIndex(y=>JSON.stringify(x)===JSON.stringify(y))===i)};
+ return {height:Math.round(b.height),docOverflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),numberWrap,headerHeight:Math.round((p.querySelector("header,.discovery-banner")||p).getBoundingClientRect().height),issues:out.filter((x,i,a)=>a.findIndex(y=>JSON.stringify(x)===JSON.stringify(y))===i)};
 }"""
 
-def run(report_dir,report_only=False):
+def run(report_dir,report_only=False,source_root=ROOT):
+    sys.path.insert(0,str(source_root/"experiments/overlay-renderer"))
+    from studio_preview import preview_html,TEMPLATES
+    from studio_layout import default_panel
     report_dir.mkdir(parents=True,exist_ok=True)
     app=QApplication([])
     app.setQuitOnLastWindowClosed(False)
@@ -131,10 +150,7 @@ def run(report_dir,report_only=False):
 
     rows=[]
     for key in TEMPLATES:
-        html=preview_html(ROOT,key,{**default_panel(),"motion":"off"})
-        def load(done):
-            page.loadFinished.connect(done)
-            view.setHtml(html)
+        html=preview_html(source_root,key,{**default_panel(),"motion":"off"})
         loop=QEventLoop()
         finished=[]
         def loaded(ok):
@@ -152,9 +168,10 @@ def run(report_dir,report_only=False):
                 result=js("("+CHECK+")()")
                 row={"key":key,"width":width,"stress":stressed,**result}
                 rows.append(row)
-                if (result["issues"] or result["docOverflow"]) and stressed and width==300:
-                    view.grab().save(str(report_dir/(key+"-300.png")))
-                if result["issues"] or result["docOverflow"]:
+                if stressed and width==300:
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(str(report_dir/(key+"-300.png")))
+                if result["issues"] or result["docOverflow"] or result["numberWrap"]:
                     print("COMPACT_LAYOUT",json.dumps(row,ensure_ascii=True),flush=True)
     view.close()
     page.deleteLater();profile.deleteLater();view.deleteLater()
@@ -162,11 +179,20 @@ def run(report_dir,report_only=False):
     (report_dir/"compact-layout.json").write_text(json.dumps(rows,indent=2),encoding="utf-8")
     problems=[r for r in rows if r["issues"] or r["docOverflow"]]
     print(f"COMPACT_LAYOUT_SUMMARY {len(rows)} observations; {len(problems)} with horizontal containment failures",flush=True)
-    if not report_only:assert not problems,problems[:5]
+    wraps=[(r["key"],r["width"],r["stress"],item) for r in rows for item in r["numberWrap"]]
+    print(f"COMPACT_NUMBER_WRAP {len(wraps)} grouped numeric tokens split across lines",flush=True)
+    if not report_only:
+        assert not problems,problems[:5]
+        critical={"#voucherEarned","#factionUnclaimed","#factionEarned","#bounty","#remaining","#jumps"}
+        assert not [x for x in wraps if x[-1][0] in critical],wraps
+        # Ensure Studio exercises the modern director instead of the old
+        # redundant summary and sample-progress demo.
+        assert "studioDirectorFrame" in preview_html(source_root,"dss",default_panel())
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--report-dir",type=Path,default=ROOT/"compact-layout-report")
     parser.add_argument("--report-only",action="store_true",help="Diagnostic baseline; never used as a release qualification gate.")
+    parser.add_argument("--source-root",type=Path,default=ROOT)
     args=parser.parse_args()
-    run(args.report_dir,args.report_only)
+    run(args.report_dir,args.report_only,args.source_root.resolve())

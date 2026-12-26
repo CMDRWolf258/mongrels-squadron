@@ -167,6 +167,13 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel[data-director="true"] #more:empty,.director-more:empty,.panel[data-director="true"] #surveyNotice:empty{display:none}
 .panel[data-director="true"] .empty{font-size:11px;padding:4px 0;color:var(--muted)}
 
+/* Allow long credit ranges and narrow body labels to share the director row. */
+@media(max-width:340px){
+  .panel[data-director="true"] header{flex-wrap:wrap}
+  .panel[data-director="true"] .status{white-space:normal}
+  .panel[data-director="true"] .priority,.bio-target{grid-template-columns:18px minmax(0,1fr) minmax(0,50%);column-gap:4px}
+  .panel[data-director="true"] .gain,.bio-target .bio-gain{min-width:0;font-size:12px}
+}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">

@@ -41,6 +41,23 @@ def preview_html(root,key,panel):
     if labels.count(section)!=1: raise ValueError("missing instrument section")
     # Keep sibling DOM for the shared fixture renderer but remove it from layout.
     html=re.sub(pattern,lambda m:m[0] if m[1]==section else m[0][:-1]+" hidden>",html)
+    if key=="dss":
+        # Match the modern combined director projection: overview and active
+        # sample progress have their own independent instruments. Retain the
+        # original showcaseFixture for legacy renderer regression tests.
+        marker="renderShowcase(window.showcaseFixture);"
+        if html.count(marker)!=1: raise ValueError("missing director fixture")
+        html=html.replace(marker, """const studioDirectorFrame=JSON.parse(JSON.stringify(window.showcaseFixture));
+const studioSurvey=studioDirectorFrame.survey,studioSystem=studioSurvey.system;
+delete studioSurvey.overview;delete studioSurvey.biology;
+studioSurvey.director={schema:1,mode:"combined",mappingCount:3,bioCount:3,mappingTotal:4,bioTotal:4,
+ mappingTargets:studioSurvey.targets.map((r,i)=>({...r,firstMappingCandidate:i===0,bioSignals:i===0?3:null,bioComplete:false})),
+ bioTargets:[
+  {name:studioSystem+" 4",signals:3,completed:1,collectionComplete:false,coverage:"identified",distanceLs:420,bioBaseMin:19010800,bioBaseMax:21010800,dssGainMin:610000,dssGainMax:920000},
+  {name:studioSystem+" 7",signals:2,completed:0,collectionComplete:false,coverage:"partial",distanceLs:860,bioBaseMin:1000000,bioBaseMax:4000000,dssGainMin:180000,dssGainMax:260000},
+  {name:studioSystem+" 8",signals:1,completed:0,collectionComplete:false,coverage:"unknown",distanceLs:null,bioBaseMin:null,bioBaseMax:null,dssGainMin:null,dssGainMax:null}
+ ]};
+renderShowcase(studioDirectorFrame);""")
     if filename=="navigation.html":
         sprite=(root/"shared/icons/mongrel.svg").read_text(encoding="utf-8")
         marker="<!-- MONGREL_SHARED_ICON_SPRITE -->"
