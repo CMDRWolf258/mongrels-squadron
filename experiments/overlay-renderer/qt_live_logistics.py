@@ -33,6 +33,7 @@ def logistics_html(root):
         remaining:document.getElementById('remaining').textContent,
         collectionTrips:document.getElementById('collectionTrips').textContent,
         deliveryTrips:document.getElementById('deliveryTrips').textContent,
+        tripBasis:document.getElementById('tripBasis').textContent,
         rows,projects,fits:fitted,
         notice:document.getElementById('notice').textContent,
         projectText:document.getElementById('projects').textContent
@@ -42,7 +43,7 @@ def logistics_html(root):
 """
     return (html[:start]+replacement+html[end:]).replace(
         '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "").replace(
-        "</style>",".manifest{grid-template-columns:minmax(0,1fr) repeat(var(--cols,1),minmax(88px,.38fr))}.num{white-space:nowrap}.project small{overflow-wrap:anywhere}\n</style>")
+        "</style>",".manifest{grid-template-columns:minmax(0,1fr) repeat(var(--cols,1),minmax(43px,.38fr))}.num{white-space:normal;overflow-wrap:anywhere}.project small{overflow-wrap:anywhere}@media(min-width:490px){.manifest{grid-template-columns:minmax(0,1fr) repeat(var(--cols,1),minmax(88px,.38fr))}}\n</style>")
 
 def projection(frame):
     d=frame.get("logistics")
@@ -55,7 +56,8 @@ def expected(frame):
     def fmt(key,unit=""):
         value=d.get(key)
         return f"{value:,}"+unit if value is not None else "—"
-    return {"state":d.get("state","OFFLINE"),"remaining":fmt("remaining"," t"),
+    basis=f"Ship capacity: {d['capacity']:,} t per load" if d.get("capacity") else ""
+    return {"state":d.get("state","OFFLINE"),"remaining":fmt("remaining"," t"),"tripBasis":basis,
             "collectionTrips":fmt("collectionTrips"),"deliveryTrips":fmt("deliveryTrips")}
 
 class LogisticsPanel(MiningPanel):

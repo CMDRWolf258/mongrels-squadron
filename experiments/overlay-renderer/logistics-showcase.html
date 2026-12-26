@@ -83,7 +83,19 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
-.project-progress{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--cyan);margin-top:4px;flex-wrap:wrap}.project-progress-track{height:4px;border-radius:2px;background:#48657a66;flex:1;min-width:35px;overflow:hidden}.project-progress-track i{height:100%;display:block;background:var(--cyan)}.project-progress[data-complete="true"]{color:var(--green)}.project-progress[data-complete="true"] .project-progress-track i{background:var(--green)}
+/* Display-only refinements: retain the project completion track, not material bars. */
+.project{font-size:14px;font-weight:650}.project small{font-size:12px}
+.project-progress{display:grid;grid-template-columns:auto auto minmax(25px,1fr);align-items:center;gap:6px;font-size:10px;color:var(--cyan);margin-top:5px}
+.project-progress strong{font-size:16px;line-height:1.15;font-weight:750;font-variant-numeric:tabular-nums}
+.summary{margin:12px 0;padding:9px 0;row-gap:4px}
+.summary strong{font-weight:750;color:var(--ink)}
+.cell{font-weight:600}.num{font-weight:750}
+.trip-basis{grid-column:1/-1;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.notice{min-height:0;font-size:var(--chrome-detail);margin-top:8px}
+.source-time{font-size:10px;color:var(--muted);line-height:1.35;margin-top:8px;overflow-wrap:anywhere}
+.trip-basis:empty,.notice:empty,.source-time:empty{display:none}
+@media(max-width:340px){.project small{font-size:11px}.project-progress strong{font-size:14px}.project-progress{font-size:9px;gap:4px}.trip-basis{font-size:10px}}
+.project-progress-track{height:5px;border-radius:2px;background:#48657a66;flex:1;min-width:0;overflow:hidden}.project-progress-track i{height:100%;display:block;background:var(--cyan)}.project-progress[data-complete="true"]{color:var(--green)}.project-progress[data-complete="true"] .project-progress-track i{background:var(--green)}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -101,8 +113,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <!-- MONGREL_ICON_SUBSET_END -->
 <main><section class="panel" aria-label="Colonization logistics">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-construction-logistics"/></svg><div><div class="label">MONGREL // CONSTRUCTION</div><h1>COLONIZATION LOGISTICS</h1></div><span id="state" class="state">OFFLINE</span></header>
-<div id="projects"></div><div class="summary"><div><span class="label">REMAINING</span><strong id="remaining">—</strong></div><div><span class="label">COLLECT TRIPS</span><strong id="collectionTrips">—</strong></div><div><span class="label">DELIVER TRIPS</span><strong id="deliveryTrips">—</strong></div></div>
-<div id="manifest" class="manifest"></div><div id="notice" class="notice">Awaiting logistics data.</div></section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
+<div id="projects"></div><div class="summary"><div><span class="label">REMAINING</span><strong id="remaining">—</strong></div><div><span class="label">COLLECT TRIPS</span><strong id="collectionTrips">—</strong></div><div><span class="label">DELIVER TRIPS</span><strong id="deliveryTrips">—</strong></div><div id="tripBasis" class="trip-basis"></div></div>
+<div id="manifest" class="manifest"></div><div id="notice" class="notice">Awaiting logistics data.</div><div id="sourceTime" class="source-time"></div></section><div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
 /* MONGREL_PRESENTATION_START */
 // Display-only vocabulary. Never use these labels as journal IDs, keys,
@@ -222,6 +234,27 @@ const svgNS="http://www.w3.org/2000/svg";
 const marks={"Metals":"commodity-metals","Minerals":"commodity-minerals","Technology":"commodity-technology","Machinery":"commodity-machinery","Chemicals":"commodity-chemicals","Foods":"commodity-food","Medicines":"commodity-medicine","Textiles":"commodity-textiles"};
 function mark(category){const svg=document.createElementNS(svgNS,"svg");svg.setAttribute("viewBox","0 0 32 32");svg.setAttribute("class","category-icon");svg.setAttribute("aria-hidden","true");const use=document.createElementNS(svgNS,"use");use.setAttribute("href","#mongrel-"+(Object.hasOwn(marks,category)?marks[category]:"commodity-other"));svg.append(use);return svg}
 function cell(parent,cls,text){const el=document.createElement("div");el.className=cls;el.textContent=text;parent.append(el);return el}
+// Only confirmed catalog identifiers are formatted; never change the identity key,
+// system name, custom/unknown labels or localization.
+const ravenDesignKeys=new Set(`aerecura aergia aegle alala alastor aletheia ananke angelia annona antevorta apate aphrodite
+apollo ares artemis asclepius asteria asteroid astraeus athena atropos bacchus bellona bia caelus
+caerus ceres chronos clotho coeus comus consus dec_truss decima demeter dicaeosyne dione dionysus
+dodec dodona dual_truss dysnomia eirene enodia enyo erebus eunomia eunostus eupraxia euthenia
+fauna fontus fornax fufluns gaea gelos harmonia hedone hephaestus hera hermes hestia ichnaea io
+janus ioke lachesis laverna mantus mefitis meteope minerva minthe molae necessitas nemesis
+no_truss nomos nona ocellus opis opora orcus ourea palici pasithea pheobe phorcys picumnus pistis
+plutus poena polemos ponos porrima poseidon prometheus providentia quad_truss quint_truss silenus
+soter tartarus tellus_e tethys vacuna vesta vulcan zeus`.split(/\s+/));
+function ravenDesignLabel(value){
+ if(typeof value!=="string")return value;
+ const match=value.match(/^([a-z]+(?:_[a-z]+)*)( \(primary\))?$/i);
+ if(!match||!ravenDesignKeys.has(match[1].toLowerCase()))return mongrelDisplayLabel("station",value);
+ const design=match[1].toLowerCase().replaceAll("_"," ").replace(/\b[a-z]/g,c=>c.toUpperCase());
+ return design+(match[2]?" (Primary)":"");
+}
+const validTripBasis=d=>!!d&&["CURRENT","CONFIRMING","DELIVERY ESTIMATE"].includes(d.state)&&
+ Number.isSafeInteger(d.capacity)&&d.capacity>0&&d.capacity<=1e9&&
+ ["collectionTrips","deliveryTrips"].some(k=>qty(d[k])!=="—");
 const projectKey=p=>JSON.stringify([p.name,p.system||"",p.buildType||""]);
 const materialKey=r=>JSON.stringify([r.category||"",r.name]);
 const motionAllowed=()=>document.documentElement.dataset.motion==="on"||
@@ -282,15 +315,17 @@ function renderLogistics(frame,animate=true){
  if(ps!==projectSignature){
   projectSignature=ps;
   $("projects").replaceChildren();for(const p of (d?.projects||[])){
-   const e=cell($("projects"),"project",p.name);const sub=document.createElement("small");sub.textContent=[p.buildType,p.system].filter(Boolean).join(" · ");e.append(sub);
+   const e=cell($("projects"),"project",p.name);const sub=document.createElement("small");sub.textContent=[ravenDesignLabel(p.buildType),p.system].filter(Boolean).join(" · ");e.append(sub);
    const progress=p.completionPct;if(d.state==="CURRENT"&&validProgress(progress)){
-    const row=cell(e,"project-progress","BUILD COMPLETION "+progress+"%");row.dataset.projectKey=projectKey(p);row.dataset.complete=String(progress===100);
+    const row=cell(e,"project-progress","");row.dataset.projectKey=projectKey(p);row.dataset.complete=String(progress===100);
+    const label=document.createElement("span");label.textContent="BUILD COMPLETION ";const percent=document.createElement("strong");percent.textContent=progress+"%";row.append(label,percent);
     const bar=document.createElement("span");bar.className="project-progress-track";const fill=document.createElement("i");fill.style.width=progress+"%";bar.append(fill);row.append(bar)
    }
   }
   if(d?.projectsOmitted)cell($("projects"),"label","+ "+d.projectsOmitted+" ADDITIONAL PROJECTS");
  }
  put("remaining",qty(d?.remaining)==="—"?"—":qty(d.remaining)+" t");for(const k of ["collectionTrips","deliveryTrips"])put(k,qty(d?.[k]));
+ put("tripBasis",validTripBasis(d)?"Ship capacity: "+qty(d.capacity)+" t per load":"");
  const m=$("manifest"),ms=JSON.stringify([d?.showShip,d?.showCarrier,d?.construction,d?.rows]);
  if(ms!==manifestSignature){
   manifestSignature=ms;m.replaceChildren();const cols=[["need","NEED"],...(d?.showShip?[["ship","SHIP"]]:[]),...(d?.showCarrier?[["carrier","FC"]]:[])];m.style.setProperty("--cols",String(cols.length));cell(m,"head label","MATERIAL");for(const [,name] of cols)cell(m,"head label",name);
@@ -301,11 +336,12 @@ function renderLogistics(frame,animate=true){
    for(const [col] of cols){const el=cell(m,"cell num"+tone+(col==="need"&&row.pending?" pending":""),qty(row[col]));if(col==="need")el.dataset.materialKey=key}
   }
  }
- const notes=[];if(!d)notes.push("Awaiting qualified logistics data.");else{if(!d.rows.length)notes.push(d.state==="CURRENT"&&d.remaining===0?"All materials delivered.":confirming?"Confirming final materials.":"No displayed material rows · verify Raven.");if(d.rowsOmitted)notes.push(d.rowsOmitted+" additional material rows not shown.");if(warning)notes.push("Confirm progress with Raven / Scout.");if(d.updatedAt)notes.push("Source: "+mongrelDisplayTime(d.updatedAt))}
+ const notes=[];if(!d)notes.push("Awaiting qualified logistics data.");else{if(!d.rows.length)notes.push(d.state==="CURRENT"&&d.remaining===0?"All materials delivered.":confirming?"Confirming final materials.":"No displayed material rows · verify Raven.");if(d.rowsOmitted)notes.push(d.rowsOmitted+" additional material rows not shown.");if(warning)notes.push("Confirm progress with Raven / Scout.")}
  put("notice",notes.join(" "));$("notice").dataset.warning=String(warning);
+ put("sourceTime",d?.updatedAt?"Source: "+mongrelDisplayTime(d.updatedAt):"");
  if(animate)animateLogistics(frame);
 }
 window.renderLogistics=renderLogistics;
-window.logisticsFixture={schema:1,connected:true,logistics:{state:"CURRENT",projects:[{name:"King’s Mountain View",completionPct:62,buildType:"Orbital construction",system:"Example system"}],projectsOmitted:0,rowsOmitted:0,showShip:true,showCarrier:true,construction:false,remaining:3680,collectionTrips:2,deliveryTrips:3,rows:[{name:"Aluminium",category:"Metals",need:1280,ship:0,carrier:900,fulfilled:false,available:true},{name:"Steel",category:"Metals",need:1200,ship:1234,carrier:0,fulfilled:true,available:true},{name:"Computer Components",category:"Technology",need:800,ship:0,carrier:null,fulfilled:false,available:null},{name:"Insulating Membrane",category:"Technology",need:400,ship:0,carrier:0,fulfilled:false,available:false}]}};
+window.logisticsFixture={schema:1,connected:true,logistics:{state:"CURRENT",projects:[{name:"King’s Mountain View",completionPct:62,buildType:"aphrodite",system:"Example system"}],projectsOmitted:0,rowsOmitted:0,showShip:true,showCarrier:true,construction:false,remaining:3680,collectionTrips:2,deliveryTrips:3,capacity:1234,updatedAt:"2026-12-19T00:00:00Z",rows:[{name:"Aluminium",category:"Metals",need:1280,ship:0,carrier:900,fulfilled:false,available:true},{name:"Steel",category:"Metals",need:1200,ship:1234,carrier:0,fulfilled:true,available:true},{name:"Computer Components",category:"Technology",need:800,ship:0,carrier:null,fulfilled:false,available:null},{name:"Insulating Membrane",category:"Technology",need:400,ship:0,carrier:0,fulfilled:false,available:false}]}};
 renderLogistics(window.logisticsFixture);
 </script></body></html>

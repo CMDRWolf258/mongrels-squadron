@@ -334,18 +334,21 @@ def main():
                         const off={schema:1,connected:false},fill=()=>document.querySelector('.project-progress-track i');
                         window.matchMedia=()=>({matches:true});root.dataset.motion='on';
                         renderLogistics(off);renderLogistics(f);const baseline=!fill().getAnimations().length;
+                        const design=document.querySelector('#projects small').textContent==='Aphrodite · Example system'&&ravenDesignLabel('some custom name')==='some custom name';
+                        const hierarchy=document.querySelector('.project-progress strong').textContent==='62%'&&fill().style.width==='62%';
+                        const basis=$('tripBasis').textContent==='Ship capacity: 1,234 t per load'&&$('sourceTime').textContent==='Source: 2026-12-19 00:00:00 UTC';
                         d.projects[0].completionPct=65;d.rows[1].need-=200;d.remaining-=200;renderLogistics(f);
                         const first=fill().getAnimations()[0],material=document.querySelectorAll('[data-material-key]')[2];
                         const progress=!!first&&fill().style.width==='65%'&&$('remaining').textContent==='3,480 t';
                         const delivery=!!material.getAnimations().length;
-                        d.updatedAt='2026-12-19T00:00:00Z';renderLogistics(f);const repeat=fill().getAnimations()[0]===first;
+                        d.updatedAt='2026-12-19T00:00:01Z';renderLogistics(f);const repeat=fill().getAnimations()[0]===first;
                         d.state='CONFIRMING';renderLogistics(f);
                         const confirming=$('state').textContent==='CONFIRMING'&&$('state').dataset.warning==='false'&&
                             $('notice').dataset.warning==='false'&&$('remaining').textContent==='3,480 t';
                         d.state='CONFIRM WITH RAVEN';renderLogistics(f);
                         const expired=$('state').textContent==='CONFIRM WITH RAVEN'&&$('state').dataset.warning==='true';
                         d.state='REPORT UNCERTAIN';renderLogistics(f);
-                        const uncertain=!document.querySelector('.project-progress')&&!$('remaining').getAnimations().length;
+                        const uncertain=!document.querySelector('.project-progress')&&!$('remaining').getAnimations().length&&!$('tripBasis').textContent&&$('notice').dataset.warning==='true'&&$('sourceTime').textContent.startsWith('Source: ');
                         d.state='CURRENT';renderLogistics(f);const reconnect=!fill().getAnimations().length;
                         d.projects[0].completionPct=100;renderLogistics(f);
                         const completed=document.querySelector('.project-progress').dataset.complete==='true'&&
@@ -354,7 +357,7 @@ def main():
                         const switched=!fill().getAnimations().length;
                         root.dataset.motion='system';d.projects[0].completionPct=40;renderLogistics(f);const system=!fill().getAnimations().length;
                         root.dataset.motion='off';d.projects[0].completionPct=50;renderLogistics(f);const disabled=!fill().getAnimations().length;
-                        return JSON.stringify({baseline,progress,delivery,repeat,confirming,expired,uncertain,reconnect,completed,switched,system,disabled});
+                        return JSON.stringify({baseline,design,hierarchy,basis,progress,delivery,repeat,confirming,expired,uncertain,reconnect,completed,switched,system,disabled});
                     })()""",
                     "miningCompass": """(() => {
                         const f=JSON.parse(JSON.stringify(window.showcaseFixture)),m=f.mining,root=document.documentElement;
@@ -404,15 +407,23 @@ def main():
                     values.clear();timer.start(5000)
                     studio.page.runJavaScript("""(() => {
                         const f={schema:1,connected:true,logistics:{state:'CURRENT',projects:[{name:'Facility',completionPct:62}],
-                          projectsOmitted:0,rowsOmitted:0,remaining:3680,showShip:false,showCarrier:false,construction:true,
+                          projectsOmitted:0,rowsOmitted:0,remaining:3680,capacity:1234,collectionTrips:3,deliveryTrips:3,showShip:false,showCarrier:false,construction:true,
                           rows:[{name:'Steel',need:3680}]}};
                         renderFittedLogistics(f);
                         f.logistics.projects[0].completionPct=65;f.logistics.rows[0].need=3480;f.logistics.remaining=3480;
                         const observed=JSON.parse(renderFittedLogistics(f)),fill=document.querySelector('.project-progress-track i');
                         const first=fill?.getAnimations()[0];f.logistics.updatedAt='2026-12-19T00:00:00Z';
                         renderFittedLogistics(f);
-                        return JSON.stringify({fits:observed.fits,exact:observed.remaining==='3,480 t',
-                          progress:!!first,repeat:!!first&&document.querySelector('.project-progress-track i')?.getAnimations()[0]===first});
+                        const repeat=!!first&&document.querySelector('.project-progress-track i')?.getAnimations()[0]===first;
+                        const d=f.logistics;d.projects=[{name:"Eleven's Lighthouse",buildType:'aphrodite',system:'NGC 2546 Sector UZ-G d10-16',completionPct:79}];
+                        d.remaining=45165;d.collectionTrips=37;d.deliveryTrips=37;d.rows=[{name:'Aluminium',need:20136},{name:'Steel',need:25029}];
+                        d.updatedAt='2026-12-26T04:06:55Z';const example=JSON.parse(renderFittedLogistics(f));
+                        const screenshot=example.fits&&example.rows===2&&example.remaining==='45,165 t'&&example.collectionTrips==='37'&&example.deliveryTrips==='37'&&
+                          $('projects').querySelector('small').textContent==='Aphrodite · NGC 2546 Sector UZ-G d10-16'&&
+                          $('projects').querySelector('strong').textContent==='79%'&&$('sourceTime').textContent==='Source: 2026-12-26 04:06:55 UTC';
+                        delete d.capacity;const unavailable=JSON.parse(renderFittedLogistics(f)).tripBasis==='';
+                        return JSON.stringify({fits:observed.fits,exact:observed.remaining==='3,480 t',basis:observed.tripBasis==='Ship capacity: 1,234 t per load',
+                          progress:!!first,repeat,screenshot,unavailable});
                     })()""",0,done)
                     if not values: loop.exec()
                     timer.stop()

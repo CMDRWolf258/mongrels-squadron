@@ -72,3 +72,22 @@ expired=project_logistics({**data,"reportError":"Raven unverified","deliveryConf
 assert expired["state"]=="CONFIRM WITH RAVEN" and expired["deliveryTrips"] is None
 assert decode(encode({**nav,"logistics":pending}))["logistics"]==pending
 assert decode(encode({**nav,"logistics":expired}))["logistics"]==expired
+
+# The cart's explicit load basis is optional and never reconstructed from ratios.
+capacity_data={**data,"capacity":600}
+with_capacity=project_logistics(capacity_data,True)
+assert with_capacity["capacity"]==600
+assert with_capacity["collectionTrips"]==1 and with_capacity["deliveryTrips"]==2
+assert decode(encode({**nav,"logistics":with_capacity}))["logistics"]==with_capacity
+assert "capacity" not in result
+for bad in (True,False,0,-1,1.5,"600",10**9+1,None):
+    assert "capacity" not in project_logistics({**data,"capacity":bad},True)
+for flag in ("reportError","stale","offlineSnapshot"):
+    assert "capacity" not in project_logistics({**capacity_data,flag:True},True)
+assert "capacity" not in project_logistics({**capacity_data,"remaining":999},True)
+assert "capacity" not in project_logistics({**capacity_data,"collectionTrips":None,"deliveryTrips":None},True)
+assert project_logistics({**capacity_data,"collectionTrips":None},True)["capacity"]==600
+assert project_logistics({**capacity_data,"deliveryPending":True},True)["capacity"]==600
+assert "capacity" not in sanitize_logistics({**with_capacity,"state":"STALE"},True)
+assert "capacity" not in sanitize_logistics({**with_capacity,"capacity":True},True)
+print("Raven load basis: source-exact, optional, bounded, state-qualified and transport-safe")
