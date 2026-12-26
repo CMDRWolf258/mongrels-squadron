@@ -72,3 +72,5 @@ print("All 12 templates accept only reviewed presets, synchronized styling and v
 runpy.run_path(str(root.parents[1]/"scripts/test-presentation-labels.py"))["run"]()
 
 runpy.run_path(str(root.parents[1]/"scripts/test-overlay-instrument-layout.py"))["run"]()
+
+runpy.run_path(str(root.parents[1]/"scripts/test-overlay-operations-layout.py"))["run"]()

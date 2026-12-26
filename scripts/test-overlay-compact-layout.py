@@ -168,12 +168,27 @@ def run(report_dir,report_only=False,source_root=ROOT):
                 result=js("("+CHECK+")()")
                 row={"key":key,"width":width,"stress":stressed,**result}
                 rows.append(row)
-                if stressed and width==300:
+                if key=="trade" and not report_only:
+                    # Directional endpoints must remain legible without relying
+                    # on an arrow that disappears at compact widths.
+                    route_layout=js(r"""(()=>[...document.querySelectorAll('#routes .places')].map(p=>{
+                      const [a,b]=p.querySelectorAll('.place'),arrow=p.querySelector('.arrow');
+                      const ax=a.getBoundingClientRect(),bx=b.getBoundingClientRect();
+                      return {labels:[...p.querySelectorAll('.place-label')].map(e=>e.textContent),
+                         below:bx.top>=ax.bottom-1,side:bx.left>=ax.right-1,
+                         arrow:getComputedStyle(arrow).display!=='none'};
+                    }))()""")
+                    assert route_layout and all(r["labels"]==["FROM","TO"] and
+                        (r["below"] and not r["arrow"] if width<=340 else r["side"] and r["arrow"])
+                        for r in route_layout),(width,route_layout)
+                selected=key in ("mission","trade","scoutBoard","scoutNearby","localIntel")
+                if (stressed and width==300) or (selected and width in (300,500)):
                     # A DOM resize is synchronous with the JS measurement, but
                     # the Qt compositor can still have the previous frame.
                     paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
                     shot=view.grab()
-                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(str(report_dir/(key+"-300.png")))
+                    filename=key+"-"+str(width)+(("" if width==300 else "-stress") if stressed else "-normal")+".png"
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(str(report_dir/filename))
                 if result["issues"] or result["docOverflow"] or result["numberWrap"]:
                     print("COMPACT_LAYOUT",json.dumps(row,ensure_ascii=True),flush=True)
     view.close()

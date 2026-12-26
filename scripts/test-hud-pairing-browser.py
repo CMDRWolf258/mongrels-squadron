@@ -664,8 +664,9 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return typeof window.renderOperations==='function'")
         assert execute("return document.getElementById('orderCount').textContent")=="2 ORDERS"
         assert execute("return document.querySelector('#orders .track i').style.width")=="60%"
-        assert execute("return document.getElementById('routes').textContent.includes('16,500,000 Cr / loop · est.')")
-        assert execute("return document.getElementById('routes').textContent.includes('13,371 Cr / t · est.')")
+        assert execute("return [...document.querySelectorAll('#routes .profit-row')].map(r=>[r.querySelector('.profit-label').textContent,r.querySelector('.profit-value').textContent])")[:2]==[["Loop profit · est.","16,500,000 Cr"],["Profit / t · est.","13,371 Cr"]]
+        assert execute("return document.getElementById('routeCount').textContent")=="1 ROUTE"
+        assert execute("return [...document.querySelectorAll('#routes .place-label')].map(e=>e.textContent)")==["FROM","TO","FROM","TO"]
         assert execute("return document.querySelectorAll('#routes .leg').length")==2
         execute("window.renderOperations({...operationsFixture,mission:{...operationsFixture.mission,state:'STALE / UNVERIFIED'},trade:{...operationsFixture.trade,state:'STALE / UNVERIFIED'}})")
         assert execute("return document.querySelectorAll('#orders .track,#routes .profit').length")==0
@@ -684,14 +685,14 @@ with tempfile.TemporaryDirectory() as tmp:
         call(prefix+"/url",{"url":(ROOT/"experiments/overlay-renderer/scout-intel-showcase.html").as_uri()})
         wait("return typeof window.renderScoutIntel==='function'")
         assert execute("return document.getElementById('available').textContent")=="12"
-        assert execute("return document.getElementById('jobs').textContent.includes('YOUR CLAIM')")
+        assert execute("return document.querySelector('#jobs .job-claim').textContent==='Your claim'")
         assert execute("return document.querySelector('#nearby .distance').textContent")=="4.27 LY"
         assert execute("return document.getElementById('origin').textContent")=="FROM Diaba · LOCAL SYSTEM"
         assert execute("return document.getElementById('security').textContent")=="High"
         assert execute("return document.querySelector('#factions .track i').style.width")=="42.5%"
         execute("window.renderScoutIntel({...scoutIntelFixture,scoutBoard:{...scoutIntelFixture.scoutBoard,state:'STALE / UNVERIFIED'},scoutNearby:null})")
         assert execute("return document.getElementById('available').textContent")=="—"
-        assert execute("return !document.getElementById('jobs').textContent.includes('YOUR CLAIM')")
+        assert execute("return !document.querySelector('#jobs .job-claim')")
         assert execute("return document.getElementById('boardNote').textContent.includes('availability and rewards unverified')")
         assert execute("return document.getElementById('nearState').textContent")=="OFFLINE"
         assert execute("return document.getElementById('localState').textContent")=="JOURNAL OBSERVED"
