@@ -18,6 +18,24 @@ assert display_snapshot(None)["commander"] == "Unknown"
 assert display_snapshot({"status":"unavailable","observation":{"commander":"Old"}})["commander"] == "Unknown"
 assert display_snapshot({"status":"failed"})["status"] == "Reader error — retrying"
 
+# The native dashboard and Command Deck use the same field-scoped catalog.
+from operations_view import project
+from copy import deepcopy
+from command_deck_model import frame as command_frame
+raw={"status":"observed","unread":False,"hudCompatibilityReady":True,
+     "observation":{"commander":"pilot","ship":"orca","system":"demo system"},
+     "inventory":{"ship":{"type":"orca"}}}
+original=deepcopy(raw)
+assert display_snapshot(raw)["ship"]=="Orca"
+assert project(raw,{},age=0)["ship"]=="Orca"
+assert command_frame(raw,{},age=0)["ship"]=="Orca"
+assert raw==original
+raw["inventory"]["ship"]["ShipName"]="orca"
+assert display_snapshot(raw)["ship"]=="orca"
+assert project(raw,{},age=0)["ship"]=="orca"
+assert command_frame(raw,{},age=0)["ship"]=="orca"
+
+
 with TemporaryDirectory() as directory:
     root = Path(directory)
     journal = root / "Journal.2026-12-13T080000.01.log"

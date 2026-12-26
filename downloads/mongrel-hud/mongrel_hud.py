@@ -66,6 +66,588 @@ except Exception:
     Zeroconf = None
     MDNS_AVAILABLE = False
 
+# MONGREL_GAME_CATALOG_START
+DISPLAY_GAME_CATALOG = {'body': {'ammoniaworld': 'Ammonia World',
+          'asteroidcluster': 'Asteroid Cluster',
+          'blackhole': 'Black Hole',
+          'classigasgiant': 'Class I Gas Giant',
+          'classiigasgiant': 'Class II Gas Giant',
+          'classiiigasgiant': 'Class III Gas Giant',
+          'classivgasgiant': 'Class IV Gas Giant',
+          'classvgasgiant': 'Class V Gas Giant',
+          'earthlikebody': 'Earth-like Body',
+          'earthlikeworld': 'Earth-like World',
+          'gasgiantwithammoniabasedlife': 'Gas Giant With Ammonia-Based Life',
+          'gasgiantwithwaterbasedlife': 'Gas Giant With Water-Based Life',
+          'heliumgasgiant': 'Helium Gas Giant',
+          'heliumrichgasgiant': 'Helium-Rich Gas Giant',
+          'highmetalcontentbody': 'High Metal Content Body',
+          'highmetalcontentworld': 'High Metal Content World',
+          'icybody': 'Icy Body',
+          'icyworld': 'Icy World',
+          'metalrichbody': 'Metal-Rich Body',
+          'metalrichworld': 'Metal-Rich World',
+          'neutronstar': 'Neutron Star',
+          'rockybody': 'Rocky Body',
+          'rockyicebody': 'Rocky Ice Body',
+          'rockyiceworld': 'Rocky Ice World',
+          'rockyworld': 'Rocky World',
+          'supermassiveblackhole': 'Supermassive Black Hole',
+          'watergiant': 'Water Giant',
+          'waterworld': 'Water World',
+          'whitedwarf': 'White Dwarf'},
+ 'commodity': {'advancedcatalysers': 'Advanced Catalysers',
+               'advancedmedicines': 'Advanced Medicines',
+               'agriculturalmedicines': 'Agri-Medicines',
+               'agrimedicines': 'Agri-Medicines',
+               'agronomictreatment': 'Agronomic Treatment',
+               'airelics': 'AI Relics',
+               'alexandrite': 'Alexandrite',
+               'algae': 'Algae',
+               'aluminium': 'Aluminium',
+               'ancientartefact': 'Ancient Artefact',
+               'ancientcasket': 'Guardian Casket',
+               'ancientkey': 'Ancient Key',
+               'ancientorb': 'Guardian Orb',
+               'ancientrelic': 'Guardian Relic',
+               'ancientrelictg': 'Unclassified Relic',
+               'ancienttablet': 'Guardian Tablet',
+               'ancienttotem': 'Guardian Totem',
+               'ancienturn': 'Guardian Urn',
+               'animalmeat': 'Animal Meat',
+               'animalmonitors': 'Animal Monitors',
+               'anomalyparticles': 'Anomaly Particles',
+               'antimattercontainmentunit': 'Antimatter Containment Unit',
+               'antiquejewellery': 'Antique Jewellery',
+               'antiquities': 'Antiquities',
+               'aquaponicsystems': 'Aquaponic Systems',
+               'articulationmotors': 'Articulation Motors',
+               'assaultplans': 'Assault Plans',
+               'atmosphericextractors': 'Atmospheric Processors',
+               'atmosphericprocessors': 'Atmospheric Processors',
+               'autofabricators': 'Auto-Fabricators',
+               'basicmedicines': 'Basic Medicines',
+               'basicnarcotics': 'Narcotics',
+               'bastnasite': 'Bastnasite',
+               'battleweapons': 'Battle Weapons',
+               'bauxite': 'Bauxite',
+               'beer': 'Beer',
+               'benitoite': 'Benitoite',
+               'bertrandite': 'Bertrandite',
+               'beryllium': 'Beryllium',
+               'bioreducinglichen': 'Bioreducing Lichen',
+               'biowaste': 'Biowaste',
+               'bismuth': 'Bismuth',
+               'blackbox': 'Black Box',
+               'bonefragments': 'Bone Fragments',
+               'bootlegliquor': 'Bootleg Liquor',
+               'bromellite': 'Bromellite',
+               'buildingfabricators': 'Building Fabricators',
+               'caustictissuesample': 'Caustic Tissue Sample',
+               'ceramiccomposites': 'Ceramic Composites',
+               'chemicalwaste': 'Chemical Waste',
+               'clothing': 'Clothing',
+               'cmmcomposite': 'CMM Composite',
+               'cobalt': 'Cobalt',
+               'coffee': 'Coffee',
+               'coltan': 'Coltan',
+               'combatstabilisers': 'Combat Stabilisers',
+               'comercialsamples': 'Commercial Samples',
+               'commercialsamples': 'Commercial Samples',
+               'computercomponents': 'Computer Components',
+               'conductivefabrics': 'Conductive Fabrics',
+               'consumertechnology': 'Consumer Technology',
+               'coolinghoses': 'Micro-weave Cooling Hoses',
+               'copper': 'Copper',
+               'coralsap': 'Coral Sap',
+               'cropharvesters': 'Crop Harvesters',
+               'cryolite': 'Cryolite',
+               'curatedcommodity': 'Curated Commodity Package',
+               'curatedcommoditypackage': 'Curated Commodity Package',
+               'cystspecimen': 'Cyst Specimen',
+               'damagedescapepod': 'Damaged Escape Pod',
+               'datacore': 'Data Core',
+               'deuterium': 'Deuterium',
+               'diagnosticsensor': 'Hardware Diagnostic Sensor',
+               'diamond': 'Diamond',
+               'diplomaticbag': 'Diplomatic Bag',
+               'domesticappliances': 'Domestic Appliances',
+               'drones': 'Limpets',
+               'earthrelics': 'Earth Relics',
+               'emergencypowercells': 'Emergency Power Cells',
+               'encripteddatastorage': 'Encrypted Data Storage',
+               'encryptedcorrespondence': 'Encrypted Correspondence',
+               'encrypteddatastorage': 'Encrypted Data Storage',
+               'energygridassembly': 'Energy Grid Assembly',
+               'evacuationshelter': 'Evacuation Shelter',
+               'exhaustmanifold': 'Exhaust Manifold',
+               'experimentalchemicals': 'Experimental Chemicals',
+               'explosives': 'Explosives',
+               'fish': 'Fish',
+               'foodcartridges': 'Food Cartridges',
+               'fossilremnants': 'Fossil Remnants',
+               'fruitandvegetables': 'Fruit and Vegetables',
+               'gallite': 'Gallite',
+               'gallium': 'Gallium',
+               'genebank': 'Gene Bank',
+               'geologicalequipment': 'Geological Equipment',
+               'geologicalsamples': 'Geological Samples',
+               'gold': 'Gold',
+               'goslarite': 'Goslarite',
+               'grain': 'Grain',
+               'grandidierite': 'Grandidierite',
+               'guardiancasket': 'Guardian Casket',
+               'guardianorb': 'Guardian Orb',
+               'guardianrelic': 'Guardian Relic',
+               'guardiantablet': 'Guardian Tablet',
+               'guardiantotem': 'Guardian Totem',
+               'guardianurn': 'Guardian Urn',
+               'haematite': 'Haematite',
+               'hafnium178': 'Hafnium 178',
+               'hardwarediagnosticsensor': 'Hardware Diagnostic Sensor',
+               'hazardousenvironmentsuits': 'H.E. Suits',
+               'heatsinkinterlink': 'Heatsink Interlink',
+               'heliostaticfurnaces': 'Microbial Furnaces',
+               'helium': 'Helium',
+               'helium3': 'Helium-3',
+               'hesuits': 'H.E. Suits',
+               'hnshockmount': 'HN Shock Mount',
+               'hostage': 'Hostages',
+               'hostages': 'Hostages',
+               'hydrogenfuel': 'Hydrogen Fuel',
+               'hydrogenperoxide': 'Hydrogen Peroxide',
+               'imperialslaves': 'Imperial Slaves',
+               'impurespiremineral': 'Impure Spire Mineral',
+               'indite': 'Indite',
+               'indium': 'Indium',
+               'insulatingmembrane': 'Insulating Membrane',
+               'iondistributor': 'Ion Distributor',
+               'iridium': 'Iridium',
+               'jadeite': 'Jadeite',
+               'landenrichmentsystems': 'Land Enrichment Systems',
+               'landmines': 'Landmines',
+               'lanthanum': 'Lanthanum',
+               'largeexplorationdatacash': 'Large Survey Data Cache',
+               'largesurveydatacache': 'Large Survey Data Cache',
+               'leather': 'Leather',
+               'lepidolite': 'Lepidolite',
+               'limpet': 'Limpet',
+               'limpets': 'Limpets',
+               'liquidoxygen': 'Liquid Oxygen',
+               'liquor': 'Liquor',
+               'lithium': 'Lithium',
+               'lithiumhydroxide': 'Lithium Hydroxide',
+               'lowtemperaturediamond': 'Low Temperature Diamonds',
+               'lowtemperaturediamonds': 'Low Temperature Diamonds',
+               'm3tissuesamplemembrane': 'Mollusc Membrane',
+               'm3tissuesamplemycelium': 'Mollusc Mycelium',
+               'm3tissuesamplespores': 'Mollusc Spores',
+               'magnesite': 'Magnesite',
+               'magneticemittercoil': 'Magnetic Emitter Coil',
+               'marineequipment': 'Marine Equipment',
+               'marinesupplies': 'Marine Equipment',
+               'medicaldiagnosticequipment': 'Medical Diagnostic Equipment',
+               'metaalloys': 'Meta-Alloys',
+               'methaneclathrate': 'Methane Clathrate',
+               'methanolmonohydratecrystals': 'Methanol Monohydrate Crystals',
+               'microbialfurnaces': 'Microbial Furnaces',
+               'microcontrollers': 'Micro Controllers',
+               'microweavecoolinghoses': 'Micro-weave Cooling Hoses',
+               'militarygradefabrics': 'Military Grade Fabrics',
+               'militaryintelligence': 'Military Intelligence',
+               'militaryplans': 'Military Plans',
+               'mineralextractors': 'Mineral Extractors',
+               'mineraloil': 'Mineral Oil',
+               'modularterminals': 'Modular Terminals',
+               'moissanite': 'Moissanite',
+               'molluscbraintissue': 'Mollusc Brain Tissue',
+               'molluscfluid': 'Mollusc Fluid',
+               'molluscmembrane': 'Mollusc Membrane',
+               'molluscmycelium': 'Mollusc Mycelium',
+               'molluscsofttissue': 'Mollusc Soft Tissue',
+               'molluscspores': 'Mollusc Spores',
+               'monazite': 'Monazite',
+               'mtissuesamplefluid': 'Mollusc Fluid',
+               'mtissuesamplenerves': 'Mollusc Brain Tissue',
+               'mtissuesamplesoft': 'Mollusc Soft Tissue',
+               'muonimager': 'Muon Imager',
+               'musgravite': 'Musgravite',
+               'mutomimager': 'Muon Imager',
+               'mysteriousidol': 'Mysterious Idol',
+               'nanobreakers': 'Nanobreakers',
+               'narcotics': 'Narcotics',
+               'naturalfabrics': 'Natural Fabrics',
+               'neofabricinsulation': 'Neofabric Insulation',
+               'nerveagents': 'Nerve Agents',
+               'nonlethalweapons': 'Non-Lethal Weapons',
+               'occupiedcryopod': 'Occupied Escape Pod',
+               'occupiedescapepod': 'Occupied Escape Pod',
+               'olivine': 'Olivine',
+               'onionheadc': 'Onionhead Gamma Strain',
+               'onionheadgammastrain': 'Onionhead Gamma Strain',
+               'opal': 'Void Opal',
+               'organsample': 'Organ Sample',
+               'osmium': 'Osmium',
+               'painite': 'Painite',
+               'palladium': 'Palladium',
+               'performanceenhancers': 'Performance Enhancers',
+               'periclasedunite': 'Periclase Dunite',
+               'personaleffects': 'Personal Effects',
+               'personalweapons': 'Personal Weapons',
+               'pesticides': 'Pesticides',
+               'platinum': 'Platinum',
+               'podcoretissue': 'Pod Core Tissue',
+               'poddeadtissue': 'Pod Dead Tissue',
+               'podmesoglea': 'Pod Mesoglea',
+               'podoutertissue': 'Pod Outer Tissue',
+               'podshelltissue': 'Pod Shell Tissue',
+               'podsurfacetissue': 'Pod Surface Tissue',
+               'podtissue': 'Pod Tissue',
+               'politicalprisoner': 'Political Prisoners',
+               'politicalprisoners': 'Political Prisoners',
+               'polymers': 'Polymers',
+               'powerconverter': 'Power Converter',
+               'powergenerators': 'Power Generators',
+               'powergridassembly': 'Energy Grid Assembly',
+               'powertransferbus': 'Power Transfer Bus',
+               'powertransferconduits': 'Power Transfer Bus',
+               'pparticulatesample': 'Anomaly Particles',
+               'praseodymium': 'Praseodymium',
+               'preciousgems': 'Precious Gems',
+               'progenitorcells': 'Progenitor Cells',
+               'prohibitedresearchmaterials': 'Prohibited Research Materials',
+               'protectivemembranescrap': 'Protective Membrane Scrap',
+               'prototypetech': 'Prototype Tech',
+               'pyrophyllite': 'Pyrophyllite',
+               'quartzpyroxenite': 'Quartz Pyroxenite',
+               'radiationbaffle': 'Radiation Baffle',
+               'rareartwork': 'Rare Artwork',
+               'reactivearmour': 'Reactive Armour',
+               'rebeltransmissions': 'Rebel Transmissions',
+               'reinforcedmountingplate': 'Reinforced Mounting Plate',
+               'resonatingseparators': 'Resonating Separators',
+               'rhodplumsite': 'Rhodplumsite',
+               'robotics': 'Robotics',
+               'rockforthfertiliser': 'Rockforth Fertiliser',
+               'ruby': 'Ruby',
+               'rutile': 'Rutile',
+               's6tissuesamplecells': 'Pod Outer Tissue',
+               's6tissuesamplecoenosarc': 'Pod Shell Tissue',
+               's6tissuesamplemesoglea': 'Pod Mesoglea',
+               's9tissuesampleshell': 'Pod Tissue',
+               'samarium': 'Samarium',
+               'sap8corecontainer': 'SAP 8 Core Container',
+               'sapphire': 'Sapphire',
+               'scientificresearch': 'Scientific Research',
+               'scientificsamples': 'Scientific Samples',
+               'scrap': 'Scrap',
+               'semiconductors': 'Semiconductors',
+               'semirefinedspiremineral': 'Semi-Refined Spire Mineral',
+               'serendibite': 'Serendibite',
+               'silver': 'Silver',
+               'skimercomponents': 'Skimmer Components',
+               'skimmercomponents': 'Skimmer Components',
+               'slaves': 'Slaves',
+               'smallexplorationdatacash': 'Small Survey Data Cache',
+               'smallsurveydatacache': 'Small Survey Data Cache',
+               'spacepioneerrelics': 'Space Pioneer Relics',
+               'steel': 'Steel',
+               'stissuesamplecells': 'Pod Core Tissue',
+               'stissuesamplecore': 'Pod Surface Tissue',
+               'stissuesamplesurface': 'Pod Dead Tissue',
+               'structuralregulators': 'Structural Regulators',
+               'superconductors': 'Superconductors',
+               'surfacestabilisers': 'Surface Stabilisers',
+               'survivalequipment': 'Survival Equipment',
+               'syntheticfabrics': 'Synthetic Fabrics',
+               'syntheticmeat': 'Synthetic Meat',
+               'syntheticreagents': 'Synthetic Reagents',
+               'taaffeite': 'Taaffeite',
+               'tacticaldata': 'Tactical Data',
+               'tantalum': 'Tantalum',
+               'tea': 'Tea',
+               'technicalblueprints': 'Technical Blueprints',
+               'telemetrysuite': 'Telemetry Suite',
+               'terrainenrichmentsystems': 'Land Enrichment Systems',
+               'thallium': 'Thallium',
+               'thargoidbasilisktissuesample': 'Thargoid Basilisk Tissue Sample',
+               'thargoidbiologicalmatter': 'Thargoid Biological Matter',
+               'thargoidbonefragments': 'Bone Fragments',
+               'thargoidcyclopstissuesample': 'Thargoid Cyclops Tissue Sample',
+               'thargoidcystspecimen': 'Cyst Specimen',
+               'thargoidgeneratortissuesample': 'Caustic Tissue Sample',
+               'thargoidglaivetissuesample': 'Thargoid Glaive Tissue Sample',
+               'thargoidheart': 'Thargoid Heart',
+               'thargoidhydratissuesample': 'Thargoid Hydra Tissue Sample',
+               'thargoidlink': 'Thargoid Link',
+               'thargoidmedusatissuesample': 'Thargoid Medusa Tissue Sample',
+               'thargoidorgansample': 'Organ Sample',
+               'thargoidorthrustissuesample': 'Thargoid Orthrus Tissue Sample',
+               'thargoidpod': 'Xenobiological Prison Pod',
+               'thargoidprobe': 'Thargoid Probe',
+               'thargoidresin': 'Thargoid Resin',
+               'thargoidscouttissuesample': 'Thargoid Scout Tissue Sample',
+               'thargoidscythetissuesample': 'Thargoid Scythe Tissue Sample',
+               'thargoidsensor': 'Thargoid Sensor',
+               'thargoidtechnologysamples': 'Thargoid Technology Samples',
+               'thargoidtissuesampletype1': 'Thargoid Cyclops Tissue Sample',
+               'thargoidtissuesampletype10a': 'Titan Maw Deep Tissue Sample',
+               'thargoidtissuesampletype10b': 'Titan Maw Tissue Sample',
+               'thargoidtissuesampletype10c': 'Titan Maw Partial Tissue Sample',
+               'thargoidtissuesampletype2': 'Thargoid Basilisk Tissue Sample',
+               'thargoidtissuesampletype3': 'Thargoid Medusa Tissue Sample',
+               'thargoidtissuesampletype4': 'Thargoid Hydra Tissue Sample',
+               'thargoidtissuesampletype5': 'Thargoid Orthrus Tissue Sample',
+               'thargoidtissuesampletype6': 'Thargoid Glaive Tissue Sample',
+               'thargoidtissuesampletype7': 'Thargoid Scythe Tissue Sample',
+               'thargoidtissuesampletype9a': 'Titan Deep Tissue Sample',
+               'thargoidtissuesampletype9b': 'Titan Tissue Sample',
+               'thargoidtissuesampletype9c': 'Titan Partial Tissue Sample',
+               'thargoidtitandrivecomponent': 'Titan Drive Component',
+               'thermalcoolingunits': 'Thermal Cooling Units',
+               'thorium': 'Thorium',
+               'thortveitite': 'Thortveitite',
+               'timecapsule': 'Time Capsule',
+               'titandeeptissuesample': 'Titan Deep Tissue Sample',
+               'titandrivecomponent': 'Titan Drive Component',
+               'titanium': 'Titanium',
+               'titanmawdeeptissuesample': 'Titan Maw Deep Tissue Sample',
+               'titanmawpartialtissuesample': 'Titan Maw Partial Tissue Sample',
+               'titanmawtissuesample': 'Titan Maw Tissue Sample',
+               'titanpartialtissuesample': 'Titan Partial Tissue Sample',
+               'titantissuesample': 'Titan Tissue Sample',
+               'tobacco': 'Tobacco',
+               'toxicwaste': 'Toxic Waste',
+               'tradedata': 'Trade Data',
+               'trinketsoffortune': 'Trinkets of Hidden Fortune',
+               'trinketsofhiddenfortune': 'Trinkets of Hidden Fortune',
+               'tritium': 'Tritium',
+               'unclassifiedrelic': 'Unclassified Relic',
+               'unknownartifact': 'Thargoid Sensor',
+               'unknownartifact2': 'Thargoid Probe',
+               'unknownartifact3': 'Thargoid Link',
+               'unknownbiologicalmatter': 'Thargoid Biological Matter',
+               'unknownmineral': 'Impure Spire Mineral',
+               'unknownrefinedmineral': 'Semi-Refined Spire Mineral',
+               'unknownresin': 'Thargoid Resin',
+               'unknownsack': 'Protective Membrane Scrap',
+               'unknowntechnologysamples': 'Thargoid Technology Samples',
+               'unoccupiedescapepod': 'Unoccupied Escape Pod',
+               'unocuppiedescapepod': 'Unoccupied Escape Pod',
+               'unstabledatacore': 'Unstable Data Core',
+               'uraninite': 'Uraninite',
+               'uranium': 'Uranium',
+               'usscargoancientartefact': 'Ancient Artefact',
+               'usscargoblackbox': 'Black Box',
+               'usscargoexperimentalchemicals': 'Experimental Chemicals',
+               'usscargomilitaryplans': 'Military Plans',
+               'usscargoprototypetech': 'Prototype Tech',
+               'usscargorareartwork': 'Rare Artwork',
+               'usscargorebeltransmissions': 'Rebel Transmissions',
+               'usscargotechnicalblueprints': 'Technical Blueprints',
+               'usscargotradedata': 'Trade Data',
+               'voidopal': 'Void Opal',
+               'voidopals': 'Void Opals',
+               'water': 'Water',
+               'waterpurifiers': 'Water Purifiers',
+               'wine': 'Wine',
+               'wreckagecomponents': 'Wreckage Components',
+               'xenobiologicalprisonpod': 'Xenobiological Prison Pod'},
+ 'design': {'aegle': 'Aegle',
+            'aerecura': 'Aerecura',
+            'aergia': 'Aergia',
+            'alala': 'Alala',
+            'alastor': 'Alastor',
+            'aletheia': 'Aletheia',
+            'ananke': 'Ananke',
+            'angelia': 'Angelia',
+            'annona': 'Annona',
+            'antevorta': 'Antevorta',
+            'apate': 'Apate',
+            'aphrodite': 'Aphrodite',
+            'apollo': 'Apollo',
+            'ares': 'Ares',
+            'artemis': 'Artemis',
+            'asclepius': 'Asclepius',
+            'asteria': 'Asteria',
+            'asteroid': 'Asteroid',
+            'astraeus': 'Astraeus',
+            'athena': 'Athena',
+            'atropos': 'Atropos',
+            'bacchus': 'Bacchus',
+            'bellona': 'Bellona',
+            'bia': 'Bia',
+            'caelus': 'Caelus',
+            'caerus': 'Caerus',
+            'ceres': 'Ceres',
+            'chronos': 'Chronos',
+            'clotho': 'Clotho',
+            'coeus': 'Coeus',
+            'comus': 'Comus',
+            'consus': 'Consus',
+            'decima': 'Decima',
+            'dectruss': 'Dec Truss',
+            'demeter': 'Demeter',
+            'dicaeosyne': 'Dicaeosyne',
+            'dione': 'Dione',
+            'dionysus': 'Dionysus',
+            'dodec': 'Dodec',
+            'dodona': 'Dodona',
+            'dualtruss': 'Dual Truss',
+            'dysnomia': 'Dysnomia',
+            'eirene': 'Eirene',
+            'enodia': 'Enodia',
+            'enyo': 'Enyo',
+            'erebus': 'Erebus',
+            'eunomia': 'Eunomia',
+            'eunostus': 'Eunostus',
+            'eupraxia': 'Eupraxia',
+            'euthenia': 'Euthenia',
+            'fauna': 'Fauna',
+            'fontus': 'Fontus',
+            'fornax': 'Fornax',
+            'fufluns': 'Fufluns',
+            'gaea': 'Gaea',
+            'gelos': 'Gelos',
+            'harmonia': 'Harmonia',
+            'hedone': 'Hedone',
+            'hephaestus': 'Hephaestus',
+            'hera': 'Hera',
+            'hermes': 'Hermes',
+            'hestia': 'Hestia',
+            'ichnaea': 'Ichnaea',
+            'io': 'Io',
+            'ioke': 'Ioke',
+            'janus': 'Janus',
+            'lachesis': 'Lachesis',
+            'laverna': 'Laverna',
+            'mantus': 'Mantus',
+            'mefitis': 'Mefitis',
+            'meteope': 'Meteope',
+            'minerva': 'Minerva',
+            'minthe': 'Minthe',
+            'molae': 'Molae',
+            'necessitas': 'Necessitas',
+            'nemesis': 'Nemesis',
+            'nomos': 'Nomos',
+            'nona': 'Nona',
+            'notruss': 'No Truss',
+            'ocellus': 'Ocellus',
+            'opis': 'Opis',
+            'opora': 'Opora',
+            'orcus': 'Orcus',
+            'ourea': 'Ourea',
+            'palici': 'Palici',
+            'pasithea': 'Pasithea',
+            'pheobe': 'Pheobe',
+            'phorcys': 'Phorcys',
+            'picumnus': 'Picumnus',
+            'pistis': 'Pistis',
+            'plutus': 'Plutus',
+            'poena': 'Poena',
+            'polemos': 'Polemos',
+            'ponos': 'Ponos',
+            'porrima': 'Porrima',
+            'poseidon': 'Poseidon',
+            'prometheus': 'Prometheus',
+            'providentia': 'Providentia',
+            'quadtruss': 'Quad Truss',
+            'quinttruss': 'Quint Truss',
+            'silenus': 'Silenus',
+            'soter': 'Soter',
+            'tartarus': 'Tartarus',
+            'telluse': 'Tellus E',
+            'tethys': 'Tethys',
+            'vacuna': 'Vacuna',
+            'vesta': 'Vesta',
+            'vulcan': 'Vulcan',
+            'zeus': 'Zeus'},
+ 'ship': {'adder': 'Adder',
+          'alliancechallenger': 'Alliance Challenger',
+          'alliancechieftain': 'Alliance Chieftain',
+          'alliancecrusader': 'Alliance Crusader',
+          'anaconda': 'Anaconda',
+          'anacondamkii': 'Anaconda Mk II',
+          'asp': 'Asp Explorer',
+          'aspexplorer': 'Asp Explorer',
+          'aspscout': 'Asp Scout',
+          'belugaliner': 'Beluga Liner',
+          'caspianexplorer': 'Caspian Explorer',
+          'cobramkiii': 'Cobra Mk III',
+          'cobramkiv': 'Cobra Mk IV',
+          'cobramkv': 'Cobra Mk V',
+          'copperhead': 'Copperhead',
+          'corsair': 'Corsair',
+          'cutter': 'Imperial Cutter',
+          'diamondback': 'Diamondback Scout',
+          'diamondbackexplorer': 'Diamondback Explorer',
+          'diamondbackscout': 'Diamondback Scout',
+          'diamondbackxl': 'Diamondback Explorer',
+          'dolphin': 'Dolphin',
+          'eagle': 'Eagle',
+          'empirecourier': 'Imperial Courier',
+          'empireeagle': 'Imperial Eagle',
+          'empiretrader': 'Imperial Clipper',
+          'federalassaultship': 'Federal Assault Ship',
+          'federalcorvette': 'Federal Corvette',
+          'federaldropship': 'Federal Dropship',
+          'federalgunship': 'Federal Gunship',
+          'federationcorvette': 'Federal Corvette',
+          'federationdropship': 'Federal Dropship',
+          'federationdropshipmkii': 'Federal Assault Ship',
+          'federationgunship': 'Federal Gunship',
+          'hauler': 'Hauler',
+          'imperialclipper': 'Imperial Clipper',
+          'imperialcourier': 'Imperial Courier',
+          'imperialcutter': 'Imperial Cutter',
+          'imperialeagle': 'Imperial Eagle',
+          'independanttrader': 'Keelback',
+          'keelback': 'Keelback',
+          'kraitlight': 'Krait Phantom',
+          'kraitmkii': 'Krait Mk II',
+          'kraitphantom': 'Krait Phantom',
+          'mamba': 'Mamba',
+          'mandalay': 'Mandalay',
+          'mediumsmuggler01': 'Copperhead',
+          'orca': 'Orca',
+          'pantherclippermkii': 'Panther Clipper Mk II',
+          'panthermkii': 'Panther Clipper Mk II',
+          'python': 'Python',
+          'pythonmkii': 'Python Mk II',
+          'pythonnx': 'Python Mk II',
+          'sidewinder': 'Sidewinder',
+          'type10defender': 'Type-10 Defender',
+          'type6': 'Type-6 Transporter',
+          'type6transporter': 'Type-6 Transporter',
+          'type7': 'Type-7 Transporter',
+          'type7transporter': 'Type-7 Transporter',
+          'type8': 'Type-8 Transporter',
+          'type8transporter': 'Type-8 Transporter',
+          'type9': 'Type-9 Heavy',
+          'type9heavy': 'Type-9 Heavy',
+          'type9military': 'Type-10 Defender',
+          'typex': 'Alliance Chieftain',
+          'typex2': 'Alliance Crusader',
+          'typex3': 'Alliance Challenger',
+          'viper': 'Viper Mk III',
+          'vipermkiii': 'Viper Mk III',
+          'vipermkiv': 'Viper Mk IV',
+          'vulture': 'Vulture'}}
+def display_game_label(kind,value):
+    # Only type/name fields at presentation boundaries; preserve custom text.
+    import re
+    if not isinstance(value,str) or not re.fullmatch(r"[ -~]+",value) or "<" in value or ">" in value:
+        return value
+    raw=value.strip().strip("$;")
+    primary=kind=="design" and raw.lower().endswith(" (primary)")
+    if primary:
+        raw=raw[:-10]
+    if kind in ("ship","commodity"):
+        raw=re.sub(r"_name$","",raw,flags=re.I)
+    result=DISPLAY_GAME_CATALOG.get(kind,{}).get(re.sub(r"[^a-z0-9]","",raw.lower()))
+    return result+(" (Primary)" if primary else "") if result else value
+# MONGREL_GAME_CATALOG_END
+
 APP_VERSION = "0.18.81"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
@@ -9513,7 +10095,7 @@ class MongrelHudApp:
         own_shield = "UP" if shields is True else "DOWN" if shields is False else "—"
         own_hull = own.get("hullHealth")
         hull_text = f"{own_hull:.0f}%" if isinstance(own_hull, (int, float)) else "—"
-        ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").strip()
+        ship_name = str(own.get("name") or display_game_label("ship",own.get("type")) or "YOUR SHIP").strip()
         current_jump = own.get("currentJumpRange")
         current_jump_text = _instrument_value(current_jump, "LY", 2)
         unladen_jump = own.get("maxJumpRange")
@@ -9555,8 +10137,8 @@ class MongrelHudApp:
         ])
 
         if target:
-            name = str(target.get("pilotName") or target.get("ship") or "TARGET")
-            target_ship = str(target.get("ship") or "")
+            name = str(target.get("pilotName") or display_game_label("ship",target.get("ship")) or "TARGET")
+            target_ship = str(display_game_label("ship",target.get("ship")) or "")
             target_lines = ["TARGET", f"{name}  {target_ship}".strip()]
             legal = str(target.get("legalStatus") or "").upper()
             bounty = target.get("bounty")
@@ -9597,7 +10179,7 @@ class MongrelHudApp:
         own_shield = "UP" if shields is True else "DOWN" if shields is False else "—"
         own_hull = own.get("hullHealth")
         hull_text = f"{own_hull:.0f}%" if isinstance(own_hull, (int, float)) else "—"
-        ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").strip()
+        ship_name = str(own.get("name") or display_game_label("ship",own.get("type")) or "YOUR SHIP").strip()
         current_jump = own.get("currentJumpRange")
         current_jump_text = _instrument_value(current_jump, "LY", 2)
         unladen_jump = own.get("maxJumpRange")
@@ -9625,8 +10207,8 @@ class MongrelHudApp:
         lines += ["", f"BOUNTIES   UNCLAIMED {ledger['unclaimed']:,} CR   THIS RUN {ledger['runEarned']:,} CR   KILLS {ledger['runKills']}   LAST {ledger['last']:,} CR"]
         if not target:
             return lines + ["", "NO TARGET"]
-        name = str(target.get("pilotName") or target.get("ship") or "TARGET")
-        target_ship = str(target.get("ship") or "")
+        name = str(target.get("pilotName") or display_game_label("ship",target.get("ship")) or "TARGET")
+        target_ship = str(display_game_label("ship",target.get("ship")) or "")
         legal = str(target.get("legalStatus") or "").upper()
         bounty = target.get("bounty")
         target_bits = [f"{name}  {target_ship}".strip()]
@@ -10199,7 +10781,7 @@ class MongrelHudApp:
         for distance, site in ranked[:5]:
             selected = int(site.get("id") or 0) == active_id
             marker = "TARGET" if selected else ("PRIMARY" if site.get("preferred") else "")
-            commodity = str(site.get("commodity") or "Mining spot")
+            commodity = str(display_game_label("commodity",site.get("commodity")) or "Mining spot")
             signal = int(site.get("signal") or 0)
             rigs = site.get("rigs")
             left = f"#{signal} · {commodity}"
@@ -10287,7 +10869,7 @@ class MongrelHudApp:
         own, status, observation_note = self.own_ship_display(state)
         width = round(410 * scale)
         y = self._draw_title(canvas, "OWN SHIP", scale, width)
-        ship_name = str(own.get("name") or own.get("type") or "YOUR SHIP").upper()
+        ship_name = str(own.get("name") or display_game_label("ship",own.get("type")) or "YOUR SHIP").upper()
         self._draw_text(canvas, 8 * scale, y, ship_name, scale, 17, HUD_WHITE, True); y += 27 * scale
         current = own.get("currentJumpRange")
         current_text = _instrument_value(current, "LY", 2)
@@ -10346,8 +10928,8 @@ class MongrelHudApp:
         if not target:
             self._draw_text(canvas, 8 * scale, y, "NO TARGET", scale, 14, HUD_MUTED, True)
             return width, round(y + 32 * scale)
-        name = str(target.get("pilotName") or target.get("ship") or "TARGET")
-        ship = str(target.get("ship") or "")
+        name = str(target.get("pilotName") or display_game_label("ship",target.get("ship")) or "TARGET")
+        ship = str(display_game_label("ship",target.get("ship")) or "")
         self._draw_text(canvas, 8 * scale, y, name, scale, 16, HUD_WHITE, True); y += 24 * scale
         if ship and ship.casefold() not in name.casefold():
             self._draw_text(canvas, 8 * scale, y, ship.upper(), scale, 10, HUD_MUTED, True); y += 18 * scale
@@ -10624,7 +11206,7 @@ class MongrelHudApp:
             right_x = arrow_x + 28 * scale
             column_width = max(120 * scale, (width / 2) - 52 * scale)
             for leg_index, leg in enumerate(legs[:3], start=1):
-                commodity = str(leg.get("commodity") or route.get("commodity") or "").strip()
+                commodity = str(display_game_label("commodity",leg.get("commodity") or route.get("commodity")) or "").strip()
                 source_system = str(leg.get("sourceSystem") or "Source unknown").strip()
                 source_station = str(leg.get("sourceStation") or "Station unknown").strip()
                 destination_system = str(leg.get("destinationSystem") or "Destination unknown").strip()
@@ -10770,7 +11352,7 @@ class MongrelHudApp:
         labels = []
         for project in projects:
             name = str(project.get("name") or project.get("id") or "")
-            build_type = str(project.get("buildType") or "").strip()
+            build_type = str(display_game_label("design",project.get("buildType")) or "").strip()
             labels.append(f"{name} ({build_type})" if build_type else name)
         # Measure the complete header and facility labels in the actual HUD
         # font. Keep each cargo column additive and the right edge anchored.
@@ -10838,7 +11420,7 @@ class MongrelHudApp:
                 line(str(category or "Other").upper(), HUD_CYAN, True)
                 last_category = category
             color = HUD_GREEN if row.get("fulfilled") else HUD_COLONIZATION_UNAVAILABLE if row.get("available") is False else HUD_WHITE
-            self._draw_text(canvas, pad, y, ("✓ " if row.get("fulfilled") else "") + self.clip_line(row.get("name"), 29), scale, 10, color)
+            self._draw_text(canvas, pad, y, ("✓ " if row.get("fulfilled") else "") + self.clip_line(display_game_label("commodity",row.get("name")), 29), scale, 10, color)
             for (key, _), x in zip(cols, positions):
                 value = row.get(key)
                 label = "—" if value is None else f"{value:,}" if isinstance(value, int) else str(value)
@@ -10895,7 +11477,7 @@ class MongrelHudApp:
                         heading += " · NEXT RUN"
                     self._draw_text(canvas, mission_left, y, self.clip_line(heading, 40), scale, 9, faction_color, True)
                     y += 18 * scale
-                name = self.clip_line(row.get("name") or row.get("key") or "Commodity", 23)
+                name = self.clip_line(display_game_label("commodity",row.get("name") or row.get("key") or "Commodity"), 23)
                 in_hold = max(0, int(row.get("inHold") or 0))
                 remaining = max(0, int(row.get("remaining") or 0))
                 needed = max(0, int(row.get("stillNeeded") or 0))
@@ -10919,7 +11501,7 @@ class MongrelHudApp:
             for row in stolen:
                 if not isinstance(row, dict):
                     continue
-                self._draw_text(canvas, 12 * scale, y, self.clip_line(row.get("name") or row.get("key") or "Cargo", 34), scale, 10, HUD_WHITE, True)
+                self._draw_text(canvas, 12 * scale, y, self.clip_line(display_game_label("commodity",row.get("name") or row.get("key") or "Cargo"), 34), scale, 10, HUD_WHITE, True)
                 self._draw_text(canvas, width - 8 * scale, y, f"{max(0, int(row.get('count') or 0)):,} t", scale, 10, HUD_RED, True, "ne")
                 y += 19 * scale
             y += 5 * scale
@@ -10931,7 +11513,7 @@ class MongrelHudApp:
             for row in items:
                 if not isinstance(row, dict):
                     continue
-                self._draw_text(canvas, 12 * scale, y, self.clip_line(row.get("name") or row.get("key") or "Cargo", 36), scale, 10, HUD_WHITE, True)
+                self._draw_text(canvas, 12 * scale, y, self.clip_line(display_game_label("commodity",row.get("name") or row.get("key") or "Cargo"), 36), scale, 10, HUD_WHITE, True)
                 self._draw_text(canvas, width - 8 * scale, y, f"{max(0, int(row.get('count') or 0)):,} t", scale, 10, HUD_WHITE, True, "ne")
                 y += 19 * scale
         elif not mission_needs and not stolen and not limpets and isinstance(used, int) and used == 0:
@@ -11346,7 +11928,7 @@ class MongrelHudApp:
                 self._draw_text(canvas, 55 * scale, y, gain, scale, 12, HUD_GREEN, True)
                 self._draw_text(canvas, width - 9 * scale, y, distance, scale, 10, HUD_CYAN, True, "ne")
                 y += 21 * scale
-                self._draw_text(canvas, 55 * scale, y, self.clip_line(row.get("planetClass") or "PLANET", 32),
+                self._draw_text(canvas, 55 * scale, y, self.clip_line(display_game_label("body",row.get("planetClass")) or "PLANET", 32),
                                 scale, 9, HUD_MUTED)
                 self._draw_text(canvas, width - 9 * scale, y, priority + " RETURN",
                                 scale, 9, HUD_AMBER if priority == "HIGH" else HUD_MUTED, True, "ne")
@@ -11467,7 +12049,7 @@ class MongrelHudApp:
                                     scale, 12, HUD_WHITE, True)
                     y += 24 * scale
                     self._draw_text(canvas, 9 * scale, y,
-                                    self.clip_line(external.get("class") or "UNCLASSIFIED", 43),
+                                    self.clip_line(display_game_label("body",external.get("class")) or "UNCLASSIFIED", 43),
                                     scale, 10, HUD_CYAN)
                     y += 22 * scale
                     self._draw_text(canvas, 9 * scale, y,
