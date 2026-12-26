@@ -14,7 +14,7 @@ from navigation_observation import address, coordinates, label
 
 FIELDS=("population","controllingFaction","government","security","economy","secondaryEconomy","allegiance")
 BATCH=8
-MAX_MARKERS=72
+MAX_MARKERS=96
 MAX_STATIONS=4
 MAX_DISPLAY_BYTES=24000
 FIXED_TYPES={
@@ -61,7 +61,12 @@ def candidates(raw,system):
     full=raw.get("fullRoute") if isinstance(raw.get("fullRoute"),list) else []
     nearby=mapping(raw.get("history")).get("nearby")
     visits=raw.get("visits")
+    browser=mapping(raw.get("browser"))
+    matches=browser.get("rows")
+    bookmarks=mapping(browser.get("bookmarks"))
     ordered=[current,*windows[:2],*(full[:1]+full[-1:] if full else []),
+             *[bookmarks[k] for k in ("home","hq") if k in bookmarks],
+             *(matches[:20] if isinstance(matches,list) else []),
              *(nearby[:24] if isinstance(nearby,list) else []),
              *(list(reversed(visits[-16:])) if isinstance(visits,list) else []),*windows[2:25]]
     result={}
@@ -219,6 +224,9 @@ def project(raw,tactical,system,hud,observed_at,now=None):
     visible=[tactical.get("current"),*tactical.get("route",[]),*tactical.get("nearby",[]),*tactical.get("trail",[])]
     overview=mapping(tactical.get("overview"))
     visible.extend([overview.get("origin"),overview.get("destination")])
+    browser=mapping(tactical.get("browser"))
+    visible.extend(browser.get("rows",[]))
+    visible.extend(mapping(browser.get("bookmarks")).values())
     positions={position(r) for r in visible if position(r)}
     by_pos={}
     for row in candidates(raw,system):
@@ -232,7 +240,10 @@ def project(raw,tactical,system,hud,observed_at,now=None):
     stamp_limit=date(observed_at,now)
     visits={}
     recent=raw.get("visits");saved=mapping(raw.get("history")).get("nearby")
-    for visit in [*(recent[-120:] if isinstance(recent,list) else []),*(saved[:24] if isinstance(saved,list) else [])]:
+    raw_browser=mapping(raw.get("browser"))
+    matches=raw_browser.get("rows")
+    for visit in [*(recent[-120:] if isinstance(recent,list) else []),*(saved[:24] if isinstance(saved,list) else []),
+                  *(matches[:20] if isinstance(matches,list) else []),*mapping(raw_browser.get("bookmarks")).values()]:
         v=mapping(visit);k=key(v);stamp=date(v.get("observedAt"),now)
         if k and position(v) in positions and k in by_pos.get(position(v),set()) and stamp and stamp_limit and stamp<=stamp_limit and (k not in visits or stamp>visits[k]):visits[k]=stamp
     result=[];size=0

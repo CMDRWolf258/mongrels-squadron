@@ -190,6 +190,19 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .tactical-tools button{font-size:12px;padding:5px 9px;min-height:30px;border-radius:5px;background:#0b1b2a;border:1px solid var(--line);color:var(--muted);cursor:pointer}
 .tactical-tools button[aria-pressed=true]{background:#183f55;border-color:var(--accent);color:var(--text)}
 .tactical-tools button:disabled{opacity:.4;cursor:default}
+.map-browser-tools{display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.map-browser-tools select,.map-browser input{background:#0b1b2a;color:var(--text);border:1px solid var(--line);border-radius:5px;padding:6px;min-width:0;font:inherit;font-size:12px}
+.map-browser{border:1px solid var(--line);border-radius:6px;background:#0b1927;padding:8px 10px;min-width:0}
+.map-browser summary{font-size:12px;color:var(--text);cursor:pointer;font-weight:600}
+.map-browser form{display:flex;gap:5px;margin-top:8px;min-width:0}
+.map-browser input{flex:1;width:0}
+.map-browser .muted{font-size:11px;overflow-wrap:anywhere}
+.map-search-results{display:grid;gap:4px;max-height:180px;overflow:auto;margin:5px 0}
+.map-search-results button{display:flex;justify-content:space-between;gap:8px;text-align:left;background:#112536;color:var(--text);border:1px solid var(--line);padding:6px;border-radius:5px;cursor:pointer;min-width:0;font-size:12px}
+.map-search-results button strong{min-width:0;overflow-wrap:anywhere}.map-search-results button span{color:var(--muted);flex-shrink:0}
+.map-bookmarks{border-top:1px solid var(--line);padding-top:7px;margin-top:6px;display:grid;gap:5px}
+.map-bookmarks .muted{overflow-wrap:anywhere}
+.map-browser [hidden]{display:none}
 .tactical-screen{display:block;min-height:0;background:radial-gradient(ellipse at 50% 48%,#132d42,#081420 78%)}
 .tactical-screen:before{display:none}
 .tactical-screen svg{width:100%;height:auto;aspect-ratio:640/340;min-height:218px;max-height:385px;touch-action:none;cursor:grab}
@@ -236,6 +249,11 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <article class="tactical"><div class="eyebrow">02 / Local navigation</div>
 <div class="tactical-toolbar"><div class="tactical-tools" aria-label="Map view"><button type="button" id="navmap-auto" aria-pressed="true">Auto</button><button type="button" id="navmap-local" aria-pressed="false">Local</button><button type="button" id="navmap-route" aria-pressed="false">Route</button><button type="button" id="navmap-overview" aria-pressed="false">Overview</button></div>
 <div class="tactical-tools" aria-label="Projection and map zoom"><button type="button" id="navmap-xz" aria-pressed="true" title="Galactic X/Z plane">XZ</button><button type="button" id="navmap-xy" aria-pressed="false" title="Galactic X/Y plane">XY</button><button type="button" id="navmap-yz" aria-pressed="false" title="Galactic Y/Z plane">YZ</button><button type="button" id="navmap-minus" aria-label="Zoom out">−</button><button type="button" id="navmap-plus" aria-label="Zoom in">+</button><button type="button" id="navmap-fit" aria-label="Fit map">Fit</button></div></div>
+<div class="map-browser-tools tactical-tools"><select id="navmap-filter" aria-label="Filter local map markers"><option value="all">All markers</option><option value="inhabited">Known inhabited</option><option value="scoopable">Known scoopable</option></select><button type="button" id="navmap-center">Center selected</button><button type="button" id="navmap-ship">Ship</button><button type="button" id="navmap-home" title="Locate home bookmark">Home</button><button type="button" id="navmap-hq" title="Locate headquarters bookmark">HQ</button></div>
+<details class="map-browser" id="navmap-browser"><summary>Find visited systems &amp; bookmarks</summary>
+<form id="navmap-search-form" class="tactical-tools"><input type="search" id="navmap-query" maxlength="140" aria-label="Search visited systems" placeholder="Search visited systems" autocomplete="off"><button type="submit" id="navmap-search">Find</button></form>
+<div id="navmap-search-status" class="muted" role="status"></div><div id="navmap-search-results" class="map-search-results"></div>
+<div class="map-bookmarks"><div class="muted" id="navmap-bookmark-names">Home: Not set · HQ: Not set</div><div class="tactical-tools"><button type="button" id="navmap-set-home">Set Home</button><button type="button" id="navmap-set-hq">Set HQ</button><button type="button" id="navmap-clear-home">Clear Home</button><button type="button" id="navmap-clear-hq">Clear HQ</button></div><div class="muted">Set a bookmark from a selected visited system.</div></div></details>
 <div class="tactical-screen"><svg id="navmap-chart" viewBox="0 0 640 340" role="group" aria-label="Read-only galactic coordinate map"></svg></div>
 <div class="map-caption-row"><span id="navmap-caption">Awaiting observed coordinates</span><span id="navmap-scope">Local journal</span></div>
 <div class="map-legend"><span><i style="background:#6bd7ef"></i>Plotted route</span><span id="navmap-trail-legend"><i style="background:#7896ae"></i>Flight trail</span><span id="navmap-completed-legend" hidden><i style="background:#7896ae"></i>Completed route</span><span id="navmap-saved-legend" hidden><i style="border:1px solid #91a9be;background:transparent"></i>Saved visits</span><span><i style="background:#83d7b5"></i>Standard scoop class</span></div>
@@ -988,7 +1006,7 @@ const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
 const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
 // Tactical chart coordinates are galactic projections, not ship-relative heading.
 const NAVMAP_W=640,NAVMAP_H=340;
-const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",focus:null,intelSignature:"",drag:null};
+const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",focus:null,intelSignature:"",drag:null,filter:"all",centerKey:null,browserScope:null,browserSig:"",pendingMap:null,mapFeedback:"",mapSeq:0};
 function navMapSvg(tag,attrs={},content){
  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
@@ -1016,7 +1034,73 @@ function navMapProjection(points,current,plane,mode,zoom,panX,panY){
  return {project,scale,axes,origin:project(current)};
 }
 function navMapStep(scale){const desired=65/scale,power=10**Math.floor(Math.log10(desired));return [1,2,5,10].map(x=>x*power).find(x=>x>=desired)||10*power}
-function navMapSetMode(mode){navMap.mode=mode;navMapFit();navMapRedraw();}
+function navMapSetMode(mode){navMap.mode=mode;navMap.centerKey=null;navMap.selected=null;navMapFit();navMapRedraw();}
+function navMapCenter(point){
+ if(!navMapPosition(point))return;
+ navMap.mode="local";navMap.centerKey=navMapKey(point);navMap.selected=navMap.centerKey;navMapFit();navMapRedraw();
+}
+function navMapBrowser(data){
+ const b=data.browser;
+ return typeof b?.scope==="string"&&/^[0-9a-f]{32}$/.test(b.scope)?b:null;
+}
+function navMapRows(b){return Array.isArray(b?.rows)?b.rows.filter(navMapPosition).slice(0,20):[]}
+function navMapBookmarks(b){return Object.fromEntries(["home","hq"].filter(k=>navMapPosition(b?.bookmarks?.[k])).map(k=>[k,b.bookmarks[k]]))}
+function navMapKnown(data,b){
+ return [data.current,...(Array.isArray(data.nearby)?data.nearby:[]),...(Array.isArray(data.trail)?data.trail:[]),
+  ...(Array.isArray(data.route)?data.route:[]),data.overview?.origin,data.overview?.destination,...navMapRows(b),...Object.values(navMapBookmarks(b))].filter(navMapPosition);
+}
+function navMapVisited(data,b,p){
+ const k=navMapKey(p);
+ return !!k&&[data.current,...(Array.isArray(data.nearby)?data.nearby:[]),...(Array.isArray(data.trail)?data.trail:[]),...navMapRows(b),...Object.values(navMapBookmarks(b))].some(r=>navMapKey(r)===k);
+}
+function navMapScope(b){
+ const scope=b?.scope||null;
+ if(navMap.browserScope===scope)return;
+ navMap.browserScope=scope;navMap.browserSig="";navMap.pendingMap=null;navMap.mapFeedback="";navMap.centerKey=null;navMap.selected=null;
+ $("navmap-query").value=b?.query||"";navMapFit();
+}
+async function navMapRequest(kind,extra={}){
+ const b=navMapBrowser(model?.navigationMap||{});
+ if(!b||navMap.pendingMap||!window.pywebview?.api?.map_request)return;
+ const sequence=Math.max(Date.now(),navMap.mapSeq+1);navMap.mapSeq=sequence;
+ const request={kind,scope:b.scope,sequence,...extra};
+ navMap.pendingMap=request;navMap.mapFeedback=kind==="search"?"Searching saved visits…":"Saving bookmark…";navMapRedraw();
+ try{
+  const accepted=await window.pywebview.api.map_request(request);
+  if(!accepted&&navMap.pendingMap===request){navMap.pendingMap=null;navMap.mapFeedback="Request unavailable. Try again.";navMapRedraw();}
+ }catch{if(navMap.pendingMap===request){navMap.pendingMap=null;navMap.mapFeedback="Request unavailable. Try again.";navMapRedraw();}}
+ setTimeout(()=>{if(navMap.pendingMap===request){navMap.pendingMap=null;navMap.mapFeedback="No confirmation received. Try again.";navMapRedraw();}},8000);
+}
+function drawMapBrowser(data,b,currentPoint){
+ const ready=!!currentPoint&&!!b,canRequest=ready&&!!window.pywebview?.api?.map_request;
+ if(navMap.pendingMap&&b?.sequence===navMap.pendingMap.sequence&&b.scope===navMap.pendingMap.scope){
+  navMap.mapFeedback=b.result==="not_visited"?"Select a saved, previously visited system.":"";
+  navMap.pendingMap=null;
+ }
+ const bookmarks=navMapBookmarks(b);
+ for(const k of ["home","hq"]){
+  const point=bookmarks[k],button=$("navmap-"+k);
+  button.disabled=!ready||!point;button.title=point?point.name:"Bookmark not set";
+  $("navmap-set-"+k).disabled=!canRequest||!!navMap.pendingMap||!navMapVisited(data,b,navMap.focus);
+  $("navmap-clear-"+k).disabled=!canRequest||!!navMap.pendingMap||!point;
+ }
+ $("navmap-center").disabled=!currentPoint||!navMap.focus;
+ $("navmap-ship").disabled=!currentPoint;
+ $("navmap-query").disabled=!canRequest||!!navMap.pendingMap;
+ const q=$("navmap-query").value.trim();
+ $("navmap-search").disabled=!canRequest||!!navMap.pendingMap||q.length===1||(!q&&!b?.query);
+ text($("navmap-bookmark-names"),"Home: "+(bookmarks.home?.name||"Not set")+" · HQ: "+(bookmarks.hq?.name||"Not set"));
+ const rows=ready?navMapRows(b):[];
+ const status=!ready?"Saved catalogue unavailable":navMap.mapFeedback||(b.query?(rows.length?fmt(rows.length)+(b.more?"+ matches":" matches"):"No saved systems match."):"Search your local travel history.");
+ text($("navmap-search-status"),status);
+ const sig=JSON.stringify([rows,currentPoint?.coordinates,b?.scope]);
+ if(sig===navMap.browserSig)return;navMap.browserSig=sig;
+ const host=$("navmap-search-results");host.replaceChildren();
+ for(const row of rows){
+  const button=node("button","");button.type="button";button.append(node("strong","",row.name),node("span","",fmt(navMapDistance(row,currentPoint)," ly")));
+  button.addEventListener("click",()=>navMapCenter(row));host.append(button);
+ }
+}
 function drawMapIntelligence(focus,currentPoint,data){
  const panel=$("navmap-intel"),rows=Array.isArray(data.intelligence)?data.intelligence:[];
  const intel=focus?rows.find(r=>navMapKey(r)===navMapKey(focus)):null;
@@ -1050,6 +1134,12 @@ function drawMapIntelligence(focus,currentPoint,data){
 function drawNavigationMap(m){
  const data=m.navigationMap||{},currentPoint=navMapPosition(data.current)?data.current:null,chart=$("navmap-chart");
  const route=Array.isArray(data.route)?data.route.filter(navMapPosition):[],plan=m.flightBriefing?.plan;
+ const browser=currentPoint?navMapBrowser(data):null;
+ navMapScope(browser);
+ const bookmarks=navMapBookmarks(browser),bookmarkPoints=Object.values(bookmarks);
+ const centerPoint=currentPoint&&navMap.centerKey?navMapKnown(data,browser).find(p=>navMapKey(p)===navMap.centerKey):null;
+ if(navMap.centerKey&&!centerPoint){navMap.centerKey=null;navMap.selected=null;navMapFit();}
+ const anchor=centerPoint||currentPoint;
  $("navmap-saved-legend").hidden=!currentPoint||!Array.isArray(data.nearby)||!data.nearby.some(p=>p.historical===true);
  const routeAvailable=!!currentPoint&&route.length>1&&data.status==="route";
  const overview=data.overview,done=plan?.completed,total=plan?.total;
@@ -1071,19 +1161,33 @@ function drawNavigationMap(m){
  }
  const currentKey=navMapKey(currentPoint),changed=!!navMap.lastCurrent&&!!currentKey&&navMap.lastCurrent!==currentKey;
  const pulse=changed&&["FSDJump","CarrierJump"].includes(currentPoint?.arrival);
- if(mode!==navMap.lastMode||!currentPoint||fullMode&&plotKey!==navMap.lastPlot||changed&&!fullMode){navMapFit();navMap.selected=null}
- // Keep the user's overview zoom/pan when progressing through the same plot.
- if(changed)navMap.selected=null;
+ if(mode!==navMap.lastMode||!currentPoint||fullMode&&plotKey!==navMap.lastPlot||changed&&!fullMode&&!centerPoint){navMapFit();navMap.selected=navMap.centerKey;}
+ // Keep an intentional map-only center or overview zoom during a jump.
+ if(changed&&!centerPoint)navMap.selected=null;
  navMap.lastCurrent=currentKey;navMap.lastMode=mode;navMap.lastPlot=plotKey;
- if(currentPoint&&!navMap.selected)navMap.selected=currentKey;
+ if(currentPoint&&!navMap.selected)navMap.selected=navMap.centerKey||currentKey;
+ $("navmap-filter").disabled=!currentPoint||mode!=="local";
  for(const k of ["auto","local","route","overview"]){$("navmap-"+k).setAttribute("aria-pressed",String(navMap.mode===k));$("navmap-"+k).disabled=k==="route"&&!routeAvailable||k==="overview"&&!overviewAvailable;}
  for(const k of ["xz","xy","yz"])$("navmap-"+k).setAttribute("aria-pressed",String(navMap.plane===k));
  for(const k of ["plus","minus","fit"])$("navmap-"+k).disabled=!currentPoint;
  // Geometry updates only on a change in the qualified position, plot, or
  // user view. Ordinary telemetry heartbeats do not replace map markers.
- const geometry=fullMode?[currentPoint,overview,route.slice(0,2)]:[currentPoint,data.status,data.trail,data.nearby,route,data.routeOmitted,data.historyStatus];
- const key=JSON.stringify([geometry,mode,navMap.plane,navMap.zoom,navMap.panX,navMap.panY,navMap.selected,plan?.remaining,plan?.remainingLy,plan?.completed,plan?.total]);
- if(key===navMap.signature){drawMapIntelligence(navMap.focus,currentPoint,data);return}navMap.signature=key;
+ const matchesFilter=p=>{
+  if(navMap.filter==="all")return true;
+  if(navMap.filter==="scoopable")return navMapScoop(p);
+  const pop=(Array.isArray(data.intelligence)?data.intelligence:[]).find(r=>navMapKey(r)===navMapKey(p))?.fields?.population;
+  return Number.isSafeInteger(pop)&&pop>0;
+ };
+ const allNearby=(Array.isArray(data.nearby)?data.nearby:[]).filter(navMapPosition),trail=(Array.isArray(data.trail)?data.trail:[]).filter(navMapPosition);
+ const within=p=>!!anchor&&navMapDistance(p,anchor)<=100;
+ const nearby=[...allNearby,...(centerPoint?navMapRows(browser):[])].filter(within).filter(matchesFilter);
+ const localTrail=trail.filter(within).filter(matchesFilter);
+ const localBookmarks=bookmarkPoints.filter(within);
+ const geometry=fullMode?[currentPoint,overview,route.slice(0,2),bookmarks]:mode==="local"?
+  [currentPoint,data.status,trail,nearby,localTrail,bookmarks,centerPoint,data.historyStatus]:
+  [currentPoint,data.status,trail,route,data.routeOmitted,bookmarks];
+ const key=JSON.stringify([geometry,mode,mode==="local"?navMap.filter:"",navMap.plane,navMap.zoom,navMap.panX,navMap.panY,navMap.selected,plan?.remaining,plan?.remainingLy,plan?.completed,plan?.total]);
+ if(key===navMap.signature){drawMapIntelligence(navMap.focus,currentPoint,data);drawMapBrowser(data,browser,currentPoint);return}navMap.signature=key;
  chart.replaceChildren();
  const append=(tag,attrs,content)=>{const el=navMapSvg(tag,attrs,content);chart.append(el);return el};
  const metrics=(routeAvailable||fullMode)&&plan&&Number.isInteger(plan.total)&&plan.total>0;
@@ -1100,14 +1204,12 @@ function drawNavigationMap(m){
   append("text",{x:320,y:153,fill:"#a8c3d5","font-size":14,"text-anchor":"middle"},"Awaiting observed location");
   append("text",{x:320,y:174,fill:"#6d899e","font-size":11,"text-anchor":"middle"},"No coordinates plotted");
   text($("navmap-caption"),"Position unverified");text($("navmap-scope"),"");
-  text($("navmap-selected"),"No system selected");text($("navmap-selected-meta"),"");text($("navmap-selected-distance"),"—");navMap.focus=null;drawMapIntelligence(null,null,data);return;
+  text($("navmap-selected"),"No system selected");text($("navmap-selected-meta"),"");text($("navmap-selected-distance"),"—");navMap.focus=null;drawMapIntelligence(null,null,data);drawMapBrowser(data,null,null);return;
  }
- const nearby=(Array.isArray(data.nearby)?data.nearby:[]).filter(navMapPosition),trail=(Array.isArray(data.trail)?data.trail:[]).filter(navMapPosition);
- // Nearby history is limited by 3-D distance; old long-distance travel
- // does not shrink the local chart. A route's actual legs are independent.
- const localTrail=trail.filter(p=>navMapDistance(p,currentPoint)<=100),chartRoute=mode==="route"?route:[];
- const visiblePoints=fullMode?[...full,currentPoint]:mode==="route"?chartRoute:[currentPoint,...nearby,...localTrail];
- const {project,scale,axes,origin}=navMapProjection(visiblePoints,currentPoint,navMap.plane,mode,navMap.zoom,navMap.panX,navMap.panY);
+ // A selected remote system is the center, not a pretend ship position.
+ const chartRoute=mode==="route"?route:[];
+ const visiblePoints=fullMode?[...full,currentPoint]:mode==="route"?chartRoute:[anchor,...(within(currentPoint)?[currentPoint]:[]),...nearby,...localTrail,...localBookmarks];
+ const {project,scale,axes,origin}=navMapProjection(visiblePoints,mode==="local"?anchor:currentPoint,navMap.plane,mode,navMap.zoom,navMap.panX,navMap.panY);
  const step=navMapStep(scale),pixelStep=step*scale,grid="#244459";
  const firstX=origin[0]+Math.floor(-origin[0]/pixelStep)*pixelStep,firstY=origin[1]+Math.floor(-origin[1]/pixelStep)*pixelStep;
  for(let x=firstX;x<=NAVMAP_W;x+=pixelStep)append("path",{d:"M"+x+" 0V340",stroke:grid,opacity:.65});
@@ -1120,7 +1222,7 @@ function drawNavigationMap(m){
  // trail across a missing location or imply a ship jump for a carrier jump.
  for(let i=1;!fullMode&&i<trail.length;i++){
   const a=trail[i-1],b=trail[i];if(!["FSDJump","CarrierJump"].includes(b.arrival))continue;
-  if(mode==="local"&&(navMapDistance(a,currentPoint)>100||navMapDistance(b,currentPoint)>100))continue;
+  if(mode==="local"&&(!within(a)||!within(b)))continue;
   const [x1,y1]=project(a),[x2,y2]=project(b);
   append("line",{x1,y1,x2,y2,stroke:b.arrival==="CarrierJump"?"#d4ad71":"#6b8ba2","stroke-width":1.6,"stroke-dasharray":"5 5",opacity:.8});
  }
@@ -1138,6 +1240,10 @@ function drawNavigationMap(m){
  const markerMap=new Map();
  for(const p of (mode==="local"?nearby:[]))markerMap.set(navMapKey(p),{...p,kind:p.historical===true?"Previously visited":"Visited"});
  for(const p of (fullMode?[]:mode==="local"?localTrail:trail)){const key=navMapKey(p);markerMap.set(key,{...p,lastVisited:markerMap.get(key)?.lastVisited,kind:"Visited"});}
+ if(mode==="local"){
+  for(const p of localBookmarks){const k=navMapKey(p);if(!markerMap.has(k))markerMap.set(k,{...p,kind:"Previously visited"});}
+  if(centerPoint&&!markerMap.has(navMapKey(centerPoint)))markerMap.set(navMapKey(centerPoint),{...centerPoint,kind:navMapVisited(data,browser,centerPoint)?"Previously visited":"Plotted waypoint"});
+ }
  for(const [i,p] of chartRoute.entries())if(i)markerMap.set(navMapKey(p),{...p,kind:i===1?"Next waypoint":i===chartRoute.length-1&&!data.routeOmitted?"Destination":"Plotted waypoint"});
  if(fullMode){
   if(done>0)markerMap.set(navMapKey(overview.origin),{...overview.origin,kind:"Route origin"});
@@ -1152,22 +1258,26 @@ function drawNavigationMap(m){
  // Draw selection last and use stable keyboard-accessible marker groups.
  const markers=[...markerMap.entries()].sort(([a],[b])=>Number(a===navMap.selected)-Number(b===navMap.selected));
  for(const [id,p] of markers){
+  if(mode==="local"&&centerPoint&&id===currentKey&&!within(currentPoint))continue;
   const [x,y]=project(p);if(x<8||x>NAVMAP_W-8||y<8||y>NAVMAP_H-8)continue;
   const isCurrent=p.kind==="Current system",chosen=id===navMap.selected,isSaved=p.kind==="Previously visited",isRoute=p.kind!=="Visited"&&!isSaved&&!isCurrent;
   const g=append("g",{transform:"translate("+x+" "+y+")",class:"map-point",tabindex:0,role:"button","aria-label":p.name+" · "+p.kind,"aria-pressed":chosen});
   g.append(navMapSvg("title",{},p.name+" · "+p.kind+" · "+fmt(navMapDistance(p,currentPoint)," ly")));
   g.append(navMapSvg("circle",{cx:0,cy:0,r:12,fill:"transparent",class:"map-focus",stroke:"transparent",opacity:0}));
   if(navMapScoop(p))g.append(navMapSvg("circle",{r:9,fill:"none",stroke:"#83d7b5","stroke-width":1.2,opacity:.9}));
+  const roles=["home","hq"].filter(k=>navMapKey(bookmarks[k])===id);
+  if(roles.length)g.append(navMapSvg("path",{d:"M0 -15L15 0L0 15L-15 0Z",fill:"none",stroke:roles.includes("home")?"#f1c77c":"#c4aaff","stroke-width":1.7,"data-bookmark":roles.join(" ")}));
   if(isCurrent){
    g.append(navMapSvg("circle",{r:12,stroke:"#77e1ff",fill:"#163d54","stroke-width":1.6}),navMapSvg("circle",{r:4.5,fill:"#9ae9fb"}));
    if(pulse)g.append(navMapSvg("circle",{r:13,fill:"none",stroke:"#80e4ff","stroke-width":1.7,class:"map-pulse"}));
   }else g.append(navMapSvg("circle",{r:isRoute?4.8:3.4,fill:isSaved?"#0b1927":navMapColor(p),stroke:isSaved?navMapColor(p):isRoute?"#a7e9fa":"#7a96ad","stroke-width":isSaved?1.5:isRoute?1.2:.5}));
   if(chosen)g.append(navMapSvg("circle",{r:14,stroke:"#e0f4ff","stroke-dasharray":"3 2",fill:"none","stroke-width":1}));
-  if(isCurrent||p.kind==="Next waypoint"||p.kind==="Destination"||p.kind==="Route origin"||chosen){
+  if(isCurrent||p.kind==="Next waypoint"||p.kind==="Destination"||p.kind==="Route origin"||chosen||roles.length){
    const right=x<500,anchor=right?"start":"end",dx=right?15:-15,dy=y<28?20:-13;
    // Only label the principal waypoints; detailed names are available on
    // selection and tooltips without covering a dense cluster.
-   const name=isCurrent?"YOU":p.kind==="Next waypoint"?"NEXT":p.kind==="Destination"?"DESTINATION":p.kind==="Route origin"?"ORIGIN":"SELECTED";
+   const principal=isCurrent?"YOU":p.kind==="Next waypoint"?"NEXT":p.kind==="Destination"?"DESTINATION":p.kind==="Route origin"?"ORIGIN":"";
+   const name=[principal,roles.map(k=>k.toUpperCase()).join(" / ")].filter(Boolean).join(" · ")||"SELECTED";
    g.append(navMapSvg("text",{x:dx,y:dy,fill:"#acd5e8","font-size":10,"font-weight":600,"text-anchor":anchor,"paint-order":"stroke",stroke:"#091825","stroke-width":3},name));
   }
   const select=()=>{navMap.selected=id;navMap.signature="";navMapRedraw();const replacement=[...chart.querySelectorAll(".map-point")].find(n=>n.getAttribute("aria-label")===p.name+" · "+p.kind);if(replacement)replacement.focus({preventScroll:true});};
@@ -1176,12 +1286,23 @@ function drawNavigationMap(m){
  // Actual projected grid scale in ly, independent of true 3-D leg lengths.
  append("path",{d:"M16 318V324H"+(16+pixelStep)+"V318",fill:"none",stroke:"#a4c8dd","stroke-width":1.3});
  append("text",{x:16,y:312,fill:"#bad2df","font-size":10},fmt(step," ly"));
- text($("navmap-caption"),fullMode?(done===total?"Destination reached":"Full route · "+fmt(done)+" of "+fmt(total)+" jumps completed"):mode==="route"?"Matched route · "+fmt(Math.max(0,chartRoute.length-1))+" plotted legs":"Local sector · "+fmt(nearby.length)+(nearby.length===1?" nearby visited system":" nearby visited systems"));
+ const nearbyCount=new Set(nearby.map(navMapKey)).size;
+ text($("navmap-caption"),fullMode?(done===total?"Destination reached":"Full route · "+fmt(done)+" of "+fmt(total)+" jumps completed"):mode==="route"?"Matched route · "+fmt(Math.max(0,chartRoute.length-1))+" plotted legs":centerPoint?"Centered on "+centerPoint.name:"Local sector · "+fmt(nearbyCount)+(nearbyCount===1?" nearby visited system":" nearby visited systems"));
  text($("navmap-scope"),mode==="route"&&data.routeOmitted?fmt(data.routeOmitted)+" further jumps not drawn":
   "Galactic "+navMap.plane.toUpperCase()+" projection"+(mode==="local"&&data.historyStatus==="storage_warning"?" · Saved history unavailable":""));
- drawMapIntelligence(focus,currentPoint,data);
+ drawMapIntelligence(focus,currentPoint,data);drawMapBrowser(data,browser,currentPoint);
 }
 for(const mode of ["auto","local","route","overview"])$("navmap-"+mode).addEventListener("click",()=>navMapSetMode(mode));
+$("navmap-filter").addEventListener("change",()=>{navMap.filter=$("navmap-filter").value;navMapFit();navMapRedraw()});
+$("navmap-center").addEventListener("click",()=>navMapCenter(navMap.focus));
+$("navmap-ship").addEventListener("click",()=>{navMapSetMode("local")});
+$("navmap-query").addEventListener("input",()=>drawMapBrowser(model?.navigationMap||{},navMapBrowser(model?.navigationMap||{}),model?.navigationMap?.current));
+$("navmap-search-form").addEventListener("submit",e=>{e.preventDefault();const query=$("navmap-query").value.trim();if(query.length!==1)navMapRequest("search",{query})});
+for(const k of ["home","hq"]){
+ $("navmap-"+k).addEventListener("click",()=>navMapCenter(navMapBookmarks(navMapBrowser(model?.navigationMap||{}))[k]));
+ $("navmap-set-"+k).addEventListener("click",()=>{if(navMap.focus)navMapRequest("set_"+k,{name:navMap.focus.name,coordinates:navMap.focus.coordinates})});
+ $("navmap-clear-"+k).addEventListener("click",()=>navMapRequest("clear_"+k));
+}
 for(const plane of ["xz","xy","yz"])$("navmap-"+plane).addEventListener("click",()=>{navMap.plane=plane;navMapFit();navMapRedraw()});
 function navMapZoom(factor){navMap.zoom=Math.max(.35,Math.min(8,navMap.zoom*factor));navMap.signature="";navMapRedraw();}
 $("navmap-plus").addEventListener("click",()=>navMapZoom(1.3));$("navmap-minus").addEventListener("click",()=>navMapZoom(1/1.3));

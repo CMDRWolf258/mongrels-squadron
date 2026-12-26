@@ -158,6 +158,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     tactical=tactical_projection(mapping(snapshot).get("navigationMap") if nav_scope else None,
         system,briefing,mapping(mapping(snapshot).get("observation")).get("timestamp"))
     if nav_scope and tactical["status"]!="unavailable":
+        from map_browser import project as project_map_browser
+        tactical["browser"]=project_map_browser(mapping(mapping(snapshot).get("navigationMap")).get("browser"),
+            mapping(mapping(snapshot).get("observation")).get("timestamp"))
         from map_intelligence import project as project_map_intelligence
         tactical["intelligence"]=project_map_intelligence(mapping(snapshot).get("navigationMap"),
             tactical,system,mapping(snapshot).get("hudObservation"),mapping(mapping(snapshot).get("observation")).get("timestamp"))
@@ -184,6 +187,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             # existing qualified records or briefing.
             if result["navigationMap"].get("intelligence"):
                 result["navigationMap"]["intelligence"].pop()
+                continue
+            browser=result["navigationMap"].get("browser")
+            if isinstance(browser,dict) and browser["rows"]:
+                browser["rows"].pop()
+                browser["more"]=True
                 continue
             if result["navigationMap"].get("overview") is not None:
                 result["navigationMap"]["overview"]=None

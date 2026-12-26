@@ -1188,3 +1188,35 @@ with TemporaryDirectory() as folder:
         assert take_resume(root,True,codec=codec)["website"]=="scoped-digest"
         assert not (root/RESUME_NAME).exists()
 print("Clean updater receipt can wait for later game activity under existing fresh-session restart rules")
+
+# Local catalogue requests use a separate, strictly typed, rate-limited
+# inherited pipe channel, not the protected desktop action dispatcher.
+from map_browser import encode_request,decode_request,MapGate,MAX_WIRE
+from threading import Event
+request={"kind":"search","scope":"a"*32,"sequence":1,"query":"Test system"}
+assert decode_request(encode_request(request))==request
+for invalid in ({**request,"command":"updates"},{**request,"kind":"updates"},
+    {**request,"scope":"private owner"},{**request,"query":"\n"},
+    {**request,"query":"x"},{**request,"query":"x"*141},{**request,"sequence":True},
+    {"kind":"set_home","scope":"a"*32,"sequence":1,"name":"Test","coordinates":[0,float("nan"),0]}):
+    try:
+        encode_request(invalid)
+        raise AssertionError("Invalid map request accepted")
+    except ValueError:pass
+for raw in (b"map:{}",b"map:[]\n",b"map:"+b"x"*MAX_WIRE+b"\n",b"updates\n"):
+    try:
+        decode_request(raw)
+        raise AssertionError("Invalid map frame accepted")
+    except ValueError:pass
+clock=[0.]
+gate=MapGate(lambda:clock[0]);assert gate.accept(request) and not gate.accept(request)
+clock[0]=.5;assert gate.accept(request)
+publisher=DeckPublisher.__new__(DeckPublisher)
+publisher.process=Mock(stdout=BytesIO(encode_request(request)+b"updates\n"))
+publisher.stop=Event();publisher.ready=Event();publisher.close_requested=Event();publisher.channel_closed=Event()
+publisher.map_requests=Queue(maxsize=1);publisher.map_gate=MapGate()
+publisher.actions=Queue(maxsize=1);publisher.action_gate=ActionGate()
+publisher._read_actions()
+assert publisher.map_requests.get_nowait()==request and publisher.actions.get_nowait()=="updates"
+assert publisher.channel_closed.is_set()
+print("Private map request wire validation, bounded gate and independent desktop-action channel passed")

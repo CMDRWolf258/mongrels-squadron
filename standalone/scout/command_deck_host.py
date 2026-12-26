@@ -8,6 +8,7 @@ import time
 from threading import Event,Thread,Lock
 from tempfile import TemporaryDirectory
 from command_deck_actions import encode_action,ActionGate
+from map_browser import encode_request,MapGate
 from command_deck_model import decode,MAX_FRAME
 
 def script_for(model):
@@ -80,6 +81,7 @@ def main(argv=None):
     checkpoint("output_pipe")
     output=pipe_stream(True) if not test or args.pipe_test else None
     gate=ActionGate()
+    map_gate=MapGate()
     lock=Lock()
     class RequestAPI:
         def ready(self):
@@ -129,6 +131,18 @@ def main(argv=None):
                     return True
             except (ValueError,OSError,TypeError):
                 return False
+        def map_request(self,value):
+            # Narrow private catalogue query/bookmark channel. It cannot
+            # invoke a desktop service, game command or provider request.
+            try:
+                raw=encode_request(value)
+                with lock:
+                    if not map_gate.accept(value):return False
+                    if output is not None and not test:
+                        output.write(raw)
+                        output.flush()
+                    return True
+            except (ValueError,TypeError,OSError,RecursionError):return False
     class TestAck(RequestAPI):
         def ack(self,value):
             if value=="Synthetic <test>":
@@ -356,7 +370,8 @@ def main(argv=None):
                     end_point={"name":"Synthetic destination","coordinates":[-2.5,46,8],"starClass":"M","arrival":"FSDJump","jump":3,"legLy":10}
                     saved={"name":"Previously charted system","coordinates":[-17.5,44,-10],"starClass":"F","arrival":"Location",
                            "historical":True,"lastVisited":"2026-09-30T12:00:00Z"}
-                    data["navigationMap"]={"status":"route","current":origin,"trail":[prior,origin],"nearby":[prior,saved],"historyStatus":"ready",
+                    remote={"name":"Remote visited system","coordinates":[1500,0,2500],"starClass":"K","arrival":"Location","historical":True,"lastVisited":"2026-09-30T12:00:00Z"}
+                    data["navigationMap"]={"browser":{"scope":"a"*32,"sequence":1,"query":"Remote","rows":[remote],"more":False,"bookmarks":{"home":origin,"hq":remote}},"status":"route","current":origin,"trail":[prior,origin],"nearby":[prior,saved],"historyStatus":"ready",
                         "route":[{**origin,"jump":1,"legLy":None},next_point,end_point],"routeOmitted":0,
                         "overview":{"points":[p["coordinates"] for p in (prior,origin,next_point,end_point)],
                                     "origin":prior,"destination":end_point},
@@ -398,6 +413,20 @@ def main(argv=None):
                         historical?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
                         ok=ok&&id('navmap-selected').textContent==='Previously charted system'&&id('navmap-selected-meta').textContent.includes('Last visit')&&id('navmap-saved-legend').hidden===false&&
                           id('navmap-intel-facts').textContent.includes('Corporate')&&!id('navmap-intel-facts').textContent.includes('Synthetic faction')&&id('navmap-intel-facilities').hidden;
+                        const filter=id('navmap-filter');
+                        filter.value='inhabited';filter.dispatchEvent(new Event('change'));
+                        ok=ok&&chart.querySelectorAll('.map-point').length===2&&!chart.querySelector('[aria-label="Prior system · Visited"]');
+                        filter.value='scoopable';filter.dispatchEvent(new Event('change'));
+                        ok=ok&&chart.querySelectorAll('.map-point').length===3;
+                        filter.value='all';filter.dispatchEvent(new Event('change'));
+                        ok=ok&&id('navmap-bookmark-names').textContent.includes('HQ: Remote visited system')&&
+                          id('navmap-search-results').querySelectorAll('button').length===1;
+                        id('navmap-search-results').querySelector('button').click();
+                        ok=ok&&id('navmap-caption').textContent==='Centered on Remote visited system'&&
+                          id('navmap-selected').textContent==='Remote visited system'&&
+                          chart.querySelector('[data-bookmark="hq"]')&&chart.querySelectorAll('.map-point').length===1;
+                        id('navmap-ship').click();ok=ok&&chart.querySelectorAll('.map-point').length===3;
+                        id('navmap-hq').click();ok=ok&&id('navmap-selected').textContent==='Remote visited system';
                         id('navmap-auto').click();ok=ok&&chart.querySelectorAll('.map-point').length===4&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
                         // A full plot is distinct from the old tactical window.
                         id('navmap-overview').click();

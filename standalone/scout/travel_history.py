@@ -142,6 +142,8 @@ class TravelHistory:
         self.write_key=None
         self.seed_key=None
         self.retry_at=0.0
+        from map_browser import TravelBrowser
+        self.browser=TravelBrowser(self)
 
     def _open(self):
         self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -160,6 +162,11 @@ class TravelHistory:
         db.execute("""CREATE TABLE IF NOT EXISTS seed (
             owner TEXT NOT NULL, folder TEXT NOT NULL, session TEXT NOT NULL,
             PRIMARY KEY(owner,folder))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS map_bookmarks (
+            owner TEXT NOT NULL, folder TEXT NOT NULL, kind TEXT NOT NULL,
+            address TEXT NOT NULL, name TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+            star_class TEXT NOT NULL, observed_at TEXT NOT NULL, updated REAL NOT NULL,
+            PRIMARY KEY(owner,folder,kind))""")
 
     @staticmethod
     def _save(db,owner,folder,rows):
