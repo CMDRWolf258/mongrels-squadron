@@ -26,6 +26,11 @@ def number(value,maximum=10**15):
     return value if type(value) in (int,float) and math.isfinite(value) and 0<=value<=maximum else None
 
 
+def profit(value):
+    # Signed credits are distinct from non-negative counts and rewards.
+    return value if type(value) in (int,float) and abs(value)<=9007199254740991 and math.isfinite(value) else None
+
+
 def count(value):
     return value if type(value) is int and 0<=value<=10**7 else None
 
@@ -70,7 +75,7 @@ def project(data,owner,commander,now=None):
             elif name=="Trade":
                 clean.append({"title":text(raw.get("title")),"commodity":text(raw.get("commodity")),
                     "origin":text(raw.get("originSystem")),"destination":text(raw.get("destinationSystem")),
-                    "profitPerTon":number(raw.get("profitPerTon")),"loopProfit":number(raw.get("loopProfit")),
+                    "profitPerTon":profit(raw.get("profitPerTon")),"loopProfit":profit(raw.get("loopProfit")),
                     "priority":text(raw.get("priority"),40),"updatedAt":date(raw.get("updatedAt"))})
             elif name=="Scout jobs":
                 clean.append({"system":text(raw.get("system")),"status":text(raw.get("status"),40),

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { alertId, alertIndicator, factionAlerts, orderAlerts, summarizeMission, summarizeScoutBoard, summarizeTrades } from '../functions/api/hud/feed.js';
 
@@ -193,3 +194,6 @@ console.log('✓ HUD site feed aggregates mission/trade/scout leadership data wi
     console.log('BGS member/HUD feed: observation freshness, unrelated faction, valid Scout replacement, unknown vs zero and invalid influence passed');
   }finally{globalThis.fetch=originalFetch;}
 }
+
+// Exercise the actual Python Scout and HUD consumers against website projections.
+execFileSync(process.platform==='win32'?'python':'python3', ['scripts/test-cross-app-feed-consistency.py'], {stdio:'inherit'});

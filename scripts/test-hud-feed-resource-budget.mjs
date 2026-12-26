@@ -9,7 +9,8 @@ import * as cycles from '../lib/daily-order-cycle.js';
 // carrier dialogue envelope and authenticated viewer spoken-name field. Time and data are fixed,
 // rather than CPU milliseconds.
 const LEGACY_FEED_SHA256='425264140b846d612272bb78c362ccf1a659d81384064ba788896024d2679fda';
-const EXPECTED_FEED_SHA256='4a26cc6a45fb260d9614c280c310c094a2e98b87c4b4a84f99410c969b6ee289';
+const PRIOR_FEED_SHA256='4a26cc6a45fb260d9614c280c310c094a2e98b87c4b4a84f99410c969b6ee289';
+const EXPECTED_FEED_SHA256='bc21dbfeab0ec2ac50e26fdbc7f6ce63ebf5df63634738b2e2a19d276d825523';
 const stamp='2026-10-04T18:00:00.000Z';
 const RealDate=Date;
 globalThis.Date=class extends RealDate{
@@ -60,9 +61,15 @@ assert.equal(createHash('sha256').update(JSON.stringify(feed)).digest('hex'),EXP
 // response is recovered by reverting precisely that projection.
 const unknownRows=feed.mission.attention.filter(row=>row.influence===null);
 assert.ok(unknownRows.length>0,'Fixture must exercise unknown influence');
+// The fixture route has no per-ton estimate. Its loop estimate remains valid.
+assert.equal(feed.trade.routes[0].profitPerTon,null);
+assert.equal(feed.trade.routes[0].loopProfit,1000000);
 const legacyFeed=structuredClone(feed);
+legacyFeed.trade.routes[0].profitPerTon=0;
+assert.equal(createHash('sha256').update(JSON.stringify(legacyFeed)).digest('hex'),PRIOR_FEED_SHA256,
+  'Only the unknown per-ton estimate should differ from the previous qualified fixture');
 for(const row of legacyFeed.mission.attention)if(row.influence===null)row.influence=0;
-assert.equal(createHash('sha256').update(JSON.stringify(legacyFeed)).digest('hex'),LEGACY_FEED_SHA256,'Only unknown influence should differ from the old fixture');
+assert.equal(createHash('sha256').update(JSON.stringify(legacyFeed)).digest('hex'),LEGACY_FEED_SHA256,'Only unknown influence and per-ton estimate should differ from the old fixture');
 assert.ok(formatterConstructions<=2,`245-system feed recreated ${formatterConstructions} expensive timezone formatters`);
 assert.ok(partsConversions<=40,`245-system feed repeated ${partsConversions} identical calendar conversions`);
 console.log(`Full 245-system feed retains all legacy data with ${formatterConstructions} formatter construction and ${partsConversions} calendar conversions`);

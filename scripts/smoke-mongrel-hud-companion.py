@@ -783,6 +783,13 @@ with tempfile.TemporaryDirectory() as td:
     site_panels=app.site_panel_texts()
     assert "MISSION CONTROL" in site_panels["mission"]
     assert "Platinum Loop" in site_panels["trade"]
+    assert "16.5M CR/LOOP" in site_panels["trade"]
+    assert app.trade_profit_text({"loopProfit":0,"profitPerTon":4000})=="0 CR/LOOP"
+    assert app.trade_profit_text({"loopProfit":None,"profitPerTon":-40})=="-40 CR/T"
+    assert app.trade_profit_text({"loopProfit":False})==""
+    assert app._system_distance_ly([0,0,0],[-3,4,0])==5
+    assert app._system_distance_ly([0,0,0],[False,4,0]) is None
+
     assert "Miwae" in site_panels["scoutboard"]
     assert "PAYOUT REQUEST" in site_panels["alerts"]
     assert "10 / 20 CZ pts" in site_panels["mission"]
@@ -965,8 +972,8 @@ assert '"TOP 5 · ALL SYSTEMS"' in source and 'groups: list[tuple[str, list[dict
 assert 'self._draw_text(canvas, arrow_x, y, "→"' in source
 assert "_render_orderalerts_canvas" in source and 'kind="faction"' in source and 'kind="orders"' in source
 assert 'lamp_color = color if (unacked and flash_on) else HUD_DIM' in source
-assert 'profit_text = f"{self.compact_credits(profit)} CR"' in source
-assert 'leg_profit = leg.get("tripProfit") or 0' in source
+assert 'profit_text = self.trade_profit_text(route)' in source
+assert 'leg_profit = self.compact_credits(leg.get("tripProfit"))' in source
 assert "visible_alerts = alerts[:10]" in source
 assert "SCOUT_ALERT_ACK_URL" in source and "site_panel_texts" in source and "set_notes" in source and "/api/mission-filter" in source
 assert "SCOUT_MINING_REPORT_URL" in source and "SCOUT_MINING_CENTER_URL" in source and "MINING_DATA_URL" in source and "MINING_CENTERS_URL" in source

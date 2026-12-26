@@ -1,7 +1,7 @@
 import { json } from '../../../lib/auth.js';
 import { buildScoutJobBoard, hasActiveScoutClaim, recordScoutObservation } from '../../../lib/scout-jobs.js';
 import { syncScoutDiscordBoard } from '../../../lib/scout-discord.js';
-import { loadActiveMongrelSystems } from '../../../lib/scout-systems.js';
+import { loadActiveMongrelSystems, normalizeScoutCoordinates as normalizeCoordinates } from '../../../lib/scout-systems.js';
 import { loadBgsDiscordView, syncBgsDiscordBoard } from '../../../lib/bgs-discord.js';
 import { reconcileAutomaticRewardEntries } from '../../../lib/reward-engine-runtime.js';
 import { loadRewardDiscordView, syncRewardDiscordBoard } from '../../../lib/reward-discord.js';
@@ -630,14 +630,7 @@ function percentOrNull(value) {
   if(!Number.isFinite(n)||n<0||n>100)return null;
   return n<=1?n*100:n;
 }
-function normalizeCoordinates(value) {
-  const source=Array.isArray(value)
-    ? {x:value[0],y:value[1],z:value[2]}
-    : (value&&typeof value==='object'?value:null);
-  if(!source)return null;
-  const x=Number(source.x),y=Number(source.y),z=Number(source.z);
-  return Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(z)?{x,y,z}:null;
-}
+
 function safeInteger(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);

@@ -9597,17 +9597,24 @@ class MongrelHudApp:
 
     @staticmethod
     def compact_credits(value: Any) -> str:
-        try:
-            amount = max(0.0, float(value))
-        except (TypeError, ValueError):
-            return "0"
+        if type(value) not in (int, float) or abs(value) > 9007199254740991 or not math.isfinite(value):
+            return ""
+        amount = abs(value)
+        sign = "-" if value < 0 else ""
         if amount >= 1_000_000_000:
-            return f"{amount / 1_000_000_000:.1f}B"
+            return f"{sign}{amount / 1_000_000_000:.1f}B"
         if amount >= 1_000_000:
-            return f"{amount / 1_000_000:.1f}M"
+            return f"{sign}{amount / 1_000_000:.1f}M"
         if amount >= 1_000:
-            return f"{amount / 1_000:.0f}K"
-        return f"{amount:.0f}"
+            return f"{sign}{amount / 1_000:.0f}K"
+        return f"{sign}{amount:.0f}"
+
+    def trade_profit_text(self, route: dict) -> str:
+        for key, unit in (("loopProfit", "CR/LOOP"), ("profitPerTon", "CR/T")):
+            amount = self.compact_credits(route.get(key))
+            if amount:
+                return f"{amount} {unit}"
+        return ""
 
     @staticmethod
     def clip_line(value: Any, length: int = 72) -> str:
@@ -9664,8 +9671,8 @@ class MongrelHudApp:
             if not isinstance(row, dict):
                 continue
             state_text = str(row.get("state") or "").upper()
-            profit = row.get("loopProfit") or row.get("profitPerTon") or 0
-            suffix = f" · {self.compact_credits(profit)} CR"
+            profit_text = self.trade_profit_text(row)
+            suffix = f" · {profit_text}" if profit_text else ""
             if state_text and state_text != "HEALTHY":
                 suffix += f" · {state_text}"
             trade_lines.append(self.clip_line(f"{row.get('title') or 'Trade Route'}{suffix}", 78))
@@ -10518,15 +10525,14 @@ class MongrelHudApp:
             return width, round(y + 28 * scale)
 
         for route in routes[:4]:
-            profit = route.get("loopProfit") or route.get("profitPerTon") or 0
             state_text = str(route.get("state") or "").upper()
             title = str(route.get("title") or "Trade Route")
             title_color = HUD_AMBER if state_text in {"DEGRADED", "UNAVAILABLE"} else HUD_WHITE
-            profit_text = f"{self.compact_credits(profit)} CR" if profit else ""
-            right_reserve = (92 if profit_text else 8) * scale
+            profit_text = self.trade_profit_text(route)
+            right_reserve = (150 if profit_text else 8) * scale
             self._draw_text(canvas, 8 * scale, y, self.clip_line(title, 58), scale, 10, title_color, True, "nw", max(120 * scale, width - right_reserve - 12 * scale))
             if profit_text:
-                self._draw_text(canvas, width - 8 * scale, y, profit_text, scale, 10, HUD_CYAN, True, "ne")
+                self._draw_text(canvas, width - 8 * scale, y, profit_text, scale, 10, HUD_RED if profit_text.startswith("-") else HUD_CYAN, True, "ne")
             y += 21 * scale
 
             legs = [leg for leg in (route.get("legs") if isinstance(route.get("legs"), list) else []) if isinstance(leg, dict)]
@@ -10553,10 +10559,10 @@ class MongrelHudApp:
                 prefix = f"LEG {leg_index}"
                 if commodity:
                     prefix += f" · {commodity}"
-                leg_profit = leg.get("tripProfit") or 0
+                leg_profit = self.compact_credits(leg.get("tripProfit"))
                 self._draw_text(canvas, 18 * scale, y, self.clip_line(prefix, 52), scale, 9, HUD_CYAN, True)
-                if isinstance(leg_profit, (int, float)) and leg_profit > 0:
-                    self._draw_text(canvas, width - 8 * scale, y, f"{self.compact_credits(leg_profit)} CR", scale, 9, HUD_CYAN, True, "ne")
+                if leg_profit:
+                    self._draw_text(canvas, width - 8 * scale, y, f"{leg_profit} CR/TRIP", scale, 9, HUD_RED if leg_profit.startswith("-") else HUD_CYAN, True, "ne")
                 y += 18 * scale
 
                 self._draw_text(canvas, left_x, y, self.clip_line(source_system, 34), scale, 9, HUD_WHITE, True, "nw", column_width)
@@ -10573,16 +10579,11 @@ class MongrelHudApp:
 
     @staticmethod
     def _system_distance_ly(a: Any, b: Any) -> float | None:
-        if not isinstance(a, list) or not isinstance(b, list) or len(a) < 3 or len(b) < 3:
+        if not all(isinstance(coords, list) and len(coords) == 3 and
+                   all(type(value) in (int, float) and abs(value) <= 1e6 and math.isfinite(value)
+                       for value in coords) for coords in (a, b)):
             return None
-        try:
-            left = [float(value) for value in a[:3]]
-            right = [float(value) for value in b[:3]]
-        except (TypeError, ValueError):
-            return None
-        if not all(math.isfinite(value) for value in (*left, *right)):
-            return None
-        return math.sqrt(sum((left[index] - right[index]) ** 2 for index in range(3)))
+        return math.dist(a, b)
 
     def _render_scoutboard_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
@@ -10649,9 +10650,12 @@ class MongrelHudApp:
 
         origin = scout.get("origin") if isinstance(scout.get("origin"), dict) else {}
         local_system = state.get("system") if isinstance(state.get("system"), dict) else {}
-        origin_coords = local_system.get("starPos") if isinstance(local_system.get("starPos"), list) else origin.get("coords")
-        origin_name = str(local_system.get("name") or origin.get("system") or "").strip()
-        if not isinstance(origin_coords, list):
+        origin_coords = local_system.get("starPos")
+        origin_name = str(local_system.get("name") or "").strip()
+        if not origin_name or self._system_distance_ly(origin_coords, origin_coords) is None:
+            origin_coords = origin.get("coords")
+            origin_name = str(origin.get("system") or "").strip()
+        if not origin_name or self._system_distance_ly(origin_coords, origin_coords) is None:
             self._draw_text(canvas, 8 * scale, y, "CURRENT SYSTEM COORDINATES UNAVAILABLE", scale, 9, HUD_AMBER, True)
             return width, round(y + 30 * scale)
 
