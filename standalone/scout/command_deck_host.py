@@ -357,7 +357,9 @@ def main(argv=None):
                     saved={"name":"Previously charted system","coordinates":[-17.5,44,-10],"starClass":"F","arrival":"Location",
                            "historical":True,"lastVisited":"2026-09-30T12:00:00Z"}
                     data["navigationMap"]={"status":"route","current":origin,"trail":[prior,origin],"nearby":[prior,saved],"historyStatus":"ready",
-                        "route":[{**origin,"jump":1,"legLy":None},next_point,end_point],"routeOmitted":0}
+                        "route":[{**origin,"jump":1,"legLy":None},next_point,end_point],"routeOmitted":0,
+                        "overview":{"points":[p["coordinates"] for p in (prior,origin,next_point,end_point)],
+                                    "origin":prior,"destination":end_point}}
                     data["flightBriefing"]={"status":"tracked","plan":{
                         "observedAt":"2026-10-01T12:00:00Z","locationAt":"2026-10-01T12:02:00Z","current":origin["name"],
                         "destination":end_point["name"],"completed":1,"total":3,"remaining":2,"totalLy":32.806,
@@ -379,6 +381,41 @@ def main(argv=None):
                         historical?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
                         ok=ok&&id('navmap-selected').textContent==='Previously charted system'&&id('navmap-selected-meta').textContent.includes('Last visit')&&id('navmap-saved-legend').hidden===false;
                         id('navmap-auto').click();ok=ok&&chart.querySelectorAll('.map-point').length===4&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        // A full plot is distinct from the old tactical window.
+                        id('navmap-overview').click();
+                        const part=name=>chart.querySelector('[data-route-part="'+name+'"]');
+                        const count=name=>part(name)?.getAttribute('points').trim().split(/ +/).length||0;
+                        ok=ok&&count('completed')===2&&count('remaining')===3&&
+                          id('navmap-destination').textContent==='Synthetic destination'&&id('navmap-overview-left').textContent==='2 jumps left'&&
+                          chart.querySelector('[aria-label="Prior system · Route origin"]')&&id('navmap-trail-legend').hidden&&
+                          !id('navmap-completed-legend').hidden;
+                        const savedModel=model,oldMap=savedModel.navigationMap,oldPlan=savedModel.flightBriefing.plan;
+                        // Exercise a maximum-length plot without creating 512
+                        // clickable DOM elements or shortening the actual geometry.
+                        const points=Array.from({length:512},(_,i)=>[i*10,Math.sin(i/10)*30,i*4]);
+                        const point=(i,name)=>({name,coordinates:points[i],starClass:'G',arrival:'FSDJump',jump:i,legLy:i?10.77:null});
+                        const start=point(0,'Long route origin'),finish=point(511,'Long route destination');
+                        const longModel=(done)=>({
+                          ...savedModel,flightBriefing:{status:done===511?'arrived':'tracked',plan:{...oldPlan,
+                            completed:done,total:511,remaining:511-done,remainingLy:(511-done)*10.77,totalLy:511*10.77,destination:finish.name}},
+                          navigationMap:{...oldMap,status:done===511?'arrived':'route',current:point(done,'Long system '+done),
+                            trail:[],nearby:[],route:Array.from({length:Math.min(25,512-done)},(_,i)=>point(done+i,'Long system '+(done+i))),
+                            routeOmitted:Math.max(0,511-done-24),overview:{points,origin:start,destination:finish}}
+                        });
+                        const long=longModel(200);window.renderScout(long);
+                        ok=ok&&count('completed')===201&&count('remaining')===312&&chart.querySelectorAll('.map-point').length<=4&&
+                          id('navmap-progress').textContent==='200 / 511'&&id('navmap-destination').textContent===finish.name;
+                        const line=part('remaining');window.renderScout(long);
+                        ok=ok&&line===part('remaining');
+                        id('navmap-plus').click();const zoom=navMap.zoom;
+                        window.renderScout(longModel(201));
+                        ok=ok&&count('completed')===202&&count('remaining')===311&&navMap.zoom===zoom;
+                        window.renderScout(longModel(511));
+                        ok=ok&&count('completed')===512&&!part('remaining')&&id('navmap-overview-left').textContent==='Arrived'&&
+                          id('navmap-progress-bar').getAttribute('aria-valuenow')==='100';
+                        window.renderScout({...long,navigationMap:{...long.navigationMap,status:'local',route:[],overview:null}});
+                        ok=ok&&id('navmap-overview').disabled&&id('navmap-overview-summary').hidden&&!part('completed')&&!part('remaining');
+                        window.renderScout(savedModel);id('navmap-auto').click();
                         if(ok)window.pywebview.api.ack('map_verified');
                     })()""")
                     if not map_verified.wait(5):seventh=False
@@ -409,7 +446,7 @@ def main(argv=None):
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
-                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow');document.querySelector('#nav button[aria-label=Dashboard]').click();const mapCleared=!document.querySelector('#navmap-chart .map-point')&&document.getElementById('navmap-route').disabled;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&mapCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
+                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow');document.querySelector('#nav button[aria-label=Dashboard]').click();const mapCleared=!document.querySelector('#navmap-chart .map-point')&&document.getElementById('navmap-route').disabled&&document.getElementById('navmap-overview').disabled&&document.getElementById('navmap-overview-summary').hidden;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&mapCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and map_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
                     "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"flightBriefing":flight_verified.is_set(),"navigationMap":map_verified.is_set(),"staleControls":stale_verified.is_set(),
