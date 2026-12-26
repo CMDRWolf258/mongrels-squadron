@@ -20,6 +20,22 @@ def run():
 const assert=require('node:assert/strict');
 const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
 for(const [field,original,expected] of [
+  ["ship","orca","Orca"],
+  ["ship","$federation_corvette_name;","Federal Corvette"],
+  ["ship","anacondamkii","Anaconda Mk II"],
+  ["ship","mediumsmuggler01","Copperhead"],
+  ["design","aphrodite","Aphrodite"],
+  ["design","no_truss (primary)","No Truss (Primary)"],
+  ["design","unknown facility code","unknown facility code"],
+  ["commodity","$ComputerComponents_Name;","Computer Components"],
+  ["commodity","lowtemperaturediamond","Low Temperature Diamonds"],
+  ["commodity","tritium","Tritium"],
+  ["ship","nom de vaisseau localisé","nom de vaisseau localisé"],
+  ["ship","unknown prototype","unknown prototype"],
+  ["government","$government_anarchy;","Criminal"],
+  ["rank","mostly harmless","Mostly Harmless"],
+  ["material","yttrium","Yttrium"],
+  ["volcanism","minor water geysers","Minor Water Geysers"],
   ["body","High metal content body","High Metal Content Body"],
   ["body","earthlike body","Earth-like Body"],
   ["body","class iii gas giant","Class III Gas Giant"],
@@ -53,6 +69,8 @@ assert.equal(squadronFeedValue("Scout jobs","rewardMillions",null),"—");
 assert.equal(squadronFeedValue("Alerts","severity","critical"),"Critical");
 assert.equal(squadronFeedValue("Alerts","type","colonization"),"Colonization");
 assert.equal(squadronFeedValue("Trade","type","colonization"),"colonization");
+assert.equal(squadronFeedValue("Trade","commodity","tritium"),"Tritium");
+assert.equal(squadronFeedValue("Trade","name","tritium"),"tritium");
 assert.equal(squadronFeedValue("Fleet carriers","name","wolf's little ship"),"wolf's little ship");
 assert.equal(squadronFeedValue("Mission Control","task","my custom task"),"my custom task");
 """,text=True,encoding="utf-8",check=True)
@@ -78,6 +96,42 @@ console.log(JSON.stringify({body:Object.fromEntries(groups.body),atmosphere:Obje
     assert all(result[k]==native[k] for k in native), "Native and template label catalogs diverged"
     assert all(display_label(kind,raw)==expected for kind,raw,expected in result["cases"])
     print("Native independent body/atmosphere catalog and every known JS spelling passed.")
-    print("Shared presentation vocabulary, nine inline copies, timestamp and Scout feed formatting passed.")
+    # Exact alias agreement across packages, not a special case for the
+    # reported examples. Execute only the pure generated native blocks.
+    from game_labels import SHIP_LABELS,GOVERNMENTS
+    from commodity_labels import LABELS
+    catalogs=sync["game_catalogs"](ROOT)
+    assert catalogs["ship"]==SHIP_LABELS and catalogs["commodity"]==LABELS
+    assert catalogs["body"]==BODY and catalogs["government"]==GOVERNMENTS
+    scopes={}
+    for path in (sync["HUD_PY"],sync["SCOUT_PY"]):
+        block=(ROOT/path).read_text(encoding="utf-8").split(sync["PY_START"],1)[1].split(sync["PY_END"],1)[0]
+        scope={}
+        exec(compile(block,path,"exec"),scope)
+        scopes[path]=scope
+    probe=subprocess.run(["node","-"],input=src+"""
+const kinds=["ship","commodity","design","body","government"];
+const cases=[];
+for(const kind of kinds){
+ for(const [key,expected] of mongrelPresentationCatalog.groups[kind]){
+  for(const raw of [key,key.toUpperCase(),expected,expected.toLowerCase(),expected.toUpperCase(),...(kind==="ship"||kind==="commodity"?["$"+key+"_name;"]:[]),...(kind==="design"?[key+" (primary)"]:[])]){
+    const result=mongrelDisplayLabel(kind,raw);
+    if(result!==expected+(kind==="design"&&raw.endsWith(" (primary)")?" (Primary)":""))throw new Error(kind+" "+raw+" "+result);
+    cases.push([kind,raw,result]);
+  }
+ }
+ for(const raw of ["unrecognized local text", "Étrange", "", null])
+  cases.push([kind,raw,mongrelDisplayLabel(kind,raw)]);
+}
+console.log(JSON.stringify({catalogs:Object.fromEntries(kinds.map(k=>[k,Object.fromEntries(mongrelPresentationCatalog.groups[k])])),cases}));
+""",text=True,encoding="utf-8",check=True,capture_output=True)
+    exact=json.loads(probe.stdout)
+    assert exact["catalogs"]==catalogs
+    for scope in scopes.values():
+        for kind,raw,shown in exact["cases"]:
+            if kind in scope["DISPLAY_GAME_CATALOG"]:
+                assert scope["display_game_label"](kind,raw)==shown,(kind,raw,shown)
+    print(f"All {sum(len(c) for c in catalogs.values())} recognized catalog aliases match every shared/native display implementation.")
+    print(f"Shared presentation checks passed for {len(sync['TARGETS'])} inline copies; names, localization, unknowns and timestamps preserved.")
 
 if __name__=="__main__":run()

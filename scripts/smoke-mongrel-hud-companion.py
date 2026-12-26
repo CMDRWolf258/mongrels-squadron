@@ -1087,7 +1087,7 @@ assert colors["METALS"]==hud.HUD_CYAN and colors["NEED"]==hud.HUD_CYAN
 print("✓ Colonization unavailable commodity labels and quantities use a dedicated dim gray")
 
 size,drawn=render_cart_warnings({"projects":[{"name":"Hayden Vision","buildType":"eupraxia"}]})
-assert any(text=="Hayden Vision (eupraxia)" for _,_,text in drawn)
+assert any(text=="Hayden Vision (Eupraxia)" for _,_,text in drawn)
 assert any(text=="Build A" for _,_,text in render_cart_warnings({})[1])
 long_label="A long construction facility name that still fits (Coriolis)"
 size,drawn=render_cart_warnings({"projects":[{"name":"A long construction facility name that still fits","buildType":"Coriolis"}]})
