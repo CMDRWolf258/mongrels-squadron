@@ -67,6 +67,8 @@ class HudObservation:
         self.supercruise=None
         self.target=None
         self.journal_system=None
+        self.journal_facilities={}
+        self.facility_scope=None
         self.load_at=None
         self.last_dashboard_invalidation=None
         self.last_surface_invalidation=None
@@ -79,6 +81,8 @@ class HudObservation:
             return
         if kind in ("LoadGame","Died") or not obs.commander:
             self.journal_system=None
+            self.journal_facilities.clear()
+            self.facility_scope=None
         if kind=="LoadGame":
             self.load_at=when
             self.last_dashboard_invalidation=when
@@ -96,6 +100,11 @@ class HudObservation:
             self.target=None
         if not obs.commander:
             return
+        scope_system=mapping(nav.system)
+        scope=(obs.commander, address(scope_system.get("address")), label(scope_system.get("name")).casefold())
+        if scope!=self.facility_scope:
+            self.journal_facilities.clear()
+            self.facility_scope=scope
         if kind in ARRIVALS:
             self.journal_system=arrival_system(event,nav.system,now)
         if kind=="ShipTargeted":
@@ -150,6 +159,17 @@ class HudObservation:
             self.station=None
         if kind=="Docked" or kind in ("Location","CarrierJump") and event.get("Docked") is True:
             self.station=observed_station
+            services=event.get("StationServices")
+            if (observed_station and station_type and scope[1] and scope[2]
+                    and ("SystemAddress" not in event or address(event["SystemAddress"])==scope[1])
+                    and ("StarSystem" not in event or label(event["StarSystem"]).casefold()==scope[2])
+                    and isinstance(services,list) and len(services)<=120
+                    and all(label(value) for value in services)):
+                self.journal_facilities.pop(market,None)
+                self.journal_facilities[market]={**observed_station,"system":scope_system["name"],
+                    "address":scope[1],"services":list(dict.fromkeys(label(v) for v in services))}
+                if len(self.journal_facilities)>24:
+                    del self.journal_facilities[next(iter(self.journal_facilities))]
         if kind.startswith("Docking") or kind in ("Docked","Undocked"):
             self.docking={"status":typ.split(".",1)[1],
                           "station":observed_station or ({"name":station_name,"type":station_type,"marketId":market,
@@ -209,6 +229,7 @@ class HudObservation:
                 "ravenLatest":self.raven_seq,"ravenEvents":list(self.raven_events),
                 "ownerCarrier":self.owner,"station":self.station,"docking":self.docking,
                 "supercruise":self.supercruise,"target":self.target,"journalSystem":self.journal_system,
+                "journalFacilities":list(self.journal_facilities.values()),
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
                 "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None,
                 "surfaceInvalidatedAt":self.last_surface_invalidation.isoformat() if self.last_surface_invalidation else None}

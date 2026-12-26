@@ -75,6 +75,25 @@ def construction_progress(project):
     return None
 
 
+def construction_target_projects(snapshot, current):
+    """Bounded, individual confirmed requirements; never the aggregate cart."""
+    rows=[]
+    for project in snapshot["projects"][:100]:
+        if project.get("complete") is True or not project.get("system"):
+            continue
+        needs=project["need"]
+        materials=sorted(((k,v) for k,v in needs.items() if v>0),key=lambda pair:(-pair[1],pair[0]))
+        row={key:str(project.get(key) or "")[:256] for key in ("id","name","system","buildType","marketId")}
+        row.update(remaining=sum(needs.values()),materials=[{"key":key,"need":qty} for key,qty in materials[:40]],
+                   omittedMaterials=max(0,len(materials)-40))
+        if current:
+            progress=construction_progress(project)
+            if progress is not None:
+                row["completionPct"]=progress
+        rows.append(row)
+    return rows
+
+
 def fetch(root,commander,*,module=None,stop=None,completion_targets=()):
     module=module or core_module()
     started=time.monotonic()
@@ -565,6 +584,12 @@ class RavenRuntime:
                         progress=construction_progress(by_id[project["id"]])
                         if progress is not None:
                             project["completionPct"]=progress
+            confirmed=cached["snapshot"]
+            observed=stamp(confirmed.get("updatedAt"))
+            current=(not offline and not pending and not result.get("reportError") and not status.get("error")
+                     and observed is not None and 0<=(datetime.now(timezone.utc)-observed).total_seconds()<=120)
+            result.update(targetProjects=construction_target_projects(confirmed,current),
+                          targetRequirementsState="current" if current else "saved" if offline else "last_reported")
         except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError):
             result.update(error="Raven logistics unavailable",stale=True,connected=False)
         return result

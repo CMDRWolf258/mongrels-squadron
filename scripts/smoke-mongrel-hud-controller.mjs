@@ -1847,3 +1847,29 @@ console.log("✓ Clean Data Display, hidden source diagnostics, dated record vs 
   assert.equal(h.requests.length,1,"Unchanged squad report must not trigger another refresh");
 }
 console.log("✓ New relevant squad observation refreshes cached display without per-second provider calls");
+
+{
+  const h=harness(),c=h.controller,now=new Date().toISOString();
+  const scope={system:"Test",address:"123",timestamp:now};
+  const carrier={name:"XYZ-123",marketId:"555",type:"Fleet Carrier",distance:32,services:["Repair"],servicesKnown:true};
+  const sc={system:{name:"Test",address:"123"},status:{systemAddress:"123",destination:{name:"XYZ-123",systemAddress:"123"}},
+    siteFeedStatus:{ok:true},siteFeed:{generatedAt:now,carriers:[{name:"Pneuma",callsign:"XYZ-123",marketId:"555",role:"logistics",official:true}]},
+    journalFacilities:[{...scope,...carrier,services:["Shipyard","Refuel"]}],
+    colonization:{targetRequirementsState:"current",targetProjects:[
+      {name:"Eleven's Lighthouse",system:"Test",marketId:"97",buildType:"Coriolis",remaining:100,completionPct:60,materials:[{key:"steel",need:100}]},
+      {name:"Other Project",system:"Test",marketId:"98",remaining:999,materials:[{key:"titanium",need:999}]}]}};
+  const site={name:"Construction Site: Eleven's Lighthouse",marketId:"97",type:"Orbital Construction Site",body:"Test 2"};
+  const report={address:"123",name:"Test",status:"available",fetchedAt:Date.now()/1000,data:{stations:[carrier],constructionSites:[site],bodies:[],factions:[]}};
+  c.setState({connected:true,scout:sc}); c.setDataReport(report);
+  const target=()=>h.node("dataTarget").innerHTML;
+  assert.match(target(),/Pneuma/);assert.match(target(),/XYZ-123/);assert.match(target(),/Shipyard/);assert.match(target(),/Logistics/);assert.doesNotMatch(target(),/Repair/);
+  c.setState({connected:true,scout:{...sc,status:{systemAddress:"123",destination:{name:"ABC-123",systemAddress:"123"}}}});c.renderDataDisplay();
+  assert.doesNotMatch(target(),/Pneuma|Shipyard/);assert.match(target(),/Services not reported/);
+  c.setState({connected:true,scout:{...sc,status:{systemAddress:"123",destination:{name:site.name,systemAddress:"123"}}}});c.renderDataDisplay();
+  assert.match(target(),/Eleven&#39;s Lighthouse/);assert.match(target(),/60%/);assert.match(target(),/100 t/);assert.match(target(),/Steel/);assert.doesNotMatch(target(),/999|Titanium/);
+  c.setState({connected:true,scout:{...sc,colonization:{...sc.colonization,targetRequirementsState:"last_reported"},status:{systemAddress:"123",destination:{name:site.name,systemAddress:"123"}}}});c.renderDataDisplay();
+  assert.match(target(),/LAST REPORTED REQUIREMENTS/);assert.doesNotMatch(target(),/60%/);
+  c.setState({connected:true,scout:{...sc,status:{systemAddress:"123",destination:{name:"XYZ-123",systemAddress:"456"}}}});c.renderDataDisplay();
+  assert.doesNotMatch(target(),/Pneuma|Shipyard/);
+}
+console.log("✓ Selected fleet carrier identity, observed services, isolated construction requirements and target scope");

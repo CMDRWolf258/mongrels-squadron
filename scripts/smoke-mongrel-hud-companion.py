@@ -1346,6 +1346,8 @@ assert not hud.display_construction_site({"name":"Construction Engineering","typ
 assert not hud.display_construction_site({"name":"Real Carrier","type":"Fleet Carrier"})
 assert d["factions"][0]["influence"]==42
 assert len(d["stations"])==1 and d["stations"][0]["body"]=="Test A 1"
+assert len(d["constructionSites"])==4
+assert next(site for site in d["constructionSites"] if site["marketId"]=="81")["body"]=="Test A 1"
 assert d["stations"][0]["economies"]==[{"name":"Industrial","percent":65.0},{"name":"Extraction","percent":35.0}]
 assert d["stations"][0]["services"]==["Market","Repair"]
 service_sample={"system":{"id64":123,"name":"Test","stations":[{"id":77,"name":"Port","type":"Orbis","updateTime":"2026-11-20T12:00:00Z","services":["Market","Repair"]}],

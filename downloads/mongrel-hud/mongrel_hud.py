@@ -3955,10 +3955,12 @@ def display_system_dump(payload, name, address):
         return display_text(v.get("name")) if isinstance(v, dict) else display_text(v)
     def strings(v):
         return [label(x) for x in v[:120] if label(x)] if isinstance(v, list) else []
-    stations = {}
+    stations, construction_sites = {}, {}
     def add_station(s, body=""):
-        if not isinstance(s, dict) or display_construction_site(s):
+        if not isinstance(s, dict):
             return
+        construction = display_construction_site(s)
+        bucket = construction_sites if construction else stations
         n = display_text(s.get("name"))
         if not n:
             return
@@ -3974,7 +3976,7 @@ def display_system_dump(payload, name, address):
                "servicesKnown": isinstance(s.get("services"), list), "servicesSource": "Spansh" if isinstance(s.get("services"), list) else "",
                "servicesUpdatedAt": display_text(s.get("updateTime") or s.get("updatedAt")) if isinstance(s.get("services"), list) else "",
                "pads": pads, "updatedAt": display_text(s.get("updateTime") or s.get("updatedAt"))}
-        old = stations.get(key)
+        old = bucket.get(key)
         if old:
             # Nested body record can add host identity to a top-level station.
             if body and not old["body"]:
@@ -3985,8 +3987,8 @@ def display_system_dump(payload, name, address):
                     continue
                 if v is not None and v != "" and v != [] and v != {} and not old.get(k):
                     old[k] = v
-        elif len(stations) < 500:
-            stations[key] = row
+        elif len(bucket) < (100 if construction else 500):
+            bucket[key] = row
     for s in system.get("stations") or []:
         add_station(s)
     bodies = []
@@ -4038,6 +4040,7 @@ def display_system_dump(payload, name, address):
                                       or not factions and display_bgs_population(system.get("population"))==0)),
             "factions": sorted(factions, key=lambda f: -(f["influence"] or 0)),
             "stations": sorted(stations.values(), key=lambda s: (s["distance"] is None, s["distance"] or 0, s["name"].casefold())),
+            "constructionSites": sorted(construction_sites.values(), key=lambda s: (s["distance"] is None, s["distance"] or 0, s["name"].casefold())),
             "bodies": bodies}
 
 

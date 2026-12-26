@@ -239,7 +239,7 @@ with TemporaryDirectory() as tmp:
     add("Loadout",initial,Ship="mediumsmuggler01",ShipID=42,CargoCapacity=100,
         UnladenMass=200,FuelCapacity={"Main":32,"Reserve":.5})
     add("Location",initial,StarSystem="Diaba",SystemAddress=123,Docked=True,
-        StationName="Port",StationType="Coriolis",MarketID=42,StationFaction={"Name":"Mongrels"},
+        StationName="Port",StationType="Coriolis",MarketID=42,StationServices=["refuel","repair"],StationFaction={"Name":"Mongrels"},
         SystemSecurity_Localised="High",SystemGovernment_Localised="Democracy",Population=0,
         SystemFaction={"Name":"Mongrels"},Factions=[{"Name":"Mongrels","Influence":.425,
         "FactionState":"Boom","Government":"Democracy","private":"not exposed"},
@@ -266,6 +266,8 @@ with TemporaryDirectory() as tmp:
         assert "combatTarget" in hud_request()[1]["supportedCapabilities"]
         from system_intelligence import project_system,arrival_system
         initial_state=hud_request()[1]
+        facility=initial_state["journalFacilities"][0]
+        assert facility["marketId"]=="42" and facility["address"]=="123" and facility["services"]==["refuel","repair"]
         intel=initial_state["journalSystem"]
         assert intel["system"]=="Diaba" and intel["address"]=="123"
         assert intel["population"]==0 and intel["governmentLocalized"]=="Democracy"
@@ -360,6 +362,7 @@ with TemporaryDirectory() as tmp:
         add("FSDJump",StarSystem="Other",SystemAddress=456,StarPos=[1,2,3])
         hud.publish(current())
         assert hud_request()[1]["journalSystem"] is None
+        assert hud_request()[1]["journalFacilities"]==[]
         add("FSDJump",StarSystem="Diaba",SystemAddress=123,StarPos=[0,0,0],
             SystemSecurity_Localised="Low",Factions=[{"Name":"Mongrels","Influence":.5}])
         hud.publish(current())
@@ -871,6 +874,11 @@ with TemporaryDirectory() as tmp:
         assert raven["remaining"]==150 and raven["toCollect"]==90
         assert raven["projects"][0]["completionPct"]==60
         assert "completionPct" not in raven["projects"][1]
+        assert raven["targetRequirementsState"]=="current"
+        assert len(raven["targetProjects"])==2
+        assert sum(p["remaining"] for p in raven["targetProjects"])==150
+        assert raven["targetProjects"][0]["completionPct"]==60
+        assert "completionPct" not in raven["targetProjects"][1]
         from raven_runtime import construction_progress
         assert construction_progress({"maxNeed":216030,"need":{"aluminium":38646,"steel":41169,"titanium":4838}})==60
         assert construction_progress({"maxNeed":10,"need":{"steel":11}}) is None
@@ -1005,6 +1013,9 @@ with TemporaryDirectory() as tmp:
         hud.publish(sample)
         raven=hud_request()[1]["colonization"]
         assert raven["remaining"]==130 and raven["deliveryPending"] and raven["localPreviewOnly"]
+        assert raven["targetRequirementsState"]=="last_reported"
+        assert sum(p["remaining"] for p in raven["targetProjects"])==150
+        assert all("completionPct" not in p for p in raven["targetProjects"])
         assert not raven["reportError"] and not raven["stale"]
         assert not raven["reportingEnabled"] and baseline["projects"][0]["need"]["steel"]==100
         assert "ravenEvents" not in hud_request()[1]
