@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataObservation(dataCurrent(),"journalSystem").timestamp||"";dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1685,3 +1685,26 @@ console.log("✓ Partial local directory source labels");
 }
 console.log("✓ Clean government, security, ship type and shared main fuel data");
 
+{
+  const h=harness(),c=h.controller;
+  const older=new Date(Date.now()-6*86400000).toISOString(),newer=new Date(Date.now()-86400000).toISOString();
+  const sys={name:"Test",address:"123"};
+  c.setState({connected:true,scout:{system:sys,journalSystem:{system:sys.name,address:sys.address,timestamp:older,population:6256103320,security:"Low"}}});
+  c.setDataReport({address:"123",name:"Test",status:"available",source:"Spansh",fetchedAt:Date.now()/1000,
+    data:{...sys,source:"Spansh",population:6350000000,security:"HighCriminal",updatedAt:older,
+      bgsFields:{population:{source:"EliteHub Vault",updatedAt:newer},security:{source:"EliteHub Vault",updatedAt:newer}},
+      bgsFactions:{source:"EliteHub Vault",updatedAt:newer},factions:[{name:"Mongrels",influence:71.5,states:["CivilLiberty"]}],stations:[],bodies:[]}});
+  assert.match(h.node("dataSystem").innerHTML,/6,350,000,000/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/6,256,103,320/);
+  assert.match(h.node("dataSystem").innerHTML,/EliteHub Vault · Record .*1d ago/);
+  assert.match(h.node("dataSystemMeta").textContent,/High \(Criminal\)/);
+  assert.match(h.node("dataDirectory").innerHTML,/Faction report · EliteHub Vault/);
+  assert.match(h.node("dataDirectory").innerHTML,/data-state-good.*Civil Liberty/);
+  c.setDataReport({address:"123",name:"Wrong",status:"available",data:{population:99999}});
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/99,999/);
+  c.setDataReport({address:"123",name:"Test",status:"available",source:"EliteHub Vault",data:{...sys,source:"EliteHub Vault",partial:true,population:6350000000,updatedAt:newer}});
+  assert.match(h.node("dataSource").textContent,/EliteHub Vault.*BGS only/);
+  assert.match(h.node("dataDirectory").innerHTML,/Directory unavailable/);
+  assert.doesNotMatch(h.node("dataSystem").innerHTML,/Reported 0 stations/);
+}
+console.log("✓ Data Display provenance, dated record vs retrieval, local precedence, exact scope and partial Vault coverage");

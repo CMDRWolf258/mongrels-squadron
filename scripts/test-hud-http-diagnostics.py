@@ -338,7 +338,7 @@ class HudDiagnosticsTests(unittest.TestCase):
             return {"ok": True, "result": saved.copy()}
         directory = {"address": "123", "name": "Test", "stations": [{"economies":[{"percent":125.3}]}]}
         with patch.object(hud, "fetch_display_system", side_effect=[directory, TimeoutError(), TimeoutError()]) as fetch, \
-                patch.object(hud, "local_intelligence", side_effect=channel) as local:
+                patch.object(hud, "local_intelligence", side_effect=channel) as local, patch.object(hud,"cached_display_vault",return_value=(None,"waiting")):
             result = self.app.data_display()
             local.assert_called_once_with("remember", result)
             self.app.data_display_cache.clear()  # Simulate a cold HUD.
@@ -361,7 +361,7 @@ class HudDiagnosticsTests(unittest.TestCase):
             journalStation={**scope,"name":"Port","marketId":"345","services":["Repair"],"type":"Orbis"},
             exploration={"system":{"name":"Test","address":"123"},"bodies":[{"name":"Test A","bodyId":"1","personallyScanned":True,"planetClass":"Water world","lastDataAcquiredAt":stamp},
                        {"name":"External","bodyId":"2","scanType":"External"}]})
-        with patch.object(hud,"fetch_display_system",side_effect=TimeoutError()) as fetch, patch.object(hud,"local_intelligence",return_value={"ok":True,"result":None}) as local:
+        with patch.object(hud,"fetch_display_system",side_effect=TimeoutError()) as fetch, patch.object(hud,"local_intelligence",return_value={"ok":True,"result":None}) as local, patch.object(hud,"cached_display_vault",return_value=(None,"waiting")):
             result=self.app.data_display()
             self.assertEqual(result["status"],"local")
             self.assertTrue(result["data"]["partial"])
@@ -381,6 +381,84 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.app.snapshot.data["system"]={"name":"Test","address":"123"}
             self.app.snapshot.data["status"]={"destination":{"name":"Remote","systemAddress":"555"}}
             self.assertEqual(self.app.data_display(target=True)["status"],"unavailable")
+
+    def test_date_aware_bgs_vault_and_local(self):
+        from datetime import datetime, timezone, timedelta
+        now=datetime.now(timezone.utc)
+        old=(now-timedelta(days=6)).isoformat()
+        recent=(now-timedelta(days=1)).isoformat()
+        latest=(now-timedelta(minutes=5)).isoformat()
+        address="9007199254740993"
+        base={"id64":address,"name":"Test","population":6256103320,"date":old,
+              "timestamps":{"factions":old},"factions":[{"name":"Mongrels","influence":.67},{"name":"Other","influence":.33}],
+              "stations":[{"name":"Port","type":"Orbis","marketId":123}]}
+        spansh=hud.display_system_dump(base,"Test",address)
+        def node(name,inf):
+            return {"updatedAt":recent,"influence":inf,"activeStates":["Boom"],"pendingStates":[],
+                    "recoveringStates":[],"faction":{"name":name,"government":"Democracy","allegiance":"Independent"}}
+        raw={"data":{"systemBySystemAddress":{"systemAddress":address,"name":"Test","population":"6350000000",
+             "security":"HighCriminal","updatedAt":recent,"factionStates":{"totalCount":2,
+             "nodes":[node("Mongrels",.715),node("Other",.285)]}}}}
+        vault=hud.normalize_vault_bgs(raw,"Test",address)
+        merged=hud.merge_display_bgs(spansh,vault)
+        self.assertEqual(merged["population"],6350000000)
+        self.assertEqual(merged["factions"][0]["influence"],71.5)
+        self.assertEqual(merged["bgsFields"]["population"]["source"],"EliteHub Vault")
+        self.assertEqual(merged["stations"],spansh["stations"])
+        self.assertEqual(hud.merge_display_bgs(merged,spansh)["population"],6350000000)
+        for n,a in [("Wrong",address),("Test","9007199254740992")]:
+            with self.assertRaises(ValueError):
+                hud.normalize_vault_bgs(raw,n,a)
+        self.assertEqual(hud.merge_display_bgs(spansh,{**vault,"updatedAt":(now+timedelta(days=1)).isoformat()})["population"],6256103320)
+        raw["data"]["systemBySystemAddress"]["factionStates"]["totalCount"]=3
+        partial=hud.normalize_vault_bgs(raw,"Test",address)
+        self.assertEqual(hud.merge_display_bgs(spansh,partial)["factions"],spansh["factions"])
+        self.app.snapshot.data.update(pluginVersion="1.14.18", system={"name":"Test","address":address},
+            journalSystem={"system":"Test","address":address,"timestamp":latest,"population":6400000000,
+                           "factions":[{"name":"Mongrels","influence":75,"states":["Boom"]},{"name":"Other","influence":25}]})
+        saved={}
+        def channel(action,value):
+            if action=="remember":saved.update(value)
+            return {"ok":True,"result":None}
+        with patch.object(hud,"fetch_display_system",return_value=spansh) as fetch, patch.object(hud,"cached_display_vault",return_value=(vault,"available")) as crosscheck, patch.object(hud,"local_intelligence",side_effect=channel):
+            response=self.app.data_display()
+            self.assertEqual(response["data"]["population"],6400000000)
+            self.assertEqual(response["data"]["factions"][0]["states"],["Boom"])
+            self.assertEqual(response["data"]["bgsFields"]["population"]["source"],"Local journal")
+            self.assertEqual(saved["data"]["population"],6350000000)
+            self.app.snapshot.data["journalSystem"]["population"]=6410000000
+            self.assertEqual(self.app.data_display()["data"]["population"],6410000000)
+            self.app.snapshot.data["journalSystem"]["timestamp"]=old
+            self.assertEqual(self.app.data_display()["data"]["population"],6350000000)
+            fetch.assert_called_once()
+            crosscheck.assert_called_once()
+            self.app.snapshot.data["journalSystem"]["timestamp"]=latest
+            self.app.snapshot.data["journalSystem"]["population"]=0
+            self.assertEqual(self.app.data_display()["data"]["population"],0)
+
+    def test_vault_backoff_and_partial_fallback(self):
+        from datetime import datetime, timezone
+        stamp=datetime.now(timezone.utc).isoformat()
+        vault={"name":"Test","address":"123","source":"EliteHub Vault","population":99,
+               "partial":True,"updatedAt":stamp,"stations":[],"bodies":[],"factions":[]}
+        self.app.snapshot.data.update(system={"name":"Test","address":"123"})
+        with patch.object(hud,"fetch_display_system",side_effect=TimeoutError()), patch.object(hud,"fetch_display_vault",side_effect=[vault,TimeoutError()]) as fetch:
+            first=self.app.data_display()
+            self.assertEqual(first["source"],"EliteHub Vault")
+            self.assertEqual(first["data"]["population"],99)
+            self.assertTrue(first["data"]["partial"])
+            self.assertEqual(self.app.data_display(),first)
+            fetch.assert_called_once()
+            self.app.data_display_cache.clear()
+            self.assertEqual(self.app.data_display()["data"]["population"],99)
+            fetch.assert_called_once()
+            self.assertEqual(hud.cached_display_vault(self.app,"Other","456"),(None,"waiting"))
+            self.app.data_display_vault_attempt-=901
+            self.app.data_display_vault_cache[("123","test")]["attempt"]-=901
+            data,status=hud.cached_display_vault(self.app,"Test","123")
+            self.assertEqual(status,"cached")
+            self.assertEqual(data["population"],99)
+            self.assertEqual(fetch.call_count,2)
 
     def test_historical_market_fallback_never_enters_plan(self):
         from datetime import datetime, timezone, timedelta
