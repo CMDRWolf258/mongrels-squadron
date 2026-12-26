@@ -1,6 +1,6 @@
 """Private, owner-scoped engineering wishlist and material calculation.
 
-Only typed local planner operations. No game, reporting, provider or route writes.
+Only typed local planner operations. Itineraries are previews; no game, reporting, provider or navigation writes.
 Catalogue choices are validated again in the engine, never trusted from the UI.
 """
 from collections import defaultdict
@@ -15,6 +15,7 @@ from tempfile import NamedTemporaryFile
 from time import monotonic
 from engineering_catalogue import DATA,NOTICE
 from engineer_assignment import static_directory,tasks,task_id,engineer_id,assignment_view,MAX_ASSIGNMENTS
+from engineer_route import preview as route_preview,context_key as route_context
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -26,7 +27,7 @@ PAGE_SIZE=40
 ID=re.compile(r"[a-f0-9]{32}\Z")
 MAX_REVISION=2**53-1
 MESSAGE={"create":"Wishlist created","select":"Wishlist selected","rename":"Wishlist renamed",
-         "delete":"Wishlist deleted","add":"Upgrade added","edit":"Upgrade updated","remove":"Upgrade removed","assign":"Engineer choice saved"}
+         "delete":"Wishlist deleted","add":"Upgrade added","edit":"Upgrade updated","remove":"Upgrade removed","assign":"Engineer choice saved","route":"Itinerary preview requested"}
 
 def identifier(v):
     return isinstance(v,str) and ID.fullmatch(v) is not None
@@ -133,10 +134,10 @@ def validate_request(v):
     if kind in ("open","close"):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
-    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign"):raise ValueError("kind")
+    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route"):raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
-           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"}}[kind]
+           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
     for k in ("plan","item"):
@@ -146,6 +147,9 @@ def validate_request(v):
     if "name" in extra:r["name"]=clean(v["name"])
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
     if "page" in extra:r["page"]=number(v["page"],0,100)
+    if kind=="route":
+        if v["preference"] not in ("local","all"):raise ValueError("route preference")
+        r["preference"]=v["preference"]
     if kind=="assign":
         task=v["task"];engineer=v["engineer"]
         if not isinstance(task,str) or not re.fullmatch(r"[a-f0-9]{32}:[a-z0-9_]{1,70}",task):raise ValueError("task identity")
@@ -224,10 +228,12 @@ class EngineeringWorkspace:
         self.store=None;self.error=False;self.page=0;self.result=None
         self._cached=None;self._cache_inputs=None
         self._assignment_cache=None;self._assignment_inputs=None
+        self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local"
     def invalidate(self):
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
         self._assignment_cache=self._assignment_inputs=None
+        self._route=self._route_context=None;self._route_requested=False;self._route_preference="local"
     def synchronize(self,identity):
         if identity==self.identity:return
         self.invalidate()
@@ -247,6 +253,9 @@ class EngineeringWorkspace:
             self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist changed. Review and try again."};return False
         try:
             if kind=="page":self.page=r["page"];self._cached=None
+            elif kind=="route":
+                if r["plan"]!=self.store["active"]:raise ValueError("Select wishlist first")
+                self._route_requested=True;self._route_preference=r["preference"];self._route=self._route_context=None
             else:
                 data=deepcopy(self.store);plans=data["plans"]
                 plan=next((p for p in plans if p["id"]==r.get("plan")),None)
@@ -281,6 +290,7 @@ class EngineeringWorkspace:
                 data["revision"]+=1
                 write_store(owner_path(self.root,identity[1]),data)
                 self.store=data;self.page=0;self._cached=None
+                self._route=self._route_context=None;self._route_requested=False;self._route_preference="local"
             self.result={"sequence":r["sequence"],"ok":True,"message":MESSAGE.get(kind,"Page loaded")}
             return True
         except (ValueError,OSError,TypeError,RecursionError):
@@ -309,10 +319,19 @@ class EngineeringWorkspace:
         if self._assignment_cache is None or self._assignment_inputs!=assignment_inputs:
             self._assignment_cache=assignment_view(entries,p.get("assignments",{}) if p else {},snap)
             self._assignment_inputs=assignment_inputs
+        # Only an explicit preview request computes an itinerary. A jump or
+        # access change marks the old preview stale rather than reordering it.
+        if self._route_requested:
+            self._route=route_preview(entries,self._assignment_cache,snap,self._route_preference)
+            self._route_context=route_context(snap)
+            self._route_requested=False
+        itinerary=None
+        if self._route is not None:
+            itinerary={**self._route,"stale":self._route_context!=route_context(snap)}
         page=min(self.page,max(0,(len(rows)-1)//PAGE_SIZE));self.page=page
         return {"status":"ready","scope":self.token,"revision":data["revision"],"owner":identity[1],
                 "plans":[{"id":x["id"],"name":x["name"],"count":len(x["entries"])} for x in data["plans"]],
                 "active":data["active"],"entries":entries,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
                 "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
                 "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
-                "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache}
+                "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache,"itinerary":itinerary}

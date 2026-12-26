@@ -1398,3 +1398,110 @@ assert len(view["engineers"]["work"])==120
 max_frame=frame(snapshot,bridge,age=1,engineering=view)
 assert max_frame["engineering"]["status"]=="ready" and len(encode(max_frame))<=MAX_FRAME+1
 print("Maximal 120-work-item planner remains within the local frame budget")
+
+# Engineer itinerary: consolidation, explicit choices, actual start, exact
+# bounded cover and open path, access review, dependencies, isolation and size.
+from engineer_route import preview as engineer_preview,cover,order_workshops,route_length
+from itertools import combinations,permutations
+import random,math
+position={i:(i%3*2,i//3*3,0) for i in range(1,8)}
+start=(0,0,0)
+rng=random.Random(258)
+for _ in range(25):
+    options=[sorted(rng.sample(list(position),rng.randint(1,4))) for i in range(8)]
+    chosen,exact=cover(options,start,position)
+    optimum=next(n for n in range(1,len(position)+1)
+                 if any(all(set(c)&set(o) for o in options) for c in combinations(position,n)))
+    assert exact and len(chosen)==optimum and all(chosen&set(o) for o in options)
+    bounded,exact=cover(options,start,position,limit=0)
+    assert not exact and all(bounded&set(o) for o in options)
+pred={1:{4},2:{5}}
+order,exact=order_workshops(position,start,position,pred)
+best=min(route_length(x,start,position) for x in permutations(position)
+         if all(x.index(p)<x.index(k) for k,ps in pred.items() for p in ps))
+assert exact and math.isclose(route_length(order,start,position),best)
+assert order_workshops([1,2],start,position,{1:{2},2:{1}})==(None,False)
+large={i:(float(i%4),float(i//4),0) for i in range(15)}
+order,exact=order_workshops(large,start,large,{0:{10}})
+assert not exact and set(order)==set(large) and order.index(10)<order.index(0)
+route_snap={**snapshot_eng,"navigationObservation":{"system":{"name":"Sol","coordinates":[0,0,0]}}}
+def itinerary(entries,overrides=None,snap=route_snap,preference="local"):
+    av=assignment_view(entries,overrides or {},snap)
+    return engineer_preview(entries,av,snap,preference)
+r=itinerary([e1,e2])
+assert r["status"]=="preview" and r["origin"]=="Sol" and r["workshops"]==2
+assert r["vendors"]==[2] and not r["deferred"]
+assert sorted(i for s in r["stops"] for i,_ in s["jobs"])==[0,1,3]
+assert all(not flags for s in r["stops"] for _,flags in s["jobs"])
+assert r["coverExact"] and r["orderExact"]
+assert itinerary([e1],snap=snapshot_eng)["status"]=="no_position"
+# Pin the experimental to a different provider and place the starting point
+# near it; grade zero must still visit the grade provider before the effect.
+pin={e1["id"]+":grade":300090,e1["id"]+":experimental":300100}
+r=itinerary([e1],pin)
+assert [s["engineer"] for s in r["stops"]]==[300090,300100]
+assert [j[0] for s in r["stops"] for j in s["jobs"]]==[0,1]
+# Two opposite grade/effect dependencies force a revisit, never omit work.
+e3={**e1,"id":"3"*32}
+cyclic={e1["id"]+":grade":300090,e1["id"]+":experimental":300290,
+        e3["id"]+":grade":300290,e3["id"]+":experimental":300090}
+r=itinerary([e1,e3],cyclic)
+flat=[i for stop in r["stops"] for i,_ in stop["jobs"]]
+assert r["workshops"]==2 and len(r["stops"])==3 and not r["orderExact"]
+assert any("remote_region" in flags for stop in r["stops"] for _,flags in stop["jobs"])
+assert sorted(flat)==[0,1,2,3] and flat.index(0)<flat.index(1) and flat.index(2)<flat.index(3)
+assert any("rank_up" in flags for stop in r["stops"] for _,flags in stop["jobs"])
+assert any("blueprint_review" in flags for stop in r["stops"] for _,flags in stop["jobs"])
+blocked={**route_snap,"engineerProgress":{"status":"observed","rows":{
+    "300090":["barred",None,None],"300290":["invited",None,None],"300100":["unlocked",5,0]}}}
+r=itinerary([e1],{e1["id"]+":grade":300090},blocked)
+assert r["status"]=="no_visits" and r["deferred"]==[[0,"manual_barred"],[1,"blueprint_first"]]
+r=itinerary([e1],snap={**route_snap,"engineerProgress":None})
+assert r["workshops"]==1 and all("unknown" in flags for stop in r["stops"] for _,flags in stop["jobs"])
+remote_ready={**route_snap,"engineerProgress":{"status":"observed","rows":{
+    "300090":["unlocked",1,0],"300290":["unlocked",5,0]}}}
+r=itinerary([e1],snap=remote_ready)
+assert r["nearby"]=="Bubble / Witch Head" and r["stops"][0]["engineer"]==300090
+r=itinerary([e1],snap=remote_ready,preference="all")
+assert any(s["engineer"]==300290 for s in r["stops"]) and r["preference"]=="all"
+# Explicit route request does not write the store or activate navigation;
+# unchanged day-to-day frames preserve the preview, jumps mark it stale,
+# revisions and commander changes erase it entirely.
+with TemporaryDirectory() as d:
+    a=(5,"Route owner");ws=EngineeringWorkspace(d);ws.request({"kind":"open","sequence":1},a)
+    def route_send(kind,seq,**kw):
+        v=ws.view(a,route_snap)
+        return ws.request({"kind":kind,"sequence":seq,"scope":v["scope"],"revision":v["revision"],**kw},a)
+    assert route_send("create",2,name="Itinerary")
+    plan=ws.store["active"]
+    assert route_send("add",3,plan=plan,entry={k:v for k,v in e1.items() if k!="id"})
+    v=ws.view(a,route_snap);assert v["itinerary"] is None
+    assert not route_send("route",4,plan="f"*32,preference="local")
+    raw=owner_path(d,a[1]).read_bytes();rev=ws.store["revision"]
+    req={"kind":"route","sequence":5,"scope":v["scope"],"revision":rev,"plan":plan,"preference":"local"}
+    assert dec_eng(enc_eng(req))==req and ws.request(req,a)
+    for bad in ("near",False,[],None):
+        try:enc_eng({**req,"preference":bad});raise AssertionError("Invalid regional preference")
+        except ValueError:pass
+    v=ws.view(a,route_snap);r=v["itinerary"]
+    assert not r["stale"] and r["status"]=="preview"
+    assert owner_path(d,a[1]).read_bytes()==raw and ws.store["revision"]==rev
+    jumped={**route_snap,"navigationObservation":{"system":{"name":"New","coordinates":[1,2,3]}}}
+    assert ws.view(a,jumped)["itinerary"]=={**r,"stale":True}
+    assert ws.view(a,blocked)["itinerary"]=={**r,"stale":True}
+    assert ws.view(a,route_snap)["itinerary"]==r
+    assert ws.request({**req,"sequence":6},a)
+    v=ws.view(a,jumped);assert v["itinerary"]["origin"]=="New" and not v["itinerary"]["stale"]
+    assert route_send("rename",7,plan=plan,name="Changed")
+    assert ws.view(a,route_snap)["itinerary"] is None
+    assert ws.view((6,"Different"),route_snap)["itinerary"] is None
+    assert not ws.request(req,(6,"Different"))
+    assert ws.request({"kind":"close","sequence":8},(6,"Different")) and ws.view(a,route_snap) is None
+    assert set(Path(d).glob("*.json"))=={owner_path(d,a[1])}
+# The maximal Odyssey wishlist carries all 120 indexed tasks/vendor rows
+# with no duplicate whole entry objects or independent navigation writes.
+view["itinerary"]=itinerary(entries)
+max_frame=frame(snapshot,bridge,age=1,engineering=view)
+assert max_frame["engineering"]["status"]=="ready" and len(encode(max_frame))<=MAX_FRAME+1
+assert sum(len(s["jobs"]) for s in view["itinerary"]["stops"])+len(view["itinerary"]["vendors"])+len(view["itinerary"]["deferred"])==120
+print("Engineer itinerary optimization, dependencies, explicit local preview, stale origin/access, scope, and maximal frame passed")

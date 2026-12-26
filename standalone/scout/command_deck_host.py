@@ -509,15 +509,17 @@ def main(argv=None):
                 if seventh:
                     from engineering_planner import coverage
                     from engineer_assignment import assignment_view
+                    from engineer_route import preview as engineer_preview
                     entry={"id":"b"*32,"kind":"ship","equipment":"powerPlants","label":"6A <test>","quantity":1,
                            "from":0,"to":1,"blueprint":"PowerPlant_Armoured","rolls":[1,0,0,0,0],"mods":[],"existingSlots":0}
                     rows,_=coverage([entry],{"status":"ready","rows":[{"key":"wornshieldemitters","count":4}]},None)
+                    engineer_snap={"engineerProgress":{"status":"observed","updatedAt":"2026-10-01T12:00:00Z",
+                        "rows":{"300100":["unlocked",5,0]}},"navigationObservation":{"system":{"name":"Deciat","coordinates":[122.625,-0.8125,-47.28125]}}}
+                    assigned=assignment_view([entry],{},engineer_snap)
                     data["engineering"]={"status":"ready","scope":"c"*32,"revision":1,"owner":"Synthetic <test>",
                         "plans":[{"id":"a"*32,"name":"Test wishlist","count":1}],"active":"a"*32,"entries":[entry],
                         "rows":rows,"page":0,"total":1,"more":False,"merc":0,"covered":1,"short":0,"unknown":0,"result":None,
-                        "engineers":assignment_view([entry],{},{"engineerProgress":{"status":"observed",
-                            "updatedAt":"2026-10-01T12:00:00Z","rows":{"300100":["unlocked",5,0]}},
-                            "navigationObservation":{"system":{"coordinates":[122.625,-0.8125,-47.28125]}}})}
+                        "engineers":assigned,"itinerary":{**engineer_preview([entry],assigned,engineer_snap),"stale":False}}
                     window.run_js(script_for(data))
                     window.run_js("""(() => {
                       const id=x=>document.getElementById(x);
@@ -530,16 +532,20 @@ def main(argv=None):
                       const directory=id('eng-directory-rows').querySelectorAll('.eng-dir-row').length===38;
                       id('eng-dir-query').value='Deciat';id('eng-dir-query').dispatchEvent(new Event('input'));
                       const searched=id('eng-directory-rows').querySelectorAll('.eng-dir-row').length===1&&id('eng-directory-rows').textContent.includes('Felicity Farseer');
-                      const choice=id('eng-assignment-rows').querySelector('select');
+                      const choice=id('eng-assignment-rows').querySelector('select'),routeStop=id('eng-route-stops').querySelector('.eng-route-stop');
+                      const itinerary=routeStop&&routeStop.textContent.includes('Farseer Inc')&&routeStop.textContent.includes('6A <test>')&&
+                        id('eng-route-summary').textContent.includes('Estimated distance')&&id('eng-route-preview').textContent==='Recalculate itinerary';
                       id('eng-kind').value='suit';id('eng-kind').dispatchEvent(new Event('change'));
                       const suit=id('eng-equipment').options.length===3&&id('eng-mods').querySelectorAll('input').length>0;
                       id('eng-label').value='Draft item';const editor=id('eng-equipment');
                       window.renderScout({...model,engineering:{...model.engineering}});
-                      const stable=id('eng-label').value==='Draft item'&&id('eng-equipment')===editor&&id('eng-assignment-rows').querySelector('select')===choice;
+                      const stable=id('eng-label').value==='Draft item'&&id('eng-equipment')===editor&&id('eng-assignment-rows').querySelector('select')===choice&&id('eng-route-stops').querySelector('.eng-route-stop')===routeStop;
+                      window.renderScout({...model,engineering:{...model.engineering,itinerary:{...model.engineering.itinerary,stale:true}}});
+                      const stale=id('eng-route-status').textContent.includes('Preview out of date');
                       const saved=model;window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)
