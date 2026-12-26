@@ -475,6 +475,7 @@ class JournalReader:
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
+                        self.inventory.material_tracker.invalidate_continuity()
                         self.route.briefing.reset("unavailable")
                         self.route.clear_travel()
                         appending=False
@@ -501,6 +502,7 @@ class JournalReader:
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
+                        self.inventory.material_tracker.invalidate_continuity()
                         self.route.briefing.reset("unavailable")
                         self.route.clear_travel()
                         appending=False
@@ -517,6 +519,7 @@ class JournalReader:
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
+                        self.inventory.material_tracker.invalidate_continuity()
                         self.route.briefing.reset("unavailable")
                         self.route.clear_travel()
                         appending=False

@@ -11,6 +11,7 @@ from material_catalogue import CATALOGUE
 CATEGORIES=("raw","manufactured","encoded")
 LIMITS={1:300,2:250,3:200,4:150,5:100}
 MAX_ROWS=384
+MAX_STARTUP_SECONDS=300
 MAX_COUNT=2**31-1
 KEY=re.compile(r"[a-z0-9_]{1,100}\Z")
 MUTATIONS={"MaterialCollected","MaterialDiscarded","MaterialTrade","MissionCompleted","Synthesis",
@@ -53,6 +54,8 @@ class MaterialInventory:
         self.reset()
     def reset(self):
         self.owner=None
+        self.startup_at=None
+        self.startup_fid=None
         self.rows={}
         self.baseline=None
         self.seen=None
@@ -64,6 +67,11 @@ class MaterialInventory:
         self.status="review" if self.baseline else "waiting"
         self.reason=reason if self.baseline else None
         self._view=None
+    def invalidate_continuity(self):
+        # A missing journal record might have changed the inventory or
+        # started another session. A fresh complete snapshot can reconcile.
+        self.startup_at=self.startup_fid=None
+        self.review("Material journal continuity unverified")
     def _complete(self,event):
         result={}
         for cat in CATEGORIES:
@@ -126,11 +134,38 @@ class MaterialInventory:
     def observe(self,event,commander):
         kind=event.get("event")
         owner=commander.strip().casefold() if isinstance(commander,str) and commander.strip() else None
-        if owner!=self.owner or kind=="LoadGame":
+        if owner!=self.owner:
             self.reset();self.owner=owner
         if not owner:return
         if kind=="Shutdown":
             self.reset();return
+        if kind=="Commander":
+            # Live Elite writes Commander -> Materials -> LoadGame at
+            # login. Treat Commander as a new, owner-bound startup window,
+            # rather than discarding the new baseline at LoadGame.
+            self.reset();self.owner=owner
+            name=event.get("Name")
+            if isinstance(name,str) and name.strip().casefold()==owner:
+                self.startup_at=instant(event.get("timestamp"))
+                self.startup_fid=label(event.get("FID"))
+            return
+        if kind=="LoadGame":
+            when=instant(event.get("timestamp"))
+            baseline=instant(self.baseline)
+            name=event.get("Commander")
+            fid=label(event.get("FID"))
+            qualified=(self.status=="ready" and self.startup_at is not None
+                and baseline is not None and self.seen is not None and when is not None
+                and self.startup_at<=baseline<=self.seen<=when
+                and (when-self.startup_at).total_seconds()<=MAX_STARTUP_SECONDS
+                and isinstance(name,str) and name.strip().casefold()==owner
+                and (self.startup_fid is None or fid==self.startup_fid))
+            if not qualified:
+                self.reset();self.owner=owner
+            # Consume startup evidence exactly once. A later bare LoadGame
+            # must not inherit an old inventory, even for the same owner.
+            self.startup_at=self.startup_fid=None
+            return
         if kind!="Materials" and kind not in MUTATIONS:
             # Additional reward formats are not assumed to be understood.
             # Restrict this guard to explicit ship material payloads.
