@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 from ship_model import _extract_jump_model, _fuel_scoop_installed
+from engineer_progress import EngineerProgress
 from material_inventory import MaterialInventory
 from odyssey_inventory import OdysseyInventory
 
@@ -113,6 +114,7 @@ class ShipInventory:
     cargo_reference: dict | None = field(default=None, repr=False)
     material_tracker: MaterialInventory = field(default_factory=MaterialInventory, repr=False)
     odyssey_tracker: OdysseyInventory = field(default_factory=OdysseyInventory, repr=False)
+    engineer_tracker: EngineerProgress = field(default_factory=EngineerProgress, repr=False)
     # Presentation-only mothership hold; never substitutes for self.cargo.
     display_cargo: dict | None = field(default=None, repr=False)
     display_main: dict | None = field(default=None, repr=False)
@@ -126,6 +128,7 @@ class ShipInventory:
     def observe(self, event: dict, commander: str):
         self.material_tracker.observe(event,commander)
         self.odyssey_tracker.observe(event,commander)
+        self.engineer_tracker.observe(event,commander)
         self._observe_authoritative(event,commander)
         self._observe_display(event,commander)
 

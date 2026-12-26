@@ -731,3 +731,48 @@ with TemporaryDirectory() as tmp:
     add(second,startup_stock(7,9));assert raw_counts(reader.poll()["materialInventory"])["iron"]["count"]==9
     add(second,mat_event("Shutdown",8));assert reader.poll()["materialInventory"] is None
 print("Real-order startup materials: login baseline, one-use owner/FID window, re-login, gap and split replay passed")
+
+# Real-order EngineerProgress startup arrays, rank-only deltas, continuity
+# loss, actual journal replay and commander identity isolation.
+from engineer_progress import EngineerProgress
+summary=mat_event("EngineerProgress",1,Engineers=[
+    {"Engineer":"Felicity Farseer","EngineerID":300100,"Progress":"Unlocked","Rank":4,"RankProgress":20},
+    {"Engineer":"Domino Green","EngineerID":400002,"Progress":"Unlocked"},
+    {"Engineer":"Professor Palin","EngineerID":300220,"Progress":"Invited"},
+    {"Engineer":"Ram Tah","Rank":3},
+    {"Engineer":"Tod \"The Blaster\" McQuinn","EngineerID":300260,"Progress":"Known"}])
+t=EngineerProgress();t.observe(startup_commander(1),"Synthetic");t.observe(summary,"Synthetic")
+t.observe(startup_load(2),"Synthetic")
+v=t.snapshot();assert v["status"]=="observed" and v["rows"]["300100"]==["unlocked",4,20]
+assert v["rows"]["400002"]==["unlocked",None,None] and v["rows"]["300220"]==["invited",None,None]
+assert v["rows"]["300110"]==["unlocked",3,None] and v["rows"]["300260"][0]=="known"
+assert "300090" not in v["rows"]
+t.observe(mat_event("EngineerProgress",3,Engineer="Felicity Farseer",EngineerID=300100,Rank=5,RankProgress=0),"Synthetic")
+assert t.snapshot()["rows"]["300100"]==["unlocked",5,0]
+t.observe(mat_event("EngineerProgress",4,Engineer="Felicity Farseer",EngineerID=300220,Rank=5),"Synthetic")
+assert t.snapshot()["status"]=="review" and not t.snapshot()["rows"]
+t.observe(mat_event("EngineerProgress",5,Engineer="Domino Green",EngineerID=400002,Progress="Unlocked"),"Synthetic")
+assert t.snapshot()["status"]=="partial" and len(t.snapshot()["rows"])==1
+t.observe(startup_load(6),"Synthetic");assert not t.snapshot()["rows"]
+t=EngineerProgress();t.observe(startup_commander(1),"Synthetic");t.observe(summary,"Synthetic")
+t.observe(startup_load(2,fid="OtherFID"),"Synthetic");assert not t.snapshot()["rows"]
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);prefix="Journal."+base.strftime("%Y-%m-%dT%H%M%S")
+    first=root/(prefix+".01.log");second=root/(prefix+".02.log")
+    def append(path,*events):
+        with path.open("a",encoding="utf-8") as f:
+            for event in events:f.write(json.dumps(event)+"\n")
+    append(first,mat_event("Fileheader",0,gameversion="4.5.0.2",part=1),
+        startup_commander(1),summary,startup_load(2),mat_event("Location",3,StarSystem="Diaba",SystemAddress=12,StarPos=[0,0,0]))
+    reader=JournalReader(root);v=reader.poll()["engineerProgress"]
+    assert v["status"]=="observed" and v["rows"]["300100"][1]==4
+    append(second,mat_event("Fileheader",4,gameversion="4.5.0.2",part=2),
+        mat_event("EngineerProgress",5,EngineerID=300100,Rank=5))
+    v=reader.poll()["engineerProgress"];assert v["rows"]["300100"][1]==5 and len(v["rows"])==5
+    cold=JournalReader(root)
+    for _ in range(3):replayed=cold.poll()
+    assert replayed["engineerProgress"]==v
+    with second.open("a",encoding="utf-8") as f:f.write("invalid journal record\n")
+    v=reader.poll()["engineerProgress"];assert v["status"]=="review" and not v["rows"]
+    append(second,mat_event("Shutdown",7));assert reader.poll()["engineerProgress"] is None
+print("EngineerProgress startup qualification, rank-only updates, partial data, identity and split continuity passed")

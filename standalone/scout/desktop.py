@@ -242,7 +242,7 @@ class Desktop:
                     surface_directory=self.directory)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
-                self.dev_bridge.publish({k:v for k,v in published.items() if k not in ("materialInventory","odysseyInventory")})
+                self.dev_bridge.publish({k:v for k,v in published.items() if k not in ("materialInventory","odysseyInventory","engineerProgress")})
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key,value in display_snapshot(snapshot).items():
             if key in self.labels:
@@ -836,7 +836,7 @@ class Desktop:
                     # Optional cache work never interferes with journal capture.
                     pass
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory")})
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress")})
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:

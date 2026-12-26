@@ -1316,3 +1316,85 @@ publisher.engineering_requests=Queue(maxsize=1);publisher.engineering_gate=Engin
 publisher._read_actions()
 assert publisher.engineering_requests.get_nowait()==request and publisher.actions.get_nowait()=="updates"
 print("Engineering recipe coverage, live inventory unknown/mission handling, private wishlist storage, stale revisions and independent local request plane passed")
+
+# Engineer task mapping, observed-access recommendations, local override
+# persistence, and bounded active-only frame. No route side effects.
+from engineer_catalogue import DATA as ED
+from engineer_assignment import tasks,assignment_view,eligible,task_id,progress_view
+from engineering_planner import validate_request as engineering_request
+assert len(ED["engineers"])==38 and sum(e["kind"]=="ship" for e in ED["engineers"].values())==25
+assert sum(e["kind"]=="odyssey" for e in ED["engineers"].values())==13
+assert all(len(e["xyz"])==3 and e["station"] and e["system"] for e in ED["engineers"].values())
+for group,menu in ENG["groups"].items():
+    for bp in menu["blueprints"]:
+        for grade in ENG["blueprints"][bp]["grades"]:
+            choices=ED["shipGrades"][group][bp][grade]
+            assert choices and all(str(e) in ED["engineers"] for e in choices),(group,bp,grade)
+    for effect in menu["experimentals"]:
+        assert effect in ED["experimentals"][group]
+        if (group,effect)!=("multiCannons","special_phasing_sequence"):
+            assert ED["experimentals"][group][effect]
+assert ED["shipGrades"]["guardianPowerPlants"]["GuardianModule_Sturdy"]["1"]==[300110]
+assert ED["shipGrades"]["fuelScoops"]["FuelScoop_Efficiency"]["5"]==[300150]
+assert set(ED["shipGrades"]["pulseLasers"]["PulseLaser_ThermalPlasmaConversion"]["5"])=={300030,300280}
+assert all(ED["ody"][mod] for mod in ENG["modifications"])
+e1={"id":"1"*32,**ship_entry,"to":5,"rolls":[1,2,3,4,5]}
+e2={"id":"2"*32,**suit_entry}
+snapshot_eng={"engineerProgress":{"status":"observed","updatedAt":"2026-01-01T00:00:00Z","rows":{
+    "300090":["unlocked",5,0],"300290":["unlocked",4,15],"300100":["unlocked",1,0],
+    "400001":["unlocked",None,None],"400004":["invited",None,None]}},
+    "navigationObservation":{"system":{"coordinates":[0,0,0]}}}
+v=assignment_view([e1,e2],{},snapshot_eng)
+grade,experimental,vendor,mod=v["work"]
+assert set(grade["options"])=={300090,300290}
+assert grade["suggested"]==300090 and experimental["suggested"]==300090
+assert vendor["work"]=="vendor" and vendor.get("suggested") is None and vendor["options"]==[]
+assert mod["suggested"]==400001 and set(mod["options"])=={400001,400004,400011}
+assert eligible(v["progress"],300290,5)=="rank_up" and eligible(v["progress"],400004)=="invited"
+assert eligible(v["progress"],300010,3)=="unknown"
+assert assignment_view([e1],{task_id(grade):300290},snapshot_eng)["work"][0]["selected"]==300290
+assert assignment_view([e1],{task_id(grade):300100},snapshot_eng)["work"][0].get("selected") is None
+assert progress_view({"engineerProgress":{"status":"review","rows":{"300090":["unlocked",5,0]}}})==({},None)
+with TemporaryDirectory() as d:
+    owner=(5,"Engineer test");workspace=EngineeringWorkspace(d)
+    workspace.request({"kind":"open","sequence":1},owner)
+    def send(kind,seq,**extra):
+        v=workspace.view(owner,snapshot_eng)
+        return workspace.request({"kind":kind,"sequence":seq,"scope":v["scope"],"revision":v["revision"],**extra},owner)
+    assert send("create",2,name="Assignment test")
+    plan=workspace.store["active"]
+    assert send("add",3,plan=plan,entry={k:v for k,v in e1.items() if k!="id"})
+    view=workspace.view(owner,snapshot_eng)
+    task=view["engineers"]["work"][0]
+    key=task_id(task)
+    assert not send("assign",4,plan=plan,task=key,engineer=300100)
+    assert send("assign",5,plan=plan,task=key,engineer=300290)
+    assert workspace.view(owner,snapshot_eng)["engineers"]["work"][0]["selected"]==300290
+    restart=EngineeringWorkspace(d);restart.request({"kind":"open","sequence":1},owner)
+    assert restart.view(owner,snapshot_eng)["engineers"]["work"][0]["selected"]==300290
+    assert send("assign",6,plan=plan,task=key,engineer=None)
+    assert workspace.view(owner,snapshot_eng)["engineers"]["work"][0].get("selected") is None
+    assert send("assign",7,plan=plan,task=key,engineer=300290)
+    assert send("edit",8,plan=plan,item=task["item"],entry={k:v for k,v in e1.items() if k!="id"})
+    assert workspace.view(owner,snapshot_eng)["engineers"]["work"][0].get("selected") is None
+    assert workspace.view((6,"Other"),snapshot_eng)["engineers"]["work"]==[]
+    # Renderer frame carries only bounded work/provider IDs and observed rows.
+    assert "engineers" in material_catalogue() and "shipGrades" not in material_catalogue()
+for bad in (True,300999,"300090"):
+    try:engineering_request({"kind":"assign","sequence":1,"scope":"a"*32,"revision":0,
+         "plan":"b"*32,"task":"1"*32+":grade","engineer":bad});raise AssertionError("Invalid engineer identity")
+    except ValueError:pass
+print("Engineer directory, recipe-specific grades, access state, Odyssey vendor tasks and saved compatible overrides passed")
+# A maximal Odyssey wishlist (five work units each) with worst-case
+# Unicode labels remains inside the existing Deck frame budget.
+fixture={**suit_entry,"label":"😀"*70,"quantity":20,"to":5,
+    "mods":["suit_increasedmeleedamage","suit_adsmovementspeed","suit_improvedarmourrating","suit_improvedradar"]}
+entries=[{"id":str(i).zfill(32),**fixture} for i in range(24)]
+rows,coins=coverage(entries,{},{});view={"status":"ready","scope":"a"*32,"revision":1,"owner":"Wolf",
+    "plans":[{"id":str(i).zfill(32),"name":"😀"*70,"count":24} for i in range(12)],"active":"0"*32,
+    "entries":entries,"rows":rows[:40],"page":0,"total":len(rows),"more":False,"merc":coins,"covered":0,
+    "short":0,"unknown":len(rows),"result":None,"engineers":assignment_view(entries,{},snapshot_eng)}
+assert len(view["engineers"]["work"])==120
+max_frame=frame(snapshot,bridge,age=1,engineering=view)
+assert max_frame["engineering"]["status"]=="ready" and len(encode(max_frame))<=MAX_FRAME+1
+print("Maximal 120-work-item planner remains within the local frame budget")

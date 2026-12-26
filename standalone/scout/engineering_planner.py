@@ -14,6 +14,7 @@ import secrets
 from tempfile import NamedTemporaryFile
 from time import monotonic
 from engineering_catalogue import DATA,NOTICE
+from engineer_assignment import static_directory,tasks,task_id,engineer_id,assignment_view,MAX_ASSIGNMENTS
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -25,7 +26,7 @@ PAGE_SIZE=40
 ID=re.compile(r"[a-f0-9]{32}\Z")
 MAX_REVISION=2**53-1
 MESSAGE={"create":"Wishlist created","select":"Wishlist selected","rename":"Wishlist renamed",
-         "delete":"Wishlist deleted","add":"Upgrade added","edit":"Upgrade updated","remove":"Upgrade removed"}
+         "delete":"Wishlist deleted","add":"Upgrade added","edit":"Upgrade updated","remove":"Upgrade removed","assign":"Engineer choice saved"}
 
 def identifier(v):
     return isinstance(v,str) and ID.fullmatch(v) is not None
@@ -47,7 +48,7 @@ def material_name(domain,key):
 
 def material_catalogue():
     """Static menu delivered once to the isolated renderer, not the fast frame."""
-    return {**{k:DATA[k] for k in ("revision","groups","blueprints","experimentals","equipment","modifications","omittedSpecialBlueprints")},"notice":NOTICE}
+    return {**{k:DATA[k] for k in ("revision","groups","blueprints","experimentals","equipment","modifications","omittedSpecialBlueprints")},"notice":NOTICE,**static_directory()}
 
 def validate_entry(value):
     if not isinstance(value,dict):raise ValueError("entry")
@@ -132,10 +133,10 @@ def validate_request(v):
     if kind in ("open","close"):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
-    if kind not in ("create","select","rename","delete","add","edit","remove","page"):raise ValueError("kind")
+    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign"):raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
-           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"}}[kind]
+           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
     for k in ("plan","item"):
@@ -145,6 +146,11 @@ def validate_request(v):
     if "name" in extra:r["name"]=clean(v["name"])
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
     if "page" in extra:r["page"]=number(v["page"],0,100)
+    if kind=="assign":
+        task=v["task"];engineer=v["engineer"]
+        if not isinstance(task,str) or not re.fullmatch(r"[a-f0-9]{32}:[a-z0-9_]{1,70}",task):raise ValueError("task identity")
+        if engineer is not None and not engineer_id(engineer):raise ValueError("engineer identity")
+        r.update(task=task,engineer=engineer)
     return r
 
 def encode_request(v):
@@ -175,13 +181,20 @@ def validated_store(v):
     if not isinstance(v["plans"],list) or len(v["plans"])>MAX_PLANS:raise ValueError("plans")
     ids=set()
     for p in v["plans"]:
-        if not isinstance(p,dict) or set(p)!={"id","name","entries"} or not identifier(p["id"]) or p["id"] in ids:raise ValueError("plan")
+        if not isinstance(p,dict) or set(p) not in ({"id","name","entries"},{"id","name","entries","assignments"}) or not identifier(p["id"]) or p["id"] in ids:raise ValueError("plan")
         ids.add(p["id"]);clean(p["name"])
         if not isinstance(p["entries"],list) or len(p["entries"])>MAX_ENTRIES:raise ValueError("entries")
         seen=set()
         for e in p["entries"]:
             if not isinstance(e,dict) or not identifier(e.get("id")) or e["id"] in seen:raise ValueError("item")
             seen.add(e["id"]);validate_entry({k:v for k,v in e.items() if k!="id"})
+        # Older wishlists have no assignments field. A removed catalogue
+        # provider is ignored by the projection; preserve the underlying plan.
+        assigned=p.get("assignments",{})
+        if not isinstance(assigned,dict) or len(assigned)>MAX_ASSIGNMENTS:raise ValueError("assignments")
+        if any(not isinstance(k,str) or not re.fullmatch(r"[a-f0-9]{32}:[a-z0-9_]{1,70}",k)
+               or k.split(":")[0] not in seen or type(v) is not int or not 0<v<2**53 for k,v in assigned.items()):
+            raise ValueError("assignment")
     if v["active"] not in ids and not(v["active"] is None and not ids):raise ValueError("active")
     return v
 
@@ -210,9 +223,11 @@ class EngineeringWorkspace:
         self.root=Path(root);self.visible=False;self.identity=None;self.token=None
         self.store=None;self.error=False;self.page=0;self.result=None
         self._cached=None;self._cache_inputs=None
+        self._assignment_cache=None;self._assignment_inputs=None
     def invalidate(self):
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
+        self._assignment_cache=self._assignment_inputs=None
     def synchronize(self,identity):
         if identity==self.identity:return
         self.invalidate()
@@ -244,12 +259,23 @@ class EngineeringWorkspace:
                 elif kind=="rename":plan["name"]=r["name"]
                 elif kind=="delete":
                     plans.remove(plan);data["active"]=plans[0]["id"] if plans else None
+                elif kind=="assign":
+                    task=next((x for x in tasks(plan["entries"]) if task_id(x)==r["task"]),None)
+                    if task is None or task["work"]=="vendor":raise ValueError("work unavailable")
+                    assigned=plan.setdefault("assignments",{})
+                    if r["engineer"] is None:assigned.pop(r["task"],None)
+                    elif r["engineer"] in task["options"]:assigned[r["task"]]=r["engineer"]
+                    else:raise ValueError("incompatible engineer")
                 elif kind=="add":
                     if len(plan["entries"])>=MAX_ENTRIES:raise ValueError("Upgrade limit reached")
                     plan["entries"].append({"id":secrets.token_hex(16),**r["entry"]})
                 else:
                     item=next((e for e in plan["entries"] if e["id"]==r["item"]),None)
                     if item is None:raise ValueError("Upgrade unavailable")
+                    assigned=plan.get("assignments")
+                    if isinstance(assigned,dict):
+                        for key in list(assigned):
+                            if key.startswith(item["id"]+":"):assigned.pop(key)
                     if kind=="remove":plan["entries"].remove(item)
                     elif kind=="edit":plan["entries"][plan["entries"].index(item)]={"id":item["id"],**r["entry"]}
                 data["revision"]+=1
@@ -274,10 +300,19 @@ class EngineeringWorkspace:
         if self._cached is None or self._cache_inputs!=inputs:
             self._cached=coverage(entries,ship,ody);self._cache_inputs=inputs
         rows,coins=self._cached
+        # Recalculate only on actual plan, location or engineer evidence change.
+        snap=snapshot or {}
+        nav=snap.get("navigationObservation")
+        system=nav.get("system") if isinstance(nav,dict) else None
+        position=system.get("coordinates") if isinstance(system,dict) else None
+        assignment_inputs=(data["revision"],snap.get("engineerProgress"),position)
+        if self._assignment_cache is None or self._assignment_inputs!=assignment_inputs:
+            self._assignment_cache=assignment_view(entries,p.get("assignments",{}) if p else {},snap)
+            self._assignment_inputs=assignment_inputs
         page=min(self.page,max(0,(len(rows)-1)//PAGE_SIZE));self.page=page
         return {"status":"ready","scope":self.token,"revision":data["revision"],"owner":identity[1],
                 "plans":[{"id":x["id"],"name":x["name"],"count":len(x["entries"])} for x in data["plans"]],
                 "active":data["active"],"entries":entries,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
                 "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
                 "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
-                "unknown":sum(r["missing"] is None for r in rows),"result":self.result}
+                "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache}
