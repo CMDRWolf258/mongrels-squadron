@@ -650,6 +650,7 @@ def display_game_label(kind,value):
 
 APP_VERSION = "0.18.81"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
+SCOUT_MATERIALS_URL = "http://127.0.0.1:43857/v1/materials"
 SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
 SCOUT_CARGO_PRIORITY_URL = "http://127.0.0.1:43857/v1/cargo-priority"
@@ -10105,6 +10106,33 @@ class MongrelHudApp:
             return None
         return {k: v for k, v in cue.items() if k != "atMonotonic"}
 
+    def material_inventory(self):
+        # Demand-only private inventory: no additional data in the fast
+        # overlay/state transport, no external provider, no write authority.
+        def scope():
+            with self.lock:
+                sc=self.snapshot.data
+                if (not self.snapshot.connected or not isinstance(sc,dict)
+                        or sc.get("source")!="standalone-scout-hud-compatibility"
+                        or "materialInventory" not in (sc.get("supportedCapabilities") or [])
+                        or not isinstance(sc.get("sessionId"),str) or not sc.get("commander")):
+                    return None
+                return sc["sessionId"],sc["commander"]
+        expected=scope()
+        if expected is None:return {"ok":False,"error":"material_inventory_unavailable"}
+        try:
+            with urllib.request.urlopen(SCOUT_MATERIALS_URL,timeout=1.0) as response:
+                raw=response.read(128*1024+1)
+            if len(raw)>128*1024:return {"ok":False,"error":"material_inventory_unavailable"}
+            result=json.loads(raw)
+            if (not isinstance(result,dict) or result.get("ok") is not True
+                    or result.get("sessionId")!=expected[0] or scope()!=expected
+                    or not isinstance(result.get("inventory"),dict)):
+                return {"ok":False,"error":"material_inventory_unavailable"}
+            return {"ok":True,"sessionId":expected[0],"inventory":result["inventory"]}
+        except (OSError,ValueError,TypeError,RecursionError):
+            return {"ok":False,"error":"material_inventory_unavailable"}
+
     def data_display(self, force=False, target=False):
         # Only the paired Data Display tab calls this. Never query Spansh
         # from the regular 1-second controller state polling endpoint.
@@ -13735,6 +13763,15 @@ def make_handler(app: MongrelHudApp):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+                return
+            if path == "/api/material-inventory":
+                if not self.authorized():
+                    self.send_json({"ok":False,"error":"pair_required"},401)
+                    return
+                if urlparse(self.path).query:
+                    self.send_json({"ok":False,"error":"invalid_material_query"},400)
+                    return
+                self.send_json(app.material_inventory())
                 return
             if path == "/api/data-display":
                 if not self.authorized():

@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -1873,3 +1873,52 @@ console.log("✓ New relevant squad observation refreshes cached display without
   assert.doesNotMatch(target(),/Pneuma|Shipyard/);
 }
 console.log("✓ Selected fleet carrier identity, observed services, isolated construction requirements and target scope");
+
+
+{
+  const h=harness(),c=h.controller,session="a".repeat(32);
+  const sc={source:"standalone-scout-hud-compatibility",sessionId:session,commander:"Synthetic",supportedCapabilities:["materialInventory"],system:{name:"Diaba",address:"123"}};
+  const rows=[
+    {key:"iron",name:"Iron",category:"raw",grade:1,count:30,capacity:300},
+    {key:"carbon",name:"Carbon",category:"raw",grade:1,count:0,capacity:300},
+    {key:"gridresistors",name:"Grid Resistors",category:"manufactured",grade:1,count:300,capacity:300},
+    {key:"future",name:"Future Part",category:"manufactured",grade:null,count:2,capacity:null},
+    {key:"wake",name:"Wake Data",category:"encoded",grade:5,count:55,capacity:100}
+  ];
+  const report={status:"ready",updatedAt:new Date().toISOString(),rows};
+  assert.equal(c.materialValid(report),true);
+  assert.equal(c.materialValid({...report,rows:[rows[0],rows[0]]}),false);
+  assert.equal(c.materialValid({...report,rows:[{...rows[0],count:-1}]}),false);
+  assert.equal(c.materialStock(rows[0]),"Low");assert.equal(c.materialStock(rows[2]),"Full");
+  assert.equal(c.materialStock(rows[3]),"Unknown");
+  assert.equal(c.materialFilterRows(rows,"Raw",["1"],["Low"],"","name")[0].key,"iron");
+  assert.equal(c.materialFilterRows(rows,"All",["5"],["Stocked"],"wake","grade").length,1);
+  c.setState({connected:true,scout:sc});
+  c.setDataReport({name:"Diaba",address:"123",status:"available",fetchedAt:Date.now()/1000,data:{}});
+  assert.equal(h.requests.filter(r=>r.path==="/api/material-inventory").length,0);
+  h.node("materialReset").onclick();
+  c.setDataModule("Ops","materials");
+  assert.equal(h.node("dataNativeMaterials").parentNode,h.node("dataModuleHostOps"));
+  let req=h.requests.find(r=>r.path==="/api/material-inventory");assert.ok(req);
+  h.respond(req,null,{ok:true,sessionId:session,inventory:report});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.match(h.node("materialRows").innerHTML,/Grid Resistors/);
+  assert.match(h.node("materialRows").innerHTML,/300<small> \/ 300/);
+  h.node("materialCatRaw").onclick();assert.match(h.node("materialRows").innerHTML,/Iron/);
+  assert.doesNotMatch(h.node("materialRows").innerHTML,/Grid Resistors/);
+  h.node("materialStockEmpty").checked=false;h.node("materialStockEmpty").onchange();
+  assert.doesNotMatch(h.node("materialRows").innerHTML,/Carbon/);
+  h.node("materialReset").onclick();
+  h.node("materialSearch").value="future";h.node("materialSearch").oninput();
+  assert.match(h.node("materialRows").innerHTML,/Future Part/);assert.doesNotMatch(h.node("materialRows").innerHTML,/Grid Resistors/);
+  c.setState({connected:true,scout:{...sc,sessionId:"b".repeat(32)}});
+  c.renderMaterials();
+  assert.equal(h.node("materialRows").innerHTML,"");
+  req=h.requests.filter(r=>r.path==="/api/material-inventory").at(-1);
+  h.respond(req,null,{ok:true,sessionId:session,inventory:report});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(h.node("materialRows").innerHTML,"");
+  c.setState({connected:false,scout:sc});c.renderMaterials();
+  assert.match(h.node("materialStatus").textContent,/Scout disconnected/);
+}
+console.log("✓ Engineering materials: demand-only private reads, independent module, grades, quantity filters, search and scope");

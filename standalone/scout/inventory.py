@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 from ship_model import _extract_jump_model, _fuel_scoop_installed
+from material_inventory import MaterialInventory
 
 MAX_SIDECAR = 256 * 1024
 MAX_ROWS = 1000
@@ -109,6 +110,7 @@ class ShipInventory:
     cargo: dict | None = None
     materials: dict | None = None
     cargo_reference: dict | None = field(default=None, repr=False)
+    material_tracker: MaterialInventory = field(default_factory=MaterialInventory, repr=False)
     # Presentation-only mothership hold; never substitutes for self.cargo.
     display_cargo: dict | None = field(default=None, repr=False)
     display_main: dict | None = field(default=None, repr=False)
@@ -120,6 +122,7 @@ class ShipInventory:
         self.cargo_reference = None
 
     def observe(self, event: dict, commander: str):
+        self.material_tracker.observe(event,commander)
         self._observe_authoritative(event,commander)
         self._observe_display(event,commander)
 

@@ -103,7 +103,7 @@ def check():
         # Supply just the document and the paired local command response. No network access.
         page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                    body=HTML.replace("load();setInterval(load,1000);",
-                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report}};")) if
+                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report},renderMaterials,materialScopeTest(session,connected){state.scout.sessionId=session;state.connected=connected;materialAttempt=0;renderMaterials()}};")) if
                    route.request.resource_type == "document" else route.abort())
         page.goto("http://localhost:43858/")
         page.evaluate("""summary=>{
@@ -207,6 +207,69 @@ def check():
                 assert label in result["text"], (label,result)
             assert "2026-12-25 22:42:09 UTC" not in result["text"], result
             assert result["unchanged"] and not result["over"] and result["rows"], result
+        # Exercise the actual paired Materials module, including touch
+        # categories, filter boxes, stable DOM, narrow/expanded geometry and
+        # stale/different-session reply isolation. No live network.
+        page.set_viewport_size({"width":1024,"height":768})
+        page.evaluate("""()=>{
+            let system={name:"Test system",address:"123"};
+            window.presentationTest.setSourceFixture({connected:true,scout:{source:"standalone-scout-hud-compatibility",sessionId:"a".repeat(32),
+                commander:"Synthetic",supportedCapabilities:["materialInventory"],system}},null);
+            window.materialCalls=0;
+            window.materialFixture={status:"ready",updatedAt:new Date().toISOString(),rows:[
+              {key:"iron",name:"Iron",category:"raw",grade:1,count:30,capacity:300},
+              {key:"carbon",name:"Carbon",category:"raw",grade:1,count:0,capacity:300},
+              {key:"gridresistors",name:"Grid Resistors",category:"manufactured",grade:1,count:300,capacity:300},
+              {key:"wake",name:"Datamined Wake Exceptions",category:"encoded",grade:5,count:50,capacity:100},
+              {key:"new_part",name:"Uncatalogued Future Material",category:"manufactured",grade:null,count:2,capacity:null}
+            ]};
+            window.fetch=async (path,options)=>{
+                if(path==="/api/material-inventory"){
+                    materialCalls++;
+                    return {ok:true,json:async()=>({ok:true,sessionId:"a".repeat(32),inventory:materialFixture})};
+                }
+                return {ok:true,json:async()=>({})};
+            };
+        }""")
+        page.tap("#dataTabButton")
+        page.tap("#dataLayoutOpen")
+        page.select_option("#dataModuleOps","materials")
+        page.tap("#dataLayoutClose")
+        page.wait_for_selector("#materialRows .material-line")
+        assert page.locator("#materialRows .material-line").count()==5
+        assert page.locator("#materialSummary").inner_text()=="5 / 5 types · 1 full"
+        page.tap("#dataExpandOps")
+        page.tap("#materialCatRaw")
+        assert page.locator("#materialRows .material-line").count()==2
+        page.tap("#materialFilters summary")
+        page.uncheck("#materialStockEmpty")
+        assert page.locator("#materialRows .material-line").count()==1
+        assert "Iron" in page.locator("#materialRows").inner_text()
+        page.uncheck("#materialGrade1")
+        assert "No materials match" in page.locator("#materialRows").inner_text()
+        page.tap("#materialReset")
+        page.tap("#materialFilters summary")
+        page.fill("#materialSearch","grid")
+        assert page.locator("#materialRows .material-line").count()==1
+        assert "Grid Resistors" in page.locator("#materialRows").inner_text()
+        assert "300 / 300" in page.locator("#materialRows").inner_text()
+        page.evaluate("()=>{window.materialRowBefore=document.querySelector('#materialRows .material-line');window.presentationTest.renderMaterials()}")
+        assert page.evaluate("materialRowBefore===document.querySelector('#materialRows .material-line')")
+        assert page.locator("#materialSearch").input_value()=="grid"
+        for width,height in [(320,768),*SIZES]:
+            page.set_viewport_size({"width":width,"height":height})
+            assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
+                document.querySelector('#dataNativeMaterials').scrollWidth<=document.querySelector('#dataNativeMaterials').clientWidth+1"""),(width,height)
+        page.set_viewport_size({"width":1024,"height":768})
+        page.evaluate("()=>{window.presentationTest.materialScopeTest('b'.repeat(32),true)}")
+        assert page.locator("#materialRows .material-line").count()==0
+        page.wait_for_function("document.querySelector('#materialStatus').textContent.includes('unavailable')")
+        page.evaluate("()=>{window.presentationTest.materialScopeTest('b'.repeat(32),false)}")
+        assert "Scout disconnected" in page.locator("#materialStatus").inner_text()
+        page.tap("#hudTabButton")
+        page.evaluate("()=>{window.materialCallsBefore=materialCalls;window.presentationTest.materialScopeTest('b'.repeat(32),true)}")
+        assert page.evaluate("materialCalls===materialCallsBefore")
+        print("Materials panel: category, grade/stock filters, search, capacity, stable DOM, responsive layout, scope and demand-only reads passed.")
         assert not errors, errors
         check_overlay_layout(browser)
         browser.close()

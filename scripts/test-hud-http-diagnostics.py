@@ -53,6 +53,36 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.app = hud.MongrelHudApp(hud.LocalStore(Path(self.temp.name) / "state.json"), "")
         self.app.snapshot = hud.ScoutSnapshot(json.loads(json.dumps(STATE)), True, "")
 
+    def test_material_inventory_is_paired_read_only_and_session_matched(self):
+        scout={"source":"standalone-scout-hud-compatibility","commander":"Synthetic",
+               "sessionId":"a"*32,"supportedCapabilities":["materialInventory"]}
+        self.app.snapshot=hud.ScoutSnapshot(scout,True,"")
+        material={"status":"ready","rows":[{"key":"iron","count":5}]}
+        response={"ok":True,"sessionId":scout["sessionId"],"inventory":material}
+        handler=object.__new__(hud.make_handler(self.app))
+        handler.path="/api/material-inventory"
+        sent=[];handler.send_json=lambda payload,status=200:sent.append((payload,status))
+        handler.authorized=lambda:False
+        with patch.object(hud.urllib.request,"urlopen",return_value=Response(response)) as req:
+            handler.do_GET()
+            self.assertEqual(sent.pop()[1],401);req.assert_not_called()
+            handler.authorized=lambda:True
+            handler.do_GET()
+            self.assertEqual(sent.pop(),(response,200))
+            self.assertEqual(req.call_args.args[0],hud.SCOUT_MATERIALS_URL)
+        with patch.object(hud.urllib.request,"urlopen",return_value=Response({**response,"sessionId":"b"*32})):
+            self.assertFalse(self.app.material_inventory()["ok"])
+        def changed(*args,**kwargs):
+            self.app.snapshot=hud.ScoutSnapshot({**scout,"commander":"Other"},True,"")
+            return Response(response)
+        with patch.object(hud.urllib.request,"urlopen",side_effect=changed):
+            self.assertFalse(self.app.material_inventory()["ok"])
+        self.app.snapshot=hud.ScoutSnapshot(scout,False,"")
+        with patch.object(hud.urllib.request,"urlopen") as req:
+            self.assertFalse(self.app.material_inventory()["ok"]);req.assert_not_called()
+        handler.path="/api/material-inventory?scope=anything"
+        handler.do_GET();self.assertEqual(sent.pop()[1],400)
+
     def test_http_failure_retains_bridge_and_upstream_without_private_details(self):
         with patch.object(hud.urllib.request, "urlopen", side_effect=bridge_failure(hud.MINING_CENTERS_URL)):
             with self.assertRaises(hud.HudRequestError) as caught:
