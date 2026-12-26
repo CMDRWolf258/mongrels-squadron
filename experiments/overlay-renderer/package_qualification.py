@@ -22,7 +22,7 @@ from PySide6.QtWebEngineCore import QWebEngineSettings
 def main():
     if len(sys.argv)!=2 or not getattr(sys,"frozen",False): return 2
     report=Path(sys.argv[1])
-    result={"ok":False,"packaged":True,"templates":[],"rendered":[]}
+    result={"ok":False,"packaged":True,"templates":[],"rendered":[],"statusChrome":{}}
     try:
         result["runtime"]=runtime_versions()
         assert result["runtime"]["pyside"] and result["runtime"]["qt"]
@@ -71,7 +71,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","target"):
+            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","orderAlerts","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()
@@ -97,11 +97,36 @@ def main():
                 studio.page.runJavaScript("""JSON.stringify({
                     appearance:document.documentElement.dataset.appearance,
                     sections:[...document.querySelectorAll('section[aria-label]')].filter(e=>!e.hidden).map(e=>e.getAttribute('aria-label')),
-                    synthetic:document.body.textContent.includes('SYNTHETIC')
+                    synthetic:document.body.textContent.includes('SYNTHETIC'),
+                    chrome:(()=>{
+                        const section=document.querySelector('section[aria-label]:not([hidden])');
+                        const chip=section?.querySelector('header .status,header .state,.head #state');
+                        if(!chip)return {ok:false,missing:true};
+                        const original=chip.textContent,tone=chip.dataset.tone,warning=chip.getAttribute('data-warning');
+                        const before=chip.getBoundingClientRect(),panel=section.getBoundingClientRect();
+                        const padded=parseFloat(getComputedStyle(chip).paddingLeft)>0;
+                        chip.removeAttribute('data-warning');
+                        const states=[['OFFLINE','neutral'],['CURRENT','live'],['REFUEL REQUIRED','attention'],['ARRIVED','positive']];
+                        const colors=new Set();
+                        const matched=states.every(([label,expected])=>{
+                            writeOverlayText(chip,label);
+                            colors.add(getComputedStyle(chip).color);
+                            return chip.dataset.tone===expected&&chip.textContent===label;
+                        });
+                        writeOverlayText(chip,original);
+                        if(warning!==null)chip.setAttribute('data-warning',warning);
+                        return {ok:!!original&&tone===overlayStatusTone(original)&&matched&&colors.size===4&&padded,
+                            label:original,tone,within:before.right<=panel.right+1&&before.left>=panel.left-1};
+                    })()
                 })""",0,done)
                 if not values: loop.exec()
                 timer.stop()
-                assert values and json.loads(values[0])=={"appearance":"standard","sections":[TEMPLATES[key][1]],"synthetic":True}
+                assert values
+                observed=json.loads(values[0])
+                chrome=observed.pop("chrome")
+                assert observed=={"appearance":"standard","sections":[TEMPLATES[key][1]],"synthetic":True},observed
+                assert chrome["ok"] and chrome["within"],(key,chrome)
+                result["statusChrome"][key]=chrome
                 if key in ("bounties","target"):
                     values.clear()
                     test_script = """JSON.stringify({
