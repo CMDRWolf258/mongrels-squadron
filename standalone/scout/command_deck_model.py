@@ -157,6 +157,10 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         system,mapping(mapping(snapshot).get("observation")).get("timestamp"))
     tactical=tactical_projection(mapping(snapshot).get("navigationMap") if nav_scope else None,
         system,briefing,mapping(mapping(snapshot).get("observation")).get("timestamp"))
+    if nav_scope and tactical["status"]!="unavailable":
+        from map_intelligence import project as project_map_intelligence
+        tactical["intelligence"]=project_map_intelligence(mapping(snapshot).get("navigationMap"),
+            tactical,system,mapping(snapshot).get("hudObservation"),mapping(mapping(snapshot).get("observation")).get("timestamp"))
     result={"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
             "commander":label(view["commander"]),"ship":label(view["ship"]),"system":label(view["system"]),
             "health":label(view["health"][0]),"tone":label(view["health"][1]),
@@ -178,6 +182,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
             # The map is optional. Shed its geometry before displacing any
             # existing qualified records or briefing.
+            if result["navigationMap"].get("intelligence"):
+                result["navigationMap"]["intelligence"].pop()
+                continue
             if result["navigationMap"].get("overview") is not None:
                 result["navigationMap"]["overview"]=None
                 continue

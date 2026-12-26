@@ -66,11 +66,12 @@ with TemporaryDirectory() as folder:
     from unittest.mock import patch
     original=frame(snap,None,age=1)
     size=len(encode(original))-1
-    with patch.object(command_deck_model,"MAX_FRAME",size-100):
+    intel_size=len(json.dumps(original["navigationMap"]["intelligence"],ensure_ascii=True,separators=(",",":")).encode("ascii"))-2
+    with patch.object(command_deck_model,"MAX_FRAME",size-intel_size-100):
         reduced=frame(snap,None,age=1)
         assert reduced["navigationMap"]["overview"] is None
         assert reduced["navigationMap"]["route"]==tactical["route"] and reduced["flightBriefing"]==original["flightBriefing"]
-        assert len(encode(reduced))<=size-99
+        assert len(encode(reduced))<=size-intel_size-99
     assert "address" not in tactical["current"] and all("address" not in r for r in tactical["route"])
     assert frame(snap,None,age=6)["navigationMap"]["status"]=="unavailable"
     assert frame({**snap,"unread":True},None,age=1)["navigationMap"]["status"]=="unavailable"
@@ -279,3 +280,78 @@ with TemporaryDirectory() as folder:
     chart=frame(s,None,age=1)["navigationMap"]
     assert chart["historyStatus"]=="storage_warning" and chart["status"]=="local" and len(chart["trail"])==1
 print("Persistent tactical catalogue: bounded historical recovery, local scope, replay, session restart, separate trail, unchanged polls, storage failure passed")
+
+# Map intelligence: exact identities, per-field record dates, local journal
+# fallback, nonblocking cached community reuse and bounded renderer projection.
+from map_intelligence import read_cache,MapCache,candidates,project as map_project
+from shadow_intelligence import load_core
+from queue import Queue
+from time import time
+
+with TemporaryDirectory() as folder:
+    root=Path(folder);core=load_core();store=core.Store(root,b"x"*32,90,64)
+    try:
+        ident={"address":str(point(1)["SystemAddress"]),"name":point(1)["StarSystem"],"coordinates":point(1)["StarPos"]}
+        other={"address":str(point(2)["SystemAddress"]),"name":point(2)["StarSystem"],"coordinates":point(2)["StarPos"]}
+        def z(s):return tick(s).replace("+00:00","Z")
+        def row(kind,s,**kw):return {**event(kind,s,**kw),"timestamp":z(s)}
+        # The fetched date is newer, but only individual provider record
+        # dates can supersede the journal. An explicit zero is not missing.
+        report={"address":ident["address"],"name":ident["name"],"source":"Spansh","updatedAt":z(5),
+                "population":8000000000,"government":"Democracy","security":"High Security","economy":"Refinery",
+                "controllingFaction":"Known faction","bgsFields":{"population":{"updatedAt":z(30),"source":"EliteHub Vault"},
+                   "security":{"updatedAt":z(5),"source":"Spansh"},"government":{"updatedAt":z(99999),"source":"Spansh"}},
+                "stations":[{"name":"Example Station","marketId":"101","type":"Coriolis Starport","updatedAt":z(10)},
+                   {"name":"Moving Carrier","marketId":"102","type":"Fleet Carrier","updatedAt":z(10)},
+                   {"name":"Construction Site: A","marketId":"103","type":"Outpost","updatedAt":z(10)}]}
+        context={}
+        with store.db:
+            store.remember({"address":ident["address"],"name":ident["name"],"fetchedAt":time()-1,"data":report})
+            store.remember({"address":other["address"],"name":other["name"],"fetchedAt":time()-1,
+                "data":{**report,"name":"Wrong system","address":other["address"]}})
+            store.record(row("Fileheader",0,gameversion="4.5.0.2"),context,False)
+            store.record(row("LoadGame",1,Commander="Private Pilot"),context,False)
+            store.record(row("Location",20,**point(1),Population=0,SystemGovernment_Localised="Dictatorship",
+                SystemSecurity_Localised="Low Security",SystemSecondEconomy_Localised="Extraction"),context,False)
+            store.record(row("Docked",21,**point(1),StationName="Local Outpost",MarketID=104,StationType="Outpost"),context,False)
+            # Historical Legacy data must not overwrite the Live view.
+            store.record(row("Fileheader",22,gameversion="3.8.0.1"),context,False)
+            store.record(row("Location",40,**point(1),Population=123,SystemGovernment_Localised="Legacy government"),context,False)
+        result=read_cache(store,[ident,other])
+        item=next(x for x in result if x["address"]==ident["address"])
+        values={k:v["value"] for k,v in item["fields"].items()}
+        assert values=={"population":8000000000,"government":"Dictatorship","security":"Low Security",
+            "economy":"Refinery","controllingFaction":"Known faction","secondaryEconomy":"Extraction"},values
+        assert [r["name"] for r in item["stations"]]==["Example Station","Local Outpost"]
+        assert not next(x for x in result if x["address"]==other["address"])["fields"]
+        assert b"Private Pilot" not in json.dumps(result).encode()
+    finally:
+        store.db.close()
+    # Queue requests are nonblocking, bounded and never associated to the
+    # newly selected system just because an earlier reply arrived late.
+    pending=[];clock=[0.]
+    cache=MapCache(lambda batch,reply:pending.append((batch,reply)) or True,clock=lambda:clock[0])
+    assert cache.view([ident])==[] and len(pending)==1
+    assert cache.view([other])==[] and len(pending)==1
+    pending[0][1].put_nowait(result)
+    clock[0]=2.
+    assert cache.view([other])==[] and len(pending)==2
+    assert cache.view([ident])[0]["address"]==ident["address"]
+    # No date/source/ID leaks into renderer fields; current journal can fill
+    # missing cache records without granting any provider or writer access.
+    system={"name":ident["name"],"address":ident["address"],"coordinates":ident["coordinates"],
+        "observedAt":z(50),"source":"Location"}
+    visits=[{"name":ident["name"],"address":ident["address"],"coordinates":ident["coordinates"],
+        "observedAt":z(50),"arrival":"Location"}]
+    raw={"visits":visits,"route":[],"cachedIntelligence":result}
+    tactical=tactical_projection(raw,system,{},z(50))
+    hud={"journalSystem":{"system":ident["name"],"address":ident["address"],"timestamp":z(50),
+        "source":"Location","population":0,"controllingFaction":"Current faction"}}
+    projected=map_project(raw,tactical,system,hud,z(50))
+    assert len(projected)==1 and projected[0]["fields"]["population"]==0
+    assert projected[0]["fields"]["controllingFaction"]=="Current faction"
+    assert projected[0]["knownStations"]==2 and projected[0]["lastVisited"]
+    assert "address" not in projected[0] and "source" not in json.dumps(projected)
+    assert not map_project(raw,{"status":"unavailable"},system,hud,z(50))
+    assert map_project({"visits":visits},tactical,system,hud,z(50))[0]["fields"]["population"]==0
+print("Map intelligence: dated exact identities, cache fallback, Live-only observations, mobile facility exclusion, bounded nonblocking queue, zero population and private frame isolation passed")
