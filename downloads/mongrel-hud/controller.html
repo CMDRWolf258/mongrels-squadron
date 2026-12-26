@@ -231,7 +231,7 @@ main.deck-wide .controller-tabs button{min-height:44px;font-size:.82rem;padding:
 .data-evidence{margin:6px 0;font-size:.79rem;overflow-wrap:anywhere}
 .data-evidence summary{padding:11px 0;cursor:pointer;color:#84ddef;font-weight:750}
 .data-banner>div{min-width:0;overflow-wrap:anywhere}
-.data-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:.82rem;padding:4px 0;border-bottom:1px solid #29424c77}
+.data-row{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);align-items:baseline;gap:8px;font-size:.82rem;padding:4px 0;border-bottom:1px solid #29424c77;font-variant-numeric:tabular-nums}.data-row>*{min-width:0;overflow-wrap:anywhere}
 .data-row>span:first-child{color:#9db6c2}.data-row>strong{text-align:right;overflow-wrap:anywhere}
 .data-bar{height:5px;background:#243d49;border-radius:4px;overflow:hidden;margin:4px 0 7px}.data-bar>span{display:block;background:linear-gradient(90deg,#4185b0,#83e5f0);height:100%}
 .data-list{max-height:190px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
@@ -1296,6 +1296,86 @@ main.intel-wide{width:100%;min-width:0}
   </section>
 </main>
 <script>
+/* MONGREL_PRESENTATION_START */
+// Display-only vocabulary. Never use these labels as journal IDs, keys,
+// selection values, classifications, reporting permissions or receipt evidence.
+const mongrelPresentationCatalog = (() => {
+  const key = v => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const catalog = values => new Map(values.map(v => [key(v), v]));
+  const groups = {
+    body: catalog(["High Metal Content Body","High Metal Content World","Metal-Rich Body","Metal-Rich World",
+      "Earth-like Body","Earth-like World","Water World","Ammonia World","Rocky Body","Rocky World",
+      "Rocky Ice Body","Rocky Ice World","Icy Body","Icy World","Class I Gas Giant","Class II Gas Giant",
+      "Class III Gas Giant","Class IV Gas Giant","Class V Gas Giant","Gas Giant With Water-Based Life",
+      "Gas Giant With Ammonia-Based Life","Water Giant","Helium-Rich Gas Giant","Helium Gas Giant",
+      "Neutron Star","Black Hole","Supermassive Black Hole","White Dwarf","Asteroid Cluster"]),
+    atmosphere: catalog(["No Atmosphere", ...["","Thin ","Thick "].flatMap(prefix=>[
+      "Carbon Dioxide","Carbon Dioxide-Rich","Ammonia","Ammonia-Rich","Water","Water-Rich","Methane",
+      "Methane-Rich","Nitrogen","Nitrogen-Rich","Oxygen","Oxygen-Rich","Helium","Hydrogen",
+      "Sulphur Dioxide","Silicate Vapour","Metallic Vapour","Argon","Argon-Rich","Neon","Neon-Rich"
+    ].map(gas=>prefix+gas+" Atmosphere"))]),
+    state: catalog(["None","Boom","Bust","Civil Liberty","Civil Unrest","Civil War","War","Election",
+      "Expansion","Investment","Retreat","Lockdown","Famine","Outbreak","Infrastructure Failure",
+      "Pirate Attack","Terrorist Attack","Natural Disaster","Public Holiday","Drought",
+      "Technological Leap","Historic Event","Blight","Trade War","Cold War"]),
+    allegiance: catalog(["Federation","Empire","Alliance","Independent","Pilots Federation","None"]),
+    economy: catalog(["Agriculture","Industrial","High Tech","Extraction","Refinery","Tourism",
+      "Military","Service","Colony","Terraforming","Prison","Repair","Rescue","None"]),
+    station: catalog(["Outpost","Coriolis","Coriolis Starport","Dodecahedral Starport","Dodec Starport","Orbis","Orbis Starport","Ocellus",
+      "Ocellus Starport","Asteroid Base","Asteroid Station","Planetary Port","Planetary Outpost",
+      "Planetary Station","Odyssey Settlement","Surface Port","Surface Settlement","Settlement","Fleet Carrier","Megaship",
+      "Installation","Construction Site"]),
+    service: catalog(["Refuel","Repair","Rearm","Restock","Dock","Auto Dock","Commodities",
+      "Commodity Market","Outfitting","Shipyard","Mission Board","Missions","Contacts",
+      "Universal Cartographics","Vista Genomics","Pioneer Supplies","Material Trader","Technology Broker",
+      "Interstellar Factors","Administrative Contact","Authority Contact","Combat Bond Contact","Black Market","Record Cleaner","Underworld Contact","Frontline Solutions",
+      "Apex Interstellar","Bartender","Concierge","Crew Lounge","Search and Rescue","Fleet Carrier Administration",
+      "Fleet Carrier Vendor","Redemption Office","Social Space","Powerplay Contact","Voucher Redemption"]),
+    signal: catalog(["Biological","Geological","Human","Thargoid","Guardian","Other","Mining Locations"]),
+    reserve: catalog(["Pristine","Pristine Reserves","Major","Major Reserves","Common","Common Reserves",
+      "Low","Low Reserves","Depleted","Depleted Reserves"]),
+    ring: catalog(["Icy","Rocky","Metal-Rich","Metallic","Icy Ring","Rocky Ring","Metal-Rich Ring","Metallic Ring"]),
+    status: catalog(["Active","Available","Claimed","Open","Priority","Fresh","Fresh Unattributed","Disabled",
+      "Complete","Completed","Expired","Pending","Confirmed","Healthy","Degraded","Unavailable","Unknown","Waiting",
+      "Stale","Current","Offline","Read Only","Review","Paused","Verified","Unverified","Historical"]),
+    priority: catalog(["Critical","Urgent","High","Priority","Normal","Standard","Low"]),
+    severity: catalog(["Critical","High","Warning","Medium","Low","Information","Unknown","Historical"]),
+    alertType: catalog(["Faction","Orders","Order","Payout","Trade","Scout","System","Mission","Colonization"]),
+    relationship: catalog(["Owner","Owned","Visitor","Squadron","Member","Custodian","Official","Associated","Personal","Unknown"]),
+    role: catalog(["Flagship","Logistics","Trade","Mining","Exploration","Combat","Support","Transport",
+      "Personal","Squadron","Owner","Custodian","Unknown"])
+  };
+  const prefixes={state:/^(?:faction_state|factionstate)_/i,economy:/^economy_/i,
+    allegiance:/^allegiance_/i,signal:/^saa_signaltype_/i};
+  return {groups,prefixes,key};
+})();
+function mongrelDisplayLabel(kind,value){
+  if(typeof value!=="string" || !value || !/^[\x20-\x7e]+$/.test(value))return value;
+  const {groups,prefixes,key}=mongrelPresentationCatalog;
+  if(!Object.hasOwn(groups,kind))return value;
+  const token=value.trim().replace(/^\$|;$/g,"");
+  const raw=prefixes[kind]?token.replace(prefixes[kind],""):token;
+  if(kind==="signal"&&/^planetarymininglocation_name$/i.test(raw))return "Mining Locations";
+  // Unknown/localized names stay byte-for-byte as supplied.
+  return groups[kind].get(key(raw))??value;
+}
+function mongrelDisplayTime(value){
+  // Only convert explicit timezone-aware ISO observations. Retain unknown
+  // strings rather than interpreting them as local time or inventing freshness.
+  if(typeof value!=="string")return value;
+  const match=value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/);
+  if(!match)return value;
+  const [,ys,ms,ds,hs,mins,ss,zone]=match;
+  const y=Number(ys),m=Number(ms),d=Number(ds);
+  if(y<1000||m<1||m>12||d<1||d>new Date(Date.UTC(y,m,0)).getUTCDate()||
+      Number(hs)>23||Number(mins)>59||Number(ss)>59||
+      (zone!=="Z"&&(Number(zone.slice(1,3))>23||Number(zone.slice(4))>59)))return value;
+  const time=new Date(value);
+  if(!Number.isFinite(time.getTime()))return value;
+  const iso=time.toISOString();
+  return /^\d{4}-/.test(iso)?iso.slice(0,19).replace("T"," ")+" UTC":value;
+}
+/* MONGREL_PRESENTATION_END */
 (function(){
 "use strict";
 var state=null,notesDirty=false,interactionUntil=0,mutationEpoch=0,mutationPending=0,mutationQueue=Promise.resolve();
@@ -1763,6 +1843,8 @@ function dataMetrics(rows){return '<div class="data-metrics">'+rows.filter(r=>da
 function dataSignalLabel(v){
   var raw=String(v||"");
   var labels={"$PlanetaryMiningLocation_Name;":"Mining locations","$SAA_SignalType_Geological;":"Geological","$SAA_SignalType_Biological;":"Biological","$SAA_SignalType_Human;":"Human","$SAA_SignalType_Thargoid;":"Thargoid","$SAA_SignalType_Guardian;":"Guardian","$SAA_SignalType_Other;":"Other"};
+  const display=mongrelDisplayLabel("signal",raw);
+  if(display!==raw)return display;
   if(labels[raw])return labels[raw];
   return raw.replace(/^\$/,"").replace(/;$/,"").replace(/^SAA_SignalType_/,"").replace(/_Name$/,"").replace(/_/g," ").replace(/([a-z])([A-Z])/g,"$1 $2");
 }
@@ -1817,20 +1899,20 @@ function dataServices(services,detail){
   list.forEach(v=>{
     var s=String(v);
     var i=/refuel|repair|rearm|restock|dock|autodock/.test(s.toLowerCase())?0:/market|commodity|commodities|outfit|shipyard|material trader|technology broker/.test(s.toLowerCase())?1:/mission|contact|record cleaner|interstellar|authority|crew|facilitator|redemption/.test(s.toLowerCase())?2:3;
-    groups[i][1].push(s);
+    groups[i][1].push(mongrelDisplayLabel("service",s));
   });
-  return detail?groups.filter(g=>g[1].length).map(g=>'<div class="data-service-group"><strong>'+g[0]+'</strong>'+dataChips(g[1])+'</div>').join(""):dataChips(list);
+  return detail?groups.filter(g=>g[1].length).map(g=>'<div class="data-service-group"><strong>'+g[0]+'</strong>'+dataChips(g[1])+'</div>').join(""):dataChips(list.map(v=>mongrelDisplayLabel("service",v)));
 }
 function dataStateChips(f){
   var states=dataArray(f.states).length?f.states:f.state?[f.state]:[];
   return '<div class="data-chips">'+states.filter(s=>String(s).toLowerCase()!=="none").map(s=>{
     var n=String(s).toLowerCase(),tone=/war|election/.test(n)?"conflict":/boom|civil liberty|investment|expansion/.test(n)?"good":/bust|famine|outbreak|lockdown|unrest|infrastructure|terror|pirate/.test(n)?"pressure":"neutral";
-    return '<span class="data-state data-state-'+tone+'">'+dataText(s)+'</span>';
+    return '<span class="data-state data-state-'+tone+'">'+dataText(mongrelDisplayLabel("state",s))+'</span>';
   }).join("")+'</div>';
 }
 function dataFaction(f,controlling){
   var isControl=String(f.name||"").toLowerCase()===String(controlling||"").toLowerCase();
-  return '<div class="data-faction'+(isControl?' data-controlling':'')+'"><div class="data-faction-name"><strong>'+dataText(f.name)+'</strong><span class="data-influence">'+dataFmt(f.influence,"%")+'</span></div>'+dataBar(f.influence)+dataStateChips(f)+'<div class="data-faction-meta">'+[isControl?"Controlling faction":"",f.allegiance,dataGovernment(f.government)].filter(Boolean).map(dataText).join(" · ")+'</div></div>';
+  return '<div class="data-faction'+(isControl?' data-controlling':'')+'"><div class="data-faction-name"><strong>'+dataText(f.name)+'</strong><span class="data-influence">'+dataFmt(f.influence,"%")+'</span></div>'+dataBar(f.influence)+dataStateChips(f)+'<div class="data-faction-meta">'+[isControl?"Controlling faction":"",mongrelDisplayLabel("allegiance",f.allegiance),dataGovernment(f.government)].filter(Boolean).map(dataText).join(" · ")+'</div></div>';
 }
 function dataGovernment(raw,localized){
   const key=String(raw||"").trim().replace(/^\$?government_/i,"").replace(/;$/,"");
@@ -1869,30 +1951,30 @@ function dataJournalStation(c,station){
   if(!o.marketId||!o.name||!Array.isArray(o.services))return "";
   if(station&&(String(station.marketId)!==String(o.marketId)||String(station.name||"").toLowerCase()!==String(o.name).toLowerCase()))return "";
   var title="Journal services · "+o.name;
-  var body='<div class="data-sub">'+dataText(o.timestamp)+' · '+(state.connected?'Scout':'Scout disconnected')+'</div>'+
+  var body='<div class="data-sub">'+dataText(mongrelDisplayTime(o.timestamp))+' · '+(state.connected?'Scout':'Scout disconnected')+'</div>'+
     dataRows([["Station government",dataGovernment(o.government,o.governmentLocalized)]])+
-    (o.services.length?dataServices(o.services.map(v=>/^underworldcontact$/i.test(String(v).trim())?"Record Cleaner · "+v:/^blackmarket$/i.test(String(v).trim())?"Black Market · "+v:v),true):'<div class="data-sub">No services listed in this observation.</div>');
+    (o.services.length?dataServices(o.services.map(v=>/^underworldcontact$/i.test(String(v).trim())?"Record Cleaner · "+mongrelDisplayLabel("service",v):/^blackmarket$/i.test(String(v).trim())?"Black Market · "+mongrelDisplayLabel("service",v):v),true):'<div class="data-sub">No services listed in this observation.</div>');
   return station?'<h5>'+dataText(title)+'</h5>'+body:'<details class="data-evidence"><summary>'+dataText(title)+'</summary>'+body+'</details>';
 }
 function dataStation(s,detail){
-  var pads=dataObj(s.pads),rows=[["Host body",s.body],["Controlling faction",s.faction],["Faction state",s.factionState],["Allegiance",s.allegiance],["Government",dataGovernment(s.government)]];
+  var pads=dataObj(s.pads),rows=[["Host body",s.body],["Controlling faction",s.faction],["Faction state",mongrelDisplayLabel("state",s.factionState)],["Allegiance",mongrelDisplayLabel("allegiance",s.allegiance)],["Government",dataGovernment(s.government)]];
   var padRows=["small","medium","large"].filter(k=>typeof pads[k]==="number").map(k=>[k[0].toUpperCase()+k.slice(1)+" pads",dataFmt(pads[k])]);
   var economies=dataArray(s.economies),palette=["#74d4e6","#cca66b","#a6a1dc","#78bda0","#cf8fa0","#7897c5"];
   var max=Math.max(100,...economies.map(e=>Number(e.percent)||0)),scale=Math.ceil(max/100)*100;
-  var economy='<h5>ECONOMY STRENGTHS</h5>'+(economies.length?'<div class="data-sub">Reported values · Independent scale 0–'+scale+'% · Not normalized</div>'+economies.map((e,i)=>'<div class="data-economy-row"><span><i class="data-economy-key" style="background:'+palette[i%palette.length]+'"></i>'+dataText(e.name)+'</span><strong>'+dataFmt(e.percent,"%")+'</strong></div><div class="data-economy-track"><span style="width:'+Math.max(0,Math.min(100,(Number(e.percent)||0)/scale*100))+'%;background:'+palette[i%palette.length]+'"></span></div>').join(""):dataRows([["Primary economy",s.primaryEconomy],["Exact strengths","Not reported"]]));
-  var services=dataJournalStation(dataCurrent(),s)+'<h5>REPORTED SERVICES</h5>'+dataServices(s.services,detail)+(s.servicesSource?'<div class="data-sub">Services: '+dataText(s.servicesSource)+(s.servicesUpdatedAt?' · '+dataText(s.servicesUpdatedAt):'')+(s.servicesSupplementAt?' · EDData '+dataText(s.servicesSupplementAt):'')+'</div>':"");
-  var overview='<div class="data-hero">'+dataStationVisual(s)+'<div><h4>'+dataText(s.name)+'</h4><div class="data-sub">'+dataText(s.type)+'</div>'+dataRavenCredit(s)+dataMetrics([["Arrival distance",dataFmt(s.distance," Ls")],...padRows])+'</div></div>';
+  var economy='<h5>ECONOMY STRENGTHS</h5>'+(economies.length?'<div class="data-sub">Reported values · Independent scale 0–'+scale+'% · Not normalized</div>'+economies.map((e,i)=>'<div class="data-economy-row"><span><i class="data-economy-key" style="background:'+palette[i%palette.length]+'"></i>'+dataText(mongrelDisplayLabel("economy",e.name))+'</span><strong>'+dataFmt(e.percent,"%")+'</strong></div><div class="data-economy-track"><span style="width:'+Math.max(0,Math.min(100,(Number(e.percent)||0)/scale*100))+'%;background:'+palette[i%palette.length]+'"></span></div>').join(""):dataRows([["Primary economy",mongrelDisplayLabel("economy",s.primaryEconomy)],["Exact strengths","Not reported"]]));
+  var services=dataJournalStation(dataCurrent(),s)+'<h5>REPORTED SERVICES</h5>'+dataServices(s.services,detail)+(s.servicesSource?'<div class="data-sub">Services: '+dataText(s.servicesSource)+(s.servicesUpdatedAt?' · '+dataText(mongrelDisplayTime(s.servicesUpdatedAt)):'')+(s.servicesSupplementAt?' · EDData '+dataText(mongrelDisplayTime(s.servicesSupplementAt)):'')+'</div>':"");
+  var overview='<div class="data-hero">'+dataStationVisual(s)+'<div><h4>'+dataText(s.name)+'</h4><div class="data-sub">'+dataText(mongrelDisplayLabel("station",s.type))+'</div>'+dataRavenCredit(s)+dataMetrics([["Arrival distance",dataFmt(s.distance," Ls")],...padRows])+'</div></div>';
   var info=dataRows(rows)+economy;
-  return overview+(detail?dataPhotoControls(s.type):'')+(detail?'<div class="data-detail-columns"><div class="data-detail-block">'+info+'</div><div class="data-detail-block">'+services+'</div></div>':info+services)+'<div class="data-sub">'+dataText(s.source||"Spansh")+' report: '+dataText(s.updatedAt)+'</div>';
+  return overview+(detail?dataPhotoControls(s.type):'')+(detail?'<div class="data-detail-columns"><div class="data-detail-block">'+info+'</div><div class="data-detail-block">'+services+'</div></div>':info+services)+'<div class="data-sub">'+dataText(s.source||"Spansh")+' report: '+dataText(mongrelDisplayTime(s.updatedAt))+'</div>';
 }
 function dataBody(b){
   var rings=dataArray(b.rings),signals=Object.entries(dataObj(b.signals)),materials=dataArray(b.materials);
-  return '<div class="data-hero">'+dataArtwork(b.type,true,!!rings.length)+'<div><h4>'+dataText(b.name)+'</h4><div class="data-sub">'+dataText(b.type)+(b.landable===true?' · Landable':b.landable===false?' · Not landable':'')+'</div></div></div>'+
+  return '<div class="data-hero">'+dataArtwork(b.type,true,!!rings.length)+'<div><h4>'+dataText(b.name)+'</h4><div class="data-sub">'+dataText(mongrelDisplayLabel("body",b.type))+(b.landable===true?' · Landable':b.landable===false?' · Not landable':'')+'</div></div></div>'+
     dataMetrics([["Arrival distance",dataFmt(b.distance," Ls")],["Gravity",dataFmt(b.gravity)],["Temperature",dataFmt(b.temperature," K")]])+
-    dataRows([["Atmosphere",b.atmosphere],["Volcanism",b.volcanism],["Reserves",b.reserveLevel]])+
-    (rings.length?'<h5>RINGS</h5>'+dataRows(rings.map(r=>[String(r.name||"").startsWith(b.name+" ")?r.name.slice(b.name.length+1):r.name,r.type])):"")+
+    dataRows([["Atmosphere",mongrelDisplayLabel("atmosphere",b.atmosphere)],["Volcanism",b.volcanism],["Reserves",mongrelDisplayLabel("reserve",b.reserveLevel)]])+
+    (rings.length?'<h5>RINGS</h5>'+dataRows(rings.map(r=>[String(r.name||"").startsWith(b.name+" ")?r.name.slice(b.name.length+1):r.name,mongrelDisplayLabel("ring",r.type)])):"")+
     (signals.length?'<h5>REPORTED SIGNALS</h5>'+dataMetrics(signals.map(r=>[dataSignalLabel(r[0]),r[1]])):"")+
-    (materials.length?'<h5>RAW MATERIALS · SURFACE ABUNDANCE</h5><div class="data-materials">'+materials.map(m=>'<div class="data-material"><span>'+dataText(m.name)+'</span><strong>'+dataFmt(m.percent,"%")+'</strong></div>').join("")+'</div>':b.landable===true?'<h5>RAW MATERIALS</h5><div class="data-sub">Material percentages not reported.</div>':"")+(b.updatedAt||b.source?'<div class="data-sub">'+dataText(b.source||"Spansh")+' body report: '+dataText(b.updatedAt||"Observation time unknown")+'</div>':"");
+    (materials.length?'<h5>RAW MATERIALS · SURFACE ABUNDANCE</h5><div class="data-materials">'+materials.map(m=>'<div class="data-material"><span>'+dataText(m.name)+'</span><strong>'+dataFmt(m.percent,"%")+'</strong></div>').join("")+'</div>':b.landable===true?'<h5>RAW MATERIALS</h5><div class="data-sub">Material percentages not reported.</div>':"")+(b.updatedAt||b.source?'<div class="data-sub">'+dataText(b.source||"Spansh")+' body report: '+dataText(mongrelDisplayTime(b.updatedAt)||"Observation time unknown")+'</div>':"");
 }
 function dataStationMatches(s,filter){
   var kind=String(s.type||"").toLowerCase(),services=dataArray(s.services).join(" ").toLowerCase();
@@ -1922,12 +2004,12 @@ function dataSystemTree(report){
   });
   var bodyNames=new Set(bodies.map(b=>b.name));
   function stationRow(s,i,depth){
-    return '<div class="data-tree-row" style="margin-left:'+Math.min(depth,6)*12+'px"><button class="data-tree-object" type="button" data-object-kind="stations" data-object-index="'+i+'">'+dataStationVisual(s)+'<span>'+dataText(s.name)+'<small>'+dataText(s.type)+'</small></span></button></div>';
+    return '<div class="data-tree-row" style="margin-left:'+Math.min(depth,6)*12+'px"><button class="data-tree-object" type="button" data-object-kind="stations" data-object-index="'+i+'">'+dataStationVisual(s)+'<span>'+dataText(s.name)+'<small>'+dataText(mongrelDisplayLabel("station",s.type))+'</small></span></button></div>';
   }
   function bodyRow(i,depth){
     if(seen.has(i))return "";seen.add(i);
     var b=bodies[i],kids=children.get(i)||[],hosted=stations.map((s,j)=>({s,j})).filter(x=>x.s.body===b.name),hasKids=kids.length||hosted.length,closed=dataTreeClosed.has(i);
-    var html='<div class="data-tree-row" style="margin-left:'+Math.min(depth,6)*12+'px">'+(hasKids?'<button class="data-tree-toggle" type="button" data-tree-toggle="'+i+'" aria-label="'+(closed?'Expand':'Collapse')+' orbit branch">'+(closed?'+':'−')+'</button>':'')+'<button class="data-tree-object" type="button" data-object-kind="bodies" data-object-index="'+i+'">'+dataArtwork(b.type,true,!!dataArray(b.rings).length)+'<span>'+dataText(b.name)+'<small>'+dataText(b.type)+(dataArray(b.rings).length?' · '+dataArray(b.rings).length+' rings':'')+'</small></span></button></div>';
+    var html='<div class="data-tree-row" style="margin-left:'+Math.min(depth,6)*12+'px">'+(hasKids?'<button class="data-tree-toggle" type="button" data-tree-toggle="'+i+'" aria-label="'+(closed?'Expand':'Collapse')+' orbit branch">'+(closed?'+':'−')+'</button>':'')+'<button class="data-tree-object" type="button" data-object-kind="bodies" data-object-index="'+i+'">'+dataArtwork(b.type,true,!!dataArray(b.rings).length)+'<span>'+dataText(b.name)+'<small>'+dataText(mongrelDisplayLabel("body",b.type))+(dataArray(b.rings).length?' · '+dataArray(b.rings).length+' rings':'')+'</small></span></button></div>';
     if(!closed&&depth<32)html+=kids.map(k=>bodyRow(k,depth+1)).join("")+hosted.map(x=>stationRow(x.s,x.j,depth+1)).join("");
     // Mark hidden descendants so a collapsed branch does not reappear as a root.
     if(closed){function mark(k){if(seen.has(k))return;seen.add(k);(children.get(k)||[]).forEach(mark)}kids.forEach(mark)}
@@ -2252,7 +2334,7 @@ function dataRemoteTarget(selection){
   var freshness=source.status==="stale"?"Spansh unavailable · cached destination report"+cachedAge(source):source.fetchedAt?"Spansh · retrieved "+age(new Date(source.fetchedAt*1000).toISOString())+" ago":"Spansh · community report";
   return header+dataMetrics([["Population",dataFmt(r.population)],["Reported facilities",dataArray(r.stations).length],["Reported bodies",dataArray(r.bodies).length]])+
     dataRows([["Primary star",main&&main.type],["Security",dataSecurity(r.security)],["Allegiance",r.allegiance],["Government",dataGovernment(r.government)],["Controlling faction",r.controllingFaction],["Economy",r.economy],["Power",r.power]])+
-    '<div class="data-sub">'+dataText(freshness)+'</div>'+(r.updatedAt?'<div class="data-sub">System report: '+dataText(r.updatedAt)+'</div>':"");
+    '<div class="data-sub">'+dataText(freshness)+'</div>'+(r.updatedAt?'<div class="data-sub">System report: '+dataText(mongrelDisplayTime(r.updatedAt))+'</div>':"");
 }
 function dataGauge(label,value,capacity,unit){
   var valid=typeof value==="number"&&typeof capacity==="number"&&capacity>0;
@@ -2370,7 +2452,7 @@ function dataOperations(mode,sc,status,ship,survey,nav){
   }
   if(mode==="route")return '<h4>ROUTE STATUS</h4>'+dataMetrics([["Remaining waypoints",dataFmt(nav.remainingTargets)]])+dataRows([["Destination",nav.destination],["Next system",nav.nextSystem],["Route",nav.active?"Active":nav.completed?"Complete":"Standby"]]);
   if(mode==="explore")return '<h4>EXPLORATION</h4>'+dataMetrics([["Known bodies",dataFmt(survey.knownBodies)],["Scanned",dataFmt(survey.personallyScannedBodies)],["Mapped",dataFmt(survey.personallyMappedBodies)]])+dataRows([["Estimated cartographic value",dataFmt(survey.currentSystemEstimate," Cr")],["Estimated completed biology",dataFmt(dataObj(survey.exobiology).currentSystemCompletedEstimate," Cr")]]);
-  return '<h4>'+dataText(ship.name||dataShipType(ship.type)||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t")+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t")+'</div>'+dataRows([["Ship type",dataShipType(ship.type)],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Jump range",dataFmt(ship.maxJumpRange," Ly")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+displaySource+' · '+dataText(observation.timestamp||status.timestamp||sc.updatedAt)+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
+  return '<h4>'+dataText(ship.name||dataShipType(ship.type)||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t")+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t")+'</div>'+dataRows([["Ship type",dataShipType(ship.type)],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Jump range",dataFmt(ship.maxJumpRange," Ly")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+displaySource+' · '+dataText(mongrelDisplayTime(observation.timestamp||status.timestamp||sc.updatedAt))+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
 }
 function dataColonization(sc){
   var cart=dataObj(sc.colonization),projects=dataArray(cart.projects),rows=dataArray(cart.rows);
@@ -2500,7 +2582,7 @@ function dataSurveyIntel(sc,connected){
     '<h5>EXPEDITION</h5>'+ (e.active===true?dataMetrics([["Estimated new scan/map gains",fmt(e.estimate," Cr")],["Current system gain",fmt(e.currentSystemGain," Cr")],["Counted scans",fmt(e.countedScans)],["Counted maps",fmt(e.countedMaps)]])+dataRows([["Started",e.startedAt],["Prior data",e.existingDataExcluded===true?"Excluded for current system":"Existing expedition rules apply"]]):'<div class="data-sub">No active expedition. Use existing Exploration HUD controls to start or manage one.</div>')+
     '<h5>DSS OPPORTUNITIES · EXISTING SURVEYOR RANKING</h5>';
   var targets=dataArray(a.targets);
-  if(targets.length)h+=targets.map(t=>'<div class="data-module-summary"><strong>'+dataText(t.rank)+'. '+dataText(t.name)+'</strong></div>'+dataRows([["Body class",t.planetClass],["Distance from arrival",fmt(t.distanceLs," Ls")],["Estimated additional DSS gain",dataSurveyRange(t.dssGainMin,t.dssGainMax," Cr")],["Reasons",dataArray(t.reasons).join(" · ")]] )).join("");
+  if(targets.length)h+=targets.map(t=>'<div class="data-module-summary"><strong>'+dataText(t.rank)+'. '+dataText(t.name)+'</strong></div>'+dataRows([["Body class",mongrelDisplayLabel("body",t.planetClass)],["Distance from arrival",fmt(t.distanceLs," Ls")],["Estimated additional DSS gain",dataSurveyRange(t.dssGainMin,t.dssGainMax," Cr")],["Reasons",dataArray(t.reasons).join(" · ")]] )).join("");
   else h+='<div class="data-sub">No ranked, valued unmapped personal scans reported.</div>';
   h+=dataRows([["Additional ranked targets",fmt(a.targetsTruncated)],["Unvalued scans",fmt(a.unvaluedScans)]])+'<div class="data-module-source">Ranking is a heuristic using DSS gain and arrival distance, not a route, ETA or earnings/hour calculation.</div>';
   return h;
@@ -2534,7 +2616,7 @@ function dataDiscoveryIntel(sc,connected){
     if(!b||typeof b!=="object")return;
     var first=b.wasDiscovered===false&&b.personallyScanned===true?"Potential first discovery at scan":b.wasDiscovered===true?"Previously discovered":"Discovery unverified";
     h+='<div class="data-module-summary"><strong>'+dataText(b.name||"Unnamed body")+'</strong></div>'+
-      dataRows([["Personal scan",b.personallyScanned===true?"Recorded":"Not established"],["Personal mapping",b.personallyMapped===true?"Recorded":b.starType?"Not applicable":"Not established"],["Discovery",first],["Journal estimate",fmt(b.currentValue," Cr")],["Body class",b.planetClass||b.starType]]);
+      dataRows([["Personal scan",b.personallyScanned===true?"Recorded":"Not established"],["Personal mapping",b.personallyMapped===true?"Recorded":b.starType?"Not applicable":"Not established"],["Discovery",first],["Journal estimate",fmt(b.currentValue," Cr")],["Body class",mongrelDisplayLabel("body",b.planetClass||b.starType)]]);
   });
   if(!owned.length)h+='<div class="data-sub">No local body records supplied.</div>';
   h+=dataRows([["Additional local records not displayed",fmt(s.bodyCountTruncated)]]);
@@ -2575,7 +2657,7 @@ function renderDataDisplay(){
   var raven=dataObj(report.ravenDesigns);
   var observationRows=dataRows([["Government",dataGovernment(observed.government||report.government,observed.governmentLocalized)],
     ["Security",security||dataSecurity(report.security)]]);
-  dataSet("dataSystem",dataJournalStation(c)+observationRows+dataRows([["Population",dataFmt(report.population)],["Controlling faction",report.controllingFaction],["Economy",report.economy],["Power",report.power]])+(source.data?'<div class="data-sub">'+(report.partial?"Local journal · partial observations":"Spansh")+(report.updatedAt?' · '+dataText(report.updatedAt):'')+' · Reported '+dataArray(report.stations).length+' stations · '+dataArray(report.bodies).length+' bodies · '+dataArray(report.factions).length+' factions</div>':"")+(raven.status==="available"?'<div class="data-sub">Raven designs · '+dataFmt(raven.matched)+' matched facilities</div>':raven.status==="unavailable"?'<div class="data-sub">Raven design lookup unavailable · Generic facility types only</div>':""));
+  dataSet("dataSystem",dataJournalStation(c)+observationRows+dataRows([["Population",dataFmt(report.population)],["Controlling faction",report.controllingFaction],["Economy",mongrelDisplayLabel("economy",report.economy)],["Power",report.power]])+(source.data?'<div class="data-sub">'+(report.partial?"Local journal · partial observations":"Spansh")+(report.updatedAt?' · '+dataText(mongrelDisplayTime(report.updatedAt)):'')+' · Reported '+dataArray(report.stations).length+' stations · '+dataArray(report.bodies).length+' bodies · '+dataArray(report.factions).length+' factions</div>':"")+(raven.status==="available"?'<div class="data-sub">Raven designs · '+dataFmt(raven.matched)+' matched facilities</div>':raven.status==="unavailable"?'<div class="data-sub">Raven design lookup unavailable · Generic facility types only</div>':""));
   ["factions","stations","bodies","map"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataDirectoryMode===k));
   if(dataFilterAddress!==c.addr){dataFilterAddress=c.addr;dataFilter="";dataTreeClosed.clear();dataModuleFilters={};el("dataSearch").value=""}
   el("dataDirectorySearch").hidden=dataDirectoryMode==="factions"||dataDirectoryMode==="map";
@@ -2585,7 +2667,7 @@ function renderDataDisplay(){
   dataSet("dataDirectory",(report.partial?'<div class="data-sub">Partial local observations · Missing records do not mean absent.</div>':"")+(dataDirectoryMode==="map"?dataSystemTree(report):visible.length?visible.map(({v,i})=>dataDirectoryMode==="factions"?dataFaction(v,report.controllingFaction):'<button type="button" data-object-kind="'+dataDirectoryMode+'" data-object-index="'+i+'"><span class="data-directory-title"><strong>'+dataText(v.name)+'</strong><small>'+[v.type,v.primaryEconomy].filter(Boolean).map(dataText).join(" · ")+'</small></span><small>'+dataFmt(v.distance," Ls")+' ›</small></button>').join(""):'<div class="data-sub">'+(directory.length?"No matching objects.":"No "+dataDirectoryMode+" reported in the available data.")+'</div>'));
   var dname=String(dest.name||""),same=String(dest.systemAddress||"")===c.addr&&!!c.addr&&String(status.systemAddress||"")===c.addr,matchStation=same?dataArray(report.stations).find(s=>s.name.toLowerCase()===dname.toLowerCase()):null,matchBody=same?dataArray(report.bodies).find(b=>b.name.toLowerCase()===dname.toLowerCase()):null;
   var remote=dataRemoteSelection(),liveBody=same?dataArray(survey.bodies).find(b=>String(b.name||"").toLowerCase()===dname.toLowerCase()):null;
-  dataSet("dataTarget",pinned?'<div class="data-pin-bar"><span>PINNED · '+(pinned.cached?"cached selection":source.status==="stale"?"cached report":"directory selection")+' · not in-game target</span><button class="data-button" id="dataUnpin" type="button">FOLLOW TARGET</button></div>'+(pinned.kind==="stations"?dataStation(pinned.entry,false):dataBody(pinned.entry)):!(state&&state.connected)?'<div class="data-sub">Scout disconnected. Target not live.</div>':matchStation?dataStation(matchStation,false):matchBody?dataBody(matchBody):remote?dataRemoteTarget(remote):dname?'<h4>'+dataText(dname)+'</h4><div class="data-sub">'+(same?"Local target · detail not reported":"Destination outside current system or scope unavailable")+'</div>'+(liveBody?dataRows([["Body class",liveBody.class||liveBody.planetClass],["Estimated value",dataFmt(liveBody.currentValue," Cr")]]):""):dataIdle("Navigation standby","Select a system, station or body to view its reported details."));
+  dataSet("dataTarget",pinned?'<div class="data-pin-bar"><span>PINNED · '+(pinned.cached?"cached selection":source.status==="stale"?"cached report":"directory selection")+' · not in-game target</span><button class="data-button" id="dataUnpin" type="button">FOLLOW TARGET</button></div>'+(pinned.kind==="stations"?dataStation(pinned.entry,false):dataBody(pinned.entry)):!(state&&state.connected)?'<div class="data-sub">Scout disconnected. Target not live.</div>':matchStation?dataStation(matchStation,false):matchBody?dataBody(matchBody):remote?dataRemoteTarget(remote):dname?'<h4>'+dataText(dname)+'</h4><div class="data-sub">'+(same?"Local target · detail not reported":"Destination outside current system or scope unavailable")+'</div>'+(liveBody?dataRows([["Body class",mongrelDisplayLabel("body",liveBody.class||liveBody.planetClass)],["Estimated value",dataFmt(liveBody.currentValue," Cr")]]):""):dataIdle("Navigation standby","Select a system, station or body to view its reported details."));
   dataSet("dataContact",state&&state.connected&&target.locked?'<h4>'+dataText(dataShipType(target.ship))+'</h4><div class="data-sub">'+dataText(target.pilotName)+'</div>'+dataRows([["Rank",target.pilotRank],["Faction",target.faction],["Legal status",target.legalStatus],["Bounty",dataFmt(target.bounty," Cr")]])+dataTargetAmounts(target)+dataRows([["Hull",dataFmt(target.hullHealth,"%")]])+dataBar(target.hullHealth)+dataRows([["Shields",dataFmt(target.shieldHealth,"%")]])+dataBar(target.shieldHealth)+dataRows([["Subsystem",dataObj(target.subsystem).name],["Scan stage",target.scanStage]])+'<div class="data-sub">Journal scan · '+dataText(target.timestamp)+'</div>':dataIdle("No ship contact","Target a ship to display its scan information.")+(state&&state.connected?'<div class="data-fallback-label">OWN SHIP STATUS · STANDBY</div>'+dataMetrics([["Hull",dataFmt(ship.hullHealth,"%")],["Main fuel",dataFmt(status.fuelMain," t")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]]):""));
   ["auto","ship","explore","route","cargo"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataOpsMode===k));
   var mode=dataOpsMode==="auto"?dataContext(state).ops:dataOpsMode;
@@ -3099,7 +3181,7 @@ function directorListHtml(d,settings,system,search){
   var h=heading("CARTOGRAPHIC TARGETS",mappingTotal,"cartographic");
   var filteredMaps=maps.filter(match),filteredBio=bios.filter(match);
   h+=filteredMaps.map(r=>line(directorNumber(r.rank)+". "+short(r),directorRange(r.dssGainMin,r.dssGainMax,"+"),
-    (r.planetClass||"Unknown body class")+" · "+directorDistance(r.distanceLs)+(r.firstMappingCandidate?" · FIRST MAP CANDIDATE":""),
+    (mongrelDisplayLabel("body",r.planetClass)||"Unknown body class")+" · "+directorDistance(r.distanceLs)+(r.firstMappingCandidate?" · FIRST MAP CANDIDATE":""),
     Number.isSafeInteger(r.bioSignals)?(r.bioSignals>0?directorNumber(r.bioSignals)+" BIO"+(r.bioComplete?" · COLLECTED":""):"BIO OBSERVED"):"","cartographic")).join("")||'<div class="layout-hint">No matching cartographic targets.</div>';
   if(mappingTotal>maps.length||d.mappingUnvalued>0)h+='<div class="layout-hint">'+escape(directorNumber(Math.max(0,mappingTotal-maps.length)))+' ranked rows beyond display limit · '+escape(directorNumber(d.mappingUnvalued))+' unvalued scans</div>';
   h+=heading("BIOLOGICAL TARGETS · BASE EST.",bioTotal,"biological");

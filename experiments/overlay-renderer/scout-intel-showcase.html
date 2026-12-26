@@ -4,7 +4,7 @@
 <title>Mongrel Overlay Lab | Scout Intelligence</title>
 <style>
 :root{color-scheme:dark;--cyan:#7bdcff;--ink:#e9f1f8;--muted:#a6b6c6;--amber:#f0c77d;--green:#88e2c0;--line:#48657a}
-*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:13px "Segoe UI",system-ui,sans-serif;pointer-events:none}main{max-width:550px;padding:8px;display:grid;gap:10px}.panel{background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.92) 50%);border:1px solid var(--line);border-radius:12px 3px 12px 3px;padding:14px;position:relative;min-width:0}.panel:before{content:"";position:absolute;top:-1px;left:-1px;width:24px;height:12px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan);border-radius:12px 0 0 0}header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-bottom:1px solid #48657a88;padding-bottom:10px}.mark{width:30px;height:30px;color:var(--cyan);flex:none}.label,.state{font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.08em}h1{font-size:15px;margin:3px 0;letter-spacing:.07em}.state{color:var(--cyan);margin-left:auto}.state[data-warning=true]{color:var(--amber)}.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.summary strong{font-size:23px;display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.entry{padding:9px 0;border-top:1px solid #48657a55;overflow-wrap:anywhere}.line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px}.system{font-size:14px;font-weight:600;overflow-wrap:anywhere}.reward{color:var(--green);font-weight:650;font-variant-numeric:tabular-nums}.distance{color:var(--cyan);font-weight:650;font-variant-numeric:tabular-nums}.detail,.note{font-size:11px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}.detail{margin-top:3px}.note{margin-top:8px}.priority{color:var(--amber)}.track{height:5px;background:#2c4356;margin:5px 0;overflow:hidden}.track i{display:block;height:100%;background:var(--cyan)}.facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.facts strong{display:block;font-size:13px;overflow-wrap:anywhere}.preview{font-size:10px;letter-spacing:.08em;color:var(--muted)}@media(max-width:340px){.panel{padding:9px}.state{margin-left:0}.line{grid-template-columns:minmax(0,1fr) minmax(0,40%)}}
+*{box-sizing:border-box}body{margin:0;background:transparent;color:var(--ink);font:13px "Segoe UI",system-ui,sans-serif;pointer-events:none}main{max-width:550px;padding:8px;display:grid;gap:10px}.panel{background:linear-gradient(145deg,rgba(27,49,68,.94),rgba(9,18,29,.92) 50%);border:1px solid var(--line);border-radius:12px 3px 12px 3px;padding:14px;position:relative;min-width:0}.panel:before{content:"";position:absolute;top:-1px;left:-1px;width:24px;height:12px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan);border-radius:12px 0 0 0}header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-bottom:1px solid #48657a88;padding-bottom:10px}.mark{width:30px;height:30px;color:var(--cyan);flex:none}.label,.state{font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.08em}h1{font-size:15px;margin:3px 0;letter-spacing:.07em}.state{color:var(--cyan);margin-left:auto}.state[data-warning=true]{color:var(--amber)}.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.summary strong{font-size:23px;display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.entry{padding:9px 0;border-top:1px solid #48657a55;overflow-wrap:anywhere}.line{display:grid;grid-template-columns:minmax(0,1fr) fit-content(45%);align-items:baseline;gap:8px}.line>*{min-width:0;overflow-wrap:anywhere}.line>:last-child{text-align:right}.system{font-size:14px;font-weight:600;overflow-wrap:anywhere}.reward{color:var(--green);font-weight:650;font-variant-numeric:tabular-nums}.distance{color:var(--cyan);font-weight:650;font-variant-numeric:tabular-nums}.detail,.note{font-size:11px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}.detail{margin-top:3px}.note{margin-top:8px}.priority{color:var(--amber)}.track{height:5px;background:#2c4356;margin:5px 0;overflow:hidden}.track i{display:block;height:100%;background:var(--cyan)}.facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.facts strong{display:block;font-size:13px;overflow-wrap:anywhere}.preview{font-size:10px;letter-spacing:.08em;color:var(--muted)}@media(max-width:340px){.panel{padding:9px}.state{margin-left:0}.line{grid-template-columns:minmax(0,1fr) minmax(0,40%)}}
 
 /* MONGREL_SHARED_STYLE_START */
 /* Mongrel cockpit design system; generated into offline templates. */
@@ -97,6 +97,86 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div id="localSystem" class="system" style="margin-top:10px">—</div><div class="facts"><div><span class="label">SECURITY</span><strong id="security">—</strong></div><div><span class="label">GOVERNMENT</span><strong id="government">—</strong></div><div><span class="label">CONTROLLING FACTION</span><strong id="controller">—</strong></div><div><span class="label">POPULATION</span><strong id="population">—</strong></div></div><div id="factions"></div><div id="localNote" class="note"></div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
+/* MONGREL_PRESENTATION_START */
+// Display-only vocabulary. Never use these labels as journal IDs, keys,
+// selection values, classifications, reporting permissions or receipt evidence.
+const mongrelPresentationCatalog = (() => {
+  const key = v => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const catalog = values => new Map(values.map(v => [key(v), v]));
+  const groups = {
+    body: catalog(["High Metal Content Body","High Metal Content World","Metal-Rich Body","Metal-Rich World",
+      "Earth-like Body","Earth-like World","Water World","Ammonia World","Rocky Body","Rocky World",
+      "Rocky Ice Body","Rocky Ice World","Icy Body","Icy World","Class I Gas Giant","Class II Gas Giant",
+      "Class III Gas Giant","Class IV Gas Giant","Class V Gas Giant","Gas Giant With Water-Based Life",
+      "Gas Giant With Ammonia-Based Life","Water Giant","Helium-Rich Gas Giant","Helium Gas Giant",
+      "Neutron Star","Black Hole","Supermassive Black Hole","White Dwarf","Asteroid Cluster"]),
+    atmosphere: catalog(["No Atmosphere", ...["","Thin ","Thick "].flatMap(prefix=>[
+      "Carbon Dioxide","Carbon Dioxide-Rich","Ammonia","Ammonia-Rich","Water","Water-Rich","Methane",
+      "Methane-Rich","Nitrogen","Nitrogen-Rich","Oxygen","Oxygen-Rich","Helium","Hydrogen",
+      "Sulphur Dioxide","Silicate Vapour","Metallic Vapour","Argon","Argon-Rich","Neon","Neon-Rich"
+    ].map(gas=>prefix+gas+" Atmosphere"))]),
+    state: catalog(["None","Boom","Bust","Civil Liberty","Civil Unrest","Civil War","War","Election",
+      "Expansion","Investment","Retreat","Lockdown","Famine","Outbreak","Infrastructure Failure",
+      "Pirate Attack","Terrorist Attack","Natural Disaster","Public Holiday","Drought",
+      "Technological Leap","Historic Event","Blight","Trade War","Cold War"]),
+    allegiance: catalog(["Federation","Empire","Alliance","Independent","Pilots Federation","None"]),
+    economy: catalog(["Agriculture","Industrial","High Tech","Extraction","Refinery","Tourism",
+      "Military","Service","Colony","Terraforming","Prison","Repair","Rescue","None"]),
+    station: catalog(["Outpost","Coriolis","Coriolis Starport","Dodecahedral Starport","Dodec Starport","Orbis","Orbis Starport","Ocellus",
+      "Ocellus Starport","Asteroid Base","Asteroid Station","Planetary Port","Planetary Outpost",
+      "Planetary Station","Odyssey Settlement","Surface Port","Surface Settlement","Settlement","Fleet Carrier","Megaship",
+      "Installation","Construction Site"]),
+    service: catalog(["Refuel","Repair","Rearm","Restock","Dock","Auto Dock","Commodities",
+      "Commodity Market","Outfitting","Shipyard","Mission Board","Missions","Contacts",
+      "Universal Cartographics","Vista Genomics","Pioneer Supplies","Material Trader","Technology Broker",
+      "Interstellar Factors","Administrative Contact","Authority Contact","Combat Bond Contact","Black Market","Record Cleaner","Underworld Contact","Frontline Solutions",
+      "Apex Interstellar","Bartender","Concierge","Crew Lounge","Search and Rescue","Fleet Carrier Administration",
+      "Fleet Carrier Vendor","Redemption Office","Social Space","Powerplay Contact","Voucher Redemption"]),
+    signal: catalog(["Biological","Geological","Human","Thargoid","Guardian","Other","Mining Locations"]),
+    reserve: catalog(["Pristine","Pristine Reserves","Major","Major Reserves","Common","Common Reserves",
+      "Low","Low Reserves","Depleted","Depleted Reserves"]),
+    ring: catalog(["Icy","Rocky","Metal-Rich","Metallic","Icy Ring","Rocky Ring","Metal-Rich Ring","Metallic Ring"]),
+    status: catalog(["Active","Available","Claimed","Open","Priority","Fresh","Fresh Unattributed","Disabled",
+      "Complete","Completed","Expired","Pending","Confirmed","Healthy","Degraded","Unavailable","Unknown","Waiting",
+      "Stale","Current","Offline","Read Only","Review","Paused","Verified","Unverified","Historical"]),
+    priority: catalog(["Critical","Urgent","High","Priority","Normal","Standard","Low"]),
+    severity: catalog(["Critical","High","Warning","Medium","Low","Information","Unknown","Historical"]),
+    alertType: catalog(["Faction","Orders","Order","Payout","Trade","Scout","System","Mission","Colonization"]),
+    relationship: catalog(["Owner","Owned","Visitor","Squadron","Member","Custodian","Official","Associated","Personal","Unknown"]),
+    role: catalog(["Flagship","Logistics","Trade","Mining","Exploration","Combat","Support","Transport",
+      "Personal","Squadron","Owner","Custodian","Unknown"])
+  };
+  const prefixes={state:/^(?:faction_state|factionstate)_/i,economy:/^economy_/i,
+    allegiance:/^allegiance_/i,signal:/^saa_signaltype_/i};
+  return {groups,prefixes,key};
+})();
+function mongrelDisplayLabel(kind,value){
+  if(typeof value!=="string" || !value || !/^[\x20-\x7e]+$/.test(value))return value;
+  const {groups,prefixes,key}=mongrelPresentationCatalog;
+  if(!Object.hasOwn(groups,kind))return value;
+  const token=value.trim().replace(/^\$|;$/g,"");
+  const raw=prefixes[kind]?token.replace(prefixes[kind],""):token;
+  if(kind==="signal"&&/^planetarymininglocation_name$/i.test(raw))return "Mining Locations";
+  // Unknown/localized names stay byte-for-byte as supplied.
+  return groups[kind].get(key(raw))??value;
+}
+function mongrelDisplayTime(value){
+  // Only convert explicit timezone-aware ISO observations. Retain unknown
+  // strings rather than interpreting them as local time or inventing freshness.
+  if(typeof value!=="string")return value;
+  const match=value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/);
+  if(!match)return value;
+  const [,ys,ms,ds,hs,mins,ss,zone]=match;
+  const y=Number(ys),m=Number(ms),d=Number(ds);
+  if(y<1000||m<1||m>12||d<1||d>new Date(Date.UTC(y,m,0)).getUTCDate()||
+      Number(hs)>23||Number(mins)>59||Number(ss)>59||
+      (zone!=="Z"&&(Number(zone.slice(1,3))>23||Number(zone.slice(4))>59)))return value;
+  const time=new Date(value);
+  if(!Number.isFinite(time.getTime()))return value;
+  const iso=time.toISOString();
+  return /^\d{4}-/.test(iso)?iso.slice(0,19).replace("T"," ")+" UTC":value;
+}
+/* MONGREL_PRESENTATION_END */
 /* MONGREL_SHARED_STATUS_START */
 // Presentation-only chrome for existing, bounded status labels.
 const mongrelLiveStatus=new Set([
@@ -134,8 +214,8 @@ const num=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0;
 const fmt=(v,suffix="")=>num(v)?v.toLocaleString("en-US",{maximumFractionDigits:2})+suffix:"—";
 function cell(parent,cls,text=""){const e=document.createElement("div");e.className=cls;e.textContent=text;parent.append(e);return e}
 function status(id,d){put(id,d?.state||"OFFLINE");$(id).dataset.warning=String(!!d&&d.state!=="CURRENT")}
-function note(d){return d?[(d.state!=="CURRENT"?"Historical list · availability and rewards unverified.":""),d.omitted?d.omitted+" additional jobs not shown.":"",d.generatedAt?"Website feed · "+d.generatedAt:""].filter(Boolean).join(" "):"Awaiting qualified Scout feed."}
-function jobRow(parent,r,current,nearby){const e=cell(parent,"entry"),l=cell(e,"line");cell(l,"system",r.system);cell(l,nearby?"distance":"reward",current?(nearby?fmt(r.distanceLy," LY"):fmt(r.rewardMillions,"M Cr")):"—");if(current){const d=[r.claimMine===true?"YOUR CLAIM":"",r.status?.replaceAll("_"," ").toUpperCase(),nearby&&num(r.rewardMillions)?fmt(r.rewardMillions,"M Cr"):"",r.bonusReason].filter(Boolean);if(d.length)cell(e,"detail "+(r.claimMine||r.status?.toUpperCase().includes("PRIORITY")?"priority":""),d.join(" · "))}const provenance=[r.coordinateSource,r.latestScoutAt?"Last scout "+r.latestScoutAt:r.observedAt?"Observed "+r.observedAt:""].filter(Boolean);if(provenance.length)cell(e,"detail",provenance.join(" · "))}
+function note(d){return d?[(d.state!=="CURRENT"?"Historical list · availability and rewards unverified.":""),d.omitted?d.omitted+" additional jobs not shown.":"",d.generatedAt?"Website feed · "+mongrelDisplayTime(d.generatedAt):""].filter(Boolean).join(" "):"Awaiting qualified Scout feed."}
+function jobRow(parent,r,current,nearby){const e=cell(parent,"entry"),l=cell(e,"line");cell(l,"system",r.system);cell(l,nearby?"distance":"reward",current?(nearby?fmt(r.distanceLy," LY"):fmt(r.rewardMillions,"M Cr")):"—");if(current){const d=[r.claimMine===true?"YOUR CLAIM":"",r.status?.replaceAll("_"," ").toUpperCase(),nearby&&num(r.rewardMillions)?fmt(r.rewardMillions,"M Cr"):"",r.bonusReason].filter(Boolean);if(d.length)cell(e,"detail "+(r.claimMine||r.status?.toUpperCase().includes("PRIORITY")?"priority":""),d.join(" · "))}const provenance=[r.coordinateSource,r.latestScoutAt?"Last scout "+mongrelDisplayTime(r.latestScoutAt):r.observedAt?"Observed "+mongrelDisplayTime(r.observedAt):""].filter(Boolean);if(provenance.length)cell(e,"detail",provenance.join(" · "))}
 function renderScoutIntel(f){
  const b=f?.schema===1?f.scoutBoard:null,n=f?.schema===1&&f.connected===true?f.scoutNearby:null,l=f?.schema===1&&f.connected===true&&f.localIntel?.verifiedSystem===true?f.localIntel:null;
  status("boardState",b);status("nearState",n);
@@ -144,7 +224,7 @@ function renderScoutIntel(f){
  put("origin",n?"FROM "+n.origin+" · "+n.originSource:"Coordinates unavailable");$("nearby").replaceChildren();for(const r of n?.jobs||[])jobRow($("nearby"),r,true,true);put("nearNote",note(n));
  put("localState",l?"JOURNAL OBSERVED":"OFFLINE");put("localSystem",l?.system||"—");put("security",l?.security||"—");put("government",l?.government||"—");put("controller",l?.controllingFaction||"—");put("population",fmt(l?.population));
  $("factions").replaceChildren();for(const r of l?.factions||[]){const e=cell($("factions"),"entry"),row=cell(e,"line");cell(row,"system",r.name);cell(row,"distance",fmt(r.influence,"%"));if(num(r.influence)){const t=cell(e,"track"),i=document.createElement("i");i.style.width=Math.min(100,r.influence)+"%";t.append(i)}if(r.state)cell(e,"detail",r.state)}
- put("localNote",l?["Local journal snapshot · "+l.timestamp,l.omitted?l.omitted+" additional factions not shown.":""].filter(Boolean).join(" "):"No verified current-system journal observation.");
+ put("localNote",l?["Local journal snapshot · "+mongrelDisplayTime(l.timestamp),l.omitted?l.omitted+" additional factions not shown.":""].filter(Boolean).join(" "):"No verified current-system journal observation.");
 }
 window.renderScoutIntel=renderScoutIntel;
 window.scoutIntelFixture={schema:1,connected:true,scoutBoard:{state:"CURRENT",summary:{available:12,claimed:3,priority:4},omitted:0,generatedAt:"2026-12-15T12:00:00Z",jobs:[{system:"Example A",status:"priority",rewardMillions:8,claimMine:true,latestScoutAt:"2026-12-14T10:00:00Z",bonusReason:"Priority observation"},{system:"Example B",status:"open",rewardMillions:4}]},scoutNearby:{state:"CURRENT",origin:"Diaba",originSource:"LOCAL SYSTEM",omitted:0,jobs:[{system:"Example B",distanceLy:4.27,rewardMillions:4,status:"open",coordinateSource:"Journal coordinates"},{system:"Example A",distanceLy:12.8,rewardMillions:8,status:"priority"}]},localIntel:{verifiedSystem:true,system:"Diaba",timestamp:"2026-12-15T12:00:00Z",security:"High",government:"Dictatorship",controllingFaction:"Example faction",population:2900000000,omitted:0,factions:[{name:"Example faction",influence:42.5,state:"Boom"},{name:"Other faction",influence:21.3,state:"None"}]}};
