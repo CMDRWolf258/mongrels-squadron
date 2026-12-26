@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "39895e118f34f72c5154a1ab8214b76a1f633f17",
-  "scopeSHA256": "1a58dfc124e5cd0f98ec4889151fb6b0aee61998f87c106880bb1866a00a848c",
+  "reviewedRevision": "dfdecca5db981f328bb4d15027e19cae280a1d04",
+  "scopeSHA256": "dd966b6257539a1bc8ccdd13377dd06581ad84a1ed9d001208a3abdcc0ec78d4",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-25-display-quality.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-25-installer-recovery.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
