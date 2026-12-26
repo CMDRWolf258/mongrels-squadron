@@ -225,8 +225,26 @@ class Desktop:
             self.persistent_surveyor_button.configure(text="Pause persistent Surveyor" if self.surveyor_active else
                 "Pause automatic Surveyor" if getattr(self,"restore_surveyor_pending",None) is not None else
                 "Import and enable Surveyor" if getattr(self,"surveyor_startup_issue",None)=="import_required" else "Enable persistent Surveyor")
+        # Active engineering trips live independently of the visible planner.
+        # A qualified poll may record an exact workshop dock, never work completion.
+        trip_view=None
+        if hasattr(self,"preferences_root") and hasattr(self,"generation"):
+            try:
+                from expedition_journal import scoped_commander
+                snap=snapshot or {}
+                eligible=(snap.get("hudCompatibilityReady") is True or
+                          any(isinstance(snap.get(k),dict) for k in ("materialInventory","odysseyInventory")))
+                identity=scoped_commander(snapshot,self.generation,0) if eligible else None
+                workspace=getattr(self,"engineering_workspace",None)
+                if workspace is None and identity:
+                    from engineering_planner import EngineeringWorkspace
+                    workspace=self.engineering_workspace=EngineeringWorkspace(self.preferences_root)
+                if workspace is not None:trip_view=workspace.trip_hud_view(identity,snapshot)
+            except (ValueError,OSError,TypeError,RecursionError):
+                trip_view=None
         if getattr(self,"hud_bridge",None) is not None or self.dev_bridge is not None:
             published = dict(snapshot) if isinstance(snapshot,dict) else {}
+            published["engineeringTrip"]=trip_view
             published.pop("miningHistory",None)
             published.pop("flightBriefing",None)
             published.pop("navigationMap",None)
@@ -242,7 +260,7 @@ class Desktop:
                     surface_directory=self.directory)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
-                self.dev_bridge.publish({k:v for k,v in published.items() if k not in ("materialInventory","odysseyInventory","engineerProgress")})
+                self.dev_bridge.publish({k:v for k,v in published.items() if k not in ("materialInventory","odysseyInventory","engineerProgress","engineeringTrip")})
         self.last_poll_at = datetime.now(timezone.utc) if snapshot is not None else None
         for key,value in display_snapshot(snapshot).items():
             if key in self.labels:
@@ -571,7 +589,7 @@ class Desktop:
     def engineering_scope(self):
         snap=self.last_snapshot or {}
         # Inventory projections exist only for qualified live-game evidence.
-        if not any(isinstance(snap.get(k),dict) for k in ("materialInventory","odysseyInventory")):
+        if snap.get("hudCompatibilityReady") is not True and not any(isinstance(snap.get(k),dict) for k in ("materialInventory","odysseyInventory")):
             return None
         return self.deck_journal_scope()
 
@@ -581,7 +599,10 @@ class Desktop:
         if workspace is None:
             from engineering_planner import EngineeringWorkspace
             workspace=self.engineering_workspace=EngineeringWorkspace(self.preferences_root)
-        return workspace.request(request,self.engineering_scope())
+        def copy_next(system):
+            try:self.copy_route_system(system)
+            except tk.TclError as exc:raise ValueError("clipboard unavailable") from exc
+        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next)
 
     def engineering_view(self):
         workspace=getattr(self,"engineering_workspace",None)
@@ -836,7 +857,7 @@ class Desktop:
                     # Optional cache work never interferes with journal capture.
                     pass
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress")})
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip")})
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:

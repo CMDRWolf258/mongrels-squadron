@@ -83,6 +83,33 @@ class HudDiagnosticsTests(unittest.TestCase):
         handler.path="/api/material-inventory?scope=anything"
         handler.do_GET();self.assertEqual(sent.pop()[1],400)
 
+    def test_engineering_trip_is_paired_read_only_and_session_matched(self):
+        scout={"source":"standalone-scout-hud-compatibility","commander":"Synthetic",
+               "sessionId":"a"*32,"supportedCapabilities":["engineeringTrip"]}
+        self.app.snapshot=hud.ScoutSnapshot(scout,True,"")
+        trip={"status":"active","name":"Test itinerary","unitsDone":1,"unitsTotal":3}
+        response={"ok":True,"sessionId":scout["sessionId"],"trip":trip}
+        handler=object.__new__(hud.make_handler(self.app));handler.path="/api/engineering-trip"
+        sent=[];handler.send_json=lambda payload,status=200:sent.append((payload,status))
+        handler.authorized=lambda:False
+        with patch.object(hud.urllib.request,"urlopen",return_value=Response(response)) as req:
+            handler.do_GET();self.assertEqual(sent.pop()[1],401);req.assert_not_called()
+            handler.authorized=lambda:True
+            handler.do_GET();self.assertEqual(sent.pop(),(response,200))
+            self.assertEqual(req.call_args.args[0],hud.SCOUT_ENGINEERING_TRIP_URL)
+        with patch.object(hud.urllib.request,"urlopen",return_value=Response({**response,"sessionId":"b"*32})):
+            self.assertFalse(self.app.engineering_trip()["ok"])
+        def changed(*args,**kwargs):
+            self.app.snapshot=hud.ScoutSnapshot({**scout,"commander":"Other"},True,"")
+            return Response(response)
+        with patch.object(hud.urllib.request,"urlopen",side_effect=changed):
+            self.assertFalse(self.app.engineering_trip()["ok"])
+        self.app.snapshot=hud.ScoutSnapshot(scout,False,"")
+        with patch.object(hud.urllib.request,"urlopen") as req:
+            self.assertFalse(self.app.engineering_trip()["ok"]);req.assert_not_called()
+        handler.path="/api/engineering-trip?scope=anything"
+        handler.do_GET();self.assertEqual(sent.pop()[1],400)
+
     def test_odyssey_inventory_is_paired_read_only_and_session_matched(self):
         scout={"source":"standalone-scout-hud-compatibility","commander":"Synthetic",
                "sessionId":"a"*32,"supportedCapabilities":["odysseyInventory"]}

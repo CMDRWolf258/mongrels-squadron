@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},odysseyValid,odysseyFilterRows,renderOdyssey,refreshOdyssey,setOdysseyAttempt(v){odysseyAttempt=v},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},engineeringTripValid,renderEngineeringTrip,refreshEngineeringTrip,setEngineeringTripAttempt(v){engineeringTripAttempt=v},odysseyValid,odysseyFilterRows,renderOdyssey,refreshOdyssey,setOdysseyAttempt(v){odysseyAttempt=v},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -2083,3 +2083,41 @@ console.log("✓ Material exchange: 108 catalogue facts, complete grade/ratio ma
   c.setDataModule("Ops","operations");c.setState({connected:true,scout:sc});const calls=h.requests.length;c.renderOdyssey();assert.equal(h.requests.length,calls);
 }
 console.log("✓ Odyssey inventory: separate stock, mission quantities, category and stock filters, review totals, session isolation, demand-only reads");
+
+{
+  const h=harness(),c=h.controller,session="e".repeat(32);
+  const sc={source:"standalone-scout-hud-compatibility",sessionId:session,commander:"Synthetic",supportedCapabilities:["engineeringTrip"],system:{name:"Deciat",address:"123"}};
+  const trip={status:"active",name:"Trip <test>",unitsDone:1,unitsTotal:3,visitsDone:1,stopsDone:0,stopsTotal:2,
+    next:{engineer:"Felicity Farseer",system:"Deciat",station:"Farseer Inc",docked:true,distanceLy:0,
+      jobs:[{item:"FSD <test>",work:"Increased range",quantity:2,completed:1,reason:"rank_up"}],jobCount:1},
+    shortageCount:1,unknownCount:1,shortages:[{name:"Chemical Manipulators",missing:2}]};
+  assert.equal(c.engineeringTripValid(trip),true);
+  assert.equal(c.engineeringTripValid({...trip,unitsDone:4}),false);
+  assert.equal(c.engineeringTripValid({...trip,next:{...trip.next,jobs:[{...trip.next.jobs[0],quantity:-1}]}}),false);
+  assert.equal(c.engineeringTripValid({...trip,name:"😀".repeat(70)}),true);
+  c.setState({connected:true,scout:sc});c.setDataReport({name:"Deciat",address:"123",status:"available",fetchedAt:Date.now()/1000,data:{}});
+  assert.equal(h.requests.filter(r=>r.path==="/api/engineering-trip").length,0);
+  c.setDataModule("Ops","engineering");
+  assert.equal(h.node("dataNativeEngineering").parentNode,h.node("dataModuleHostOps"));
+  let req=h.requests.find(r=>r.path==="/api/engineering-trip");assert.ok(req);
+  h.respond(req,null,{ok:true,sessionId:session,trip});await tick();
+  assert.match(h.node("engineeringTripBody").innerHTML,/Farseer Inc/);
+  assert.match(h.node("engineeringTripBody").innerHTML,/Chemical Manipulators/);
+  assert.match(h.node("engineeringTripBody").innerHTML,/FSD &lt;test&gt;/);
+  assert.match(h.node("engineeringTripBody").innerHTML,/Reputation required/);
+  assert.match(h.node("engineeringTripSummary").innerHTML,/1 \/ 3/);
+  assert.match(h.node("engineeringTripStatus").textContent,/Docked/);
+  assert.equal(h.requests.filter(r=>r.path==="/api/clipboard/system").length,0);
+  const copying=h.node("engineeringTripCopy").onclick();
+  req=h.requests.filter(r=>r.path==="/api/clipboard/system").at(-1);assert.ok(req);
+  assert.equal(req.body.system,"Deciat");h.respond(req,null,{ok:true});await copying;
+  assert.match(h.node("engineeringTripStatus").textContent,/Copied Deciat/);
+  c.setEngineeringTripAttempt(0);const pending=c.refreshEngineeringTrip();
+  req=h.requests.filter(r=>r.path==="/api/engineering-trip").at(-1);
+  c.setState({connected:true,scout:{...sc,commander:"Other"}});c.renderEngineeringTrip();
+  h.respond(req,null,{ok:true,sessionId:session,trip});await pending;
+  assert.equal(h.node("engineeringTripBody").innerHTML,"");
+  c.setState({connected:false,scout:sc});c.renderEngineeringTrip();assert.match(h.node("engineeringTripStatus").textContent,/disconnected/);
+  assert.equal(h.node("engineeringTripBody").innerHTML,"");
+}
+console.log("✓ Engineering itinerary: private demand-only read, next stop, manual progress and shortages, explicit clipboard, session invalidation");
