@@ -23,7 +23,7 @@ scope={"Any":Any,"re":re,"time":time,"tk":types.SimpleNamespace(Canvas=object),
 for method in methods:
     method.decorator_list=[]
 helpers=[node for node in tree.body if isinstance(node,ast.FunctionDef)
-         and node.name in ("bounty_faction_scope","hud_journal_system")]
+         and node.name in ("bounty_faction_scope","hud_journal_system","_normalized_target_director_settings")]
 exec(compile(ast.Module(body=helpers+methods,type_ignores=[]),str(path),"exec"),scope)
 
 class Store:
