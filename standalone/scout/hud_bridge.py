@@ -253,6 +253,8 @@ def project_state(snapshot,session):
             "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "target":project_target(hud.get("target"),system),
             "journalSystem":project_system(hud.get("journalSystem"),system),
+            "journalFacilities":[row for row in hud.get("journalFacilities",[])[:24]
+                if row.get("address")==system.get("address") and row.get("system")==system.get("name")],
             "ownerCarrier":hud.get("ownerCarrier"),"docking":hud.get("docking"),
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
