@@ -749,12 +749,20 @@ function initFeed(){
 function squadronFeedValue(section,key,value){
  if(value===null||value===undefined||value==="")return "—";
  if(typeof value==="boolean")return value?"Yes":"No";
- if(typeof value==="number")return fmt(value);
+ if(typeof value==="number")return Number.isFinite(value)?value.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
  if(["updatedAt","latestScoutAt","createdAt"].includes(key))return mongrelDisplayTime(value);
  const fields={status:"status",priority:"priority",severity:"severity",role:"role",relationship:"relationship"};
  const kind=key==="type"&&section==="Alerts"?"alertType":key==="commodity"&&section==="Trade"?"commodity":Object.hasOwn(fields,key)?fields[key]:null;
  return kind?mongrelDisplayLabel(kind,value):value;
 }
+function squadronFeedMeta(section){
+ const labels={"Mission Control":"Active orders","Trade":"Active routes","Scout jobs":"Available jobs","Fleet carriers":"Returned carriers","Alerts":"Unacknowledged alerts"};
+ const count=v=>Number.isSafeInteger(v)&&v>=0?v.toLocaleString("en-US"):"—";
+ const rows=Array.isArray(section?.rows)?section.rows.length:null;
+ return (Object.hasOwn(labels,section?.name)?labels[section.name]:"Reported count")+": "+count(section?.count)+" · "+count(rows)+" displayed"+(Number.isSafeInteger(section?.omitted)&&section.omitted>0?" · "+count(section.omitted)+" additional rows omitted":"");
+}
+const squadronFeedFields={profitPerTon:"Profit (Cr/t, est.)",loopProfit:"Loop Profit (Cr, est.)",rewardMillions:"Reward (M Cr)",claimMine:"Assigned to Me",current:"Progress",target:"Target",updatedAt:"Updated",latestScoutAt:"Last Scouted",createdAt:"Created",callsign:"Callsign"};
+function squadronFeedFieldName(key){return Object.hasOwn(squadronFeedFields,key)?squadronFeedFields[key]:key.replace(/([A-Z])/g," $1").replace(/^./,x=>x.toUpperCase());}
 function drawFeed(){
  const visible=current==="Connections"||current==="Reporting";
  $("squadron-feed").classList.toggle("hidden",!visible);
@@ -764,19 +772,18 @@ function drawFeed(){
  text($("feed-status"),state.feedMessage||"Verify saved website identity in Connections, then refresh squadron data.");
  for(const button of $("feed-tabs").children)button.setAttribute("aria-pressed",String(button.textContent===selectedFeed));
  const section=feed?.sections?.find(s=>s.name===selectedFeed);
- text($("feed-meta"),section?"Snapshot: "+mongrelDisplayTime(feed.generatedAt)+" · "+(section.count??"—")+" total · "+section.rows.length+" displayed"+(section.omitted?" · "+section.omitted+" additional rows omitted":""):"No verified snapshot available.");
+ text($("feed-meta"),section?"Snapshot: "+mongrelDisplayTime(feed.generatedAt)+" · "+squadronFeedMeta(section):"No verified snapshot available.");
  const records=$("feed-records"),sig=JSON.stringify([selectedFeed,section]);
  if(records.dataset.signature===sig)return;records.dataset.signature=sig;records.replaceChildren();
  if(!section?.rows?.length){records.append(node("p","muted","No records to display."));return}
- const names={profitPerTon:"Profit (Cr/t)",loopProfit:"Loop Profit (Cr)",rewardMillions:"Reward (M Cr)",claimMine:"Assigned to Me",current:"Progress",target:"Target",updatedAt:"Updated",latestScoutAt:"Last Scouted",createdAt:"Created",callsign:"Callsign"};
  for(const row of section.rows){
   const headingKey=["title","name","system","commodity"].find(key=>row[key]);
-  const card=node("article","card"),heading=headingKey?row[headingKey]:selectedFeed;
+  const card=node("article","card"),heading=headingKey?squadronFeedValue(selectedFeed,headingKey,row[headingKey]):selectedFeed;
   card.append(node("strong","",heading));
   for(const [key,value] of Object.entries(row)){
    if(key===headingKey)continue;
    const line=node("div","squadron-field"),loss=(key==="profitPerTon"||key==="loopProfit")&&typeof value==="number"&&value<0;
-   line.append(node("span","muted",names[key]||key.replace(/([A-Z])/g," $1").replace(/^./,x=>x.toUpperCase())),node("span",loss?"feed-loss":"",squadronFeedValue(selectedFeed,key,value)));card.append(line)
+   line.append(node("span","muted",squadronFeedFieldName(key)),node("span",loss?"feed-loss":"",squadronFeedValue(selectedFeed,key,value)));card.append(line)
   }records.append(card)
  }
 }

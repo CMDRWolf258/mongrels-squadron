@@ -6,6 +6,7 @@ route, submit reports or retain the raw feed. No persistence or polling.
 from datetime import datetime, timezone
 import http.client
 import math
+import re
 
 from website_identity import _get, identity_record, result, PATH, MAX_RESPONSE
 from inventory import stamp
@@ -122,12 +123,35 @@ def fetch_feed(token,expected_commander,*,connection_factory=http.client.HTTPSCo
 
 def display(value):
     if value is None or value=="":
-        return "Unknown"
+        return "—"
     if type(value) is bool:
         return "Yes" if value else "No"
-    if type(value) in (int,float):
+    if type(value) is int:
         return f"{value:,}"
+    if type(value) is float:
+        return f"{value:,.2f}".rstrip("0").rstrip(".") if math.isfinite(value) else "—"
     return str(value)
+
+
+FIELD_LABELS={"profitPerTon":"Profit (Cr/t, est.)","loopProfit":"Loop Profit (Cr, est.)",
+              "rewardMillions":"Reward (M Cr)","claimMine":"Assigned to Me","current":"Progress",
+              "target":"Target","updatedAt":"Updated","latestScoutAt":"Last Scouted",
+              "createdAt":"Created","callsign":"Callsign"}
+
+
+def field_label(key):
+    label=re.sub(r"([A-Z])",r" \1",key)
+    return FIELD_LABELS.get(key,label[:1].upper()+label[1:])
+
+
+def display_time(value):
+    when=stamp(value)
+    if when:
+        try:
+            return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        except (ValueError,OverflowError):
+            pass
+    return display(value)
 
 
 def lines(feed,section):
@@ -135,9 +159,9 @@ def lines(feed,section):
         return []
     rows=feed["tabs"][section]
     output=[feed["countLabels"][section]+": "+display(feed["counts"][section]),
-            "Returned rows displayed: "+str(len(rows))+" · Additional returned rows omitted: "+str(feed["omitted"][section]),
-            "Website snapshot: "+feed["generatedAt"],""]
+            "Returned rows displayed: "+display(len(rows))+" · Additional returned rows omitted: "+display(feed["omitted"][section]),
+            "Website snapshot: "+display_time(feed["generatedAt"]),""]
     for row in rows:
-        output.extend(f"{key}: {display(value)}" for key,value in row.items())
+        output.extend(f"{field_label(key)}: {display_time(value) if key in ('updatedAt','latestScoutAt','createdAt') else display(value)}" for key,value in row.items())
         output.append("")
     return output

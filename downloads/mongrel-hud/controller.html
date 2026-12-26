@@ -3221,7 +3221,7 @@ function renderRouteControls(){
   el("routeReplot").disabled=routeControlBusy || !state.connected || !(active||route) || !(active&&active.destination||route&&route.destination);
   renderFlightManifest(saved||route,active,nav);
   renderCarrierRoute();
-  renderScoutNetwork(feed.scout);
+  renderScoutNetwork(feed.scout,scout.siteFeedStatus,feed.generatedAt,state?.connected);
 }
 function renderFlightManifest(route,active,nav){
   var elList=el("routeManifest"),selected=route || ((state&&state.scout&&state.scout.siteFeed)||{}).navigationRoute;
@@ -3237,11 +3237,24 @@ function renderFlightManifest(route,active,nav){
   }).join("");
   if(elList.innerHTML!==html)elList.innerHTML=html;
 }
-function renderScoutNetwork(scout){
-  var summary=scout&&scout.summary||{},jobs=scout&&Array.isArray(scout.jobs)?scout.jobs:[],status=scout?("AVAILABLE "+(summary.available||0)+" · CLAIMED "+(summary.claimed||0)+" · PRIORITY "+(summary.priority||0)):"Scout Network data unavailable";
+function renderScoutNetwork(scout,feedStatus,generatedAt,connected){
+  // Apply the same observation lease as the Advanced Scout Network overlay.
+  // A retained list is useful for reference, but is not proof of an open job.
+  var stamp=typeof generatedAt==="string"&&mongrelDisplayTime(generatedAt)!==generatedAt?Date.parse(generatedAt):NaN;
+  var age=Date.now()-stamp,hasList=Array.isArray(scout?.jobs);
+  var current=hasList&&connected===true&&feedStatus?.ok===true&&Number.isFinite(age)&&age>=-5000&&age<=300000;
+  var summary=scout?.summary||{},jobs=hasList?scout.jobs:[];
+  function count(v){return Number.isSafeInteger(v)&&v>=0?v.toLocaleString("en-US"):"—";}
+  function reward(v){return typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER?v.toLocaleString("en-US",{maximumFractionDigits:2})+"M Cr":"—";}
+  var status=!hasList?"Scout Network data unavailable":current
+    ?"CURRENT · AVAILABLE "+count(summary.available)+" · CLAIMED "+count(summary.claimed)+" · PRIORITY "+count(summary.priority)
+    :"STALE / UNVERIFIED · Historical list";
   setText(el("scoutNetworkStatus"),status);
-  var html=jobs.slice(0,8).map(function(job){return '<div class="network-job"><div><strong>'+escapeHtml(String(job.system||"Unknown system"))+'</strong><small> · '+escapeHtml(String(job.status||"available").replaceAll("_"," "))+'</small></div><strong>'+Number(job.rewardMillions||0).toLocaleString()+'M CR</strong></div>'}).join("");
-  if(!html)html='<div class="layout-hint">No open Scout jobs are currently listed.</div>';
+  var html=jobs.filter(job=>typeof job?.system==="string"&&job.system.trim()).slice(0,8).map(function(job){
+    var label=current&&typeof job.status==="string"&&job.status.trim()?mongrelDisplayLabel("status",job.status):"—";
+    return '<div class="network-job"><div><strong>'+escapeHtml(job.system)+'</strong><small> · '+escapeHtml(label)+'</small></div><strong>'+(current?reward(job.rewardMillions):"—")+'</strong></div>';
+  }).join("");
+  if(!html)html='<div class="layout-hint">'+(!hasList?"Scout job list unavailable.":!current?"No verified current Scout job list.":jobs.length?"No valid Scout job records.":"No Scout jobs listed in current snapshot.")+'</div>';
   if(el("scoutNetworkJobs").innerHTML!==html)el("scoutNetworkJobs").innerHTML=html;
 }
 function renderSurveyorDiscovery(survey){

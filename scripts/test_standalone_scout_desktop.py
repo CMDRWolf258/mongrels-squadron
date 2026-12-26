@@ -422,7 +422,15 @@ assert summary["status"]=="feed_ready" and not summary["reportingEnabled"]
 assert summary["tabs"]["Mission Control"][0]["current"]==5
 assert summary["omitted"]["Scout jobs"]==11 and summary["counts"]["Scout jobs"]==51
 assert "DO NOT COPY" not in json.dumps(summary) and "ownerId" not in json.dumps(summary)
-assert lines(summary,"Mission Control")
+assert "Active orders: 1" in lines(summary,"Mission Control")
+assert "Progress: 5" in lines(summary,"Mission Control")
+assert "Profit (Cr/t, est.): 4,000" in lines(summary,"Trade")
+assert "Loop Profit (Cr, est.): —" in lines(summary,"Trade")
+assert "Available jobs: 51" in lines(summary,"Scout jobs")
+assert "Reward (M Cr): 2" in lines(summary,"Scout jobs")
+assert "Assigned to Me: No" in lines(summary,"Scout jobs")
+assert "Unacknowledged alerts: 1" in lines(summary,"Alerts")
+assert "Website snapshot: "+now.strftime("%Y-%m-%d %H:%M:%S UTC") in lines(summary,"Mission Control")
 assert project_feed(payload,"different","Pilot",now)["status"]=="feed_identity_mismatch"
 assert project_feed({**payload,"generatedAt":"2000-01-01T00:00:00Z"},"owner","Pilot",now)["status"]=="feed_timestamp_unverified"
 auth_conn,feed_conn=Mock(),Mock()
