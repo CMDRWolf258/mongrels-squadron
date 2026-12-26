@@ -167,6 +167,7 @@ with tempfile.TemporaryDirectory() as directory:
     for i,key in enumerate(keys):
         config=replace_panel(config,"combat",key,{"visible":True,"x":(i%3)/3,"y":(i//3)*.16,
             "width":.32,"height":.49,"scale":.75})
+    config=replace_panel(config,"combat","target",{"motion":"on"})
     assert selected_keys(config,"combat")==keys
     too_many=replace_panel(config,"combat","carrier",{"visible":True})
     try: selected_keys(too_many,"combat")
@@ -317,9 +318,13 @@ with tempfile.TemporaryDirectory() as directory:
     del state["exploration"];del state["status"]
     from activity_focus import FocusLatch
     old_source=state.get("source")
+    fields=("sessionId","commander","supportedCapabilities","target")
+    absent=object()
+    saved_fields={k:state.get(k,absent) for k in fields}
     state["source"]="standalone-scout-hud-compatibility"
+    state.update(sessionId="focus-session",commander="Focus Fixture",supportedCapabilities=["combatTarget"],target=None)
     state["status"]={"association":"current_journal_session","timestamp":datetime.now(timezone.utc).isoformat(),
-                     "onFootOnPlanet":True,"inDanger":False}
+                     "systemAddress":state["system"]["address"],"onFootOnPlanet":True,"inDanger":False}
     app.last_scout_success_monotonic=time.monotonic()
     latch=FocusLatch()
     args={"selected":("bounties",),"activity_modes":{"bounties":"intelligent"},"focus_latch":latch}
@@ -327,9 +332,20 @@ with tempfile.TemporaryDirectory() as directory:
     latch.since["bounties"]-=3
     emphasized=capture_panels(app,None,**args)
     assert decode(encode(emphasized,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)["activityFocus"]==["bounties"]
+    state["sessionId"]="focus-new-session"
+    assert "activityFocus" not in capture_panels(app,None,**args)
+    latch.since["bounties"]-=3
+    assert capture_panels(app,None,**args)["activityFocus"]==["bounties"]
+    app.target_scan_status={"phase":"capturing"}
+    assert "activityFocus" not in capture_panels(app,None,**args)
+    app.target_scan_status={}
+    assert "activityFocus" not in capture_panels(app,None,**args)
     state["status"]["inDanger"]=True
     assert "activityFocus" not in capture_panels(app,None,**args)
     del state["status"]
+    for k,v in saved_fields.items():
+        if v is absent: state.pop(k,None)
+        else: state[k]=v
     if old_source is None: del state["source"]
     else: state["source"]=old_source
     # Exercise the real backend with synthetic images; no Elite process,
@@ -577,6 +593,14 @@ with tempfile.TemporaryDirectory() as directory:
         assert abs(focus_event["opacity"]-.42)<.01
         send(emphasis)
         assert wait("activity_opacity",title="Mongrel HUD | Advanced Bounties",dimmed=False)["opacity"]==1
+        # Explicit motion on exercises the native animation even on CI
+        # desktops whose system motion preference is reduced.
+        send({**emphasis,"activityFocus":["target"]})
+        animated=wait("activity_opacity",title="Mongrel HUD | Advanced Target Preview",dimmed=True)
+        assert animated["animated"] is True and abs(animated["opacity"]-.42)<.01
+        send(emphasis)
+        restored=wait("activity_opacity",title="Mongrel HUD | Advanced Target Preview",dimmed=False)
+        assert restored["animated"] is False and restored["opacity"]==1
         send(payload)
         # No replacement frame: the real receiver must expire the last
         # immutable snapshot and hide all ten panels, then recover on data.

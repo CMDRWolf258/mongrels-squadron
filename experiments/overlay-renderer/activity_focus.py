@@ -1,7 +1,7 @@
 """Conservative presentation-only focus; never authorizes or changes panel data."""
 from datetime import datetime,timezone
 from cargo_mining_frame import cargo_mining_frame
-from combat_frame import combat_frame
+from frame_contract import fresh
 from survey_frame import observed_time
 
 # Only these passive instruments can be dimmed with verified context.
@@ -9,6 +9,8 @@ DIMMABLE=("survey","explorationSummary","exobiology","bodyIntelligence",
           "discoveryLog","miningSession","bounties","cargo","target","targetLoadout","logistics")
 DIM_FACTOR=.42
 STABLE_SECONDS=2.0
+MAX_SAMPLE_GAP=1.5
+STUDIO_DIMMABLE=frozenset("dss" if k=="survey" else k for k in DIMMABLE)
 
 def mapping(value):
     return value if isinstance(value,dict) else {}
@@ -18,44 +20,64 @@ def recent(stamp,now,seconds):
     return when is not None and 0<=(now-when).total_seconds()<=seconds
 
 def candidates(frame,snapshot,modes,age,now=None):
-    if frame.get("connected") is not True or snapshot.get("source")!="standalone-scout-hud-compatibility":
+    if not fresh(frame.get("connected"),age) or snapshot.get("source")!="standalone-scout-hud-compatibility":
         return ()
     allowed=frame.get("presentationPanels",())
     selected={k for k in DIMMABLE if k in allowed and modes.get("dss" if k=="survey" else k)=="intelligent"}
     if not selected: return ()
     now=now or datetime.now(timezone.utc)
     status=mapping(snapshot.get("status"))
-    fresh_status=status.get("association")=="current_journal_session" and recent(status.get("timestamp"),now,30)
+    system=mapping(snapshot.get("system"))
+    fresh_status=(status.get("association")=="current_journal_session"
+                  and system.get("address") is not None
+                  and status.get("systemAddress")==system["address"]
+                  and recent(status.get("timestamp"),now,30))
     # Independent of which related instruments the operator has selected.
     session=mapping(frame.get("miningSession"))
     if not session:
         session=mapping(cargo_mining_frame(snapshot,connected=True,age=age,now=now).get("miningSession"))
     mining=session.get("status")=="active" and recent(mapping(snapshot.get("miningSession")).get("lastAt"),now,120)
-    target=mapping(frame.get("target"))
-    if not target:
-        target=mapping(combat_frame(snapshot,connected=True,age=age,now=now).get("target"))
+    # A failed/expired projection is not proof that the pilot cleared a
+    # target. Protect any reported target; require a supported observation.
+    capabilities=snapshot.get("supportedCapabilities")
+    no_target=(isinstance(capabilities,list) and "combatTarget" in capabilities
+               and "target" in snapshot and snapshot["target"] is None
+               and not frame.get("target"))
     danger=fresh_status and status.get("inDanger") is True
+    quiet=fresh_status and status.get("inDanger") is False
     survey=mapping(frame.get("survey"))
     biology=mapping(survey.get("biology"))
     body=mapping(survey.get("bodyIntel"))
     expedition=mapping(survey.get("expedition"))
     focused=body.get("focus") in ("surface","destination") or biology.get("focus") in ("surface","destination")
     bio_work=biology.get("samples") in (1,2) or (biology.get("focus") in ("surface","destination") and bool(biology.get("signals")))
-    surface=fresh_status and status.get("onFootOnPlanet") is True
-    travel=(fresh_status and status.get("supercruise") is True and mapping(frame.get("navigation")).get("active") is True
-            and not (focused or mining or danger or target or surface))
-    # A targeted ship is not proof of combat. Mining equipment deployment
-    # also is not combat. Only danger is positive tactical evidence.
-    unrelated=mining or danger or travel
+    # Surface work may be exploration OR mining. Do not treat being
+    # landed, in an SRV, or on foot as evidence against exploration.
+    surface=fresh_status and any(status.get(k) is True for k in ("landed","inSrv","onFootOnPlanet"))
+    docked=fresh_status and any(status.get(k) is True for k in ("docked","onFootInStation","onFootInHangar","onFootSocialSpace"))
+    cruise=fresh_status and status.get("supercruise") is True
+    docking=mapping(snapshot.get("docking"))
+    approaching=(quiet and not (surface or cruise or docked)
+                 and docking.get("status") in ("requested","granted")
+                 and recent(docking.get("timestamp"),now,45))
+    # Contradictory location flags do not qualify as a passive activity.
+    consistent=sum(bool(x) for x in (surface,docked,cruise))<=1
+    idle_context=quiet and consistent and (mining or cruise or surface or docked or approaching)
+    travel=(quiet and consistent and cruise and mapping(frame.get("navigation")).get("active") is True
+            and not (focused or bio_work or mining or not no_target))
+    station_work=quiet and consistent and (docked or approaching) and not surface
+    # A target or mining equipment is not evidence of combat. Only the
+    # positively observed danger flag qualifies as tactical evidence.
+    unrelated=(quiet and consistent and mining) or danger or travel or station_work
     dim=set()
     if session.get("status")=="ended": dim.add("miningSession")
-    if fresh_status and not danger and not target and (mining or travel or surface):
+    if idle_context and no_target:
         dim.update(("target","targetLoadout","bounties"))
-    if survey.get("historicalOnly") is True or (unrelated and not focused and not expedition.get("active")):
+    if survey.get("historicalOnly") is True or (unrelated and not focused and not bio_work and not expedition.get("active") and not surface):
         dim.update(("survey","explorationSummary","discoveryLog"))
-    if not bio_work and (survey.get("historicalOnly") is True or (unrelated and not focused and not surface)):
+    if not bio_work and (survey.get("historicalOnly") is True or (unrelated and not focused and not surface and not expedition.get("active"))):
         dim.add("exobiology")
-    if not focused and (survey.get("historicalOnly") is True or unrelated):
+    if not focused and not bio_work and (survey.get("historicalOnly") is True or (unrelated and not surface and not expedition.get("active"))):
         dim.add("bodyIntelligence")
     cargo=mapping(frame.get("cargo"))
     logistics=mapping(snapshot.get("colonization"))
@@ -74,12 +96,20 @@ def candidates(frame,snapshot,modes,age,now=None):
 class FocusLatch:
     """Require continuous evidence before dimming; restore immediately."""
     def __init__(self):
+        self.reset()
+    def reset(self):
         self.scope=None
+        self.clock=None
         self.since={}
     def update(self,keys,scope,clock):
-        if scope!=self.scope:
-            self.scope=scope
+        if scope is None:
+            self.reset()
+            return []
+        if (scope!=self.scope or self.clock is None
+                or not 0<=clock-self.clock<=MAX_SAMPLE_GAP):
             self.since.clear()
+        self.scope=scope
+        self.clock=clock
         self.since={k:self.since.get(k,clock) for k in keys}
         return [k for k in DIMMABLE if k in self.since and clock-self.since[k]>=STABLE_SECONDS]
 
