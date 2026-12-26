@@ -47,10 +47,11 @@ def project_logistics(data,connected):
     show_carrier=data.get("showCarrier") is True
     pending=data.get("pendingCommodityKeys")
     pending=set(x for x in pending if isinstance(x,str)) if isinstance(pending,list) else set()
+    from commodity_labels import commodity_display
     rows=[]
     for raw in raw_rows[:MAX_ROWS]:
         row=mapping(raw)
-        name=display_label(row.get("name"))
+        name=commodity_display(row.get("name"),row.get("key"))
         need=quantity(row.get("need"))
         if not name or need is None or need==0: return None
         clean={"name":name,"category":display_label(row.get("category")) or "Other","need":need,
@@ -98,10 +99,11 @@ def sanitize_logistics(value,connected):
         clean_projects.append(item)
     show_ship=row.get("showShip") is True
     show_carrier=row.get("showCarrier") is True
+    from commodity_labels import commodity_display
     clean_rows=[]
     for raw in rows:
         r=mapping(raw)
-        name=display_label(r.get("name"))
+        name=commodity_display(r.get("name"))
         need=quantity(r.get("need"))
         if not name or not need: return None
         item={"name":name,"category":display_label(r.get("category")) or "Other","need":need,"pending":r.get("pending") is True}

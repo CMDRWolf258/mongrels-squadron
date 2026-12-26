@@ -1,6 +1,7 @@
 """Bounded, read-only legacy-parity instruments. No network or game commands."""
 from frame_contract import mapping,label,count
 from mining_frame import target_projection,number
+from commodity_labels import commodity_display
 
 MINING_LIMIT=5
 ROUTE_LIMIT=6
@@ -38,7 +39,7 @@ def mining_intel(snapshot,selection,sites,*,connected,age):
     chosen=rows[:MINING_LIMIT]
     extra=next((r for r in rows[MINING_LIMIT:] if r["selected"]),None)
     if extra is not None:chosen.append(extra)
-    result={"body":body["body"],"total":len(rows),"rows":chosen}
+    result={"body":body["body"],"total":len(rows),"rows":[{**r,"commodity":commodity_display(r["commodity"]) or r["commodity"]} for r in chosen]}
     if type(signal) is int:result["signal"]=signal
     return result
 
@@ -53,7 +54,7 @@ def sanitize_mining_intel(value,frame):
     clean=[]
     for row in rows:
         if not isinstance(row,dict):return None
-        name=label(row.get("commodity"))
+        name=commodity_display(row.get("commodity"))
         if not name or any(type(row.get(k)) is not bool for k in ("selected","preferred")):return None
         r={"commodity":name,"selected":row["selected"],"preferred":row["preferred"]}
         if "distance" in row:

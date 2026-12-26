@@ -6,6 +6,7 @@ No settings writes, remote reads, or dependency on legacy canvas rendering.
 import math
 import re
 from frame_contract import mapping, label, fresh
+from commodity_labels import commodity_display
 
 CENTRAL_ADDRESS = "560820275507"
 CENTRAL_SYSTEM = "NGC 2546 Sector UZ-G d10-16"
@@ -24,7 +25,7 @@ def sanitize_mining_navigation(value,connected):
         if system.casefold()!=CENTRAL_SYSTEM.casefold() or not re.fullmatch(r"[a-z]?\s*\d+(?:\s*[a-z]+)?",body,re.I): return None
         body=system+" "+body
     result={"status":row["status"],"systemName":system,"body":body,"signal":signal}
-    commodity=label(row.get("commodity"))
+    commodity=commodity_display(row.get("commodity"))
     if commodity: result["commodity"]=commodity
     return result
 
@@ -77,8 +78,8 @@ def mining_frame(snapshot, *, connected, age, signal=None, location_nav=None, de
             continue
         result = {}
         mining[kind] = result
-        if kind == "deposit" and label(target.get("commodity")):
-            result["commodity"] = label(target["commodity"])
+        if kind == "deposit" and (commodity:=commodity_display(target.get("commodity"))):
+            result["commodity"] = commodity
         if not position:
             continue
         values = {}

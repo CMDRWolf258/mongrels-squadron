@@ -285,7 +285,7 @@ LABELS={}
 for symbol,name in REFERENCE:
     LABELS[_token(symbol)]=name
     LABELS[_token(name)]=name
-LABELS.update(drones="Limpets",limpet="Limpet",limpets="Limpets",voidopals="Void Opals")
+LABELS.update(drones="Limpets",limpet="Limpet",limpets="Limpets",voidopals="Void Opals",liquidoxygen="Liquid Oxygen")
 
 def commodity_display(name,key=None):
     """Prefer canonical English labels for raw names; preserve localized labels.
@@ -296,17 +296,23 @@ def commodity_display(name,key=None):
     clean=display_label(name) or display_label(key)
     if not clean: return None
     # Known canonical display names and symbols, including $..._name;.
-    canonical=LABELS.get(_token(clean))
+    canonical=LABELS.get(_token(clean)) if clean.isascii() else None
     if canonical: return display_label(canonical)
     # Localized or otherwise already readable names must not be translated
     # merely because the separately supplied journal key is known.
     key_label=LABELS.get(_token(key)) if isinstance(key,str) else None
-    if key_label and (_token(clean)==_token(key) or clean.startswith("$")):
+    if key_label and (clean.startswith("$") or clean.isascii() and _token(clean)==_token(key)):
         return display_label(key_label)
+    # Preserve readable localized names and unknown already-cased labels.
+    # Only split identifier-shaped English fallbacks, not arbitrary prose.
+    if not clean.isascii():
+        return clean
     raw=clean.strip().strip("$;")
     raw=re.sub(r"_name$", "", raw, flags=re.I)
-    raw=re.sub(r"[_]+", " ", raw)
-    raw=re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", raw)
-    if raw.islower():
+    if "_" in raw or " " not in raw:
+        raw=re.sub(r"[_]+", " ", raw)
+        raw=re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", raw)
+        raw=" ".join(word[:1].upper()+word[1:] if word.islower() else word for word in raw.split())
+    elif raw.islower():
         raw=raw.title()
     return display_label(raw or clean)

@@ -3,6 +3,7 @@ from datetime import datetime,timezone
 import math
 from frame_contract import mapping,fresh,label
 from logistics_frame import display_label
+from game_labels import enum_display,security_display,government_display
 from survey_frame import observed_time,address
 from mining_frame import number
 
@@ -21,7 +22,8 @@ def coords(value):
 
 def job(row,current,nearby=False):
     row=mapping(row)
-    result=fields(row,"system coordinateSource observedAt latestScoutAt")
+    result=fields(row,"system observedAt latestScoutAt")
+    if source:=enum_display(row.get("coordinateSource"),"coordinateSource"):result["coordinateSource"]=source
     if not result.get("system"): return None
     if current:
         result.update(fields(row,"status bonusReason claimExpiresAt"))
@@ -64,7 +66,12 @@ def sanitize_local(value,frame):
             not system or system.casefold()!=(label(row.get("system")) or "").casefold() or
             not observed_time(row.get("timestamp"))): return None
     result={"verifiedSystem":True,"system":system,"timestamp":row["timestamp"]}
-    result.update(fields(row,"security government controllingFaction allegiance economy"))
+    result.update(fields(row,"controllingFaction"))
+    for key,value in (("security",security_display(row.get("security"),row.get("securityLocalized"))),
+                      ("government",government_display(row.get("government"),row.get("governmentLocalized"))),
+                      ("allegiance",enum_display(row.get("allegiance"),"allegiance")),
+                      ("economy",enum_display(row.get("economy"),"economy"))):
+        if value:result[key]=value
     population=count(row.get("population"))
     if population is not None: result["population"]=population
     rows=row.get("factions")
@@ -73,7 +80,10 @@ def sanitize_local(value,frame):
     result["factions"]=[]
     for raw in rows[:LIMIT]:
         faction=mapping(raw)
-        item=fields(faction,"name state government allegiance")
+        item=fields(faction,"name")
+        for key in ("state","government","allegiance"):
+            value=enum_display(faction.get(key),key)
+            if value:item[key]=value
         if not item.get("name"): return None
         influence=number(faction.get("influence"),0,100)
         if influence is not None: item["influence"]=influence
@@ -127,9 +137,7 @@ def scout_intel_frame(snapshot,*,connected,age,now=None):
     stamp=observed_time(obs.get("timestamp"))
     if (available and name and ident and ident==address(obs.get("address")) and
             name.casefold()==(label(obs.get("system")) or "").casefold() and stamp is not None and stamp<=now):
-        data={**obs,"verifiedSystem":True,"system":name,
-            "security":obs.get("securityLocalized") or obs.get("security"),
-            "government":obs.get("governmentLocalized") or obs.get("government")}
+        data={**obs,"verifiedSystem":True,"system":name}
         projected=sanitize_local(data,{"connected":True,"currentSystem":name})
         if projected is not None: frame["localIntel"]=projected
     return frame

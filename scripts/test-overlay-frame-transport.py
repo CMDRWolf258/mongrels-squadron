@@ -293,3 +293,67 @@ panel.begin_presentation(current[0],"bounties",False)
 panel.finish_presentation("bounties",True,("ledger",))
 assert not panel.widget.visible
 print("Intelligent emphasis: validated inputs, opt-in profile persistence, debounce, immediate recovery, protected alerts and manual disable passed")
+
+# User-facing names must stay consistent across producer and receiving frames,
+# without changing names chosen by commanders, numerical values or qualification.
+from copy import deepcopy
+from commodity_labels import commodity_display, REFERENCE
+from game_labels import ship_display, SHIP_TYPES, enum_display, security_display
+from logistics_frame import project_logistics
+assert commodity_display("liquidoxygen")=="Liquid Oxygen"
+assert commodity_display("futureCommodity")=="Future Commodity"
+assert commodity_display("Équipement médical")=="Équipement médical"
+assert commodity_display("CMM Composite")=="CMM Composite"
+for key,_ in REFERENCE:
+    shown=commodity_display(key)
+    assert shown and commodity_display(shown)==shown,(key,shown)
+for key,value in SHIP_TYPES.items():
+    assert ship_display(key)==value and ship_display(value)==value
+assert ship_display("$panthermkii_name;")=="Panther Clipper Mk II"
+assert ship_display("Éclaireur expérimental")=="Éclaireur expérimental"
+assert enum_display("civilLiberty","state")=="Civil Liberty"
+assert security_display("$SYSTEM_SECURITY_high_criminal;")=="High (Criminal)"
+assert security_display("High (Criminal)")=="High (Criminal)"
+assert security_display("$SYSTEM_SECURITY_new_unknown;") is None
+assert security_display("$SYSTEM_SECURITY_new_unknown;","Haute")=="Haute"
+
+system="NGC 2546 Sector UZ-G d10-16"
+names_frame={"schema":1,"connected":True,"currentSystem":system,
+    "own":{"verifiedShip":True,"telemetryMode":"OBSERVED","ship":{"name":"Leaf on the Wind","type":"$caspianexplorer_name;","fuelCapacity":16},"status":{"fuelMain":0}},
+    "target":{"verifiedTarget":True,"ship":"type9_military","pilotName":"CMDR lowerCase","bounty":0},
+    "targetLoadout":{"state":"READY","ship":"type9_military","pilotName":"CMDR lowerCase"},
+    "mining":{"verifiedBody":True,"body":system+" 3 A","localOnly":False,"signal":2,
+              "deposit":{"commodity":"lowtemperaturediamond","nav":{"distance":0,"bearing":0,"relative":0}}},
+    "miningNavigation":{**intent,"commodity":"liquidoxygen"},
+    "miningIntel":{"body":system+" 3 A","total":1,"signal":2,"rows":[{"commodity":"lowtemperaturediamond","selected":True,"preferred":False,"distance":0,"rigs":2,"note":"Keep my lowercase note"}]},
+    "trade":{"state":"CURRENT","routes":[{"title":"my chosen route","loopProfit":-500,"legs":[{"commodity":"liquidoxygen","sourceSystem":system,"destinationSystem":"Other"}]}]},
+    "localIntel":{"verifiedSystem":True,"system":system,"timestamp":stamp,"security":"$SYSTEM_SECURITY_high_criminal;","government":"$government_anarchy;","economy":"$economy_HighTech;","controllingFaction":"myFaction","factions":[{"name":"myFaction","state":"civilLiberty","influence":0}]},
+    "scoutBoard":{"state":"CURRENT","jobs":[{"system":"Other","coordinateSource":"journal","rewardMillions":0}]}}
+names_frame["logistics"]=project_logistics({"enabled":True,"projects":[{"name":"my chosen port","system":system}],"showShip":True,"showCarrier":True,"remaining":12,
+    "rows":[{"name":"powertransferconduits","key":"powertransferconduits","category":"Technology","need":12,"ship":0,"carrier":None,"fulfilled":False}],"deliveryPending":True,"pendingCommodityKeys":["powertransferconduits"]},True)
+unchanged=deepcopy(names_frame)
+shown=decode(encode(names_frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+assert names_frame==unchanged
+assert shown["own"]["ship"]["type"]=="Caspian Explorer" and shown["own"]["ship"]["name"]=="Leaf on the Wind"
+assert shown["own"]["status"]["fuelMain"]==0 and shown["target"]["bounty"]==0
+assert shown["target"]["ship"]==shown["targetLoadout"]["ship"]=="Type-10 Defender"
+assert shown["target"]["pilotName"]=="CMDR lowerCase"
+assert shown["mining"]["deposit"]["commodity"]=="Low Temperature Diamonds"
+assert shown["mining"]["deposit"]["nav"]["distance"]==0
+assert shown["miningNavigation"]["commodity"]=="Liquid Oxygen"
+assert shown["miningIntel"]["rows"][0]=={"commodity":"Low Temperature Diamonds","selected":True,"preferred":False,"distance":0,"rigs":2,"note":"Keep my lowercase note"}
+assert shown["trade"]["routes"][0]["title"]=="my chosen route"
+assert shown["trade"]["routes"][0]["loopProfit"]==-500
+assert shown["trade"]["routes"][0]["legs"][0]["commodity"]=="Liquid Oxygen"
+assert shown["logistics"]["projects"][0]["name"]=="my chosen port"
+assert shown["logistics"]["rows"][0]["name"]=="Power Transfer Bus"
+assert shown["logistics"]["rows"][0]["pending"] is True and shown["logistics"]["rows"][0]["ship"]==0
+assert shown["localIntel"]["security"]=="High (Criminal)" and shown["localIntel"]["government"]=="Criminal"
+assert shown["localIntel"]["economy"]=="High Tech"
+assert shown["localIntel"]["factions"]==[{"name":"myFaction","state":"Civil Liberty","influence":0}]
+assert shown["scoutBoard"]["jobs"][0]["coordinateSource"]=="Journal"
+assert shown["scoutBoard"]["jobs"][0]["rewardMillions"]==0
+assert decode(encode(shown,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==shown
+offline=decode(encode({**shown,"connected":False},UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+assert not any(key in offline for key in ("own","target","targetLoadout","mining","miningIntel","miningNavigation","trade","localIntel","scoutBoard"))
+print("Display names: catalog aliases, preserved names/localization, quantities, pending state and fail-closed transport passed")
