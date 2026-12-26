@@ -1375,7 +1375,7 @@ except ValueError as exc:
     assert str(exc)=="system_identity_mismatch"
 app_display=types.SimpleNamespace(lock=hud.threading.Lock(),snapshot=types.SimpleNamespace(connected=True),
     scout_state=lambda:{"system":{"name":"Test","address":"123"}},data_display_lock=hud.threading.Lock(),data_display_cache={})
-with mock.patch.object(hud,"fetch_display_system",return_value=d) as fetch:
+with mock.patch.object(hud,"fetch_display_system",return_value=d) as fetch, mock.patch.object(hud,"cached_display_vault",return_value=(None,"waiting")):
     assert hud.MongrelHudApp.data_display(app_display)["data"]==d
     assert hud.MongrelHudApp.data_display(app_display)["data"]==d
     assert fetch.call_count==1

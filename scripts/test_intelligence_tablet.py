@@ -2,7 +2,7 @@
 from pathlib import Path
 import shutil
 import sys
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "downloads/mongrel-hud/controller.html").read_text(encoding="utf-8")
@@ -103,7 +103,7 @@ def check():
         # Supply just the document and the paired local command response. No network access.
         page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                    body=HTML.replace("load();setInterval(load,1000);",
-                                     "window.presentationTest={dataBody,dataStation,dataStateChips};")) if
+                                     "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report}};")) if
                    route.request.resource_type == "document" else route.abort())
         page.goto("http://localhost:43858/")
         page.evaluate("""summary=>{
@@ -139,6 +139,41 @@ def check():
         assert page.locator("#intelTab").is_hidden() and page.locator("#hudTab").is_visible()
         assert page.evaluate("calls") == [["/api/intelligence", action] for action in
                                           ("status", "status", "export", "cancel")]
+        # Source inspection uses precisely the report received on this controller.
+        # Opening the diagnostic card must never trigger a provider refresh.
+        page.evaluate("""()=>{
+            const stamp=new Date(Date.now()-2*86400000).toISOString();
+            const system={name:"Test system",address:"123"};
+            window.presentationTest.setSourceFixture({connected:true,scout:{system}},
+              {name:system.name,address:system.address,status:"available",source:"Spansh",
+                fetchedAt:Date.now()/1000,data:{...system,population:6350000000,updatedAt:stamp,
+                    bgsFields:{population:{source:"EliteHub Vault",updatedAt:stamp}},
+                    stations:[{name:"Long station identifier for source checking",servicesSource:"Spansh + EDData",servicesUpdatedAt:stamp}],
+                    bodies:[{name:"Test A",source:"Local Surveyor",updatedAt:stamp}],factions:[]}});
+        }""")
+        page.tap("#intelTabButton")
+        assert page.locator("#intelDisplaySourceRows").is_hidden()
+        calls_before=page.evaluate("calls.length")
+        page.tap("#intelDisplaySources > summary")
+        page.wait_for_selector("#intelDisplaySourceRows",state="visible")
+        expect(page.locator("#intelDisplaySourceRows")).to_contain_text("Population")
+        assert "EliteHub Vault" in page.locator("#intelDisplaySourceRows").inner_text()
+        assert "Retrieved" in page.locator("#intelDisplaySourceRows").inner_text()
+        page.tap("#intelDirectorySources > summary")
+        expect(page.locator("#intelDirectorySourceRows")).to_contain_text("Spansh + EDData")
+        assert "Local Surveyor" in page.locator("#intelDirectorySourceRows").inner_text()
+        page.fill("#intelSourceFilter","test a")
+        assert "Long station identifier" not in page.locator("#intelDirectorySourceRows").inner_text()
+        assert "Test A" in page.locator("#intelDirectorySourceRows").inner_text()
+        for width,height in [(320,768),*SIZES]:
+            page.set_viewport_size({"width":width,"height":height})
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), width
+        assert page.evaluate("calls.length")==calls_before
+        page.tap("#intelRefresh")
+        assert page.locator("#intelDisplaySources").evaluate("e=>e.open")
+        assert page.locator("#intelDirectorySources").evaluate("e=>e.open")
+        assert page.locator("#intelSourceFilter").input_value()=="test a"
+        page.tap("#hudTabButton")
         # Use the actual Data Display render functions, preserving game names and
         # raw data while qualifying compact row layout. The fixture is synthetic.
         for width in (320, 768, 1024):
@@ -168,8 +203,9 @@ def check():
             for label in ("wolf's little world", "High Metal Content Body",
                           "Thin Carbon Dioxide Atmosphere", "Pristine", "Metal-Rich",
                           "Mining Locations", "Planetary Outpost", "Civil Liberty", "Independent",
-                          "High Tech", "Black Market", "2026-12-25 22:42:09 UTC", "Historic Event"):
+                          "High Tech", "Black Market", "Historic Event"):
                 assert label in result["text"], (label,result)
+            assert "2026-12-25 22:42:09 UTC" not in result["text"], result
             assert result["unchanged"] and not result["over"] and result["rows"], result
         assert not errors, errors
         check_overlay_layout(browser)

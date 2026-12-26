@@ -3218,7 +3218,7 @@ class ScoutSnapshot:
 # time of each existing request type, never the URL, body or exception text.
 _provider_lock = threading.Lock()
 _provider_health = {}
-PROVIDERS = ("Spansh", "EDData", "Raven")
+PROVIDERS = ("Spansh", "EDData", "Raven", "EliteHub Vault")
 
 
 def failure_kind(exc):
@@ -3580,13 +3580,13 @@ def sourcing_verified_read(req):
     return data
 
 
-def _read_verified_https(req):
+def _read_verified_https(req, timeout=12, max_bytes=8 * 1024 * 1024):
     # Normal HTTPS validation always applies. Use Windows' native chain
     # builder only for missing-issuer errors; never retry invalid names,
     # expired certificates, or explicitly distrusted certificates.
     try:
-        with urllib.request.urlopen(req, timeout=12, context=sourcing_tls_context()) as response:
-            return response.read(8 * 1024 * 1024 + 1)
+        with urllib.request.urlopen(req, timeout=timeout, context=sourcing_tls_context()) as response:
+            return response.read(max_bytes + 1)
     except (urllib.error.URLError, ssl.SSLCertVerificationError) as exc:
         reason = sourcing_certificate_error(exc)
         if sys.platform != "win32" or reason is None or reason.verify_code not in (2, 20, 21):
@@ -3598,8 +3598,8 @@ def _read_verified_https(req):
         native = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         native.check_hostname = True
         native.verify_mode = ssl.CERT_REQUIRED
-        with urllib.request.urlopen(req, timeout=12, context=native) as response:
-            return response.read(8 * 1024 * 1024 + 1)
+        with urllib.request.urlopen(req, timeout=timeout, context=native) as response:
+            return response.read(max_bytes + 1)
 
 
 # Public reference images from Raven Colonial / SRVSurvey, credited in the controller.
@@ -4025,11 +4025,17 @@ def display_system_dump(payload, name, address):
                          "state": label(f.get("state")), "states": strings(f.get("activeStates")),
                          "pending": strings(f.get("pendingStates")), "recovering": strings(f.get("recoveringStates")),
                          "allegiance": label(f.get("allegiance")), "government": label(f.get("government"))})
-    return {"name": name, "address": address, "population": display_number(system.get("population")),
+    return {"name": name, "address": address, "population": display_bgs_population(system.get("population")),
             "security": label(system.get("security")), "allegiance": label(system.get("allegiance")),
             "government": label(system.get("government")), "controllingFaction": label(system.get("controllingFaction")),
             "economy": label(system.get("primaryEconomy")), "power": label(system.get("power")),
             "updatedAt": display_text(system.get("updateTime") or system.get("updatedAt") or system.get("date")),
+            "factionsUpdatedAt": display_text((system.get("timestamps") or {}).get("factions")) if isinstance(system.get("timestamps"),dict) else "",
+            "bgsFactionsKnown": (isinstance(system.get("factions"),list) and len(factions)==len(system["factions"])
+                                 and (bool(factions) and all(f["influence"] is not None for f in factions)
+                                      and len({f["name"].casefold() for f in factions})==len(factions)
+                                      and abs(sum(f["influence"] for f in factions)-100)<=1
+                                      or not factions and display_bgs_population(system.get("population"))==0)),
             "factions": sorted(factions, key=lambda f: -(f["influence"] or 0)),
             "stations": sorted(stations.values(), key=lambda s: (s["distance"] is None, s["distance"] or 0, s["name"].casefold())),
             "bodies": bodies}
@@ -4143,15 +4149,15 @@ def local_display_directory(state, name, address):
     def scoped(row):
         return (isinstance(row,dict) and str(row.get("address") or "")==address
                 and display_text(row.get("system")).casefold()==name.casefold()
-                and display_service_time(row.get("timestamp")) is not None)
+                and display_bgs_time(row.get("timestamp")) is not None)
     current=state.get("system") or {}
     if str(current.get("address") or "")!=address or display_text(current.get("name")).casefold()!=name.casefold():
         return None
     j=hud_journal_system(state)
-    if not scoped(j):
+    if not scoped(j) or display_bgs_time(j.get("timestamp")) is None:
         j={}
     report={"name":name,"address":address,"source":"Local journal","partial":True,
-            "population":display_number(j.get("population")),"security":j.get("securityLabel",""),
+            "population":display_bgs_population(j.get("population")),"security":j.get("securityLabel",""),
             "government":display_text(j.get("governmentLocalized") or j.get("government")),
             "allegiance":display_text(j.get("allegiance")),"economy":display_text(j.get("economy")),
             "controllingFaction":display_text(j.get("controllingFaction")),"updatedAt":j.get("timestamp",""),
@@ -4198,6 +4204,228 @@ def local_display_directory(state, name, address):
                 "landable":b.get("landable") if type(b.get("landable")) is bool else None,"signals":signals,
                 "source":"Local Surveyor","updatedAt":stamp if display_service_time(stamp) else ""})
     return report if j or report["stations"] or report["bodies"] else None
+
+
+# System and faction record dates are separate from HTTP retrieval dates.
+# Only exact-system observations with a valid, non-future provider/journal date
+# may supersede known values. No merge here changes reporting, routing or BGS.
+DISPLAY_BGS_FIELDS = ("population", "security", "government", "allegiance", "economy", "controllingFaction")
+VAULT_BGS_QUERY = """query DisplayBgs($address: BigInt!) {
+  systemBySystemAddress(systemAddress: $address) {
+    name systemAddress population updatedAt government allegiance economy security
+    controllingFaction { name }
+    factionStates(first: 32) {
+      totalCount nodes { updatedAt influence activeStates pendingStates recoveringStates
+        faction { name government allegiance } }
+    }
+  }
+}"""
+
+
+def display_bgs_time(value):
+    stamp = display_service_time(value)
+    return stamp if stamp is not None and stamp <= datetime.now(timezone.utc) else None
+
+
+def display_bgs_population(value):
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 16:
+        value = int(value)
+    return value if type(value) is int and 0 <= value <= 9007199254740991 else None
+
+
+def display_bgs_provenance(report, field):
+    meta = report.get("bgsFields") or {}
+    if field == "factions":
+        explicit = report.get("bgsFactions")
+        stamp = report.get("factionsUpdatedAt", report.get("updatedAt"))
+    else:
+        explicit = meta.get(field)
+        stamp = report.get("updatedAt")
+    if isinstance(explicit, dict):
+        return explicit
+    return {"source": report.get("source") or "Spansh", "updatedAt": stamp or ""}
+
+
+def display_bgs_newer(old, new):
+    new_date = display_bgs_time(new.get("updatedAt"))
+    old_date = display_bgs_time(old.get("updatedAt"))
+    return new_date is not None and (old_date is None or new_date > old_date)
+
+
+def merge_display_bgs(report, candidate):
+    """Return a detached projection. Never persist local data as community evidence."""
+    if (not isinstance(candidate, dict) or not isinstance(report, dict)
+            or str(report.get("address")) != str(candidate.get("address"))
+            or not display_text(report.get("name"))
+            or display_text(report.get("name")).casefold() != display_text(candidate.get("name")).casefold()):
+        return report
+    out = dict(report)
+    meta = dict(report.get("bgsFields") or {})
+    for field in DISPLAY_BGS_FIELDS:
+        val = display_bgs_population(candidate.get(field)) if field == "population" else display_text(candidate.get(field))
+        if val is None or val == "":
+            continue
+        current = display_bgs_population(report.get(field)) if field == "population" else display_text(report.get(field))
+        src = display_bgs_provenance(candidate, field)
+        if display_bgs_time(src.get("updatedAt")) is not None and (
+                current is None or current == "" or display_bgs_newer(display_bgs_provenance(report, field), src)):
+            # Capture the directory's unchanged field provenance before replacing individual values.
+            meta[field] = dict(src)
+            out[field] = val
+    if meta:
+        out["bgsFields"] = meta
+    # Replace the faction roster as one coherent report, never sum mixed-time influences.
+    if candidate.get("bgsFactionsKnown") is True and isinstance(candidate.get("factions"), list):
+        src = display_bgs_provenance(candidate, "factions")
+        if display_bgs_time(src.get("updatedAt")) is not None and (
+                report.get("bgsFactionsKnown") is False or not report.get("factions")
+                or display_bgs_newer(display_bgs_provenance(report, "factions"), src)):
+            out["factions"] = candidate["factions"]
+            out["bgsFactions"] = dict(src)
+            out["bgsFactionsKnown"] = True
+    return out
+
+
+def local_display_bgs(state, name, address):
+    j = hud_journal_system(state)
+    if (str(j.get("address")) != address or display_text(j.get("system")).casefold() != name.casefold()
+            or display_bgs_time(j.get("timestamp")) is None):
+        return None
+    stamp = j["timestamp"]
+    result = {"name": name, "address": address, "source": "Local journal", "updatedAt": stamp,
+              "population": display_bgs_population(j.get("population")),
+              "security": display_text(j.get("securityLabel")),
+              "government": display_text(j.get("governmentLocalized") or j.get("government")),
+              **{k: display_text(j.get(k)) for k in ("allegiance", "economy", "controllingFaction")}}
+    rows = j.get("factions")
+    if isinstance(rows, list) and len(rows) <= 64:
+        factions = []
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict):
+                break
+            n = display_text(row.get("name"))
+            v = display_number(row.get("influence"))
+            if not n or n.casefold() in seen or v is None or not 0 <= v <= 100:
+                break
+            seen.add(n.casefold())
+            factions.append({"name": n, "influence": v, "state": display_text(row.get("state")),
+                             "government": display_text(row.get("government")), "allegiance": display_text(row.get("allegiance")),
+                             **{k:[display_text(x) for x in row[k][:30] if display_text(x)] if isinstance(row.get(k),list) else [] for k in ("states","pending","recovering")},
+                             "source": "Local journal", "updatedAt": stamp})
+        if len(factions) == len(rows) and (factions and abs(sum(f["influence"] for f in factions)-100)<=1 or not factions and result["population"] == 0):
+            result.update(factions=sorted(factions,key=lambda f:-f["influence"]), bgsFactionsKnown=True)
+    return result
+
+
+def normalize_vault_bgs(payload, name, address):
+    """Validate the public GraphQL schema, including exact 64-bit identity."""
+    if not isinstance(payload, dict) or payload.get("errors"):
+        raise ValueError("vault_graphql_error")
+    data = payload.get("data")
+    row = data.get("systemBySystemAddress") if isinstance(data, dict) else None
+    if (not isinstance(row, dict) or str(row.get("systemAddress")) != address
+            or display_text(row.get("name")).casefold() != name.casefold()
+            or display_bgs_time(row.get("updatedAt")) is None):
+        raise ValueError("vault_system_identity_or_date")
+    pop = display_bgs_population(row.get("population"))
+    if pop is None:
+        raise ValueError("vault_invalid_population")
+    controller = row.get("controllingFaction")
+    result = {"name": name, "address": address, "source": "EliteHub Vault", "partial": True,
+              "updatedAt": display_bgs_time(row["updatedAt"]).isoformat(), "population": pop, "stations": [], "bodies": [], "factions": [],
+              **{k: display_text(row.get(k)) for k in ("security", "government", "allegiance", "economy")},
+              "controllingFaction": display_text(controller.get("name")) if isinstance(controller, dict) else ""}
+    group = row.get("factionStates")
+    nodes = group.get("nodes") if isinstance(group, dict) else None
+    if (not isinstance(nodes, list) or type(group.get("totalCount")) is not int
+            or len(nodes) != group["totalCount"] or len(nodes) > 32 or not nodes):
+        return result
+    seen, factions, stamps = set(), [], []
+    for node in nodes:
+        if not isinstance(node, dict) or not isinstance(node.get("faction"), dict):
+            return result
+        f = node["faction"]
+        n = display_text(f.get("name"))
+        v = display_number(node.get("influence"))
+        stamp = display_bgs_time(node.get("updatedAt"))
+        if not n or n.casefold() in seen or stamp is None or v is None or not 0<=v<=1:
+            return result
+        values = {}
+        for src, dst in (("activeStates", "states"), ("pendingStates", "pending"), ("recoveringStates", "recovering")):
+            rows = node.get(src)
+            if not isinstance(rows, list) or len(rows)>32 or any(not display_text(x) for x in rows):
+                return result
+            values[dst] = [display_text(x) for x in rows]
+        seen.add(n.casefold())
+        stamps.append(stamp)
+        factions.append({"name":n,"influence":round(v*100, 2),"state":"",
+                         "government":display_text(f.get("government")),"allegiance":display_text(f.get("allegiance")),
+                         "source":"EliteHub Vault","updatedAt":stamp.isoformat(),**values})
+    if abs(sum(f["influence"] for f in factions)-100)>1:
+        return result
+    result.update(factions=sorted(factions,key=lambda f:-f["influence"]), bgsFactionsKnown=True,
+                  bgsFactions={"source":"EliteHub Vault","updatedAt":min(stamps).isoformat()})
+    return result
+
+
+def fetch_display_vault(name, address):
+    # Documented anonymous read-only GraphQL; no commander identity, token or telemetry.
+    if not re.fullmatch(r"[0-9]{1,20}", address) or not 0 < int(address) < 2**64:
+        raise ValueError("system_address_unavailable")
+    req = urllib.request.Request("https://vault.elitehub.eu/graphql",
+        data=json.dumps({"query":VAULT_BGS_QUERY,"variables":{"address":address}}).encode("utf-8"),
+        method="POST",headers={"Accept":"application/json","Content-Type":"application/json",
+                               "User-Agent":f"MongrelHUD/{APP_VERSION} (BGS read)"})
+    raw = _read_verified_https(req, timeout=4, max_bytes=512*1024)
+    if len(raw)>512*1024:
+        raise ValueError("vault_response_too_large")
+    result = normalize_vault_bgs(json.loads(raw), name, address)
+    note_provider("EliteHub Vault")
+    return result
+
+
+def cached_display_vault(app, name, address):
+    """One bounded, optional lookup per 15 minutes per system, global 30s gap.
+    Called only under the Data Display lock, never from regular telemetry polls.
+    """
+    cache = getattr(app, "data_display_vault_cache", None)
+    if cache is None:
+        cache = app.data_display_vault_cache = {}
+    key = (address, name.casefold())
+    now = time.monotonic()
+    old = cache.get(key, {})
+    if now-old.get("attempt",float("-inf"))<900 or now-getattr(app,"data_display_vault_attempt",float("-inf"))<30:
+        return old.get("data"), old.get("status","waiting")
+    app.data_display_vault_attempt = now
+    try:
+        data = fetch_display_vault(name, address)
+        if data is not None:
+            data = dict(merge_display_bgs(data,old.get("data")), retrievedAt=time.time())
+        result = {"attempt":now,"data":data,"status":"available" if data else "unavailable"}
+    except (OSError, ValueError, RuntimeError, TypeError) as exc:
+        note_provider("EliteHub Vault",exc)
+        result = {"attempt":now,"data":old.get("data"),"status":"cached" if old.get("data") else "unavailable"}
+    cache[key] = result
+    while len(cache)>12:
+        cache.pop(next(iter(cache)))
+    return result["data"],result["status"]
+
+
+def project_display_bgs(response, scout, name, address, target):
+    if target:
+        return response
+    if response.get("data") and response.get("status") != "local":
+        merged = merge_display_bgs(response["data"],local_display_bgs(scout,name,address))
+        if merged.get("partial"):
+            local=local_display_directory(scout,name,address)
+            if local:
+                merged={**merged,"stations":local["stations"],"bodies":local["bodies"]}
+        return {**response,"data":merged}
+    local = local_display_directory(scout,name,address)
+    if local:
+        return {**response,"status":"local","source":"Local journal","data":local,"fetchedAt":None}
+    return {**response,"status":"unavailable","source":"Spansh","data":None}
 
 
 def fetch_display_system(name, address):
@@ -9844,38 +10072,45 @@ class MongrelHudApp:
             key = (address, name.casefold())
             record = self.data_display_cache.get(key)
             if record and now-record["attempt"] < (30 if force else 300):
-                cached=record["response"]
-                if target and cached.get("status")=="local":
-                    return {**cached,"status":"unavailable","source":"Spansh","data":None}
-                if cached.get("status") in ("local","unavailable") and not target:
-                    local=local_display_directory(scout,name,address)
-                    return {**cached,"status":"local" if local else "unavailable","source":"Local journal" if local else "Spansh","data":local}
-                return cached
+                return project_display_bgs(record["response"],scout,name,address,target)
             response = {"ok":True, "status":"available", "address":address, "name":name, "source":"Spansh", "data":None}
             compatible = intelligence_compatible(scout,(1,14,18))
+            previous = record["response"] if record else {}
+            if previous.get("status")=="local":
+                previous={}
+            spansh_ok = False
             try:
                 response["data"] = fetch_display_system(name, address)
                 response["fetchedAt"] = time.time()
-                if compatible:
-                    intelligence_for(scout,"remember", response)
+                spansh_ok = True
             except (OSError, ValueError, RuntimeError) as exc:
                 note_provider("Spansh", exc)
-                previous = record["response"] if record else {}
-                if previous.get("status")=="local":
-                    previous={}
                 if compatible and not previous.get("data"):
                     previous = stored_directory(address, name, scout)
                 response.update(status="stale" if previous.get("data") else "unavailable",
                                 data=previous.get("data"), fetchedAt=previous.get("fetchedAt"),
                                 error="Community system lookup failed")
-                if not response["data"] and not target:
-                    local=local_display_directory(scout,name,address)
-                    if local:
-                        response.update(status="local",source="Local journal",data=local,fetchedAt=None)
+                if response.get("data"):
+                    response["source"]=response["data"].get("source") or "Spansh"
+            # Retain the latest known dated BGS values across provider failures or regressions.
+            if spansh_ok and previous.get("data"):
+                response["data"]=merge_display_bgs(response["data"],previous["data"])
+            vault,vault_status=cached_display_vault(self,name,address)
+            if vault:
+                if response["data"]:
+                    response["data"]=merge_display_bgs(response["data"],vault)
+                else:
+                    response.update(status="available" if vault_status=="available" else "stale",
+                                    source="EliteHub Vault",data=vault,fetchedAt=vault.get("retrievedAt"))
+            if vault_status!="waiting":
+                response["bgsCrosscheck"]=vault_status
+            # Save only a successful, full community directory, never local observations.
+            if spansh_ok and compatible:
+                intelligence_for(scout,"remember",response)
             self.data_display_cache[key] = {"attempt":time.monotonic(), "response":response}
             while len(self.data_display_cache)>12:
                 self.data_display_cache.pop(next(iter(self.data_display_cache)))
-            return response
+            return project_display_bgs(response,scout,name,address,target)
 
     def controller_state(self) -> dict[str, Any]:
         with self.lock:
