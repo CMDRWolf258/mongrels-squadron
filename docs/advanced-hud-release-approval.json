@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "7e390889f59f950e137729b24b33f3bc3edbc648",
+  "reviewedRevision": "fb74ac1d79c541563aec8a50e7aa676bb6c6f866",
   "scopeSHA256": "8d584b651465db8196db317e23a535848c207791baa2678f054294af0f72c03c",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-engineering-materials.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-engineering-materials-single-parent.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
