@@ -158,6 +158,7 @@ print("Flight briefing: verified sidecar, consecutive arrivals, delayed matching
 # The private visited catalogue is independently persisted and scoped; it must
 # never make a historical point part of the session's ordered travel line.
 from unittest.mock import patch
+from contextlib import closing
 from travel_history import TravelHistory
 from journal_reader import live_version
 import sqlite3
@@ -229,12 +230,12 @@ with TemporaryDirectory() as folder:
           event("Location",22,**point(9)))
     s,_=live(JournalReader(journals,mining_history_root=state))
     assert {r["name"] for r in frame(s,None,age=1)["navigationMap"]["nearby"]}=={point(4)["StarSystem"]}
-    with sqlite3.connect(state/"travel-history.sqlite3") as db:
+    with closing(sqlite3.connect(state/"travel-history.sqlite3")) as db:
         assert db.execute("SELECT count(*) FROM visits WHERE owner='synthetic'").fetchone()[0]>=4
         # Replaying old journal records never rolls a newer last-visit backwards.
         seen=db.execute("SELECT max(seen) FROM visits WHERE owner='synthetic'").fetchone()[0]
     live(JournalReader(journals,mining_history_root=state))
-    with sqlite3.connect(state/"travel-history.sqlite3") as db:
+    with closing(sqlite3.connect(state/"travel-history.sqlite3")) as db:
         assert db.execute("SELECT max(seen) FROM visits WHERE owner='synthetic'").fetchone()[0]==seen
     # A corrupt local database cannot knock out the live map or journal reader.
     badstate=root/"badstate";badstate.mkdir()
