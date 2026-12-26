@@ -766,6 +766,11 @@ class JournalReader:
                     status=="observed" and self.observation.commander and not self.observation.shutdown_observed
                     and not (self.activity and self.activity.gap) and self._clock_wait is None) else None,
                 "inventory": self.inventory.snapshot() if status == "observed" else None,
+                "materialInventory": self.inventory.material_tracker.snapshot() if (
+                    status=="observed" and not unread and self.observation.commander
+                    and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)
+                    and self._clock_wait is None and live_version(self.observation.game_version)
+                    and self.observation.game_mode in ("Open","Solo","Group")) else None,
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}

@@ -164,6 +164,20 @@ try:
     assert state["cargo"]["limpets"]==10 and state["station"]["name"]=="Port"
     assert state["status"] is None and state["siteFeed"] is None and "DO NOT SEND" not in json.dumps(state)
     assert "hudStateReceipt" in state["supportedCapabilities"]
+    assert "materialInventory" in state["supportedCapabilities"] and "materialInventory" not in state
+    assert hud_request("/v1/materials")[0]==503
+    material={"status":"ready","updatedAt":now,"rows":[{"key":"iron","name":"Iron","category":"raw","grade":1,"count":21,"capacity":300}]}
+    hud.publish({**sample,"materialInventory":material})
+    assert hud_request("/v1/materials")== (200,{"ok":True,"sessionId":hud.session,"inventory":material})
+    assert "materialInventory" not in hud_request()[1]
+    assert hud_request("/v1/materials?extra=1")[0]==400
+    assert hud_request("/v1/materials",headers={"Origin":"https://example.com"})[0]==403
+    assert hud_request("/v1/materials",method="POST")[0]==501
+    clock[0]+=6;assert hud_request("/v1/materials")[0]==503
+    hud.publish({**sample,"materialInventory":material,"hudCompatibilityReady":False})
+    assert hud_request("/v1/materials")[0]==503
+    hud.publish(sample)
+    assert hud_request("/v1/materials")[0]==503
     receipt="/v1/state-receipt"
     assert not hud.hud_receipt
     assert hud_request(receipt)[0]==400

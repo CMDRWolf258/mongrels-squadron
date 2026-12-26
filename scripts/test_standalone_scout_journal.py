@@ -515,3 +515,80 @@ with TemporaryDirectory() as directory:
         assert surveyor.status=="journal_clock_ahead"
         cap.close()
 print("Bounded journal clock wait preserves live capture and Surveyor without accepting future rewards")
+
+# Separate presentation-only engineering inventory. A complete baseline plus
+# exact journal mutations; uncertainty never becomes manufactured zero stock.
+from material_inventory import MaterialInventory
+from material_catalogue import CATALOGUE
+from datetime import datetime,timezone,timedelta
+base=datetime.now(timezone.utc).replace(microsecond=0)-timedelta(minutes=3)
+def mat_event(kind,n,**data):
+    return {"event":kind,"timestamp":(base+timedelta(seconds=n)).isoformat(),**data}
+def raw_counts(view):return {r["key"]:r for r in view["rows"]}
+baseline=mat_event("Materials",2,Raw=[{"Name":"iron","Count":30},{"Name":"$Nickel_Name;","Count":20}],
+    Manufactured=[{"Name":"GridResistors","Count":300},{"Name":"new_future_part","Name_Localised":"New Future Part","Count":7}],
+    Encoded=[{"Name":"DisruptedWakeEchoes","Count":4}])
+t=MaterialInventory()
+def obs(kind,n,**data):t.observe(mat_event(kind,n,**data),"Synthetic");return t.snapshot()
+assert t.snapshot()["status"]=="waiting" and t.snapshot()["rows"]==[]
+obs("LoadGame",1);t.observe(baseline,"Synthetic")
+view=t.snapshot();rows=raw_counts(view)
+assert view["status"]=="ready" and len(rows)==len(CATALOGUE)+1
+assert rows["iron"]["count"]==30 and rows["iron"]["capacity"]==300
+assert rows["polonium"]["count"]==0 and rows["polonium"]["grade"]==4
+assert rows["gridresistors"]["count"]==300 and rows["new_future_part"]["grade"] is None
+assert rows["new_future_part"]["name"]=="New Future Part" and rows["new_future_part"]["capacity"] is None
+assert t.snapshot() is view
+obs("MaterialCollected",3,Name="IRON",Category="Raw",Count=5)
+obs("MaterialDiscarded",4,Name="nickel",Category="$MICRORESOURCE_CATEGORY_Raw;",Count=3)
+obs("MaterialTrade",5,Paid={"Material":"iron","Category":"Raw","Quantity":6},
+    Received={"Material":"zinc","Category":"$MICRORESOURCE_CATEGORY_Raw;","Quantity":1})
+obs("MissionCompleted",6,MaterialsReward=[{"Name":"DisruptedWakeEchoes","Category":"$MICRORESOURCE_CATEGORY_Encoded;","Count":4}])
+obs("MissionCompleted",7,Reward=500)
+obs("Synthesis",8,Materials=[{"Name":"iron","Count":2},{"Name":"nickel","Count":1}])
+obs("EngineerCraft",9,Ingredients=[{"Name":"GridResistors","Count":2}])
+obs("EngineerContribution",10,Type="Materials",Material="nickel",Quantity=3)
+obs("EngineerContribution",11,Type="Commodity",Commodity="steel",Quantity=3)
+obs("TechnologyBroker",12,Materials=[{"Name":"iron","Category":"Raw","Count":3}])
+obs("ScientificResearch",13,Name="zinc",Category="Raw",Count=1)
+obs("ShipyardSwap",14,ShipID=8);obs("Died",15)
+rows=raw_counts(t.snapshot());assert {k:rows[k]["count"] for k in ("iron","nickel","zinc","gridresistors","disruptedwakeechoes")}=={
+    "iron":24,"nickel":13,"zinc":0,"gridresistors":298,"disruptedwakeechoes":8}
+before=t.snapshot()
+obs("MaterialTrade",16,Paid={"Material":"iron","Category":"Raw","Quantity":3},
+    Received={"Material":"nickel","Category":"Manufactured","Quantity":1})
+assert t.snapshot()["status"]=="review" and t.snapshot()["rows"]==before["rows"]
+obs("MaterialCollected",17,Name="iron",Category="Raw",Count=10)
+assert t.snapshot()["rows"]==before["rows"]
+obs("Materials",18,Raw=[],Manufactured=[],Encoded=[])
+assert t.snapshot()["status"]=="ready" and all(r["count"]==0 for r in t.snapshot()["rows"])
+obs("MaterialDiscarded",19,Name="iron",Category="Raw",Count=1)
+assert t.snapshot()["status"]=="review"
+obs("Materials",20,Raw=[{"Name":"iron","Count":300}],Manufactured=[],Encoded=[])
+obs("MaterialCollected",21,Name="iron",Category="Raw",Count=1)
+assert t.snapshot()["status"]=="review" and raw_counts(t.snapshot())["iron"]["count"]==300
+obs("Materials",22,Raw=[],Manufactured=[],Encoded=[])
+obs("Materials",23,Raw=[{"Name":"iron","Count":4},{"Name":"IRON","Count":5}],Manufactured=[],Encoded=[])
+assert t.snapshot()["status"]=="review"
+t.observe(mat_event("LoadGame",24),"Other")
+assert t.snapshot()["rows"]==[] and t.snapshot()["status"]=="waiting"
+
+# Actual reader replay reconstructs without double applying; session change
+# and legacy mode leave the new display out of the qualified snapshot.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);path=root/("Journal."+base.strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    def add(*rows):
+        with path.open("a",encoding="utf-8") as f:
+            for row in rows:f.write(json.dumps(row)+"\n")
+    add(mat_event("Fileheader",0,gameversion="4.5.0.2",part=1),
+        mat_event("LoadGame",1,Commander="Synthetic",GameMode="Solo",Ship="Type8",ShipID=42),
+        baseline,mat_event("Location",3,StarSystem="Diaba",SystemAddress=12,StarPos=[0,0,0]),
+        mat_event("MaterialCollected",4,Category="Raw",Name="iron",Count=2))
+    reader=JournalReader(root);snap=reader.poll()
+    assert snap["materialInventory"]["status"]=="ready"
+    assert raw_counts(snap["materialInventory"])["iron"]["count"]==32
+    assert reader.poll()["materialInventory"]==snap["materialInventory"]
+    assert JournalReader(root).poll()["materialInventory"]==snap["materialInventory"]
+    assert snap["inventory"]["materials"] is None # existing conservative field unchanged
+    add(mat_event("Shutdown",5));assert reader.poll()["materialInventory"] is None
+print("Read-only materials: normalized identities, grades, complete/empty baseline, deltas, atomic trade, uncertainty, restart replay and commander isolation passed")

@@ -423,6 +423,40 @@ main.data-wide>.controller-tabs button{min-height:39px}
 .data-module-host .data-module-extra.hidden{display:none!important}
 .data-module-extra .data-list{max-height:none;overflow:visible}
 .data-module-extra .data-list button{min-height:42px}
+.data-native-module#dataNativeMaterials{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.material-controls{display:grid;gap:5px;flex:none;min-width:0;padding-bottom:5px}
+.material-controls .data-section-tabs{margin:0;gap:3px}
+.material-controls .data-section-tabs button{min-width:0;min-height:34px;font-size:.71rem;padding:4px;overflow-wrap:anywhere}
+.material-tools{display:flex;gap:5px;align-items:center;min-width:0;flex-wrap:wrap}
+.material-tools input,.material-tools select{min-width:0;background:#0a1b25;color:#cceaf3;border:1px solid #365765;border-radius:5px;padding:6px;font-size:.78rem;min-height:34px}
+.material-tools input{flex:1;min-width:100px}
+.material-tools select{flex:0 1 auto;max-width:46%}
+.material-filter{border:1px solid #304d5d;border-radius:5px;margin:0;padding:2px 6px 5px;min-width:0}
+.material-filter summary{font-size:.74rem;color:#a6c6d4;cursor:pointer;padding:5px 0}
+.material-filter fieldset{min-width:0;padding:0;margin:0;border:0;display:flex;flex-wrap:wrap;gap:4px 5px;align-items:center}
+.material-filter legend{font-size:.66rem;color:#9db7c7;margin:3px 0}
+.material-filter label{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:2px 6px;border:1px solid #365565;border-radius:5px;color:#c2dbe4;font-size:.73rem;cursor:pointer;white-space:nowrap}
+.material-filter label:has(input:checked){background:#1a4251;border-color:#6bb4c8;color:#e2f4fa}
+.material-filter input{width:14px;height:14px;accent-color:#78d5eb;margin:0}
+.material-filter-reset{margin:4px 0 0;min-height:30px;font-size:.72rem;padding:3px 8px}
+.material-scroll{flex:0 0 auto;min-width:0;overflow:visible}
+.material-summary{font-size:.73rem;color:#a9c5d2;font-variant-numeric:tabular-nums;padding:3px 0}
+.material-status{font-size:.74rem;color:#d8bd8a;padding:4px 0;overflow-wrap:anywhere}
+.material-status:empty{display:none}
+.material-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 2px;border-bottom:1px solid #29424c99;font-size:.82rem;color:#dceef5}
+.material-line strong{font-size:.82rem;overflow-wrap:anywhere}
+.material-line small{font-size:.66rem;color:#93aeba}
+.material-line-meta{display:flex;gap:6px;align-items:center;min-width:0;flex-wrap:wrap}
+.material-grade{border:1px solid #365d6d;border-radius:4px;padding:1px 4px;font-size:.65rem;color:#a7dbec;white-space:nowrap}
+.material-quantity{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700}
+.material-quantity small{font-weight:400}
+.material-stockbar{height:3px;width:100%;max-width:94px;margin:4px 0 0 auto;background:#263c49;border-radius:2px;overflow:hidden}
+.material-stockbar i{display:block;height:100%;background:#76ccd9}
+.material-line[data-stock="full"] .material-stockbar i{background:#8ad9aa}
+.material-line[data-stock="low"] .material-stockbar i{background:#e1b782}
+.material-line[data-stock="empty"] .material-quantity{color:#9aadb6}
+.material-line[data-stock="low"] .material-quantity{color:#e1c294}
+
 .data-layout-option{flex-wrap:wrap}
 .data-layout-option label{flex:1;min-width:115px}
 .data-layout-option select{flex:1;max-width:none;min-width:145px}
@@ -700,7 +734,18 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
       <section class="data-panel" id="dataPanelContact"><div class="data-panel-head"><h3 id="dataTitleContact">03 / SHIP CONTACT</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideContact" aria-label="Hide ship contact" title="Hide panel">−</button><button type="button" class="data-expand" id="dataExpandContact" aria-label="Expand ship contact">⛶</button></div></div><div id="dataModuleHostContact" class="data-module-host"><div id="dataNativeContact" class="data-native-module"><div id="dataContact" class="data-panel-scroll"></div></div><div id="dataModuleExtraContact" class="data-module-extra hidden"></div></div></section>
       <section class="data-panel" id="dataPanelOps"><div class="data-panel-head"><h3 id="dataTitleOps">04 / OPERATIONS</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideOps" aria-label="Hide operations" title="Hide panel">−</button><button type="button" class="data-expand" id="dataExpandOps" aria-label="Expand operations">⛶</button></div></div><div id="dataModuleHostOps" class="data-module-host"><div id="dataNativeOps" class="data-native-module"><div class="data-section-tabs"><button id="dataAuto" type="button">AUTO</button><button id="dataShip" type="button">SHIP</button><button id="dataExplore" type="button">EXPLORATION</button><button id="dataRoute" type="button">ROUTE</button><button id="dataCargo" type="button">CARGO</button></div><div id="dataOps" class="data-panel-scroll"></div></div><div id="dataModuleExtraOps" class="data-module-extra hidden"></div></div></section>
     </div>
-    <div id="dataModulePool" class="hidden" aria-hidden="true"></div><div class="data-footer">READ ONLY · SPANSH / SCOUT · Report age may differ from retrieval age · − Hide · ⛶ Expand · Layout restores panels</div>
+    <div id="dataModulePool" class="hidden" aria-hidden="true"><div id="dataNativeMaterials" class="data-native-module">
+      <div class="material-controls">
+        <div class="data-section-tabs" aria-label="Material category"><button id="materialCatAll" type="button" aria-pressed="true" class="active">ALL</button><button id="materialCatRaw" type="button" aria-pressed="false">RAW</button><button id="materialCatManufactured" type="button" aria-pressed="false">MANUFACTURED</button><button id="materialCatEncoded" type="button" aria-pressed="false">ENCODED</button></div>
+        <div class="material-tools"><input id="materialSearch" type="search" placeholder="Find material" maxlength="100" autocomplete="off" aria-label="Search engineering materials"><select id="materialSort" aria-label="Sort engineering materials"><option value="name">Name A–Z</option><option value="grade">Grade: high first</option><option value="stock">Quantity: low first</option></select></div>
+        <details class="material-filter" id="materialFilters"><summary>Grade and stock filters <span id="materialFilterCount"></span></summary>
+          <fieldset><legend>Grade</legend><label><input type="checkbox" id="materialGrade1" checked>G1</label><label><input type="checkbox" id="materialGrade2" checked>G2</label><label><input type="checkbox" id="materialGrade3" checked>G3</label><label><input type="checkbox" id="materialGrade4" checked>G4</label><label><input type="checkbox" id="materialGrade5" checked>G5</label><label><input type="checkbox" id="materialGradeUnknown" checked>Unknown</label></fieldset>
+          <fieldset><legend>Stock</legend><label><input type="checkbox" id="materialStockEmpty" checked>Empty</label><label><input type="checkbox" id="materialStockLow" checked>Low (≤25%)</label><label><input type="checkbox" id="materialStockStocked" checked>Stocked</label><label><input type="checkbox" id="materialStockFull" checked>Full</label><label><input type="checkbox" id="materialStockUnknown" checked>Limit unknown</label></fieldset><button type="button" id="materialReset" class="data-button material-filter-reset">RESET FILTERS</button>
+        </details>
+        <div class="material-summary" id="materialSummary" aria-live="polite"></div><div class="material-status" id="materialStatus" role="status"></div>
+      </div>
+      <div class="material-scroll" id="materialRows" aria-label="Engineering material inventory"></div>
+    </div></div><div class="data-footer">READ ONLY · SPANSH / SCOUT · Report age may differ from retrieval age · − Hide · ⛶ Expand · Layout restores panels</div>
   </section>
   <div id="dataOverlay" class="data-overlay hidden" role="dialog" aria-modal="true" aria-label="Directory detail"><div class="data-detail"><div class="data-detail-head"><div class="data-kicker">MONGREL // OBJECT INTELLIGENCE</div><div class="data-detail-actions"><button id="dataPin" class="data-button" type="button">PIN TO TARGET</button><button id="dataClose" class="data-button" type="button">CLOSE</button></div></div><div id="dataDetail"></div></div></div>
   <div id="dataLayoutOverlay" class="data-overlay hidden" role="dialog" aria-modal="true" aria-label="Data Display layout">
@@ -1705,7 +1750,7 @@ el("deckControls").onclick=async function(e){
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
-var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
+var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
 dataDirectoryMode=dataLayout.directory;dataOpsMode=dataLayout.ops;
 var dataProfiles=readDataProfiles(),dataPhotos=readDataPhotos();
 function dataObj(v){return v&&typeof v==="object"?v:{}}
@@ -1749,7 +1794,7 @@ function applyDataModules(){
   var pool=el("dataModulePool");
   // Keep the original interactive controls, IDs, events and scroll containers.
   // Reparent their wrapper; never duplicate or recreate the native DOM.
-  dataPanelKeys.forEach(k=>pool.appendChild(el("dataNative"+k)));
+  Object.values(dataModuleNative).forEach(k=>pool.appendChild(el("dataNative"+k)));
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k],native=dataModuleNative[m],host=el("dataModuleHost"+k),extra=el("dataModuleExtra"+k);
     setText(el("dataTitle"+k),("0"+(dataPanelKeys.indexOf(k)+1)).slice(-2)+" / "+dataSlotName(k).toUpperCase());
@@ -1784,6 +1829,7 @@ function applyDataLayout(){
   });
   setText(el("dataLayoutOpen"),"LAYOUT · "+count);
   if(dataLayoutOpen)renderDataLayoutMenu();
+  if(typeof materialScope==="string")renderMaterials();
 }
 function setDataFocus(key){
   if(key&&!dataLayout.visible.includes(key))return;
@@ -1822,7 +1868,8 @@ function dataProfilePresets(){
     {name:"Mining",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"mining",Target:"target",Ops:"cargo",Contact:"contact"}}},
     {name:"Context Intelligence",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"context",Target:"target",Ops:"operations",Contact:"contact"}}},
     {name:"Navigation",layout:{visible:["System","Target","Ops"],primary:"Target",modules:{System:"context",Target:"target",Ops:"route",Contact:"contact"}}},
-    {name:"Missions",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"missions",Target:"target",Ops:"cargo",Contact:"contact"}}}
+    {name:"Missions",layout:{visible:["System","Target","Ops"],primary:"System",modules:{System:"missions",Target:"target",Ops:"cargo",Contact:"contact"}}},
+    {name:"Engineering",layout:{visible:["System","Target","Ops"],primary:"Ops",directory:"stations",modules:{System:"directory",Target:"target",Contact:"contact",Ops:"materials"}}}
   ];
 }
 function renderDataProfiles(){
@@ -2798,7 +2845,114 @@ function dataDiscoveryIntel(sc,connected){
   return h+dataRows([["Additional catalogue records not supplied",fmt(intel.reportedBodiesTruncated)]])+'<div class="data-module-source">Potential first discoveries are not confirmed awards. Sources remain separate, even for the same body.</div>';
 }
 
+// Demand-only, scope-bound engineering inventory. Keep controls outside the
+// replaced row DOM so typing, checkboxes and scroll survive every heartbeat.
+var materialCats=["All","Raw","Manufactured","Encoded"],materialGrades=["1","2","3","4","5","Unknown"],materialStocks=["Empty","Low","Stocked","Full","Unknown"];
+var materialCat="All",materialScope="",materialReport=null,materialReceived=0,materialAttempt=0,materialPending=null,materialFailed=false;
+function materialActive(){
+  var slot=dataPanelKeys.find(k=>dataLayout.modules[k]==="materials");
+  return controllerTab==="data"&&!!slot&&dataLayout.visible.includes(slot)&&(!dataFocus||dataFocus===slot);
+}
+function materialSession(){
+  var sc=dataObj(state&&state.scout);
+  return state&&state.connected&&sc.source==="standalone-scout-hud-compatibility"&&
+    typeof sc.sessionId==="string"&&sc.sessionId&&typeof sc.commander==="string"&&sc.commander&&
+    dataArray(sc.supportedCapabilities).includes("materialInventory")?
+    JSON.stringify([sc.sessionId,sc.commander]):"";
+}
+function materialValid(report){
+  if(!report||!["ready","review","waiting"].includes(report.status)||!Array.isArray(report.rows)||report.rows.length>384)return false;
+  if(report.status==="waiting")return report.rows.length===0;
+  if(!report.rows.length||typeof report.updatedAt!=="string"||!Number.isFinite(Date.parse(report.updatedAt)))return false;
+  const keys=new Set();
+  return report.rows.every(r=>{
+    if(!r||typeof r.key!=="string"||! /^[a-z0-9_]{1,100}$/.test(r.key)||keys.has(r.key)||
+       typeof r.name!=="string"||!r.name.trim()||r.name.length>120||
+       !["raw","manufactured","encoded"].includes(r.category)||
+       !(r.grade===null||Number.isInteger(r.grade)&&r.grade>=1&&r.grade<=5)||
+       !Number.isSafeInteger(r.count)||r.count<0||r.count>2147483647||
+       !(r.capacity===null||Number.isInteger(r.capacity)&&r.capacity>0&&r.capacity<=10000&&r.count<=r.capacity))return false;
+    keys.add(r.key);return true;
+  });
+}
+function materialStock(r){
+  if(r.count===0)return "Empty";
+  if(r.capacity===null)return "Unknown";
+  if(r.count===r.capacity)return "Full";
+  if(r.count*4<=r.capacity)return "Low";
+  return "Stocked";
+}
+function materialFilterRows(rows,cat,grades,stocks,query,sort){
+  const q=String(query||"").trim().toLowerCase();
+  return rows.filter(r=>(cat==="All"||r.category===cat.toLowerCase())&&grades.includes(r.grade===null?"Unknown":String(r.grade))&&
+    stocks.includes(materialStock(r))&&(!q||r.name.toLowerCase().includes(q)||r.key.includes(q)))
+    .sort((a,b)=>(sort==="grade"?(b.grade||0)-(a.grade||0):sort==="stock"?a.count-b.count:0)||a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
+}
+function materialSyncScope(){
+  var next=materialSession();
+  if(materialScope!==next){
+    materialScope=next;materialReport=null;materialReceived=materialAttempt=0;materialPending=null;materialFailed=false;
+  }
+  return next;
+}
+async function refreshMaterials(){
+  const scope=materialSyncScope(),now=Date.now();
+  if(!scope||!materialActive()||materialPending||now-materialAttempt<2000)return;
+  const pending={scope};materialPending=pending;materialAttempt=now;
+  try{
+    const r=await api("/api/material-inventory",undefined,2500);
+    if(materialPending!==pending||scope!==materialSession())return;
+    if(r&&r.ok===true&&r.sessionId===JSON.parse(scope)[0]&&materialValid(r.inventory)){
+      materialReport=r.inventory;materialReceived=Date.now();materialFailed=false;
+    }else{materialReport=null;materialFailed=true}
+  }catch(_){if(materialPending===pending&&scope===materialSession()){materialReport=null;materialFailed=true}}
+  finally{
+    if(materialPending===pending)materialPending=null;
+    if(materialActive())renderMaterials();
+  }
+}
+function renderMaterials(){
+  const scope=materialSyncScope();
+  if(!materialActive())return;
+  materialCats.forEach(cat=>{
+    const b=el("materialCat"+cat);b.classList.toggle("active",cat===materialCat);b.setAttribute?.("aria-pressed",String(cat===materialCat));
+  });
+  const grades=materialGrades.filter(g=>el("materialGrade"+g).checked!==false),stocks=materialStocks.filter(k=>el("materialStock"+k).checked!==false);
+  const count=materialGrades.length+materialStocks.length-grades.length-stocks.length;
+  setText(el("materialFilterCount"),count?" · "+count+" excluded":"");
+  const report=scope&&materialReport&&Date.now()-materialReceived<6000?materialReport:null;
+  if(!report||report.status==="waiting"){
+    setText(el("materialSummary"),"");
+    let msg=!state||!state.connected?"Scout disconnected. Inventory unavailable.":!scope?"Update Scout to enable engineering inventory.":
+      report?.status==="waiting"?"Waiting for the full Materials journal snapshot. Re-enter Elite if needed.":materialFailed?"Inventory temporarily unavailable. Retrying…":"Reading engineering inventory…";
+    setText(el("materialStatus"),msg);dataSet("materialRows","");
+    refreshMaterials();return;
+  }
+  setText(el("materialStatus"),report.status==="review"?"Last confirmed quantities · A material change could not be verified. Re-enter Elite to refresh.":"");
+  const rows=report.rows,visible=materialFilterRows(rows,materialCat,grades,stocks,el("materialSearch").value,el("materialSort").value);
+  const inCategory=rows.filter(r=>materialCat==="All"||r.category===materialCat.toLowerCase());
+  const full=inCategory.filter(r=>materialStock(r)==="Full").length;
+  setText(el("materialSummary"),visible.length+" / "+inCategory.length+" types · "+full+" full");
+  dataSet("materialRows",visible.length?visible.map(r=>{
+    const stock=materialStock(r),cap=r.capacity,percent=cap?Math.max(0,Math.min(100,r.count*100/cap)):null;
+    return '<div class="material-line" data-stock="'+stock.toLowerCase()+'"><div><strong>'+dataText(r.name)+'</strong><div class="material-line-meta"><small>'+dataText(r.category[0].toUpperCase()+r.category.slice(1))+'</small><span class="material-grade">'+(r.grade===null?"Grade unknown":"G"+r.grade)+'</span></div></div><div class="material-quantity">'+dataFmt(r.count)+(cap?'<small> / '+dataFmt(cap)+'</small>':'')+(percent===null?"":'<div class="material-stockbar" aria-label="'+Math.round(percent)+'% capacity"><i style="width:'+percent+'%"></i></div>')+'</div></div>';
+  }).join(""):'<div class="data-sub">No materials match these filters.</div>');
+  refreshMaterials();
+}
+function resetMaterialFilters(){
+  materialCat="All";el("materialSearch").value="";el("materialSort").value="name";
+  materialGrades.forEach(g=>el("materialGrade"+g).checked=true);materialStocks.forEach(k=>el("materialStock"+k).checked=true);
+  el("dataNativeMaterials").scrollTop=0;renderMaterials();
+}
+materialCats.forEach(cat=>el("materialCat"+cat).onclick=function(){materialCat=cat;el("dataNativeMaterials").scrollTop=0;renderMaterials()});
+materialGrades.forEach(g=>el("materialGrade"+g).onchange=renderMaterials);
+materialStocks.forEach(k=>el("materialStock"+k).onchange=renderMaterials);
+el("materialSearch").oninput=function(){el("dataNativeMaterials").scrollTop=0;renderMaterials()};
+el("materialSort").onchange=function(){el("dataNativeMaterials").scrollTop=0;renderMaterials()};
+el("materialReset").onclick=resetMaterialFilters;
+
 function renderDataModules(c,status,ship,survey,nav){
+  renderMaterials();
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k];
     if(dataModuleNative[m])return;
