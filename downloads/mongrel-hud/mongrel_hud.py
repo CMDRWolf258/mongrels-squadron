@@ -123,6 +123,13 @@ UPDATE_RELEASE_API = "https://api.github.com/repos/CMDRWolf258/mongrels-squadron
 UPDATE_ASSET_NAME = "MongrelHUD-Windows.zip"
 UPDATE_DOWNLOAD_PREFIX = "https://github.com/CMDRWolf258/mongrels-squadron/releases/download/"
 POLL_SECONDS = 0.20
+# A local response may be interrupted while another request is in flight.
+# Retry only a short transport interruption, never an explicit unavailable
+# response, and never renew the existing five-second observation lease.
+SCOUT_STATE_RETRY_TIMEOUT = 0.35
+SCOUT_STATE_RETRY_MAX_AGE = 2.0
+SCOUT_EVENT_WORK_SECONDS = 0.50
+SCOUT_EVENT_WORK_LIMIT = 16
 
 TARGET_SCAN_DURATION = 3.0
 TARGET_SCAN_FRAMES = 10
@@ -4328,14 +4335,50 @@ class MongrelHudApp:
         with self.lock:
             return json.loads(json.dumps(self.snapshot.data))
 
+    def _scout_poll_count(self, key):
+        # Fixed keys, aggregate counters only. No journal, exception text,
+        # commander identities or credentials in the controller diagnostics.
+        with self.lock:
+            counts = getattr(self, "_scout_poll_counts", None)
+            if counts is None:
+                counts = self._scout_poll_counts = {}
+            counts[key] = min(2**31-1, counts.get(key, 0)+1)
+
+    def _read_scout_state(self):
+        def read(timeout):
+            with urllib.request.urlopen(SCOUT_STATE_URL, timeout=timeout) as response:
+                data = json.load(response)
+            if not isinstance(data,dict) or not isinstance(data.get("sessionId"),str) or not data["sessionId"]:
+                raise ValueError("invalid_scout_snapshot")
+            return data
+        try:
+            return read(1.0)
+        except (TimeoutError, ConnectionResetError, BrokenPipeError,
+                http.client.RemoteDisconnected, http.client.IncompleteRead, urllib.error.URLError) as exc:
+            # HTTP errors (especially Scout's 503 invalidation) are NOT local
+            # transport interruptions. Refused connections, malformed JSON,
+            # and other explicit failures likewise fail closed.
+            reason = exc.reason if isinstance(exc,urllib.error.URLError) else exc
+            if isinstance(exc,urllib.error.HTTPError) or not isinstance(reason,(
+                    TimeoutError,ConnectionResetError,BrokenPipeError,
+                    http.client.RemoteDisconnected,http.client.IncompleteRead)):
+                raise
+            with self.lock:
+                stamp = getattr(self,"last_scout_success_monotonic",None)
+                retry = (self.snapshot.connected is True and type(stamp) in (int,float)
+                         and 0<=time.monotonic()-stamp<=SCOUT_STATE_RETRY_MAX_AGE)
+            if not retry:
+                raise
+            self._scout_poll_count("transportRetries")
+            data = read(SCOUT_STATE_RETRY_TIMEOUT)
+            self._scout_poll_count("transportRecovered")
+            return data
+
     def poll_scout(self) -> None:
         failures = 0
         while True:
             try:
-                with urllib.request.urlopen(SCOUT_STATE_URL, timeout=1.0) as response:
-                    data = json.load(response)
-                if not isinstance(data,dict) or not isinstance(data.get("sessionId"),str) or not data["sessionId"]:
-                    raise ValueError("invalid_scout_snapshot")
+                data = self._read_scout_state()
                 with self.lock:
                     same_session = self.snapshot.connected and self.snapshot.data.get("sessionId")==data["sessionId"]
                     previous = self.snapshot.data.get("navigation") if same_session else None
@@ -4352,6 +4395,7 @@ class MongrelHudApp:
                     with self.lock:
                         self.scout_event_status = "Event queue unavailable; retrying"
             except Exception as exc:
+                self._scout_poll_count("stateFailures")
                 failures = min(4,failures+1)
                 with self.lock:
                     self.snapshot.connected = False
@@ -4434,10 +4478,24 @@ class MongrelHudApp:
                         else: self.store.data[key]=old
                     raise
                 self.run_faction_partial = True
+        # Keep the validated ordered queue and its durable per-event commit.
+        # A burst of travel or other journal events must not starve state
+        # polling while each event fsyncs the local HUD store. Yield between
+        # completed checkpoints (never during one), then fetch again from
+        # the persisted cursor. No uncommitted event is skipped.
+        deadline = time.monotonic()+SCOUT_EVENT_WORK_SECONDS
+        processed = 0
         for event in events:
             self.process_scout_event(event, cursor={"sessionId":session_id,"seq":event["seq"]})
+            processed += 1
+            if processed>=SCOUT_EVENT_WORK_LIMIT or time.monotonic()>=deadline:
+                break
+        catching_up = processed < len(events)
+        if catching_up:
+            self._scout_poll_count("eventBatchYields")
         with self.lock:
-            self.scout_event_status = "Event history incomplete; missing events not reconstructed" if self.store.data.get("eventRecoveryGap") else "Event queue synchronized"
+            self.scout_event_status = ("Event history incomplete; missing events not reconstructed" if self.store.data.get("eventRecoveryGap")
+                else "Event queue catching up" if catching_up else "Event queue synchronized")
 
     def process_scout_event(self, event: dict[str, Any], cursor=None) -> None:
         event_type = str(event.get("type") or "")
@@ -7745,8 +7803,22 @@ class MongrelHudApp:
                     self.mining_centers_source = "central"
                     cached_centers = [dict(row) for row in centers]
                 with self.store.lock:
-                    self.store.data["miningCenters"] = cached_centers
-                    self.store.save()
+                    # The one-minute refresh often returns exactly the same
+                    # records. Do not rewrite/fsync all HUD state under its
+                    # shared lock in that case. Failed writes retain the prior
+                    # durable value so the next valid refresh can retry.
+                    had_centers = "miningCenters" in self.store.data
+                    previous_centers = self.store.data.get("miningCenters")
+                    if not had_centers or previous_centers != cached_centers:
+                        self.store.data["miningCenters"] = cached_centers
+                        try:
+                            self.store.save()
+                        except Exception:
+                            if had_centers:
+                                self.store.data["miningCenters"] = previous_centers
+                            else:
+                                self.store.data.pop("miningCenters",None)
+                            raise
                 center_ok = True
             except Exception as exc:
                 center_diagnostics = exc.diagnostics if isinstance(exc, HudRequestError) else scout_diagnostics(None, MINING_CENTERS_URL, None, "invalid_mining_centers_payload")
@@ -9230,6 +9302,7 @@ class MongrelHudApp:
             self.controller_revision += 1
             revision = self.controller_revision
             generation = self.controller_generation
+            poll_counts = dict(getattr(self,"_scout_poll_counts",{}))
             budget = self._route_freshness_budget_ms(state)
             route_fresh = budget > 0
             copy_context = _route_copy_context(state) if self._route_manual_copy_allowed(state) else None
@@ -9248,6 +9321,7 @@ class MongrelHudApp:
             "controllerRevision": revision,
             "connected": connected,
             "scoutEventStatus": getattr(self,"scout_event_status","Waiting for event queue"),
+            "scoutPollDiagnostics": poll_counts,
             "profile": profile,
             "scout": state,
             "routeObservationFresh": route_fresh,
@@ -11924,9 +11998,17 @@ class MongrelHudApp:
             with self.lock:
                 connected = self.snapshot.connected
                 error = self.snapshot.error
+                poll_counts = dict(getattr(self,"_scout_poll_counts",{}))
             if self.status_label:
                 status = "Scout: CONNECTED" if connected else f"Scout: WAITING ({error[:45]})"
                 problem = getattr(self.store, "storage_problem", "")
+                # A compact, local-only diagnostic appears only when a read
+                # or renderer failure was observed during this HUD process.
+                failures=poll_counts.get("stateFailures",0)
+                recovered=poll_counts.get("transportRecovered",0)
+                frame_errors=poll_counts.get("frameCaptureFailures",0)+poll_counts.get("frameEncodeFailures",0)
+                if failures or recovered or frame_errors:
+                    status+=f"\nRead failures: {failures} · Recovered: {recovered} · Frame errors: {frame_errors}"
                 self.status_label.config(text=status+("\n"+problem if problem else ""))
             with self.store.lock:
                 profile = str(self.store.data.get("profile", "combat"))

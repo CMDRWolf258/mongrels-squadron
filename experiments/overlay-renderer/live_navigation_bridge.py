@@ -436,11 +436,15 @@ class NavigationPreview:
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                     self.focus_latch.reset()
+                    diagnostic=getattr(self.app,"_scout_poll_count",None)
+                    if callable(diagnostic): diagnostic("frameCaptureFailures")
                 try:
                     raw=encode(frame,UNIFIED_MAX_BYTES) if self.unified else encode(frame)
                 except ValueError:
                     self.focus_latch.reset()
                     raw=encode(OFFLINE)
+                    diagnostic=getattr(self.app,"_scout_poll_count",None)
+                    if callable(diagnostic): diagnostic("frameEncodeFailures")
                 self.proc.stdin.write(raw)
                 self.proc.stdin.flush()
                 self.stop_event.wait(self.interval)
