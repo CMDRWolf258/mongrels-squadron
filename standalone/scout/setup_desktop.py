@@ -114,7 +114,9 @@ def main():
     try:
         if args.apply_update:
             try:
-                apply_approved_update(folder,args.previous_pid)
+                result=apply_approved_update(folder,args.previous_pid)
+                if result.get("rollbackPending"):
+                    messagebox.showwarning("Scout update","Scout updated successfully. The rollback backup was retained, but could not be finalized. Setup will retry it on the next install or rollback.",parent=root)
                 return 0
             except (OSError,ValueError,TypeError,RuntimeError,subprocess.SubprocessError):
                 messagebox.showerror("Scout update","Update could not finish. Open Scout from its installation folder. EDMC and HUD are unchanged.",parent=root)
@@ -137,6 +139,8 @@ def main():
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
             messagebox.showerror("Mongrel Scout Setup","Installation did not complete. Exit standalone Scout and check the extracted build. Existing production applications are unchanged.",parent=root)
             return 1
+        if result.get("rollbackPending"):
+            messagebox.showwarning("Mongrel Scout Setup","Scout installed successfully. The rollback backup was retained, but could not be finalized. Setup will retry it on the next install or rollback.",parent=root)
         if messagebox.askyesno("Mongrel Scout Setup","Installation complete.\nLaunch standalone Scout now?" if REPORTING_CAPABLE else "Installation complete.\nLaunch standalone Scout in development comparison mode now?",parent=root):
             try:
                 launch(Path(result["executable"]))

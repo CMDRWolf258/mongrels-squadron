@@ -106,6 +106,34 @@ with TemporaryDirectory() as d:
     rejected(lambda:install_archive(bad,root/"bad-install",
         {**first,"sha256":sha(bad),"size":bad.stat().st_size},qualification=True))
     assert not (root/"escape").exists()
+    # Simulate the old interrupted first-install ordering: a fully verified
+    # version exists, but its shared layout and active pointer were never
+    # saved. A retry must recover the exact selected layout, not require
+    # manual deletion of the staged directory.
+    from shutil import copytree
+    orphan=root/"orphaned-first-install"
+    orphan_target=orphan/"versions"/first["commit"]
+    copytree(filesystem_path(folder),filesystem_path(orphan_target))
+    assert pointer(orphan)["active"] is None
+    assert not (orphan/"studio-layout.json").exists()
+    assert install_archive(one,orphan,first,import_layout=old_layout,qualification=True)==orphan_target
+    assert load(orphan/"studio-layout.json")==edited
+    assert pointer(orphan)["active"]==first["commit"]
+    # An installed user's missing layout is not permission to replace it
+    # with defaults. Keep both active version and extension files intact.
+    orphan_shared=orphan/"studio-layout.json"
+    original=orphan_shared.read_bytes()
+    orphan_shared.unlink()
+    ext={p.name:p.read_bytes() for p in orphan.glob("studio-layout-*.json")}
+    rejected(lambda:install_archive(two,orphan,second,qualification=True))
+    assert not orphan_shared.exists() and pointer(orphan)["active"]==first["commit"]
+    assert {p.name:p.read_bytes() for p in orphan.glob("studio-layout-*.json")}==ext
+    orphan_shared.write_bytes(original)
+    assert install_archive(two,orphan,second,qualification=True)==orphan/"versions"/second["commit"]
+    assert orphan_shared.read_bytes()==original
+    from shutil import rmtree
+    rmtree(filesystem_path(orphan))
+    print("Interrupted verified first install resumes with imported layout; missing installed layout is never silently reset")
     # An actual changed-file patch spanning both packaged runtimes.
     from advanced_delta import pack_delta,stage_delta
     from unittest.mock import patch

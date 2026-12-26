@@ -69,6 +69,27 @@ def checked_copy(source,destination,expected):
         os.fsync(stream.fileno())
 
 
+def reconcile_rollback(active,previous,pending):
+    """Recover an interrupted two-file update without discarding the older rollback.
+
+    The pending copy was durably staged before the atomic active replacement.
+    Identical active/pending bytes mean activation never changed the build;
+    otherwise the pending bytes are the immediately preceding executable.
+    No executable is launched here. Explicit rollback still qualifies its copy.
+    """
+    if not pending.exists() and not pending.is_symlink():
+        return
+    if pending.is_symlink() or not active.is_file() or active.is_symlink():
+        raise ValueError("Interrupted Scout update requires recovery; copies preserved")
+    if hash_file(active)==hash_file(pending) and previous.is_file():
+        # Keep the older useful rollback (including same-build reinstall).
+        pending.unlink()
+    else:
+        # With no previous file, an identical local backup is still useful
+        # and preserves the established repeat-install qualification contract.
+        os.replace(pending,previous)
+
+
 def install(source,expected,*,root=None,prefs=None,validator=qualify,rollback=False):
     root=Path(root or install_root()).resolve()
     prefs=Path(prefs or settings_root()).resolve()
@@ -81,6 +102,10 @@ def install(source,expected,*,root=None,prefs=None,validator=qualify,rollback=Fa
     try:
         active=root/"MongrelScout.exe"
         previous=root/"MongrelScout.previous.exe"
+        pending=root/"MongrelScout.rollback-pending.exe"
+        # The instance lock also serializes recovery. An interrupted install
+        # never requires deleting preferences or selecting arbitrary files.
+        reconcile_rollback(active,previous,pending)
         if rollback:
             source=previous
             # Local rollback copy only; its digest is displayed, not a publisher signature.
@@ -100,9 +125,13 @@ def install(source,expected,*,root=None,prefs=None,validator=qualify,rollback=Fa
                 raise ValueError("Qualified executable changed")
             if active.exists():
                 prior=hash_file(active)
-                checked_copy(active,backup,prior)
-                os.replace(backup,previous)
-            # Atomic same-volume replacement. Failure leaves active untouched.
+                if prior!=expected or not previous.is_file():
+                    checked_copy(active,backup,prior)
+                    # Preserve the existing rollback file until activation
+                    # succeeds. This copy survives process termination.
+                    os.replace(backup,pending)
+            # Atomic same-volume replacement. Failure leaves active AND the
+            # existing previous version untouched.
             # Windows may briefly retain the previous PyInstaller image
             # after its application process exits. Retry sharing violations
             # only; any other failure leaves the active executable intact.
@@ -115,7 +144,18 @@ def install(source,expected,*,root=None,prefs=None,validator=qualify,rollback=Fa
                     if getattr(exc,"winerror",None) not in (32,33) or time.monotonic()>=deadline:
                         raise
                     time.sleep(0.2)
-        return {"version":version,"sha256":expected,"executable":str(active),"rollbackAvailable":previous.is_file()}
+            rollback_pending=False
+            if pending.exists():
+                try:
+                    reconcile_rollback(active,previous,pending)
+                except OSError:
+                    # Activation itself committed. Keep the verified pending
+                    # backup and the previous copy; retry promotion under the
+                    # installer lock on the next install/explicit rollback.
+                    rollback_pending=True
+        return {"version":version,"sha256":expected,"executable":str(active),
+                "rollbackAvailable":previous.is_file() or pending.is_file(),
+                "rollbackPending":rollback_pending}
     finally:
         lock.close()
 
