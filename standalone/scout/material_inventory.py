@@ -115,7 +115,7 @@ class MaterialInventory:
         if kind=="EngineerCraft":return self._list(event.get("Ingredients"),-1,True)
         if kind=="EngineerContribution":
             typ=event.get("Type")
-            if isinstance(typ,str) and typ.casefold() in ("commodity","credits","bond","bounty"):return []
+            if isinstance(typ,str) and typ.casefold() in ("commodity","credits","bond","bounty","microresource","microresources"):return []
             if not isinstance(typ,str) or typ.casefold() not in ("material","materials"):raise ValueError("contribution type")
             return [self._delta(event,-1,"Material","Quantity",True)]
         if kind=="TechnologyBroker":

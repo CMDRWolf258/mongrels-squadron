@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from ship_model import _extract_jump_model, _fuel_scoop_installed
 from material_inventory import MaterialInventory
+from odyssey_inventory import OdysseyInventory
 
 MAX_SIDECAR = 256 * 1024
 MAX_ROWS = 1000
@@ -111,6 +112,7 @@ class ShipInventory:
     materials: dict | None = None
     cargo_reference: dict | None = field(default=None, repr=False)
     material_tracker: MaterialInventory = field(default_factory=MaterialInventory, repr=False)
+    odyssey_tracker: OdysseyInventory = field(default_factory=OdysseyInventory, repr=False)
     # Presentation-only mothership hold; never substitutes for self.cargo.
     display_cargo: dict | None = field(default=None, repr=False)
     display_main: dict | None = field(default=None, repr=False)
@@ -123,6 +125,7 @@ class ShipInventory:
 
     def observe(self, event: dict, commander: str):
         self.material_tracker.observe(event,commander)
+        self.odyssey_tracker.observe(event,commander)
         self._observe_authoritative(event,commander)
         self._observe_display(event,commander)
 
@@ -324,6 +327,7 @@ class ShipInventory:
             self.clear_cargo()
 
     def resolve(self, directory: Path):
+        self.odyssey_tracker.resolve(directory)
         if self.cargo_reference is not None:
             self.cargo = read_cargo(directory, self.cargo_reference)
             if self.cargo is not None:

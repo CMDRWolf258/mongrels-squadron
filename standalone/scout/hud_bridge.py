@@ -259,7 +259,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem","hudStateReceipt","materialInventory"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem","hudStateReceipt","materialInventory","odysseyInventory"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
@@ -301,6 +301,7 @@ class HudBridge:
         self.lock=threading.Lock()
         self.state=None
         self.material_view=None
+        self.odyssey_view=None
         self.published=None
         self.hud_receipt=None
         self.surface_scope=None
@@ -541,6 +542,7 @@ class HudBridge:
             self.surface_scope=surface_scope(snapshot,state,surface_directory)
             self.state=state
             self.material_view=(snapshot.get("materialInventory") if state is not None else None)
+            self.odyssey_view=(snapshot.get("odysseyInventory") if state is not None else None)
             self.published=self.clock()
             self._tick_completion()
 
@@ -1136,6 +1138,17 @@ class HudBridge:
                                   and isinstance(material,dict) else None)
                     return self.reply(200,response) if response is not None else self.reply(
                         503,{"ok":False,"error":"material_inventory_unavailable"})
+                if path.path=="/v1/odyssey-materials":
+                    if path.query:return self.reply(400,{"ok":False,"error":"invalid_odyssey_query"})
+                    with owner.lock:
+                        state=owner.state
+                        age=owner.clock()-owner.published if owner.published is not None else None
+                        material=owner.odyssey_view
+                        response=({"ok":True,"sessionId":state["sessionId"],"inventory":material}
+                                  if state is not None and age is not None and 0<=age<=MAX_AGE
+                                  and isinstance(material,dict) else None)
+                    return self.reply(200,response) if response is not None else self.reply(
+                        503,{"ok":False,"error":"odyssey_inventory_unavailable"})
                 if path.path=="/v1/state-receipt":
                     sessions=self.headers.get_all("X-Mongrel-HUD-Session") or []
                     if path.query or len(sessions)!=1 or not re.fullmatch(r"[0-9a-f]{32}",sessions[0]):
@@ -1339,5 +1352,6 @@ class HudBridge:
         with self.lock:
             self.state=self.published=None
             self.material_view=None
+            self.odyssey_view=None
             self.surface_scope=None
             self.hud_receipt=None
