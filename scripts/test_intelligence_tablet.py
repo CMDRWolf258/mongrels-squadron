@@ -256,6 +256,24 @@ def check():
         page.evaluate("()=>{window.materialRowBefore=document.querySelector('#materialRows .material-line');window.presentationTest.renderMaterials()}")
         assert page.evaluate("materialRowBefore===document.querySelector('#materialRows .material-line')")
         assert page.locator("#materialSearch").input_value()=="grid"
+        # Compare the new layout with the former count-width, three-pixel
+        # bar in the same real row and viewport. No extra vertical row space.
+        for width,height in [(320,768),*SIZES]:
+            page.set_viewport_size({"width":width,"height":height})
+            geometry=page.evaluate("""()=>{
+                const row=document.querySelector('#materialRows .material-line'),bar=row.querySelector('.material-stockbar');
+                const size=()=>({height:row.getBoundingClientRect().height,bar:bar.getBoundingClientRect().width,
+                    thickness:bar.getBoundingClientRect().height});
+                const revised=size(),style=document.createElement('style');
+                style.textContent='#dataNativeMaterials .material-line{grid-template-columns:minmax(0,1fr) auto;gap:6px}'+
+                    '#dataNativeMaterials .material-line>div:first-child,#dataNativeMaterials .material-quantity{display:block}'+
+                    '#dataNativeMaterials .material-stockbar{height:3px;width:100%;max-width:94px;margin:4px 0 0 auto}';
+                document.head.append(style);const former=size();style.remove();
+                return {revised,former};
+            }""")
+            assert geometry["revised"]["thickness"]==7,geometry
+            assert geometry["revised"]["bar"]>geometry["former"]["bar"]+10, (width,geometry)
+            assert geometry["revised"]["height"]<=geometry["former"]["height"]+1, (width,geometry)
         for width,height in [(320,768),*SIZES]:
             page.set_viewport_size({"width":width,"height":height})
             assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&

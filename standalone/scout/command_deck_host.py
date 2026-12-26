@@ -524,6 +524,19 @@ def main(argv=None):
                         trip.activate({"id":"a"*32,"name":"Test itinerary","entries":[entry]},route,None,0)
                         trip_display=trip.project(engineer_snap)
                     window.run_js("window.__testEngineeringTrip="+json.dumps(trip_display,ensure_ascii=True))
+                    from ship_engineering import loadout,compare_build
+                    power={"Slot":"PowerPlant","Item":"Int_Powerplant_Size5_Class5","Engineering":{
+                        "BlueprintName":"PowerPlant_Armoured","Level":3,"Quality":1}}
+                    ship_fixture={**loadout({"Ship":"Type8","ShipName":"Synthetic <ship>","Modules":[power]}),
+                                  "status":"ready","shipId":42,"timestamp":"2026-10-01T12:00:00Z","revision":1}
+                    target={**loadout({"Ship":"Type8","ShipName":"Test refit","Modules":[{**power,"Engineering":{
+                        "BlueprintName":"PowerPlant_Armoured","Level":5,"Quality":1}}]}),"source":"EDSY SLEF","exact":True}
+                    review=compare_build(target,ship_fixture,True)
+                    ship_view={"status":"ready","current":{k:ship_fixture[k] for k in ("hull","name","timestamp","shipId")},
+                               "rows":review["rows"],"page":0,"total":1,"more":False,"slotsAvailable":11,
+                               "preview":{"id":"a"*32,"source":"EDSY SLEF","name":"Test refit","hull":"type8","comparison":True,
+                                          "remaining":1,"complete":0,"review":0,"ignored":0,"wishlistCount":1,"stale":False}}
+                    window.run_js("window.__testShipBuild="+json.dumps(ship_view,ensure_ascii=True))
                     data["engineering"]={"status":"ready","scope":"c"*32,"revision":1,"owner":"Synthetic <test>",
                         "plans":[{"id":"a"*32,"name":"Test wishlist","count":1}],"active":"a"*32,"entries":[entry],
                         "rows":rows,"page":0,"total":1,"more":False,"merc":0,"covered":1,"short":0,"unknown":0,"result":None,
@@ -559,10 +572,20 @@ def main(argv=None):
                         id('eng-trip-materials').textContent.includes('Remaining material shortages')&&!id('eng-trip-copy').disabled;
                       const tripJob=id('eng-trip-jobs').firstElementChild;window.renderScout(tripModel);
                       const tripStable=id('eng-trip-jobs').firstElementChild===tripJob;
+                      const shipModel={...model,engineering:{status:'ready',mode:'ship',scope:model.engineering.scope,revision:1,owner:model.engineering.owner,
+                        active:model.engineering.active,result:null,trip:{status:'none'},ship:window.__testShipBuild}};
+                      window.renderScout(shipModel);
+                      const shipVisible=!id('eng-ship').classList.contains('hidden')&&id('eng-active').classList.contains('hidden')&&id('eng-trip').classList.contains('hidden')&&
+                        id('eng-ship-title').textContent.includes('EDSY SLEF')&&id('eng-ship-rows').textContent.includes('G3 → G5')&&
+                        id('eng-ship-current').textContent.includes('Synthetic <ship>')&&!id('eng-ship-import').disabled;
+                      const shipRow=id('eng-ship-rows').firstElementChild;window.renderScout(shipModel);
+                      const shipStable=id('eng-ship-rows').firstElementChild===shipRow;
+                      window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,preview:{...shipModel.engineering.ship.preview,stale:true}}}});
+                      const shipStale=id('eng-ship-import').disabled&&id('eng-ship-note').textContent.includes('changed');
                       window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&shipVisible&&shipStable&&shipStale&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

@@ -776,3 +776,29 @@ with TemporaryDirectory() as tmp:
     v=reader.poll()["engineerProgress"];assert v["status"]=="review" and not v["rows"]
     append(second,mat_event("Shutdown",7));assert reader.poll()["engineerProgress"] is None
 print("EngineerProgress startup qualification, rank-only updates, partial data, identity and split continuity passed")
+
+# Current ship engineering is journal-qualified, not inherited across gaps,
+# module changes, ship changes, relogs or from imported target builds.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);prefix="Journal."+base.strftime("%Y-%m-%dT%H%M%S")
+    file=root/(prefix+".01.log")
+    def add_ship(*events):
+        with file.open("a",encoding="utf-8") as f:
+            for e in events:f.write(json.dumps(e)+"\n")
+    modules=[{"Slot":"FrameShiftDrive","Item":"Int_Hyperdrive_Size5_Class5",
+        "Engineering":{"BlueprintName":"FSD_LongRange","Level":4,"Quality":0.6,"ExperimentalEffect":"special_fsd_heavy"}}]
+    add_ship(mat_event("Fileheader",0,gameversion="4.5.0.2",part=1),startup_commander(1),startup_load(2),
+             mat_event("Loadout",3,Ship="Type8",ShipID=42,ShipName="Synthetic Ship",Modules=modules))
+    reader=JournalReader(root);v=reader.poll()["shipEngineering"]
+    assert v["status"]=="ready" and v["rows"][0]["grade"]==4
+    assert JournalReader(root).poll()["shipEngineering"]==v
+    add_ship(mat_event("EngineerCraft",4,Slot="FrameShiftDrive"))
+    assert reader.poll()["shipEngineering"]["status"]=="review"
+    add_ship(mat_event("Loadout",5,Ship="Type8",ShipID=42,Modules=modules))
+    assert reader.poll()["shipEngineering"]["status"]=="ready"
+    with file.open("a",encoding="utf-8") as f:f.write("invalid journal record\n")
+    assert reader.poll()["shipEngineering"]["status"]=="review"
+    add_ship(mat_event("ShipyardSwap",6),mat_event("Loadout",7,Ship="Krait_MkII",ShipID=43,Modules=modules))
+    assert reader.poll()["shipEngineering"]["shipId"]==43
+    add_ship(mat_event("Shutdown",8));assert reader.poll()["shipEngineering"] is None
+print("Current ship engineering journal loadout, mutation, continuity, swap and shutdown checks passed")
