@@ -200,6 +200,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .map-legend{display:flex;flex-wrap:wrap;gap:5px 13px;font-size:11px;color:var(--muted)}
 .map-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
 .map-detail{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:10px;border:1px solid var(--line);border-radius:6px;background:#0b1927;align-items:center}
+.map-detail[hidden],.map-legend [hidden]{display:none}
 .map-detail strong{display:block;overflow-wrap:anywhere;font-size:14px}
 .map-detail .muted{font-size:11px;line-height:1.4;margin-top:4px;overflow-wrap:anywhere}
 .map-detail .map-distance{font-variant-numeric:tabular-nums;font-size:17px;color:var(--accent);white-space:nowrap}
@@ -222,12 +223,13 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong></div></div></div>
 <div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div><div class="command-layout"><article class="instrument-panel"><div class="eyebrow">01 / Flight instrumentation</div><div class="grid" id="telemetry"></div></article>
 <article class="tactical"><div class="eyebrow">02 / Local navigation</div>
-<div class="tactical-toolbar"><div class="tactical-tools" aria-label="Map view"><button type="button" id="navmap-auto" aria-pressed="true">Auto</button><button type="button" id="navmap-local" aria-pressed="false">Local</button><button type="button" id="navmap-route" aria-pressed="false">Route</button></div>
+<div class="tactical-toolbar"><div class="tactical-tools" aria-label="Map view"><button type="button" id="navmap-auto" aria-pressed="true">Auto</button><button type="button" id="navmap-local" aria-pressed="false">Local</button><button type="button" id="navmap-route" aria-pressed="false">Route</button><button type="button" id="navmap-overview" aria-pressed="false">Overview</button></div>
 <div class="tactical-tools" aria-label="Projection and map zoom"><button type="button" id="navmap-xz" aria-pressed="true" title="Galactic X/Z plane">XZ</button><button type="button" id="navmap-xy" aria-pressed="false" title="Galactic X/Y plane">XY</button><button type="button" id="navmap-yz" aria-pressed="false" title="Galactic Y/Z plane">YZ</button><button type="button" id="navmap-minus" aria-label="Zoom out">−</button><button type="button" id="navmap-plus" aria-label="Zoom in">+</button><button type="button" id="navmap-fit" aria-label="Fit map">Fit</button></div></div>
 <div class="tactical-screen"><svg id="navmap-chart" viewBox="0 0 640 340" role="group" aria-label="Read-only galactic coordinate map"></svg></div>
 <div class="map-caption-row"><span id="navmap-caption">Awaiting observed coordinates</span><span id="navmap-scope">Local journal</span></div>
-<div class="map-legend"><span><i style="background:#6bd7ef"></i>Plotted route</span><span><i style="background:#7896ae"></i>Flight trail</span><span id="navmap-saved-legend" hidden><i style="border:1px solid #91a9be;background:transparent"></i>Saved visits</span><span><i style="background:#83d7b5"></i>Standard scoop class</span></div>
+<div class="map-legend"><span><i style="background:#6bd7ef"></i>Plotted route</span><span id="navmap-trail-legend"><i style="background:#7896ae"></i>Flight trail</span><span id="navmap-completed-legend" hidden><i style="background:#7896ae"></i>Completed route</span><span id="navmap-saved-legend" hidden><i style="border:1px solid #91a9be;background:transparent"></i>Saved visits</span><span><i style="background:#83d7b5"></i>Standard scoop class</span></div>
 <div class="map-detail"><div><strong id="navmap-selected">No system selected</strong><div class="muted" id="navmap-selected-meta">Select a map marker to inspect its information.</div></div><strong id="navmap-selected-distance" class="map-distance">—</strong></div>
+<div class="map-detail" id="navmap-overview-summary" hidden><div><span class="muted">Destination</span><strong id="navmap-destination">—</strong></div><div><strong id="navmap-overview-left" class="map-distance">—</strong><div class="muted" id="navmap-overview-total">—</div></div></div>
 <div class="map-metrics" id="navmap-metrics" hidden><div><strong id="navmap-next-distance">—</strong><span>Next plotted leg</span></div><div><strong id="navmap-remaining-distance">—</strong><span>Remaining distance</span></div><div><strong id="navmap-progress">—</strong><span>Jumps completed</span><div class="map-progress" role="progressbar" id="navmap-progress-bar" aria-label="Route completion" aria-valuemin="0" aria-valuemax="100"><i></i></div></div></div>
 <div class="tactical-info"><div><span class="muted">Observed system</span><strong id="tactical-system">—</strong></div><div><span class="muted">Galactic XYZ (LY)</span><strong id="tactical-coords">—</strong></div><div><span class="muted">In-game FSD target</span><strong id="tactical-target">—</strong></div><div><span class="muted">Target star class</span><strong id="tactical-class">—</strong></div><div><span class="muted">Remaining game jumps</span><strong id="tactical-jumps">—</strong></div></div></article></div>
 <div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
@@ -974,7 +976,7 @@ const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
 const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
 // Tactical chart coordinates are galactic projections, not ship-relative heading.
 const NAVMAP_W=640,NAVMAP_H=340;
-const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",drag:null};
+const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",drag:null};
 function navMapSvg(tag,attrs={},content){
  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
@@ -1008,23 +1010,41 @@ function drawNavigationMap(m){
  const route=Array.isArray(data.route)?data.route.filter(navMapPosition):[],plan=m.flightBriefing?.plan;
  $("navmap-saved-legend").hidden=!currentPoint||!Array.isArray(data.nearby)||!data.nearby.some(p=>p.historical===true);
  const routeAvailable=!!currentPoint&&route.length>1&&data.status==="route";
- if(navMap.mode==="route"&&!routeAvailable)navMap.mode="auto";
- const mode=navMap.mode==="local"?"local":routeAvailable?"route":"local";
+ const overview=data.overview,done=plan?.completed,total=plan?.total;
+ const overviewAvailable=!!currentPoint&&["route","arrived"].includes(data.status)&&
+  Number.isInteger(done)&&Number.isInteger(total)&&total>0&&total<512&&done>=0&&done<=total&&
+  Array.isArray(overview?.points)&&overview.points.length===total+1&&overview.points.every(coordinates=>navMapPosition({coordinates}))&&
+  navMapPosition(overview.origin)&&navMapPosition(overview.destination);
+ const full=overviewAvailable?overview.points.map(coordinates=>({coordinates})):[];
+ if((navMap.mode==="route"&&!routeAvailable)||(navMap.mode==="overview"&&!overviewAvailable))navMap.mode="auto";
+ const mode=navMap.mode==="overview"?"overview":navMap.mode==="local"?"local":routeAvailable?"route":"local";
+ const fullMode=mode==="overview",plotKey=fullMode?JSON.stringify([plan.observedAt,overview.points,overview.origin.name,overview.destination.name]):"";
+ $("navmap-trail-legend").hidden=fullMode;$("navmap-completed-legend").hidden=!fullMode;
+ if(fullMode)$("navmap-saved-legend").hidden=true;
+ $("navmap-overview-summary").hidden=!fullMode;
+ if(fullMode){
+  text($("navmap-destination"),overview.destination.name);
+  text($("navmap-overview-left"),plan.remaining===0?"Arrived":fmt(plan.remaining)+(plan.remaining===1?" jump left":" jumps left"));
+  text($("navmap-overview-total"),fmt(plan.totalLy," ly")+" total");
+ }
  const currentKey=navMapKey(currentPoint),changed=!!navMap.lastCurrent&&!!currentKey&&navMap.lastCurrent!==currentKey;
  const pulse=changed&&["FSDJump","CarrierJump"].includes(currentPoint?.arrival);
- if(changed||mode!==navMap.lastMode||!currentPoint){navMapFit();navMap.selected=null}
- navMap.lastCurrent=currentKey;navMap.lastMode=mode;
+ if(mode!==navMap.lastMode||!currentPoint||fullMode&&plotKey!==navMap.lastPlot||changed&&!fullMode){navMapFit();navMap.selected=null}
+ // Keep the user's overview zoom/pan when progressing through the same plot.
+ if(changed)navMap.selected=null;
+ navMap.lastCurrent=currentKey;navMap.lastMode=mode;navMap.lastPlot=plotKey;
  if(currentPoint&&!navMap.selected)navMap.selected=currentKey;
- for(const k of ["auto","local","route"]){$("navmap-"+k).setAttribute("aria-pressed",String(navMap.mode===k&&!(k==="route"&&!routeAvailable)));$("navmap-"+k).disabled=k==="route"&&!routeAvailable;}
+ for(const k of ["auto","local","route","overview"]){$("navmap-"+k).setAttribute("aria-pressed",String(navMap.mode===k));$("navmap-"+k).disabled=k==="route"&&!routeAvailable||k==="overview"&&!overviewAvailable;}
  for(const k of ["xz","xy","yz"])$("navmap-"+k).setAttribute("aria-pressed",String(navMap.plane===k));
  for(const k of ["plus","minus","fit"])$("navmap-"+k).disabled=!currentPoint;
  // Geometry updates only on a change in the qualified position, plot, or
  // user view. Ordinary telemetry heartbeats do not replace map markers.
- const key=JSON.stringify([data,mode,navMap.plane,navMap.zoom,navMap.panX,navMap.panY,navMap.selected,plan?.remaining,plan?.remainingLy,plan?.completed,plan?.total]);
+ const geometry=fullMode?[currentPoint,overview,route.slice(0,2)]:[currentPoint,data.status,data.trail,data.nearby,route,data.routeOmitted,data.historyStatus];
+ const key=JSON.stringify([geometry,mode,navMap.plane,navMap.zoom,navMap.panX,navMap.panY,navMap.selected,plan?.remaining,plan?.remainingLy,plan?.completed,plan?.total]);
  if(key===navMap.signature)return;navMap.signature=key;
  chart.replaceChildren();
  const append=(tag,attrs,content)=>{const el=navMapSvg(tag,attrs,content);chart.append(el);return el};
- const metrics=routeAvailable&&plan&&Number.isInteger(plan.total)&&plan.total>0;
+ const metrics=(routeAvailable||fullMode)&&plan&&Number.isInteger(plan.total)&&plan.total>0;
  $("navmap-metrics").hidden=!metrics;
  if(metrics){
   text($("navmap-next-distance"),fmt(route[1]?.legLy," ly"));text($("navmap-remaining-distance"),fmt(plan.remainingLy," ly"));
@@ -1044,7 +1064,7 @@ function drawNavigationMap(m){
  // Nearby history is limited by 3-D distance; old long-distance travel
  // does not shrink the local chart. A route's actual legs are independent.
  const localTrail=trail.filter(p=>navMapDistance(p,currentPoint)<=100),chartRoute=mode==="route"?route:[];
- const visiblePoints=mode==="route"?chartRoute:[currentPoint,...nearby,...localTrail];
+ const visiblePoints=fullMode?[...full,currentPoint]:mode==="route"?chartRoute:[currentPoint,...nearby,...localTrail];
  const {project,scale,axes,origin}=navMapProjection(visiblePoints,currentPoint,navMap.plane,mode,navMap.zoom,navMap.panX,navMap.panY);
  const step=navMapStep(scale),pixelStep=step*scale,grid="#244459";
  const firstX=origin[0]+Math.floor(-origin[0]/pixelStep)*pixelStep,firstY=origin[1]+Math.floor(-origin[1]/pixelStep)*pixelStep;
@@ -1056,7 +1076,7 @@ function drawNavigationMap(m){
  append("text",{x:624,y:17,fill:"#7aa5bd","font-size":11,"text-anchor":"end"},axisNames[axes[0]]+" / "+axisNames[axes[1]]);
  // Only connect directly adjacent observed events. Never join a filtered
  // trail across a missing location or imply a ship jump for a carrier jump.
- for(let i=1;i<trail.length;i++){
+ for(let i=1;!fullMode&&i<trail.length;i++){
   const a=trail[i-1],b=trail[i];if(!["FSDJump","CarrierJump"].includes(b.arrival))continue;
   if(mode==="local"&&(navMapDistance(a,currentPoint)>100||navMapDistance(b,currentPoint)>100))continue;
   const [x1,y1]=project(a),[x2,y2]=project(b);
@@ -1066,10 +1086,24 @@ function drawNavigationMap(m){
   const [x1,y1]=project(chartRoute[i-1]),[x2,y2]=project(chartRoute[i]);
   append("line",{x1,y1,x2,y2,stroke:"#69d4ed","stroke-width":i===1?2.8:1.8,opacity:i===1?1:.72});
  }
+ if(fullMode){
+  // Two polylines retain every bend, even for the largest accepted plot.
+  // No flight-history shortcuts or unobserved completed jumps are invented.
+  const path=(points,color,width,part)=>{if(points.length>1)append("polyline",{points:points.map(p=>project(p).join(",")).join(" "),fill:"none",stroke:color,"stroke-width":width,"stroke-linejoin":"round","stroke-linecap":"round","data-route-part":part});};
+  path(full.slice(0,done+1),"#7896ae",2.6,"completed");
+  path(full.slice(done),"#69d4ed",2.5,"remaining");
+ }
  const markerMap=new Map();
  for(const p of (mode==="local"?nearby:[]))markerMap.set(navMapKey(p),{...p,kind:p.historical===true?"Previously visited":"Visited"});
- for(const p of (mode==="local"?localTrail:trail)){const key=navMapKey(p);markerMap.set(key,{...p,lastVisited:markerMap.get(key)?.lastVisited,kind:"Visited"});}
+ for(const p of (fullMode?[]:mode==="local"?localTrail:trail)){const key=navMapKey(p);markerMap.set(key,{...p,lastVisited:markerMap.get(key)?.lastVisited,kind:"Visited"});}
  for(const [i,p] of chartRoute.entries())if(i)markerMap.set(navMapKey(p),{...p,kind:i===1?"Next waypoint":i===chartRoute.length-1&&!data.routeOmitted?"Destination":"Plotted waypoint"});
+ if(fullMode){
+  if(done>0)markerMap.set(navMapKey(overview.origin),{...overview.origin,kind:"Route origin"});
+  if(done<total){
+   markerMap.set(navMapKey(overview.destination),{...overview.destination,kind:"Destination"});
+   if(route[1]&&done+1<total)markerMap.set(navMapKey(route[1]),{...route[1],kind:"Next waypoint"});
+  }
+ }
  markerMap.set(currentKey,{...currentPoint,kind:"Current system"});
  if(!markerMap.has(navMap.selected)){navMap.selected=currentKey;navMap.signature="";}
  const focus=markerMap.get(navMap.selected);
@@ -1087,11 +1121,11 @@ function drawNavigationMap(m){
    if(pulse)g.append(navMapSvg("circle",{r:13,fill:"none",stroke:"#80e4ff","stroke-width":1.7,class:"map-pulse"}));
   }else g.append(navMapSvg("circle",{r:isRoute?4.8:3.4,fill:isSaved?"#0b1927":navMapColor(p),stroke:isSaved?navMapColor(p):isRoute?"#a7e9fa":"#7a96ad","stroke-width":isSaved?1.5:isRoute?1.2:.5}));
   if(chosen)g.append(navMapSvg("circle",{r:14,stroke:"#e0f4ff","stroke-dasharray":"3 2",fill:"none","stroke-width":1}));
-  if(isCurrent||p.kind==="Next waypoint"||p.kind==="Destination"||chosen){
+  if(isCurrent||p.kind==="Next waypoint"||p.kind==="Destination"||p.kind==="Route origin"||chosen){
    const right=x<500,anchor=right?"start":"end",dx=right?15:-15,dy=y<28?20:-13;
    // Only label the principal waypoints; detailed names are available on
    // selection and tooltips without covering a dense cluster.
-   const name=isCurrent?"YOU":p.kind==="Next waypoint"?"NEXT":p.kind==="Destination"?"DESTINATION":"SELECTED";
+   const name=isCurrent?"YOU":p.kind==="Next waypoint"?"NEXT":p.kind==="Destination"?"DESTINATION":p.kind==="Route origin"?"ORIGIN":"SELECTED";
    g.append(navMapSvg("text",{x:dx,y:dy,fill:"#acd5e8","font-size":10,"font-weight":600,"text-anchor":anchor,"paint-order":"stroke",stroke:"#091825","stroke-width":3},name));
   }
   const select=()=>{navMap.selected=id;navMap.signature="";navMapRedraw();const replacement=[...chart.querySelectorAll(".map-point")].find(n=>n.getAttribute("aria-label")===p.name+" · "+p.kind);if(replacement)replacement.focus({preventScroll:true});};
@@ -1100,14 +1134,14 @@ function drawNavigationMap(m){
  // Actual projected grid scale in ly, independent of true 3-D leg lengths.
  append("path",{d:"M16 318V324H"+(16+pixelStep)+"V318",fill:"none",stroke:"#a4c8dd","stroke-width":1.3});
  append("text",{x:16,y:312,fill:"#bad2df","font-size":10},fmt(step," ly"));
- text($("navmap-caption"),mode==="route"?"Matched route · "+fmt(Math.max(0,chartRoute.length-1))+" plotted legs":"Local sector · "+fmt(nearby.length)+(nearby.length===1?" nearby visited system":" nearby visited systems"));
+ text($("navmap-caption"),fullMode?(done===total?"Destination reached":"Full route · "+fmt(done)+" of "+fmt(total)+" jumps completed"):mode==="route"?"Matched route · "+fmt(Math.max(0,chartRoute.length-1))+" plotted legs":"Local sector · "+fmt(nearby.length)+(nearby.length===1?" nearby visited system":" nearby visited systems"));
  text($("navmap-scope"),mode==="route"&&data.routeOmitted?fmt(data.routeOmitted)+" further jumps not drawn":
   "Galactic "+navMap.plane.toUpperCase()+" projection"+(mode==="local"&&data.historyStatus==="storage_warning"?" · Saved history unavailable":""));
  text($("navmap-selected"),focus.name);
  const cls=navMapClass(focus),last=focus.lastVisited?new Date(focus.lastVisited):null,meta=[focus.kind,last&&Number.isFinite(last.getTime())?"Last visit "+last.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"",cls?"Class "+cls:"Star class unreported",navMapScoop(focus)?"Standard scoop class":"",Number.isFinite(focus.legLy)?fmt(focus.legLy," ly")+" plotted leg":""].filter(Boolean).join(" · ");
  text($("navmap-selected-meta"),meta);text($("navmap-selected-distance"),fmt(navMapDistance(focus,currentPoint)," ly"));
 }
-for(const mode of ["auto","local","route"])$("navmap-"+mode).addEventListener("click",()=>navMapSetMode(mode));
+for(const mode of ["auto","local","route","overview"])$("navmap-"+mode).addEventListener("click",()=>navMapSetMode(mode));
 for(const plane of ["xz","xy","yz"])$("navmap-"+plane).addEventListener("click",()=>{navMap.plane=plane;navMapFit();navMapRedraw()});
 function navMapZoom(factor){navMap.zoom=Math.max(.35,Math.min(8,navMap.zoom*factor));navMap.signature="";navMapRedraw();}
 $("navmap-plus").addEventListener("click",()=>navMapZoom(1.3));$("navmap-minus").addEventListener("click",()=>navMapZoom(1/1.3));

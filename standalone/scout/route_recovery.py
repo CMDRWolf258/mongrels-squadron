@@ -277,7 +277,7 @@ TACTICAL_NEARBY_LY=100.0
 
 def tactical_projection(value, system, briefing, observed_at):
     """A bounded spatial projection, independent of the historical HTTP route summary."""
-    empty={"status":"unavailable","current":None,"trail":[],"nearby":[],"route":[],"routeOmitted":0,"historyStatus":"unavailable"}
+    empty={"status":"unavailable","current":None,"trail":[],"nearby":[],"route":[],"routeOmitted":0,"historyStatus":"unavailable","overview":None}
     if not isinstance(value,dict) or not isinstance(system,dict):
         return empty
     observed=instant(observed_at)
@@ -358,6 +358,26 @@ def tactical_projection(value, system, briefing, observed_at):
     result.update(status="route" if legs else "arrived",route=[{**public(row),"jump":plan["completed"]+i,
                   "legLy":round(legs[i-1],3) if i else None} for i,row in enumerate(rows)],
                   routeOmitted=omitted)
+    # The overview uses the complete, original plot, not the truncated
+    # tactical window or the unrelated historical visit catalogue. Validate
+    # the whole route against the independent qualified briefing and window.
+    full=value.get("fullRoute")
+    if not isinstance(full,list) or len(full)!=plan["total"]+1 or len(full)>MAX_WAYPOINTS:
+        return result
+    full_rows=[reading(r,False) for r in full]
+    done=plan["completed"]
+    if (any(r is None for r in full_rows) or len({r["address"] for r in full_rows})!=len(full_rows)
+            or full_rows[done:done+len(rows)]!=rows or full_rows[-1]["name"]!=plan["destination"]):
+        return result
+    full_legs=[math.dist(a["coordinates"],b["coordinates"]) for a,b in zip(full_rows,full_rows[1:])]
+    if (any(d<=0 or not math.isfinite(d) for d in full_legs)
+            or abs(sum(full_legs)-plan["totalLy"])>.001
+            or abs(sum(full_legs[done:])-plan["remainingLy"])>.001):
+        return result
+    # Coordinates alone keep all legs cheap to transmit; only the principal
+    # marker metadata is needed in this view. No system IDs cross the Deck pipe.
+    result["overview"]={"points":[r["coordinates"] for r in full_rows],
+                        "origin":public(full_rows[0]),"destination":public(full_rows[-1])}
     return result
 
 
@@ -406,7 +426,8 @@ class RouteRecovery:
     def map_view(self):
         route=self.briefing.route
         rows=route["waypoints"][self.briefing.index:self.briefing.index+TACTICAL_ROUTE_LIMIT+1] if route else []
-        return {"visits":deepcopy(self.visits),"route":deepcopy(rows)} if self.visits or rows else None
+        return {"visits":deepcopy(self.visits),"route":deepcopy(rows),
+                "fullRoute":deepcopy(route["waypoints"]) if route else []} if self.visits or rows else None
 
     def _reset_sample(self):
         self.reference = None

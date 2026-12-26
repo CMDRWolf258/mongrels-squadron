@@ -43,7 +43,7 @@ with TemporaryDirectory() as folder:
     check(initial_brief,"not_observed")
     local=frame(initial,None,age=1)["navigationMap"]
     assert local["status"]=="local" and local["current"]["coordinates"]==[0,0,0]
-    assert len(local["trail"])==1 and not local["route"]
+    assert len(local["trail"])==1 and not local["route"] and local["overview"] is None
     write(path,event("NavRoute",3),game_target(1,4,3))
     check(live(reader)[1],"awaiting_route")  # sidecar not yet present
     plan_file(root,rows,3)
@@ -56,6 +56,21 @@ with TemporaryDirectory() as folder:
     tactical=frame(snap,None,age=1)["navigationMap"]
     assert tactical["status"]=="route" and [r["coordinates"] for r in tactical["route"]]==[p["StarPos"] for p in rows]
     assert tactical["route"][1]["starClass"]=="L" and tactical["route"][1]["legLy"]==10
+    overview=tactical["overview"]
+    assert overview["points"]==[p["StarPos"] for p in rows] and overview["origin"]["name"]==rows[0]["StarSystem"]
+    assert overview["destination"]["name"]==rows[-1]["StarSystem"]
+    assert b"9007199254740993" not in json.dumps(overview).encode()
+    # In a tight frame the additional overview yields before the existing map,
+    # qualified briefing, or other pages are discarded.
+    import command_deck_model
+    from unittest.mock import patch
+    original=frame(snap,None,age=1)
+    size=len(encode(original))-1
+    with patch.object(command_deck_model,"MAX_FRAME",size-100):
+        reduced=frame(snap,None,age=1)
+        assert reduced["navigationMap"]["overview"] is None
+        assert reduced["navigationMap"]["route"]==tactical["route"] and reduced["flightBriefing"]==original["flightBriefing"]
+        assert len(encode(reduced))<=size-99
     assert "address" not in tactical["current"] and all("address" not in r for r in tactical["route"])
     assert frame(snap,None,age=6)["navigationMap"]["status"]=="unavailable"
     assert frame({**snap,"unread":True},None,age=1)["navigationMap"]["status"]=="unavailable"
@@ -75,12 +90,14 @@ with TemporaryDirectory() as folder:
     tactical=frame(snap,None,age=1)["navigationMap"]
     assert tactical["current"]["name"]==rows[1]["StarSystem"] and tactical["current"]["arrival"]=="FSDJump"
     assert len(tactical["trail"])==2 and tactical["route"][0]["jump"]==1
+    assert tactical["overview"]==overview  # original plot is unchanged after a jump
     assert tactical["nearby"][0]["coordinates"]==rows[0]["StarPos"]
     assert snap["routeRecovery"]["status"]=="not_observed" and route_summary(snap["routeRecovery"])["route"] is None
     write(path,game_target(3,7,1))
     snap,v=live(reader);check(v,"tracked",1,2)
     assert v["plan"]["targetStatus"]=="different"
     assert frame(snap,None,age=1)["navigationMap"]["status"]=="local"
+    assert frame(snap,None,age=1)["navigationMap"]["overview"] is None
     write(path,game_target(2,8,1))
     _,v=live(reader);assert v["plan"]["targetStatus"]=="count_differs"
     write(path,event("Location",9,**rows[1]),event("FSDJump",10,**rows[2]))
@@ -89,20 +106,25 @@ with TemporaryDirectory() as folder:
     write(path,event("FSDJump",11,**rows[3]))
     snap,v=live(reader);check(v,"arrived",3,0)
     assert v["plan"]["remainingLy"]==0 and not v["plan"]["upcoming"]
+    assert frame(snap,None,age=1)["navigationMap"]["overview"]==overview
+    assert frame(snap,None,age=1)["navigationMap"]["status"]=="arrived"
     # Restart: replay only reconstructs an association when the exact old
     # sidecar and all consecutive arrivals remain available.
     _,v=live(JournalReader(root));check(v,"arrived",3,0)
     write(path,event("NavRouteClear",12))
     snap,v=live(reader);check(v,"cleared")
     cleared=frame(snap,None,age=1)["navigationMap"]
-    assert cleared["status"]=="local" and not cleared["route"] and len(cleared["trail"])==4
+    assert cleared["status"]=="local" and not cleared["route"] and len(cleared["trail"])==4 and cleared["overview"] is None
     assert len(cleared["nearby"])==3
     # Replot and depart before polling: match delayed sidecar to original
     # origin, then verify every buffered arrival in order.
     new=[point(3,"N"),point(4,"A"),point(5,"B")]
     plan_file(root,new,13)
     write(path,event("NavRoute",13),event("FSDJump",14,**new[1]),game_target(5,15,1))
-    _,v=live(reader);check(v,"tracked",1,1)
+    snap,v=live(reader);check(v,"tracked",1,1)
+    new_overview=frame(snap,None,age=1)["navigationMap"]["overview"]
+    assert new_overview["points"]==[p["StarPos"] for p in new]
+    assert new_overview["origin"]["name"]==new[0]["StarSystem"]
     assert v["plan"]["nextScoopClass"]["name"]=="Test system 5"
     # Off-plot skip or same name with wrong ID must never advance.
     wrong=deepcopy(new[2]);wrong["SystemAddress"]=point(9)["SystemAddress"]
@@ -151,6 +173,19 @@ with TemporaryDirectory() as folder:
     assert len(projection["route"])==TACTICAL_ROUTE_LIMIT+1
     assert projection["routeOmitted"]==MAX_WAYPOINTS-1-TACTICAL_ROUTE_LIMIT
     assert projection["route"][-1]["jump"]==TACTICAL_ROUTE_LIMIT
+    assert len(projection["overview"]["points"])==MAX_WAYPOINTS
+    assert projection["overview"]["destination"]["name"]==rows[-1]["StarSystem"]
+    for corrupt in ("truncated","repeated","wrong_current","wrong_destination","wrong_distance"):
+        raw=r.map_view()
+        if corrupt=="truncated":raw["fullRoute"].pop()
+        elif corrupt=="repeated":raw["fullRoute"][450]=deepcopy(raw["fullRoute"][449])
+        elif corrupt=="wrong_current":raw["fullRoute"][0]["coordinates"]=[0,1,0]
+        elif corrupt=="wrong_destination":raw["fullRoute"][-1]["name"]="Unmatched"
+        else:raw["fullRoute"][450]["coordinates"]=[1,9999,0]
+        rejected=tactical_projection(raw,origin,brief,tick(1))
+        assert rejected["overview"] is None and rejected["route"]==projection["route"],corrupt
+    # A maximum-length valid route remains compact, even with long names.
+    assert len(json.dumps(projection["overview"],separators=(",",":")))<24000
     assert set(r.snapshot())=={"historicalOnly","status","route"}
     r.reset();assert r.briefing.view()["plan"] is None
 print("Flight briefing: verified sidecar, consecutive arrivals, delayed matching, target conflict, divergence/clear/arrival, replay, scope, gap, long route cap and historical bridge isolation passed")

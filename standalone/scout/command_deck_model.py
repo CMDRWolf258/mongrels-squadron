@@ -178,6 +178,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
             # The map is optional. Shed its geometry before displacing any
             # existing qualified records or briefing.
+            if result["navigationMap"].get("overview") is not None:
+                result["navigationMap"]["overview"]=None
+                continue
             if result["navigationMap"]["status"]!="unavailable":
                 result["navigationMap"]=tactical_projection(None,{},None,None)
                 continue
