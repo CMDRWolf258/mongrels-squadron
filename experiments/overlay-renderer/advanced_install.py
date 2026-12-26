@@ -220,6 +220,10 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
             raise ValueError("Update is not newer than installed build")
     target=versions/offer["commit"]
     shared=root/"studio-layout.json"
+    # An existing installation missing its shared preferences must not
+    # silently reset to the starter layout during an unrelated update.
+    if current["active"] is not None and not shared.is_file():
+        raise ValueError("Shared Studio layout missing; recover the saved layout before updating")
     incremental=False
     if "delta" in offer:
         from advanced_delta import is_delta_archive,stage_delta,delta_offer
@@ -237,7 +241,14 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
         if (m["sequence"]!=offer["sequence"] or receipt["packageSHA256"]!=offer["sha256"]
                 or (not incremental and (Path(archive).stat().st_size!=offer["size"] or sha(Path(archive))!=offer["sha256"]))):
             raise ValueError("Previously staged package does not match the verified offer")
-        if not shared.exists(): raise ValueError("Shared Studio layout missing")
+        if not shared.exists():
+            # A verified first-install version can survive termination after
+            # rename and before creating its shared layout/active pointer.
+            # This is safe only with no active version (checked above).
+            source=filesystem_path(import_layout) if import_layout is not None else target/LAYOUT
+            if not source.is_file():
+                raise ValueError("Selected previous Studio layout not found")
+            save(shared,validate_runtime_profiles(load(source)))
         validate_runtime_profiles(load(shared))
         write_pointer(root,{"schema":1,"active":m["commit"],"previous":current["active"]})
         return original_root/"versions"/offer["commit"]
@@ -273,10 +284,10 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
         check_installed(payload,m["commit"],qualification=qualification)
         # No edits to a saved Studio layout, even when installing a new version.
         starter=imported if imported is not None else load(payload/LAYOUT)
-        payload.rename(target)
-        staged=True
         if not shared.exists():
             save(shared,starter)
+        payload.rename(target)
+        staged=True
         write_pointer(root,{"schema":1,"active":m["commit"],"previous":current["active"]})
         return original_root/"versions"/offer["commit"]
     except BaseException:
