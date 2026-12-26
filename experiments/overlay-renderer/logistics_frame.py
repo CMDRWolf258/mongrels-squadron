@@ -71,6 +71,8 @@ def project_logistics(data,connected):
         result[key]=quantity(data.get(key))
     if state not in ("CURRENT","CONFIRMING","DELIVERY ESTIMATE"):
         result["collectionTrips"]=result["deliveryTrips"]=None
+    # Raven cart_view publishes the same capacity used for both trip counts.
+    result["capacity"]=quantity(data.get("capacity"))
     stamp=display_label(data.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     return sanitize_logistics(result,connected)
@@ -121,6 +123,10 @@ def sanitize_logistics(value,connected):
     result["remaining"]=remaining
     for key in ("collectionTrips","deliveryTrips"):
         result[key]=quantity(row.get(key)) if state in ("CURRENT","CONFIRMING","DELIVERY ESTIMATE") and remaining is not None else None
+    # Do not show a load basis for stale, offline or unknown trip estimates.
+    capacity=quantity(row.get("capacity"))
+    if capacity and any(result[k] is not None for k in ("collectionTrips","deliveryTrips")):
+        result["capacity"]=capacity
     stamp=display_label(row.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     return result
