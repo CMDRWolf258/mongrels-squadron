@@ -276,6 +276,21 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-pager{margin-top:12px}
 @media(max-width:890px){.eng-columns{grid-template-columns:1fr}.eng-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .eng-assignments{margin-top:12px;min-width:0}
+.eng-route{margin-top:12px;min-width:0}
+.eng-route-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.eng-route-head h2{margin:0}
+.eng-route-list{display:grid;gap:8px;margin-top:12px;min-width:0}
+.eng-route-stop{display:grid;grid-template-columns:38px minmax(0,1fr);gap:12px;border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.eng-route-number{width:34px;height:34px;border:1px solid var(--line);color:var(--accent);display:grid;place-items:center;border-radius:6px;font-weight:700}
+.eng-route-stop h3{margin:0 0 4px;overflow-wrap:anywhere}
+.eng-route-stop p{margin:3px 0;overflow-wrap:anywhere}
+.eng-route-stop ul,.eng-route-review ul{padding-left:20px;margin:8px 0 0;overflow-wrap:anywhere}
+.eng-route-stop li,.eng-route-review li{padding:3px 0}
+.eng-route-system{user-select:text;overflow-wrap:anywhere}
+.eng-route-review{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;overflow-wrap:anywhere}
+.eng-route-review h3{margin:0 0 6px}
+.eng-route-review p{margin:5px 0}
+
 .eng-assignment-group{margin:12px 0;border-top:1px solid var(--line);padding:12px 0 0}
 .eng-assignment-group h3{margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
 .eng-work{display:grid;grid-template-columns:minmax(140px,.95fr) minmax(180px,1.3fr);gap:6px 12px;align-items:center;border-bottom:1px solid var(--line);padding:9px 0;min-width:0}
@@ -408,6 +423,15 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    <article class="card eng-requirements"><div class="eyebrow">Material requirements</div><h2>Combined shopping list</h2><div class="eng-summary" id="eng-summary"></div><p class="muted" id="eng-stock-note"></p>
     <div class="eng-table-wrap"><table class="eng-table"><thead><tr><th>Material</th><th>Required</th><th>Owned</th><th>Missing</th></tr></thead><tbody id="eng-materials"></tbody></table></div>
     <div class="eng-pager"><span id="eng-page-count" class="muted"></span><div class="eng-actions"><button class="action" id="eng-prev">Previous</button><button class="action" id="eng-next">Next</button></div></div>
+   </article>
+   <article class="card eng-route" id="eng-route">
+    <div class="eng-route-head"><div><div class="eyebrow">Engineer itinerary</div><h2>Optimize workshop visits</h2></div><button class="action" id="eng-route-preview" type="button">Preview itinerary</button></div>
+    <label>Travel preference<select class="select" id="eng-route-preference"><option value="local">Prefer nearby region</option><option value="all">Consider all regions</option></select></label>
+    <p class="muted" id="eng-route-status" role="status">Build a preview from your current system and wishlist.</p>
+    <div class="eng-summary" id="eng-route-summary"></div>
+    <div class="eng-route-list" id="eng-route-stops"></div>
+    <div class="eng-route-review hidden" id="eng-route-vendors"></div>
+    <div class="eng-route-review hidden" id="eng-route-deferred"></div>
    </article>
    <article class="card eng-assignments" id="eng-assignments">
     <div class="eyebrow">Engineer assignments</div><h2>Workshops &amp; access</h2>
@@ -1499,7 +1523,7 @@ async function engSend(kind,extra={}){
  const api=window.pywebview?.api,view=engModel(),navigation=kind==="open"||kind==="close";
  if(!api?.engineering_request||(!navigation&&(!engReady()||engPending)))return;
  const sequence=++engSeq,request={kind,sequence,...extra};
- if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),"Saving request…");}
+ if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),kind==="route"?"Planning itinerary…":"Saving request…");}
  try{
   const accepted=await api.engineering_request(request);
   if(!accepted&&!navigation&&engPending?.sequence===sequence){engPending=null;text($("eng-feedback"),"Request not accepted. Review and try again.")}
@@ -1536,7 +1560,7 @@ function engRows(view){
 }
 // Separate stable assignment/directory sections: ordinary telemetry heartbeats
 // never recreate an open choice list or edit the upgrade draft.
-let engAssignSig="",engDirSig="";
+let engAssignSig="",engDirSig="",engRouteSig="";
 function engAccess(info,required=null){
  const [state,rank,towards]=info||["unknown",null,null];
  if(state==="unlocked"){
@@ -1586,7 +1610,7 @@ function drawEngineerAssignments(view){
   for(const [name,val,cls] of [["Engineer tasks",engineers.length,""],["Access ready",ready,"eng-covered"],["Review needed",engineers.length-ready,"eng-short"],["Proposed workshops",distinct,""]]){
    const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,val));summary.append(box)
   }
-  text($("eng-access-note"),(data.observedAt?"Access from current journal session.":"Access unverified until Scout observes EngineerProgress.")+" "+(data.distanceAvailable?"Suggestions consider current system proximity.":"Position unavailable; suggestions use access and capability only.")+(vendors?" Personal grades are handled at Pioneer Supplies.":"")+" Route optimization is not yet active.");
+  text($("eng-access-note"),(data.observedAt?"Access from current journal session.":"Access unverified until Scout observes EngineerProgress.")+" "+(data.distanceAvailable?"Suggestions consider current system proximity.":"Position unavailable; suggestions use access and capability only.")+(vendors?" Personal grades are handled at Pioneer Supplies.":"")+" Auto choices are individual suggestions; preview the itinerary to consolidate compatible work.");
   host.replaceChildren();
   for(const entry of view.entries){
    const jobs=work.filter(t=>t.item===entry.id);if(!jobs.length)continue;
@@ -1622,8 +1646,65 @@ function drawEngineerAssignments(view){
  }
 }
 
+const engRouteFlags={rank_up:"Reputation required",rank_unknown:"Rank unverified",unknown:"Access unverified",permit:"Permit ownership unverified",variant:"Variant confirmation required",blueprint_review:"Prior blueprint access needs review",remote_region:"Travel to another region"};
+const engRouteReasons={manual_invited:"Chosen engineer requires unlocking",manual_known:"Chosen engineer requires invitation/unlock",manual_barred:"Chosen engineer is barred",manual_locked:"Chosen engineer is locked",unlock_required:"Compatible engineers require unlocking",no_provider:"No verified provider",blueprint_first:"Requires a first-grade blueprint before the experimental"};
+function engRouteWork(task,entry){
+ const meta=(entry.kind==="ship"?engCatalogue.groups:engCatalogue.equipment)[entry.equipment];
+ return (entry.label||meta?.name||entry.equipment)+" · ×"+entry.quantity+" — "+engWorkLabel(task,entry);
+}
+function drawEngineerRoute(view){
+ const route=view.itinerary,work=view.engineers?.work||[],entries=new Map(view.entries.map(e=>[e.id,e])),directory=engCatalogue?.engineers||{};
+ const button=$("eng-route-preview");button.disabled=!work.length||!!engPending;$("eng-route-preference").disabled=!!engPending;
+ text(button,route?"Recalculate itinerary":"Preview itinerary");
+ const sig=JSON.stringify([view.scope,view.active,view.entries,route]);
+ if(sig===engRouteSig)return;engRouteSig=sig;
+ const summary=$("eng-route-summary"),host=$("eng-route-stops"),vendors=$("eng-route-vendors"),deferred=$("eng-route-deferred");
+ summary.replaceChildren();host.replaceChildren();vendors.replaceChildren();deferred.replaceChildren();
+ vendors.classList.add("hidden");deferred.classList.add("hidden");
+ const status=$("eng-route-status");
+ if(!route){status.classList.remove("eng-short");text(status,work.length?"Preview using your observed current system. Manual engineer choices are retained.":"Add upgrades to plan your workshop visits.");return}
+ if(route.status==="no_position")text(status,"Waiting for observed system coordinates. Recalculate after Scout receives a valid Location or FSDJump event.");
+ else if(route.status==="no_visits")text(status,"No workshop visits can be planned for this wishlist. Review the outstanding items below.");
+ else text(status,(route.stale?"Preview out of date — location or access changed. Recalculate before using. ":"")+"From "+route.origin+" · "+(route.preference==="local"&&route.nearby?"Nearby region preferred: "+route.nearby+". ":"All regions considered. ")+(route.coverExact?"Minimum workshop count for eligible choices.":"Bounded workshop search.")+" "+(route.orderExact?"Shortest open order for selected workshops.":"Heuristic or dependency-resolving order.")+" Straight-line LY, not a game jump plot.");
+ status.classList.toggle("eng-short",!!route.stale);
+ if(route.status==="preview"){
+  const review=route.stops.reduce((sum,stop)=>sum+stop.jobs.filter(j=>j[1].length).length,0);
+  for(const [name,value,cls] of [["Workshops",route.workshops,""],["Visits",route.stops.length,""],["Estimated distance",Number(route.distanceLy).toLocaleString(undefined,{maximumFractionDigits:2})+" ly",""],["Access / work review",review+route.deferred.length,review+route.deferred.length?"eng-short":"eng-covered"]]){
+   const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,value));summary.append(box);
+  }
+  const visited=new Set();
+  route.stops.forEach((stop,index)=>{
+   const e=directory[String(stop.engineer)];if(!e)return;
+   const row=node("section","eng-route-stop"),detail=node("div","");
+   row.append(node("span","eng-route-number",index+1),detail);
+   detail.append(node("h3","",e.name+(visited.has(e.id)?" · Revisit":"")),node("p","eng-route-system",e.system+" · "+e.station),node("p","muted",e.region+" · "+Number(stop.legLy).toLocaleString(undefined,{maximumFractionDigits:2})+" ly from previous location"));
+   visited.add(e.id);
+   const list=node("ul","");
+   for(const [i,flags] of stop.jobs){
+    const t=work[i],entry=entries.get(t?.item);if(!t||!entry)continue;
+    const li=node("li","",engRouteWork(t,entry));
+    if(flags.length)li.append(node("p","eng-short",flags.map(f=>f==="variant"&&t.variant?"Variant: "+t.variant:engRouteFlags[f]||"Review required").join(" · ")));
+    list.append(li);
+   }
+   detail.append(list);host.append(row);
+  });
+ }
+ if(route.vendors.length){
+  vendors.classList.remove("hidden");vendors.append(node("h3","","Pioneer Supplies"),node("p","muted","Grade upgrades are not engineer visits. Complete required grade upgrades before fitting new modifications."));
+  const list=node("ul","");
+  for(const i of route.vendors){const t=work[i],entry=entries.get(t?.item);if(t&&entry)list.append(node("li","",engRouteWork(t,entry)))}
+  vendors.append(list);
+ }
+ if(route.deferred.length){
+  deferred.classList.remove("hidden");deferred.append(node("h3","eng-short","Not included in itinerary"));
+  const list=node("ul","");
+  for(const [i,reason] of route.deferred){const t=work[i],entry=entries.get(t?.item);if(t&&entry){const li=node("li","",engRouteWork(t,entry));li.append(node("p","eng-short",engRouteReasons[reason]||"Review required"));list.append(li)}}
+  deferred.append(list);
+ }
+}
+
 function engClear(){
- if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig="";$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
+ if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig="";for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
 }
 function drawEngineering(){
  const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
@@ -1646,7 +1727,7 @@ function drawEngineering(){
  $("eng-create").disabled=view.plans.length>=12||!!engPending;
  $("eng-rename").disabled=$("eng-delete").disabled=!active||!!engPending;$("eng-plans").disabled=!active||!!engPending;
  if(!active)return;
- engList(view);engRows(view);drawEngineerAssignments(view);
+ engList(view);engRows(view);drawEngineerAssignments(view);drawEngineerRoute(view);
  text($("eng-page-count"),view.total?((view.page*40+1)+"–"+Math.min(view.total,(view.page+1)*40)+" / "+view.total):"No required materials");
  $("eng-prev").disabled=view.page===0||!!engPending;$("eng-next").disabled=!view.more||!!engPending;
 }
@@ -1665,6 +1746,7 @@ $("eng-create").addEventListener("click",()=>{const name=$("eng-name").value.tri
 $("eng-rename").addEventListener("click",()=>{const name=$("eng-name").value.trim();if(name&&engReady())engSend("rename",{plan:engModel().active,name});else text($("eng-feedback"),"Enter a new wishlist name.")});
 $("eng-delete").addEventListener("click",()=>{if(engReady()&&window.confirm("Delete this wishlist and all its planned upgrades?"))engSend("delete",{plan:engModel().active})});
 $("eng-plans").addEventListener("change",()=>engSend("select",{plan:$("eng-plans").value}));
+$("eng-route-preview").addEventListener("click",()=>{if(engReady()&&engModel().active)engSend("route",{plan:engModel().active,preference:$("eng-route-preference").value})});
 $("eng-prev").addEventListener("click",()=>engSend("page",{page:engModel().page-1}));
 $("eng-next").addEventListener("click",()=>engSend("page",{page:engModel().page+1}));
 $("eng-editor").addEventListener("submit",event=>{

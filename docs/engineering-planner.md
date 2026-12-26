@@ -117,3 +117,45 @@ planned item. Existing wishlist files without assignments remain valid.
 The suggestions are independent task choices, not an optimized route or
 guaranteed accessible workshop sequence. No automatic route activation,
 unlock-prerequisite tracking, or automatic engineer rank-up estimate.
+
+## Engineer itinerary preview
+
+Use **Preview itinerary** on the active Engineering wishlist. It uses the
+last qualified current system's Galactic XYZ position and current-session
+engineer evidence. It does not change saved assignments or a navigation
+route, issue clipboard actions, or query external route services.
+
+For each task, compatible manual assignments take precedence. Explicitly
+locked, barred, known or invited manual choices and tasks without a usable
+candidate are shown separately, not represented as travel-ready. Automatic choices default to the nearest broad region (Bubble/Witch Head
+or Colonia) if a viable provider is available there; the All regions option
+removes this preference. Within the eligible region tier, choices prefer
+observed grade-ready access, then rank-up, unknown rank, and unknown access;
+within a tier, non-permit systems are preferred. Cross-region visits are
+flagged; manual assignments are retained regardless of region.
+Unknown access, reputation, permits and variant-specific effects remain
+review items even if included in a provisional travel sequence.
+
+A bounded set-cover search minimizes distinct workshops over these candidate
+sets, with deterministic nearest-path tie-breaking and a complete greedy
+fallback. For the chosen workshop set, open-path ordering is exact for up
+to eleven workshops when first-grade-before-experimental dependencies are
+acyclic; larger routes use a deterministic precedence-aware heuristic with
+bounded improvement. A cyclic assignment can require a revisit. The
+scheduler preserves first-grade dependencies, including on repeat visits,
+and defers an experimental if its prerequisite grade has no route choice.
+It does not infer equipment grade changes from travel. Pioneer Supplies
+grade work and unavailable engineer tasks are listed separately. There is
+no return leg or actual jump/permit/ship-range/route-service calculation;
+displayed distances are straight-line Galactic LY. The selected workshop
+set is optimized for visit count, not guaranteed globally shortest travel
+among every possible assignment.
+
+Only an explicit local preview request computes or refreshes an itinerary.
+A new observed system or changed engineer evidence marks the previous
+preview stale without silently reordering the trip. Edits, wishlist swaps,
+session scope loss and page close discard it. The route uses compact task
+indexes resolved against the same scoped wishlist frame and is not stored
+in the wishlist or published to HUD, website, or other commanders. A
+dedicated navigation handoff and compact in-flight companion are future
+work.
