@@ -791,7 +791,7 @@ class Desktop:
             if snapshot["hudCompatibilityReady"] and reader.activity is not None:
                 snapshot["hudObservedStation"]=dict(reader.activity.station) if reader.activity.station else None
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing")} if "miningHistory" in snapshot or "flightBriefing" in snapshot else snapshot)
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap")})
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:
