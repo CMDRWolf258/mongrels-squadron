@@ -151,10 +151,12 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     from expedition_journal import project as project_journal,scoped_commander
     from mining_history import project as project_mining_history,project_live as project_mining_live,empty as empty_mining_history
     mining_scope=fresh and scoped_commander(snapshot,0,age) is not None
-    from route_recovery import briefing_projection
+    from route_recovery import briefing_projection,tactical_projection
     nav_scope=current and mining_scope and mapping(mapping(snapshot).get("observation")).get("shutdown_observed") is not True
     briefing=briefing_projection(mapping(snapshot).get("flightBriefing") if nav_scope else None,
         system,mapping(mapping(snapshot).get("observation")).get("timestamp"))
+    tactical=tactical_projection(mapping(snapshot).get("navigationMap") if nav_scope else None,
+        system,briefing,mapping(mapping(snapshot).get("observation")).get("timestamp"))
     result={"schema":SCHEMA,"mode":"read-only-preview","build":label(APP_VERSION+" · "+build_label()),
             "commander":label(view["commander"]),"ship":label(view["ship"]),"system":label(view["system"]),
             "health":label(view["health"][0]),"tone":label(view["health"][1]),
@@ -164,7 +166,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "telemetry":fields,"settings":settings,"connections":connection_state,"updates":update_state,"hudManagement":deck_view(hud_desktop),
             "activity":activity_view(snapshot,fresh),"location":location,"controls":control_state,
             "navigation":[label(x) for x in view["navigation"]],
-            "flightBriefing":briefing,
+            "flightBriefing":briefing,"navigationMap":tactical,
             "mining":[label(x) for x in view["mining"]],
             "miningHistory":project_mining_history(mapping(snapshot).get("miningHistory") if mining_scope else None),
             "miningLive":project_mining_live(mapping(snapshot).get("miningSession") if mining_scope else None),
@@ -172,8 +174,13 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "expeditionJournal":project_journal(expedition_journal if fresh else None)}
     # Preserve the qualified journal page and frame budget. Trim only display
     # activity rows if the two independent views would exceed the wire cap.
-    if result["expeditionJournal"]["status"]=="ready" or result["miningHistory"]["status"] in ("ready","storage_warning") or result["flightBriefing"]["plan"] is not None:
+    if result["expeditionJournal"]["status"]=="ready" or result["miningHistory"]["status"] in ("ready","storage_warning") or result["flightBriefing"]["plan"] is not None or result["navigationMap"]["status"]!="unavailable":
         while len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
+            # The map is optional. Shed its geometry before displacing any
+            # existing qualified records or briefing.
+            if result["navigationMap"]["status"]!="unavailable":
+                result["navigationMap"]=tactical_projection(None,{},None,None)
+                continue
             # Comparisons are optional; never displace the recorded history
             # page or other qualified activity to carry a ranking.
             if result["miningHistory"].get("insights") is not None:

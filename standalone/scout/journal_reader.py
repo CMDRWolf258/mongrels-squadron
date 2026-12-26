@@ -473,6 +473,7 @@ class JournalReader:
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
                         self.route.briefing.reset("unavailable")
+                        self.route.clear_travel()
                         appending=False
                         self.discarding = not complete
                         self.offset = stream.tell()
@@ -498,6 +499,7 @@ class JournalReader:
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
                         self.route.briefing.reset("unavailable")
+                        self.route.clear_travel()
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -513,6 +515,7 @@ class JournalReader:
                         self.cargo_missions=CargoMissions()
                         self._discard_mining("Journal gap")
                         self.route.briefing.reset("unavailable")
+                        self.route.clear_travel()
                         appending=False
                         if self.activity is not None:
                             self.activity.invalidate()
@@ -748,6 +751,9 @@ class JournalReader:
                 "cargoMissions":self.cargo_missions.view() if status=="observed" else None,
                 "navigationObservation": self.navigation.snapshot() if status == "observed" else None,
                 "routeRecovery": self.route.snapshot(recovering=unread) if status == "observed" else None,
+                "navigationMap": self.route.map_view() if (
+                    status=="observed" and not unread and self.observation.commander and not self.observation.shutdown_observed
+                    and not (self.activity and self.activity.gap) and self._clock_wait is None) else None,
                 "flightBriefing": self.route.briefing.view(recovering=unread) if (
                     status=="observed" and self.observation.commander and not self.observation.shutdown_observed
                     and not (self.activity and self.activity.gap) and self._clock_wait is None) else None,

@@ -72,6 +72,7 @@ def main(argv=None):
     journal_verified=Event()
     mining_verified=Event()
     flight_verified=Event()
+    map_verified=Event()
     stale_verified=Event()
     renderer_ready=Event()
     engine_shutdown=Event()
@@ -141,6 +142,7 @@ def main(argv=None):
                 journal_verified.set()
             elif value=="mining_verified":mining_verified.set()
             elif value=="flight_verified":flight_verified.set()
+            elif value=="map_verified":map_verified.set()
             elif value=="stale_verified":
                 stale_verified.set()
     checkpoint("create_window")
@@ -346,6 +348,37 @@ def main(argv=None):
                     })()""")
                     if not mining_verified.wait(5):seventh=False
                 if seventh:
+                    # Actual packaged WebView2: route geometry, keyboard-safe
+                    # markers, selection, local mode, projection and zoom.
+                    origin={"name":"Synthetic origin","coordinates":[-20.5,40,0],"starClass":"G","arrival":"FSDJump"}
+                    prior={"name":"Prior system","coordinates":[-26.5,32,-4],"starClass":"A","arrival":"Location"}
+                    next_point={"name":"Synthetic waypoint","coordinates":[-12.5,46,8],"starClass":"K","arrival":"FSDJump","jump":2,"legLy":12.806}
+                    end_point={"name":"Synthetic destination","coordinates":[-2.5,46,8],"starClass":"M","arrival":"FSDJump","jump":3,"legLy":10}
+                    data["navigationMap"]={"status":"route","current":origin,"trail":[prior,origin],"nearby":[prior],
+                        "route":[{**origin,"jump":1,"legLy":None},next_point,end_point],"routeOmitted":0}
+                    data["flightBriefing"]={"status":"tracked","plan":{
+                        "observedAt":"2026-10-01T12:00:00Z","locationAt":"2026-10-01T12:02:00Z","current":origin["name"],
+                        "destination":end_point["name"],"completed":1,"total":3,"remaining":2,"totalLy":32.806,
+                        "remainingLy":22.806,"targetStatus":"matched","upcoming":[],"nextScoopClass":None}}
+                    window.run_js(script_for(data))
+                    window.run_js("""(() => {
+                        document.querySelector('#nav button[aria-label=Dashboard]').click();
+                        const id=x=>document.getElementById(x),chart=id('navmap-chart');
+                        const marker=()=>chart.querySelector('[aria-label="Synthetic waypoint · Next waypoint"]');
+                        const old=marker()?.getAttribute('transform');
+                        let ok=chart.querySelectorAll('.map-point').length===4&&id('navmap-progress').textContent==='1 / 3'&&
+                          id('navmap-caption').textContent.includes('Matched route')&&marker()?.getAttribute('tabindex')==='0';
+                        marker()?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+                        ok=ok&&id('navmap-selected').textContent==='Synthetic waypoint'&&id('navmap-selected-meta').textContent.includes('Standard scoop class');
+                        id('navmap-xy').click();ok=ok&&marker()?.getAttribute('transform')!==old;
+                        id('navmap-xz').click();id('navmap-plus').click();id('navmap-fit').click();
+                        id('navmap-local').click();ok=ok&&chart.querySelectorAll('.map-point').length===2&&id('navmap-caption').textContent.includes('nearby visited');
+                        id('navmap-auto').click();ok=ok&&chart.querySelectorAll('.map-point').length===4&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        if(ok)window.pywebview.api.ack('map_verified');
+                    })()""")
+                    if not map_verified.wait(5):seventh=False
+                    data["navigationMap"]={"status":"local","current":origin,"trail":[prior,origin],"nearby":[prior],"route":[],"routeOmitted":0}
+                if seventh:
                     data["flightBriefing"]={"status":"tracked","plan":{
                         "observedAt":"2026-10-01T12:00:00Z","locationAt":"2026-10-01T12:02:00Z",
                         "current":"Synthetic origin","destination":"A very long destination "+"Z"*85,
@@ -371,10 +404,10 @@ def main(argv=None):
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
-                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow');document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
+                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow');document.querySelector('#nav button[aria-label=Dashboard]').click();const mapCleared=!document.querySelector('#navmap-chart .map-point')&&document.getElementById('navmap-route').disabled;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&mapCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled)window.pywebview.api.ack('stale_verified')})()""")
                 renderer=getattr(window.gui,"renderer","unknown")
-                test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
-                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"flightBriefing":flight_verified.is_set(),"staleControls":stale_verified.is_set(),
+                test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and map_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
+                    "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"flightBriefing":flight_verified.is_set(),"navigationMap":map_verified.is_set(),"staleControls":stale_verified.is_set(),
                     "initialInstrument":verified.is_set(),"stableCards":stable_cards_verified.is_set(),
                     "scoutProgress":scout_progress_verified.is_set(),"hudProgress":hud_progress_verified.is_set(),"websiteDialog":action_verified.is_set(),
                     "ready":renderer_ready.is_set(),"hudApplication":hud_requested.is_set(),"hudDesktopStudio":hud_studio_requested.is_set(),
