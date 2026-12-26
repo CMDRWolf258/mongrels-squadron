@@ -85,6 +85,15 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+/* Keep source/destination columns aligned, with more space for each name
+   at compact widths without increasing the height of ordinary routes. */
+@media(max-width:340px){
+  .places{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);gap:3px}
+  .places>div:not(.arrow){min-width:0;line-height:1.3}
+  .places .detail{line-height:1.3}
+  .entry{padding-block:8px}
+  .summary{margin-top:9px}
+}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">

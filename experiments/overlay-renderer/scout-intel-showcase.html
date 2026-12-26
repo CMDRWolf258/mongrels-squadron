@@ -81,6 +81,16 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+/* Faction names and population are often much longer than neighboring facts. */
+@media(max-width:340px){
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
+  .facts>div{min-width:0}
+  .facts>div:nth-child(3){grid-column:1/-1}
+  .facts>div:nth-child(4){grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+  .facts>div:nth-child(4) strong{min-width:0;text-align:right}
+  .line{grid-template-columns:minmax(0,1fr) fit-content(38%);gap:6px}
+  .entry{padding-block:7px}
+}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">

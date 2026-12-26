@@ -94,6 +94,9 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
+/* Preserve deliberate whitespace, wrapping long notes at the actual width
+   without an overhanging trailing space. */
+.row[data-tone=note] .name{white-space:break-spaces;min-width:0}
 </style></head><body><main>
 <section class="panel" id="miningIntel" aria-label="Mining intel preview">
 <header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 20l7-13 6 7 3-4 6 10z"/><path d="M9 24h10M14 3v4"/></svg><div><div class="kicker">MONGREL // SURFACE</div><h1>MINING INTEL</h1></div><span class="status">STANDBY</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>

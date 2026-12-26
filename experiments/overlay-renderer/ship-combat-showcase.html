@@ -111,6 +111,18 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .bounty-gain-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}
 #voucherGain{color:var(--green);font-size:11px;font-weight:700;opacity:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #targetNotice:empty,#factionNotice:empty{display:none}
+/* Preserve complete long credit totals at compact sizes. The three session
+   metrics still occupy two rows; earn gets a full row rather than an orphan. */
+@media(max-width:340px){
+  [aria-label="Bounties preview"]>.metrics>.metric:first-child{grid-column:1/-1}
+  [aria-label="Bounties preview"]>.metrics{gap:7px;padding-block:9px}
+  .faction-vouchers .metrics{gap:5px}
+  .faction-vouchers .metric strong{font-size:clamp(13px,4.4vw,15px)}
+  #shipName,#targetName{font-size:19px;margin-block:8px}
+  .legal{gap:7px}
+  .legal>div{min-width:0}
+  .legal strong{font-size:clamp(14px,4.8vw,18px)}
+}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">

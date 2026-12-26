@@ -116,6 +116,15 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 }
 /* MONGREL_SHARED_STYLE_END */
 #notice:empty{display:none}
+/* Narrow windows keep their route numbers legible without a blank notice row. */
+#notice:empty{display:none}
+@media(max-width:340px){
+  .instrument{padding:11px}
+  .progress{grid-template-columns:58px minmax(0,1fr);gap:8px;padding-block:9px}
+  .dial{width:58px;height:58px}
+  .metrics{gap:6px}.metric strong{font-size:18px}
+  .destination{grid-template-columns:minmax(0,74px) minmax(0,1fr);gap:4px 6px}
+}
 </style></head><body>
 <!-- MONGREL_SHARED_ICON_SPRITE -->
 <main class="shell"><section class="instrument" id="panel" data-state="standby" aria-label="Navigation overlay preview">
