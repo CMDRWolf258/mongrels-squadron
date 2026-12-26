@@ -39,7 +39,11 @@ with TemporaryDirectory() as folder:
     write(path,event("Fileheader",0,gameversion="4.5.0.2",part=1),event("LoadGame",1,Commander="Synthetic",GameMode="Solo",Ship="type8",ShipID=42),
           event("Location",2,**rows[0]))
     reader=JournalReader(root)
-    check(live(reader)[1],"not_observed")
+    initial,initial_brief=live(reader)
+    check(initial_brief,"not_observed")
+    local=frame(initial,None,age=1)["navigationMap"]
+    assert local["status"]=="local" and local["current"]["coordinates"]==[0,0,0]
+    assert len(local["trail"])==1 and not local["route"]
     write(path,event("NavRoute",3),game_target(1,4,3))
     check(live(reader)[1],"awaiting_route")  # sidecar not yet present
     plan_file(root,rows,3)
@@ -49,6 +53,14 @@ with TemporaryDirectory() as folder:
     assert v["plan"]["nextScoopClass"]=={"name":"Test system 2","starClass":"K","jumpsAhead":2}
     assert [r["scoopClass"] for r in v["plan"]["upcoming"]]==[False,True,False]
     assert v["plan"]["upcoming"][0]["legLy"]==10
+    tactical=frame(snap,None,age=1)["navigationMap"]
+    assert tactical["status"]=="route" and [r["coordinates"] for r in tactical["route"]]==[p["StarPos"] for p in rows]
+    assert tactical["route"][1]["starClass"]=="L" and tactical["route"][1]["legLy"]==10
+    assert "address" not in tactical["current"] and all("address" not in r for r in tactical["route"])
+    assert frame(snap,None,age=6)["navigationMap"]["status"]=="unavailable"
+    assert frame({**snap,"unread":True},None,age=1)["navigationMap"]["status"]=="unavailable"
+    bad=deepcopy(snap);bad["navigationMap"]["route"][1]["coordinates"]=[999,0,0]
+    assert frame(bad,None,age=1)["navigationMap"]["route"]==[]
     assert route_summary(snap["routeRecovery"])["route"]["jumpCount"]==3
     assert "currentAddress" not in v["plan"] and "coordinates" not in v["plan"]["upcoming"][0]
     assert b"9007199254740993" not in json.dumps(v).encode()
@@ -60,10 +72,15 @@ with TemporaryDirectory() as folder:
     write(path,event("FSDJump",5,**rows[1]),game_target(2,6,2))
     snap,v=live(reader);check(v,"tracked",1,2)
     assert v["plan"]["remainingLy"]==20 and v["plan"]["nextScoopClass"]["jumpsAhead"]==1
+    tactical=frame(snap,None,age=1)["navigationMap"]
+    assert tactical["current"]["name"]==rows[1]["StarSystem"] and tactical["current"]["arrival"]=="FSDJump"
+    assert len(tactical["trail"])==2 and tactical["route"][0]["jump"]==1
+    assert tactical["nearby"][0]["coordinates"]==rows[0]["StarPos"]
     assert snap["routeRecovery"]["status"]=="not_observed" and route_summary(snap["routeRecovery"])["route"] is None
     write(path,game_target(3,7,1))
-    _,v=live(reader);check(v,"tracked",1,2)
+    snap,v=live(reader);check(v,"tracked",1,2)
     assert v["plan"]["targetStatus"]=="different"
+    assert frame(snap,None,age=1)["navigationMap"]["status"]=="local"
     write(path,game_target(2,8,1))
     _,v=live(reader);assert v["plan"]["targetStatus"]=="count_differs"
     write(path,event("Location",9,**rows[1]),event("FSDJump",10,**rows[2]))
@@ -76,7 +93,10 @@ with TemporaryDirectory() as folder:
     # sidecar and all consecutive arrivals remain available.
     _,v=live(JournalReader(root));check(v,"arrived",3,0)
     write(path,event("NavRouteClear",12))
-    check(live(reader)[1],"cleared")
+    snap,v=live(reader);check(v,"cleared")
+    cleared=frame(snap,None,age=1)["navigationMap"]
+    assert cleared["status"]=="local" and not cleared["route"] and len(cleared["trail"])==4
+    assert len(cleared["nearby"])==3
     # Replot and depart before polling: match delayed sidecar to original
     # origin, then verify every buffered arrival in order.
     new=[point(3,"N"),point(4,"A"),point(5,"B")]
@@ -96,7 +116,8 @@ with TemporaryDirectory() as folder:
     check(live(reader)[1],"tracked",0,1)
     # Carrier movement is not a ship hyperspace arrival.
     write(path,event("CarrierJump",18,**correct[1]))
-    check(live(reader)[1],"diverged")
+    snap,v=live(reader);check(v,"diverged")
+    assert frame(snap,None,age=1)["navigationMap"]["current"]["arrival"]=="CarrierJump"
     route=[correct[1],point(11,"L"),point(12,"O")]
     plan_file(root,route,19)
     write(path,event("NavRoute",19))
@@ -113,6 +134,7 @@ with TemporaryDirectory() as folder:
     with path.open("ab") as f:f.write(b"{broken}\n")
     snap,_=live(reader);assert not (snap["flightBriefing"] or {}).get("plan")
     assert frame(snap,None,age=1)["flightBriefing"]["plan"] is None
+    assert frame(snap,None,age=1)["navigationMap"]["status"]=="unavailable"
 
 with TemporaryDirectory() as folder:
     # Bounded upcoming legs, scoop-class candidate beyond the visible rows,
@@ -123,6 +145,12 @@ with TemporaryDirectory() as folder:
     r.observe(event("NavRoute",1),"Pilot",origin);plan_file(root,rows,1);r.resolve(root)
     p=briefing_projection(r.briefing.view(),origin,tick(1))["plan"]
     assert len(p["upcoming"])==8 and p["remaining"]==MAX_WAYPOINTS-1 and p["nextScoopClass"]["jumpsAhead"]==20
+    from route_recovery import tactical_projection,TACTICAL_ROUTE_LIMIT
+    brief=briefing_projection(r.briefing.view(),origin,tick(1))
+    projection=tactical_projection(r.map_view(),origin,brief,tick(1))
+    assert len(projection["route"])==TACTICAL_ROUTE_LIMIT+1
+    assert projection["routeOmitted"]==MAX_WAYPOINTS-1-TACTICAL_ROUTE_LIMIT
+    assert projection["route"][-1]["jump"]==TACTICAL_ROUTE_LIMIT
     assert set(r.snapshot())=={"historicalOnly","status","route"}
     r.reset();assert r.briefing.view()["plan"] is None
 print("Flight briefing: verified sidecar, consecutive arrivals, delayed matching, target conflict, divergence/clear/arrival, replay, scope, gap, long route cap and historical bridge isolation passed")

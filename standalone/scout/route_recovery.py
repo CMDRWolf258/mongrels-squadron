@@ -266,6 +266,88 @@ def briefing_projection(value,system,observed_at):
         "current":current[:140],"destination":destination[:140],"completed":done,"total":total,"remaining":left,
         "totalLy":dl,"remainingLy":rl,"targetStatus":target,"upcoming":rows,"nextScoopClass":next_class}}
 
+
+# Local map only. No raw journal or navigation authority crosses the Deck pipe.
+TRAVEL_LIMIT=120
+TACTICAL_TRAIL_LIMIT=16
+TACTICAL_NEARBY_LIMIT=24
+TACTICAL_ROUTE_LIMIT=24
+TACTICAL_NEARBY_LY=100.0
+
+
+def tactical_projection(value, system, briefing, observed_at):
+    """A bounded spatial projection, independent of the historical HTTP route summary."""
+    empty={"status":"unavailable","current":None,"trail":[],"nearby":[],"route":[],"routeOmitted":0}
+    if not isinstance(value,dict) or not isinstance(system,dict):
+        return empty
+    observed=instant(observed_at)
+    location_at=instant(system.get("observedAt"))
+    pos=coordinates(system.get("coordinates"))
+    name=label(system.get("name"))
+    mid=address(system.get("address"))
+    if None in (observed,location_at,pos,mid) or location_at>observed or not name:
+        return empty
+    def reading(row,stamp_required=True):
+        if not isinstance(row,dict):return None
+        name=label(row.get("name"))
+        mid=address(row.get("address"))
+        pos=coordinates(row.get("coordinates"))
+        stamp=instant(row.get("observedAt")) if stamp_required else None
+        if not name or mid is None or pos is None or stamp_required and (stamp is None or stamp>location_at):
+            return None
+        cls=label(row.get("starClass"))[:12]
+        return {"name":name[:140],"coordinates":pos,"starClass":cls,"address":mid,
+                "observedAt":row.get("observedAt") if stamp_required else None,
+                "arrival":row.get("arrival") if row.get("arrival") in ARRIVALS else "Location"}
+    def public(row):
+        return {k:row[k] for k in ("name","coordinates","starClass","arrival")}
+    current={"name":name[:140],"coordinates":pos,"starClass":"","arrival":system.get("source","Location")}
+    result={**empty,"status":"local","current":current}
+    visits=value.get("visits")
+    if isinstance(visits,list) and 0<len(visits)<=TRAVEL_LIMIT:
+        records=[reading(row) for row in visits]
+        if (all(row is not None for row in records) and
+            all(instant(a["observedAt"])<=instant(b["observedAt"]) for a,b in zip(records,records[1:])) and
+            records[-1]["address"]==mid and records[-1]["name"].casefold()==name[:140].casefold() and
+            instant(records[-1]["observedAt"])==location_at and math.dist(records[-1]["coordinates"],pos)<=MAX_COORDINATE_SKEW_LY):
+            current.update(public(records[-1]))
+            result["trail"]=[public(r) for r in records[-TACTICAL_TRAIL_LIMIT:]]
+            # One marker per system, nearest known locations only. The ordered
+            # route of actual arrivals is retained separately for the trail.
+            unique={}
+            for r in records[:-1]:
+                if r["address"]!=mid:unique[r["address"]]=r
+            nearby=sorted((r for r in unique.values() if math.dist(pos,r["coordinates"])<=TACTICAL_NEARBY_LY),
+                          key=lambda r:math.dist(pos,r["coordinates"]))
+            result["nearby"]=[public(r) for r in nearby[:TACTICAL_NEARBY_LIMIT]]
+    plan=briefing.get("plan") if isinstance(briefing,dict) else None
+    # A conflicting FSD target is not a confidently active plotted route.
+    if not isinstance(plan,dict) or plan.get("targetStatus") in ("different","count_differs"):
+        return result
+    raw=value.get("route")
+    if (not isinstance(raw,list) or len(raw)!=1+min(plan["remaining"],TACTICAL_ROUTE_LIMIT)):
+        return result
+    rows=[reading(r,False) for r in raw]
+    if (any(r is None for r in rows) or len({r["address"] for r in rows})!=len(rows) or
+        rows[0]["address"]!=mid or rows[0]["name"].casefold()!=name[:140].casefold() or
+        math.dist(rows[0]["coordinates"],pos)>MAX_COORDINATE_SKEW_LY):
+        return result
+    legs=[math.dist(a["coordinates"],b["coordinates"]) for a,b in zip(rows,rows[1:])]
+    if any(d<=0 or not math.isfinite(d) for d in legs):return result
+    for row,leg,upcoming in zip(rows[1:],legs,plan["upcoming"]):
+        if (row["name"]!=upcoming["name"] or row["starClass"]!=upcoming["starClass"][:12] or abs(leg-upcoming["legLy"])>.001):
+            return result
+    omitted=plan["remaining"]-len(legs)
+    if sum(legs)>plan["remainingLy"]+.001 or not omitted and (
+        abs(sum(legs)-plan["remainingLy"])>.001 or rows[-1]["name"]!=plan["destination"]):
+        return result
+    if rows[0]["starClass"]:current["starClass"]=rows[0]["starClass"]
+    result.update(status="route" if legs else "arrived",route=[{**public(row),"jump":plan["completed"]+i,
+                  "legLy":round(legs[i-1],3) if i else None} for i,row in enumerate(rows)],
+                  routeOmitted=omitted)
+    return result
+
+
 class RouteRecovery:
     def __init__(self):
         self.briefing=FlightBriefing()
@@ -273,7 +355,45 @@ class RouteRecovery:
 
     def reset(self):
         self.briefing.reset()
+        self.clear_travel()
         self._reset_sample()
+
+    def clear_travel(self):
+        self.visits=[]
+
+    def record_travel(self,event,commander,system):
+        kind=event.get("event")
+        if not commander or kind in ("LoadGame","Shutdown","Died"):
+            self.clear_travel()
+            return
+        if kind not in ARRIVALS:return
+        system=system if isinstance(system,dict) else {}
+        when=instant(event.get("timestamp"))
+        pos=coordinates(system.get("coordinates"))
+        name=label(system.get("name"))
+        mid=address(system.get("address"))
+        if (when is None or when!=instant(system.get("observedAt")) or not name or mid is None or pos is None):
+            self.clear_travel()
+            return
+        previous=self.visits[-1] if self.visits else None
+        if previous and when<instant(previous["observedAt"]):
+            self.clear_travel()
+            previous=None
+        row={"name":name,"address":mid,"coordinates":pos,"starClass":label(event.get("StarClass")),
+             "observedAt":system["observedAt"],"arrival":kind}
+        if previous and _matches(system,previous):
+            # A repeat Location is not another flight leg or jump animation.
+            row["arrival"]=previous["arrival"]
+            row["starClass"]=row["starClass"] or previous["starClass"]
+            self.visits[-1]=row
+        else:
+            self.visits.append(row)
+            self.visits=self.visits[-TRAVEL_LIMIT:]
+
+    def map_view(self):
+        route=self.briefing.route
+        rows=route["waypoints"][self.briefing.index:self.briefing.index+TACTICAL_ROUTE_LIMIT+1] if route else []
+        return {"visits":deepcopy(self.visits),"route":deepcopy(rows)} if self.visits or rows else None
 
     def _reset_sample(self):
         self.reference = None
@@ -282,6 +402,7 @@ class RouteRecovery:
 
     def observe(self, event, commander, system):
         kind = event.get("event")
+        self.record_travel(event,commander,system)
         self.briefing.observe(event,commander,system)
         if kind in (*ARRIVALS, "LoadGame", "Shutdown", "Died", "NavRouteClear", "NavRoute"):
             self._reset_sample()
