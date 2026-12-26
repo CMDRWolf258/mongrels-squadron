@@ -1074,7 +1074,8 @@ with TemporaryDirectory() as folder:
         reader=SimpleNamespace(directory=root,_caught_up=settled,partial_line=False,discarding=False,activity=None)
         capture=SimpleNamespace(active=active,reason=reason,send_blocked=blocked,commander="Pilot",
             transport=SimpleNamespace(_token="test-website-token",admin=True),
-            _delivery_allowed=lambda:active or reason=="session_ended",close=Mock(),tick_delivery=Mock())
+            _delivery_allowed=lambda:active or reason=="session_ended",close=Mock(),tick_delivery=Mock(),
+            delivery_stop=Mock(),finish_delivery=Mock())
         reader.report_capture=capture
         worker.capture,worker.reader=capture,reader
         worker.begin_update_stop()
@@ -1092,11 +1093,15 @@ with TemporaryDirectory() as folder:
     worker=ReportingWorker(root)
     reader=SimpleNamespace(directory=root,_caught_up=True,partial_line=False,discarding=False,activity=None)
     capture=SimpleNamespace(active=True,reason="capturing",send_blocked=False,commander="Pilot",
-        transport=SimpleNamespace(_token="test-website-token"),_delivery_allowed=lambda:True,close=Mock())
+        transport=SimpleNamespace(_token="test-website-token"),_delivery_allowed=lambda:True,close=Mock(),
+        delivery_stop=Mock(),finish_delivery=Mock())
     worker.capture,worker.reader=capture,reader
     reader.report_capture=capture
     worker.begin_update_stop()
-    capture.send_blocked=True
+    def uncertain_receipt(*,wait=False):
+        assert wait
+        capture.send_blocked=True
+    capture.finish_delivery.side_effect=uncertain_receipt
     with patch("update_ui.matching_credential",return_value="test-website-token"):
         assert close_reporting_for_restart(worker,root,scope)==(None,False)
     with closing(sqlite3.connect(ledger)) as db:

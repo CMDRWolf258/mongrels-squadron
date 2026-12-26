@@ -5,6 +5,7 @@ requires release qualification and a separate explicit operator handoff.
 """
 from datetime import datetime,timezone
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 import http.client
@@ -50,11 +51,13 @@ class WebsiteTransport:
         self.admin=data.get("access")=="site_admin"
         self.closed=False
 
-    def __call__(self,route,body):
+    def __call__(self,route,body,*,stop=None):
         if self.closed or not LIVE_RELEASE_ENABLED:
             raise PermissionError("Reporting disabled")
         if route not in ENDPOINTS or not isinstance(body,bytes) or not 0<len(body)<=LIMITS[route]:
             raise ValueError("Invalid delivery request")
+        if stop is not None and stop.is_set():
+            raise ConnectionNotSent("Delivery stopped before request")
         connection=self._factory(HOST,443,timeout=8,context=website_tls_context())
         try:
             try:
@@ -64,6 +67,8 @@ class WebsiteTransport:
                 raise
             except OSError as exc:
                 raise ConnectionNotSent("Connection unavailable before request") from exc
+            if stop is not None and stop.is_set():
+                raise ConnectionNotSent("Delivery stopped before request")
             connection.request("POST",ENDPOINTS[route],body=body,headers={
                 "Authorization":"Bearer "+self._token,"Accept":"application/json",
                 "Content-Type":"application/json","Cache-Control":"no-store","Connection":"close"})
@@ -124,6 +129,10 @@ class DeliveryCapture(CutoverCapture):
         self.transport=transport
         self.last_send=None
         self.send_blocked=False
+        self.delivery_executor=None
+        self.delivery_future=None
+        self.delivery_claim=None
+        self.delivery_stop=Event()
 
     def arm(self,reader,snapshot):
         if self.transport is None:
@@ -212,30 +221,28 @@ class DeliveryCapture(CutoverCapture):
             db.execute("ROLLBACK")
             raise
 
-    def tick_delivery(self):
-        if not self._delivery_allowed() or self.send_blocked or self.connection is None:
-            return "disabled"
-        now=int(self.clock().astimezone(timezone.utc).timestamp())
-        if self.last_send is not None and now-self.last_send<MIN_SEND_INTERVAL:
-            return "paced"
-        try:
-            claim=self._claim(now)
-        except (ValueError,TypeError,sqlite3.Error,RecursionError):
-            self.send_blocked=True
-            return "review"
-        if claim is None:
-            return "review" if self.send_blocked else "idle"
-        key,kind,payload,attempt,run=claim
-        self.last_send=now
+    @staticmethod
+    def _send_claim(transport,kind,payload,attempt,stop=None):
+        """Network-only step: no SQLite, journal reader, UI or shared lock."""
         try:
             route,body=prepare(kind,payload)
-            status,raw=self.transport(route,body)
-            decision=classify(kind,payload,status,raw,attempt)
+            if stop is not None and stop.is_set():
+                raise ConnectionNotSent("Delivery stopped before request")
+            if stop is not None and isinstance(transport,WebsiteTransport):
+                status,raw=transport(route,body,stop=stop)
+            else:
+                status,raw=transport(route,body)
+            return classify(kind,payload,status,raw,attempt)
         except ConnectionNotSent:
-            decision=(Decision("deferred","connection_not_sent",min(300,MIN_SEND_INTERVAL*2**(attempt-1)))
-                      if attempt<MAX_ATTEMPTS else Decision("review","connection_retry_limit"))
+            return (Decision("deferred","connection_not_sent",min(300,MIN_SEND_INTERVAL*2**(attempt-1)))
+                    if attempt<MAX_ATTEMPTS else Decision("review","connection_retry_limit"))
         except Exception:
-            decision=Decision("review","transport_outcome_unknown")
+            return Decision("review","transport_outcome_unknown")
+
+    def _record_delivery(self,claim,now,decision):
+        # Only the journal owner may commit receipts. The attempt's identity
+        # and run must match its durable sending marker exactly.
+        key,_,_,attempt,run=claim
         state={"simulated":"acknowledged","deferred":"deferred","review":"review"}[decision.outcome]
         deadline=now+decision.retry_after if state=="deferred" else 0
         try:
@@ -250,6 +257,60 @@ class DeliveryCapture(CutoverCapture):
             return "review"
         return state
 
+    def finish_delivery(self,*,wait=False):
+        """Settle an already claimed attempt on its original SQLite thread."""
+        future=self.delivery_future
+        if future is None:
+            return None
+        if not wait and not future.done():
+            return "sending"
+        claim=self.delivery_claim
+        try:
+            decision=future.result()
+        except Exception:
+            decision=Decision("review","transport_outcome_unknown")
+        self.delivery_future=self.delivery_claim=None
+        now=int(self.clock().astimezone(timezone.utc).timestamp())
+        return self._record_delivery(claim,now,decision)
+
+    def tick_delivery(self,*,background=False):
+        # Never claim a second report while a previously marked attempt is
+        # in flight, even if this poll occurs after the pacing interval.
+        pending=self.finish_delivery()
+        if pending is not None:
+            return pending
+        if (not self._delivery_allowed() or self.send_blocked or self.connection is None
+                or self.delivery_stop.is_set()):
+            return "disabled"
+        now=int(self.clock().astimezone(timezone.utc).timestamp())
+        if self.last_send is not None and now-self.last_send<MIN_SEND_INTERVAL:
+            return "paced"
+        try:
+            claim=self._claim(now)
+        except (ValueError,TypeError,sqlite3.Error,RecursionError):
+            self.send_blocked=True
+            return "review"
+        if claim is None:
+            return "review" if self.send_blocked else "idle"
+        _,kind,payload,attempt,_=claim
+        self.last_send=now
+        if not background:
+            # Existing explicit synchronous fixture/API path.
+            return self._record_delivery(claim,now,self._send_claim(self.transport,kind,payload,attempt))
+        # Network latency cannot starve live journal polls or the five-second
+        # HUD bridge lease. The claim was committed before this submission.
+        try:
+            if self.delivery_executor is None:
+                self.delivery_executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutReportSend")
+            self.delivery_claim=claim
+            self.delivery_future=self.delivery_executor.submit(self._send_claim,self.transport,kind,payload,attempt,self.delivery_stop)
+        except Exception:
+            # Be conservative if submission itself fails: do not silently
+            # retry the durable sending marker as a new report.
+            self.delivery_future=self.delivery_claim=None
+            return self._record_delivery(claim,now,Decision("review","transport_outcome_unknown"))
+        return "sending"
+
     def summary(self):
         result=super().summary()
         states={}
@@ -262,10 +323,22 @@ class DeliveryCapture(CutoverCapture):
         return result
 
     def close(self):
+        # Keep the outbox owner and credentials until the single in-flight
+        # transport is settled. A crash still leaves a durable sending marker
+        # for the existing interrupted-attempt reconciliation.
+        self.delivery_stop.set()
         try:
-            super().close()
+            self.finish_delivery(wait=True)
         finally:
-            self.transport=None
+            try:
+                if self.delivery_executor is not None:
+                    self.delivery_executor.shutdown(wait=True,cancel_futures=False)
+                    self.delivery_executor=None
+            finally:
+                try:
+                    super().close()
+                finally:
+                    self.transport=None
 
 
 def outbox_counts(db):
@@ -332,6 +405,10 @@ class LiveDeliveryCapture(DeliveryCapture):
         self.session_version=obs["game_version"]
 
     def halt(self,reason):
+        # A clean observed shutdown may still drain already captured reports.
+        # Other verification loss prevents any not-yet-sent request.
+        if reason!="session_ended":
+            self.delivery_stop.set()
         if not self.active and self.reason=="session_ended" and reason!="session_ended":
             self.reason=reason
             if self.connection is not None:
@@ -625,6 +702,7 @@ class ReportingWorker:
         if self.stopping.is_set() or reader is not self.reader:
             self.close()
             return
+        self.capture.finish_delivery()
         if snapshot.get("status")!="observed":
             self.capture.halt("journal_verification_lost")
             return
@@ -633,7 +711,7 @@ class ReportingWorker:
         if self.capture.reason=="session_ended":
             # A clean shutdown ends capture, but already qualified reports can
             # drain while the owning process is still running.
-            if not self.update_stopping.is_set():self.capture.tick_delivery()
+            if not self.update_stopping.is_set():self.capture.tick_delivery(background=True)
             return
         if self.capture.active and (self.capture.session_pending or self.capture.session_waiting_location):
             return
@@ -643,7 +721,7 @@ class ReportingWorker:
         # A queued update stop owns the next executor task. Don't start
         # another send, but retain the final journal/capture verification.
         if self.update_stopping.is_set():return
-        self.capture.tick_delivery()
+        self.capture.tick_delivery(background=True)
         if self.telemetry is not None and self.capture.active and not self.capture.send_blocked:
             self.telemetry.tick(snapshot)
 
@@ -651,10 +729,12 @@ class ReportingWorker:
         # Block new route/mining/telemetry authority immediately without
         # closing the journal-owned capture before its final poll settles.
         self.update_stopping.set()
+        if self.capture is not None:self.capture.delivery_stop.set()
         if self.telemetry is not None:self.telemetry.stop.set()
 
     def request_stop(self):
         self.stopping.set()
+        if self.capture is not None:self.capture.delivery_stop.set()
         if self.telemetry is not None:
             self.telemetry.stop.set()
 

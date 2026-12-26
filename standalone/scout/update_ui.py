@@ -156,6 +156,11 @@ def close_reporting_for_restart(reporting,root,scope):
     try:
         capture=reporting.capture
         reader=reporting.reader
+        if capture is not None:
+            # Recording the final in-flight outcome must precede the health
+            # decision: an ambiguous send cannot grant an updater resume.
+            capture.delivery_stop.set()
+            capture.finish_delivery(wait=True)
         if (scope and capture is not None and reader is not None
                 and capture.commander==scope["commander"]
                 and str(reader.directory.resolve())==scope["directory"]
