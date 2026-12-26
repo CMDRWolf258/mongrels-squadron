@@ -169,6 +169,9 @@ def run(report_dir,report_only=False,source_root=ROOT):
                 row={"key":key,"width":width,"stress":stressed,**result}
                 rows.append(row)
                 if stressed and width==300:
+                    # A DOM resize is synchronous with the JS measurement, but
+                    # the Qt compositor can still have the previous frame.
+                    paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
                     shot=view.grab()
                     shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(str(report_dir/(key+"-300.png")))
                 if result["issues"] or result["docOverflow"] or result["numberWrap"]:
@@ -183,8 +186,7 @@ def run(report_dir,report_only=False,source_root=ROOT):
     print(f"COMPACT_NUMBER_WRAP {len(wraps)} grouped numeric tokens split across lines",flush=True)
     if not report_only:
         assert not problems,problems[:5]
-        critical={"#voucherEarned","#factionUnclaimed","#factionEarned","#bounty","#remaining","#jumps"}
-        assert not [x for x in wraps if x[-1][0] in critical],wraps
+        assert not wraps,wraps
         # Ensure Studio exercises the modern director instead of the old
         # redundant summary and sample-progress demo.
         assert "studioDirectorFrame" in preview_html(source_root,"dss",default_panel())
