@@ -16,13 +16,15 @@ fix. Do not change game telemetry, reporting authority or refresh scheduling.
   failure retains existing bytes; a failure to refresh the independent
   preference copy does not misreport a completed primary save as failed.
 - Capture the last validated local profile, legacy overlay layout, voice
-  preferences, notes and mission filter in a separate local recovery file.
+  preferences (including carrier-specific profiles), notes, mission filter,
+  discovery-log size, mining compass mode and Target Director display settings in a separate local recovery file.
   Unchanged preferences do not rewrite this file on journal-event saves.
 - Recovery requires an explicit desktop confirmation, before HUD worker or
   controller startup. Keep exact damaged primary bytes separately. Never
   restore previous controller tokens, personal mining sharing consent, mining
   publication records, queued operations, routes, scheduled voice or event
-  cursors from that preference copy. Recover mining locations through the
+  cursors from that preference copy. Confirmed recovery also prevents obsolete
+  stable HUD carrier voice settings from being re-imported. Recover mining locations through the
   existing independent location-only ledger, rather than recreating or
   republishing their report queue. If a compatible preference copy is absent,
   leave the primary untouched and explicitly report the problem. This is not

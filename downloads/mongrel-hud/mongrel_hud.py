@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import ctypes
 from ctypes import wintypes
 import difflib
@@ -2230,17 +2231,39 @@ def _state_atomic_write(path, raw, *, expected=None, check=False):
         Path(name).unlink(missing_ok=True)
 
 
+def _normalized_target_director_settings(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    return {"mode": raw.get("mode") if raw.get("mode") in ("combined","cartography","biology") else "combined",
+            "mappingCount": raw["mappingCount"] if type(raw.get("mappingCount")) is int and 1<=raw["mappingCount"]<=5 else 3,
+            "bioCount": raw["bioCount"] if type(raw.get("bioCount")) is int and 1<=raw["bioCount"]<=5 else 3,
+            "bioSort": raw.get("bioSort") if raw.get("bioSort") in ("value","signals","distance") else "value",
+            "showCompleted": raw.get("showCompleted") is True}
+
+
+_STATE_PREFERENCE_KEYS = ("profile","layout","voice","voiceProfiles","notes","missionSystem",
+                          "discoveryLogLimit","targetDirectorSettings","miningCompassMode")
+
+
 def _state_preferences(data):
     # Deliberately excludes device authorization, telemetry/cursors, routes,
     # delivery/report queues, mining records and personal sync consent.
     profile = data.get("profile")
     notes = data.get("notes")
     mission = data.get("missionSystem")
+    voices = data.get("voiceProfiles")
+    voices = voices if isinstance(voices,dict) else {}
+    limit = str(data.get("discoveryLogLimit") or "10")
+    compass = data.get("miningCompassMode")
     return {"profile": profile if profile in VALID_PROFILES else "combat",
             "layout": normalized_layout(data.get("layout")),
             "voice": normalized_voice_settings(data.get("voice")),
+            "voiceProfiles": {key:normalized_voice_settings(value) for key,value in voices.items()
+                              if isinstance(key,str) and 0<len(key)<=110 and isinstance(value,dict)},
             "notes": notes if isinstance(notes, str) else "",
-            "missionSystem": mission if isinstance(mission, str) else "all"}
+            "missionSystem": mission if isinstance(mission, str) else "all",
+            "discoveryLogLimit": limit if limit in ("5","10","15","all") else "10",
+            "targetDirectorSettings": _normalized_target_director_settings(data.get("targetDirectorSettings")),
+            "miningCompassMode": compass if compass in ("automatic","always") else "automatic"}
 
 
 class LocalStore:
@@ -2249,6 +2272,7 @@ class LocalStore:
         self.preferences_path = self.path.with_name(self.path.stem + "-preferences-recovery.json")
         self.storage_problem = ""
         self._saved_preferences = None
+        self._saved_preferences_input = None
         self.lock = threading.RLock()
         self.data: dict[str, Any] = {"profile": "combat", "sites": {}, "activeSite": None, "activeMiningLocationSignal": None, "activeMiningSiteId": None, "miningCenters": [], "deposits": [], "bounty": {"unclaimed": 0}, "eventCursor": {"sessionId": "", "seq": 0}, "layout": default_layout(), "notes": "", "missionSystem": "all", "controllerAuth": {"tokenHashes": []}, "voice": default_voice_settings(), "voiceSchedule": []}
         self.load()
@@ -2317,12 +2341,17 @@ class LocalStore:
         # Compare only the small allowlisted projection, not the growing
         # event/mining ledger. Do not write a second file on every event.
         try:
-            prefs = _state_preferences(self.data)
+            observed = {key:self.data.get(key) for key in _STATE_PREFERENCE_KEYS}
+            if observed == self._saved_preferences_input:
+                self.storage_problem = ""
+                return
+            prefs = _state_preferences(observed)
             if prefs != self._saved_preferences:
                 raw = json.dumps({"schema":1,"preferences":prefs}, ensure_ascii=False,
                                  allow_nan=False, indent=2).encode("utf-8")
                 _state_atomic_write(self.preferences_path, raw)
                 self._saved_preferences = prefs
+            self._saved_preferences_input = copy.deepcopy(observed)
             self.storage_problem = ""
         except (OSError, ValueError, TypeError, OverflowError, RecursionError):
             # The primary commit succeeded. Do not claim it failed or roll
@@ -2338,7 +2367,7 @@ class LocalStore:
         if (not isinstance(value, dict) or set(value) != {"schema","preferences"}
                 or type(value["schema"]) is not int or value["schema"] != 1
                 or not isinstance(value["preferences"], dict)
-                or set(value["preferences"]) != {"profile","layout","voice","notes","missionSystem"}):
+                or set(value["preferences"]) != set(_STATE_PREFERENCE_KEYS)):
             raise ValueError("Invalid local preferences recovery copy")
         clean = _state_preferences(value["preferences"])
         if clean != value["preferences"]:
@@ -2362,6 +2391,9 @@ class LocalStore:
             _state_atomic_write(retained, raw)
         clean["controllerAuth"] = {"tokenHashes":[]}
         clean["voiceSchedule"] = []
+        # Recovery is not a new installation. Do not let the Advanced HUD
+        # re-import obsolete stable voice profiles after an explicit repair.
+        clean["advancedVoiceImportV1"] = True
         _state_atomic_write(path, json.dumps(clean, ensure_ascii=False, allow_nan=False,
                                              indent=2).encode("utf-8"),
                             expected=error.revision, check=True)
@@ -7076,13 +7108,7 @@ class MongrelHudApp:
 
     def target_director_settings(self) -> dict[str, Any]:
         with self.store.lock:
-            raw = self.store.data.get("targetDirectorSettings")
-            raw = dict(raw) if isinstance(raw, dict) else {}
-        return {"mode": raw.get("mode") if raw.get("mode") in ("combined","cartography","biology") else "combined",
-                "mappingCount": raw["mappingCount"] if type(raw.get("mappingCount")) is int and 1<=raw["mappingCount"]<=5 else 3,
-                "bioCount": raw["bioCount"] if type(raw.get("bioCount")) is int and 1<=raw["bioCount"]<=5 else 3,
-                "bioSort": raw.get("bioSort") if raw.get("bioSort") in ("value","signals","distance") else "value",
-                "showCompleted": raw.get("showCompleted") is True}
+            return _normalized_target_director_settings(self.store.data.get("targetDirectorSettings"))
 
     def set_target_director_settings(self, value: Any) -> dict[str, Any]:
         if (not isinstance(value,dict) or value.get("mode") not in ("combined","cartography","biology")

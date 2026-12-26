@@ -33,6 +33,10 @@ with tempfile.TemporaryDirectory() as tmp:
         voiceSchedule=[{"pending":"DO-NOT-RESTORE"}])
     first.data["layout"]["panels"]["own"]["x"]=123
     first.data["voice"]["volume"]=42
+    first.data["voiceProfiles"]={"carrier-test":{"volume":33,"pending":"DO-NOT-RESTORE"}}
+    first.data["discoveryLogLimit"]="15"
+    first.data["miningCompassMode"]="always"
+    first.data["targetDirectorSettings"]={"mode":"biology","mappingCount":1,"bioCount":4,"bioSort":"distance","showCompleted":True}
     first.data["localMiningDeposits"]=[dict(id=1000000001,systemAddress="12345678901234567",
         systemName="Test",body="Test A 1",scopeKey="12345678901234567:test a 1",signal=1,
         latitude=12.3,longitude=-44.2,storage="local_only",updatedAt="2026-12-25T00:00:00Z",
@@ -68,6 +72,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert recovered.data["profile"]=="surface"
     assert recovered.data["layout"]["panels"]["own"]["x"]==123
     assert recovered.data["voice"]["volume"]==42 and recovered.data["notes"]=="private local note"
+    assert recovered.data["voiceProfiles"]["carrier-test"]["volume"]==33
+    assert recovered.data["advancedVoiceImportV1"] is True
+    assert recovered.data["discoveryLogLimit"]=="15" and recovered.data["miningCompassMode"]=="always"
+    assert recovered.data["targetDirectorSettings"]["bioCount"]==4
     assert recovered.data["controllerAuth"]=={"tokenHashes":[]} and recovered.data["voiceSchedule"]==[]
     assert "personalMiningSync" not in recovered.data and "carrierPendingPlan" not in recovered.data
     assert recovered.data["eventCursor"]=={"sessionId":"","seq":0}
