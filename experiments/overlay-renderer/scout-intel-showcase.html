@@ -269,13 +269,13 @@ function jobRow(parent,r,current,nearby){
  if(current){
   const state=typeof r.status==="string"?mongrelDisplayLabel("status",r.status.replaceAll("_"," ")):"";
   const listedReward=nearby&&num(r.rewardMillions);
-  if(r.claimMine===true||state||listedReward){
+  if(r.claimMine===true||state||listedReward||r.bonusReason){
    const meta=cell(e,"job-meta");
    if(r.claimMine===true)cell(meta,"job-claim","Your claim");
    if(state)cell(meta,"job-status "+(state.toUpperCase().includes("PRIORITY")?"priority":""),state);
    if(listedReward)cell(meta,"job-reward",fmt(r.rewardMillions,"M Cr"));
+   if(r.bonusReason)cell(meta,"job-bonus",r.bonusReason);
   }
-  if(r.bonusReason)cell(e,"detail job-bonus",r.bonusReason);
  }
  const provenance=[r.coordinateSource,r.latestScoutAt?"Last scout "+mongrelDisplayTime(r.latestScoutAt):r.observedAt?"Observed "+mongrelDisplayTime(r.observedAt):""].filter(Boolean);
  if(provenance.length)cell(e,"job-provenance",provenance.join(" · "));

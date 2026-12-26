@@ -174,11 +174,17 @@ def run(report_dir,report_only=False,source_root=ROOT):
                     route_layout=js(r"""(()=>[...document.querySelectorAll('#routes .places')].map(p=>{
                       const [a,b]=p.querySelectorAll('.place'),arrow=p.querySelector('.arrow');
                       const ax=a.getBoundingClientRect(),bx=b.getBoundingClientRect();
-                      return {labels:[...p.querySelectorAll('.place-label')].map(e=>e.textContent),
+                      const labels=[...p.querySelectorAll('.place-label')];
+                      const oneLine=labels.every(e=>{
+                        const range=document.createRange();range.selectNodeContents(e);
+                        const rects=[...range.getClientRects()].filter(r=>r.width>0);
+                        return rects.length===1&&rects[0].width<=e.getBoundingClientRect().width+1;
+                      });
+                      return {labels:labels.map(e=>e.textContent),oneLine,
                          below:bx.top>=ax.bottom-1,side:bx.left>=ax.right-1,
                          arrow:getComputedStyle(arrow).display!=='none'};
                     }))()""")
-                    assert route_layout and all(r["labels"]==["FROM","TO"] and
+                    assert route_layout and all(r["labels"]==["FROM","TO"] and r["oneLine"] and
                         (r["below"] and not r["arrow"] if width<=340 else r["side"] and r["arrow"])
                         for r in route_layout),(width,route_layout)
                 selected=key in ("mission","trade","scoutBoard","scoutNearby","localIntel")
