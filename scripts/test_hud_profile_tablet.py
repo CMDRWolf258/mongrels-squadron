@@ -110,6 +110,39 @@ with TemporaryDirectory() as tmp:
             page.wait_for_function("document.getElementById('combatButton').classList.contains('active')")
             assert page.locator("#overlayOptions").evaluate("(e)=>!e.open")
             assert page.locator("#hudNotes").count() == 1
+            assert page.locator(".controller-tabs button").all_text_contents()==[
+                "FLIGHT DECK","SHIP CONTROLS","DATA DISPLAY","CARRIER COMMS","LOGS & HEALTH"]
+            assert page.locator(".controller-tabs button[aria-pressed=true]").get_attribute("id")=="hudTabButton"
+            assert page.locator("[data-profile][aria-pressed=true]").get_attribute("id")=="combatButton"
+            # A failure must be visible in the flight deck, not inside the
+            # closed overlay drawer, and must not claim a new active profile.
+            page.route("**/api/profile",lambda r:r.fulfill(status=409,json={"ok":False,"error":"fixture_profile_failure"}))
+            page.locator("#surfaceButton").click()
+            page.wait_for_function("document.getElementById('profileNotice').textContent.includes('Profile switch failed')")
+            assert page.locator("#profileNotice").is_visible()
+            assert page.locator("#profileNotice").get_attribute("data-tone")=="attention"
+            assert page.locator("#overlayOptions").evaluate("(e)=>!e.open")
+            assert store.data["profile"]=="combat"
+            assert page.locator("[data-profile][aria-pressed=true]").get_attribute("id")=="combatButton"
+            page.unroute("**/api/profile")
+            # Preserve explicit incompleteness on the pilot's status control,
+            # while moving the full explanation into one-tap diagnostics.
+            app.scout_event_status="Event history incomplete; missing events not reconstructed"
+            page.evaluate("load(true)")
+            page.wait_for_function("document.getElementById('connection').textContent==='Scout connected · Activity history incomplete'")
+            assert "missing events not reconstructed" in page.locator("#flightLinkDetail").text_content()
+            page.locator("#connectionControl").click()
+            assert page.locator("#intelTab").is_visible()
+            assert page.locator("#intelHealth").evaluate("(e)=>e.open")
+            assert page.locator("#flightLinkDetail").is_visible()
+            assert page.locator(".controller-tabs button[aria-pressed=true]").get_attribute("id")=="intelTabButton"
+            assert page.evaluate("document.activeElement===document.querySelector('#intelHealth>summary')")
+            page.locator("#hudTabButton").click()
+            assert page.locator("#hudTab").is_visible()
+            app.scout_event_status="Event queue synchronized"
+            page.evaluate("load(true)")
+            page.wait_for_function("document.getElementById('connection').textContent==='Scout connected'")
+            assert page.locator("#connectionControl").get_attribute("data-tone")=="live"
             assert page.locator("#combatPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == ["axEquipmentCard", *COMBAT]
             assert page.locator("#axEquipmentCard").is_hidden()
             assert page.locator("#explorationPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == EXPLORATION
@@ -118,6 +151,10 @@ with TemporaryDirectory() as tmp:
                 page.locator(f"#{name}Button").click()
                 page.wait_for_function("(p)=>document.getElementById(p+'Button').classList.contains('active')", arg=name)
                 assert store.data["profile"] == name
+                assert page.locator("[data-profile][aria-pressed=true]").get_attribute("id")==name+"Button"
+                page.wait_for_function("document.getElementById('profileNotice').getAttribute('data-tone')==='confirmed'")
+                assert page.locator("#profileNotice").get_attribute("data-tone")=="confirmed"
+                assert page.locator("#profileNotice").evaluate("(e)=>getComputedStyle(e).clipPath==='inset(50%)'")
                 for p in ("combat", "exploration", "surface", "navigation"):
                     assert page.locator(f"#{p}Panel").is_visible() == (p == name)
                 assert page.locator("#ravenCartPanel").is_visible() == (name == "combat")
@@ -136,6 +173,9 @@ with TemporaryDirectory() as tmp:
                 assert notes["y"] >= last["y"] + last["height"] - 1
                 assert page.locator(".profile-jumps:visible button").evaluate_all("(els)=>els.every(e=>e.getBoundingClientRect().height>=44)")
                 assert page.locator("#hudTab>.profiles button").evaluate_all("(els)=>els.every(e=>e.getBoundingClientRect().height>=44)")
+                assert page.locator(".controller-tabs button,#connectionControl").evaluate_all(
+                    "(els)=>els.every(e=>e.getBoundingClientRect().height>=44&&e.scrollWidth<=e.clientWidth+1)")
+                assert page.locator(".controller-tabs button[aria-pressed=true]").get_attribute("id")=="hudTabButton"
 
             for width in WIDTHS:
                 page.set_viewport_size({"width": width, "height": 1024})
@@ -224,6 +264,7 @@ with TemporaryDirectory() as tmp:
                                   "special":[{"name":"Enhanced Xeno Scanner","count":1}]}}}
             page.locator("#axButton").click()
             page.wait_for_function("document.getElementById('axEquipmentGroups').textContent.includes('Guardian Gauss Cannon')")
+            assert page.locator("[data-profile][aria-pressed=true]").get_attribute("id")=="axButton"
             assert page.locator("#combatLoadoutCard").is_hidden()
             assert page.locator("#combatLoadoutIntelCard").is_hidden()
             assert page.locator("#combatBountyCard").is_hidden()
@@ -262,6 +303,7 @@ with TemporaryDirectory() as tmp:
             page.locator("#onfootButton").click()
             page.wait_for_function("document.getElementById('footBackpackRows').textContent.includes('Long settlement mission specimen')")
             page.wait_for_function("document.getElementById('footMissionsRows').textContent.includes('1 mission-tagged carried')")
+            assert page.locator("[data-profile][aria-pressed=true]").get_attribute("id")=="onfootButton"
             assert page.locator("#footHealth").inner_text()=="90%"
             assert page.locator("#footOxygen").inner_text()=="25%"
             assert page.locator("#footBackpackTotal").inner_text()=="12,367 carried"

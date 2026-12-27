@@ -744,6 +744,40 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 @media(max-width:600px){#surveyorBioCandidates .network-job[class*="bio-roster-"]{grid-template-columns:minmax(0,1fr);gap:4px}#surveyorBioCandidates .network-job[class*="bio-roster-"]>strong{text-align:left;font-size:.88rem}#surveyorBioCandidates .network-job[class*="bio-roster-"] small{display:block;margin-top:3px}}
 @media(max-width:520px){.profile-group-grid>.card{padding:13px}.profile-jumps{gap:5px;margin-bottom:17px}.profile-jumps button{flex:1 1 30%;font-size:.76rem}.profile-field{grid-template-columns:minmax(0,1fr)}.expedition-metrics{grid-template-columns:minmax(0,1fr)}.profile-dashboard .card .top{align-items:stretch}.profile-dashboard .card .top button{max-width:100%}}
 
+/* Flight-deck console: mission workspaces first, connection detail one tap away.
+   Existing panel IDs, routing, profile state and saved layouts are unchanged. */
+#controllerMain>.top{flex-direction:row;align-items:center;gap:8px;min-height:44px}
+#controllerMain>.top .brand{color:var(--accent);font-size:.94rem;min-width:0;letter-spacing:.09em}
+.connection-control{flex:0 1 auto;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:4px 8px;border:1px solid #345665;border-radius:7px;background:#0c202b;color:var(--text);text-align:right;cursor:pointer;touch-action:manipulation}
+.connection-control::before{content:"";flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#8299a4}
+.connection-control[data-tone="live"]::before{background:#75e2a1}
+.connection-control[data-tone="attention"]{border-color:#967341}
+.connection-control[data-tone="attention"]::before{background:#e5bd78}
+.connection-control .status{font-size:.76rem;line-height:1.25;overflow-wrap:anywhere}
+.connection-control[data-tone="attention"] .status{color:#f1d19a}
+.connection-control:focus-visible,.controller-tabs button:focus-visible,#hudTab>.profiles button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.controller-tabs{gap:6px;margin:10px 0 12px}
+.controller-tabs button,main.data-wide .controller-tabs button,main.intel-wide .controller-tabs button,main.deck-wide .controller-tabs button{min-height:44px;border-radius:6px;letter-spacing:.025em;background:#0c202b}
+.controller-tabs button.active{border-color:var(--accent);box-shadow:inset 0 -3px 0 var(--accent);background:#10313f;color:#c6f2ff}
+#hudTab>.profiles{margin:10px 0 8px;gap:6px}
+#hudTab>.profiles button{min-height:46px;border-radius:6px;background:#0b1b25}
+#hudTab>.profiles button.active{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:#12333f;color:#ccf4ff}
+#profileNotice{font-size:.83rem;margin:6px 0;color:#b9dbe7;overflow-wrap:anywhere}
+#profileNotice[data-tone="attention"]{padding:8px 10px;border-left:3px solid #e5bd78;background:#292219;color:#f3d59c}
+#profileNotice:empty,#profileNotice[data-tone="confirmed"]{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;margin:0;padding:0}
+.overlay-options{margin:8px 0 12px}
+.overlay-options-button{min-height:44px;padding:9px 12px;background:#0c202b;border-radius:7px}
+.overlay-options-button .overlay-options-title{font-size:.83rem;letter-spacing:.045em}
+.overlay-options-button .overlay-options-subtitle{display:inline;margin:0 0 0 9px}
+.overlay-options-button::after{font-size:1.1rem}
+#flightLinkDetail{white-space:normal;overflow-wrap:anywhere;margin:0 0 10px;color:var(--text);line-height:1.4}
+#intelHealth{scroll-margin-top:12px}
+@media(max-width:520px){
+  #controllerMain>.top .brand{font-size:.85rem}
+  .connection-control{max-width:55%}
+  .overlay-options-button .overlay-options-subtitle{display:none}
+}
+
 </style>
 </head>
 <body>
@@ -751,12 +785,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   <div class="box card"><h2>PAIR WITH MONGREL HUD</h2><p class="muted">Enter the six-digit PIN shown on the PC. This iPad will remain trusted across HUD restarts until you explicitly forget paired devices on the PC.</p><input id="pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000" aria-label="Six-digit pairing PIN"><button type="button" class="action" id="pairButton" disabled>PAIR</button><div class="notice" id="pairNotice" role="status" aria-live="polite">Initializing controller… If this message remains, reload the page.</div></div>
 </div>
 <main id="controllerMain">
-  <div class="top"><div class="brand">MONGREL HUD</div><div class="status" id="connection">Connecting…</div></div>
-  <div class="controller-tabs"><button type="button" id="hudTabButton" class="active">HUD CONTROL</button><button type="button" id="carrierTabButton">CARRIER PA</button><button type="button" id="deckTabButton">CONTROL PANEL</button><button type="button" id="dataTabButton">DATA DISPLAY</button><button type="button" id="intelTabButton">INTELLIGENCE</button></div>
+  <div class="top"><div class="brand">MONGREL HUD</div><button type="button" class="connection-control" id="connectionControl" aria-label="Open connection diagnostics" aria-describedby="connection"><span class="status" id="connection" role="status" aria-live="polite">Connecting…</span></button></div>
+  <nav class="controller-tabs" aria-label="Cockpit workspaces"><button type="button" id="hudTabButton" class="active" aria-controls="hudTab" aria-pressed="true">FLIGHT DECK</button><button type="button" id="deckTabButton" aria-controls="deckTab" aria-pressed="false">SHIP CONTROLS</button><button type="button" id="dataTabButton" aria-controls="dataTab" aria-pressed="false">DATA DISPLAY</button><button type="button" id="carrierTabButton" aria-controls="carrierTab" aria-pressed="false">CARRIER COMMS</button><button type="button" id="intelTabButton" aria-controls="intelTab" aria-pressed="false">LOGS &amp; HEALTH</button></nav>
 
-  <section id="intelTab" class="hidden" aria-label="Local intelligence">
+  <section id="intelTab" class="hidden" aria-label="Logs and system health">
     <div class="intel-head">
-      <div><div class="intel-kicker">MONGREL SCOUT / LOCAL ONLY</div><h2>Intelligence</h2></div>
+      <div><h2>Logs &amp; system health</h2></div>
       <div id="intelNotice" role="status" aria-live="polite"></div>
       <button type="button" id="intelRefresh">Refresh status</button>
     </div>
@@ -796,7 +830,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
       </div>
       <details class="intel-card" id="intelHealth" open>
         <summary>Connection health <span id="intelHealthTime"></span></summary>
-        <div class="intel-content"><div id="intelChecks"></div>
+        <div class="intel-content"><div id="flightLinkDetail" class="intel-sub">Connecting to HUD…</div><div id="intelChecks"></div>
         <details id="intelDisplaySources">
           <summary>Data Display sources <span id="intelDisplaySourceStatus"></span></summary>
           <div class="intel-content">
@@ -888,7 +922,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     </div>
   </div>
   <section id="deckTab" class="hidden">
-    <div class="card"><div class="deck-toolbar"><h2>SHIP CONTROL PANEL</h2><div class="deck-tools"><button type="button" id="deckSync">SYNC BINDINGS</button><button type="button" id="deckEdit">EDIT MAPPINGS</button></div></div>
+    <div class="card"><div class="deck-toolbar"><h2>SHIP CONTROLS</h2><div class="deck-tools"><button type="button" id="deckSync">SYNC BINDINGS</button><button type="button" id="deckEdit">EDIT MAPPINGS</button></div></div>
       <p class="layout-hint" id="deckSource">Read keyboard bindings from the active Elite presets.</p>
       <div class="deck-profiles"><button type="button" id="deckNav">NAVIGATION</button><button type="button" id="deckCamera">CAMERA</button><button type="button" id="deckCombat">COMBAT</button><button type="button" id="deckAX">AX</button></div>
       <p class="notice" id="deckNotice" role="status" aria-live="polite"></p>
@@ -1031,7 +1065,8 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </section>
 
   <section id="hudTab">
-    <div class="profiles"><button id="combatButton" data-profile="combat">COMBAT</button><button id="surfaceButton" data-profile="surface">SURFACE MINING</button><button id="navigationButton" data-profile="navigation">NAVIGATION</button><button id="explorationButton" data-profile="exploration">EXPLORATION</button><button id="axButton" data-profile="ax">AX</button><button id="onfootButton" data-profile="onfoot">ON FOOT</button></div>
+    <div class="profiles" role="group" aria-label="Flight deck profile"><button id="combatButton" data-profile="combat" aria-pressed="false">COMBAT</button><button id="surfaceButton" data-profile="surface" aria-pressed="false">SURFACE MINING</button><button id="navigationButton" data-profile="navigation" aria-pressed="false">NAVIGATION</button><button id="explorationButton" data-profile="exploration" aria-pressed="false">EXPLORATION</button><button id="axButton" data-profile="ax" aria-pressed="false">AX</button><button id="onfootButton" data-profile="onfoot" aria-pressed="false">ON FOOT</button></div>
+    <div id="profileNotice" role="status" aria-live="polite"></div>
 
   <details class="overlay-options" id="overlayOptions">
     <summary class="overlay-options-button">
@@ -1734,7 +1769,7 @@ function showControllerTab(name){
   deckCancelInputs();
   controllerTab=["carrier","deck","data","intel"].includes(name)?name:"hud";
   if(controllerTab!=="data")closeDataDetail();
-  ["hud","carrier","deck","data","intel"].forEach(function(tab){el(tab+"Tab").classList.toggle("hidden",controllerTab!==tab);el(tab+"TabButton").classList.toggle("active",controllerTab===tab)});
+  ["hud","carrier","deck","data","intel"].forEach(function(tab){el(tab+"Tab").classList.toggle("hidden",controllerTab!==tab);el(tab+"TabButton").classList.toggle("active",controllerTab===tab);el(tab+"TabButton").setAttribute("aria-pressed",String(controllerTab===tab))});
   el("controllerMain").classList.toggle("deck-wide",controllerTab==="deck"||controllerTab==="data"||controllerTab==="intel");
   el("controllerMain").classList.toggle("data-wide",controllerTab==="data");
   el("controllerMain").classList.toggle("intel-wide",controllerTab==="intel");
@@ -5023,6 +5058,31 @@ function renderCarrierVoice(){
   var lastRole=voiceStatus.lastRole?(" · "+String(voiceStatus.lastRole).toUpperCase()):"",lastRoom=voiceStatus.lastAcousticProfile?(" · "+String(voiceStatus.lastAcousticProfile).replaceAll("_"," ")):"";
   setText(el("voiceRuntime"),carrierName+" · "+runtime+(voiceStatus.lastCue?" · last: "+String(voiceStatus.lastCue).replaceAll("."," "):"")+lastRole+lastRoom);
 }
+function setFlightLink(summary,detail,tone){
+  setText(el("connection"),summary);
+  setText(el("flightLinkDetail"),detail);
+  el("connectionControl").setAttribute("data-tone",tone);
+}
+function renderFlightLink(snapshot){
+  var connected=snapshot.connected===true,events=String(snapshot.scoutEventStatus||""),
+    eventAttention=!!events&&events!=="Event queue synchronized";
+  var panelErrors=Array.isArray(snapshot.renderErrors)?snapshot.renderErrors:[],
+    safePanelErrors=panelErrors.filter(function(row){return row&&/^[a-z]{1,20}$/.test(String(row.panel||""))&&/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(String(row.errorType||""))&&!String(row.errorType).includes("mscout_")});
+  var link=connected?"Scout connected":"Scout waiting · retained data";
+  var activity=events==="Event history incomplete; missing events not reconstructed"?"Activity history incomplete":
+    events==="Event queue catching up"||events==="Waiting for event queue"?"Activity syncing":"Activity sync attention";
+  var problems=(eventAttention?[activity]:[]).concat(safePanelErrors.length?["Display issue"]:[]);
+  var summary=link+(problems.length?" · "+problems.join(" / "):"");
+  // Preserve the previously visible safe diagnostic details, now inside
+  // Connection health. Never hide the disconnected or attention state.
+  var detail=link+(eventAttention?" · "+events:"")+(safePanelErrors.length?" · Panel errors: "+safePanelErrors.map(row=>row.panel+" ("+row.errorType+")").join(", "):"");
+  setFlightLink(summary,detail,!connected||problems.length?"attention":"live");
+}
+function showProfileNotice(message,tone){
+  var notice=el("profileNotice");
+  notice.setAttribute("data-tone",tone);
+  setText(notice,message);
+}
 function render(){
   if(!state)return;
   if(controllerTab==="intel")refreshIntelligence();
@@ -5031,8 +5091,7 @@ function render(){
   renderSourcingControls();
   renderRouteControls();
   renderSurveyorControls();
-  var panelErrors=Array.isArray(state.renderErrors)?state.renderErrors:[],safePanelErrors=panelErrors.filter(function(row){return row&&/^[a-z]{1,20}$/.test(String(row.panel||""))&&/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(String(row.errorType||""))&&!String(row.errorType).includes("mscout_")});
-  el("connection").textContent=(state.connected?"Scout connected":"Scout waiting · retained data")+(state.scoutEventStatus&&state.scoutEventStatus!=="Event queue synchronized"?" · "+state.scoutEventStatus:"")+(safePanelErrors.length?" · Panel errors: "+safePanelErrors.map(function(row){return row.panel+" ("+row.errorType+")"}).join(", "):"");
+  renderFlightLink(state);
   var trade=(state.scout&&state.scout.tradeActivity)||{};
   var reasons={
     no_sale_observed:"No MarketSell journal event seen since Scout started.",
@@ -5064,6 +5123,7 @@ function render(){
   var profile=state.profile||"combat";
   ["ravenCartPanel","commoditySourcingPanel"].forEach(id=>el(id).classList.toggle("hidden",profile!=="combat"));
   el("combatButton").classList.toggle("active",profile==="combat");el("surfaceButton").classList.toggle("active",profile==="surface");el("navigationButton").classList.toggle("active",profile==="navigation");el("explorationButton").classList.toggle("active",profile==="exploration");el("axButton").classList.toggle("active",profile==="ax");el("onfootButton").classList.toggle("active",profile==="onfoot");
+  document.querySelectorAll("[data-profile]").forEach(b=>b.setAttribute("aria-pressed",String(b.getAttribute("data-profile")===profile)));
   el("combatPanel").classList.toggle("hidden",profile!=="combat"&&profile!=="ax");el("combatBountyCard").classList.toggle("hidden",profile==="ax");el("onfootPanel").classList.toggle("hidden",profile!=="onfoot");el("surfacePanel").classList.toggle("hidden",profile!=="surface");el("navigationPanel").classList.toggle("hidden",profile!=="navigation");el("explorationPanel").classList.toggle("hidden",profile!=="exploration");
   if(profile==="surface"&&!miningBrowser.loaded&&!miningBrowser.loading)loadMiningBrowserCatalog(false);
   if(profile==="surface"){
@@ -5539,7 +5599,8 @@ async function load(force,pairing){
       renderRouteControls();
       renderDataDisplay();
     }
-    el("connection").textContent=e.code==="pair_required"?"Pairing required":"HUD disconnected · retained data";
+    var linkMessage=e.code==="pair_required"?"Pairing required":"HUD disconnected · retained data";
+    setFlightLink(linkMessage,linkMessage,"attention");
     if(e.code==="pair_required")el("pair").classList.remove("hidden");
     else if(!pairing&&!el("pair").classList.contains("hidden"))pairNotice("Controller state unavailable: "+e.message);
     if(pairing)throw e;
@@ -5568,7 +5629,20 @@ document.querySelectorAll("[data-profile-jump]").forEach(function(b){b.onclick=f
   target.scrollIntoView({block:"start",behavior:"auto"});
   if(target.focus)target.focus({preventScroll:true});
 }});
-document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){var profile=b.getAttribute("data-profile");try{var r=await mutate("/api/profile",{profile:profile});state=state||{};if(state.profile!==(r.profile||profile)){delete state.axEquipmentView;delete state.onFootDashboard;}state.profile=r.profile||profile;if(r.layout)state.layout=r.layout;render();showLayoutStatus(profileLabel(state.profile)+" profile active",false)}catch(e){showLayoutStatus("Profile switch failed · "+e.message,true)}}});
+var profileFeedbackSeq=0;
+document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){
+  var profile=b.getAttribute("data-profile"),seq=++profileFeedbackSeq;
+  showProfileNotice("Switching to "+profileLabel(profile)+"…","pending");
+  try{var r=await mutate("/api/profile",{profile:profile});state=state||{};if(state.profile!==(r.profile||profile)){delete state.axEquipmentView;delete state.onFootDashboard;}state.profile=r.profile||profile;if(r.layout)state.layout=r.layout;render();
+    if(seq===profileFeedbackSeq)showProfileNotice(profileLabel(state.profile)+" profile active","confirmed");
+  }catch(e){if(seq===profileFeedbackSeq)showProfileNotice("Profile switch failed · "+e.message,"attention")}
+}});
+el("connectionControl").onclick=function(){
+  showControllerTab("intel");
+  var health=el("intelHealth");health.open=true;
+  health.scrollIntoView({block:"start",behavior:"auto"});
+  var summary=health.querySelector("summary");if(summary)summary.focus({preventScroll:true});
+};
 el("hudTabButton").onclick=function(){showControllerTab("hud")};
 el("carrierTabButton").onclick=function(){showControllerTab("carrier")};
 el("deckTabButton").onclick=function(){showControllerTab("deck")};
