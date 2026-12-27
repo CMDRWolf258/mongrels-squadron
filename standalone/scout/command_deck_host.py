@@ -547,6 +547,15 @@ def main(argv=None):
                                     {"id":"b"*32,"name":"Triad <test>","entries":[{**entry,"id":"d"*32}],
                                      "tracking":{"d"*32:{"shipId":43,"hull":"type8","slot":"powerplant","item":"int_powerplant_size5_class5",
                                          "effect":None,"at":"2026-10-01T12:00:00Z","credit":0,"matched":True,"effectDone":False}}}]
+                    from fleet_engineering_overview import overview as project_overview
+                    archive=[{**{k:ship_fixture[k] for k in ("hull","rows")},"shipId":43,
+                              "name":"Archive <ship>","timestamp":"2026-10-01T12:01:00Z"}]
+                    ov_stock={"status":"ready","rows":[{"key":"wornshieldemitters","count":0}]}
+                    alt={**combined_plans[1],"id":"f"*32,"name":"Alternative <test>"}
+                    for key,plans,filter_id in (("FleetOverview",combined_plans,None),
+                        ("FleetConflict",combined_plans+[alt],None),("FleetFiltered",combined_plans+[alt],"b"*32)):
+                        ov=project_overview(plans,archive,ship_fixture,ov_stock,coverage,0,43,filter_id,0,0,False)
+                        window.run_js("window.__test"+key+"="+json.dumps(ov,ensure_ascii=True))
                     selected=[p["id"] for p in combined_plans]
                     cplans,crows,ccoin,cn,cconflicts=combined_requirements(combined_plans,selected,
                         {"status":"ready","rows":[{"key":"wornshieldemitters","count":1}]},None)
@@ -701,10 +710,27 @@ def main(argv=None):
                         conflictCount:1,conflicts:[{ship:42,slot:'powerplant',plans:window.__testCombinedPlan.selected}],rows:[],total:0,merc:null}}});
                       const combinedConflict=id('eng-combined-results').classList.contains('hidden')&&id('eng-combined-conflicts').textContent.includes('overlapping tracked module')&&
                         id('eng-combined-conflicts').textContent.includes('Triad <test>')&&!id('eng-combined-materials').textContent;
+                      const overviewModel={...combinedModel,engineering:{...combinedModel.engineering,mode:'overview',overview:window.__testFleetOverview}};
+                      window.renderScout(overviewModel);
+                      const ovRow=id('eng-overview-ships').firstElementChild,ovTarget=id('eng-overview-targets').firstElementChild;
+                      const overviewVisible=!id('eng-overview').classList.contains('hidden')&&id('eng-combined').classList.contains('hidden')&&
+                        id('eng-planbar').classList.contains('hidden')&&id('eng-overview-ships').children.length===2&&
+                        id('eng-overview-ships').textContent.includes('No tracked targets')&&id('eng-overview-title').textContent==='Archive <ship>'&&
+                        id('eng-overview-progress').querySelector('progress')?.value===0&&id('eng-overview-targets').textContent.includes('Last verified')&&
+                        id('eng-overview-note').textContent.includes('newer archived')&&id('eng-overview-materials').textContent.includes('Worn Shield Emitters')&&
+                        !id('eng-overview-build').disabled&&!id('eng-overview-open-plan').disabled&&id('eng-overview-unbound-rows').textContent.includes('Albatross <test>');
+                      window.renderScout(overviewModel);
+                      const overviewStable=ovRow===id('eng-overview-ships').firstElementChild&&ovTarget===id('eng-overview-targets').firstElementChild;
+                      window.renderScout({...overviewModel,engineering:{...overviewModel.engineering,overview:window.__testFleetConflict}});
+                      const overviewConflict=!id('eng-overview-progress').querySelector('progress')&&id('eng-overview-note').textContent.includes('overlapping physical slots')&&
+                        !id('eng-overview-materials').textContent&&id('eng-overview-open-plan').disabled;
+                      window.renderScout({...overviewModel,engineering:{...overviewModel.engineering,overview:window.__testFleetFiltered}});
+                      const overviewFiltered=id('eng-overview-progress').querySelector('progress')?.value===0&&id('eng-overview-plan').value==='b'.repeat(32)&&
+                        !id('eng-overview-open-plan').disabled&&id('eng-overview-materials').textContent.includes('Worn Shield Emitters');
                       window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent&&!id('eng-combined-choices').textContent&&!id('eng-combined-conflicts').textContent&&!id('eng-combined-materials').textContent&&!id('eng-combined-state').textContent&&!id('eng-combined-route-stops').textContent&&!id('eng-combined-route-jobs').textContent&&!id('eng-combined-route-status').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent&&!id('eng-combined-choices').textContent&&!id('eng-combined-conflicts').textContent&&!id('eng-combined-materials').textContent&&!id('eng-combined-state').textContent&&!id('eng-combined-route-stops').textContent&&!id('eng-combined-route-jobs').textContent&&!id('eng-combined-route-status').textContent&&!id('eng-overview-ships').textContent&&!id('eng-overview-targets').textContent&&!id('eng-overview-materials').textContent&&!id('eng-overview-title').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&combinedVisible&&combinedDraft&&combinedStable&&combinedRouteVisible&&combinedRouteStable&&combinedPreference&&combinedRouteStale&&combinedTripVisible&&combinedConflict&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&combinedVisible&&combinedDraft&&combinedStable&&combinedRouteVisible&&combinedRouteStable&&combinedPreference&&combinedRouteStale&&combinedTripVisible&&combinedConflict&&overviewVisible&&overviewStable&&overviewConflict&&overviewFiltered&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

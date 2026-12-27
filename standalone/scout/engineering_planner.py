@@ -22,6 +22,7 @@ from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHI
                               validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
                               FleetArchive,historical_fingerprint)
 from ship_fleet_history import FleetScan
+from fleet_engineering_overview import overview as fleet_overview,observations as fleet_observations,grouped_targets
 from engineer_progress import instant
 from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking,status as tracking_status)
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
@@ -218,7 +219,8 @@ def validate_request(v):
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","combined_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
     ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
-    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds:raise ValueError("kind")
+    overview_kinds=("overview_select","overview_page","overview_plan","overview_targets_page","overview_materials_page","overview_build","overview_open_plan")
+    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds+overview_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
            "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
@@ -228,18 +230,19 @@ def validate_request(v):
            "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
            "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
            "ship_fleet_recover":set(),"ship_fleet_cancel":set(),"combined_select":{"plans"},"combined_page":{"page"},"combined_route":{"preference"},"combined_route_page":{"page"},"combined_activate":{"preview","trip","tripRevision"},
+           "overview_select":{"ship"},"overview_page":{"page"},"overview_plan":{"ship","plan"},"overview_targets_page":{"page"},"overview_materials_page":{"page"},"overview_build":{"ship"},"overview_open_plan":{"ship","plan"},
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
     for k in ("plan","item"):
         if k in extra:
-            if not identifier(v[k]):raise ValueError("identity")
+            if not (kind=="overview_plan" and k=="plan" and v[k] is None) and not identifier(v[k]):raise ValueError("identity")
             r[k]=v[k]
     if "name" in extra:r["name"]=clean(v["name"])
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
     if "page" in extra:r["page"]=number(v["page"],0,MAX_TRIP_PAGE if kind in ("trip_page","combined_route_page") else 100)
     if kind=="trip_mode":
-        if v["mode"] not in ("planner","trip","ship","combined"):raise ValueError("trip view mode")
+        if v["mode"] not in ("planner","trip","ship","combined","overview"):raise ValueError("trip view mode")
         r["mode"]=v["mode"]
     if "plans" in extra:
         vals=v["plans"]
@@ -353,7 +356,7 @@ class EngineeringWorkspace:
         self.store=None;self.error=False;self.page=0;self.result=None
         self._cached=None;self._cache_inputs=None
         self._combined_selected=[];self._combined_page=0;self._combined_cache=self._combined_inputs=None
-        self._clear_combined_route()
+        self._clear_combined_route();self._reset_overview()
         self._assignment_cache=None;self._assignment_inputs=None
         self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip=ActiveTrip(self.root);self.fleet=FleetArchive(self.root);self.mode="planner"
@@ -367,7 +370,7 @@ class EngineeringWorkspace:
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
         self._combined_selected=[];self._combined_page=0;self._combined_cache=self._combined_inputs=None
-        self._clear_combined_route()
+        self._clear_combined_route();self._reset_overview()
         self._assignment_cache=self._assignment_inputs=None
         self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip.sync(None);self.fleet.sync(None);self.mode="planner"
@@ -404,6 +407,12 @@ class EngineeringWorkspace:
         if self._fleet_scan is not None:
             return {"status":"scanning",**self._fleet_scan.progress}
         return self._fleet_recovery
+    def _reset_overview(self):
+        self._overview_selected=self._overview_plan=None
+        self._overview_ship_page=self._overview_target_page=self._overview_material_page=0
+        self._overview_cache=self._overview_inputs=None
+    def _overview_archive(self):
+        return (self.fleet.data or {}).get("ships",[]) if not self.fleet.error else []
     def _clear_combined_route(self):
         self._combined_route=self._combined_route_plan=self._combined_route_token=None
         self._combined_route_basis=None;self._combined_route_page=0
@@ -578,6 +587,39 @@ class EngineeringWorkspace:
                     self._clear_ship_preview()
                     self._route=self._route_context=self._route_token=None;self._route_requested=False;self._route_preference="local"
                     message="Created "+str(count)+" wishlist"+("s" if count!=1 else "")+" from remaining engineering"+("; verified ship progress enabled" if tracked else "")
+            elif kind.startswith("overview_"):
+                if self.mode!="overview":raise ValueError("Open fleet overview first")
+                if kind=="overview_page":self._overview_ship_page=r["page"]
+                elif kind=="overview_targets_page":self._overview_target_page=r["page"]
+                elif kind=="overview_materials_page":self._overview_material_page=r["page"]
+                else:
+                    groups,_=grouped_targets(self.store["plans"])
+                    known,live=fleet_observations(self._overview_archive(),(snapshot or {}).get("shipEngineering"))
+                    ship=r["ship"]
+                    if ship not in known and ship not in groups:raise ValueError("Fleet ship unavailable")
+                    if kind=="overview_select":
+                        self._overview_selected=ship;self._overview_plan=None
+                        self._overview_target_page=self._overview_material_page=0
+                        message="Fleet ship selected"
+                    elif kind=="overview_plan":
+                        if ship!=self._overview_selected or (r["plan"] is not None and r["plan"] not in {p["id"] for p,_,_ in groups.get(ship,[])}):
+                            raise ValueError("Target wishlist unavailable")
+                        self._overview_plan=r["plan"];self._overview_target_page=self._overview_material_page=0
+                        message="Target wishlist filter selected"
+                    elif kind=="overview_build":
+                        if live and ship==live["shipId"]:self._fleet_selected=None
+                        elif self.fleet.get(ship) is not None:self._fleet_selected=ship
+                        else:raise ValueError("No observed loadout is available")
+                        self._clear_ship_preview();self.mode="ship";message="Ship build view selected"
+                    elif kind=="overview_open_plan":
+                        if r["plan"] not in {p["id"] for p,_,_ in groups.get(ship,[])}:
+                            raise ValueError("Target wishlist unavailable")
+                        if self.store["active"]!=r["plan"]:
+                            data=deepcopy(self.store);data["active"]=r["plan"];data["revision"]+=1
+                            write_store(owner_path(self.root,identity[1]),data);self.store=data
+                            self.page=0;self._cached=None
+                            self._route=self._route_context=self._route_token=None;self._route_requested=False;self._route_preference="local"
+                        self.mode="planner";message="Tracked wishlist opened"
             elif kind.startswith("combined_"):
                 if self.mode!="combined":raise ValueError("Open combined wishlists first")
                 if kind=="combined_select":
@@ -688,6 +730,24 @@ class EngineeringWorkspace:
         if self.error:return {"status":"storage_error"}
         if self.store is None:return {"status":"waiting"}
         data=self.store
+        if self.mode=="overview":
+            snap=snapshot or {};archive=self._overview_archive()
+            current=snap.get("shipEngineering");stock=snap.get("materialInventory")
+            inputs=(data,archive,current,stock,self.fleet.error,self._overview_ship_page,self._overview_selected,
+                    self._overview_plan,self._overview_target_page,self._overview_material_page)
+            if self._overview_cache is None or inputs!=self._overview_inputs:
+                self._overview_cache=fleet_overview(data["plans"],archive,current,stock,coverage,self._overview_ship_page,
+                    self._overview_selected,self._overview_plan,self._overview_target_page,self._overview_material_page,self.fleet.error)
+                self._overview_inputs=inputs
+            result=self._overview_cache
+            self._overview_selected=result["selected"];self._overview_ship_page=result["fleet"]["page"]
+            if result["detail"]:
+                d=result["detail"];self._overview_plan=d["plan"]
+                self._overview_target_page=d["work"]["page"];self._overview_material_page=d["materials"]["page"]
+            trip=self.trip.project(snap)
+            summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
+            return {"status":"ready","mode":"overview","scope":self.token,"revision":data["revision"],"owner":identity[1],
+                    "active":data["active"],"result":self.result,"trip":summary,"overview":result}
         if self.mode=="combined":
             snap=snapshot or {}
             # A removed wishlist must not remain selected, and must never
