@@ -33,7 +33,7 @@ method_names = {
     "select_location", "active_center", "deposits_for_active_location",
     "select_site", "active_site", "_nav_to_point", "location_nav",
     "deposit_nav", "surface_nav", "_mining_selection", "_select_mining",
-    "_next_local_mining_id_locked", "set_site_center", "report_deposit",
+    "_next_local_mining_id_locked", "mining_capture_state", "mining_capture_signal", "set_site_center", "report_deposit",
     "_nearest_local_mining_deposit", "review_local_mining_deposit",
     "publish_local_mining_record",
     "_recover_mining_publish_queue", "_mining_publish_step", "mining_publish_status",
@@ -544,3 +544,4 @@ assert 'status==="duplicate_review_local"' in controller
 assert "NOT SQUAD SYNCED" in controller
 
 print("Multi-system local mining persistence, identity isolation, duplicate review, compass, legacy 10-16 guard PASSED")
+

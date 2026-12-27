@@ -2269,13 +2269,36 @@ with TemporaryDirectory() as tmp:
         state=hud_request()[1]
         assert state["status"] is None and hud.state["status"] is None
         assert state["surfaceDisplay"]["heading"]==20
+        assert state["surfaceMining"]==state["surfaceDisplay"]
         assert target_projection(state,selection,connected=True,age=0,browser=True)["mining"]["deposit"]["nav"]["relative"] is not None
         hud.publish(snap,surface_directory=directory)
         assert hud_request()[1]["surfaceDisplay"]["heading"]==20
+        # The 1s journal poll can encounter a rewrite while the fast read
+        # remains healthy. Preserve the scoped display and direct capture.
+        for status in ("changing","invalid","missing","unavailable"):
+            hud.publish({**snap,"dashboard":{"status":status}},surface_directory=directory)
+            state=hud_request()[1]
+            assert state["surfaceDisplay"]["heading"]==20 and state["surfaceMining"]==state["surfaceDisplay"]
+            assert state["status"] is None
+        # A partial actual fast-file read retains a qualified *display* only.
+        path=directory/"Status.json"
+        path.write_text("{",encoding="utf-8")
+        state=hud_request()[1]
+        assert state["surfaceDisplay"]["heading"]==20 and state["surfaceMining"] is None
+        path.write_text(json.dumps(raw),encoding="utf-8")
+        state=hud_request()[1]
+        assert state["surfaceMining"]["heading"]==20
+        # Explicit loss of coordinates, contradictory body, or supercruise
+        # prevents saving even if there was an earlier qualified fix.
+        for changed in ({**raw,"Flags":1<<26},{**raw,"BodyName":"Diaba A 2"},{**raw,"Flags":(1<<21)|(1<<4)}):
+            path.write_text(json.dumps(changed),encoding="utf-8")
+            assert hud_request()[1]["surfaceMining"] is None
+        path.write_text(json.dumps(raw),encoding="utf-8")
+        assert hud_request()[1]["surfaceMining"] is not None
         hud.publish({**snap,"hudObservation":{**snap["hudObservation"],
             "surfaceInvalidatedAt":now.isoformat()}},surface_directory=directory)
         state=hud_request()[1]
-        assert state["surfaceDisplay"] is None and "mining" not in target_projection(state,selection,connected=True,age=0,browser=True)
+        assert state["surfaceDisplay"] is None and state["surfaceMining"] is None and "mining" not in target_projection(state,selection,connected=True,age=0,browser=True)
     finally:
         hud.close()
 

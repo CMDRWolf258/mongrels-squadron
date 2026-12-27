@@ -125,7 +125,12 @@ class UtilityPanel(MiningPanel):
                 self.last=model if same and before<=.5 else None
                 return
             self.last=model if same else None
-            self.finish_presentation(self.kind,same,scope)
+            # Moving a few metres updates distances faster than Chromium may
+            # acknowledge a frame. A valid same-body/site render is still safe
+            # to show; do not repeatedly dim the intel on each position update.
+            same_site=(self.kind=="miningIntel" and scope is not None
+                       and self.allowed(latest,self.kind) and self.scope(latest)==scope)
+            self.finish_presentation(self.kind,same or same_site,scope)
             # Do not emit personal note text or local deposit labels in logs.
             self.report(event=self.kind+"_frame",state=model["status"],visible=self.widget.isVisible(),rowCount=len(observed["rows"]),omitted=observed["omitted"])
         self.page.runJavaScript("renderUtility("+json.dumps(self.kind)+",JSON.parse("+json.dumps(raw)+"))",0,done)
