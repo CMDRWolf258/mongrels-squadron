@@ -315,7 +315,7 @@ class TargetLoadoutPanel(MiningPanel):
         if not self.loaded:return
         projected=project(frame,self.kind)
         data=projected.get(self.kind)
-        scope=(frame.get("currentSystem"),data["pilotName"],data["ship"]) if data else None
+        scope=(frame.get("currentSystem"),data.get("mode"),data["pilotName"],data["ship"]) if data else None
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=True)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown(self.kind+"_render_timeout",True)
@@ -335,6 +335,10 @@ class TargetLoadoutPanel(MiningPanel):
                 omitted=observed["omitted"]
                 if (type(omitted) is not int or not 0<=omitted<=len(expected_rows)
                         or observed["rows"]!=expected_rows[:len(expected_rows)-omitted] or observed["totals"]!=totals
+                        or observed["mode"]!=("AX" if (data or {}).get("mode")=="AX" else "TARGET")
+                        or observed["title"]!=("AX EQUIPMENT" if (data or {}).get("mode")=="AX" else "TARGET LOADOUT")
+                        or observed["hardpoints"]!=("SHIP HARDPOINTS · "+("DEPLOYED" if data["hardpointsDeployed"] else "RETRACTED")
+                            if (data or {}).get("mode")=="AX" and type(data.get("hardpointsDeployed")) is bool else "")
                         or observed["state"]!=((data or {}).get("state") or "STANDBY")
                         or observed["pilot"]!=((data or {}).get("pilotName") or "—")
                         or observed["ship"]!=((data or {}).get("ship") or "")
@@ -350,5 +354,5 @@ class TargetLoadoutPanel(MiningPanel):
                 return
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
-            self.report(event=self.kind+"_frame",state=observed["state"],visible=self.widget.isVisible(),rows=observed["rows"],omitted=omitted)
+            self.report(event=self.kind+"_frame",state=observed["state"],mode=observed["mode"],title=observed["title"],hardpoints=observed["hardpoints"],visible=self.widget.isVisible(),rows=observed["rows"],omitted=omitted)
         self.page.runJavaScript("renderLoadout(JSON.parse("+json.dumps(raw)+"))",0,done)

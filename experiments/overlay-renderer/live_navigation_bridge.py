@@ -15,7 +15,7 @@ from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
 from mining_frame import target_projection, mining_activity
 from survey_frame import survey_frame, DiscoveryAlertQueue
-from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout
+from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout,project_ax_equipment
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
@@ -173,7 +173,7 @@ def capture_mining_selection(app,*,mode=None):
 
 from activity_focus import candidates as focus_candidates,FocusLatch
 
-def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None, activity_modes=None, focus_latch=None):
+def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None, activity_modes=None, focus_latch=None, profile=None):
     """Capture projected panels against the same Scout observation."""
     with app.lock:
         if mapping(app.target_scan_status).get("phase")=="capturing":
@@ -284,7 +284,11 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                 for key,enabled in (("own",show_own),("target",show_target)):
                     if enabled and key in observed:
                         frame[key]=observed[key]
-            if show_loadout and observed.get("target") and callable(getattr(app,"target_loadout_observation",None)):
+            # In AX this same window shows current own-ship fittings; it is
+            # not gated by a target lock or a manual screenshot scan.
+            if show_loadout and profile=="ax":
+                frame["targetLoadout"]=project_ax_equipment(app.snapshot.data) or sanitize_loadout({"mode":"AX","state":"WAITING"},True)
+            elif show_loadout and observed.get("target") and callable(getattr(app,"target_loadout_observation",None)):
                 loadout=sanitize_loadout(app.target_loadout_observation(),True)
                 if loadout is not None: frame["targetLoadout"]=loadout
             if show_bounties:
@@ -430,7 +434,7 @@ class NavigationPreview:
         try:
             while not self.stop_event.is_set() and self.proc.poll() is None:
                 try:
-                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected,activity_modes=self.activity_modes,focus_latch=self.focus_latch) if self.studio_visible() else OFFLINE
+                    frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected,activity_modes=self.activity_modes,focus_latch=self.focus_latch,profile=self.studio_profile) if self.studio_visible() else OFFLINE
                     if not self.studio_visible(): frame=OFFLINE
                     if frame.get("connected") is not True: self.focus_latch.reset()
                 except (AttributeError,TypeError,ValueError,OverflowError):

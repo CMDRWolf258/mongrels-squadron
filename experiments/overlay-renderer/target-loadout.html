@@ -11,6 +11,7 @@ header{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-bottom:1px 
 #pilot{font-size:18px;font-weight:650;margin:9px 0 2px;overflow-wrap:anywhere}#ship{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .group{margin-top:9px;border-top:1px solid #48657a66;padding-top:6px}.group[hidden],.module[hidden]{display:none!important}.group h2{display:flex;justify-content:space-between;gap:6px;font-size:11px;letter-spacing:.08em;margin:0 0 4px}.offense{color:var(--red)}.defense{color:var(--cyan)}.special{color:var(--amber)}
 .module{display:flex;justify-content:space-between;gap:8px;color:var(--ink);padding:2px 0;line-height:1.25}.module span{overflow-wrap:anywhere}.module b{flex:none;font-variant-numeric:tabular-nums;color:inherit}
+.ax-live{margin-top:7px;color:var(--cyan);font-size:11px;font-weight:650;letter-spacing:.04em}.ax-live[hidden]{display:none!important}
 #message,#omitted{color:var(--muted);font-size:12px;margin-top:9px}#message:empty,#omitted:empty{display:none}.preview{font-size:10px;color:var(--muted);margin-top:6px}
 @media(max-width:300px){.panel{padding:8px}#pilot{font-size:16px}.module{font-size:13px}}
 
@@ -91,8 +92,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 /* MONGREL_SHARED_STYLE_END */
 </style></head><body><main>
 <section class="panel" aria-label="Target loadout preview">
-<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2v6m0 12v6M2 14h6m12 0h6M6 6l4 4m8 8 4 4M22 6l-4 4M10 18l-4 4"/><circle cx="14" cy="14" r="6"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>TARGET LOADOUT</h1></div><span class="status" id="state">STANDBY</span></header>
-<div id="pilot">—</div><div id="ship"></div><div id="message"></div>
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2v6m0 12v6M2 14h6m12 0h6M6 6l4 4m8 8 4 4M22 6l-4 4M10 18l-4 4"/><circle cx="14" cy="14" r="6"/></svg><div><div class="kicker" id="loadoutKicker">MONGREL // COMBAT</div><h1 id="loadoutTitle">TARGET LOADOUT</h1></div><span class="status" id="state">STANDBY</span></header>
+<div id="pilot">—</div><div id="ship"></div><div class="ax-live" id="axLive" hidden></div><div id="message"></div>
 <div id="groups"></div><div id="omitted"></div></section>
 <div class="preview">SYNTHETIC PREVIEW</div></main>
 <script>
@@ -229,10 +230,16 @@ function writeOverlayText(element,value){
 const $=id=>document.getElementById(id), categories=["offense","defense","special"];
 function renderLoadout(frame){
   const data=frame.connected===true?frame.targetLoadout:null;
+  const ax=data?.mode==="AX";
+  $("loadoutKicker").textContent=ax?"MONGREL // ANTI-XENO":"MONGREL // COMBAT";
+  $("loadoutTitle").textContent=ax?"AX EQUIPMENT":"TARGET LOADOUT";
   writeOverlayText($("state"),data?.state||"STANDBY");
   $("pilot").textContent=data?.pilotName||"—";
   $("ship").textContent=mongrelDisplayLabel("ship",data?.ship)||"";
-  const messages={READY:"Open Sub-Targets and tap Scan Loadout.",READING:"Reading captured modules…",FAILED:"Scan unsuccessful · try again.",OBSERVED:""};
+  const deployment=ax&&typeof data?.hardpointsDeployed==="boolean";
+  $("axLive").hidden=!deployment;
+  $("axLive").textContent=deployment?("SHIP HARDPOINTS · "+(data.hardpointsDeployed?"DEPLOYED":"RETRACTED")):"";
+  const messages={READY:"Open Sub-Targets and tap Scan Loadout.",READING:"Reading captured modules…",FAILED:"Scan unsuccessful · try again.",OBSERVED:"",WAITING:"Waiting for a verified ship loadout.",FITTED:"Fitted modules · not live ammo or condition."};
   $("message").textContent=data?messages[data.state]:"Waiting for a locked target.";
   $("groups").replaceChildren();$("omitted").textContent="";
   const all=[];
@@ -241,7 +248,7 @@ function renderLoadout(frame){
     if(!rows.length)continue;
     const box=document.createElement("div");box.className="group "+key;
     const head=document.createElement("h2"), total=document.createElement("span");
-    head.textContent=key.toUpperCase();total.textContent=String(rows.reduce((n,r)=>n+r.count,0));head.append(total);box.append(head);
+    head.textContent=ax?({offense:"AX WEAPONS",defense:"DEFENCE",special:"SUPPORT"}[key]):key.toUpperCase();total.textContent=String(rows.reduce((n,r)=>n+r.count,0));head.append(total);box.append(head);
     $("groups").append(box);
     for(const r of rows){
       const item=document.createElement("div"),name=document.createElement("span"),count=document.createElement("b");
@@ -250,6 +257,11 @@ function renderLoadout(frame){
     }
   }
   if(data?.state==="OBSERVED"&&!all.length)$("message").textContent="No tactical modules observed.";
+  if(data?.state==="FITTED"&&!all.length)$("message").textContent="No supported AX equipment in the observed loadout.";
+  if(ax&&data?.state==="FITTED"&&data.observedAt){
+    const at=mongrelDisplayTime(data.observedAt);
+    if(at)$("message").textContent+=" · Observed "+at;
+  }
   // Preserve category totals. Fit by hiding trailing rows, not by hiding
   // entire categories or repeatedly changing text size during OCR.
   let omitted=0;
@@ -260,9 +272,10 @@ function renderLoadout(frame){
       $("omitted").textContent="+"+omitted+" more module types";
     }
   }
-  return JSON.stringify({state:$("state").textContent,pilot:$("pilot").textContent,ship:$("ship").textContent,
+  return JSON.stringify({mode:ax?"AX":"TARGET",title:$("loadoutTitle").textContent,hardpoints:$("axLive").textContent,state:$("state").textContent,pilot:$("pilot").textContent,ship:$("ship").textContent,
     rows:all.filter(e=>!e.hidden).map(e=>[e.parentElement.classList[1],e.firstChild.textContent,Number(e.lastChild.textContent)]),
     totals:Array.from($("groups").children,e=>[e.classList[1],Number(e.querySelector("h2 span").textContent)]),omitted,fits:fits()});
 }
+window.axEquipmentFixture={connected:true,targetLoadout:{mode:"AX",state:"FITTED",hardpointsDeployed:true,pilotName:"Mongrel AX Chieftain",ship:"Alliance Chieftain",observedAt:"2026-12-27T07:00:00Z",groups:{offense:[{name:"Guardian Gauss Cannon",count:4},{name:"Remote Release Flak Launcher",count:1}],defense:[{name:"Caustic Sink Launcher",count:1},{name:"Heat Sink Launcher",count:2}],special:[{name:"Auto Field-Maintenance Unit",count:1},{name:"Xeno Scanner",count:1}]}}};
 renderLoadout({connected:true,targetLoadout:{pilotName:"CMDR Example",ship:"Alliance Chieftain",state:"OBSERVED",groups:{offense:[{name:"Plasma Accelerator",count:3},{name:"Rail Gun",count:2}],defense:[{name:"Shield Booster",count:3}],special:[{name:"Kill Warrant Scanner",count:1}]}}});
 </script></body></html>

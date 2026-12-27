@@ -2751,3 +2751,81 @@ with TemporaryDirectory() as tmp:
                   "inventory":second.snapshot()},None,journal)
     assert not (save(cache2,rhino(40,[]),40,41).get("shipDisplay") or {}).get("assumedMothership")
 print("Cross-Elite/Scout Rhino restart: retained identity, capacity, fuel, signed transfers, no replay duplication, absolute/zero replacement and authority isolation passed")
+
+# AX equipment is sourced from the exact active Loadout tracker, not
+# imported plans, target scans, prior ships or the retained mothership.
+from combat_frame import project_ax_equipment
+from ax_equipment import classify
+ax_inv=ShipInventory()
+ax_start=datetime.now(timezone.utc)-timedelta(seconds=20)
+def ax_at(n):return (ax_start+timedelta(seconds=n)).isoformat()
+def ax_event(n,kind,**kwargs):
+    ax_inv.observe({"timestamp":ax_at(n),"event":kind,**kwargs},"Synthetic")
+ax_event(0,"LoadGame",Commander="Synthetic",Ship="typex",ShipID=88)
+ax_modules=[
+    {"Slot":"MediumHardpoint1","Item":"$Hpt_Guardian_GaussCannon_Fixed_Medium;"},
+    {"Slot":"MediumHardpoint2","Item":"hpt_guardian_gausscannon_fixed_medium"},
+    {"Slot":"LargeHardpoint1","Item":"hpt_atmulticannon_fixed_large_v2"},
+    {"Slot":"LargeHardpoint2","Item":"hpt_multicannon_fixed_large"},
+    {"Slot":"TinyHardpoint1","Item":"hpt_causticsinklauncher_turret_tiny"},
+    {"Slot":"TinyHardpoint2","Item":"hpt_antiunknownshutdown_tiny"},
+    {"Slot":"TinyHardpoint3","Item":"hpt_xenoscanner_basic_tiny"},
+    {"Slot":"Slot01_Size3","Item":"int_repairer_size3_class5"},
+    {"Slot":"Slot02_Size3","Item":"int_guardianmodulereinforcement_size3_class1"},
+    {"Slot":"TinyHardpoint4","Item":"hpt_atmulticannon_fake_unknown"},
+]
+ax_event(1,"Loadout",Ship="typex",ShipID=88,ShipName="AX test ship",CargoCapacity=12,Modules=ax_modules)
+def ax_snapshot(n,**changes):
+    return {**surface_snapshot,"observation":{"commander":"Synthetic","timestamp":ax_at(n),"system":"Diaba"},
+        "inventory":ax_inv.snapshot(),"shipEngineering":ax_inv.ship_engineering.snapshot(),
+        "hudObservation":{"loadAt":ax_at(0),"dashboardInvalidatedAt":ax_at(0)},
+        "dashboard":{"status":"observed","timestamp":ax_at(n),"Flags":(1<<24)|(1<<6),"Flags2":0},
+        **changes}
+ax_snap=ax_snapshot(2)
+ax_state=project_state(ax_snap,"ax-test")
+fitted=ax_state["axEquipment"]
+assert fitted["shipId"]==88 and fitted["shipName"]=="AX test ship"
+assert fitted["groups"]=={
+    "offense":[{"name":"Enhanced AX Multi-cannon","count":1},{"name":"Guardian Gauss Cannon","count":2}],
+    "defense":[{"name":"Caustic Sink Launcher","count":1},{"name":"Guardian Module Reinforcement","count":1},
+               {"name":"Shutdown Field Neutraliser","count":1}],
+    "special":[{"name":"Auto Field-Maintenance Unit","count":1},{"name":"Xeno Scanner","count":1}]}
+assert "shipEngineering" not in ax_state and "rows" not in fitted
+bridge_ax=HudBridge(port=0)
+ax_url=bridge_ax.start()
+try:
+    bridge_ax.publish(ax_snap)
+    from urllib.request import urlopen
+    with urlopen(ax_url+"/v1/state",timeout=2) as reply:
+        public_ax=json.load(reply)
+    assert public_ax["axEquipment"]==fitted and "shipEngineering" not in public_ax
+finally:
+    bridge_ax.close()
+
+ax_frame=project_ax_equipment(ax_state)
+assert ax_frame["mode"]=="AX" and ax_frame["state"]=="FITTED" and ax_frame["hardpointsDeployed"] is True
+assert ax_frame["groups"]==fitted["groups"] and "shipId" not in ax_frame
+# Losing a live Status does not clear the still-qualified fitted loadout.
+assert "hardpointsDeployed" not in project_ax_equipment({**ax_state,"status":None})
+stale={**ax_state,"status":{**ax_state["status"],"timestamp":(ax_start-timedelta(minutes=5)).isoformat()}}
+assert "hardpointsDeployed" not in project_ax_equipment(stale)
+wrong={**ax_state,"status":{**ax_state["status"],"systemAddress":"456"}}
+assert "hardpointsDeployed" not in project_ax_equipment(wrong)
+assert project_ax_equipment({**ax_state,"ship":{**ax_state["ship"],"shipId":89}}) is None
+assert project_ax_equipment({**ax_state,"source":"edmc"}) is None
+for field,value in (("shipId",99),("hull","anaconda"),("status","review")):
+    source={**ax_snap["shipEngineering"],field:value}
+    assert project_state({**ax_snap,"shipEngineering":source},"ax-test")["axEquipment"] is None
+assert project_state({**ax_snap,"shipEngineering":None},"ax-test")["axEquipment"] is None
+assert project_state({**ax_snap,"inventory":{**ax_snap["inventory"],"inSrv":True}},"ax-test")["axEquipment"] is None
+assert classify("hpt_atmulticannon_fake_unknown") is None
+ax_event(3,"ModuleSell",Slot="MediumHardpoint1",SellItem="hpt_guardian_gausscannon_fixed_medium")
+assert project_state(ax_snapshot(4),"ax-test")["axEquipment"] is None
+# New complete loadout restores current fitted equipment, including no
+# recognized AX equipment; an absent loadout remains unknown instead.
+ax_event(5,"Loadout",Ship="typex",ShipID=88,Modules=[{"Slot":"MediumHardpoint1","Item":"hpt_multicannon_fixed_medium"}])
+none=project_state(ax_snapshot(6),"ax-test")["axEquipment"]
+assert none is not None and all(not v for v in none["groups"].values())
+ax_event(7,"ShipyardSwap",ShipID=89)
+assert project_state(ax_snapshot(8),"ax-test")["axEquipment"] is None
+print("AX fitted loadout: exact known equipment, active ship, live hardpoint association, zero fittings, invalidation and local-only projection passed")
