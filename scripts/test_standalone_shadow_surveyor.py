@@ -407,8 +407,8 @@ with TemporaryDirectory() as tmp:
 print("HUD persistent expedition controls, local headers and stale-context rejection passed")
 
 
-# Live mining session: historical quantities stay excluded, ship cargo and
-# SRV pickups remain distinct, and market estimates require a valid quote.
+# Current-game mining: recovered quantities are display-only; the durable
+# tracker excludes replay, cargo/pickups remain distinct, quotes are qualified.
 from mining_session import MiningSession,hold_from_inventory
 from hud_bridge import project_state
 with TemporaryDirectory() as tmp:
@@ -423,14 +423,16 @@ with TemporaryDirectory() as tmp:
     shadow=ss.ShadowSurveyor()
     try:
         reader=JournalReader(directory,shadow_surveyor=shadow)
-        assert reader.poll()["miningSession"]["status"]=="waiting"
+        initial=reader.poll()["miningSession"]
+        assert initial["refinedTons"]==90 and initial["recoveredFromJournal"] and reader.mining.session is None
         append_event("MiningRefined",Type="platinum",Count=2)
         append_event("Cargo",Vessel="Ship",Count=12,Inventory=[{"Name":"platinum","Count":2},{"Name":"drones","Count":10}])
         _,snap=Desktop.read(reader,directory)
         m=snap["miningSession"]
-        assert m["refinedTons"]==2 and m["hold"]["free"]==88 and m["hold"]["limpets"]==10
-        assert project_state(snap,"fixture")["miningSession"]["refinedTons"]==2
-        assert reader.poll()["miningSession"]["refinedTons"]==2
+        assert m["refinedTons"]==92 and m["hold"]["free"]==88 and m["hold"]["limpets"]==10
+        assert project_state(snap,"fixture")["miningSession"]["refinedTons"]==92
+        assert reader.poll()["miningSession"]["refinedTons"]==92
+        assert reader.mining.snapshot(None,datetime.now(timezone.utc).timestamp())["refinedTons"]==2
         # Loadout shows the actual large-hangar family, not a claimed exact SRV.
         loadout={"Ship":"sidewinder","ShipID":42,"CargoCapacity":100}
         append_event("Loadout",**loadout,Modules=[{"Slot":"Slot08_Size4","Item":"int_mkiilargebuggybay_size4_class3_free","On":True}])
@@ -441,7 +443,7 @@ with TemporaryDirectory() as tmp:
         assert project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]["surfaceMiningEquipment"]=="rhino_observed"
         append_event("CollectCargo",Type="gold",Count=1)
         m=reader.poll()["miningSession"]
-        assert m["refinedTons"]==2 and m["surfacePickups"][0]["count"]==1
+        assert m["refinedTons"]==92 and m["surfacePickups"][0]["count"]==1
         append_event("DockSRV")
         assert project_state(Desktop.read(reader,directory)[1],"fixture")["ship"]["surfaceMiningEquipment"]=="rhino_observed"
         append_event("Loadout",**loadout,Modules=[{"Item":"int_buggybay_size2_class2"}])
