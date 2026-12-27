@@ -5524,7 +5524,7 @@ el("surveyorLogLimit").onchange=async function(){
     renderSurveyorControls();
   }
 };
-el("axOverlayOptions").onclick=openAxOverlayOptions;
+el("axOverlayOptions").onclick=function(){openAxOverlayOptions()};
 el("advancedSelected").onclick=function(){advancedShowAll=false;renderAdvancedLayout()};
 el("advancedAll").onclick=function(){advancedShowAll=true;renderAdvancedLayout()};
 el("advancedOpenStudio").onclick=function(){updateAdvancedLayout("studio")};

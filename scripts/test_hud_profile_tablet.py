@@ -110,7 +110,8 @@ with TemporaryDirectory() as tmp:
             page.wait_for_function("document.getElementById('combatButton').classList.contains('active')")
             assert page.locator("#overlayOptions").evaluate("(e)=>!e.open")
             assert page.locator("#hudNotes").count() == 1
-            assert page.locator("#combatPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == COMBAT
+            assert page.locator("#combatPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == ["axEquipmentCard", *COMBAT]
+            assert page.locator("#axEquipmentCard").is_hidden()
             assert page.locator("#explorationPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == EXPLORATION
 
             def profile(name):
@@ -205,6 +206,40 @@ with TemporaryDirectory() as tmp:
                 profile("surface")
                 assert page.locator("#miningBrowserCard").is_visible()
                 assert app.layout_snapshot() == layout, "Profile controller changed overlay preferences"
+            # Exercise the actual AX card on all tablet/phone widths using the
+            # same projection as the Advanced candidate. Preserve the above
+            # Combat and Exploration checks rather than loosening card order.
+            sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+            from advanced_controller import attach_ax_equipment
+            base_state=app.controller_state
+            app.controller_state=lambda:attach_ax_equipment(base_state())
+            stamp=datetime.now(timezone.utc).isoformat()
+            with app.lock:
+                app.snapshot.data={**scout,"source":"standalone-scout-hud-compatibility",
+                    "supportedCapabilities":["axEquipment"],
+                    "ship":{"shipId":99,"type":"Chieftain","name":"Fixture Long Range AX Challenger"},
+                    "axEquipment":{"shipId":99,"shipType":"Chieftain","shipName":"Fixture Long Range AX Challenger","observedAt":stamp,
+                        "groups":{"offense":[{"name":"Guardian Gauss Cannon","count":4}],
+                                  "defense":[{"name":"Caustic Sink Launcher","count":2},{"name":"Shutdown Field Neutraliser","count":1}],
+                                  "special":[{"name":"Enhanced Xeno Scanner","count":1}]}}}
+            page.locator("#axButton").click()
+            page.wait_for_function("document.getElementById('axEquipmentGroups').textContent.includes('Guardian Gauss Cannon')")
+            assert page.locator("#combatLoadoutCard").is_hidden()
+            assert page.locator("#combatLoadoutIntelCard").is_hidden()
+            assert page.locator("#combatBountyCard").is_hidden()
+            assert page.locator("#axHardpoints").inner_text()=="Not observed"
+            for width in WIDTHS:
+                page.set_viewport_size({"width":width,"height":1024})
+                card=page.locator("#axEquipmentCard")
+                assert card.is_visible() and card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
+                assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1")
+                if SCREENSHOTS:
+                    page.evaluate("scrollTo(0,0)")
+                    card.screenshot(path=str(SCREENSHOTS/f"ax-{width}.png"))
+            assert app.layout_snapshot()==layout
+            profile("combat")
+            assert page.locator("#axEquipmentCard").is_hidden()
+            assert page.locator("#combatLoadoutCard").is_visible()
             page.locator("#saveHudNotes").click()
             page.wait_for_function("document.getElementById('notesNotice').textContent==='Saved'")
             assert app.notes_text() == "Unsaved layout test note"
