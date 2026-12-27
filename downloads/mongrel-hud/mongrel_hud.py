@@ -5778,15 +5778,15 @@ class MongrelHudApp:
             return "callsign:" + callsign
         return "generic"
 
-    def _voice_profile_options(self) -> list[dict[str, Any]]:
-        profiles = self._carrier_profiles_for_voice()
-        owner = self._owner_carrier_for_voice()
+    def _voice_profile_options(self, *, observation: dict[str, Any] | None = None, current: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        profiles = self._carrier_profiles_for_voice(observation=observation)
+        owner = self._owner_carrier_for_voice(observation=observation)
         if owner and not any(str(row.get("marketId") or "") == str(owner.get("carrierId") or "") for row in profiles):
             profiles.append({
                 "marketId": owner.get("carrierId"), "name": owner.get("name") or "Own carrier",
                 "callsign": owner.get("callsign"), "relationship": "owner", "registered": False,
             })
-        current = self.carrier_voice_context()
+        current = self.carrier_voice_context(observation=observation) if current is None else current
         if current.get("active") and self._carrier_voice_profile_key(current) not in {self._carrier_voice_profile_key(row) for row in profiles}:
             profiles.append(current)
         choices, seen = [], set()
@@ -5802,12 +5802,12 @@ class MongrelHudApp:
             })
         return choices
 
-    def _carrier_profile_by_key(self, key: str) -> dict[str, Any] | None:
-        profile = self.carrier_voice_context()
+    def _carrier_profile_by_key(self, key: str, *, observation: dict[str, Any] | None = None, current: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        profile = self.carrier_voice_context(observation=observation) if current is None else current
         if key == self._carrier_voice_profile_key(profile):
             return profile
-        owner = self._owner_carrier_for_voice()
-        for candidate in self._carrier_profiles_for_voice():
+        owner = self._owner_carrier_for_voice(observation=observation)
+        for candidate in self._carrier_profiles_for_voice(observation=observation):
             if key == self._carrier_voice_profile_key(candidate):
                 return candidate
         if owner and key == self._carrier_voice_profile_key({
@@ -5819,18 +5819,18 @@ class MongrelHudApp:
             }
         return None
 
-    def _voice_key_is_owner(self, key: str) -> bool:
+    def _voice_key_is_owner(self, key: str, *, observation: dict[str, Any] | None = None, current: dict[str, Any] | None = None) -> bool:
         # Legacy HUDs may start without Scout carrier identity. Preserve that
         # unbound local profile only until a named carrier becomes available.
         if key == "generic":
-            context = self.carrier_voice_context()
-            return not context.get("active") and not self._owner_carrier_for_voice()
-        owner = self._owner_carrier_for_voice()
+            context = self.carrier_voice_context(observation=observation) if current is None else current
+            return not context.get("active") and not self._owner_carrier_for_voice(observation=observation)
+        owner = self._owner_carrier_for_voice(observation=observation)
         if not owner:
             return False
         owned_id = str(owner.get("carrierId") or "")
         owned_callsign = self._carrier_callsign(owner.get("callsign"))
-        profile = self._carrier_profile_by_key(key)
+        profile = self._carrier_profile_by_key(key, observation=observation, current=current)
         if not profile:
             return False
         return (
@@ -5839,21 +5839,21 @@ class MongrelHudApp:
             bool(owned_callsign) and self._carrier_callsign(profile.get("callsign")) == owned_callsign
         )
 
-    def voice_settings_snapshot(self, carrier_key: str = "") -> dict[str, Any]:
-        key = carrier_key or self._carrier_voice_profile_key(self.carrier_voice_context())
-        profile = self._carrier_profile_by_key(key)
+    def voice_settings_snapshot(self, carrier_key: str = "", *, observation: dict[str, Any] | None = None, current: dict[str, Any] | None = None) -> dict[str, Any]:
+        key = carrier_key or self._carrier_voice_profile_key(self.carrier_voice_context(observation=observation) if current is None else current)
+        profile = self._carrier_profile_by_key(key, observation=observation, current=current)
         with self.store.lock:
             profiles = self.store.data.get("voiceProfiles")
             local = profiles.get(key) if isinstance(profiles, dict) else None
             if isinstance(local, dict):
                 settings = normalized_voice_settings(local)
-            elif self._voice_key_is_owner(key):
+            elif self._voice_key_is_owner(key, observation=observation, current=current):
                 # The existing 0.17.0 voice state remains the Pneuma profile.
                 # It must never leak into Canine or another member's carrier.
                 settings = normalized_voice_settings(self.store.data.get("voice"))
             else:
                 settings = default_voice_settings()
-                state = self.scout_state()
+                state = self.scout_state() if observation is None else observation
                 feed = state.get("siteFeed") if isinstance(state.get("siteFeed"), dict) else {}
                 libraries = feed.get("carrierDialogue") if isinstance(feed.get("carrierDialogue"), dict) else {}
                 published = libraries.get(profile.get("id")) if isinstance(profile, dict) else None
@@ -6006,13 +6006,13 @@ class MongrelHudApp:
             }
         return _normalized_voice_identity(identity)
 
-    def _owner_carrier_for_voice(self) -> dict[str, Any]:
-        state = self.scout_state()
+    def _owner_carrier_for_voice(self, *, observation: dict[str, Any] | None = None) -> dict[str, Any]:
+        state = self.scout_state() if observation is None else observation
         owner = state.get("ownerCarrier")
         return dict(owner) if isinstance(owner, dict) else {}
 
-    def _carrier_profiles_for_voice(self) -> list[dict[str, Any]]:
-        state = self.scout_state()
+    def _carrier_profiles_for_voice(self, *, observation: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        state = self.scout_state() if observation is None else observation
         feed = state.get("siteFeed") if isinstance(state.get("siteFeed"), dict) else {}
         rows = feed.get("carriers") if isinstance(feed.get("carriers"), list) else []
         return [dict(row) for row in rows if isinstance(row, dict)]
@@ -6051,17 +6051,17 @@ class MongrelHudApp:
                 return row
         return None
 
-    def _carrier_profile_for_ref(self, value: Any) -> dict[str, Any] | None:
+    def _carrier_profile_for_ref(self, value: Any, *, observation: dict[str, Any] | None = None) -> dict[str, Any] | None:
         if not isinstance(value, dict):
             return None
-        owner = self._owner_carrier_for_voice()
+        owner = self._owner_carrier_for_voice(observation=observation)
         owner_id = str(owner.get("carrierId") or "")
         candidate_id = str(value.get("marketId") or value.get("carrierId") or "")
         relationship = str(value.get("relationship") or "").casefold()
         candidate_name = str(value.get("stationName") or value.get("name") or "")
         candidate_callsign = self._carrier_callsign(candidate_name)
 
-        profiles = self._carrier_profiles_for_voice()
+        profiles = self._carrier_profiles_for_voice(observation=observation)
         matched = None
         if candidate_id:
             matched = next((row for row in profiles if str(row.get("marketId") or "") == candidate_id), None)
@@ -6084,7 +6084,7 @@ class MongrelHudApp:
                 "marketId": candidate_id or owner_id,
                 "callsign": self._carrier_callsign(owner.get("callsign") or candidate_name),
                 "name": str(owner.get("name") or candidate_name or owner.get("callsign") or "Own carrier"),
-                "commanderName": str(self.scout_state().get("commander") or ""),
+                "commanderName": str((self.scout_state() if observation is None else observation).get("commander") or ""),
                 "official": False,
                 "relationship": "owner",
                 "personality": "personal",
@@ -6118,14 +6118,14 @@ class MongrelHudApp:
         carrier = event.get("carrier")
         return self._carrier_profile_for_ref(carrier) if isinstance(carrier, dict) else None
 
-    def carrier_voice_context(self) -> dict[str, Any]:
-        state = self.scout_state()
+    def carrier_voice_context(self, *, observation: dict[str, Any] | None = None) -> dict[str, Any]:
+        state = self.scout_state() if observation is None else observation
         refs = []
         instance = state.get("instanceDestination")
         station = state.get("station")
         docking = state.get("docking") if isinstance(state.get("docking"), dict) else {}
         for value in (instance, station, docking.get("station")):
-            profile = self._carrier_profile_for_ref(value)
+            profile = self._carrier_profile_for_ref(value, observation=observation)
             if profile:
                 profile["active"] = True
                 return profile
@@ -6138,7 +6138,7 @@ class MongrelHudApp:
                 "stationName": owner.get("callsign") or owner.get("name"),
                 "stationType": "Fleet Carrier",
                 "relationship": "owner",
-            })
+            }, observation=observation)
             if profile:
                 profile["active"] = False
                 return profile
@@ -10321,6 +10321,30 @@ class MongrelHudApp:
                 self.data_display_cache.pop(next(iter(self.data_display_cache)))
             return project_display_bgs(response,scout,name,address,target)
 
+    def _controller_voice_fields(self, observation: dict[str, Any]) -> dict[str, Any]:
+        # Controller response only: observation is already detached under the
+        # Scout lock. Resolve the carrier and choices once from that observation.
+        # Commands and PA events omit these parameters and still resolve live state.
+        current = self.carrier_voice_context(observation=observation)
+        options = self._voice_profile_options(observation=observation, current=current)
+        voice = self.voice_settings_snapshot(observation=observation, current=current)
+        profiles = {
+            row["key"]: self.voice_settings_snapshot(row["key"], observation=observation, current=current)
+            for row in options
+        }
+        with self.store.lock:
+            local_keys = list((self.store.data.get("voiceProfiles") or {}).keys())
+        return {
+            "voice": voice,
+            "voiceProfileOptions": options,
+            "voiceProfiles": profiles,
+            # Keep returned carrier fields detached from the response's Scout
+            # section as well; copy only the narrow carrier records, not Scout.
+            "carrierVoiceContext": json.loads(json.dumps({**current, "key": self._carrier_voice_profile_key(current)})),
+            "localVoiceProfileKeys": local_keys,
+            "carrierProfiles": json.loads(json.dumps(self._carrier_profiles_for_voice(observation=observation))),
+        }
+
     def controller_state(self) -> dict[str, Any]:
         with self.lock:
             state = self.scout_state()
@@ -10394,15 +10418,10 @@ class MongrelHudApp:
             "discoveryLogLimit": self.discovery_log_limit(),
             "targetDirectorSettings": self.target_director_settings(),
             "miningCompassMode": self.mining_compass_mode(),
-            "voice": self.voice_settings_snapshot(),
-            "voiceProfileOptions": self._voice_profile_options(),
-            "voiceProfiles": {row["key"]:self.voice_settings_snapshot(row["key"]) for row in self._voice_profile_options()},
+            **self._controller_voice_fields(state),
             "voiceStatus": self.voice_status_snapshot(),
             "voiceCatalog": self.voice_catalog_snapshot(),
             "voicePack": self.voice_pack_status_snapshot(),
-            "carrierVoiceContext": {**self.carrier_voice_context(), "key":self._carrier_voice_profile_key(self.carrier_voice_context())},
-            "localVoiceProfileKeys": list((self.store.data.get("voiceProfiles") or {}).keys()),
-            "carrierProfiles": self._carrier_profiles_for_voice(),
             "siteFeed": state.get("siteFeed") if isinstance(state.get("siteFeed"), dict) else None,
             "siteFeedStatus": state.get("siteFeedStatus") if isinstance(state.get("siteFeedStatus"), dict) else None,
             "renderErrors": [
