@@ -109,6 +109,19 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .exp-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .exp-metrics .label{font-size:10px;letter-spacing:.035em}
 .exp-metrics .bio-metric strong[data-detected="true"]{color:var(--green);text-shadow:0 0 10px #88e2c055}
+/* A single confirmation cue over the existing instrument; never changes its fit. */
+#expFss:not(:empty){color:var(--green);font-weight:700;letter-spacing:.09em}
+#scanCompletion{position:absolute;inset:1px;z-index:3;display:grid;place-items:center;
+  pointer-events:none;overflow:hidden;border-radius:inherit;color:var(--green)}
+#scanCompletion .scan-completion-bg{position:absolute;inset:0;background:linear-gradient(145deg,#0d2636f5,#091923ee);
+  box-shadow:inset 0 0 0 1px var(--green),inset 0 0 32px #88e2c016;border-radius:inherit}
+#scanCompletion .scan-completion-sweep{position:absolute;height:2px;left:10%;right:10%;top:0;
+  background:linear-gradient(90deg,transparent,var(--green),transparent);box-shadow:0 0 10px #88e2c055}
+#scanCompletion .scan-completion-word{position:relative;font-size:clamp(14px,5.5vw,24px);
+  font-weight:750;letter-spacing:.12em;white-space:nowrap;text-shadow:0 0 13px #88e2c055}
+#scanCompletion .scan-completion-word::before,#scanCompletion .scan-completion-word::after{
+  content:"";display:block;height:1px;background:linear-gradient(90deg,transparent,currentColor,transparent);margin:7px 0}
+
 /* Exobiology is a passive HUD, not a scrollable document. The native
    fitter verifies the complete layout before showing this window. */
 [aria-label="Exobiology preview"]{padding:7px 10px;font-size:12px;line-height:1.15;font-variant-numeric:tabular-nums}
@@ -230,6 +243,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div class="rule"><div class="row"><span class="label">EXPEDITION</span><span class="detail" id="expSession">UNAVAILABLE</span></div>
 <div class="row"><span class="label">SCAN &amp; MAP GAINS (EST.)</span><strong id="expTotal">—</strong></div>
 <div class="detail" id="expCounts">—</div></div>
+<div id="scanCompletion" hidden aria-hidden="true"><div class="scan-completion-bg"></div><div class="scan-completion-sweep"></div><div class="scan-completion-word">SCAN COMPLETE</div></div>
 </section>
 <section class="panel" aria-label="Exobiology preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3c0 12 16 14 16 26M24 3C24 15 8 17 8 29M9 7h14M12 12h8M12 20h8M9 25h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><div class="kicker">MONGREL // SURVEY</div><h1>EXOBIOLOGY</h1></div><span class="status" id="bioState">OFFLINE</span></header>
@@ -406,7 +420,60 @@ const range=(r,a,b)=>count(r?.[a])&&count(r?.[b])?(r[a]===r[b]?money(r[a]):fmt(r
 const label=v=>typeof v==="string"&&v.length?v:"—";
 const session=e=>e?.active===true?"ACTIVE":e?.active===false?"NOT STARTED":"UNAVAILABLE";
 let prev=null,prevRosterKey=null;const seenBanners=new Set();
-function renderSurveyInstruments(frame){
+// Only a same-system live incomplete -> explicitly complete observation is
+// a new milestone. Scout may omit the completion flag before FSSAllBodiesFound;
+// arm on qualified incomplete coverage, not an absent flag by itself.
+// Initial, historical and reconnect state is a static label.
+const completedScanScopes=new Set();
+let scanPending=null,scanPlaying=null;
+function scanMotionAllowed(){
+ const mode=document.documentElement.dataset.motion;
+ return mode==="on"||(mode!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+function stopScanCompletion(){
+ const old=scanPlaying;scanPlaying=null;
+ if(old)for(const a of old)a.cancel();
+ $("scanCompletion").hidden=true;
+}
+function prepareScanCompletion(scope,fss){
+ if(!scope||fss!==true||scope!==prev?.scope){
+   scanPending=null;stopScanCompletion();
+ }
+ if(scope&&fss===true&&!completedScanScopes.has(scope)){
+   if(prev?.scope===scope&&prev.scanArmed)scanPending={scope,expires:performance.now()+4000};
+   completedScanScopes.add(scope);
+   if(completedScanScopes.size>128)completedScanScopes.delete(completedScanScopes.values().next().value);
+ }
+ if(!scanMotionAllowed())stopScanCompletion();
+}
+function scanCompletionPending(){
+ if(scanPending&&performance.now()>scanPending.expires)scanPending=null;
+ return !!scanPending;
+}
+function presentScanCompletion(){
+ if(!scanCompletionPending())return "none";
+ if(!scanMotionAllowed()){scanPending=null;stopScanCompletion();return "reduced-motion"}
+ const layer=$("scanCompletion"),panel=layer.parentElement;
+ if(document.visibilityState==="hidden"||panel.hidden||panel.getBoundingClientRect().width<=24)return "waiting";
+ stopScanCompletion();layer.hidden=false;
+ const word=layer.querySelector(".scan-completion-word"),bg=layer.querySelector(".scan-completion-bg"),sweep=layer.querySelector(".scan-completion-sweep");
+ const r=word.getBoundingClientRect(),dest=$("expFss").getBoundingClientRect(),bounds=layer.getBoundingClientRect();
+ if(r.width<=0||dest.width<=0||bounds.height<=24){layer.hidden=true;return "waiting"}
+ const scale=Math.max(.5,Math.min(2.2,(bounds.width-18)/r.width,(bounds.height-18)/Math.max(r.height,1)));
+ const endScale=Math.min(1,dest.width/r.width);
+ const dx=dest.left+dest.width/2-r.left-r.width/2,dy=dest.top+dest.height/2-r.top-r.height/2;
+ const start="scale("+scale+")",end="translate("+dx+"px,"+dy+"px) scale("+endScale+")";
+ const duration=2400;
+ const cue=word.animate([{opacity:.5,transform:start},{opacity:1,transform:start,offset:.18},
+   {opacity:1,transform:start,offset:.70},{opacity:0,transform:end}],{duration,fill:"both",easing:"ease-in-out"});
+ const backdrop=bg.animate([{opacity:0},{opacity:.96,offset:.15},{opacity:.96,offset:.70},{opacity:0}],{duration,fill:"both"});
+ const line=sweep.animate([{opacity:0,transform:"translateY(0)"},{opacity:.7,offset:.18},
+   {opacity:0,transform:"translateY("+Math.max(0,bounds.height-2)+"px)",offset:.7},{opacity:0}],{duration,fill:"both"});
+ const playing=[cue,backdrop,line];scanPlaying=playing;scanPending=null;
+ cue.finished.then(()=>{if(scanPlaying===playing)stopScanCompletion()},()=>{});
+ return "animated";
+}
+function renderSurveyInstruments(frame,deferScanCompletion=false){
  const s=frame?.connected===true&&frame.survey?.verifiedSystem===true?frame.survey:null;
  const o=s?.overview,b=s?.biology,e=s?.expedition,eb=e?.active===true?e.exobiology:null;
  const live=!!s&&!s.historicalOnly;
@@ -416,6 +483,7 @@ function renderSurveyInstruments(frame){
  put("expState",state);put("expSystem",label(s?.system));
  put("expKnown",o?n(o.known)+" / "+n(o.reported):"—");put("expScanned",n(o?.scanned));put("expMapped",n(o?.mapped));
  const pct=count(o?.known)&&count(o?.reported)&&o.reported>0&&o.known<=o.reported?100*o.known/o.reported:null;
+ prepareScanCompletion(scope,o?.fssComplete);
  $("expMeter").hidden=pct===null;$("expMeter").dataset.met=String(o?.fssComplete===true);
  $("expFill").style.setProperty("transition",same&&prev.pct!==null&&pct!==null?"width 320ms ease-out":"none","important");$("expFill").style.width=(pct??0)+"%";
  put("expFss",o?.fssComplete===true?"FSS COMPLETE":"");put("expBioWorlds",n(o?.bioWorlds));$("expBioWorlds").dataset.detected=String(count(o?.bioWorlds)&&o.bioWorlds>0);
@@ -489,7 +557,10 @@ function renderSurveyInstruments(frame){
  const more=Math.max(0,(disc?.count??events.length)-events.length);
  put("logMore",more?"+"+fmt(more)+" earlier events":"");
 
- prev=scope?{scope,pct,bioScope,samples,nearest,disc:!!disc}:null;
+ const scanArmed=o?.fssComplete!==true&&
+   (o?.fssComplete===false||(pct!==null&&pct<100)||(prev?.scope===scope&&prev.scanArmed===true));
+ prev=scope?{scope,pct,bioScope,samples,nearest,disc:!!disc,scanArmed}:null;
+ if(!deferScanCompletion)presentScanCompletion();
 }
 window.renderSurveyInstruments=renderSurveyInstruments;
 window.surveyInstrumentFixture={schema:1,connected:true,survey:{verifiedSystem:true,system:"Synuefe EN-H d11-96",historicalOnly:false,overview:{known:14,reported:21,scanned:12,mapped:3,estimate:4650000,bioWorlds:2,fssComplete:false},biology:{body:"Synuefe EN-H d11-96 4",focus:"surface",signals:3,species:"Stratum Tectonicas",samples:2,baseEstimate:19010800,requiredMeters:500,nearestMeters:320,nearestBearing:270,roster:[{genus:"Stratum",species:"Stratum Tectonicas",status:"sampling",coverage:"identified_species",minBase:19010800,maxBase:19010800},{genus:"Bacterium",status:"genus_confirmed",coverage:"partial_habitat_catalog",minBase:1000000,maxBase:4000000}]},bodyIntel:{name:"Synuefe EN-H d11-96 4",focus:"surface",planetClass:"High metal content body",landable:true,personallyScanned:true,personallyMapped:false,gravityG:0.42,temperatureK:189,distanceLs:420,atmosphere:"Thin carbon dioxide atmosphere",bioSignals:3,currentValue:91000,mappingGainMin:250000,mappingGainMax:320000},discoveries:{banner:{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3},events:[{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3}],log:[{kind:"hmc_bio",name:"Synuefe EN-H d11-96 4",timestamp:"2026-12-19T21:00:00+00:00",signals:3},{kind:"first_discovery_body",name:"Synuefe EN-H d11-96 3",timestamp:"2026-12-19T20:59:00+00:00"}],count:2,valuable:{name:"Synuefe EN-H d11-96 4",dssGainMin:250000,dssGainMax:320000}},expedition:{active:true,startedAt:"2026-12-19T20:00:00+00:00",estimate:12500000,countedScans:42,countedMaps:9,exobiology:{completedSpecies:4,estimatedBase:25000000,potentialFirstLoggedBonus:100000000,confirmedVistaSales:1200000,uncertainValues:1}}}};

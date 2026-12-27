@@ -1050,6 +1050,7 @@ with tempfile.TemporaryDirectory() as directory:
     cfg=defaults();cfg["enabled"]=True
     for i,key in enumerate(survey_keys):
         cfg=replace_panel(cfg,"exploration",key,{"visible":True,"x":.03+(i%2)*.48,"y":.03+(i//2)*.48,"width":.46,"height":.46,"scale":.75})
+    cfg=replace_panel(cfg,"exploration","explorationSummary",{"motion":"on"})
     screen=qt.primaryScreen().availableGeometry()
     cfg=replace_panel(cfg,"exploration","dss",{"visible":True,"x":.53,"y":.50,"width":min(.46,365/screen.width()),"height":min(.46,338/screen.height()),"scale":1.25})
     cfg=replace_panel(cfg,"exploration","exobiology",{"width":min(.46,365/screen.width()),"height":min(.46,338/screen.height()),"scale":1.25})
@@ -1079,6 +1080,18 @@ with tempfile.TemporaryDirectory() as directory:
         print(json.dumps({"event":"combined_director_regression","mapping":3,"biology":3,"zoom":first["zoom"],"full_modes":True}),flush=True)
         send(survey_payload)
         wait("explorationSummary_frame",visible=True,expTotal="~12,500,000 Cr",expKnown="14 / 21",expBioWorlds="1")
+        # Explicit FSS completion, rather than the body-count ratio, triggers
+        # one native cue after successful fitting and visibility.
+        fss=deepcopy(survey_payload);fss["survey"]["overview"].update(known=21,fssComplete=True)
+        send(fss)
+        wait("explorationSummary_frame",visible=True,expFss="FSS COMPLETE",scanCompletionPending=True)
+        wait("scan_completion",status="animated",visible=True,ghost=False)
+        fss["survey"]["overview"]["estimate"]+=1
+        send(fss)
+        wait("explorationSummary_frame",visible=True,expFss="FSS COMPLETE",scanCompletionPending=False)
+        send(survey_payload)
+        wait("explorationSummary_frame",visible=True,expFss="")
+
         initial=wait("exobiology_frame",visible=True,bioSold="1,200,000 Cr",bioSamples="1 / 3",bioBearing="BEARING 270° · NORTH REF",bioRosterCount=2,bioScrollbars=False,fits=True)
         stable_zoom=initial["bioZoom"]
         wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High Metal Content Body")
