@@ -172,7 +172,7 @@ main.deck-wide .controller-tabs button{min-height:44px;font-size:.82rem;padding:
 .deck-toolbar h2{margin:0;font-size:.9rem;letter-spacing:.11em;color:var(--accent)}
 .deck-tools{display:flex;gap:6px}
 .deck-tools button,.deck-profiles button{border:1px solid #365867;border-radius:8px;background:#11232f;color:var(--text);font-weight:800;font-size:.78rem;min-height:44px;padding:5px 10px;touch-action:manipulation}
-.deck-profiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0}
+.deck-profiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:9px 0}
 .deck-profiles button.active,.deck-tools button.active{background:#194352;color:#9eeeff;border-color:#8ce7ff}
 #deckSource{font-size:.75rem;margin:5px 0;overflow-wrap:anywhere}
 #deckNotice{font-size:.8rem;min-height:19px;margin:4px 0 8px}
@@ -663,8 +663,8 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 .director-list-row.cartographic .director-tag{color:#88e2c0}
 .director-list-row.biological .director-tag{color:#7bdcff}
 
-/* HUD Controller profile workspaces (only Combat and Exploration cards). */
-#hudTab>.profiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+/* HUD Controller profile workspaces. */
+#hudTab>.profiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 #hudTab>.profiles button{min-width:0;min-height:52px;padding:8px 6px;font-size:.82rem;letter-spacing:.025em;white-space:normal}
 .profile-dashboard{display:block;min-width:0}
 .profile-jumps{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 20px}
@@ -864,7 +864,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   <section id="deckTab" class="hidden">
     <div class="card"><div class="deck-toolbar"><h2>SHIP CONTROL PANEL</h2><div class="deck-tools"><button type="button" id="deckSync">SYNC BINDINGS</button><button type="button" id="deckEdit">EDIT MAPPINGS</button></div></div>
       <p class="layout-hint" id="deckSource">Read keyboard bindings from the active Elite presets.</p>
-      <div class="deck-profiles"><button type="button" id="deckNav">NAVIGATION</button><button type="button" id="deckCamera">CAMERA</button><button type="button" id="deckCombat">COMBAT</button></div>
+      <div class="deck-profiles"><button type="button" id="deckNav">NAVIGATION</button><button type="button" id="deckCamera">CAMERA</button><button type="button" id="deckCombat">COMBAT</button><button type="button" id="deckAX">AX</button></div>
       <p class="notice" id="deckNotice" role="status" aria-live="polite"></p>
       <div id="deckControls"></div>
       <p class="layout-hint">Tap to send one chord; hold UI arrows or tab buttons to scroll. Elite must be in the foreground. Sync after editing game bindings. Photo Setup is a one-shot camera sequence; begin in normal cockpit view. No automatic flight or combat sequences.</p>
@@ -1005,7 +1005,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </section>
 
   <section id="hudTab">
-    <div class="profiles"><button id="combatButton" data-profile="combat">COMBAT</button><button id="surfaceButton" data-profile="surface">SURFACE MINING</button><button id="navigationButton" data-profile="navigation">NAVIGATION</button><button id="explorationButton" data-profile="exploration">EXPLORATION</button></div>
+    <div class="profiles"><button id="combatButton" data-profile="combat">COMBAT</button><button id="surfaceButton" data-profile="surface">SURFACE MINING</button><button id="navigationButton" data-profile="navigation">NAVIGATION</button><button id="explorationButton" data-profile="exploration">EXPLORATION</button><button id="axButton" data-profile="ax">AX</button><button id="onfootButton" data-profile="onfoot">ON FOOT</button></div>
 
   <details class="overlay-options" id="overlayOptions">
     <summary class="overlay-options-button">
@@ -1268,6 +1268,17 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     </section>
   </section>
 
+  <section id="onfootPanel" class="hidden profile-dashboard">
+    <div class="card">
+      <h2>ON-FOOT STATUS</h2>
+      <div class="big" id="footContext">Waiting for Scout</div>
+      <div class="row"><span>Current system</span><strong id="footSystem">—</strong></div>
+      <div class="row"><span>Body</span><strong id="footBody">—</strong></div>
+      <div class="row"><span>Position</span><strong id="footPosition">—</strong></div>
+      <div class="row"><span>Danger</span><strong id="footDanger">—</strong></div>
+      <div class="row"><span>Observation age</span><strong id="footAge">—</strong></div>
+    </div>
+  </section>
   <section id="combatPanel" class="profile-dashboard">
     <nav class="profile-jumps" aria-label="Jump to section"><button type="button" data-profile-jump="combatEngagement" aria-controls="combatEngagement">Targets & bounties</button><button type="button" data-profile-jump="combatShip" aria-controls="combatShip">Ship & cargo</button><button type="button" data-profile-jump="combatLogistics" aria-controls="combatLogistics">Logistics</button><button type="button" data-profile-jump="combatSquadron" aria-controls="combatSquadron">Squadron</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button></nav>
     <section class="profile-group" id="combatEngagement" aria-label="Combat intelligence" tabindex="-1">
@@ -1697,10 +1708,10 @@ function deckGroup(title,css,content){return '<section class="deck-group '+css+'
 function deckGrid(actions){return '<div class="deck-grid">'+actions.map(deckButton).join("")+'</div>'}
 function renderDeck(){
   deckCancelInputs();
-  ["Navigation","Camera","Combat"].forEach(function(p,i){el(["deckNav","deckCamera","deckCombat"][i]).classList.toggle("active",deckProfile===p)});
+  ["Navigation","Camera","Combat","AX"].forEach(function(p,i){el(["deckNav","deckCamera","deckCombat","deckAX"][i]).classList.toggle("active",deckProfile===p)});
   setText(el("deckEdit"),deckEditing?"DONE EDITING":"EDIT MAPPINGS");
   el("deckEdit").classList.toggle("active",deckEditing);
-  var actions=deckActions.filter(function(a){return a.profile===deckProfile}),groups=[];
+  var actions=deckActions.filter(function(a){return a.profile===deckProfile||(deckProfile==="AX"&&a.profile==="Combat")}),groups=[];
   actions.forEach(function(a){if(!groups.includes(a.group))groups.push(a.group)});
   var markup;
   if(!deckEditing&&deckProfile==="Navigation"){
@@ -1735,6 +1746,21 @@ function renderDeck(){
   }
   el("deckControls").innerHTML=markup;
 }
+function onFootDisplay(scout,connected,now){
+  var missing={context:"Waiting for Scout",system:"—",body:"—",position:"—",danger:"—",age:"—"};
+  var status=scout&&scout.status||{},sys=scout&&scout.system||{};
+  var age=(now-Date.parse(String(status.timestamp||"")))/1000;
+  if(connected!==true||!Number.isFinite(age)||age<0||age>30||typeof status.onFoot!=="boolean")return missing;
+  var result={...missing,context:status.onFoot?"On foot":"Not on foot",age:Math.floor(age)+" s"};
+  if(!status.onFoot)return result;
+  result.context=status.onFootInHangar===true?"Hangar":status.onFootSocialSpace===true?"Social space":status.onFootInStation===true?"Station interior":status.onFootExterior===true?"Outside":status.onFootOnPlanet===true?"Planet surface":"On foot";
+  result.system=typeof sys.name==="string"&&sys.name.trim()?sys.name:"—";
+  result.body=typeof status.bodyName==="string"&&status.bodyName.trim()?status.bodyName:"—";
+  if(status.hasLatLong===true&&typeof status.latitude==="number"&&Number.isFinite(status.latitude)&&Math.abs(status.latitude)<=90&&typeof status.longitude==="number"&&Number.isFinite(status.longitude)&&Math.abs(status.longitude)<=180)
+    result.position=status.latitude.toFixed(5)+"°, "+status.longitude.toFixed(5)+"°";
+  result.danger=status.inDanger===true?"Danger reported":status.inDanger===false?"No danger flag":"—";
+  return result;
+}
 function deckApplyMappings(r){deckActions=r.actions||[];setText(el("deckSource"),r.source+" · "+deckActions.filter(function(a){return a.binding}).length+"/"+deckActions.length+" mapped");renderDeck()}
 async function readDeck(){
   deckCancelInputs();
@@ -1747,7 +1773,7 @@ async function readDeck(){
 function deckEnqueue(id,repeat){
   if(!deckCanSend())return false;
   var a=deckActions.find(function(v){return v.id===id});
-  if(!a||!a.binding||a.profile!==deckProfile)return false;
+  if(!a||!a.binding||(a.profile!==deckProfile&&!(deckProfile==="AX"&&a.profile==="Combat")))return false;
   // Repeats never wait in a queue. A new repeat is sent only after the
   // previous command returns and while the finger is still down.
   if(repeat&&(deckSending||deckQueue.length))return false;
@@ -1789,7 +1815,7 @@ function deckStartHold(button,pointerId){
   held.timer=setTimeout(repeat,deckHoldDelay);
   return true;
 }
-["deckNav","deckCamera","deckCombat"].forEach(function(id,i){el(id).onclick=function(){if(deckBusy)return;deckProfile=["Navigation","Camera","Combat"][i];renderDeck()}});
+["deckNav","deckCamera","deckCombat","deckAX"].forEach(function(id,i){el(id).onclick=function(){if(deckBusy)return;deckProfile=["Navigation","Camera","Combat","AX"][i];renderDeck()}});
 el("deckSync").onclick=readDeck;
 el("deckEdit").onclick=function(){if(deckBusy)return;deckEditing=!deckEditing;renderDeck()};
 el("deckControls").onpointerdown=function(e){
@@ -3659,7 +3685,7 @@ function renderAdvancedLayout(){
   if(!cfg)return;
   var sameProfile=cfg.profile===(state&&state.profile),ready=cfg.available===true&&sameProfile&&advancedControllerReachable;
   var editing=cfg.studioBusy===true,busy=advancedBusy||editing,disabled=!ready||busy;
-  var profileNames={combat:"Combat",surface:"Surface mining",navigation:"Navigation",exploration:"Exploration"};
+  var profileNames={combat:"Combat",surface:"Surface mining",navigation:"Navigation",exploration:"Exploration",ax:"AX",onfoot:"On foot"};
   setText(el("advancedProfileName"),profileNames[cfg.profile]||"Current profile");
   setText(el("advancedCount"),ready?cfg.count+" / "+cfg.limit:"—");
   var configured=cfg.configured===true,enabled=cfg.rendererEnabled===true;
@@ -4745,8 +4771,8 @@ function render(){
   }
   var profile=state.profile||"combat";
   ["ravenCartPanel","commoditySourcingPanel"].forEach(id=>el(id).classList.toggle("hidden",profile!=="combat"));
-  el("combatButton").classList.toggle("active",profile==="combat");el("surfaceButton").classList.toggle("active",profile==="surface");el("navigationButton").classList.toggle("active",profile==="navigation");el("explorationButton").classList.toggle("active",profile==="exploration");
-  el("combatPanel").classList.toggle("hidden",profile!=="combat");el("surfacePanel").classList.toggle("hidden",profile!=="surface");el("navigationPanel").classList.toggle("hidden",profile!=="navigation");el("explorationPanel").classList.toggle("hidden",profile!=="exploration");
+  el("combatButton").classList.toggle("active",profile==="combat");el("surfaceButton").classList.toggle("active",profile==="surface");el("navigationButton").classList.toggle("active",profile==="navigation");el("explorationButton").classList.toggle("active",profile==="exploration");el("axButton").classList.toggle("active",profile==="ax");el("onfootButton").classList.toggle("active",profile==="onfoot");
+  el("combatPanel").classList.toggle("hidden",profile!=="combat"&&profile!=="ax");el("combatBountyCard").classList.toggle("hidden",profile==="ax");el("onfootPanel").classList.toggle("hidden",profile!=="onfoot");el("surfacePanel").classList.toggle("hidden",profile!=="surface");el("navigationPanel").classList.toggle("hidden",profile!=="navigation");el("explorationPanel").classList.toggle("hidden",profile!=="exploration");
   if(profile==="surface"&&!miningBrowser.loaded&&!miningBrowser.loading)loadMiningBrowserCatalog(false);
   if(profile==="surface"){
     var target=state.miningBrowserNavigation;
@@ -4852,6 +4878,9 @@ function render(){
   var lastRole=voiceStatus.lastRole?(" · "+String(voiceStatus.lastRole).toUpperCase()):"",lastRoom=voiceStatus.lastAcousticProfile?(" · "+String(voiceStatus.lastAcousticProfile).replaceAll("_"," ")):"";
   setText(el("voiceRuntime"),carrierName+" · "+runtime+(voiceStatus.lastCue?" · last: "+String(voiceStatus.lastCue).replaceAll("."," "):"")+lastRole+lastRoom);
   var scout=state.scout||{},own=scout.ship||{},target=scout.target||{},status=scout.status||{};
+  var foot=onFootDisplay(scout,state.connected,Date.now());
+  setText(el("footContext"),foot.context);setText(el("footSystem"),foot.system);setText(el("footBody"),foot.body);
+  setText(el("footPosition"),foot.position);setText(el("footDanger"),foot.danger);setText(el("footAge"),foot.age);
   var scan=state.targetScan||{},recent=Array.isArray(state.recentTargets)?state.recentTargets:[];
   var scanButton=el("scanTargetLoadout");scanButton.disabled=scan.active?scan.phase!=="capturing":target.locked!==true||!target.pilotName||!target.ship;
   scanButton.textContent=scan.active?(scan.phase==="capturing"?"FINISH SCAN":"READING LOADOUT…"):"SCAN LOADOUT";
@@ -5469,7 +5498,7 @@ document.querySelectorAll("[data-panel-visible]").forEach(function(button){butto
 document.querySelectorAll("[data-panel-scale]").forEach(function(select){select.onchange=async function(){holdRefresh(1200);try{var r=await mutate("/api/panel",{panel:select.getAttribute("data-panel-scale"),scale:Number(select.value)});applyLayoutResult(r,"Panel size updated")}catch(e){showLayoutStatus("Panel size failed · "+e.message,true)}}});
 // Use the actual profile buttons so every panel exposes every combination.
 const overlayProfiles=Array.from(document.querySelectorAll("[data-profile]"),b=>b.getAttribute("data-profile"));
-const profileLabel=p=>p.charAt(0).toUpperCase()+p.slice(1);
+const profileLabel=p=>({ax:"AX",onfoot:"On foot",surface:"Surface mining"})[p]||p.charAt(0).toUpperCase()+p.slice(1);
 const profileSelections=overlayProfiles.reduce((sets,p)=>sets.concat(sets.map(s=>s.concat(p))),[[]]).filter(s=>s.length);
 const profileSelectionKey=profiles=>{const selected=overlayProfiles.filter(p=>profiles.includes(p));return selected.length===overlayProfiles.length?"all":selected.join("+")};
 const overlayProfileOptions=profileSelections.sort((a,b)=>a.length-b.length).map(s=>'<option value="'+profileSelectionKey(s)+'">'+(s.length===overlayProfiles.length?"All profiles":s.map(profileLabel).join(" + "))+'</option>').join("");

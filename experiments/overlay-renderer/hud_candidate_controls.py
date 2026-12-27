@@ -9,7 +9,7 @@ from threading import Event,Thread,Lock
 from functools import partial
 from installed_preview import InstalledPreview,open_studio
 from studio_supervisor import StudioSupervisor
-from studio_layout import PROFILES
+from studio_layout import PROFILES,PROFILE_TITLES
 from studio_startup import consume_ready,ready_path
 
 def legacy_preference_path(layout):
@@ -265,7 +265,7 @@ class CandidateControls:
             self.configure_changed(self.master,text="Hide all overlays" if visible else "Show all overlays")
         profile=self.active_profile()
         hidden=self.supervisor.legacy_hidden()
-        self.configure_changed(self.status,text=("Advanced: "+status.replace("_"," ")+(" · "+profile.title() if profile else "") if enabled else
+        self.configure_changed(self.status,text=("Advanced: "+status.replace("_"," ")+(" · "+PROFILE_TITLES[profile] if profile else "") if enabled else
                                  "Advanced renderer off"))
         self.configure_changed(self.legacy_toggle,text="Enable legacy overlays" if hidden else "Disable legacy overlays",
             state="normal" if self.supervisor.legacy_hide_available else "disabled")

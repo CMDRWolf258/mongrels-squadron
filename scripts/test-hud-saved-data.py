@@ -206,3 +206,55 @@ with tempfile.TemporaryDirectory() as tmp:
     assert library.recover(path)==before
     assert any(p.read_bytes()==b"bad transaction" for p in library.library_dir(path).glob("retained/*/studio-layout-transaction.json"))
 print("Studio saved layouts: migration checkpoint, interrupted companion save, previous-generation read, explicit retained recovery, rollback compatibility, older editor, missing/corrupt companion, racing read and history recovery passed")
+
+
+# Six-profile upgrade/rollback: old readers must still see four profiles in
+# every shared companion and in the original transaction marker. New profile
+# data, including pending recovery, lives independently.
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/"studio.json"
+    old=sl.defaults()
+    old["profiles"]["surface"]["miningCompass"].update(visible=True,x=.31)
+    historical={**old,"profiles":{p:old["profiles"][p] for p in sl.LEGACY_PROFILES}}
+    path.write_text(json.dumps(historical),encoding="utf-8")
+    before=library.current(path)
+    assert before["layout"]["profiles"]["surface"]["miningCompass"]["x"]==.31
+    assert not any(row["visible"] for p in sl.NEW_PROFILES for row in before["layout"]["profiles"][p].values())
+    after=library.copy_profile(before,"surface","ax")
+    after["layout"]["profiles"]["onfoot"]["mission"].update(visible=True,x=.51)
+    after["activity"]["ax"]["miningCompass"]="intelligent"
+    after["opacity"]["onfoot"]["mission"]=.66
+    library.commit(path,before,after)
+    assert library.current(path)==after
+    for file in library.legacy_companion_paths(path):
+        if file.exists():
+            document=json.loads(file.read_text())
+            assert set(document["profiles"])<=set(sl.LEGACY_PROFILES),(file,document.keys())
+    marker=json.loads(library.transaction_path(path).read_text())
+    assert set(marker["bundle"]["layout"]["profiles"])==set(sl.LEGACY_PROFILES)
+    assert set(marker["bundle"]["opacity"])==set(sl.LEGACY_PROFILES)
+    assert set(marker["bundle"]["activity"])==set(sl.LEGACY_PROFILES)
+    assert not set(marker["present"]) & {p.name for p in library.profile_companion_paths(path)}
+    # Simulate a previous build changing the legacy file and marking its
+    # independently committed transaction; keep AX/on-foot companion bytes.
+    document=json.loads(path.read_text())
+    document["profiles"]["surface"]["miningCompass"]["x"]=.42
+    path.write_text(json.dumps(document))
+    marker["id"]="d"*32
+    library.transaction_path(path).write_text(json.dumps(marker))
+    changed=library.current(path)
+    assert changed["layout"]["profiles"]["surface"]["miningCompass"]["x"]==.42
+    for p in sl.NEW_PROFILES:
+        assert changed["layout"]["profiles"][p]==after["layout"]["profiles"][p]
+    assert changed["activity"]["ax"]==after["activity"]["ax"]
+    assert changed["opacity"]["onfoot"]==after["opacity"]["onfoot"]
+    # Interruption after the new profile layout writes, before opacity save.
+    next_value=library.copy_profile(changed,"ax","onfoot")
+    with patch.object(so,"save",side_effect=OSError("profile companion interruption")):
+        rejected(lambda:library.commit(path,changed,next_value),"profile companion interruption")
+    assert library.current(path)==changed and library.requires_recovery(path)
+    assert library.recover(path)==changed and library.current(path)==changed
+    sl.new_profiles_path(path).unlink()
+    assert library.requires_recovery(path)
+    assert library.recover(path)==changed
+print("AX/on-foot layout migration, unchanged legacy formats, downgrade edits, separate recovery and missing companion protection passed")

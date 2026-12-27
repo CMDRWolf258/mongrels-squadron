@@ -16,6 +16,7 @@ import studio_activity as activity
 
 MAX_BYTES=128*1024
 HISTORY_LIMIT=12
+PROFILE_GENERATION_PREFIX="a6f00d01"
 HISTORY_PATTERN=re.compile(r"auto-\d{8}T\d{12}Z-[a-f0-9]{8}\.json")
 NAME_PATTERN=re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,47}")
 RESERVED={"CON","PRN","AUX","NUL",*(f"COM{i}" for i in range(1,10)),*(f"LPT{i}" for i in range(1,10))}
@@ -34,7 +35,7 @@ def transaction_path(path):
     return path.with_name(path.stem+"-layout-transaction.json")
 
 
-def companion_paths(path):
+def legacy_companion_paths(path):
     path=Path(path)
     return (path,layout.bounty_layout_path(path),layout.target_motion_path(path),
         layout.extra_visibility_path(path),layout.survey_layout_path(path),
@@ -44,6 +45,42 @@ def companion_paths(path):
         opacity.discovery_opacity_path(path),opacity.discovery_log_opacity_path(path),
         opacity.loadout_opacity_path(path),opacity.parity_opacity_path(path),
         activity.path_for(path),activity.loadout_path(path),activity.parity_path(path))
+
+
+def profile_transaction_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-additional-profile-transaction.json")
+
+
+def profile_companion_paths(path):
+    return (layout.new_profiles_path(path),opacity.additional_path(path),activity.additional_path(path))
+
+
+def companion_paths(path):
+    return (*legacy_companion_paths(path),*profile_companion_paths(path))
+
+
+def _profile_records(path):
+    try:
+        with profile_transaction_path(path).open("rb") as f:raw=f.read(MAX_BYTES+1)
+    except FileNotFoundError:return {}
+    if len(raw)>MAX_BYTES:raise ValueError("additional profile recovery record too large")
+    value=json.loads(raw)
+    layout.strict(value,("schema","records"))
+    if type(value["schema"]) is not int or value["schema"]!=1:
+        raise ValueError("invalid additional profile recovery schema")
+    records=value["records"]
+    if not isinstance(records,dict) or len(records)>2:
+        raise ValueError("invalid additional profile recovery records")
+    for key,record in records.items():
+        if not re.fullmatch(r"[a-f0-9]{32}",key):raise ValueError("invalid additional profile recovery id")
+        layout.strict(record,("layout","opacity","activity","present"))
+        for field in ("layout","opacity","activity"):
+            layout.strict(record[field],layout.NEW_PROFILES)
+        if (not isinstance(record["present"],list) or len(set(record["present"]))!=len(record["present"])
+                or any(name not in {p.name for p in profile_companion_paths(path)} for name in record["present"])):
+            raise ValueError("invalid additional profile recovery companions")
+    return records
 
 
 def _transaction_bytes(path):
@@ -64,7 +101,7 @@ def _decode_transaction(path,raw):
             or not isinstance(value["id"],str) or not re.fullmatch(r"[a-f0-9]{32}",value["id"])
             or type(value["pending"]) is not bool
             or not isinstance(value["present"],list)
-            or any(not isinstance(name,str) or name not in {p.name for p in companion_paths(path)}
+            or any(not isinstance(name,str) or name not in {p.name for p in legacy_companion_paths(path)}
                    for name in value["present"])
             or len(set(value["present"]))!=len(value["present"])
             or Path(path).name not in value["present"]):
@@ -72,8 +109,32 @@ def _decode_transaction(path,raw):
     return {**value,"bundle":validate(value["bundle"])}
 
 
+def _with_additional(path,record):
+    if record is None:return None
+    record=deepcopy(record)
+    extra=_profile_records(path).get(record["id"])
+    if extra is None:
+        if record["id"].startswith(PROFILE_GENERATION_PREFIX):
+            raise ValueError("Additional profile recovery record missing; open Studio to recover")
+        # A previous installer may have saved the four legacy profiles.
+        # The independently persisted AX/on-foot values cannot be affected by it.
+        # Read ONLY the new companions so corrupt old base data remains recoverable.
+        extra={}
+        for field,source,limit in zip(("layout","opacity","activity"),profile_companion_paths(path),
+                                      (layout.MAX_BYTES,16384,8192)):
+            rows=layout.read_additional(source,limit)
+            if rows is not None:extra[field]=rows
+    for field in ("layout","opacity","activity"):
+        rows=record["bundle"]["layout"]["profiles"] if field=="layout" else record["bundle"][field]
+        rows.update(extra.get(field,{}))
+    record["present"].extend(extra.get("present",[]))
+    record["bundle"]=validate(record["bundle"])
+    return record
+
+
 def transaction(path):
-    return deepcopy(_decode_transaction(Path(path),_transaction_bytes(path)))
+    path=Path(path)
+    return _with_additional(path,_decode_transaction(path,_transaction_bytes(path)))
 
 
 def current_with_status(path):
@@ -83,8 +144,10 @@ def current_with_status(path):
     path=Path(path)
     for _ in range(3):
         raw=_transaction_bytes(path)
-        record=_decode_transaction(path,raw)
-        if record and record["pending"]:return deepcopy(record["bundle"]),True
+        record=_with_additional(path,_decode_transaction(path,raw))
+        if record and record["pending"]:
+            if _transaction_bytes(path)!=raw:continue
+            return deepcopy(record["bundle"]),True
         try:
             paths=companion_paths(path)
             if record and any(not p.is_file() for p in paths if p.name in record["present"]):
@@ -145,9 +208,29 @@ def _atomic_bytes(path,raw):
 
 def _write_transaction(path,value,*,pending):
     value=validate(value)
-    present=[p.name for p in companion_paths(path) if p.is_file()]
+    present=[p.name for p in legacy_companion_paths(path) if p.is_file()]
     if Path(path).name not in present:present.insert(0,Path(path).name)
-    raw=(json.dumps({"schema":1,"id":uuid4().hex,"pending":pending,"bundle":value,"present":present},
+    # The reserved hexadecimal prefix marks a six-profile generation while
+    # retaining the exact legacy 32-hex identifier format.
+    generation=PROFILE_GENERATION_PREFIX+uuid4().hex[len(PROFILE_GENERATION_PREFIX):]
+    try:old_record=_decode_transaction(Path(path),_transaction_bytes(path))
+    except (OSError,ValueError,TypeError,RecursionError):old_record=None
+    try:records=_profile_records(path)
+    except (OSError,ValueError,TypeError,RecursionError):records={}
+    retained={old_record["id"]:records[old_record["id"]]} if old_record and old_record["id"] in records else {}
+    projected=deepcopy(value)
+    extra={"present":[p.name for p in profile_companion_paths(path) if p.is_file()]}
+    for field in ("layout","opacity","activity"):
+        rows=projected["layout"]["profiles"] if field=="layout" else projected[field]
+        extra[field]={p:rows.pop(p) for p in layout.NEW_PROFILES}
+    retained[generation]=extra
+    profile_raw=(json.dumps({"schema":1,"records":retained},ensure_ascii=True,allow_nan=False,
+                            separators=(",",":"))+"\n").encode("ascii")
+    if len(profile_raw)>MAX_BYTES:raise ValueError("additional profile recovery record too large")
+    # Keep the preceding generation until the original four-profile marker
+    # advances. A legacy reader sees exactly its familiar transaction format.
+    _atomic_bytes(profile_transaction_path(path),profile_raw)
+    raw=(json.dumps({"schema":1,"id":generation,"pending":pending,"bundle":projected,"present":present},
                   ensure_ascii=True,allow_nan=False,separators=(",",":"))+"\n").encode("ascii")
     if len(raw)>MAX_BYTES+16384:raise ValueError("layout recovery record too large")
     _atomic_bytes(transaction_path(path),raw)
@@ -197,7 +280,7 @@ def recover(path):
     # old-build edits and malformed files remain available for inspection.
     folder=library_dir(path)/"retained"/("recovery-"+uuid4().hex)
     retained={}
-    for target in (*companion_paths(path),transaction_path(path)):
+    for target in (*companion_paths(path),transaction_path(path),profile_transaction_path(path)):
         try:raw=target.read_bytes()
         except FileNotFoundError:raw=None
         retained[target]=raw
@@ -275,12 +358,16 @@ WIDE_STARTERS={
     "surface":("miningCompass","miningIntel","miningSession","own","cargo","notes"),
     "navigation":("navigation","routeItinerary","scoutNearby","own","carrier","cargo"),
     "exploration":("explorationSummary","bodyIntelligence","exobiology","dss","discoveryLog","own"),
+    "ax":("target","targetLoadout","own","cargo","notes","localIntel"),
+    "onfoot":("mission","notes","localIntel","scoutNearby"),
 }
 COMPACT_STARTERS={
     "combat":("target","targetLoadout","own","bounties"),
     "surface":("miningCompass","miningIntel","miningSession","cargo"),
     "navigation":("navigation","routeItinerary","own","carrier"),
     "exploration":("explorationSummary","exobiology","dss","bodyIntelligence"),
+    "ax":("target","targetLoadout","own","notes"),
+    "onfoot":("mission","notes","localIntel","scoutNearby"),
 }
 
 def starter_profile(value,profile,mode):

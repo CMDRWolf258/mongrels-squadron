@@ -820,7 +820,7 @@ MODULE_VOCABULARY = tuple(dict.fromkeys((*CORE_MODULES, *TACTICAL_MODULES.keys()
 MODULE_LOOKUP = {" ".join(name.upper().replace("-", " ").split()): name for name in MODULE_VOCABULARY}
 
 PANEL_IDS = ("own", "target", "subsystems", "bounties", "cargo", "colonization", "surface", "miningintel", "miningsession", "surveyor", "surveyor_dss", "surveyor_body", "surveyor_alert", "surveyor_log", "surveyor_bio", "mission", "trade", "scoutboard", "scoutnearby", "alerts", "orderalerts", "notes", "navcourse", "navsteps", "navsignal", "navfuel", "navscout", "navcarrier")
-VALID_PROFILES = ("combat", "surface", "navigation", "exploration")
+VALID_PROFILES = ("combat", "surface", "navigation", "exploration", "ax", "onfoot")
 PANEL_TITLES = {
     "own": "OWN SHIP",
     "target": "TARGET",
@@ -1485,7 +1485,7 @@ def default_layout() -> dict[str, Any]:
             "target": {"x": 40, "y": 270, "visible": True, "scale": 1.0, "profiles": ["combat"]},
             "bounties": {"x": 40, "y": 455, "visible": True, "scale": 1.0, "profiles": ["combat"]},
             "cargo": {"x": 420, "y": 455, "visible": False, "scale": 0.9, "profiles": ["combat", "surface"]},
-            "colonization": {"x": 40, "y": 80, "visible": True, "scale": 0.9, "profiles": list(VALID_PROFILES)},
+            "colonization": {"x": 40, "y": 80, "visible": True, "scale": 0.9, "profiles": ["combat", "surface", "navigation", "exploration"]},
             "subsystems": {"x": 760, "y": 70, "visible": True, "scale": 1.0, "profiles": ["combat"]},
             "surface": {"x": 40, "y": 70, "visible": True, "scale": 1.0, "profiles": ["surface"]},
             "miningintel": {"x": 40, "y": 350, "visible": True, "scale": 0.9, "profiles": ["surface"]},
@@ -4895,6 +4895,9 @@ DECK_ACTIONS = (
     ("IncreaseEnginesPower","Engines pips","Combat","Power distributor","ship"),
     ("IncreaseWeaponsPower","Weapons pips","Combat","Power distributor","ship"),
     ("ResetPowerDistribution","Reset pips","Combat","Power distributor","ship"),
+    ("DeployHeatSink","Heat sink","AX","Thermal management","ship"),
+    ("ToggleSilentRunning","Silent running","AX","Thermal management","ship"),
+    ("UseShieldCell","Shield cell","AX","Defense","ship"),
 )
 DECK_IDS = {row[0] for row in DECK_ACTIONS}
 DECK_KEYS = {**{chr(i):i for i in range(65,91)}, **{str(i):48+i for i in range(10)},
@@ -8666,7 +8669,7 @@ class MongrelHudApp:
         return result
 
     def set_profile(self, profile: str) -> str:
-        if profile not in {"combat", "surface", "navigation", "exploration"}:
+        if profile not in VALID_PROFILES:
             raise ValueError("invalid_profile")
         with self.store.lock:
             self.store.data["profile"] = profile
@@ -13047,7 +13050,7 @@ class MongrelHudApp:
             with self.store.lock:
                 profile = str(self.store.data.get("profile", "combat"))
             if self.profile_label:
-                self.profile_label.config(text=f"Profile: {profile.upper()}")
+                self.profile_label.config(text="Profile: "+("ON FOOT" if profile=="onfoot" else profile.upper()))
 
             layout = self.layout_snapshot()
             locked = bool(layout.get("locked"))

@@ -1233,6 +1233,15 @@ with tempfile.TemporaryDirectory() as tmp:
     assert imported["QuitCamera"]=="U" and imported["FixCameraRelativeToggle"]=="Y"
     assert imported["ToggleAdvanceMode"]=="T" and imported["FreeCamToggleHUD"]=="J"
     assert imported["FreeCamSpeedDec"]=="NUMPADSUBTRACT" and imported["FreeCamSpeedInc"]=="NUMPADADD"
+# AX uses the same explicit keyboard-only import path. A missing or
+# joystick-only mapping must remain unavailable rather than assign a key.
+with tempfile.TemporaryDirectory() as tmp:
+    folder=Path(tmp)
+    (folder/"StartPreset.4.start").write_text("General\nFlight\nBuggy\nFoot\n")
+    (folder/"Flight.4.1.binds").write_text('<Root PresetName="Flight" MajorVersion="4" MinorVersion="1"><DeployHeatSink><Primary Device="Keyboard" Key="Key_K"/></DeployHeatSink><ToggleSilentRunning><Primary Device="Joystick" Key="Joy_1"/></ToggleSilentRunning></Root>')
+    imported,_=hud.deck_bindings(folder)
+    assert imported=={"DeployHeatSink":"K"}
+    assert {row[0] for row in hud.DECK_ACTIONS if row[2]=="AX"}=={"DeployHeatSink","ToggleSilentRunning","UseShieldCell"}
 assert hud.deck_chord("RALT+NUMPAD2")=="RALT+NUMPAD2"
 photo={"CameraSuiteToggle":"F11","ToggleFreeCam":"K","FreeCamToggleHUD":"J","ToggleAdvanceMode":"T","FreeCamSpeedInc":"NUMPADADD"}
 expected=["F11","J","T","NUMPADADD","NUMPADADD","NUMPADADD"]

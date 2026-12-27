@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 26 instruments, four isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 26 instruments, six isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -132,7 +132,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert save(path,target)==target and load(path)==target
     disk=json.loads(path.read_text())
     assert disk["profiles"]["combat"]["target"]["motion"]=="system"
-    assert all(disk["profiles"][p]["target"]["motion"]!="on" for p in PROFILES)
+    assert set(disk["profiles"])=={"combat","surface","navigation","exploration"}
+    assert all(rows["target"]["motion"]!="on" for rows in disk["profiles"].values())
     assert target_motion_path(path).is_file()
     from studio_runtime import placements
     target["enabled"]=True

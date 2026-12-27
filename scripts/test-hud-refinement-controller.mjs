@@ -6,7 +6,7 @@ const html=fs.readFileSync(new URL('../downloads/mongrel-hud/controller.html',im
 const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(script,'Controller script exists');
 new vm.Script(script); // Parse complete production controller JavaScript
-const ids=['combatButton','surfaceButton','navigationButton','explorationButton',
+const ids=['combatButton','surfaceButton','navigationButton','explorationButton','axButton','onfootButton','onfootPanel','footContext','footSystem','footBody','footPosition','footDanger','footAge',
   'explorationPanel','missionSystemChoices','tradeRouteChoices','tradeAllRoutes',
   'tradeCustomRoutes','clearUnclaimedBounties','browseSystemClear'];
 for(const id of ids)assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id+' must exist once');
@@ -16,7 +16,7 @@ const exploration=html.slice(html.indexOf('<section id="explorationPanel"'),html
 assert.match(exploration,/id="surveyorExpeditionCard"/);
 assert.match(exploration,/id="surveyorBioCard"/);
 
-// The overlay drawer is one collapsible control shared by ALL four profiles,
+// The overlay drawer is one collapsible control shared by all six profiles,
 // positioned just below the profile selector. Both former overlay lists are
 // inside it, while all persisted settings/IDs remain unique.
 const profileIndex=html.indexOf('class="profiles"');
