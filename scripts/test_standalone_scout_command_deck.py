@@ -2984,3 +2984,96 @@ assert local_app.last_snapshot["personalEquipment"]==local_snapshot["personalEqu
 assert "personalEquipment" not in local_app.dev_bridge.publish.call_args.args[0]
 assert "personalEquipment" not in local_app.hud_bridge.publish.call_args.args[0]
 print("Private gear remains in Scout; HUD and development bridge receive no item observations")
+
+# Historical on-foot equipment recovery remains isolated from live progress.
+from personal_equipment_history import scan as scan_gear, GearArchive, path_for as gear_path, LIMIT as GEAR_LIMIT
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);journal=root/"journals";journal.mkdir();prefs=root/"prefs"
+    active_file=journal/"Journal.2026-10-20T120000.01.log";active_file.touch()
+    cutoff=instant("2026-10-20T12:05:00Z")
+    def equipment_session(day,id_,grade,*,commander="Wolf",version="4.1.0",mode="Open",closed=True,tail=None,part=1):
+        date=f"2026-10-{day:02d}T12:"
+        events=[{"event":"Fileheader","part":part,"gameversion":version,"timestamp":date+"00:00Z"},
+                {"event":"Commander","Name":commander,"timestamp":date+"00:01Z"},
+                {"event":"LoadGame","Commander":commander,"GameMode":mode,"timestamp":date+"00:02Z"},
+                {"event":"SuitLoadout","SuitID":id_,"SuitName":f"utilitysuit_class{grade}","SuitMods":[g1],"timestamp":date+"00:03Z"}]
+        if tail:events.append({**tail,"timestamp":date+"00:04Z"})
+        if closed:events.append({"event":"Shutdown","timestamp":date+"00:05Z"})
+        (journal/f"Journal.2026-10-{day:02d}T120000.{part:02d}.log").write_text("".join(json.dumps(e)+"\n" for e in events),encoding="utf8")
+    equipment_session(1,suit_id,2)
+    equipment_session(2,suit_id,3)
+    equipment_session(3,suit_id+1,2,tail={"event":"SellSuit","SuitID":suit_id+1,"Name":"utilitysuit_class2"})
+    equipment_session(4,suit_id+2,3,tail={"event":"ApplySuitMod","SuitID":suit_id+2})
+    equipment_session(5,suit_id+3,2,commander="Other")
+    equipment_session(6,suit_id+4,2,version="3.8")
+    equipment_session(7,suit_id+5,2,closed=False)
+    equipment_session(8,suit_id+6,2,mode="Training")
+    equipment_session(9,suit_id+7,2,part=2)
+    equipment_session(10,suit_id+2,2,tail={"event":"SellSuit","SuitID":suit_id+8,"Name":"utilitysuit_class4"})
+    before={p.name:p.read_bytes() for p in journal.iterdir()}
+    recovered,stats=scan_gear(journal,active_file,"Wolf",cutoff)
+    by_id={x["id"]:x for x in recovered}
+    assert set(by_id)=={str(suit_id+n) for n in (0,1,2,8)},(by_id,stats)
+    assert by_id[str(suit_id)]["grade"]==3 and by_id[str(suit_id+1)]["state"]=="sold"
+    assert by_id[str(suit_id+8)]["state"]=="sold" and by_id[str(suit_id+8)]["mods"] is None
+    assert stats["qualified"]==5 and stats["skipped"]==5 # training does not qualify
+    assert before=={p.name:p.read_bytes() for p in journal.iterdir()}
+    owner=(1,"Wolf");w=EngineeringWorkspace(prefs);w.request({"kind":"open","sequence":1},owner)
+    historical=by_id[str(suit_id)];observed={**historical,"grade":5,"at":"2026-10-20T12:01:00Z"}
+    snap={**route_snap,"observation":{"timestamp":"2026-10-20T12:05:00Z"},"personalEquipment":{"status":"ready","rows":[observed]}}
+    w.trip_hud_view(owner,snap)
+    def history_req(kind,seq,snapshot_=snap,**extra):
+        v=w.view(owner,snapshot_)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snapshot_,history_source=(journal,active_file))
+    assert history_req("trip_mode",2,mode="gear")
+    assert history_req("gear_recover",3)
+    w._gear_scan.thread.join(5)
+    g=w.view(owner,snap)["gear"]
+    assert g["recovery"]["status"]=="complete" and g["recovery"]["added"]==3 and g["recovery"]["unchanged"]==1
+    assert next(x for x in g["rows"] if x["id"]==str(suit_id))["grade"]==5
+    assert len([x for x in g["rows"] if x["current"]])==1
+    assert not any(x["current"] for x in w.gear.project(0,None)["rows"])
+    inactive=next(x for x in g["rows"] if x["id"]==str(suit_id+1))
+    assert history_req("gear_remove",4,itemKind=inactive["kind"],gear=inactive["id"],fingerprint=inactive["fingerprint"])
+    assert not history_req("gear_remove",5,itemKind="suit",gear=str(suit_id),fingerprint="a"*64)
+    assert history_req("trip_mode",6,mode="planner")
+    assert history_req("create",7,name="Gear archive isolation")
+    pid=w.store["active"]
+    assert not history_req("personal_add",8,plan=pid,entry=entry,gear=str(suit_id+8),observed=by_id[str(suit_id+8)]["at"])
+    assert not w.store["plans"][0]["entries"]
+    assert not w.view((2,"Other"),{})["plans"]
+    archive=GearArchive(prefs);archive.sync(owner)
+    assert len(archive.rows)==3
+    existing=gear_path(prefs,"Wolf");existing.write_text('{"schema":1,"rows":[null]}')
+    archive.sync(None);archive.sync(owner)
+    assert archive.error and existing.read_text()=='{"schema":1,"rows":[null]}'
+with TemporaryDirectory() as root:
+    a=GearArchive(root);a.sync((1,"Wolf"))
+    base={**historical,"grade":5,"mods":[str(k)+"x"*99 for k in range(4)]}
+    vals=[{**base,"id":str(2**53+n)} for n in range(GEAR_LIMIT)]
+    assert a.recover(vals)["added"]==GEAR_LIMIT
+    assert a.recover([{**base,"id":str(2**53+GEAR_LIMIT)}])["capacitySkipped"]==1
+    p=a.project(100,None);assert p["page"]==7 and len(p["rows"])==16
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},(1,"Wolf"))
+    w.mode="gear";v=w.view((1,"Wolf"),{})
+    assert frame(snapshot,bridge,age=1,engineering=v)["engineering"]["status"]=="ready"
+print("Historical gear: qualified closed sessions, exact 64-bit items, sale/review, bounded local recovery, current evidence precedence, scope and wishlist isolation, corruption and frame passed")
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    current_snap={"observation":{"timestamp":"2026-10-20T12:05:00Z"}}
+    def req(kind,seq,**extra):
+        v=w.view(owner,current_snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},
+                         owner,current_snap,history_source=(Path(root),Path(root)/"Journal.2026-10-20T120000.01.log"))
+    assert req("trip_mode",2,mode="gear")
+    started=Event();finish=Event()
+    def slow(*args,**kwargs):
+        started.set();finish.wait(5);return [historical],{"found":1}
+    with patch.object(__import__("personal_equipment_history").GearScan,"scan",staticmethod(slow)):
+        assert req("gear_recover",3) and started.wait(2)
+        worker=w._gear_scan
+        assert req("trip_mode",4,mode="planner")
+        finish.set();worker.thread.join(5)
+        assert worker.cancelled.is_set() and w._gear_scan is None and not w.gear.rows
+        assert not gear_path(root,"Wolf").exists()
+print("Leaving historical gear view cancels detached recovery without writes")

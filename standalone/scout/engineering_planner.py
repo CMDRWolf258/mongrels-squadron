@@ -22,6 +22,7 @@ from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHI
                               validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
                               FleetArchive,historical_fingerprint)
 from ship_fleet_history import FleetScan
+from personal_equipment_history import GearArchive,GearScan
 from fleet_engineering_overview import overview as fleet_overview,observations as fleet_observations,grouped_targets
 from engineer_progress import instant
 from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking,status as tracking_status,bind_personal,target_key,personal)
@@ -225,8 +226,9 @@ def validate_request(v):
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","combined_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
     ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
+    gear_kinds=("gear_page","gear_recover","gear_cancel","gear_remove")
     overview_kinds=("overview_select","overview_page","overview_plan","overview_targets_page","overview_materials_page","overview_build","overview_open_plan")
-    if kind not in ("create","select","rename","delete","add","personal_add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds+overview_kinds:raise ValueError("kind")
+    if kind not in ("create","select","rename","delete","add","personal_add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds+overview_kinds+gear_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
            "add":{"plan","entry"},"personal_add":{"plan","entry","gear","observed"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
@@ -237,6 +239,7 @@ def validate_request(v):
            "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
            "ship_fleet_recover":set(),"ship_fleet_cancel":set(),"combined_select":{"plans"},"combined_page":{"page"},"combined_route":{"preference"},"combined_route_page":{"page"},"combined_activate":{"preview","trip","tripRevision"},
            "overview_select":{"ship"},"overview_page":{"page"},"overview_plan":{"ship","plan"},"overview_targets_page":{"page"},"overview_materials_page":{"page"},"overview_build":{"ship"},"overview_open_plan":{"ship","plan"},
+           "gear_page":{"page"},"gear_recover":set(),"gear_cancel":set(),"gear_remove":{"itemKind","gear","fingerprint"},
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
@@ -249,9 +252,12 @@ def validate_request(v):
     if kind=="personal_add":
         if r["entry"]["kind"] not in ("suit","weapon") or not isinstance(v["gear"],str) or not item_id(v["gear"]) or instant(v["observed"]) is None:raise ValueError("equipment identity")
         r["gear"]=v["gear"];r["observed"]=v["observed"]
+    if kind=="gear_remove":
+        if v["itemKind"] not in ("suit","weapon") or not isinstance(v["gear"],str) or not item_id(v["gear"]):raise ValueError("equipment identity")
+        r["itemKind"]=v["itemKind"];r["gear"]=v["gear"]
     if "page" in extra:r["page"]=number(v["page"],0,MAX_TRIP_PAGE if kind in ("trip_page","combined_route_page") else 100)
     if kind=="trip_mode":
-        if v["mode"] not in ("planner","trip","ship","combined","overview"):raise ValueError("trip view mode")
+        if v["mode"] not in ("planner","trip","ship","combined","overview","gear"):raise ValueError("trip view mode")
         r["mode"]=v["mode"]
     if "plans" in extra:
         vals=v["plans"]
@@ -368,13 +374,15 @@ class EngineeringWorkspace:
         self._clear_combined_route();self._reset_overview()
         self._assignment_cache=None;self._assignment_inputs=None
         self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
-        self.trip=ActiveTrip(self.root);self.fleet=FleetArchive(self.root);self.mode="planner"
+        self.trip=ActiveTrip(self.root);self.fleet=FleetArchive(self.root);self.gear=GearArchive(self.root);self.mode="planner"
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
         self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
         self._fleet_selected=None;self._fleet_page=0
         self._fleet_scan=None;self._fleet_recovery={"status":"idle"}
+        self._gear_scan=None;self._gear_recovery={"status":"idle"};self._gear_page=0
     def invalidate(self):
         self._cancel_fleet_scan()
+        self._cancel_gear_scan();self._gear_recovery={"status":"idle"};self._gear_page=0
         self._fleet_recovery={"status":"idle"}
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
@@ -382,7 +390,7 @@ class EngineeringWorkspace:
         self._clear_combined_route();self._reset_overview()
         self._assignment_cache=self._assignment_inputs=None
         self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
-        self.trip.sync(None);self.fleet.sync(None);self.mode="planner"
+        self.trip.sync(None);self.fleet.sync(None);self.gear.sync(None);self.mode="planner"
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
         self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
         self._fleet_selected=None;self._fleet_page=0
@@ -390,12 +398,26 @@ class EngineeringWorkspace:
         if identity==self.identity:return
         self.invalidate()
         if not identity:return
-        self.identity=identity;self.token=secrets.token_hex(16);self.trip.sync(identity);self.fleet.sync(identity)
+        self.identity=identity;self.token=secrets.token_hex(16);self.trip.sync(identity);self.fleet.sync(identity);self.gear.sync(identity)
         if self.trip.trip is not None or self.trip.error:self.mode="trip"
         try:self.store=read_store(owner_path(self.root,identity[1]))
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError):self.error=True
         try:self._ship_library=read_library(library_path(self.root,identity[1]))
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):self._ship_library_error=True
+    def _cancel_gear_scan(self):
+        if self._gear_scan is not None:
+            self._gear_scan.cancel();self._gear_scan=None
+    def _finish_gear_scan(self):
+        worker=self._gear_scan
+        if worker is None or worker.result is None:return
+        self._gear_scan=None
+        rows,stats,failed=worker.result
+        try:
+            if failed:raise ValueError("scan failed")
+            counts=self.gear.recover(rows)
+            self._gear_recovery={"status":"complete",**stats,**counts}
+        except (OSError,ValueError,TypeError,RecursionError):
+            self._gear_recovery={"status":"error"}
     def _cancel_fleet_scan(self):
         if self._fleet_scan is not None:
             self._fleet_scan.cancel()
@@ -489,7 +511,31 @@ class EngineeringWorkspace:
             self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist changed. Review and try again."};return False
         try:
             message=None
-            if kind.startswith("ship_"):
+            if kind.startswith("gear_"):
+                if self.mode!="gear":raise ValueError("Open On-foot gear first")
+                current=(snapshot or {}).get("personalEquipment")
+                if kind=="gear_page":
+                    self._gear_page=r["page"];message="Gear page loaded"
+                elif kind=="gear_recover":
+                    if self.gear.error or self._gear_scan is not None:raise ValueError("Gear recovery unavailable")
+                    cutoff=instant(((snapshot or {}).get("observation") or {}).get("timestamp"))
+                    if history_source is None or cutoff is None:
+                        self._gear_recovery={"status":"unavailable"}
+                        raise ValueError("No qualified journal source")
+                    directory,active_file=map(Path,history_source)
+                    if active_file.parent.resolve()!=directory.resolve():raise ValueError("Journal folder changed")
+                    self._gear_scan=GearScan(directory,active_file,identity[1],cutoff)
+                    self._gear_recovery={"status":"scanning"}
+                    message="Historical gear scan started; journals are read-only"
+                elif kind=="gear_cancel":
+                    if self._gear_scan is None:raise ValueError("No gear scan running")
+                    self._cancel_gear_scan();self._gear_recovery={"status":"cancelled"}
+                    message="Gear recovery cancelled; no recovered observations applied"
+                elif kind=="gear_remove":
+                    if self._gear_scan is not None:raise ValueError("Cancel or finish gear recovery first")
+                    self.gear.remove((r["itemKind"],r["gear"]),r["fingerprint"],current)
+                    message="Historical observation removed; wishlists are unchanged"
+            elif kind.startswith("ship_"):
                 if self.mode!="ship":raise ValueError("Open Ship builds first")
                 current=(snapshot or {}).get("shipEngineering")
                 if kind in ("ship_preview","ship_saved_open","ship_refresh"):
@@ -668,6 +714,8 @@ class EngineeringWorkspace:
                 if r["mode"]=="trip" and self.trip.trip is None and not self.trip.error:raise ValueError("No active itinerary")
                 self.mode=r["mode"];message="Engineering view selected"
                 if self.mode!="ship":self._clear_ship_preview()
+                if self.mode!="gear" and self._gear_scan is not None:
+                    self._cancel_gear_scan();self._gear_recovery={"status":"cancelled"}
             elif kind.startswith("trip_"):
                 message=self.trip.change(kind,r,clipboard)
                 if kind=="trip_end":self.mode="planner"
@@ -736,6 +784,8 @@ class EngineeringWorkspace:
         # Record only a ready current-loadout projection during a qualified
         # live poll, even if the Engineering view is closed.
         self.fleet.observe((snapshot or {}).get("shipEngineering"))
+        self.gear.observe((snapshot or {}).get("personalEquipment"))
+        self._finish_gear_scan()
         self._finish_fleet_scan()
         self._observe_progress(snapshot)
         self.trip.observe(snapshot)
@@ -750,6 +800,15 @@ class EngineeringWorkspace:
         if self.error:return {"status":"storage_error"}
         if self.store is None:return {"status":"waiting"}
         data=self.store
+        if self.mode=="gear":
+            current=(snapshot or {}).get("personalEquipment")
+            self.gear.observe(current);self._finish_gear_scan()
+            gear=self.gear.project(self._gear_page,current);self._gear_page=gear["page"]
+            gear["recovery"]={"status":"scanning",**self._gear_scan.progress} if self._gear_scan is not None else self._gear_recovery
+            trip=self.trip.project(snapshot)
+            summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
+            return {"status":"ready","mode":"gear","scope":self.token,"revision":data["revision"],"owner":identity[1],
+                    "active":data["active"],"result":self.result,"trip":summary,"gear":gear}
         if self.mode=="overview":
             snap=snapshot or {};archive=self._overview_archive()
             current=snap.get("shipEngineering");stock=snap.get("materialInventory")
