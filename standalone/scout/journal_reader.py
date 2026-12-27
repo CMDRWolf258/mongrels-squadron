@@ -842,6 +842,7 @@ class JournalReader:
                  drained_prior_shutdown: bool = False) -> dict:
         dashboard=status_snapshot(self.directory)
         if status=="observed" and not unread and not self.observation.shutdown_observed:
+            self.hud.observe_ship_link_status(dashboard)
             self.inventory.observe_dashboard(dashboard,self.hud.view())
         navigation_map=self.route.map_view() if (
             status=="observed" and not unread and self.observation.commander and not self.observation.shutdown_observed

@@ -1026,6 +1026,24 @@ for game_status,expected,tone in (("waiting","Restoring","muted"),("review","Rev
     row=next(r for r in project({**snap,"hudCompatibilityReady":False,"ravenGameRestore":game_status},None,age=1)["services"] if r["label"]=="Raven Colonial")
     assert row["state"]==expected and row["tone"]==tone
 assert "cargo weight" in rows["Scout Link"]["detail"]
+# An active opt-in is distinct from fresh ship telemetry. Both Dashboard and
+# Connections consume the same service projection. Real failures remain
+# distinct from ordinary vehicle standby, and stale frames cannot show live.
+for context,expected in (("srv","SRV standby"),("on_foot","On-foot standby"),("other_vehicle","Vehicle standby"),(None,"Awaiting ship update")):
+    projection={**snap,"reportingRuntime":{"reportingEnabled":True,"shipTelemetry":{
+        "enabled":True,"active":True,"status":"stored","vehicleContext":context,
+        "resumePending":True,"lastStoredAt":"2026-12-15T16:00:00+00:00"}}}
+    row=next(r for r in project(projection,bridge,age=1)["services"] if r["label"]=="Scout Link")
+    assert row["state"]==expected and row["tone"]=="muted"
+    assert row["evidence"]=="2026-12-15 16:00:00 UTC"
+    assert "resumes automatically" in row["recovery"]
+    from command_deck_model import frame as _link_frame
+    assert next(r for r in _link_frame(projection,bridge,age=1)["services"] if r["label"]=="Scout Link")["state"]==expected
+    assert next(r for r in project(projection,bridge,age=10)["services"] if r["label"]=="Scout Link")["state"]!=expected
+projection["reportingRuntime"]["shipTelemetry"].update(active=False,vehicleContext="srv")
+assert next(r for r in project(projection,bridge,age=1)["services"] if r["label"]=="Scout Link")["state"]=="Paused"
+projection["reportingRuntime"]["shipTelemetry"].update(active=True,status="telemetry_unavailable")
+assert "needs review" in next(r for r in project(projection,bridge,age=1)["services"] if r["label"]=="Scout Link")["detail"]
 rows={r["label"]:r for r in project({**waiting,"ravenUpdateRestore":"scope_changed"},bridge,bridge_open=True,age=1)["services"]}
 assert rows["Raven Colonial"]["state"]=="Review" and "changed" in rows["Raven Colonial"]["detail"]
 assert v["mining"][1]=="200 t" and v["exploration"][1]=="8" and v["navigation"][1]=="Next"

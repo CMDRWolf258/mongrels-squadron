@@ -1482,8 +1482,8 @@ for change,reason in (
     (lambda x:x["dashboard"].update(cargo=1),"cargo"),
     (lambda x:x["dashboard"].pop("cargo"),"cargo"),
     (lambda x:x["dashboard"].update(timestamp=earlier,Flags=0),"status"),
-    (lambda x:x["dashboard"].update(Flags=1<<26),"status"),
-    (lambda x:x["dashboard"].update(Flags2=1),"status"),
+    (lambda x:x["dashboard"].update(Flags=1<<26),"srv"),
+    (lambda x:x["dashboard"].update(Flags2=1),"on_foot"),
     (lambda x:x["inventory"]["ship"].update(timestamp=now.isoformat()),"range"),
     (lambda x:x["dashboard"].update(timestamp=(now-timedelta(seconds=31)).isoformat()),"status"),
     (lambda x:x["inventory"]["ship"].update(source="LoadGame"),"ship")):
@@ -1501,6 +1501,96 @@ for weight in (0,10,16):
         assert value and value["cargo"]==weight and why is None
         assert "cargo" not in empty["inventory"]
 print("Fresh main-ship Status supplies total cargo with or without a manifest, including empty rack-equipped ships")
+
+# Vehicle transitions are authoritative for Scout Link's *hold*, not for
+# ship fuel. Simulate the system map flipping Flags to the main-ship pattern.
+from hud_observation import HudObservation
+from types import SimpleNamespace
+context_hud=HudObservation()
+context_owner=SimpleNamespace(commander="Synthetic",system="Diaba")
+context_nav=SimpleNamespace(system=sample["navigationObservation"]["system"])
+def context_event(kind,seconds,**fields):
+    context_hud.observe({"event":kind,"timestamp":(now-timedelta(seconds=seconds)).isoformat(),**fields},
+                        context_owner,context_nav,now=now)
+def context_sample():
+    value=deepcopy(sample)
+    value["hudObservation"].update(context_hud.view())
+    return value
+context_event("LoadGame",25,Ship="sidewinder",ShipID=42)
+context_event("LaunchSRV",20,SRVType="mev_rhino",PlayerControlled=True,ID=124)
+context_event("Location",19,StarSystem="Diaba")
+context_event("Loadout",18,Ship="sidewinder",ShipID=42)
+map_srv=context_sample()
+assert evaluate_ship(map_srv,"Synthetic",now)==(None,"srv")
+context_event("DockSRV",17,SRVType="mev_rhino",ID=999)
+assert evaluate_ship(context_sample(),"Synthetic",now)==(None,"srv")
+context_event("DockSRV",16,SRVType="mev_rhino",ID=124)
+assert evaluate_ship(context_sample(),"Synthetic",now)[0]
+context_event("Disembark",15,SRV=False,Taxi=False,Multicrew=False)
+context_event("Location",14,StarSystem="Diaba")
+map_foot=context_sample()
+assert evaluate_ship(map_foot,"Synthetic",now)==(None,"on_foot")
+context_event("Embark",13,SRV=True,ID=124)
+assert evaluate_ship(context_sample(),"Synthetic",now)==(None,"srv")
+context_event("Disembark",12,SRV=True)
+context_event("Embark",11,SRV=False,Taxi=True)
+assert evaluate_ship(context_sample(),"Synthetic",now)==(None,"other_vehicle")
+context_event("Disembark",10,Taxi=True)
+context_event("Embark",9,SRV=False,Taxi=False,Multicrew=False)
+returned=context_sample()
+assert evaluate_ship(returned,"Synthetic",now)[0]
+# Non-player launch does not fence the pilot's ship.
+context_event("LaunchSRV",8,SRVType="mev_rhino",PlayerControlled=False,ID=124)
+assert evaluate_ship(context_sample(),"Synthetic",now)[0]
+# Startup already in a Rhino (real journal shape), even before a mothership
+# loadout, and direct on-foot startup with only Status mode evidence.
+context_event("LoadGame",7,Ship="MEV_Rhino",ShipID=124)
+assert evaluate_ship(context_sample(),"Synthetic",now)==(None,"srv")
+context_event("LoadGame",6,Ship="sidewinder",ShipID=42)
+context_hud.observe_ship_link_status({"status":"observed","Flags":0,"Flags2":1,
+    "timestamp":(now-timedelta(seconds=5)).isoformat()},now)
+assert evaluate_ship(context_sample(),"Synthetic",now)==(None,"on_foot")
+context_event("Embark",4,SRV=False,Taxi=False,Multicrew=False)
+context_hud.observe_ship_link_status({"status":"observed","Flags":0,"Flags2":1,
+    "timestamp":(now-timedelta(seconds=4)).isoformat()},now)
+assert evaluate_ship(context_sample(),"Synthetic",now)[0]
+assert evaluate_ship({**map_srv,"hudCompatibilityReady":False},"Synthetic",now)==(None,"journal")
+assert evaluate_ship(map_srv,"Other",now)==(None,"journal")
+
+clock=[100.]
+transport=Mock()
+transport.commander="Synthetic"
+transport.ship_snapshot.return_value="stored"
+publisher=TelemetryPublisher(transport,clock=lambda:clock[0])
+try:
+    publisher.tick(sample)
+    publisher.future.result(timeout=4)
+    publisher.tick(sample)
+    assert publisher.status=="stored" and publisher.last_stored_at==data["observedAt"]
+    # Before the ordinary send interval elapses the UI mode changes; the
+    # previous actual ship receipt is retained and no bogus map payload sent.
+    clock[0]+=1
+    publisher.tick(map_srv)
+    assert publisher.vehicle_context=="srv" and publisher.resume_pending
+    assert publisher.confirmed==data and transport.ship_snapshot.call_count==1
+    clock[0]+=70
+    publisher.tick(map_foot)
+    assert publisher.vehicle_context=="on_foot" and transport.ship_snapshot.call_count==1
+    publisher.tick(map_srv)
+    assert publisher.vehicle_context=="srv" and transport.ship_snapshot.call_count==1
+    # Reboard and receive an actual new Status. Same observation is never sent.
+    publisher.tick(returned)
+    assert publisher.vehicle_context is None and publisher.resume_pending and transport.ship_snapshot.call_count==1
+    fresh_return=deepcopy(returned)
+    fresh_return["dashboard"]["timestamp"]=datetime.now(timezone.utc).isoformat()
+    publisher.tick(fresh_return)
+    publisher.future.result(timeout=4)
+    publisher.tick(fresh_return)
+    assert not publisher.resume_pending and publisher.status=="stored" and transport.ship_snapshot.call_count==2
+    assert publisher.last_stored_at!=data["observedAt"]
+finally:
+    publisher.close()
+print("Scout Link journal vehicle holds, system-map contradictions, direct off-ship login and paced automatic reboard passed")
 
 clock=[100.]
 transport=Mock()
@@ -2034,6 +2124,47 @@ with TemporaryDirectory() as tmp:
         assert hud.mining_writer.call_args.args[1]==kind
         assert hud.mining_writer.call_count==before+1
         assert authority not in json.dumps(hud_request()[1])
+        # Full reporting owner -> bridge -> actual HTTP auto-report while
+        # main-ship sharing is in standby, including a deceptive main-ship
+        # Status from a map. The archive transport is mocked, never live.
+        from live_reporting import ReportingWorker
+        reporting=ReportingWorker(Path(tmp))
+        transport=Mock(admin=True,commander="Pilot",_token=token)
+        reporting.capture=Mock(active=True,send_blocked=False,transport=transport)
+        reporting.capture._delivery_allowed.return_value=True
+        reporting.capture.summary.return_value={"reportingEnabled":True}
+        reporting.telemetry=TelemetryPublisher(transport)
+        try:
+            for vehicle in ("srv","on_foot"):
+                off=deepcopy(sample)
+                off["observation"]["commander"]="Pilot"
+                off["observation"]["timestamp"]=datetime.now(timezone.utc).isoformat()
+                off["hudObservation"]["shipLinkContext"]=vehicle
+                reporting.telemetry.tick(off)
+                assert reporting.summary()["shipTelemetry"]["vehicleContext"]==vehicle
+                assert reporting.summary()["shipTelemetry"]["active"]
+                assert reporting.telemetry.confirmed is None and transport.ship_snapshot.call_count==0
+                hud.publish(off,route_authority=reporting.route_authority(),mining_authority=reporting.mining_authority())
+                assert not hud.route_ship_ready
+                assert "miningAutoPublishV1" in hud_request()[1]["supportedCapabilities"]
+                with opener.open(Request(automatic,data=json.dumps({**body,"expectedCommander":"Pilot"}).encode(),
+                        headers={"Content-Type":"application/json"},method="POST"),timeout=5) as response:
+                    assert json.load(response)["status"]=="pending"
+                assert hud.mining_writer.call_args.kwargs["guard"]()
+            # Disable only ship telemetry: the same archive authority still
+            # exists before the next bridge publish, not just on fresh polls.
+            hud.invalidate_route_authority(include_mining=False)
+            assert hud.route_authority is None and hud.mining_authority==authority
+            reporting.set_ship_telemetry(False)
+            hud.publish(off,route_authority=reporting.route_authority(),mining_authority=reporting.mining_authority())
+            assert "miningAutoPublishV1" in hud_request()[1]["supportedCapabilities"]
+            with opener.open(Request(automatic,data=json.dumps({**body,"expectedCommander":"Pilot"}).encode(),
+                    headers={"Content-Type":"application/json"},method="POST"),timeout=5) as response:
+                assert json.load(response)["status"]=="pending"
+            reporting.request_stop()
+            assert reporting.mining_authority() is None
+        finally:
+            reporting.close()
         hud.invalidate_route_authority()
         assert hud_request(kind,method="POST")[0]==501
     finally:

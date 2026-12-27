@@ -488,12 +488,18 @@ with tempfile.TemporaryDirectory() as temp:
         raise FakeHudRequestError("mining_request_busy")
     scope["request_scout_json"]=busy
     assert restarted._mining_publish_step(now=200)
-    assert next_row["archiveSyncState"]=="queued" and next_row["archiveNextAt"]==260
-    assert not restarted._mining_publish_step(now=259)
+    assert next_row["archiveSyncState"]=="queued" and next_row["archiveNextAt"]==206
+    assert not restarted._mining_publish_step(now=205)
+    def unavailable(req,*args,**kwargs):
+        raise FakeHudRequestError("mining_reporting_handoff_required")
+    scope["request_scout_json"]=unavailable
+    assert restarted._mining_publish_step(now=206)
+    assert next_row["archiveSyncState"]=="queued" and next_row["archiveNextAt"]==266
+    assert not restarted._mining_publish_step(now=265)
     def uncertain(req,*args,**kwargs):
         raise FakeHudRequestError("mining_outcome_unknown")
     scope["request_scout_json"]=uncertain
-    assert restarted._mining_publish_step(now=261)
+    assert restarted._mining_publish_step(now=267)
     assert next_row["archiveSyncState"]=="uncertain"
     assert not restarted._mining_publish_step(now=400)
     raises("mining_automatic_share_pending_or_uncertain",restarted.publish_local_mining_record,

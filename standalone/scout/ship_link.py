@@ -13,7 +13,7 @@ import time
 from inventory import stamp
 from navigation_observation import label
 from dev_bridge import project
-from hud_observation import dashboard_projection
+from hud_observation import dashboard_projection,SRV_HULLS,mapping,off_ship_status_context
 
 INTERVAL=60
 FAILURE_INTERVAL=120
@@ -29,16 +29,45 @@ WAIT_REASONS={
     "status":"Waiting for fresh main-ship fuel and cargo status.",
     "range":"Waiting for a verified current jump range and fuel capacity.",
     "model":"Waiting for verified FSD and fuel-scoop loadout details.",
+    "srv":"Sharing enabled; main-ship readings paused during surface vehicle operations.",
+    "on_foot":"Sharing enabled; main-ship readings paused during on-foot operations.",
+    "other_vehicle":"Sharing enabled; main-ship readings paused while using another vehicle.",
 }
+
+VEHICLE_CONTEXTS=frozenset(("srv","on_foot","other_vehicle"))
+
+def qualified(snapshot,commander):
+    if (not isinstance(snapshot,dict) or snapshot.get("hudCompatibilityReady") is not True
+            or snapshot.get("status")!="observed" or snapshot.get("unread") is not False):
+        return False
+    obs=mapping(snapshot.get("observation"))
+    owner=obs.get("commander")
+    return (isinstance(owner,str) and bool(owner) and isinstance(commander,str)
+            and owner[:256].casefold()==commander.casefold() and not obs.get("shutdown_observed"))
+
+def vehicle_context(snapshot,now):
+    """Off-ship evidence is a hold, never authorization or fresh ship data.
+
+    Journal transitions take precedence over transient UI/Status flags.
+    A last observed off-ship Status may still block an upload after it ages;
+    it must belong to the current session and follow its transition fence.
+    It never authorizes publication, even if the system map omits vehicle bits.
+    """
+    hud=mapping(snapshot.get("hudObservation"))
+    context=hud.get("shipLinkContext")
+    if isinstance(context,str) and context in VEHICLE_CONTEXTS:return context
+    inv=mapping(snapshot.get("inventory"))
+    if str(mapping(inv.get("ship")).get("type") or "").casefold() in SRV_HULLS or inv.get("inSrv") is True:
+        return "srv"
+    return off_ship_status_context(snapshot.get("dashboard"),hud,now)
 
 def evaluate(snapshot,commander,now=None):
     now=now or datetime.now(timezone.utc)
-    if (not isinstance(snapshot,dict) or snapshot.get("hudCompatibilityReady") is not True
-            or snapshot.get("status")!="observed" or snapshot.get("unread") is not False):
+    if not qualified(snapshot,commander):
         return None,"journal"
+    context=vehicle_context(snapshot,now)
+    if context:return None,context
     dev=project(snapshot)
-    if dev["shutdownObserved"] or dev["commander"].casefold()!=commander.casefold():
-        return None,"journal"
     ship=dict(dev["ship"])
     inv=snapshot.get("inventory") or {}
     raw=inv.get("ship") or {}
@@ -103,12 +132,20 @@ class TelemetryPublisher:
         self.confirmed=None
         self.status="waiting_for_current_ship"
         self.waiting_reason="journal"
+        self.vehicle_context=None
+        self.resume_pending=False
+        self.last_stored_at=None
         self.closed=False
 
     def tick(self,snapshot):
         if self.closed or self.stop.is_set():
             return
         now=self.clock()
+        wall=datetime.now(timezone.utc)
+        # Track mode every poll, independently of the upload cadence or an
+        # in-flight network request. Never make surface sharing depend on it.
+        self.vehicle_context=vehicle_context(snapshot,wall) if qualified(snapshot,self.transport.commander) else None
+        if self.vehicle_context:self.resume_pending=True
         if self.future is not None:
             if not self.future.done():
                 return
@@ -118,17 +155,19 @@ class TelemetryPublisher:
                 self.status="telemetry_unavailable"
             self.future=None
             self.confirmed=self.pending if self.status=="stored" else None
+            if self.confirmed:self.last_stored_at=self.confirmed["observedAt"]
             self.pending=None
             self.next_at=now+(INTERVAL if self.status in ("stored","older_observation") else FAILURE_INTERVAL)
-        if now<self.next_at:
+        if self.vehicle_context or now<self.next_at:
             return
-        data,self.waiting_reason=evaluate(snapshot,self.transport.commander)
+        data,self.waiting_reason=evaluate(snapshot,self.transport.commander,wall)
         if data is None:
             self.status="waiting_for_current_ship"
             return
         if data["observedAt"]==self.last_observed:
             return
         self.last_observed=data["observedAt"]
+        self.resume_pending=False
         self.status="sending"
         self.pending=data
         self.future=self.executor.submit(self._send,data)
@@ -146,4 +185,6 @@ class TelemetryPublisher:
             self.executor.shutdown(wait=True,cancel_futures=True)
             self.future=None
             self.pending=self.confirmed=None
+            self.vehicle_context=self.last_stored_at=None
+            self.resume_pending=False
             self.status="stopped"

@@ -772,7 +772,16 @@ class ReportingWorker:
 
     def summary(self):
         result=self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
-        result["shipTelemetry"]={"enabled":self.telemetry is not None,
-            "status":self.telemetry.status if self.telemetry is not None else "disabled",
-            "waitingReason":getattr(self.telemetry,"waiting_reason",None)}
+        telemetry=self.telemetry
+        capture=self.capture
+        active=bool(telemetry is not None and capture is not None and capture.active
+                    and not capture.send_blocked and capture._delivery_allowed()
+                    and not self.stopping.is_set() and not self.update_stopping.is_set()
+                    and not telemetry.stop.is_set())
+        result["shipTelemetry"]={"enabled":telemetry is not None,"active":active,
+            "status":telemetry.status if telemetry is not None else "disabled",
+            "waitingReason":getattr(telemetry,"waiting_reason",None),
+            "vehicleContext":getattr(telemetry,"vehicle_context",None),
+            "resumePending":getattr(telemetry,"resume_pending",False) is True,
+            "lastStoredAt":getattr(telemetry,"last_stored_at",None)}
         return result

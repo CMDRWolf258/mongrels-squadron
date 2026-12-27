@@ -9749,7 +9749,10 @@ class MongrelHudApp:
                 if row and row.get("archiveSyncState") == "sending":
                     row["archiveSyncState"] = "queued" if retry else "uncertain"
                     if retry:
-                        row["archiveNextAt"] = now + 60
+                        # An explicit busy response is before any archive write.
+                        # Personal sync may be using the shared lock just after
+                        # a save; do not strand the squad share for a full minute.
+                        row["archiveNextAt"] = now + (6 if exc.error_code=="mining_request_busy" else 60)
                     self.store.save()
         return True
 

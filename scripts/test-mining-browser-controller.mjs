@@ -405,3 +405,26 @@ test("Personal and squadron filters are independent of system",()=>{
   el("browseRecordSource").value="squad";assert.match(run().status,/1 matching deposits/);
   el("browseRecordSource").value="";assert.match(run().status,/3 matching deposits/);
 });
+
+
+test('Latest deposit notices distinguish real squad receipts from queue, review and uncertain outcomes',()=>{
+  const scope={};vm.createContext(scope);
+  vm.runInContext(pick('function miningDepositPublishMessage','function render(){')+'this.notice=miningDepositPublishMessage;',scope);
+  for(const [phase,share,enabled,message,success] of [
+    ['acknowledged','approved',true,'SQUAD SHARED · PERSONAL COPY RETAINED',true],
+    ['acknowledged','existing',true,'ALREADY SQUAD SHARED · PERSONAL COPY RETAINED',true],
+    ['acknowledged','pending',true,'SUBMITTED TO SQUAD ARCHIVE · AWAITING REVIEW',false],
+    ['acknowledged','duplicate_review',true,'SUBMITTED TO SQUAD ARCHIVE · DUPLICATE REVIEW',false],
+    ['acknowledged',null,true,'ARCHIVE RESPONSE NEEDS REVIEW · PERSONAL COPY RETAINED',false],
+    ['queued',null,true,'SAVED PERSONALLY · SQUAD SHARE QUEUED',false],
+    ['queued',null,false,'SAVED PERSONALLY · SQUAD SHARING PAUSED',false],
+    ['sending',null,false,'SAVED PERSONALLY · SUBMITTING TO SQUAD ARCHIVE',false],
+    ['uncertain',null,true,'SAVED PERSONALLY · VERIFY ARCHIVE BEFORE RETRY',false]
+  ]){
+    const receipt=scope.notice(phase,share,enabled);
+    assert.equal(receipt.message,message);
+    assert.equal(receipt.success,success);
+  }
+  assert.match(script,/var receipt=miningDepositPublishMessage\(phase,share,autoShare\)/);
+  assert.match(script,/notice.className="notice "\+\(receipt.success\?"success":"review"\)/);
+});
