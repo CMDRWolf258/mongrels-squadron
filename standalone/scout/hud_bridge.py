@@ -23,6 +23,7 @@ from route_controls import RouteControls,normalize_request,fail,carrier_preview
 from ship_link import payload as current_ship_payload
 from hud_observation import dashboard_projection,ship_display,MAX_EVENTS,DASHBOARD_AGE
 from journal_reader import status_snapshot
+from fuel_estimate import main_ship
 from system_intelligence import project_system
 from combat_observation import project_target
 from mission_observation import merged_requirements,cargo_priority_view
@@ -49,11 +50,23 @@ SURFACE_UNSAFE_FLAGS=(1<<0)|(1<<4)|(1<<30)
 SURFACE_SRV_FLAG=1<<26
 
 
+def surface_vehicle(source):
+    """Qualified surface vehicle family; a mode change cannot retain a fix."""
+    flags=source.get("Flags",0);flags2=source.get("Flags2",0)
+    if flags&SURFACE_UNSAFE_FLAGS or flags2&((1<<0)|(1<<1)|(1<<2)):
+        return None
+    if flags&SURFACE_SRV_FLAG and not flags&((1<<24)|(1<<25)):
+        return "srv"
+    if main_ship(flags,flags2):
+        return "ship"
+    return None
+
+
 def surface_time(source,boundary,now,*,display=False):
     when=stamp(source.get("timestamp"))
     if when is None or when<boundary:
         return False
-    lead=SURFACE_CLOCK_LEAD if display and source.get("Flags",0)&SURFACE_SRV_FLAG else 0
+    lead=SURFACE_CLOCK_LEAD if display and surface_vehicle(source) else 0
     return (when-now).total_seconds()<=lead
 
 
@@ -79,13 +92,17 @@ def surface_scope(snapshot,state,directory,previous=None):
         # Keep the known body, or allow the fast local Status read to acquire
         # the first full body in this freshly qualified journal context.
         return (*prefix,previous_body,*suffix)
-    if (dashboard.get("status")!="observed" or not surface_time(dashboard,boundary,datetime.now(timezone.utc),display=True)
-            or dashboard.get("Flags",0)&SURFACE_UNSAFE_FLAGS):
+    if dashboard.get("status")!="observed" or dashboard.get("Flags",0)&SURFACE_UNSAFE_FLAGS:
         return None
+    if not surface_time(dashboard,boundary,datetime.now(timezone.utc),display=True):
+        # A slower poll can precede the journal's embark/dock fence. Keep
+        # only the unresolved *new* scope for a direct post-fence fix.
+        # No prior fix crosses the boundary, and a fresh fast read is required.
+        return (*prefix,None,*suffix) if surface_vehicle(dashboard) else None
     if isinstance(body,str) and body.casefold().startswith((system["name"]+" ").casefold()):
         return (*prefix,body.casefold(),*suffix)
-    if not body and dashboard.get("Flags",0)&SURFACE_SRV_FLAG:
-        # A live SRV frame can temporarily omit the body/position fields.
+    if not body and surface_vehicle(dashboard):
+        # A live SRV or main-ship frame can temporarily omit body/position fields.
         # No new body is inferred; the fast reader must prove the full name.
         return (*prefix,previous_body,*suffix)
     return None
@@ -103,12 +120,12 @@ def surface_display(source,scope,now,*,allow_clock_lead=False):
             "surfaceObservedAt":source["timestamp"],**{key:source[key] for key in SURFACE_FIELDS if key in source}}
 
 
-def surface_gap(source,scope,now):
-    """Only short file-read failures or incomplete *same-SRV* samples hold a display."""
+def surface_gap(source,scope,now,previous):
+    """Only short read failures or incomplete samples in the same vehicle hold a display."""
     if source.get("status") in SURFACE_READ_GAPS:
         return True
-    if (source.get("status")!="observed" or not source.get("Flags",0)&SURFACE_SRV_FLAG
-            or source.get("Flags",0)&SURFACE_UNSAFE_FLAGS
+    if (source.get("status")!="observed" or not surface_vehicle(source)
+            or surface_vehicle(source)!=surface_vehicle(previous)
             or not surface_time(source,scope[-1],now,display=True)):
         return False
     body=source.get("bodyName")
@@ -721,6 +738,12 @@ class HudBridge:
                         detail="qualified"
                     # Older timestamps cannot rewind a moving compass or
                     # authorize a save after a newer accepted observation.
+                    if prior is not None and file_status=="observed" and surface_vehicle(source)!=surface_vehicle(prior[2]):
+                        # Never carry optional fields or a lease from the SRV
+                        # into the cockpit (or vice versa), even before the
+                        # next journal publishes the transition.
+                        prior=self.surface_sample=None
+                        self.surface_optional={}
                     if direct is not None and prior is not None:
                         when=stamp(source.get("timestamp"))
                         prior_when=stamp(prior[2].get("timestamp"))
@@ -728,7 +751,7 @@ class HudBridge:
                             direct=None
                             detail="older_surface_sample"
                     legacy_source=source
-                    hold=SURFACE_DISPLAY_GRACE if prior is not None and prior[2].get("Flags",0)&SURFACE_SRV_FLAG else SURFACE_GRACE
+                    hold=SURFACE_DISPLAY_GRACE if prior is not None and surface_vehicle(prior[2]) else SURFACE_GRACE
                     if direct is not None:
                         self.surface_sample=(scope,observed,source)
                         display=dict(direct)
@@ -748,7 +771,7 @@ class HudBridge:
                                     retained_fields.append(key)
                                 else:
                                     self.surface_optional.pop(key,None)
-                    elif (prior is not None and surface_gap(source,scope,now)
+                    elif (prior is not None and surface_gap(source,scope,now,prior[2])
                             and 0<=observed-prior[1]<=hold):
                         display=surface_display(prior[2],scope,now,allow_clock_lead=True)
                         if display is not None:

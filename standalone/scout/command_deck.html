@@ -379,7 +379,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  </article>
 </section>
 <section id="mining-intelligence" class="mining-shell hidden">
- <article class="card hidden" id="mining-live-extra"><h3>Live mining</h3><div id="mining-live-grid" class="mining-live-grid"></div></article>
+ <article class="card hidden" id="mining-live-extra"><h3>Live mining</h3><p id="mining-live-source" class="muted hidden"></p><div id="mining-live-grid" class="mining-live-grid"></div></article>
  <article class="card" id="mining-comparison">
   <div class="mining-toolbar"><h2>Location &amp; commodity intelligence</h2><div class="operations-actions">
    <select id="mining-compare-method" class="select" aria-label="Compare completed mining methods"><option value="all">All refinery sessions</option><option value="ship">Ship only</option><option value="surface">Surface only</option><option value="rhino">Confirmed Rhino only</option><option value="mixed">Mixed ship / surface</option></select>
@@ -868,6 +868,8 @@ function drawMining(){
  $("mining-older").disabled=!ready||!h.more||!!miningRequested;
  $("mining-method").disabled=!ready;
  $("mining-live-extra").classList.toggle("hidden",!live);
+ $("mining-live-source").classList.toggle("hidden",!live?.recoveredFromJournal);
+ text($("mining-live-source"),live?.recoveredFromJournal?"Includes refinements recovered from the current game journal. Saved history records live-observed output only.":"");
  if(live){
   cards($("mining-live-grid"),[["Ship refined",fmt(live.shipRefinedTons," t")],["Surface refined",fmt(live.surfaceRefinedTons," t")],["Estimated time to fill",live.fillSeconds==null?"—":miningTime(live.fillSeconds),live.hold?fmt(live.hold.free," t")+" free · current ship hold":"Hold not verified"]]);
  }
