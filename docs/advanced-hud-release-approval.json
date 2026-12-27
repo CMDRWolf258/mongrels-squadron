@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "32cf6bfa5acca878dc141ec2a13fc1e1e8b5f925",
-  "scopeSHA256": "eb067e83eae7651b186125d65d345c54124fef9ecc56f8d0aa3500e32ced52c9",
+  "reviewedRevision": "157ffd4b7607f6d7149392c19f0d8876fc317d68",
+  "scopeSHA256": "7931ddec43af3e7086cbc267fb484b684b251ed372d188402eadf61097e8377a",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-27-onfoot-equipment.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-27-on-foot-backpack.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
