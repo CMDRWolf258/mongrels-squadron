@@ -7,6 +7,7 @@ on:
       - 'downloads/mongrel-scout/**'
       - 'scripts/test_hud_refinement.py'
       - 'scripts/test_intelligence_tablet.py'
+      - 'scripts/test-hud-controller-performance.py'
       - 'scripts/test_squad_bgs_display.py'
       - 'lib/scout-bgs-display.js'
       - 'functions/api/hud/feed.js'
@@ -114,6 +115,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Qualify Intelligence tablet sizes and touch controls
         run: python scripts/test_intelligence_tablet.py
+      - name: Verify Controller polling and DOM resource budget
+        run: python scripts/test-hud-controller-performance.py
       - name: Qualify paired HUD Combat and Exploration profile layouts
         env:
           HUD_PROFILE_SCREENSHOTS: hud-profile-screenshots

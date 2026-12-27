@@ -1642,7 +1642,7 @@ function mongrelDisplayTime(value){
 "use strict";
 var state=null,notesDirty=false,interactionUntil=0,mutationEpoch=0,mutationPending=0,mutationQueue=Promise.resolve();
 var controllerReady=false,pairBusy=false;
-var stateRequestSeq=0,stateAcceptedSeq=0,routeDeadline=0,displayedCopyContext=null;
+var stateRequestSeq=0,stateAcceptedSeq=0,stateReadsInFlight=0,routeDeadline=0,displayedCopyContext=null;
 var controllerGeneration=null,controllerRevision=0,retiredControllerGenerations=new Set();
 // Request order is only a transport/interaction fence. A later request can
 // capture an earlier snapshot if two HUD HTTP handler threads overlap.
@@ -1741,6 +1741,7 @@ function showControllerTab(name){
   if(controllerTab!=="data"){setDataFocus("");closeDataLayout()}else applyDataLayout();
   if(controllerTab==="intel"){renderIntelDataSources();refreshIntelligence("status");}else clearActivity();
   if(controllerTab==="deck")readDeck();
+  if(controllerTab==="carrier"&&state)renderCarrierVoice();
   if(controllerTab==="data"){renderDataDisplay();refreshDataDisplay(false)}
 }
 var deckProfile="Navigation",deckActions=[],deckEditing=false,deckBusy=false,deckSending=false,deckQueue=[],deckHold=null;
@@ -3745,6 +3746,13 @@ el("dataDetail").addEventListener("change",function(e){if(e.target.id==="dataPho
 function el(id){return document.getElementById(id)}
 function holdRefresh(ms){interactionUntil=Math.max(interactionUntil,Date.now()+(ms||900))}
 function setText(node,value){if(node&&node.textContent!==value)node.textContent=value}
+// Avoid replacing list subtrees on every poll. Compare the generated markup,
+// not browser serialization (which may normalize escaping and attributes).
+// Only use this on containers exclusively owned by their render function.
+function setRenderedMarkup(node,html){
+  if(node._controllerRenderedMarkup===html)return false;
+  node.innerHTML=html;node._controllerRenderedMarkup=html;return true;
+}
 var advancedShowAll=false,advancedBusy=false,advancedControllerReachable=true,advancedCapability=null,advancedRowsSignature=null;
 function advancedSnapshot(){return state&&state.advancedLayout||null}
 function renderAxDashboard(){
@@ -3977,10 +3985,23 @@ async function api(path,body,timeoutMs){
   if(path==="/api/state")opt.cache="no-store";
   if(body!==undefined){opt.method="POST";opt.body=JSON.stringify(body)}
   var timer=null,controller=timeoutMs&&typeof AbortController!=="undefined"?new AbortController():null;
-  if(controller){opt.signal=controller.signal;timer=setTimeout(function(){controller.abort()},timeoutMs)}
+  if(controller)opt.signal=controller.signal;
+  async function request(){
+    var r=await fetch(path,opt),nonJson=false;var data=await r.json().catch(function(e){if(e&&e.name==="AbortError")throw e;nonJson=true;return {}});
+    if(!r.ok){var error=new Error(diagnosticText(data,r.status)+(nonJson?" · non-JSON response":""));var code=String(data.error||(data.diagnostics&&data.diagnostics.errorCode)||"request_failed");error.code=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(code)&&!code.includes("mscout_")?code:"request_failed";error.status=r.status;error.diagnostics=data.diagnostics||null;throw error}return data
+  }
   try{
-  var r=await fetch(path,opt),nonJson=false;var data=await r.json().catch(function(e){if(e&&e.name==="AbortError")throw e;nonJson=true;return {}});
-  if(!r.ok){var error=new Error(diagnosticText(data,r.status)+(nonJson?" · non-JSON response":""));var code=String(data.error||(data.diagnostics&&data.diagnostics.errorCode)||"request_failed");error.code=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(code)&&!code.includes("mscout_")?code:"request_failed";error.status=r.status;error.diagnostics=data.diagnostics||null;throw error}return data
+    if(path==="/api/state"&&timeoutMs){
+      // A browser/bridge may fail to settle a fetch even after abort. Bound
+      // the entire read (including JSON parsing) so polling can recover.
+      var deadline=new Promise(function(_,reject){timer=setTimeout(function(){
+        var error=new Error("Controller state request timed out");error.name="AbortError";
+        reject(error);if(controller)controller.abort();
+      },timeoutMs)});
+      return await Promise.race([request(),deadline]);
+    }
+    if(controller)timer=setTimeout(function(){controller.abort()},timeoutMs);
+    return await request();
   }finally{if(timer!==null)clearTimeout(timer)}
 }
 function age(v){if(!v)return "?";var s=Math.max(0,Math.floor((Date.now()-Date.parse(v))/1000));return s<60?s+"s":Math.floor(s/60)+"m"}
@@ -4910,6 +4931,98 @@ async function restoreMiningRecovery(){
   }catch(e){notice.className="notice review";setText(notice,"Restore could not complete · "+e.message);await load(true)}
   finally{miningRecoveryBusy=false;renderMiningRecovery()}
 }
+function renderCarrierVoice(){
+  if(!state)return;
+  var voiceStatus=state.voiceStatus||{},voiceCatalog=Array.isArray(state.voiceCatalog)?state.voiceCatalog:[],carrierContext=state.carrierVoiceContext||{};
+  var activeKey=String(carrierContext.key||"");
+  var options=Array.isArray(state.voiceProfileOptions)?state.voiceProfileOptions:[];
+  var carrierSelect=el("voiceCarrierSelect"),carrierChoices=['<option value="">Automatic · current carrier</option>'];
+  options.forEach(function(row){carrierChoices.push('<option value="'+escapeAttr(row.key)+'">'+escapeHtml(row.name||row.callsign||"Carrier")+(row.callsign?" · "+escapeHtml(row.callsign):"")+'</option>')});
+  var carrierChoicesHtml=carrierChoices.join("");if(carrierSelect.innerHTML!==carrierChoicesHtml)carrierSelect.innerHTML=carrierChoicesHtml;
+  if(selectedVoiceCarrierKey&&!options.some(function(row){return row.key===selectedVoiceCarrierKey}))selectedVoiceCarrierKey="";
+  carrierSelect.value=selectedVoiceCarrierKey;
+  var voiceKey=selectedVoiceCarrierKey||activeKey,profiles=state.voiceProfiles||{};
+  var voice=profiles[voiceKey]||(selectedVoiceCarrierKey?{}:state.voice)||{},voiceCues=voice.cues||{};
+  var localOverrides=Array.isArray(state.localVoiceProfileKeys)?state.localVoiceProfileKeys:[];
+  setText(el("voiceProfileSource"),(localOverrides.includes(voiceKey)?"LOCAL OVERRIDE · ":"PUBLISHED / DEFAULT · ")+(selectedVoiceCarrierKey?"Editing selected carrier. ":"Following active carrier. ")+"Voice selections live on this PC. Publish owner preferences on the website to share them with visitors.");
+  var selectedProfile=options.find(function(row){return row.key===voiceKey}),carrierName=String((selectedVoiceCarrierKey&&selectedProfile?(selectedProfile.name||selectedProfile.callsign):carrierContext.name)||carrierContext.callsign||"Fleet Carrier"),relationship=String(carrierContext.relationship||"visitor"),personality=String(carrierContext.personality||"generic"),official=Boolean(carrierContext.official),active=Boolean(carrierContext.active);
+  var relationLabel=relationship==="owner"?"YOUR CARRIER":relationship==="squadmate"?(official?"SQUAD CARRIER":"SQUADMATE CARRIER"):"VISITING CARRIER";
+  setText(el("carrierVoiceTitle"),carrierName.toUpperCase()+" · "+relationLabel);
+  setText(el("carrierVoiceDescription"),"Independent ATC, announcement, concourse and timing profiles for each carrier. Visitor preferences follow the carrier profile when available; actual speech is generated locally.");
+  setText(el("carrierIdentityStatus"),(carrierContext.callsign?carrierContext.callsign+" · ":"")+relationLabel+" · "+(personality==="mongrels"?"Mongrels personality":personality==="personal"?"Personal carrier personality":personality==="professional"?"Professional carrier personality":"Generic visitor profile")+(active?" · CURRENT CARRIER":""));
+  var voiceMaster=el("voiceMaster"),carrierPa=el("carrierPaToggle");
+  setText(voiceMaster,voice.enabled===false?"VOICE OFF":"VOICE ON");voiceMaster.classList.toggle("active",voice.enabled!==false);
+  setText(carrierPa,voice.carrierPa===false?"CARRIER PA OFF":"CARRIER PA ON");carrierPa.classList.toggle("active",voice.carrierPa!==false);
+  var localCharacter=String(voice.localCommsCharacter||"blend");
+  if(document.activeElement!==el("localCommsCharacter"))el("localCommsCharacter").value=localCharacter;
+  var volume=Number.isFinite(Number(voice.volume))?Math.max(0,Math.min(100,Number(voice.volume))):75;
+  if(document.activeElement!==el("voiceVolume"))el("voiceVolume").value=String(volume);
+  setText(el("voiceVolumeValue"),Math.round(volume)+"%");
+  var rate=Number.isFinite(Number(voice.rate))?Math.max(-3,Math.min(3,Number(voice.rate))):0;
+  if(document.activeElement!==el("voiceRate"))el("voiceRate").value=String(rate);
+  setText(el("voiceRateValue"),String(Math.round(rate)));
+  var voiceValue=function(provider,id){return encodeURIComponent(String(provider||"system"))+"|"+encodeURIComponent(String(id||""))};
+  var voiceRoles=voice.roles||{};
+  var providerOrder=["kokoro","winrt","system"],baseVoiceOptions=['<option value="'+voiceValue("system","")+'">System default · Windows Legacy</option>'];
+  providerOrder.forEach(function(provider){
+      var rows=voiceCatalog.filter(function(v){return v&&String(v.provider||"system")===provider});
+      if(!rows.length)return;
+      var label=rows[0].providerLabel||(provider==="winrt"?"Windows Modern (WinRT)":"Windows Legacy (System.Speech)");
+      baseVoiceOptions.push('<optgroup label="'+escapeAttr(label)+'">');
+      rows.forEach(function(v){var meta=[v.culture,v.gender].filter(Boolean).join(" · ");baseVoiceOptions.push('<option value="'+voiceValue(v.provider,v.id)+'">'+escapeHtml(v.name||"Windows voice")+(meta?" · "+escapeHtml(meta):"")+'</option>')});
+      baseVoiceOptions.push('</optgroup>');
+  });
+  var fillVoiceSelect=function(selectId,role,overrideIdentity){
+    var select=el(selectId),fallback={voiceProvider:voice.voiceProvider||"system",voiceId:voice.voiceId||"",voiceName:voice.voiceName||""},identity=overrideIdentity||voiceRoles[role]||fallback;
+    var selectedProvider=String(identity.voiceProvider||"system"),selectedId=String(identity.voiceId||(selectedProvider==="system"?(identity.voiceName||""):"")),selectedVoiceValue=voiceValue(selectedProvider,selectedId);
+    if(document.activeElement===select)return;
+    var selectedFound=(selectedProvider==="system"&&!selectedId)||voiceCatalog.some(function(v){return v&&String(v.provider||"system")===selectedProvider&&String(v.id||"")===selectedId});
+    var voiceOptions=baseVoiceOptions.slice();
+    if(selectedId&&!selectedFound)voiceOptions.push('<option value="'+selectedVoiceValue+'">'+escapeHtml(identity.voiceName||selectedId)+' · unavailable</option>');
+    var voiceHtml=voiceOptions.join("");if(select.innerHTML!==voiceHtml)select.innerHTML=voiceHtml;select.value=selectedVoiceValue;
+  };
+  fillVoiceSelect("voiceSelectAnnouncement","announcement");
+  fillVoiceSelect("voiceSelectAtc","atc");
+  var concourseVoices=Array.isArray(voice.concourseVoices)?voice.concourseVoices:[];
+  for(var cv=0;cv<4;cv++){
+    var slot=concourseVoices[cv]||{voiceProvider:voice.voiceProvider||"system",voiceId:voice.voiceId||"",voiceName:voice.voiceName||"",enabled:cv===0};
+    fillVoiceSelect("voiceSelectConcourse"+(cv+1),"announcement",slot);
+    var enabledBox=el("concourseVoiceEnabled"+(cv+1));if(document.activeElement!==enabledBox)enabledBox.checked=slot.enabled!==false;
+  }
+  var neuralCount=voiceCatalog.filter(function(v){return v&&v.provider==="kokoro"}).length,modernCount=voiceCatalog.filter(function(v){return v&&v.provider==="winrt"}).length,legacyCount=voiceCatalog.filter(function(v){return v&&v.provider==="system"}).length,catalogParts=[];
+  if(neuralCount)catalogParts.push("Neural "+neuralCount);
+  if(modernCount)catalogParts.push("Modern "+modernCount);
+  if(legacyCount)catalogParts.push("Legacy "+legacyCount);
+  var catalogErrors=voiceStatus.catalogErrors||{};
+  if(catalogErrors.winrt)catalogParts.push("Modern unavailable");
+  if(catalogErrors.system)catalogParts.push("Legacy unavailable");
+  setText(el("voiceCatalogStatus"),catalogParts.length?(catalogParts.join(" · ")+" · "+voiceCatalog.length+" total voice"+(voiceCatalog.length===1?"":"s")):(voiceStatus.catalogError?("Voice providers unavailable · "+String(voiceStatus.catalogError).replaceAll("_"," ")):"No voice providers reported yet"));
+  setText(el("voiceAcousticStatus"),"AUTO NOW · "+String(voiceStatus.acousticLabel||voiceStatus.acousticProfile||"Detecting…"));
+  var voicePack=state.voicePack||{},packActive=Boolean(voicePack.active),packInstalled=Boolean(voicePack.installed),packProgress=Math.max(0,Math.min(100,Number(voicePack.progress)||0));
+  setText(el("voicePackStatus"),voicePack.error?("Error · "+String(voicePack.error).replaceAll("_"," ")):(voicePack.message||(packInstalled?"Kokoro local neural voices ready.":"Kokoro voice pack is optional and not installed.")));
+  el("voicePackProgress").style.width=packProgress+"%";
+  var downloadMb=Math.round((Number(voicePack.downloadBytes)||374712769)/1000000),installedBytes=Number(voicePack.installedBytes)||0,packSizeText="~"+downloadMb+" MB download";
+  if(packInstalled&&installedBytes>0)packSizeText=Math.round(installedBytes/1000000)+" MB installed";
+  else if(!packInstalled)packSizeText+=" · ~700 MB installed";
+  setText(el("voicePackSize"),packSizeText);
+  el("voicePackInstall").classList.toggle("hidden",packInstalled);
+  el("voicePackRepair").classList.toggle("hidden",!packInstalled);
+  el("voicePackRemove").classList.toggle("hidden",!packInstalled);
+  el("voicePackInstall").disabled=packActive;el("voicePackRepair").disabled=packActive;el("voicePackRemove").disabled=packActive;
+  document.querySelectorAll("[data-voice-cue]").forEach(function(row){
+    var cue=row.getAttribute("data-voice-cue"),cfg=voiceCues[cue]||{},enabled=row.querySelector("[data-voice-enabled]"),phrase=row.querySelector("[data-voice-phrase]"),minimum=row.querySelector("[data-voice-min]"),maximum=row.querySelector("[data-voice-max]"),cooldown=row.querySelector("[data-voice-cooldown]"),offset=row.querySelector("[data-voice-offset]");
+    if(enabled&&document.activeElement!==enabled)enabled.checked=Boolean(cfg.enabled);
+    if(phrase&&document.activeElement!==phrase&&phrase.value!==String(cfg.phrase||""))phrase.value=String(cfg.phrase||"");
+    if(minimum&&document.activeElement!==minimum)minimum.value=String(cfg.minDelay??0);
+    if(maximum&&document.activeElement!==maximum)maximum.value=String(cfg.maxDelay??0);
+    if(cooldown&&document.activeElement!==cooldown)cooldown.value=String(cfg.cooldown??0);
+    if(offset&&document.activeElement!==offset)offset.value=String(cfg.offsetSeconds??180);
+  });
+  var runtime=voiceStatus.workerAlive===false?"VOICE WORKER STOPPED":voiceStatus.speaking?"Speaking now":Number(voiceStatus.queued)>0?(Number(voiceStatus.queued)+" queued"):Number(voiceStatus.scheduled)>0?(Number(voiceStatus.scheduled)+" scheduled"):"Ready";
+  if(voiceStatus.lastError)runtime="Voice error · "+String(voiceStatus.lastError).replaceAll("_"," ");
+  var lastRole=voiceStatus.lastRole?(" · "+String(voiceStatus.lastRole).toUpperCase()):"",lastRoom=voiceStatus.lastAcousticProfile?(" · "+String(voiceStatus.lastAcousticProfile).replaceAll("_"," ")):"";
+  setText(el("voiceRuntime"),carrierName+" · "+runtime+(voiceStatus.lastCue?" · last: "+String(voiceStatus.lastCue).replaceAll("."," "):"")+lastRole+lastRoom);
+}
 function render(){
   if(!state)return;
   if(controllerTab==="intel")refreshIntelligence();
@@ -4967,95 +5080,7 @@ function render(){
   var layout=state.layout||{},panels=layout.panels||{};
   renderLayoutControls(layout);
   renderTradeRouteChoices();
-  var voiceStatus=state.voiceStatus||{},voiceCatalog=Array.isArray(state.voiceCatalog)?state.voiceCatalog:[],carrierContext=state.carrierVoiceContext||{};
-  var activeKey=String(carrierContext.key||"");
-  var options=Array.isArray(state.voiceProfileOptions)?state.voiceProfileOptions:[];
-  var carrierSelect=el("voiceCarrierSelect"),carrierChoices=['<option value="">Automatic · current carrier</option>'];
-  options.forEach(function(row){carrierChoices.push('<option value="'+escapeAttr(row.key)+'">'+escapeHtml(row.name||row.callsign||"Carrier")+(row.callsign?" · "+escapeHtml(row.callsign):"")+'</option>')});
-  var carrierChoicesHtml=carrierChoices.join("");if(carrierSelect.innerHTML!==carrierChoicesHtml)carrierSelect.innerHTML=carrierChoicesHtml;
-  if(selectedVoiceCarrierKey&&!options.some(function(row){return row.key===selectedVoiceCarrierKey}))selectedVoiceCarrierKey="";
-  carrierSelect.value=selectedVoiceCarrierKey;
-  var voiceKey=selectedVoiceCarrierKey||activeKey,profiles=state.voiceProfiles||{};
-  var voice=profiles[voiceKey]||(selectedVoiceCarrierKey?{}:state.voice)||{},voiceCues=voice.cues||{};
-  var localOverrides=Array.isArray(state.localVoiceProfileKeys)?state.localVoiceProfileKeys:[];
-  setText(el("voiceProfileSource"),(localOverrides.includes(voiceKey)?"LOCAL OVERRIDE · ":"PUBLISHED / DEFAULT · ")+(selectedVoiceCarrierKey?"Editing selected carrier. ":"Following active carrier. ")+"Voice selections live on this PC. Publish owner preferences on the website to share them with visitors.");
-  var selectedProfile=options.find(function(row){return row.key===voiceKey}),carrierName=String((selectedVoiceCarrierKey&&selectedProfile?(selectedProfile.name||selectedProfile.callsign):carrierContext.name)||carrierContext.callsign||"Fleet Carrier"),relationship=String(carrierContext.relationship||"visitor"),personality=String(carrierContext.personality||"generic"),official=Boolean(carrierContext.official),active=Boolean(carrierContext.active);
-  var relationLabel=relationship==="owner"?"YOUR CARRIER":relationship==="squadmate"?(official?"SQUAD CARRIER":"SQUADMATE CARRIER"):"VISITING CARRIER";
-  setText(el("carrierVoiceTitle"),carrierName.toUpperCase()+" · "+relationLabel);
-  setText(el("carrierVoiceDescription"),"Independent ATC, announcement, concourse and timing profiles for each carrier. Visitor preferences follow the carrier profile when available; actual speech is generated locally.");
-  setText(el("carrierIdentityStatus"),(carrierContext.callsign?carrierContext.callsign+" · ":"")+relationLabel+" · "+(personality==="mongrels"?"Mongrels personality":personality==="personal"?"Personal carrier personality":personality==="professional"?"Professional carrier personality":"Generic visitor profile")+(active?" · CURRENT CARRIER":""));
-  var voiceMaster=el("voiceMaster"),carrierPa=el("carrierPaToggle");
-  setText(voiceMaster,voice.enabled===false?"VOICE OFF":"VOICE ON");voiceMaster.classList.toggle("active",voice.enabled!==false);
-  setText(carrierPa,voice.carrierPa===false?"CARRIER PA OFF":"CARRIER PA ON");carrierPa.classList.toggle("active",voice.carrierPa!==false);
-  var localCharacter=String(voice.localCommsCharacter||"blend");
-  if(document.activeElement!==el("localCommsCharacter"))el("localCommsCharacter").value=localCharacter;
-  var volume=Number.isFinite(Number(voice.volume))?Math.max(0,Math.min(100,Number(voice.volume))):75;
-  if(document.activeElement!==el("voiceVolume"))el("voiceVolume").value=String(volume);
-  setText(el("voiceVolumeValue"),Math.round(volume)+"%");
-  var rate=Number.isFinite(Number(voice.rate))?Math.max(-3,Math.min(3,Number(voice.rate))):0;
-  if(document.activeElement!==el("voiceRate"))el("voiceRate").value=String(rate);
-  setText(el("voiceRateValue"),String(Math.round(rate)));
-  var voiceValue=function(provider,id){return encodeURIComponent(String(provider||"system"))+"|"+encodeURIComponent(String(id||""))};
-  var voiceRoles=voice.roles||{};
-  var fillVoiceSelect=function(selectId,role,overrideIdentity){
-    var select=el(selectId),fallback={voiceProvider:voice.voiceProvider||"system",voiceId:voice.voiceId||"",voiceName:voice.voiceName||""},identity=overrideIdentity||voiceRoles[role]||fallback;
-    var selectedProvider=String(identity.voiceProvider||"system"),selectedId=String(identity.voiceId||(selectedProvider==="system"?(identity.voiceName||""):"")),selectedVoiceValue=voiceValue(selectedProvider,selectedId);
-    if(document.activeElement===select)return;
-    var providerOrder=["kokoro","winrt","system"],voiceOptions=['<option value="'+voiceValue("system","")+'">System default · Windows Legacy</option>'];
-    providerOrder.forEach(function(provider){
-      var rows=voiceCatalog.filter(function(v){return v&&String(v.provider||"system")===provider});
-      if(!rows.length)return;
-      var label=rows[0].providerLabel||(provider==="winrt"?"Windows Modern (WinRT)":"Windows Legacy (System.Speech)");
-      voiceOptions.push('<optgroup label="'+escapeAttr(label)+'">');
-      rows.forEach(function(v){var meta=[v.culture,v.gender].filter(Boolean).join(" · ");voiceOptions.push('<option value="'+voiceValue(v.provider,v.id)+'">'+escapeHtml(v.name||"Windows voice")+(meta?" · "+escapeHtml(meta):"")+'</option>')});
-      voiceOptions.push('</optgroup>');
-    });
-    var selectedFound=(selectedProvider==="system"&&!selectedId)||voiceCatalog.some(function(v){return v&&String(v.provider||"system")===selectedProvider&&String(v.id||"")===selectedId});
-    if(selectedId&&!selectedFound)voiceOptions.push('<option value="'+selectedVoiceValue+'">'+escapeHtml(identity.voiceName||selectedId)+' · unavailable</option>');
-    var voiceHtml=voiceOptions.join("");if(select.innerHTML!==voiceHtml)select.innerHTML=voiceHtml;select.value=selectedVoiceValue;
-  };
-  fillVoiceSelect("voiceSelectAnnouncement","announcement");
-  fillVoiceSelect("voiceSelectAtc","atc");
-  var concourseVoices=Array.isArray(voice.concourseVoices)?voice.concourseVoices:[];
-  for(var cv=0;cv<4;cv++){
-    var slot=concourseVoices[cv]||{voiceProvider:voice.voiceProvider||"system",voiceId:voice.voiceId||"",voiceName:voice.voiceName||"",enabled:cv===0};
-    fillVoiceSelect("voiceSelectConcourse"+(cv+1),"announcement",slot);
-    var enabledBox=el("concourseVoiceEnabled"+(cv+1));if(document.activeElement!==enabledBox)enabledBox.checked=slot.enabled!==false;
-  }
-  var neuralCount=voiceCatalog.filter(function(v){return v&&v.provider==="kokoro"}).length,modernCount=voiceCatalog.filter(function(v){return v&&v.provider==="winrt"}).length,legacyCount=voiceCatalog.filter(function(v){return v&&v.provider==="system"}).length,catalogParts=[];
-  if(neuralCount)catalogParts.push("Neural "+neuralCount);
-  if(modernCount)catalogParts.push("Modern "+modernCount);
-  if(legacyCount)catalogParts.push("Legacy "+legacyCount);
-  var catalogErrors=voiceStatus.catalogErrors||{};
-  if(catalogErrors.winrt)catalogParts.push("Modern unavailable");
-  if(catalogErrors.system)catalogParts.push("Legacy unavailable");
-  setText(el("voiceCatalogStatus"),catalogParts.length?(catalogParts.join(" · ")+" · "+voiceCatalog.length+" total voice"+(voiceCatalog.length===1?"":"s")):(voiceStatus.catalogError?("Voice providers unavailable · "+String(voiceStatus.catalogError).replaceAll("_"," ")):"No voice providers reported yet"));
-  setText(el("voiceAcousticStatus"),"AUTO NOW · "+String(voiceStatus.acousticLabel||voiceStatus.acousticProfile||"Detecting…"));
-  var voicePack=state.voicePack||{},packActive=Boolean(voicePack.active),packInstalled=Boolean(voicePack.installed),packProgress=Math.max(0,Math.min(100,Number(voicePack.progress)||0));
-  setText(el("voicePackStatus"),voicePack.error?("Error · "+String(voicePack.error).replaceAll("_"," ")):(voicePack.message||(packInstalled?"Kokoro local neural voices ready.":"Kokoro voice pack is optional and not installed.")));
-  el("voicePackProgress").style.width=packProgress+"%";
-  var downloadMb=Math.round((Number(voicePack.downloadBytes)||374712769)/1000000),installedBytes=Number(voicePack.installedBytes)||0,packSizeText="~"+downloadMb+" MB download";
-  if(packInstalled&&installedBytes>0)packSizeText=Math.round(installedBytes/1000000)+" MB installed";
-  else if(!packInstalled)packSizeText+=" · ~700 MB installed";
-  setText(el("voicePackSize"),packSizeText);
-  el("voicePackInstall").classList.toggle("hidden",packInstalled);
-  el("voicePackRepair").classList.toggle("hidden",!packInstalled);
-  el("voicePackRemove").classList.toggle("hidden",!packInstalled);
-  el("voicePackInstall").disabled=packActive;el("voicePackRepair").disabled=packActive;el("voicePackRemove").disabled=packActive;
-  document.querySelectorAll("[data-voice-cue]").forEach(function(row){
-    var cue=row.getAttribute("data-voice-cue"),cfg=voiceCues[cue]||{},enabled=row.querySelector("[data-voice-enabled]"),phrase=row.querySelector("[data-voice-phrase]"),minimum=row.querySelector("[data-voice-min]"),maximum=row.querySelector("[data-voice-max]"),cooldown=row.querySelector("[data-voice-cooldown]"),offset=row.querySelector("[data-voice-offset]");
-    if(enabled&&document.activeElement!==enabled)enabled.checked=Boolean(cfg.enabled);
-    if(phrase&&document.activeElement!==phrase&&phrase.value!==String(cfg.phrase||""))phrase.value=String(cfg.phrase||"");
-    if(minimum&&document.activeElement!==minimum)minimum.value=String(cfg.minDelay??0);
-    if(maximum&&document.activeElement!==maximum)maximum.value=String(cfg.maxDelay??0);
-    if(cooldown&&document.activeElement!==cooldown)cooldown.value=String(cfg.cooldown??0);
-    if(offset&&document.activeElement!==offset)offset.value=String(cfg.offsetSeconds??180);
-  });
-  var owner=((state.scout||{}).ownerCarrier||{});
-  var runtime=voiceStatus.workerAlive===false?"VOICE WORKER STOPPED":voiceStatus.speaking?"Speaking now":Number(voiceStatus.queued)>0?(Number(voiceStatus.queued)+" queued"):Number(voiceStatus.scheduled)>0?(Number(voiceStatus.scheduled)+" scheduled"):"Ready";
-  if(voiceStatus.lastError)runtime="Voice error · "+String(voiceStatus.lastError).replaceAll("_"," ");
-  var lastRole=voiceStatus.lastRole?(" · "+String(voiceStatus.lastRole).toUpperCase()):"",lastRoom=voiceStatus.lastAcousticProfile?(" · "+String(voiceStatus.lastAcousticProfile).replaceAll("_"," ")):"";
-  setText(el("voiceRuntime"),carrierName+" · "+runtime+(voiceStatus.lastCue?" · last: "+String(voiceStatus.lastCue).replaceAll("."," "):"")+lastRole+lastRoom);
+  if(controllerTab==="carrier")renderCarrierVoice();
   var scout=state.scout||{},own=scout.ship||{},target=scout.target||{},status=scout.status||{};
   renderFootDashboard();
   var scan=state.targetScan||{},recent=Array.isArray(state.recentTargets)?state.recentTargets:[];
@@ -5064,7 +5089,7 @@ function render(){
   scanButton.textContent=scan.active?(scan.phase==="capturing"?"FINISH SCAN":"READING LOADOUT…"):"SCAN LOADOUT";
   var ocr=scan.ocr||{};el("targetScanStatus").textContent=scan.active?(scan.message||"SCANNING — SCROLL / PAUSE"):scan.phase==="error"?("Scan failed · "+String(scan.error||"unknown error").replaceAll("_"," ")):ocr.ready===false&&ocr.error?("Scanner "+String(ocr.error).replaceAll("_"," ")):(scan.message||"Open Target → Sub-Targets, tap Scan, scroll and pause. Finish early if done.");
   el("targetScanProgress").style.width=Math.max(0,Math.min(100,Number(scan.progress)||0))+"%";
-  el("recentTargetIntel").innerHTML=recent.length?recent.map(function(row){var g=row.groups||{},count=function(k){return (g[k]||[]).reduce(function(n,x){return n+(Number(x.count)||1)},0)},frames=Number(row.framesCaptured)||0,read=Number(row.framesRead)||0,frameText=frames?(" · FRAMES "+read+"/"+frames):"";return '<div class="recent-target"><strong>'+escapeHtml(row.pilotName||dataShipType(row.ship)||"Target")+(row.ship&&row.pilotName?' · '+escapeHtml(dataShipType(row.ship)):'')+'</strong><small>OFF '+count("offense")+' · DEF '+count("defense")+' · SPECIAL '+count("special")+frameText+' · '+escapeHtml(age(row.capturedAt))+' ago</small></div>'}).join(""):'<span class="muted">No captured targets this session.</span>';
+  setRenderedMarkup(el("recentTargetIntel"),recent.length?recent.map(function(row){var g=row.groups||{},count=function(k){return (g[k]||[]).reduce(function(n,x){return n+(Number(x.count)||1)},0)},frames=Number(row.framesCaptured)||0,read=Number(row.framesRead)||0,frameText=frames?(" · FRAMES "+read+"/"+frames):"";return '<div class="recent-target"><strong>'+escapeHtml(row.pilotName||dataShipType(row.ship)||"Target")+(row.ship&&row.pilotName?' · '+escapeHtml(dataShipType(row.ship)):'')+'</strong><small>OFF '+count("offense")+' · DEF '+count("defense")+' · SPECIAL '+count("special")+frameText+' · '+escapeHtml(age(row.capturedAt))+' ago</small></div>'}).join(""):'<span class="muted">No captured targets this session.</span>');
   var feed=state.siteFeed||scout.siteFeed||{},feedStatus=state.siteFeedStatus||scout.siteFeedStatus||{};
   el("siteFeedStatus").textContent=feedStatus.ok===true?("Site feed updated "+(feed.generatedAt?age(feed.generatedAt)+" ago":"")):((feed.generatedAt?"Retained site feed · last good "+age(feed.generatedAt)+" ago · ":"Site feed · ")+diagnosticText(feedStatus));
   renderSavedSquadronReference(feedStatus.ok===true?null:scout.savedSquadron);
@@ -5086,9 +5111,9 @@ function render(){
   var renderAlertList=function(rows,empty){return rows.length?rows.map(function(a){var acknowledged=Boolean(a.acknowledged),tone=a.indicator==="red"?"alert-red":a.indicator==="amber"?"alert-amber":"alert-cyan";return '<div class="alert-item '+tone+' '+(acknowledged?"is-acknowledged":"")+'"><div class="alert-head"><div><strong>'+escapeHtml(a.title||"Alert")+'</strong><div class="muted">'+escapeHtml(a.detail||"")+'</div></div>'+(historicalAlerts?'<span class="ack-state">HISTORICAL</span>':acknowledged?'<span class="ack-state">ACKNOWLEDGED</span>':'<button class="alert-ack" type="button" data-alert-ack="'+escapeAttr(a.id||"")+'">ACK</button>')+'</div></div>'}).join(""):'<span class="muted">'+empty+'</span>'};
   el("ackFactionAlerts").disabled=historicalAlerts||factionAlerts.every(function(a){return Boolean(a.acknowledged)});
   el("ackOrderAlerts").disabled=historicalAlerts||orderAlerts.every(function(a){return Boolean(a.acknowledged)});
-  el("factionAlerts").innerHTML=renderAlertList(factionAlerts,feedStatus.ok===false?"Current faction alerts unavailable.":"No active faction alerts.");
-  el("orderAlerts").innerHTML=renderAlertList(orderAlerts,feedStatus.ok===false?"Current order changes unavailable.":"No recent Daily Order changes.");
-  document.querySelectorAll("[data-alert-ack]").forEach(function(button){button.onclick=async function(){try{await api("/api/alert-ack",{alertId:button.getAttribute("data-alert-ack")});await load()}catch(e){el("siteFeedStatus").textContent="Acknowledge failed · "+e.message}}});
+  var factionChanged=setRenderedMarkup(el("factionAlerts"),renderAlertList(factionAlerts,feedStatus.ok===false?"Current faction alerts unavailable.":"No active faction alerts."));
+  var ordersChanged=setRenderedMarkup(el("orderAlerts"),renderAlertList(orderAlerts,feedStatus.ok===false?"Current order changes unavailable.":"No recent Daily Order changes."));
+  if(factionChanged||ordersChanged)document.querySelectorAll("[data-alert-ack]").forEach(function(button){button.onclick=async function(){try{await api("/api/alert-ack",{alertId:button.getAttribute("data-alert-ack")});await load()}catch(e){el("siteFeedStatus").textContent="Acknowledge failed · "+e.message}}});
   var notesBox=el("hudNotes");if(document.activeElement!==notesBox&&!notesDirty&&notesBox.value!==(state.notes||""))notesBox.value=state.notes||"";
   renderOwnShipDisplay(state.ownShipDisplay||{ship:own,status:status});
   var cargo=scout.cargo&&typeof scout.cargo==="object"?scout.cargo:(scout.cargoDisplay||{}),cargoUsed=Number.isInteger(cargo.used)?cargo.used:null,cargoCap=Number.isInteger(cargo.capacity)?cargo.capacity:null,cargoFree=Number.isInteger(cargo.free)?cargo.free:null;
@@ -5108,16 +5133,16 @@ function render(){
     var need=Math.max(0,Number(row.stillNeeded)||0),held=Math.max(0,Number(row.inHold)||0),remaining=Math.max(0,Number(row.remaining)||0);
     missionHtml+='<div class="row"><span>'+escapeHtml(mongrelDisplayLabel("commodity",row.name||row.key||"Commodity"))+'</span><strong>'+held.toLocaleString()+' / '+remaining.toLocaleString()+' t · '+(need===0?'READY':'NEED '+need.toLocaleString())+'</strong></div>';
   });
-  el("cargoMissionNeeds").innerHTML=missionHtml||'<span class="muted">No tracked commodity missions.</span>';
-  el("cargoStolen").innerHTML=stolenCargo.length?stolenCargo.map(function(row){return '<div class="row"><span>'+escapeHtml(mongrelDisplayLabel("commodity",row.name||row.key||"Cargo"))+'</span><strong>'+Math.max(0,Number(row.count)||0).toLocaleString()+' t</strong></div>'}).join(""):'<span class="muted">None.</span>';
-  el("cargoItems").innerHTML=cargoItems.length?cargoItems.map(function(row){return '<div class="row"><span>'+escapeHtml(mongrelDisplayLabel("commodity",row.name||row.key||"Cargo"))+'</span><strong>'+Math.max(0,Number(row.count)||0).toLocaleString()+' t</strong></div>'}).join(""):'<span class="muted">Hold empty.</span>';
+  setRenderedMarkup(el("cargoMissionNeeds"),missionHtml||'<span class="muted">No tracked commodity missions.</span>');
+  setRenderedMarkup(el("cargoStolen"),stolenCargo.length?stolenCargo.map(function(row){return '<div class="row"><span>'+escapeHtml(mongrelDisplayLabel("commodity",row.name||row.key||"Cargo"))+'</span><strong>'+Math.max(0,Number(row.count)||0).toLocaleString()+' t</strong></div>'}).join(""):'<span class="muted">None.</span>');
+  setRenderedMarkup(el("cargoItems"),cargoItems.length?cargoItems.map(function(row){return '<div class="row"><span>'+escapeHtml(mongrelDisplayLabel("commodity",row.name||row.key||"Cargo"))+'</span><strong>'+Math.max(0,Number(row.count)||0).toLocaleString()+' t</strong></div>'}).join(""):'<span class="muted">Hold empty.</span>');
   var ledger=state.bounty||{};el("unclaimedBounties").textContent=(ledger.unclaimed||0).toLocaleString()+" CR";el("runBounties").textContent=(ledger.runEarned||0).toLocaleString()+" CR";el("runKills").textContent=(ledger.runKills||0)+" · "+(ledger.last||0).toLocaleString()+" CR";
   el("targetName").textContent=target.pilotName||dataShipType(target.ship)||"NO TARGET";
   var bounty=(target.legalStatus||"").toUpperCase();if(typeof target.bounty==="number"&&target.bounty>0)bounty+=(bounty?" · ":"")+target.bounty.toLocaleString()+" CR";el("targetBounty").textContent=bounty||"—";
   var sub=target.subsystem||{};el("targetSubsystem").textContent=sub.name?sub.name:"—";
   el("targetSnapshot").textContent=target&&(typeof target.shieldHealth==="number"||typeof target.hullHealth==="number")?("S "+pct(target.shieldHealth)+" · H "+pct(target.hullHealth)):"—";
   var intel=state.targetIntel||{},intelGroups=intel.groups||{},moduleHtml="";
-  [["offense","OFFENSE"],["defense","DEFENSE"],["special","SPECIAL"]].forEach(function(pair){var rows=Array.isArray(intelGroups[pair[0]])?intelGroups[pair[0]]:[];if(!rows.length)return;moduleHtml+='<div class="module-group"><h3>'+pair[1]+'</h3>'+rows.map(function(m){var count=Number(m.count)||1;return '<div class="module-row"><span>'+escapeHtml(m.name||"Module")+(count>1?' ×'+count:'')+'</span></div>'}).join("")+'</div>'});el("modules").innerHTML=moduleHtml||'<span class="muted">No tactical loadout captured for this target.</span>';
+  [["offense","OFFENSE"],["defense","DEFENSE"],["special","SPECIAL"]].forEach(function(pair){var rows=Array.isArray(intelGroups[pair[0]])?intelGroups[pair[0]]:[];if(!rows.length)return;moduleHtml+='<div class="module-group"><h3>'+pair[1]+'</h3>'+rows.map(function(m){var count=Number(m.count)||1;return '<div class="module-row"><span>'+escapeHtml(m.name||"Module")+(count>1?' ×'+count:'')+'</span></div>'}).join("")+'</div>'});setRenderedMarkup(el("modules"),moduleHtml||'<span class="muted">No tactical loadout captured for this target.</span>');
   var sys=scout.system||{},surfaceStatus=("surfaceDisplay" in scout?scout.surfaceDisplay:status)||{};el("surfaceBody").textContent=surfaceStatus.bodyName||"—";el("surfaceSystem").textContent=sys.name||"—";
   el("coords").textContent=typeof surfaceStatus.latitude==="number"&&typeof surfaceStatus.longitude==="number"?surfaceStatus.latitude.toFixed(6)+", "+surfaceStatus.longitude.toFixed(6):"—";
   var miningStatus=state.miningStatus||{},miningStatusText=miningStatus.ok===true?"Shared mining archive connected":(miningStatus.depositsOk===true&&miningStatus.centersOk!==true?"Deposits synced · center feed retrying":(miningStatus.centersOk===true&&miningStatus.depositsOk!==true?"Centers synced · deposit feed retrying":"Mining database waiting"));
@@ -5483,10 +5508,18 @@ async function restoreSavedCarrierPlan(){
     if(e&&e.code!=="not_found")setText(el("carrierPlotStatus"),"Saved-route restore unavailable · "+e.message);
   }
 }
+// The periodic reader must not pile up while a slow HUD response is pending.
+// Explicit pilot refreshes and session pairing still start immediately and
+// use the existing epoch/revision fences, independently of this timer.
+function pollState(){
+  if(document.hidden||stateReadsInFlight>0)return;
+  return load();
+}
 async function load(force,pairing){
   if(!pairing&&pairBusy)return;
   if(!force&&(mutationPending||Date.now()<interactionUntil))return;
   var epoch=mutationEpoch,seq=++stateRequestSeq,started=routeClock();
+  stateReadsInFlight++;
   try{
     var next=await api("/api/state",undefined,pairing?10000:4000);
     if((!pairing&&pairBusy)||epoch!==mutationEpoch||mutationPending||seq<=stateAcceptedSeq)return;
@@ -5511,7 +5544,7 @@ async function load(force,pairing){
     else if(!pairing&&!el("pair").classList.contains("hidden"))pairNotice("Controller state unavailable: "+e.message);
     if(pairing)throw e;
     intelOffline(e);
-  }
+  }finally{stateReadsInFlight--}
 }
 async function mutate(path,body){
   holdRefresh(900);mutationEpoch++;mutationPending++;
@@ -6057,12 +6090,14 @@ el("miningImportChoose").onclick=function(){if(!this.disabled)el("miningImportIn
 el("miningImportInput").onchange=function(){previewMiningImport(this.files&&this.files[0])};
 el("miningImportApply").onclick=applyMiningImport;
 el("miningImportCancel").onclick=function(){if(!miningRecoveryBusy){clearMiningImport();setText(el("miningRecoveryNotice"),"Import cancelled. No locations changed.");renderMiningRecovery()}};
-showControllerTab("hud");controllerReady=true;pairNotice("");load();setInterval(load,1000);setInterval(expireRouteDisplay,200);
+showControllerTab("hud");controllerReady=true;pairNotice("");pollState();setInterval(pollState,1000);setInterval(expireRouteDisplay,200);
 document.addEventListener("visibilitychange",function(){
   if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();if(state)renderRouteControls()}
   else{expireRouteDisplay();load(true)}
 });
-if(typeof window!=="undefined")window.addEventListener("pageshow",function(){expireRouteDisplay();load(true)});
+// The initial poll already covers a normal page load. A back/forward-cache
+// restoration needs a fresh lease, but a non-persisted pageshow is redundant.
+if(typeof window!=="undefined")window.addEventListener("pageshow",function(event){if(event.persisted){expireRouteDisplay();load(true)}});
 })();
 </script>
 </body>

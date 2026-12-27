@@ -15,8 +15,10 @@ function harness(storage = new Map()) {
   function node(id, attrs = {}) {
     if (nodes.has(id)) return nodes.get(id);
     const classes = new Set();
+    let markup='',writes=0;
     const value = {
-      value: '', textContent: '', innerHTML: '', className: '', style: {},
+      value: '', textContent: '', className: '', style: {},
+      get innerHTML(){return markup},set innerHTML(v){markup=v;writes++},get markupWrites(){return writes},
       classList: {
         toggle(name, force) { const enabled = force === undefined ? !classes.has(name) : force; if (enabled) classes.add(name); else classes.delete(name); },
         add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, contains(name) { return classes.has(name); },
@@ -57,13 +59,13 @@ function harness(storage = new Map()) {
     localStorage:{getItem(k){return storage.get(k)||null},setItem(k,v){storage.set(k,v)}},
     setTimeout,clearTimeout,
     fetch(path, options) {
-      return new Promise(resolve => requests.push({ path, body: options.body === undefined ? null : JSON.parse(options.body), resolve }));
+      return new Promise((resolve,reject) => requests.push({ path, body: options.body === undefined ? null : JSON.parse(options.body), resolve,reject }));
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},onFootDisplay,dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},engineeringTripValid,renderEngineeringTrip,refreshEngineeringTrip,setEngineeringTripAttempt(v){engineeringTripAttempt=v},odysseyValid,odysseyFilterRows,renderOdyssey,refreshOdyssey,setOdysseyAttempt(v){odysseyAttempt=v},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
-  assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
-  vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},onFootDisplay,dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,pollState,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},engineeringTripValid,renderEngineeringTrip,refreshEngineeringTrip,setEngineeringTripAttempt(v){engineeringTripAttempt=v},odysseyValid,odysseyFilterRows,renderOdyssey,refreshOdyssey,setOdysseyAttempt(v){odysseyAttempt=v},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  assert.ok(inline.includes('pollState();setInterval(pollState,1000);'), 'Initial poll entry point is present');
+  vm.runInContext(inline.replace('pollState();setInterval(pollState,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
   context.testController.setState(clone(backend));
 
@@ -81,7 +83,93 @@ function harness(storage = new Map()) {
     const result = payload || { ok: true, ...clone(backend) };
     request.resolve({ ok: true, json: async () => result });
   }
-  return { node, requests, backend, respond, controller: context.testController };
+  return { node, requests, backend, respond, controller: context.testController, setHidden(v){context.document.hidden=v} };
+}
+
+{
+  // Six overdue timer ticks produce exactly one pending ordinary state read.
+  const h=harness(),c=h.controller,gen='f'.repeat(32);
+  const first=c.pollState();
+  for(let i=0;i<6;i++)await c.pollState();
+  assert.equal(h.requests.filter(r=>r.path==='/api/state').length,1);
+  // The explicit post-action read is NOT coalesced into the older request.
+  const forced=c.load(true);
+  assert.equal(h.requests.filter(r=>r.path==='/api/state').length,2);
+  h.respond(h.requests[1],null,{...h.backend,profile:'exploration',connected:true,controllerGeneration:gen,controllerRevision:2});
+  await forced;
+  await c.pollState();
+  assert.equal(h.requests.filter(r=>r.path==='/api/state').length,2);
+  h.respond(h.requests[0],null,{...h.backend,profile:'combat',connected:true,controllerGeneration:gen,controllerRevision:1});
+  await first;
+  assert.equal(c.getState().profile,'exploration','Late ordinary poll cannot overwrite a newer forced refresh');
+  // A failed read (including abort/timeout) releases the guard.
+  const failing=c.pollState(),request=h.requests.filter(r=>r.path==='/api/state').at(-1);
+  request.reject(Object.assign(new Error('Timed out'),{name:'AbortError'}));
+  await failing;
+  assert.equal(c.getState().connected,false);
+  h.setHidden(true);
+  const before=h.requests.length;
+  await c.pollState();
+  assert.equal(h.requests.length,before,'Hidden browser must not issue ordinary state reads');
+  h.setHidden(false);
+  const recovery=c.pollState();
+  assert.equal(h.requests.length,before+1);
+  h.respond(h.requests.at(-1),null,{...h.backend,connected:true,controllerGeneration:gen,controllerRevision:3});
+  await recovery;
+  assert.equal(c.getState().connected,true);
+  console.log('Controller polling: one background read, forced refresh, late response, timeout recovery and hidden view passed');
+}
+
+{
+  // An abort-ignoring fetch must not trap the periodic reader indefinitely.
+  // The shortened timeout is only for this API-helper fixture.
+  const h=harness(),c=h.controller;
+  const pending=c.api('/api/state',undefined,20).catch(e=>e);
+  assert.equal(h.requests.length,1);
+  const timeout=await pending;
+  assert.equal(timeout.name,'AbortError');
+  h.respond(h.requests[0],null,{ok:true,connected:true});
+  // The accepted logical read timed out; its late transport settlement
+  // cannot change the Controller snapshot.
+  assert.equal(c.getState().connected,undefined);
+}
+
+{
+  const h=harness(),c=h.controller,tracked=['recentTargetIntel','cargoMissionNeeds','cargoStolen','cargoItems','modules','factionAlerts','orderAlerts'];
+  const fixture={...h.backend,connected:true,voiceCatalog:[{provider:'system',id:'first',name:'First Voice'}],
+    carrierVoiceContext:{name:'Fixture Carrier',relationship:'owner'},
+    scout:{cargo:{used:12,capacity:20,items:[{name:'Platinum',count:12}]},
+      siteFeed:{alerts:[{id:'fixture',type:'faction',title:'Fixture Alert'}]},siteFeedStatus:{ok:true}}};
+  c.setState(fixture);
+  c.render();
+  const before=tracked.reduce((sum,id)=>sum+h.node(id).markupWrites,0);
+  for(let i=0;i<5;i++)c.render();
+  assert.equal(tracked.reduce((sum,id)=>sum+h.node(id).markupWrites,0)-before,0,'Five identical renders leave all seven list subtrees intact');
+  assert.equal(h.node('voiceSelectAnnouncement').markupWrites,0,'Hidden PA does no voice catalog DOM work');
+  fixture.scout.cargo.items[0].count=13;
+  fixture.voiceCatalog=[{provider:'system',id:'second',name:'Second Voice'}];
+  c.render();
+  assert.match(h.node('cargoItems').innerHTML,/13 t/);
+  assert.equal(h.node('voiceSelectAnnouncement').markupWrites,0);
+  c.showControllerTab('carrier');
+  assert.match(h.node('voiceSelectAnnouncement').innerHTML,/Second Voice/,'PA paints retained latest state immediately on reveal');
+  assert.match(h.node('carrierVoiceTitle').textContent,/FIXTURE CARRIER/);
+  console.log('Controller rendering: zero unchanged list replacements in 5 renders; inactive PA skipped, latest catalog visible on reveal');
+}
+
+{
+  const h=harness(),c=h.controller;
+  const background=c.pollState();
+  h.node('pin').value='012345';
+  const pairing=h.node('pairButton').onclick();
+  h.respond(h.requests[1],null,{ok:true});
+  await tick();
+  assert.equal(h.requests[2].path,'/api/state','Pairing verification starts despite a pending background read');
+  h.respond(h.requests[2],null,{...h.backend,connected:true});
+  await pairing;
+  h.respond(h.requests[0],'pair_required');
+  await background;
+  assert.equal(h.node('pair').classList.contains('hidden'),true,'Old unauthenticated response cannot undo pairing');
 }
 
 {

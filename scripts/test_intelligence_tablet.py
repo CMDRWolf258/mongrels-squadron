@@ -102,7 +102,7 @@ def check():
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         # Supply just the document and the paired local command response. No network access.
         page.route("**/*", lambda route: route.fulfill(content_type="text/html",
-                   body=HTML.replace("load();setInterval(load,1000);",
+                   body=HTML.replace("pollState();setInterval(pollState,1000);",
                                      "window.presentationTest={dataBody,dataStation,dataStateChips,setSourceFixture(next,report){state=next;dataReport=report},renderMaterials,renderTraders,renderOdyssey,refreshOdysseyFixture(){odysseyAttempt=0;return refreshOdyssey()},materialScopeTest(session,connected){state.scout.sessionId=session;state.connected=connected;materialAttempt=0;renderMaterials()}};")) if
                    route.request.resource_type == "document" else route.abort())
         page.goto("http://localhost:43858/")

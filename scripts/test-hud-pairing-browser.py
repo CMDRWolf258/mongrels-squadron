@@ -244,6 +244,9 @@ with tempfile.TemporaryDirectory() as tmp:
             execute("window.r5Held=[];window.r5Mode='one'")
             wait("return window.r5Held.length===1")
             observe(1)
+            # Ordinary timer ticks no longer overlap a held request. Exercise
+            # the still-supported immediate refresh when the visible page resumes.
+            execute("document.dispatchEvent(new Event('visibilitychange'))")
             wait(next_is("Diaba"))
             execute("window.r5Mode='off';window.r5Held[0].resolve(window.r5Held[0].response)")
             time.sleep(.1)
@@ -283,7 +286,10 @@ with tempfile.TemporaryDirectory() as tmp:
         invert_enabled.set()
         try:
             assert first_entered.wait(2.5),"First ordinary poll did not enter"
-            assert second_sampled.wait(2.5),"Second poll did not overlap the first"
+            # The timer must not start a second ordinary read; simulate the
+            # legitimate visible-page resume that can still overlap it.
+            execute("document.dispatchEvent(new Event('visibilitychange'))")
+            assert second_sampled.wait(2.5),"Explicit refresh did not overlap the first poll"
             assert captures[2]["routeCopyContext"]["nextSystem"]=="TEST NEUTRON A"
             observe(1)
             first_go.set()
