@@ -1736,3 +1736,128 @@ for invalid in ({"kind":"ship_preview","compare":"true"},{"kind":"ship_preview",
     try:enc_eng({"scope":"a"*32,"revision":1,"sequence":1,**invalid});raise AssertionError("Unexpected payload accepted")
     except ValueError:pass
 print("Large ship build atomic split, 16-row preview paging and narrow clipboard request validation passed")
+
+# Reusable targets are persisted separately from wishlists and observations.
+# The same target can be rechecked after a fresh journal loadout, including
+# after application restart. A target never carries completed-credit state.
+from ship_engineering import library_path,read_library,write_library,validated_target,MAX_SAVED_BUILDS
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");snap={**snapshot,"shipEngineering":current}
+    ws=EngineeringWorkspace(root);ws.request({"kind":"open","sequence":1},owner)
+    def saved_request(kind,seq,at=snap,read=None,**extra):
+        v=ws.view(owner,at)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,at,read_build=read)
+    assert saved_request("trip_mode",2,mode="ship")
+    assert saved_request("ship_preview",3,read=export,compare=True)
+    assert not library_path(root,"Wolf").exists()
+    p=ws.view(owner,snap)["ship"]["preview"];assert not p["savedId"]
+    assert saved_request("ship_save",4,preview=p["id"])
+    v=ws.view(owner,snap)["ship"];saved_id=v["preview"]["savedId"]
+    assert v["savedBuilds"][0]["id"]==saved_id and len(v["savedBuilds"])==1
+    stored=read_library(library_path(root,"Wolf"))
+    assert stored["builds"][0]["target"]==validated_target(import_build(export()))
+    raw=library_path(root,"Wolf").read_text()
+    assert not any(key in raw for key in ('"comparison"','"basis"','"shipId"','"currentGrade"','"entries"'))
+    assert not ws.store["plans"]
+    # Saving the same target twice is idempotent (no duplicate library entries).
+    assert saved_request("ship_save",5,preview=p["id"]) and len(ws.view(owner,snap)["ship"]["savedBuilds"])==1
+    # No second clipboard read is necessary to recheck a new loadout.
+    upgraded=deepcopy(current);upgraded["revision"]+=1
+    for row in upgraded["rows"]:
+        if row["slot"]==current["rows"][0]["slot"]:row["grade"]=5;row["quality"]=1
+    new_snap={**snap,"shipEngineering":upgraded}
+    assert ws.view(owner,new_snap)["ship"]["preview"]["stale"]
+    assert not saved_request("ship_import",6,at=new_snap,preview=p["id"])
+    assert saved_request("ship_refresh",7,at=new_snap,preview=p["id"],compare=True)
+    q=ws.view(owner,new_snap)["ship"]["preview"]
+    assert q["id"]!=p["id"] and not q["stale"] and q["savedId"]==saved_id
+    assert q["complete"]==2 and q["remaining"]==2
+    assert not saved_request("ship_save",8,at=new_snap,preview=p["id"])
+    # Failed refresh keeps the last preview, but prevents using stale credit.
+    lost={**snap,"shipEngineering":{"status":"review","revision":999}}
+    assert not saved_request("ship_refresh",9,at=lost,preview=q["id"],compare=True)
+    assert ws.view(owner,lost)["ship"]["preview"]["stale"]
+    assert ws.view(owner,lost)["ship"]["preview"]["id"]==q["id"]
+    assert not saved_request("ship_import",10,at=lost,preview=q["id"])
+    assert saved_request("ship_refresh",11,at=lost,preview=q["id"],compare=False)
+    assert not ws.view(owner,lost)["ship"]["preview"]["comparison"]
+    assert not ws.store["plans"]
+    # Fresh workspace and same commander can reopen; another commander cannot.
+    ws=EngineeringWorkspace(root);ws.request({"kind":"open","sequence":12},owner)
+    assert saved_request("trip_mode",13,mode="ship")
+    assert ws.view(owner,snap)["ship"]["savedBuilds"][0]["id"]==saved_id
+    assert saved_request("ship_saved_open",14,build=saved_id,compare=True)
+    v=ws.view(owner,snap)["ship"];assert v["preview"]["savedId"]==saved_id and v["preview"]["complete"]==1
+    assert "savedBuilds" not in frame(snap,bridge,age=1)
+    assert len(encode(frame(snap,bridge,age=1,engineering=ws.view(owner,snap))))<=MAX_FRAME+1
+    other=(2,"Other")
+    assert ws.view(other,snap)["plans"]==[]
+    v=ws.view(other,snap)
+    assert ws.request({"kind":"trip_mode","scope":v["scope"],"revision":v["revision"],"sequence":15,"mode":"ship"},other,snap)
+    v=ws.view(other,snap);assert v["ship"]["savedBuilds"]==[]
+    assert not ws.request({"kind":"ship_saved_open","scope":v["scope"],"revision":v["revision"],"sequence":16,
+                           "build":saved_id,"compare":False},other,snap)
+    assert saved_request("trip_mode",17,mode="ship")
+    assert saved_request("ship_saved_open",18,build=saved_id,compare=True)
+    v=ws.view(owner,snap)
+    assert saved_request("ship_import",19,preview=v["ship"]["preview"]["id"])
+    assert len(ws.store["plans"])==1
+    old_plans=deepcopy(ws.store)
+    assert saved_request("trip_mode",20,mode="ship")
+    assert saved_request("ship_saved_open",21,build=saved_id,compare=True)
+    assert saved_request("ship_saved_delete",22,build=saved_id)
+    assert ws.store==old_plans and read_library(library_path(root,"Wolf"))["builds"]==[]
+    v=ws.view(owner,snap)["ship"];assert v["preview"]["savedId"] is None and not v["savedBuilds"]
+    assert not saved_request("ship_saved_open",23,build=saved_id,compare=False)
+    # Corrupt storage is preserved and doesn't block the standard planner.
+    path=library_path(root,"Wolf");path.write_text('{"schema":1,"builds":[')
+    ws=EngineeringWorkspace(root);ws.request({"kind":"open","sequence":24},owner)
+    assert ws.view(owner,snap)["plans"]
+    assert saved_request("trip_mode",25,mode="ship")
+    assert ws.view(owner,snap)["ship"]["savedError"]
+    assert saved_request("ship_preview",26,read=export,compare=True)
+    assert not saved_request("ship_save",27,preview=ws.view(owner,snap)["ship"]["preview"]["id"])
+    assert path.read_text()=='{"schema":1,"builds":['
+print("Saved target library: explicit persistence, deduplication, refresh without clipboard, stale credit refusal, commander isolation, restart, non-destructive deletion and corrupt-file preservation passed")
+
+# Native builds remain inexact across persistence, unknown recipes remain
+# excluded, and disk rows are revalidated before previewing.
+assert validated_target(n)==n
+with TemporaryDirectory() as root:
+    path=library_path(root,"Wolf");empty=read_library(path)
+    native_saved={"schema":1,"builds":[{"id":"b"*32,"target":n}]}
+    written=write_library(path,native_saved,empty)
+    assert read_library(path)==written and not written["builds"][0]["target"]["exact"]
+    try:compare_build(written["builds"][0]["target"],current,True);raise AssertionError("Native saved build gained credit")
+    except ValueError:pass
+    try:write_library(path,empty,empty);raise AssertionError("Overwrote external library change")
+    except ValueError:pass
+    assert read_library(path)==written
+    broken=deepcopy(written);broken["builds"][0]["target"]["rows"][0]["grade"]=99
+    try:write_library(path,broken,written);raise AssertionError("Invalid saved grade")
+    except ValueError:pass
+    assert read_library(path)==written
+    # Maximum ordinary summary and preview remain bounded, including Unicode.
+    target=validated_target(import_build(export(modules=many)))
+    crowded={"schema":1,"builds":[{"id":f"{i:032x}","target":{**target,"name":("🚀"*67)+str(i)}} for i in range(MAX_SAVED_BUILDS)]}
+    write_library(path,crowded,written)
+    ws=EngineeringWorkspace(root);owner=(1,"Wolf");snap={**snapshot,"shipEngineering":None}
+    ws.request({"kind":"open","sequence":1},owner);v=ws.view(owner,snap)
+    assert ws.request({"kind":"trip_mode","scope":v["scope"],"revision":v["revision"],"sequence":2,"mode":"ship"},owner,snap)
+    v=ws.view(owner,snap);assert len(v["ship"]["savedBuilds"])==MAX_SAVED_BUILDS
+    assert ws.request({"kind":"ship_saved_open","scope":v["scope"],"revision":v["revision"],"sequence":3,"build":f"{1:032x}","compare":False},owner,snap)
+    v=ws.view(owner,snap);assert v["ship"]["preview"]["wishlistCount"]==2
+    wire=frame(snap,bridge,age=1,engineering=v)
+    assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    # New target cannot be saved when the named library is full.
+    assert ws.request({"kind":"ship_preview","scope":v["scope"],"revision":v["revision"],"sequence":4,"compare":False},owner,snap,read_build=export)
+    v=ws.view(owner,snap)
+    assert not ws.request({"kind":"ship_save","scope":v["scope"],"revision":v["revision"],"sequence":5,"preview":v["ship"]["preview"]["id"]},owner,snap)
+    assert len(read_library(path)["builds"])==MAX_SAVED_BUILDS
+for invalid in ({"kind":"ship_save","preview":"../"},
+                {"kind":"ship_saved_open","build":"b"*32,"compare":False,"target":{}},
+                {"kind":"ship_refresh","preview":"b"*32,"compare":"yes"},
+                {"kind":"ship_saved_delete","build":"../"}):
+    try:enc_eng({"scope":"a"*32,"revision":1,"sequence":1,**invalid});raise AssertionError("Unexpected saved-build payload")
+    except ValueError:pass
+print("Native saved builds, revalidated disk data, concurrent-edit refusal, library bounds, maximum display frame and narrow typed requests passed")
