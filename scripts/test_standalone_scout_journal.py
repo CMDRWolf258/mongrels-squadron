@@ -839,3 +839,80 @@ with TemporaryDirectory() as tmp:
     append_craft(mat_event("Loadout",13,Ship="Krait_MkII",ShipID=42,Modules=modules),craft(14,3,0.4));assert reader.poll()["shipEngineering"]["status"]=="review"
     append_craft(mat_event("Loadout",15,Ship="Krait_MkII",ShipID=42,Modules=modules),mat_event("ModuleSwap",16),craft(17,5,1));assert reader.poll()["shipEngineering"]["status"]=="review"
 print("Qualified exact-slot EngineerCraft, cumulative quality, explicit effect, duplicate/replay and invalidation checks passed")
+
+# Direct login into a Rhino supplies the SRV's ID, not the mothership's.
+# Only a matching observed dock and immediate real Loadout can establish
+# the mothership before an exact tracked engineering comparison.
+from ship_engineering import CurrentShipEngineering,loadout
+from copy import deepcopy
+from engineering_planner import EngineeringWorkspace
+from engineering_catalogue import DATA
+from material_catalogue import CATALOGUE as MATERIALS
+def rhino_event(sec,event,**fields):
+    return mat_event(event,sec,**fields)
+def rhino_login():
+    return rhino_event(1,"LoadGame",Commander="Synthetic",GameMode="Solo",Ship="MEV_Rhino",ShipID=700)
+def rhino_dock(sec=2,id_=700,typ="mev_rhino"):
+    return rhino_event(sec,"DockSRV",ID=id_,SRVType=typ)
+def mother(sec=2,sid=701):
+    return rhino_event(sec,"Loadout",Ship="anacondamkii",ShipID=sid,ShipName="Example",
+        Modules=[{"Slot":"Armour","Item":"anacondamkii_armour_grade3","Engineering":{"BlueprintName":"Armour_HeavyDuty","Level":5,"Quality":1.0}},
+                 {"Slot":"FrameShiftDrive","Item":"int_hyperdrive_size5_class5","Engineering":{"BlueprintName":"FSD_LongRange","Level":3,"Quality":.6}}])
+def tracker(*events):
+    t=CurrentShipEngineering()
+    for event in events:t.observe(event,"Synthetic")
+    return t
+for evs in ((rhino_login(),mother()),(rhino_login(),rhino_dock(id_=999),mother()),
+            (rhino_login(),rhino_dock(typ="combat_srv"),mother()),(rhino_login(),rhino_dock(),mother(sec=8)),
+            (rhino_login(),rhino_dock(),mother(sid=700)),(rhino_login(),rhino_dock(),rhino_event(2,"LaunchSRV",ID=700),mother())):
+    assert tracker(*evs).snapshot()["status"]!="ready",evs
+t=tracker(rhino_login(),rhino_dock())
+t.invalidate_continuity();t.observe(mother(),"Synthetic");assert t.snapshot()["status"]=="review"
+t=tracker(rhino_login(),rhino_dock(),mother())
+assert t.snapshot()["status"]=="ready" and t.snapshot()["shipId"]==701
+assert t.snapshot()["rows"][0]["group"]=="bulkheads" and not t.snapshot()["rows"][0]["issue"]
+# A mismatched later Loadout still cannot replace this known ship.
+t.observe(mother(sec=3,sid=702),"Synthetic");assert t.snapshot()["status"]=="review"
+t.observe(rhino_event(4,"ShipyardSwap"),"Synthetic")
+t.observe(mother(sec=5,sid=702),"Synthetic");assert t.snapshot()["shipId"]==702
+# Full reader + planner: actual material stock and the exact slot's
+# completed engineering lower the remaining budget together.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);journal=root/"logs";journal.mkdir()
+    p=journal/("Journal."+base.strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    def push(*events):
+        with p.open("a",encoding="utf-8") as f:
+            for e in events:f.write(json.dumps(e)+"\n")
+    cost=DATA["blueprints"]["FSD_LongRange"]["grades"]["3"]["materials"]
+    rows={"Raw":[],"Manufactured":[],"Encoded":[]}
+    for key,qty in cost.items():
+        rows[MATERIALS[key][0].title()].append({"Name":key,"Count":qty*10})
+    # Login materials baseline follows the observed pre-LoadGame startup shape.
+    push(mat_event("Fileheader",0,gameversion="4.5.0.2",part=1),
+         mat_event("Commander",0,Name="Synthetic",FID="F12345"),mat_event("Materials",0,**rows),
+         {**rhino_login(),"FID":"F12345"},mat_event("Location",1,StarSystem="Example",SystemAddress=123),
+         rhino_dock(),mother())
+    reader=JournalReader(journal);s=reader.poll()
+    assert s["shipEngineering"]["status"]=="ready" and s["materialInventory"]["status"]=="ready"
+    assert JournalReader(journal).poll()["shipEngineering"]==s["shipEngineering"]
+    owner=(1,"Synthetic");work=EngineeringWorkspace(root/"prefs");work.request({"kind":"open","sequence":1},owner)
+    target=deepcopy(mother());target["Modules"][1]["Engineering"]["Quality"]=1
+    def action(kind,seq,**extra):
+        v=work.view(owner,s)
+        return work.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},
+                            owner,s,read_build=lambda:json.dumps(target))
+    assert action("trip_mode",2,mode="ship")
+    assert action("ship_preview",3,compare=True)
+    pre=work.view(owner,s)["ship"]["preview"]
+    assert pre["complete"]==1 and pre["remaining"]==1 and pre["review"]==0
+    assert action("ship_import",4,preview=pre["id"])
+    v=work.view(owner,s);assert sum(x["required"] for x in v["rows"])==3*sum(cost.values())
+    push(mat_event("EngineerCraft",3,ShipID=701,Slot="FrameShiftDrive",Module="int_hyperdrive_size5_class5",
+          BlueprintName="FSD_LongRange",Level=3,Quality=1,
+          Ingredients=[{"Name":k,"Count":qty} for k,qty in cost.items()]))
+    s=reader.poll();assert s["shipEngineering"]["status"]=="ready" and s["materialInventory"]["status"]=="ready"
+    stock={x["key"]:x["count"] for x in s["materialInventory"]["rows"]}
+    assert all(stock[key]==qty*9 for key,qty in cost.items())
+    v=work.view(owner,s);assert v["total"]==0 and all(x["complete"] for x in v["tracking"].values())
+    assert work.view(owner,reader.poll())["total"]==0
+print("Direct Rhino login: exact dock fence, real mothership loadout, Anaconda Mk II armour and tracked material reduction passed")

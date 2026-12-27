@@ -1,5 +1,6 @@
 """Exact module symbol → engineering family facts from EDCD/FDevIDs outfitting.csv.
-Source blob 4222e51879b99418b54cf9ca74e3f719ec373f72. Named special variants intentionally omitted.
+Source blob 4222e51879b99418b54cf9ca74e3f719ec373f72 plus the explicitly observed
+Anaconda Mk II grade-3 bulkhead journal symbol. Named special variants intentionally omitted.
 """
 
 GROUP_ITEMS = {
@@ -70,6 +71,7 @@ GROUP_ITEMS = {
         'anaconda_armour_mirrored',
         'anaconda_armour_reactive',
         'anacondamkii_armour_grade1_default',
+        'anacondamkii_armour_grade3',
         'asp_armour_grade1',
         'asp_armour_grade2',
         'asp_armour_grade3',
