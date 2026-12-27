@@ -86,6 +86,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
 .panel .discovery-meta .status{font-size:10px;padding:1px 4px}
+/* The instrument face is for flying. Only a known routine source label loses
+   its chip. Never suppress a warning, ambiguous state, route mode or retained
+   observation. Keep mining/cargo and the discovery-alert banner unchanged
+   during their live acceptance. The original text remains in the DOM. */
+:is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+  color:var(--muted);background:none;box-shadow:none;padding:0;
+  font-weight:600;letter-spacing:.035em;
+}
+@media(max-width:380px){
+  /* Visually hidden, not display:none or aria-hidden: exact provenance remains
+     readable to assistive technologies and native verification/diagnostics. */
+  :is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+    position:absolute;inset-block-start:1px;inset-inline-start:1px;
+    width:1px;height:1px;min-width:1px;max-width:1px;
+    padding:0;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+  }
+}
+
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}
@@ -102,7 +120,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 }
 /* MONGREL_SHARED_STYLE_END */
 </style></head><body><main><section class="panel" aria-label="Backpack preview">
-<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="7" width="16" height="22" rx="3"/><path d="M12 7V5a4 4 0 018 0v2M8 17h16M5 13v11m22-11v11M12 22h8"/></svg><div><div class="label">MONGREL // ON FOOT</div><h1 id="title">ON-FOOT BACKPACK</h1></div><span id="state" class="state">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="7" width="16" height="22" rx="3"/><path d="M12 7V5a4 4 0 018 0v2M8 17h16M5 13v11m22-11v11M12 22h8"/></svg><div><div class="label">ON FOOT</div><h1 id="title">ON-FOOT BACKPACK</h1></div><span id="state" class="state">OFFLINE</span></header>
 <div id="ready" hidden><div class="hero"><div class="metric"><strong id="total">—</strong><span>carried</span></div><div class="metric mission"><span id="missionTotal">—</span><span>mission</span></div></div>
 <div class="categories" id="categories"></div><div id="items"></div><div id="omitted" class="detail"></div>
 <div id="capacity" class="detail">Capacity unverified</div></div><div id="note" class="detail"></div></section><div class="preview">SYNTHETIC PREVIEW</div></main>
@@ -220,6 +238,15 @@ const mongrelAttentionStatus=new Set([
   "STALE / UNVERIFIED","CONFIRM WITH RAVEN","TELEMETRY UNAVAILABLE","POSITION UNAVAILABLE"
 ]);
 const mongrelPositiveStatus=new Set(["ARRIVED","COMPLETE","COMPLETED"]);
+// These labels describe routine evidence, rather than a pilot action or
+// operating mode. All other statuses retain the normal instrument chip.
+const mongrelRoutineSourceStatus=new Set([
+  "OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"
+]);
+function overlayStatusEmphasis(text){
+  return mongrelRoutineSourceStatus.has(text)?"source":"operational";
+}
+
 function overlayStatusTone(text){
   if(mongrelPositiveStatus.has(text))return "positive";
   if(mongrelAttentionStatus.has(text))return "attention";
@@ -235,6 +262,9 @@ function writeOverlayText(element,value){
   if(element.textContent!==text)element.textContent=text;
   const tone=overlayStatusTone(text);
   if(element.dataset.tone!==tone)element.dataset.tone=tone;
+  const emphasis=overlayStatusEmphasis(text);
+  if(element.dataset.emphasis!==emphasis)element.dataset.emphasis=emphasis;
+
 }
 /* MONGREL_SHARED_STATUS_END */
 const $=id=>document.getElementById(id);

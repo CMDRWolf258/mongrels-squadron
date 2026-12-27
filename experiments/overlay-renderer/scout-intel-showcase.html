@@ -66,6 +66,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
 .panel .discovery-meta .status{font-size:10px;padding:1px 4px}
+/* The instrument face is for flying. Only a known routine source label loses
+   its chip. Never suppress a warning, ambiguous state, route mode or retained
+   observation. Keep mining/cargo and the discovery-alert banner unchanged
+   during their live acceptance. The original text remains in the DOM. */
+:is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+  color:var(--muted);background:none;box-shadow:none;padding:0;
+  font-weight:600;letter-spacing:.035em;
+}
+@media(max-width:380px){
+  /* Visually hidden, not display:none or aria-hidden: exact provenance remains
+     readable to assistive technologies and native verification/diagnostics. */
+  :is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+    position:absolute;inset-block-start:1px;inset-inline-start:1px;
+    width:1px;height:1px;min-width:1px;max-width:1px;
+    padding:0;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+  }
+}
+
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}
@@ -118,10 +136,10 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 </svg>
 <!-- MONGREL_ICON_SUBSET_END -->
 <main>
-<section class="panel" aria-label="Scout board preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-scout-network"/></svg><div><div class="label">MONGREL // SCOUT NETWORK</div><h1>SCOUT BOARD</h1></div><span id="boardState" class="state">OFFLINE</span></header>
+<section class="panel" aria-label="Scout board preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-scout-network"/></svg><div><div class="label">SCOUT NETWORK</div><h1>SCOUT BOARD</h1></div><span id="boardState" class="state">OFFLINE</span></header>
 <div class="summary"><div><span class="label">AVAILABLE</span><strong id="available">—</strong></div><div><span class="label">CLAIMED</span><strong id="claimed">—</strong></div><div><span class="label">PRIORITY</span><strong id="priority">—</strong></div></div><div id="jobs"></div><div id="boardNote" class="note"></div></section>
-<section class="panel" aria-label="Nearby jobs preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-nearby-scout"/></svg><div><div class="label">MONGREL // RECONNAISSANCE</div><h1>NEARBY SCOUT JOBS</h1></div><span id="nearState" class="state">OFFLINE</span></header><div id="origin" class="note">—</div><div id="nearby"></div><div id="nearNote" class="note"></div></section>
-<section class="panel" aria-label="Local intelligence preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-system-intel"/></svg><div><div class="label">MONGREL // LOCAL OBSERVATION</div><h1>SYSTEM INTELLIGENCE</h1></div><span id="localState" class="state">OFFLINE</span></header>
+<section class="panel" aria-label="Nearby jobs preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-nearby-scout"/></svg><div><div class="label">RECONNAISSANCE</div><h1>NEARBY SCOUT JOBS</h1></div><span id="nearState" class="state">OFFLINE</span></header><div id="origin" class="note">—</div><div id="nearby"></div><div id="nearNote" class="note"></div></section>
+<section class="panel" aria-label="Local intelligence preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-system-intel"/></svg><div><div class="label">LOCAL OBSERVATION</div><h1>SYSTEM INTELLIGENCE</h1></div><span id="localState" class="state">OFFLINE</span></header>
 <div id="localSystem" class="system" style="margin-top:10px">—</div><div class="facts"><div><span class="label">SECURITY</span><strong id="security">—</strong></div><div><span class="label">GOVERNMENT</span><strong id="government">—</strong></div><div><span class="label">CONTROLLING FACTION</span><strong id="controller">—</strong></div><div><span class="label">POPULATION</span><strong id="population">—</strong></div></div><div id="factions"></div><div id="localNote" class="note"></div></section>
 <div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div></main>
 <script>
@@ -238,6 +256,15 @@ const mongrelAttentionStatus=new Set([
   "STALE / UNVERIFIED","CONFIRM WITH RAVEN","TELEMETRY UNAVAILABLE","POSITION UNAVAILABLE"
 ]);
 const mongrelPositiveStatus=new Set(["ARRIVED","COMPLETE","COMPLETED"]);
+// These labels describe routine evidence, rather than a pilot action or
+// operating mode. All other statuses retain the normal instrument chip.
+const mongrelRoutineSourceStatus=new Set([
+  "OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"
+]);
+function overlayStatusEmphasis(text){
+  return mongrelRoutineSourceStatus.has(text)?"source":"operational";
+}
+
 function overlayStatusTone(text){
   if(mongrelPositiveStatus.has(text))return "positive";
   if(mongrelAttentionStatus.has(text))return "attention";
@@ -253,6 +280,9 @@ function writeOverlayText(element,value){
   if(element.textContent!==text)element.textContent=text;
   const tone=overlayStatusTone(text);
   if(element.dataset.tone!==tone)element.dataset.tone=tone;
+  const emphasis=overlayStatusEmphasis(text);
+  if(element.dataset.emphasis!==emphasis)element.dataset.emphasis=emphasis;
+
 }
 /* MONGREL_SHARED_STATUS_END */
 "use strict";

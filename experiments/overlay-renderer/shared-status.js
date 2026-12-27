@@ -11,6 +11,15 @@ const mongrelAttentionStatus=new Set([
   "STALE / UNVERIFIED","CONFIRM WITH RAVEN","TELEMETRY UNAVAILABLE","POSITION UNAVAILABLE"
 ]);
 const mongrelPositiveStatus=new Set(["ARRIVED","COMPLETE","COMPLETED"]);
+// These labels describe routine evidence, rather than a pilot action or
+// operating mode. All other statuses retain the normal instrument chip.
+const mongrelRoutineSourceStatus=new Set([
+  "OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"
+]);
+function overlayStatusEmphasis(text){
+  return mongrelRoutineSourceStatus.has(text)?"source":"operational";
+}
+
 function overlayStatusTone(text){
   if(mongrelPositiveStatus.has(text))return "positive";
   if(mongrelAttentionStatus.has(text))return "attention";
@@ -26,4 +35,7 @@ function writeOverlayText(element,value){
   if(element.textContent!==text)element.textContent=text;
   const tone=overlayStatusTone(text);
   if(element.dataset.tone!==tone)element.dataset.tone=tone;
+  const emphasis=overlayStatusEmphasis(text);
+  if(element.dataset.emphasis!==emphasis)element.dataset.emphasis=emphasis;
+
 }

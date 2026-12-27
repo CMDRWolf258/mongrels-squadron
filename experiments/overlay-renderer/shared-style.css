@@ -57,6 +57,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
 .panel .discovery-meta .status{font-size:10px;padding:1px 4px}
+/* The instrument face is for flying. Only a known routine source label loses
+   its chip. Never suppress a warning, ambiguous state, route mode or retained
+   observation. Keep mining/cargo and the discovery-alert banner unchanged
+   during their live acceptance. The original text remains in the DOM. */
+:is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+  color:var(--muted);background:none;box-shadow:none;padding:0;
+  font-weight:600;letter-spacing:.035em;
+}
+@media(max-width:380px){
+  /* Visually hidden, not display:none or aria-hidden: exact provenance remains
+     readable to assistive technologies and native verification/diagnostics. */
+  :is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+    position:absolute;inset-block-start:1px;inset-inline-start:1px;
+    width:1px;height:1px;min-width:1px;max-width:1px;
+    padding:0;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+  }
+}
+
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}

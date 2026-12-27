@@ -79,6 +79,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
 .panel .discovery-meta .status{font-size:10px;padding:1px 4px}
+/* The instrument face is for flying. Only a known routine source label loses
+   its chip. Never suppress a warning, ambiguous state, route mode or retained
+   observation. Keep mining/cargo and the discovery-alert banner unchanged
+   during their live acceptance. The original text remains in the DOM. */
+:is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+  color:var(--muted);background:none;box-shadow:none;padding:0;
+  font-weight:600;letter-spacing:.035em;
+}
+@media(max-width:380px){
+  /* Visually hidden, not display:none or aria-hidden: exact provenance remains
+     readable to assistive technologies and native verification/diagnostics. */
+  :is(.panel:not([aria-label="Surface navigation preview"],[aria-label="Mining intel preview"],[aria-label="Mining session preview"],[aria-label="Cargo hold preview"]) header :is(.state,.status),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+    position:absolute;inset-block-start:1px;inset-inline-start:1px;
+    width:1px;height:1px;min-width:1px;max-width:1px;
+    padding:0;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+  }
+}
+
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}
@@ -101,9 +119,9 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <section class="panel" id="miningIntel" aria-label="Mining intel preview">
 <header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 20l7-13 6 7 3-4 6 10z"/><path d="M9 24h10M14 3v4"/></svg><div><div class="kicker">MONGREL // SURFACE</div><h1>MINING INTEL</h1></div><span class="status">STANDBY</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
 <section class="panel" id="notes" aria-label="Notes preview">
-<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M7 3h10l5 5v17H7zM17 3v6h5M10 12h9M10 16h9M10 20h6"/></svg><div><div class="kicker">MONGREL // PERSONAL</div><h1>NOTES</h1></div><span class="status">LOCAL</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M7 3h10l5 5v17H7zM17 3v6h5M10 12h9M10 16h9M10 20h6"/></svg><div><div class="kicker">PERSONAL</div><h1>NOTES</h1></div><span class="status">LOCAL</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
 <section class="panel" id="routeItinerary" aria-label="Route itinerary preview">
-<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="5" cy="22" r="3"/><circle cx="14" cy="13" r="3"/><circle cx="23" cy="5" r="3"/><path d="M7 20l5-5m4-4 5-4"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>ROUTE ITINERARY</h1></div><span class="status">STANDBY</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="5" cy="22" r="3"/><circle cx="14" cy="13" r="3"/><circle cx="23" cy="5" r="3"/><path d="M7 20l5-5m4-4 5-4"/></svg><div><div class="kicker">FLIGHT</div><h1>ROUTE ITINERARY</h1></div><span class="status">STANDBY</span></header><div class="subject"></div><div class="summary"></div><div class="cue"></div><div class="rows"></div><div class="more"></div></section>
 <div class="preview">SYNTHETIC PREVIEW</div></main>
 <script>
 /* MONGREL_SHARED_STATUS_START */
@@ -120,6 +138,15 @@ const mongrelAttentionStatus=new Set([
   "STALE / UNVERIFIED","CONFIRM WITH RAVEN","TELEMETRY UNAVAILABLE","POSITION UNAVAILABLE"
 ]);
 const mongrelPositiveStatus=new Set(["ARRIVED","COMPLETE","COMPLETED"]);
+// These labels describe routine evidence, rather than a pilot action or
+// operating mode. All other statuses retain the normal instrument chip.
+const mongrelRoutineSourceStatus=new Set([
+  "OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"
+]);
+function overlayStatusEmphasis(text){
+  return mongrelRoutineSourceStatus.has(text)?"source":"operational";
+}
+
 function overlayStatusTone(text){
   if(mongrelPositiveStatus.has(text))return "positive";
   if(mongrelAttentionStatus.has(text))return "attention";
@@ -135,6 +162,9 @@ function writeOverlayText(element,value){
   if(element.textContent!==text)element.textContent=text;
   const tone=overlayStatusTone(text);
   if(element.dataset.tone!==tone)element.dataset.tone=tone;
+  const emphasis=overlayStatusEmphasis(text);
+  if(element.dataset.emphasis!==emphasis)element.dataset.emphasis=emphasis;
+
 }
 /* MONGREL_SHARED_STATUS_END */
 function renderUtility(key,model){
