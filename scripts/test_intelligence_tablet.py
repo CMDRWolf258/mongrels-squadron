@@ -100,7 +100,7 @@ def check_mfd_shell(browser):
     errors=[]
     page.on("pageerror",lambda exc:errors.append(str(exc)))
     html=HTML.replace("pollState();setInterval(pollState,1000);",
-        "window.mfdTest={fixture(next,report){state=next;dataReport=report},layout(){return JSON.stringify(dataLayout)}};")
+        "window.mfdTest={fixture(next,report){state=next;dataReport=report;renderFlightLink(state)},layout(){return JSON.stringify(dataLayout)}};")
     page.route("**/*",lambda route:route.fulfill(content_type="text/html",body=html)
                if route.request.resource_type=="document" else route.abort())
     page.goto("http://localhost:43858/")
@@ -142,6 +142,10 @@ def check_mfd_shell(browser):
         assert g["scrollWidth"]<=g["clientWidth"]+1 and g["doc"]<=width+1,g
         assert all(p["header"] and p["actions"] for p in g["panels"]),g
         assert len(g["panels"])==4,g
+        # Avoid mid-word wrapping in both directory and the manual task tabs.
+        assert page.locator("#dataNativeSystem .data-section-tabs button,#dataShip,#dataExplore,#dataRoute,#dataCargo").evaluate_all(
+            """els=>els.every(e=>{const r=document.createRange();r.selectNodeContents(e);
+            return [...r.getClientRects()].filter(b=>b.width>0).length===1&&e.scrollWidth<=e.clientWidth+1})"""),(width,g)
         if width<=620:
             assert g["mode"]=="flex",g
             assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="auto"
@@ -150,6 +154,8 @@ def check_mfd_shell(browser):
             assert [p["id"] for p in ordered]==keys,g
             assert max(p["left"] for p in ordered)-min(p["left"] for p in ordered)<2,g
             assert all(b["top"]>=a["bottom"]-1 for a,b in zip(ordered,ordered[1:])),g
+            # Sparse fixtures should not occupy an entire tall viewport.
+            assert ordered[0]["bottom"]-ordered[0]["top"]<=320,g
         else:
             assert g["mode"]=="grid",g
             assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="contain"
