@@ -534,6 +534,9 @@ def main(argv=None):
                     review=compare_build(target,ship_fixture,True)
                     ship_view={"status":"ready","current":{k:ship_fixture[k] for k in ("hull","name","timestamp","shipId")},
                                "rows":review["rows"],"page":0,"total":1,"more":False,"slotsAvailable":11,
+                               "fleet":{"ships":[{"shipId":42,"hull":"type8","name":"Synthetic <ship>","timestamp":"2026-10-01T12:00:00Z"},
+                                                 {"shipId":43,"hull":"type8","name":"Archive <ship>","timestamp":"2026-09-30T12:00:00Z"}],
+                                        "page":0,"total":2,"more":False,"limit":64,"error":False,"selected":None,"selectedShipId":None},
                                "savedBuilds":[{"id":"b"*32,"name":"Saved <refit>","hull":"type8","source":"EDSY SLEF","exact":True},
                                               {"id":"d"*32,"name":"Native target","hull":"Type-8","source":"Coriolis JSON","exact":False}],
                                "savedLimit":16,"savedError":False,
@@ -582,22 +585,36 @@ def main(argv=None):
                         id('eng-ship-title').textContent.includes('EDSY SLEF')&&id('eng-ship-rows').textContent.includes('G3 → G5')&&
                         id('eng-ship-current').textContent.includes('Synthetic <ship>')&&!id('eng-ship-import').disabled;
                       const select=id('eng-ship-saved'),savedOption=select.options[1];
+                      const fleetSelect=id('eng-ship-fleet'),fleetOption=fleetSelect.options[2];
+                      const fleetVisible=fleetSelect.options.length===3&&fleetOption.textContent.includes('Archive <ship>')&&
+                        id('eng-ship-fleet-count').textContent.includes('2 / 64')&&id('eng-ship-fleet-remove').disabled;
                       const libraryVisible=select.options.length===3&&savedOption.textContent.includes('Saved <refit>')&&
                         select.options[2].textContent.includes('no slot comparison')&&!id('eng-ship-save').disabled&&!id('eng-ship-refresh').disabled&&id('eng-ship-open-saved').disabled;
                       select.value='b'.repeat(32);select.dispatchEvent(new Event('change'));
                       const selectable=!id('eng-ship-open-saved').disabled&&!id('eng-ship-delete-saved').disabled;
                       const shipRow=id('eng-ship-rows').firstElementChild;window.renderScout(shipModel);
-                      const shipStable=id('eng-ship-rows').firstElementChild===shipRow&&select.options[1]===savedOption&&select.value==='b'.repeat(32);
+                      const shipStable=id('eng-ship-rows').firstElementChild===shipRow&&select.options[1]===savedOption&&select.value==='b'.repeat(32)&&fleetSelect.options[2]===fleetOption;
                       window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,preview:{...shipModel.engineering.ship.preview,stale:true,savedId:'b'.repeat(32)}}}});
                       const shipStale=id('eng-ship-import').disabled&&id('eng-ship-note').textContent.includes('changed')&&
                         !id('eng-ship-refresh').disabled&&id('eng-ship-save').disabled&&id('eng-ship-save').textContent.includes('saved');
                       window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,savedError:true}}});
                       const libraryError=id('eng-ship-open-saved').disabled&&id('eng-ship-delete-saved').disabled&&
                         id('eng-ship-library-error').textContent.includes('preserved');
+                      const historical={...shipModel.engineering.ship.fleet,selectedShipId:43,
+                        selected:{...shipModel.engineering.ship.fleet.ships[1],fingerprint:'f'.repeat(64)}};
+                      const historicModel={...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,
+                        fleet:historical,preview:{...shipModel.engineering.ship.preview,historical:true,stale:false}}}};
+                      window.renderScout(historicModel);
+                      const historicalReview=fleetSelect.value==='43'&&id('eng-ship-fleet-status').textContent.includes('historical review only')&&
+                        id('eng-ship-note').textContent.includes('Wishlist creation is disabled')&&id('eng-ship-rows').textContent.includes('Last observed G')&&
+                        id('eng-ship-import').disabled&&!id('eng-ship-refresh').disabled&&!id('eng-ship-fleet-remove').disabled;
+                      window.renderScout({...historicModel,engineering:{...historicModel.engineering,ship:{...historicModel.engineering.ship,
+                        fleet:{...historical,selected:{...historical.ships[0],fingerprint:'a'.repeat(64)},selectedShipId:42},preview:null,rows:[]}}});
+                      const activeProtected=id('eng-ship-fleet-remove').disabled&&fleetSelect.value==='42';
                       window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&shipVisible&&libraryVisible&&selectable&&shipStable&&shipStale&&libraryError&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&shipVisible&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

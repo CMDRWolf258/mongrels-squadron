@@ -1861,3 +1861,133 @@ for invalid in ({"kind":"ship_save","preview":"../"},
     try:enc_eng({"scope":"a"*32,"revision":1,"sequence":1,**invalid});raise AssertionError("Unexpected saved-build payload")
     except ValueError:pass
 print("Native saved builds, revalidated disk data, concurrent-edit refusal, library bounds, maximum display frame and narrow typed requests passed")
+
+# Fleet history: qualified polls can record loadouts without opening Engineering.
+# Last observations stay private and cannot become current-ship comparison credit.
+from ship_engineering import (FleetArchive,fleet_path,read_fleet,write_fleet,historical_fingerprint,
+                              fingerprint,MAX_FLEET,FLEET_PAGE,validated_fleet_entry)
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");snap={**snapshot,"shipEngineering":current}
+    ws=EngineeringWorkspace(root)
+    assert not ws.visible
+    ws.trip_hud_view(owner,snap)
+    path=fleet_path(root,"Wolf")
+    assert read_fleet(path)["ships"][0]["shipId"]==7
+    before=path.stat().st_mtime_ns
+    for _ in range(3):ws.trip_hud_view(owner,snap)
+    assert path.stat().st_mtime_ns==before # repeated frames are not disk writes
+    newer=deepcopy(current);newer["timestamp"]="2026-10-01T12:02:00Z";newer["revision"]+=1
+    newer["rows"][0]["grade"]=5;newer["rows"][0]["quality"]=1
+    ws.trip_hud_view(owner,{**snap,"shipEngineering":newer})
+    ws.trip_hud_view(owner,snap) # an older replay cannot regress archive
+    assert read_fleet(path)["ships"][0]["timestamp"]==newer["timestamp"]
+    assert read_fleet(path)["ships"][0]["rows"][0]["grade"]==5
+    other_ship=deepcopy(current);other_ship["shipId"]=8;other_ship["timestamp"]="2026-10-01T12:03:00Z"
+    active={**snap,"shipEngineering":other_ship}
+    ws.trip_hud_view(owner,active)
+    entries=read_fleet(path)["ships"];assert len(entries)==2 and {s["shipId"] for s in entries}=={7,8}
+    assert len({s["name"] for s in entries})==1 # same-name ships do not collapse
+    ws.trip_hud_view(owner,{**snap,"shipEngineering":{"status":"review","revision":999}})
+    ws.trip_hud_view(None,{**snap,"shipEngineering":{**current,"shipId":99}})
+    assert len(read_fleet(path)["ships"])==2
+    ws=EngineeringWorkspace(root) # persisted across restart
+    ws.request({"kind":"open","sequence":1},owner)
+    def fleet_req(kind,seq,at=active,read=None,**extra):
+        v=ws.view(owner,at)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,at,read_build=read)
+    assert fleet_req("trip_mode",2,mode="ship")
+    v=ws.view(owner,active)["ship"];assert v["fleet"]["total"]==2 and v["current"]["shipId"]==8
+    assert v["fleet"]["selectedShipId"] is None and v["rows"][0]["grade"]==3
+    assert fleet_req("ship_fleet_select",3,ship=7)
+    v=ws.view(owner,active)["ship"];assert v["fleet"]["selected"]["shipId"]==7 and v["rows"][0]["grade"]==5
+    archived=ws.fleet.get(7);assert archived["status"]=="historical" and not fingerprint(archived)
+    try:compare_build(import_build(export()),archived,True);raise AssertionError("Archive passed as fresh current evidence")
+    except ValueError:pass
+    assert fleet_req("ship_preview",4,read=export,compare=True)
+    p=ws.view(owner,active)["ship"]["preview"];assert p["historical"] and not p["stale"] and p["complete"]==2
+    assert not fleet_req("ship_import",5,preview=p["id"]) and not ws.store["plans"]
+    # Target saving is permitted; historical comparisons are never persisted
+    # with it, and the exact same target can be rechecked in the live ship.
+    assert fleet_req("ship_save",6,preview=p["id"])
+    assert "historical" not in library_path(root,"Wolf").read_text()
+    assert fleet_req("ship_fleet_select",7,ship=None)
+    assert ws.view(owner,active)["ship"]["preview"]["stale"]
+    assert not fleet_req("ship_import",8,preview=p["id"])
+    assert fleet_req("ship_refresh",9,preview=p["id"],compare=True)
+    p=ws.view(owner,active)["ship"]["preview"];assert not p["historical"] and not p["stale"] and p["complete"]==1
+    assert fleet_req("ship_fleet_select",10,ship=7)
+    assert ws.view(owner,active)["ship"]["preview"]["stale"]
+    assert fleet_req("ship_refresh",11,preview=p["id"],compare=True)
+    p=ws.view(owner,active)["ship"]["preview"]
+    # Without comparison, a full G0 wishlist remains legitimate.
+    assert fleet_req("ship_refresh",12,preview=p["id"],compare=False)
+    p=ws.view(owner,active)["ship"]["preview"];assert not p["historical"] and not p["comparison"]
+    assert fleet_req("ship_import",13,preview=p["id"])
+    old_plans=deepcopy(ws.store)
+    assert fleet_req("trip_mode",14,mode="ship")
+    # Prevent removal of an active observed ship and use an exact observation
+    # fingerprint to avoid deleting an updated record on a stale button press.
+    assert fleet_req("ship_fleet_select",15,ship=8)
+    f=ws.view(owner,active)["ship"]["fleet"]["selected"]
+    assert not fleet_req("ship_fleet_remove",16,ship=8,fingerprint=f["fingerprint"])
+    assert fleet_req("ship_fleet_select",17,ship=7)
+    f=ws.view(owner,active)["ship"]["fleet"]["selected"]
+    assert not fleet_req("ship_fleet_remove",18,ship=7,fingerprint="0"*64)
+    assert fleet_req("ship_fleet_remove",19,ship=7,fingerprint=f["fingerprint"])
+    assert ws.store==old_plans and ws.view(owner,active)["ship"]["fleet"]["total"]==1
+    assert not fleet_req("ship_fleet_select",20,ship=7)
+    # No fleet data is included in the ordinary frame, only the requested
+    # engineering projection, and other commanders never see these records.
+    assert "fleet" not in frame(active,bridge,age=1)
+    assert ws.view((2,"Other"),active)["plans"]==[]
+    v=ws.view((2,"Other"),active)
+    assert ws.request({"kind":"trip_mode","scope":v["scope"],"revision":v["revision"],"sequence":21,"mode":"ship"},(2,"Other"),active)
+    assert ws.view((2,"Other"),active)["ship"]["fleet"]["total"]==0
+    # Corrupt files remain untouched and do not prevent live preview.
+    path.write_text('{"schema":1,"ships":[')
+    ws=EngineeringWorkspace(root);ws.request({"kind":"open","sequence":22},owner)
+    assert fleet_req("trip_mode",23,mode="ship")
+    assert ws.view(owner,active)["ship"]["fleet"]["error"]
+    ws.trip_hud_view(owner,active)
+    assert path.read_text()=='{"schema":1,"ships":['
+    assert fleet_req("ship_preview",24,read=export,compare=True)
+    assert not ws.view(owner,active)["ship"]["preview"]["historical"]
+print("Fleet: auto-capture while closed, same-name ship identities, monotonic timestamps, restart, historical review-only, selection staleness, guarded removal, private scope and corrupt-file preservation passed")
+
+# Bounded fleet pages plus a full target library remain within the wire limit.
+# A full archive does not silently evict another ship; current loadout still works.
+with TemporaryDirectory() as root:
+    path=fleet_path(root,"Wolf");base_entry=validated_fleet_entry({k:current[k] for k in ("shipId","hull","name","timestamp","rows")})
+    entries=[{**base_entry,"shipId":i+1,"name":"🚀"*67+str(i)} for i in range(MAX_FLEET)]
+    write_fleet(path,{"schema":1,"ships":entries},read_fleet(path))
+    lib=library_path(root,"Wolf");target=validated_target(import_build(export(modules=many)))
+    crowded={"schema":1,"builds":[{"id":f"{i:032x}","target":{**target,"name":("🚀"*67)+str(i)}} for i in range(MAX_SAVED_BUILDS)]}
+    write_library(lib,crowded,read_library(lib))
+    owner=(1,"Wolf");ws=EngineeringWorkspace(root);ws.request({"kind":"open","sequence":1},owner)
+    active={**snapshot,"shipEngineering":{**current,"shipId":1000}}
+    ws.trip_hud_view(owner,active)
+    assert len(read_fleet(path)["ships"])==MAX_FLEET and 1000 not in {s["shipId"] for s in read_fleet(path)["ships"]}
+    def bounded_req(kind,seq,**extra):
+        v=ws.view(owner,active)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,active)
+    assert bounded_req("trip_mode",2,mode="ship")
+    v=ws.view(owner,active)["ship"];assert len(v["fleet"]["ships"])==FLEET_PAGE and v["fleet"]["more"]
+    assert bounded_req("ship_fleet_page",3,page=3)
+    v=ws.view(owner,active)["ship"];assert v["fleet"]["page"]==3 and not v["fleet"]["more"]
+    assert bounded_req("ship_fleet_select",4,ship=1)
+    assert bounded_req("ship_fleet_page",5,page=0)
+    v=ws.view(owner,active)["ship"];assert v["fleet"]["selected"]["shipId"]==1
+    assert bounded_req("ship_saved_open",6,build=f"{1:032x}",compare=False)
+    wire=frame(active,bridge,age=1,engineering=ws.view(owner,active))
+    assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    # External archive changes are detected instead of overwritten.
+    old=read_fleet(path);external=deepcopy(old);external["ships"].pop()
+    write_fleet(path,external,old)
+    f=ws.view(owner,active)["ship"]["fleet"]["selected"]
+    assert not bounded_req("ship_fleet_remove",7,ship=1,fingerprint=f["fingerprint"])
+    assert read_fleet(path)==external
+for invalid in ({"kind":"ship_fleet_select","ship":"7"},{"kind":"ship_fleet_select","ship":True},
+                {"kind":"ship_fleet_page","page":101},{"kind":"ship_fleet_remove","ship":7,"fingerprint":"../"}):
+    try:enc_eng({"scope":"a"*32,"revision":1,"sequence":1,**invalid});raise AssertionError("Unexpected fleet payload")
+    except ValueError:pass
+print("Fleet archive: bounded pages, full-capacity preservation, off-page selection, maximum display frame, concurrent-edit guard and typed wire passed")

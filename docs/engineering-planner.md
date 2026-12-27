@@ -197,7 +197,8 @@ material quantities still rely on qualified journal inventory snapshots.
 In Engineering, select **Ship builds**. Scout displays the current ship's
 qualified journal Loadout, including equipped module identities, recognized
 blueprints, grade, journal Quality, and installed experimental effects.
-This is the active ship only, not a historical fleet inventory. Module
+Current-session verification applies only to the active ship; the separate
+Observed fleet archive below retains last-known loadouts. Module
 changes, engineering events, ship changes, journal gaps and logout
 invalidate the observation until a fresh qualified Loadout is received.
 An imported build never becomes observed current-ship evidence.
@@ -271,5 +272,42 @@ are preserved without disabling ordinary wishlist planning or clipboard
 preview. All comparison and recipe validation runs again when opening
 a saved target. Each generated wishlist remains a separate snapshot;
 refreshing a target does not rewrite existing wishlists or automatically
-confirm workshop tasks. No stored fleet-wide engineering observations
-or direct planner-link imports have been added.
+confirm workshop tasks. Direct planner-link imports are not included.
+
+### Observed fleet (last-known loadouts)
+
+Scout records the complete, normalized current ship loadout automatically
+when a qualified Live journal poll supplies a ready observation, even
+when Engineering is closed. The **Observed fleet** selector keeps up to
+64 distinct ship IDs per commander on this PC; results are paged 16 at a
+time and retained across restarts. Ship IDs, not ship names, identify
+records. Repeated identical polls do not rewrite the archive, and an
+older event cannot replace a newer recorded timestamp. A corrupt or
+externally changed archive is preserved and does not disable current
+ship comparison or ordinary wishlist planning.
+
+Select **Current verified ship** for current-session credit, or select
+a historical observation to inspect the last recorded fitted modules,
+grades, quality and experimental effects. Every historical observation
+has its own journal timestamp and is **not a live ownership roster**:
+changes, sales, transfers or refits after that timestamp may not be
+reflected. An imported target can be compared to the selected historical
+ship for review-only estimated remaining work, only with exact SLEF
+module/slot identities and matching hull. Historical comparisons cannot
+create a wishlist, even when a record is recent or matches the active
+ship ID. Recalculate the target from the current verified ship or without
+comparison to create a wishlist. A change to either selected baseline
+or evidence marks a comparison stale. Saving a target never saves
+historical credit. No wishlist or active itinerary is automatically
+altered by recording a loadout.
+
+**Forget observation** removes a selected inactive historical record
+after confirmation; the currently observed ship is protected, and a
+future qualified poll may record a forgotten ship again. The archive
+does not silently evict ships at capacity. A full archive requires
+removing an inactive record before another ship ID can be recorded.
+Only loadouts that Scout actually observes through its qualified poll
+are retained; there is no retrospective scan of older journal files
+or Frontier fleet-roster synchronization. The Engineering page still
+requires a qualified Live commander session. The archive and its selected
+loadout are local-only, never added to website reports or HUD projections.

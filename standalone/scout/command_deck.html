@@ -463,6 +463,13 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    <div class="eng-route-head"><div><div class="eyebrow">Ship integration</div><h2 id="eng-ship-title">Current ship &amp; build import</h2></div></div>
    <p class="muted" id="eng-ship-current" role="status"></p>
    <div class="eng-ship-library">
+    <label>Observed fleet <span class="muted" id="eng-ship-fleet-count"></span><select id="eng-ship-fleet" aria-label="Observed ship"></select></label>
+    <button class="action" id="eng-ship-fleet-prev" type="button">Previous ships</button>
+    <button class="action" id="eng-ship-fleet-next" type="button">Next ships</button>
+    <button class="action" id="eng-ship-fleet-remove" type="button">Forget observation</button>
+   </div>
+   <p class="muted" id="eng-ship-fleet-status" role="status"></p>
+   <div class="eng-ship-library">
     <label>Saved builds <span class="muted" id="eng-ship-library-count"></span><select id="eng-ship-saved" aria-label="Saved ship build"></select></label>
     <button class="action" id="eng-ship-open-saved" type="button">Open build</button>
     <button class="action" id="eng-ship-delete-saved" type="button">Remove saved build</button>
@@ -475,7 +482,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <button class="action hidden" id="eng-ship-clear" type="button">Show current ship</button>
     <button class="action hidden" id="eng-ship-import" type="button">Create wishlist</button>
    </div>
-   <label class="eng-ship-check"><input type="checkbox" id="eng-ship-compare"> Compare against my currently observed ship (SLEF, same hull and exact module slots)</label>
+   <label class="eng-ship-check"><input type="checkbox" id="eng-ship-compare"> <span id="eng-ship-compare-label">Compare against my currently observed ship (SLEF, same hull and exact module slots)</span></label>
    <p class="muted">Copy one JSON export from EDSY or Coriolis (prefer SLEF). Detailed Coriolis JSON can import explicit recipes without current-ship credit. Build links are not supported.</p>
    <div class="eng-summary" id="eng-ship-summary"></div>
    <p class="muted" id="eng-ship-note" role="status"></p>
@@ -1807,7 +1814,33 @@ function drawEngineeringTrip(view){
  else materials.append(node("p","muted",t.unknownCount?"No confirmed shortages; some stock is unknown.":"No remaining confirmed material shortages."));
 }
 
-let engShipSig="",engSavedShipSig="";
+let engShipSig="",engSavedShipSig="",engFleetSig="";
+function drawObservedFleet(view){
+ const s=view.ship||{},f=s.fleet||{},rows=f.ships||[],select=$("eng-ship-fleet");
+ const selected=f.selectedShipId??null,desired=selected===null?"":String(selected);
+ const sig=JSON.stringify([view.scope,rows,f.selected,selected,f.error]);
+ if(sig!==engFleetSig){
+  engFleetSig=sig;select.replaceChildren(new Option("Current verified ship",""));
+  for(const ship of rows)select.add(new Option(ship.name+" · "+ship.hull+" · last observed #"+ship.shipId,String(ship.shipId)));
+  if(selected!==null&&!rows.some(x=>x.shipId===selected)){
+   select.add(new Option(f.selected?f.selected.name+" · selected last observation":"Historical observation unavailable",desired));
+  }
+ }
+ if(!engPending)select.value=desired;
+ select.disabled=!!engPending||(!rows.length&&selected===null);
+ $("eng-ship-fleet-prev").disabled=!!engPending||!f.page||!!f.error;
+ $("eng-ship-fleet-next").disabled=!!engPending||!f.more||!!f.error;
+ $("eng-ship-fleet-remove").disabled=!!engPending||!f.selected||!!f.error||f.selected.shipId===s.current?.shipId;
+ text($("eng-ship-fleet-count"),f.error?"":(f.total||0)+" / "+(f.limit||64)+" · "+(f.total?((f.page||0)*16+1)+"–"+Math.min(f.total,((f.page||0)+1)*16):"0"));
+ const status=$("eng-ship-fleet-status");
+ status.className=f.error||selected!==null?"eng-short":"muted";
+ let note=f.error?"Fleet archive unavailable; existing file preserved. Reopen Engineering to retry.":
+  f.selected?"Last observed: "+f.selected.name+" · "+f.selected.timestamp+" · historical review only; not a live ownership roster.":
+  selected!==null?"Historical observation unavailable. Select current ship or another observation.":
+  "Scout retains qualified live loadouts locally as last observations, not a current ownership roster.";
+ if(!f.error&&f.total>=f.limit)note+=" Archive full; forget an inactive observation to record another ship.";
+ text(status,note);
+}
 function drawSavedShipBuilds(view){
  const s=view?.ship||{},saved=s.savedBuilds||[],p=s.preview,select=$("eng-ship-saved");
  const sig=JSON.stringify([view?.scope,saved,p?.savedId||null,s.savedError]);
@@ -1826,47 +1859,50 @@ function drawSavedShipBuilds(view){
  text($("eng-ship-library-error"),s.savedError?"Saved builds are unavailable. The file has been preserved; reopen Engineering to retry.":"");
 }
 function drawEngineeringShip(view){
- const s=view.ship||{},p=s.preview,current=s.current;
+ const s=view.ship||{},p=s.preview,current=s.current,f=s.fleet||{},historical=f.selectedShipId!=null,baseline=historical?f.selected:current;
  const ship=$("eng-ship");ship.classList.toggle("hidden",view.mode!=="ship");
  if(view.mode!=="ship")return;
- drawSavedShipBuilds(view);
+ drawSavedShipBuilds(view);drawObservedFleet(view);
  $("eng-ship-preview").disabled=!!engPending;
- $("eng-ship-compare").disabled=!current||!!engPending;
- if(!current)$("eng-ship-compare").checked=false;
+ $("eng-ship-compare").disabled=!baseline||!!engPending;
+ if(!baseline)$("eng-ship-compare").checked=false;
+ text($("eng-ship-compare-label"),historical?"Compare against selected last observation (SLEF, review only)":"Compare against my currently observed ship (SLEF, same hull and exact module slots)");
  $("eng-ship-save").classList.toggle("hidden",!p);
  $("eng-ship-save").disabled=!!engPending||!p||!!p.savedId||!!s.savedError||(s.savedBuilds||[]).length>=(s.savedLimit||16);
  text($("eng-ship-save"),p?.savedId?"Target saved":"Save target build");
  $("eng-ship-refresh").classList.toggle("hidden",!p);$("eng-ship-refresh").disabled=!!engPending||!p;
  $("eng-ship-clear").classList.toggle("hidden",!p);$("eng-ship-clear").disabled=!!engPending;
+ text($("eng-ship-clear"),historical?"Show last observation":"Show current ship");
  $("eng-ship-import").classList.toggle("hidden",!p);
- $("eng-ship-import").disabled=!!engPending||!p||p.stale||!p.remaining||p.wishlistCount>s.slotsAvailable;
+ $("eng-ship-import").disabled=!!engPending||!p||p.stale||p.historical||!p.remaining||p.wishlistCount>s.slotsAvailable;
  text($("eng-ship-import"),p?.wishlistCount>1?"Create "+p.wishlistCount+" wishlists":"Create wishlist");
  $("eng-ship-prev").disabled=!!engPending||!s.page;$("eng-ship-next").disabled=!!engPending||!s.more;
  const sig=JSON.stringify([view.scope,s]);if(sig===engShipSig)return;engShipSig=sig;
- text($("eng-ship-title"),p?p.name+" · "+p.source:"Current ship & build import");
+ text($("eng-ship-title"),p?p.name+" · "+p.source:historical?"Last observed loadout":"Current ship & build import");
  text($("eng-ship-current"),current?"Observed ship: "+current.name+" · "+current.hull+" · "+current.timestamp:
         s.status==="review"?"Loadout changed or journal continuity lost. Waiting for a fresh in-game Loadout.":"Waiting for the current ship’s verified journal Loadout.");
  const summary=$("eng-ship-summary"),host=$("eng-ship-rows");summary.replaceChildren();host.replaceChildren();
- if(p)for(const [name,value,cls] of [["Remaining",p.remaining,""],["Already satisfied",p.complete,"eng-covered"],["Review / excluded",p.review,"eng-short"],["No planned engineering",p.ignored,""]]){
+ if(p)for(const [name,value,cls] of [[p.historical?"Estimated remaining":"Remaining",p.remaining,""],[p.historical?"Previously satisfied":"Already satisfied",p.complete,p.historical?"":"eng-covered"],["Review / excluded",p.review,"eng-short"],["No planned engineering",p.ignored,""]]){
   const metric=node("div","eng-metric");metric.append(node("span","muted",name),node("strong",cls,value));summary.append(metric)
  }
- text($("eng-ship-note"),p?(p.stale?"Current loadout changed. Recalculate the preview to use fresh evidence.":
+ text($("eng-ship-note"),p?(p.stale?"Comparison loadout changed. Recalculate the preview. ":
    p.review?"Unsupported engineering is excluded; review those rows before importing. ":
-   "")+(p.comparison?"Compared with the explicitly selected current ship. ":"No current-ship credit applied. ")+
+   "")+(p.historical?"Historical estimate only. Wishlist creation is disabled; recalculate against the verified current ship or without comparison. ":p.comparison?"Compared with the explicitly selected current ship. ":"No observed-ship credit applied. ")+
    (p.wishlistCount>1?"More than 24 entries: imports as "+p.wishlistCount+" separate wishlists. ":"")+
    (p.wishlistCount>s.slotsAvailable?"Not enough free wishlist slots. ":"")+
    (p.savedId?"Target saved on this PC. ":"Save the target to reopen it later. ")+
    ((s.savedBuilds||[]).length>=(s.savedLimit||16)&&!p.savedId?"Saved build limit reached. ":"")+
-   "Grade estimates use the existing 1–5 roll assumptions; existing active trips are unchanged.":"Current fitted modules only. Grade quality and experimentals come from observed journal data; no missing engineering is inferred.");
+   "Grade estimates use the existing 1–5 roll assumptions; existing active trips are unchanged.":historical?
+   "Last observed fitted modules only. Changes after that timestamp are unknown.":"Current fitted modules only. Grade quality and experimentals come from observed journal data; no missing engineering is inferred.");
  function gradeLabel(r){return r.grade===0?"Unengineered":r.grade===null?"Unknown grade":"G"+r.grade+(r.quality===null?" · quality unknown":" · "+Math.round(r.quality*100)+"%");}
  for(const r of s.rows||[]){
   const tr=node("tr",""),module=node("td","",engCatalogue.groups[r.group]?.name||r.item),recipe=node("td",""),status=node("td","");
   module.append(node("small","",r.slot),node("small","",r.item));
   text(recipe,engCatalogue.blueprints[r.blueprint]?.name||r.blueprint||"—");if(r.experimental)recipe.append(node("small","",engCatalogue.experimentals[r.experimental]?.name||r.experimental));
   if(p){
-   text(status,r.state==="complete"?"Already satisfied":r.state==="review"?"Review needed":"G"+r.from+" → G"+r.grade+" · remaining work");
-   status.className=r.state==="complete"?"eng-covered":r.state==="review"?"eng-short":"";
-   if(r.currentGrade!==null)status.append(node("small","","Observed G"+r.currentGrade+(r.currentQuality===null?" · quality unknown":" · "+Math.round(r.currentQuality*100)+"%")));
+   text(status,r.state==="complete"?(p.historical?"Previously satisfied":"Already satisfied"):r.state==="review"?"Review needed":"G"+r.from+" → G"+r.grade+(p.historical?" · estimated remaining":" · remaining work"));
+   status.className=r.state==="complete"&&!p.historical?"eng-covered":r.state==="review"?"eng-short":"";
+   if(r.currentGrade!==null)status.append(node("small","",(p.historical?"Last observed G":"Observed G")+r.currentGrade+(r.currentQuality===null?" · quality unknown":" · "+Math.round(r.currentQuality*100)+"%")));
    if(r.note)status.append(node("small","",r.note));
   }else{ text(status,gradeLabel(r));if(r.issue)status.append(node("small","eng-short",r.issue)); }
   tr.append(module,recipe,status);host.append(tr);
@@ -1874,7 +1910,7 @@ function drawEngineeringShip(view){
  text($("eng-ship-page"),s.total?((s.page*16+1)+"–"+Math.min(s.total,(s.page+1)*16)+" / "+s.total):"No module rows");
 }
 function engClear(){
- if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig="";$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
+ if(engScope!==null){engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig=engFleetSig="";$("eng-ship-fleet").replaceChildren();text($("eng-ship-fleet-count"),"");text($("eng-ship-fleet-status"),"");$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
 }
 function drawEngineering(){
  const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
@@ -1931,6 +1967,10 @@ $("eng-route-activate").addEventListener("click",()=>{const v=engModel(),r=v?.it
 $("eng-plan-mode").onclick=()=>engSend("trip_mode",{mode:"planner"});
 $("eng-ship-mode").onclick=()=>engSend("trip_mode",{mode:"ship"});
 $("eng-ship-preview").onclick=()=>engSend("ship_preview",{compare:$("eng-ship-compare").checked});
+$("eng-ship-fleet").onchange=()=>{const ship=$("eng-ship-fleet").value;engSend("ship_fleet_select",{ship:ship?Number(ship):null})};
+$("eng-ship-fleet-prev").onclick=()=>engSend("ship_fleet_page",{page:engModel().ship.fleet.page-1});
+$("eng-ship-fleet-next").onclick=()=>engSend("ship_fleet_page",{page:engModel().ship.fleet.page+1});
+$("eng-ship-fleet-remove").onclick=()=>{const f=engModel()?.ship?.fleet?.selected;if(f&&window.confirm("Forget this historical loadout? Saved build targets, wishlists and active itineraries are unchanged. A future live observation can record this ship again."))engSend("ship_fleet_remove",{ship:f.shipId,fingerprint:f.fingerprint})};
 $("eng-ship-saved").onchange=()=>drawSavedShipBuilds(engModel());
 $("eng-ship-open-saved").onclick=()=>{const build=$("eng-ship-saved").value;if(build)engSend("ship_saved_open",{build,compare:$("eng-ship-compare").checked})};
 $("eng-ship-delete-saved").onclick=()=>{const build=$("eng-ship-saved").value;if(build&&window.confirm("Remove this saved build target? Existing wishlists and itineraries are unchanged."))engSend("ship_saved_delete",{build})};
@@ -1939,7 +1979,7 @@ $("eng-ship-refresh").onclick=()=>{const p=engModel()?.ship?.preview;if(p)engSen
 $("eng-ship-clear").onclick=()=>engSend("ship_clear");
 $("eng-ship-prev").onclick=()=>engSend("ship_page",{page:engModel().ship.page-1});
 $("eng-ship-next").onclick=()=>engSend("ship_page",{page:engModel().ship.page+1});
-$("eng-ship-import").onclick=()=>{const p=engModel()?.ship?.preview;if(p&&!p.stale&&window.confirm("Create "+p.wishlistCount+" new wishlist(s) from "+p.remaining+" remaining module upgrades? "+(p.review?p.review+" unsupported rows will be excluded. ":"")+"Existing wishlists and active trips are unchanged."))engSend("ship_import",{preview:p.id})};
+$("eng-ship-import").onclick=()=>{const p=engModel()?.ship?.preview;if(p&&!p.stale&&!p.historical&&window.confirm("Create "+p.wishlistCount+" new wishlist(s) from "+p.remaining+" remaining module upgrades? "+(p.review?p.review+" unsupported rows will be excluded. ":"")+"Existing wishlists and active trips are unchanged."))engSend("ship_import",{preview:p.id})};
 $("eng-trip-mode").onclick=()=>engSend("trip_mode",{mode:"trip"});
 $("eng-trip-end").onclick=()=>{if(window.confirm("End this itinerary and remove its saved progress? Your wishlist is retained."))tripSend("trip_end")};
 $("eng-trip-copy").onclick=()=>tripSend("trip_copy");
