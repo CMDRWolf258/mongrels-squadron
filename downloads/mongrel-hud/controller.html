@@ -778,6 +778,35 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   .overlay-options-button .overlay-options-subtitle{display:none}
 }
 
+/* Mission MFD: preserve the saved quadrant model on tablet/desktop. A
+   narrow screen presents the same modules in placement order, full width. */
+#dataTab .data-banner .data-location{flex:1;min-width:0}
+#dataTab .data-banner-actions{flex:0 1 auto;min-width:0}
+#dataTab .data-banner .data-sub:empty{display:none}
+#dataTab .data-banner .data-status{overflow-wrap:anywhere}
+#dataTab .data-panel h3{font-size:clamp(.72rem,1.5vw,.88rem);letter-spacing:.055em;line-height:1.25;min-width:0;overflow-wrap:anywhere}
+#dataTab .data-panel-head{gap:6px}
+#dataTab .data-panel-actions{gap:4px}
+#dataTab .data-panel-actions button{height:44px;min-height:44px;padding:4px 7px;font-size:.69rem;font-weight:800;letter-spacing:.025em;border-radius:5px}
+#dataTab .data-panel-actions .data-hide{width:48px;min-width:48px;background:#0c202b;color:#9dbac6}
+#dataTab .data-panel-actions .data-expand{width:64px;min-width:64px;color:#c3edff}
+#dataTab .data-panel-actions .data-expand[aria-pressed="true"]{border-color:var(--accent);background:#123b4b}
+#dataTab .data-panel-actions button:focus-visible,#dataTab .data-section-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#dataTab .data-section-tabs button,#dataTab .data-grid.data-expanded .data-section-tabs button{min-height:44px;min-width:0;overflow-wrap:anywhere;line-height:1.18}
+#dataTab .data-section-tabs button.active{box-shadow:inset 0 -2px 0 var(--accent)}
+@media(max-width:620px){
+  #dataTab .data-banner{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+  #dataTab .data-banner-actions{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+  #dataTab .data-banner .data-status{flex:1 1 90px;text-align:left}
+  #dataTab .data-banner .data-banner-tools{flex:0 0 auto;margin-left:auto}
+  #dataTab .data-grid{display:flex;flex-direction:column;align-items:stretch;gap:8px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  #dataTab .data-grid>.data-panel{flex:0 0 clamp(270px,55vh,460px);min-height:0;padding:8px 10px}
+  #dataTab .data-grid.data-expanded>.data-panel,#dataTab .data-grid.data-layout-one>.data-panel{flex:1 1 0}
+  #dataTab .data-panel h3{font-size:.8rem}
+  #dataTab .data-section-tabs button{font-size:.72rem}
+  #dataTab .data-panel-scroll{font-size:.86rem}
+  #dataTab .data-hero>svg{display:block;max-width:95px}
+}
 </style>
 </head>
 <body>
@@ -848,12 +877,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     </div>
   </section>
   <section id="dataTab" class="hidden">
-    <div class="data-banner"><div><div class="data-kicker">MONGREL // SYSTEM INTELLIGENCE</div><h2 id="dataSystemName">Awaiting telemetry</h2><div id="dataSystemMeta" class="data-sub"></div></div><div><div class="data-status" id="dataSource">Waiting for Scout</div><div class="data-banner-tools"><button class="data-button" id="dataRefresh" type="button">REFRESH DATA</button><button class="data-button" id="dataLayoutOpen" type="button" aria-label="Configure Data Display layout">LAYOUT · 4</button></div></div></div>
+    <div class="data-banner"><div class="data-location"><h2 id="dataSystemName">Awaiting telemetry</h2><div id="dataSystemMeta" class="data-sub"></div></div><div class="data-banner-actions"><div class="data-status" id="dataSource" role="status" aria-live="polite">Waiting for Scout</div><div class="data-banner-tools"><button class="data-button" id="dataRefresh" type="button">REFRESH DATA</button><button class="data-button" id="dataLayoutOpen" type="button" aria-label="Configure Data Display layout">LAYOUT · 4</button></div></div></div>
     <div class="data-grid" id="dataGrid">
-      <section class="data-panel" id="dataPanelSystem"><div class="data-panel-head"><h3 id="dataTitleSystem">01 / SYSTEM DIRECTORY</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideSystem" aria-label="Hide system directory" title="Hide panel">−</button><button type="button" class="data-expand" id="dataExpandSystem" aria-label="Expand system directory">⛶</button></div></div><div id="dataModuleHostSystem" class="data-module-host"><div id="dataNativeSystem" class="data-native-module"><div id="dataSystem"></div><div class="data-section-tabs"><button id="dataFactions" type="button">FACTIONS</button><button id="dataStations" type="button">STATIONS</button><button id="dataBodies" type="button">BODIES</button><button id="dataMap" type="button">MAP</button></div><div id="dataDirectorySearch" class="data-directory-search" hidden><input id="dataSearch" type="search" autocomplete="off" placeholder="Filter directory" aria-label="Filter system directory"><button id="dataSearchClear" type="button" aria-label="Clear filter">×</button></div><select id="dataStationFilter" class="data-filter-select" aria-label="Station filter" hidden><option value="all">All facilities</option><option value="large">Large pads</option><option value="orbital">Orbital starports</option><option value="surface">Surface facilities</option><option value="carrier">Fleet carriers</option><option value="market">Commodity market</option><option value="blackmarket">Black market</option><option value="cleaner">Record Cleaner</option><option value="admincontact">Administrative Contact</option><option value="shipyard">Shipyard</option><option value="repair">Repair</option></select><div id="dataDirectory" class="data-list"></div></div><div id="dataModuleExtraSystem" class="data-module-extra hidden"></div></div></section>
-      <section class="data-panel" id="dataPanelTarget"><div class="data-panel-head"><h3 id="dataTitleTarget">02 / NAVIGATION TARGET</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideTarget" aria-label="Hide navigation target" title="Hide panel">−</button><button type="button" class="data-expand" id="dataExpandTarget" aria-label="Expand navigation target">⛶</button></div></div><div id="dataModuleHostTarget" class="data-module-host"><div id="dataNativeTarget" class="data-native-module"><div id="dataTarget" class="data-panel-scroll"></div></div><div id="dataModuleExtraTarget" class="data-module-extra hidden"></div></div></section>
-      <section class="data-panel" id="dataPanelContact"><div class="data-panel-head"><h3 id="dataTitleContact">03 / SHIP CONTACT</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideContact" aria-label="Hide ship contact" title="Hide panel">−</button><button type="button" class="data-expand" id="dataExpandContact" aria-label="Expand ship contact">⛶</button></div></div><div id="dataModuleHostContact" class="data-module-host"><div id="dataNativeContact" class="data-native-module"><div id="dataContact" class="data-panel-scroll"></div></div><div id="dataModuleExtraContact" class="data-module-extra hidden"></div></div></section>
-      <section class="data-panel" id="dataPanelOps"><div class="data-panel-head"><h3 id="dataTitleOps">04 / OPERATIONS</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideOps" aria-label="Hide operations" title="Hide panel">−</button><button type="button" class="data-expand" id="dataExpandOps" aria-label="Expand operations">⛶</button></div></div><div id="dataModuleHostOps" class="data-module-host"><div id="dataNativeOps" class="data-native-module"><div class="data-section-tabs"><button id="dataAuto" type="button">AUTO</button><button id="dataShip" type="button">SHIP</button><button id="dataExplore" type="button">EXPLORATION</button><button id="dataRoute" type="button">ROUTE</button><button id="dataCargo" type="button">CARGO</button></div><div id="dataOps" class="data-panel-scroll"></div></div><div id="dataModuleExtraOps" class="data-module-extra hidden"></div></div></section>
+      <section class="data-panel" id="dataPanelSystem" aria-labelledby="dataTitleSystem"><div class="data-panel-head"><h3 id="dataTitleSystem">SYSTEM DIRECTORY</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideSystem" aria-label="Hide system directory" title="Hide panel">HIDE</button><button type="button" class="data-expand" id="dataExpandSystem" aria-label="Expand system directory" aria-pressed="false">FOCUS</button></div></div><div id="dataModuleHostSystem" class="data-module-host"><div id="dataNativeSystem" class="data-native-module"><div id="dataSystem"></div><div class="data-section-tabs" role="group" aria-label="System directory view"><button id="dataFactions" type="button">FACTIONS</button><button id="dataStations" type="button">STATIONS</button><button id="dataBodies" type="button">BODIES</button><button id="dataMap" type="button">MAP</button></div><div id="dataDirectorySearch" class="data-directory-search" hidden><input id="dataSearch" type="search" autocomplete="off" placeholder="Filter directory" aria-label="Filter system directory"><button id="dataSearchClear" type="button" aria-label="Clear filter">×</button></div><select id="dataStationFilter" class="data-filter-select" aria-label="Station filter" hidden><option value="all">All facilities</option><option value="large">Large pads</option><option value="orbital">Orbital starports</option><option value="surface">Surface facilities</option><option value="carrier">Fleet carriers</option><option value="market">Commodity market</option><option value="blackmarket">Black market</option><option value="cleaner">Record Cleaner</option><option value="admincontact">Administrative Contact</option><option value="shipyard">Shipyard</option><option value="repair">Repair</option></select><div id="dataDirectory" class="data-list"></div></div><div id="dataModuleExtraSystem" class="data-module-extra hidden"></div></div></section>
+      <section class="data-panel" id="dataPanelTarget" aria-labelledby="dataTitleTarget"><div class="data-panel-head"><h3 id="dataTitleTarget">NAVIGATION TARGET</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideTarget" aria-label="Hide navigation target" title="Hide panel">HIDE</button><button type="button" class="data-expand" id="dataExpandTarget" aria-label="Expand navigation target" aria-pressed="false">FOCUS</button></div></div><div id="dataModuleHostTarget" class="data-module-host"><div id="dataNativeTarget" class="data-native-module"><div id="dataTarget" class="data-panel-scroll"></div></div><div id="dataModuleExtraTarget" class="data-module-extra hidden"></div></div></section>
+      <section class="data-panel" id="dataPanelContact" aria-labelledby="dataTitleContact"><div class="data-panel-head"><h3 id="dataTitleContact">SHIP CONTACT</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideContact" aria-label="Hide ship contact" title="Hide panel">HIDE</button><button type="button" class="data-expand" id="dataExpandContact" aria-label="Expand ship contact" aria-pressed="false">FOCUS</button></div></div><div id="dataModuleHostContact" class="data-module-host"><div id="dataNativeContact" class="data-native-module"><div id="dataContact" class="data-panel-scroll"></div></div><div id="dataModuleExtraContact" class="data-module-extra hidden"></div></div></section>
+      <section class="data-panel" id="dataPanelOps" aria-labelledby="dataTitleOps"><div class="data-panel-head"><h3 id="dataTitleOps">OPERATIONS</h3><div class="data-panel-actions"><button type="button" class="data-hide" id="dataHideOps" aria-label="Hide operations" title="Hide panel">HIDE</button><button type="button" class="data-expand" id="dataExpandOps" aria-label="Expand operations" aria-pressed="false">FOCUS</button></div></div><div id="dataModuleHostOps" class="data-module-host"><div id="dataNativeOps" class="data-native-module"><div class="data-section-tabs" role="group" aria-label="Operations mode"><button id="dataAuto" type="button">AUTO</button><button id="dataShip" type="button">SHIP</button><button id="dataExplore" type="button">EXPLORATION</button><button id="dataRoute" type="button">ROUTE</button><button id="dataCargo" type="button">CARGO</button></div><div id="dataOps" class="data-panel-scroll"></div></div><div id="dataModuleExtraOps" class="data-module-extra hidden"></div></div></section>
     </div>
     <div id="dataModulePool" class="hidden" aria-hidden="true"><div id="dataNativeMaterials" class="data-native-module">
       <div class="material-controls">
@@ -1972,6 +2001,7 @@ el("deckControls").onclick=async function(e){
 };
 
 var dataReport=null,dataLoading=false,dataLastAttempt=0,dataRequestedAddress="",dataRequestedObservation="",dataDirectoryMode="factions",dataOpsMode="auto",dataDetailKey="",dataFocus="",dataFilter="",dataFilterAddress="",dataDetailObject=null,dataPinned=null,dataTreeClosed=new Set(),dataStationFilter="all";
+var dataFocusScroll=0;
 var dataRemoteReport=null,dataRemoteLoading=false,dataRemoteRequestedKey="",dataRemoteRequestedObservation="",dataRemoteLastAttempt=0;
 var dataPanelKeys=["System","Target","Contact","Ops"],dataPanelNames={System:"System Directory",Target:"Navigation Target",Contact:"Ship Contact",Ops:"Operations"},dataLayoutKey="mongrel-hud-data-layout-v1",dataLayoutOpen=false;
 var dataModuleDefaults={System:"directory",Target:"target",Contact:"contact",Ops:"operations"},dataModuleNative={directory:"System",target:"Target",contact:"Contact",operations:"Ops",materials:"Materials",traders:"Traders",exchange:"Exchange",odyssey:"Odyssey",engineering:"Engineering"},dataModuleNames={directory:"System Directory",target:"Navigation Target",contact:"Ship Contact",operations:"Operations",factions:"Faction Intelligence",stations:"Station Directory",bodies:"Body Directory",map:"System Cartography",ship:"Ship Systems",cargo:"Cargo Manifest",explore:"Exploration",route:"Route Director",colonization:"Colonization Logistics",carrier:"Fleet Carrier",context:"Context Intelligence",mining:"Mining Intelligence",missions:"Mission Intelligence",survey:"Survey Intelligence",biology:"Exobiology Intelligence",discoveries:"Discovery History",materials:"Engineering Materials",traders:"Material Traders",exchange:"Material Exchange",odyssey:"Odyssey Materials",engineering:"Engineering Itinerary"},dataModuleSignature="",dataModuleFilters={},dataLayout=readDataPreferences();
@@ -2021,7 +2051,7 @@ function applyDataModules(){
   Object.values(dataModuleNative).forEach(k=>pool.appendChild(el("dataNative"+k)));
   dataPanelKeys.forEach(k=>{
     var m=dataLayout.modules[k],native=dataModuleNative[m],host=el("dataModuleHost"+k),extra=el("dataModuleExtra"+k);
-    setText(el("dataTitle"+k),("0"+(dataPanelKeys.indexOf(k)+1)).slice(-2)+" / "+dataSlotName(k).toUpperCase());
+    setText(el("dataTitle"+k),dataSlotName(k).toUpperCase());
     extra.classList.toggle("hidden",!!native);
     if(native)host.appendChild(el("dataNative"+native));
     else{extra.scrollTop=0;dataSet("dataModuleExtra"+k,"");}
@@ -2046,12 +2076,21 @@ function applyDataLayout(){
     panel.classList.toggle("data-focused",dataFocus===k);
     panel.style.gridColumn=place?place.column:"";
     panel.style.gridRow=place?place.row:"";
-    setText(expand,dataFocus===k?"↙":"⛶");
-    if(expand.setAttribute)expand.setAttribute("aria-label",(dataFocus===k?"Collapse ":"Expand ")+dataSlotName(k));
+    // Flex order is used only by the responsive single-column phone view.
+    // The saved grid positions and module assignment stay authoritative.
+    panel.style.order=place?String(placements.indexOf(place)):"";
+    setText(expand,dataFocus===k?"RETURN":"FOCUS");
+    if(expand.setAttribute){
+      expand.setAttribute("aria-label",(dataFocus===k?"Return from ":"Focus ")+dataSlotName(k));
+      expand.setAttribute("aria-pressed",String(dataFocus===k));
+      hide.setAttribute("aria-label","Hide "+dataSlotName(k));
+      hide.setAttribute("title","Hide "+dataSlotName(k)+" (restore in Layout)");
+    }
     hide.disabled=count===1||!!dataFocus;
     hide.classList.toggle("hidden",!!dataFocus);
   });
   setText(el("dataLayoutOpen"),"LAYOUT · "+count);
+  el("dataLayoutOpen").setAttribute("aria-label","Configure Data Display layout · "+count+" visible panels");
   if(dataLayoutOpen)renderDataLayoutMenu();
   if(typeof materialScope==="string")renderMaterials();
   if(typeof odysseyScope==="string")renderOdyssey();
@@ -2060,8 +2099,12 @@ function applyDataLayout(){
 }
 function setDataFocus(key){
   if(key&&!dataLayout.visible.includes(key))return;
+  var grid=el("dataGrid"),previous=dataFocus;
   dataFocus=dataFocus===key?"":key;
+  if(!previous&&dataFocus)dataFocusScroll=Number(grid.scrollTop)||0;
   applyDataLayout();
+  if(dataFocus)grid.scrollTop=0;
+  else if(previous)grid.scrollTop=dataFocusScroll;
 }
 function setDataVisible(key,visible){
   if(!dataPanelKeys.includes(key))return false;
@@ -2896,7 +2939,7 @@ function dataOperations(mode,sc,status,ship,survey,nav){
   }
   if(mode==="route")return '<h4>ROUTE STATUS</h4>'+dataMetrics([["Remaining waypoints",dataFmt(nav.remainingTargets)]])+dataRows([["Destination",nav.destination],["Next system",nav.nextSystem],["Route",nav.active?"Active":nav.completed?"Complete":"Standby"]]);
   if(mode==="explore")return '<h4>EXPLORATION</h4>'+dataMetrics([["Known bodies",dataFmt(survey.knownBodies)],["Scanned",dataFmt(survey.personallyScannedBodies)],["Mapped",dataFmt(survey.personallyMappedBodies)]])+dataRows([["Estimated cartographic value",dataFmt(survey.currentSystemEstimate," Cr")],["Estimated completed biology",dataFmt(dataObj(survey.exobiology).currentSystemCompletedEstimate," Cr")]]);
-  return '<h4>'+dataText(ship.name||dataShipType(ship.type)||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t",partial)+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t",false,1)+'</div>'+dataRows([["Ship type",dataShipType(ship.type)],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Unladen jump range",jumpRange(ship.maxJumpRange)],["Current jump range",jumpRange(ship.currentJumpRange)],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+displaySource+' · '+dataText(mongrelDisplayTime(observation.timestamp||status.timestamp||sc.updatedAt))+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
+  return '<h4>'+dataText(ship.name||dataShipType(ship.type)||"Ship telemetry")+'</h4><div class="data-ops-gauges">'+dataGauge("Cargo",used,cap," t",partial)+dataGauge("Main fuel",status.fuelMain,ship.fuelCapacity," t",false,1)+'</div>'+dataRows([["Ship type",dataShipType(ship.type)],["Hull",dataFmt(ship.hullHealth,"%")]])+dataBar(ship.hullHealth)+dataRows([["Unladen jump range",jumpRange(ship.maxJumpRange)],["Current jump range",jumpRange(ship.currentJumpRange)],["Legal state",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]])+'<div class="data-sub">'+displaySource+' · '+dataText(mongrelDisplayTime(observation.timestamp||status.timestamp||sc.updatedAt))+'</div>'+dataLastCrime(sc)+dataShipEquipment(sc);
 }
 function dataColonization(sc){
   var cart=dataObj(sc.colonization),projects=dataArray(cart.projects),rows=dataArray(cart.rows);
@@ -3725,12 +3768,16 @@ function renderDataDisplay(){
   setText(el("dataSystemName"),sys.name||"Awaiting telemetry");
   var source=c.source,bgs=dataSelectedBgs(c);
   var security=dataSecurity(bgs.security);
-  setText(el("dataSystemMeta"),[security?"Security: "+security:"",mongrelDisplayLabel("allegiance",bgs.allegiance),dataGovernment(bgs.government)].filter(Boolean).join(" · ")||(state&&state.connected?"Location via Scout":"Last location via Scout"));
+  setText(el("dataSystemMeta"),[security?"Security: "+security:"",mongrelDisplayLabel("allegiance",bgs.allegiance),dataGovernment(bgs.government)].filter(Boolean).join(" · "));
   var notice=dataDisplayNotice(source,bgs,!!(state&&state.connected),dataLoading);
   setText(el("dataSource"),notice);
   el("dataSource").classList.toggle("data-bgs-stale",!!notice&&notice!=="Receiving data…"&&notice!=="Awaiting data");
   dataSet("dataSystem",dataJournalStation(c)+dataRows([["Government",dataGovernment(bgs.government)],["Security",security],["Population",dataFmt(bgs.population)],["Controlling faction",bgs.controllingFaction],["Economy",mongrelDisplayLabel("economy",bgs.economy)],["Allegiance",mongrelDisplayLabel("allegiance",bgs.allegiance)],["Power",report.power]])+(source.data?dataPartialNote(report)+(!report.partial?'<div class="data-sub">Reported '+dataArray(report.stations).length+' stations · '+dataArray(report.bodies).length+' bodies · '+dataArray(report.factions).length+' factions</div>':""):""));
-  ["factions","stations","bodies","map"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataDirectoryMode===k));
+  ["factions","stations","bodies","map"].forEach(k=>{
+    var b=el("data"+k[0].toUpperCase()+k.slice(1)),selected=dataDirectoryMode===k;
+    b.classList.toggle("active",selected);
+    if(b.getAttribute("aria-pressed")!==String(selected))b.setAttribute("aria-pressed",String(selected));
+  });
   if(dataFilterAddress!==c.addr){dataFilterAddress=c.addr;dataFilter="";dataTreeClosed.clear();dataModuleFilters={};el("dataSearch").value=""}
   el("dataDirectorySearch").hidden=dataDirectoryMode==="factions"||dataDirectoryMode==="map";
   el("dataStationFilter").hidden=dataDirectoryMode!=="stations";
@@ -3740,9 +3787,14 @@ function renderDataDisplay(){
   var dname=String(dest.name||""),same=String(dest.systemAddress||"")===c.addr&&!!c.addr&&String(status.systemAddress||"")===c.addr,matchStation=same?dataArray(report.stations).find(s=>s.name.toLowerCase()===dname.toLowerCase()):null,matchBody=same?dataArray(report.bodies).find(b=>b.name.toLowerCase()===dname.toLowerCase()):null;
   var special=same?dataSpecialTarget(c,dname,matchStation,matchBody):"",remote=dataRemoteSelection(),liveBody=same?dataArray(survey.bodies).find(b=>String(b.name||"").toLowerCase()===dname.toLowerCase()):null;
   dataSet("dataTarget",pinned?'<div class="data-pin-bar"><span>PINNED · '+(pinned.cached?"cached selection":source.status==="stale"?"cached report":"directory selection")+' · not in-game target</span><button class="data-button" id="dataUnpin" type="button">FOLLOW TARGET</button></div>'+(pinned.kind==="stations"?dataStation(pinned.entry,false):dataBody(pinned.entry)):!(state&&state.connected)?'<div class="data-sub">Scout disconnected. Target not live.</div>':special?special:matchStation?dataStation(matchStation,false):matchBody?dataBody(matchBody):remote?dataRemoteTarget(remote):dname?'<h4>'+dataText(dname)+'</h4><div class="data-sub">'+(same?"Local target · detail not reported":"Destination outside current system or scope unavailable")+'</div>'+(liveBody?dataRows([["Body class",mongrelDisplayLabel("body",liveBody.class||liveBody.planetClass)],["Estimated value",dataFmt(liveBody.currentValue," Cr")]]):""):dataIdle("Navigation standby","Select a system, station or body to view its reported details."));
-  dataSet("dataContact",state&&state.connected&&target.locked?'<h4>'+dataText(dataShipType(target.ship))+'</h4><div class="data-sub">'+dataText(target.pilotName)+'</div>'+dataRows([["Rank",mongrelDisplayLabel("rank",target.pilotRank)],["Faction",target.faction],["Legal status",mongrelDisplayLabel("legal",target.legalStatus)],["Bounty",dataFmt(target.bounty," Cr")]])+dataTargetAmounts(target)+dataRows([["Hull",dataFmt(target.hullHealth,"%")]])+dataBar(target.hullHealth)+dataRows([["Shields",dataFmt(target.shieldHealth,"%")]])+dataBar(target.shieldHealth)+dataRows([["Subsystem",dataObj(target.subsystem).name],["Scan stage",target.scanStage]])+'<div class="data-sub">Journal scan · '+dataText(target.timestamp)+'</div>':dataIdle("No ship contact","Target a ship to display its scan information.")+(state&&state.connected?'<div class="data-fallback-label">OWN SHIP STATUS · STANDBY</div>'+dataMetrics([["Hull",dataFmt(ship.hullHealth,"%")],["Main fuel",dataFmt(status.fuelMain," t")],["Legal state (Status.json)",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]]):""));
-  ["auto","ship","explore","route","cargo"].forEach(k=>el("data"+k[0].toUpperCase()+k.slice(1)).classList.toggle("active",dataOpsMode===k));
+  dataSet("dataContact",state&&state.connected&&target.locked?'<h4>'+dataText(dataShipType(target.ship))+'</h4><div class="data-sub">'+dataText(target.pilotName)+'</div>'+dataRows([["Rank",mongrelDisplayLabel("rank",target.pilotRank)],["Faction",target.faction],["Legal status",mongrelDisplayLabel("legal",target.legalStatus)],["Bounty",dataFmt(target.bounty," Cr")]])+dataTargetAmounts(target)+dataRows([["Hull",dataFmt(target.hullHealth,"%")]])+dataBar(target.hullHealth)+dataRows([["Shields",dataFmt(target.shieldHealth,"%")]])+dataBar(target.shieldHealth)+dataRows([["Subsystem",dataObj(target.subsystem).name],["Scan stage",target.scanStage]])+'<div class="data-sub">Journal scan · '+dataText(target.timestamp)+'</div>':dataIdle("No ship contact","Target a ship to display its scan information.")+(state&&state.connected?'<div class="data-fallback-label">OWN SHIP STATUS · STANDBY</div>'+dataMetrics([["Hull",dataFmt(ship.hullHealth,"%")],["Main fuel",dataFmt(status.fuelMain," t")],["Legal state",!status.systemAddress||String(status.systemAddress)===String(dataObj(sc.system).address)?status.legalState:null]]):""));
   var mode=dataOpsMode==="auto"?dataContext(state).ops:dataOpsMode;
+  ["auto","ship","explore","route","cargo"].forEach(k=>{
+    var b=el("data"+k[0].toUpperCase()+k.slice(1)),selected=dataOpsMode===k;
+    b.classList.toggle("active",selected);
+    if(b.getAttribute("aria-pressed")!==String(selected))b.setAttribute("aria-pressed",String(selected));
+  });
+  setText(el("dataAuto"),dataOpsMode==="auto"?"AUTO · "+mode.toUpperCase():"AUTO");
   dataSet("dataOps",dataOperations(mode,sc,status,ship,survey,nav));
   renderDataModules(c,status,ship,survey,nav);
   if(dataLayoutOpen)renderDataContextSuggestion();

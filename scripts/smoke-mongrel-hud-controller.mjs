@@ -1326,6 +1326,10 @@ console.log("✓ Enlarged data controls, station illustrations, categorized serv
 {
   const storage=new Map(),h=harness(storage),c=h.controller;
   assert.equal(h.node("dataGrid").classList.contains("data-layout-four"),true);
+  assert.equal(h.node("dataTitleSystem").textContent,"SYSTEM DIRECTORY");
+  assert.equal(h.node("dataExpandSystem").textContent,"FOCUS");
+  assert.equal(h.node("dataExpandSystem").getAttribute("aria-pressed"),"false");
+  assert.equal(h.node("dataHideSystem").getAttribute("aria-label"),"Hide System Directory");
   h.node("dataHideContact").onclick();
   assert.equal(h.node("dataPanelContact").classList.contains("data-panel-hidden"),true);
   assert.equal(h.node("dataGrid").classList.contains("data-layout-three"),true);
@@ -1334,10 +1338,20 @@ console.log("✓ Enlarged data controls, station illustrations, categorized serv
   assert.equal(h.node("dataPanelTarget").style.gridRow,"1 / span 2");
   assert.equal(h.node("dataPanelSystem").style.gridColumn,"2");
   assert.equal(h.node("dataPanelOps").style.gridRow,"2");
+  assert.equal(h.node("dataPanelTarget").style.order,"0");
+  assert.equal(h.node("dataPanelSystem").style.order,"1");
+  assert.equal(h.node("dataPanelOps").style.order,"2");
+  h.node("dataGrid").scrollTop=180;
   c.setDataFocus("Ops");
+  assert.equal(h.node("dataGrid").scrollTop,0);
+  assert.equal(h.node("dataExpandOps").textContent,"RETURN");
+  assert.equal(h.node("dataExpandOps").getAttribute("aria-pressed"),"true");
   assert.equal(h.node("dataGrid").classList.contains("data-expanded"),true);
   assert.equal(h.node("dataPanelOps").style.gridColumn,"1");
   c.setDataFocus("Ops");
+  assert.equal(h.node("dataGrid").scrollTop,180);
+  assert.equal(h.node("dataExpandOps").textContent,"FOCUS");
+  assert.equal(h.node("dataExpandOps").getAttribute("aria-pressed"),"false");
   assert.equal(h.node("dataPanelTarget").style.gridRow,"1 / span 2");
   assert.equal(h.node("dataPanelContact").classList.contains("data-panel-hidden"),true);
   const restored=harness(storage);
@@ -1371,6 +1385,21 @@ console.log("✓ Enlarged data controls, station illustrations, categorized serv
   c.setState({connected:true,scout:{system:{name:"Other",address:"456"},status:{systemAddress:"456"}}});
   c.renderDataDisplay();
   assert.doesNotMatch(h.node("dataTarget").innerHTML,/PINNED|Alpha/);
+}
+{
+  const h=harness(),c=h.controller;
+  c.setState({connected:true,scout:{system:{name:"Test",address:"123"},navigation:{active:true,destination:"Diaba"}}});
+  c.setDataReport({address:"123",name:"Test",status:"available",fetchedAt:Date.now()/1000,data:{name:"Test",stations:[],bodies:[],factions:[]}});
+  assert.equal(h.node("dataAuto").textContent,"AUTO · ROUTE");
+  assert.equal(h.node("dataAuto").getAttribute("aria-pressed"),"true");
+  h.node("dataShip").onclick();
+  assert.equal(h.node("dataAuto").textContent,"AUTO");
+  assert.equal(h.node("dataShip").getAttribute("aria-pressed"),"true");
+  h.node("dataAuto").onclick();
+  assert.equal(h.node("dataAuto").textContent,"AUTO · ROUTE");
+  h.node("dataStations").onclick();
+  assert.equal(h.node("dataStations").getAttribute("aria-pressed"),"true");
+  assert.equal(h.node("dataFactions").getAttribute("aria-pressed"),"false");
 }
 console.log("✓ Data Display persistent layouts, primary selection, focus restore, last-panel guard and scoped target pin");
 {

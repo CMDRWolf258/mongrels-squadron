@@ -1,0 +1,13 @@
+# Data Display multifunction display refinement — 2026-12-27
+
+## Purpose
+
+Retain the existing independent MFD layout state, roles, qualified data modules, preset/profile controls and per-panel scroll containers. Improve cockpit usability rather than add a feature or layer of diagnostics.
+
+- On a narrow screen (620 CSS px or less), use a full-width vertical stack of the same visible panels, in the order returned by the existing placement model. The old CSS declared a one-column grid but explicit grid-column placements could create implicit side-by-side columns. On tablet/desktop keep exactly the existing one-, two-, three- and four-panel quadrant/primary arrangements. Responsive presentation never modifies visibility, primary, order, profiles or module assignment.
+- Replace ambiguous minus/expand glyphs with labelled HIDE, FOCUS and RETURN controls, with at least 44px touch targets and accessible labels matching the current assigned module. Focus is temporary; restore the previous mobile stack scroll position on return. Last-panel guard and the existing Layout restore path remain authoritative. Selected directory/operations mode and focus have accessible pressed states.
+- Remove repeated MONGREL // header branding and live-panel slot numbers (slot numbers retained in the layout editor where meaningful); keep the current system and relevant security/allegiance/government, clearly visible stale/partial/disconnected states, and independent module headings. Omit fallback source-only label; last-observation warning remains explicit. The operation mode now says AUTO · ROUTE / SHIP / EXPLORE / CARGO when Auto is chosen, based on the existing task precedence, and manual modes retain their selection. Legal state heading no longer exposes its implementation filename; original scope and unknown handling unchanged. Preserve the existing useful warning/estimate notes elsewhere. No source freshness broadening, navigation, reporting, mining or sharing changes.
+
+## Verification
+
+Local actual Controller VM smoke exercises layout persistence, order, focus/return, dynamic Auto state, directory selector, existing module assignment and data-scope regressions. Local companion, refinement/AX/on-foot, mining and Python syntax checks. Added offline real Chromium MFD shell test for 320/390 phone stacking and 768/1024 quadrants, containment and 44px controls, saved layout identity after responsive resize/focus, scroll return, hide/primary change, and reassigned module labels; captures at all widths for visual inspection. Existing actual browser material count/bar geometry and data/engineering controls remain in the same qualification. Local browser executable unavailable; inspect the CI evidence before merging; no in-game or publication claim.
