@@ -2970,3 +2970,17 @@ with TemporaryDirectory() as root:
     wire=frame(snapshot,bridge,age=1,engineering=dense)
     assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
 print("Dense personal equipment menu and wishlist remain within the local frame budget")
+# Exact personal equipment observations are local-only, including when the
+# desktop simultaneously publishes the HUD and developer bridge snapshots.
+from desktop import Desktop
+from unittest.mock import Mock
+local_app=Desktop.__new__(Desktop)
+local_app.dev_bridge=Mock();local_app.hud_bridge=Mock()
+local_app.directory=None;local_app.labels={};local_app.copy_route_system=Mock()
+local_app.refresh_command_shell=Mock()
+local_snapshot={**snapshot,"personalEquipment":{"status":"ready","rows":rows}}
+local_app.render(local_snapshot)
+assert local_app.last_snapshot["personalEquipment"]==local_snapshot["personalEquipment"]
+assert "personalEquipment" not in local_app.dev_bridge.publish.call_args.args[0]
+assert "personalEquipment" not in local_app.hud_bridge.publish.call_args.args[0]
+print("Private gear remains in Scout; HUD and development bridge receive no item observations")

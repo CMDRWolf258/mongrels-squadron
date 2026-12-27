@@ -249,6 +249,7 @@ class Desktop:
             published.pop("flightBriefing",None)
             published.pop("navigationMap",None)
             published.pop("shipEngineering",None)
+            published.pop("personalEquipment",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
@@ -869,7 +870,7 @@ class Desktop:
                     # Optional cache work never interferes with journal capture.
                     pass
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip","shipEngineering")})
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip","shipEngineering","personalEquipment")})
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:
