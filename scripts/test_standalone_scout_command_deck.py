@@ -2718,3 +2718,171 @@ for bad in ({**base_req,"kind":"combined_route","preference":"remote"},{**base_r
     try:enc_eng(bad);raise AssertionError("Invalid fleet route request accepted")
     except ValueError:pass
 print("Combined itinerary: scoped source identities, preserved manual choices, dependencies, stale preview, explicit activation/replacement, independent tracked ships, persistence, 1440 tasks, bounded frames and HUD payload passed")
+
+# Fleet overview distinguishes observed engineering from explicit target
+# completion, and does not manufacture progress from historical loadouts.
+from fleet_engineering_overview import overview as fleet_summary,SHIP_PAGE as OVERVIEW_SHIPS,TARGET_PAGE as OVERVIEW_TARGETS,MATERIAL_PAGE as OVERVIEW_MATERIALS
+from ship_engineering import fleet_path,read_fleet,write_fleet
+from ship_wishlist_progress import effective_entry
+with TemporaryDirectory() as root:
+    owner=(1,"Fleet overview");one,two,three,four,five=[ident(i) for i in range(1,6)]
+    stamp0="2026-10-10T12:00:00Z";stamp1="2026-10-10T12:01:00Z"
+    pwr={**ship_entry,"id":ident(101),"quantity":1,"to":2,"rolls":[1,2,0,0,0],"mods":[]}
+    fsd={**pwr,"id":ident(102),"equipment":"frameShiftDrives","blueprint":"FSD_LongRange","to":5,"rolls":[1,2,3,4,5],"mods":["special_fsd_heavy"]}
+    pb={"shipId":42,"hull":"type8","slot":"powerplant","item":"int_powerplant_size5_class5","effect":None,"at":stamp0,"credit":1,"effectDone":False,"matched":True}
+    fb={**pb,"slot":"frameshiftdrive","item":"int_hyperdrive_size5_class5","effect":"special_fsd_heavy","credit":5,"effectDone":True}
+    plans=[{"id":one,"name":"Albatross <refit>","entries":[pwr,fsd],"tracking":{pwr["id"]:pb,fsd["id"]:fb}},
+           {"id":two,"name":"Alternative <refit>","entries":[{**pwr,"to":5,"rolls":[1,2,3,4,5]}],"tracking":{pwr["id"]:pb}},
+           {"id":three,"name":"Historical ship","entries":[pwr],"tracking":{pwr["id"]:{**pb,"shipId":43,"credit":0}}},
+           {"id":four,"name":"Forgotten archive","entries":[pwr],"tracking":{pwr["id"]:{**pb,"shipId":45,"credit":0}}},
+           {"id":five,"name":"Manual <plan>","entries":[pwr,{**suit_entry,"id":ident(103)}]}]
+    def load_ship(ship,stamp,grade,quality=1,item="int_powerplant_size5_class5"):
+        modules=[fitted("powerplant",item,"PowerPlant_Armoured",grade,quality),
+                 fitted("frameshiftdrive","int_hyperdrive_size5_class5","FSD_LongRange",5,1,"special_fsd_heavy"),
+                 fitted("slot02_size2","int_future_module","FSD_LongRange",5),
+                 fitted("slot01_size3","int_cargorack_size3_class1")]
+        return {**combined_loadout({"Ship":"Type8","ShipName":"Same name <test>","Modules":modules}),
+                "shipId":ship,"timestamp":stamp}
+    live={**load_ship(42,stamp0,1),"status":"ready"}
+    historical=load_ship(43,stamp1,5)
+    free=load_ship(44,stamp0,5)
+    path=owner_path(root,owner[1]);write_store(path,{"schema":1,"revision":1,"active":one,"plans":plans})
+    arch=fleet_path(root,owner[1]);write_fleet(arch,{"schema":1,"ships":[historical,free]},read_fleet(arch))
+    orig=path.read_bytes();arch_bytes=arch.read_bytes()
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    snap={**route_snap,"shipEngineering":live,"materialInventory":stock}
+    def overview_req(kind,seq,snapshot=snap,**extra):
+        v=w.view(owner,snapshot)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snapshot)
+    assert not overview_req("overview_select",2,ship=42)
+    assert overview_req("trip_mode",3,mode="overview")
+    v=w.view(owner,snap)["overview"];byid={s["shipId"]:s for s in v["fleet"]["rows"]}
+    assert v["selected"]==42 and v["observedCount"]==3 and v["trackedCount"]==3 and len(byid)==4
+    assert byid[42]["observed"]=={"fitted":4,"engineered":2,"g5":1,"effects":1,"review":1}
+    assert byid[42]["targets"]["overlaps"]==1 and byid[42]["targets"]["percent"] is None
+    assert v["detail"]["materials"]["rows"]==[] and v["detail"]["targets"]["short"] is None
+    assert byid[43]["targets"]["percent"]==0 and byid[43]["targets"]["newerArchive"]==1
+    assert byid[44]["targets"]["percent"] is None and byid[44]["observed"]["g5"]==2
+    assert byid[45]["status"]=="unobserved" and byid[45]["observed"] is None and not byid[45]["canOpenBuild"]
+    assert v["unbound"]==[{"id":five,"name":"Manual <plan>","ship":1,"personal":1}]
+    assert v==w.view(owner,snap)["overview"] and path.read_bytes()==orig and arch.read_bytes()==arch_bytes
+    assert overview_req("overview_plan",4,ship=42,plan=one)
+    d=w.view(owner,snap)["overview"]["detail"]
+    assert d["targets"]["percent"]==50 and d["targets"]["complete"]==1 and d["targets"]["remaining"]==1
+    assert d["plan"]==one and not d["targets"]["overlaps"] and d["work"]["total"]==2
+    assert d["materials"]["rows"]==combined_coverage([effective_entry(pwr,pb)],stock,None)[0]
+    assert all(r["status"]=="live" for r in d["work"]["rows"])
+    assert not overview_req("overview_plan",5,ship=42,plan=three)
+    assert overview_req("overview_select",6,ship=43)
+    d=w.view(owner,snap)["overview"]["detail"]
+    assert d["ship"]["status"]=="historical" and d["targets"]["lastVerified"]==1 and d["targets"]["newerArchive"]==1
+    assert d["work"]["rows"][0]["grade"]==0 and d["targets"]["percent"]==0
+    assert not overview_req("overview_plan",7,ship=42,plan=one)
+    assert overview_req("overview_build",8,ship=43) and w.view(owner,snap)["ship"]["fleet"]["selectedShipId"]==43
+    assert overview_req("trip_mode",9,mode="overview")
+    assert overview_req("overview_select",10,ship=45) and not overview_req("overview_build",11,ship=45)
+    assert overview_req("overview_select",12,ship=42) and overview_req("overview_plan",13,ship=42,plan=one)
+    assert overview_req("overview_build",14,ship=42) and w.view(owner,snap)["ship"]["fleet"]["selectedShipId"] is None
+    assert overview_req("trip_mode",15,mode="overview")
+    assert path.read_bytes()==orig and arch.read_bytes()==arch_bytes and w.trip.trip is None
+    done={**snap,"shipEngineering":{**load_ship(42,stamp1,2),"status":"ready"}}
+    d=w.view(owner,done)["overview"]["detail"]
+    assert d["targets"]["percent"]==100 and d["targets"]["remaining"]==0 and not d["materials"]["rows"]
+    partial={**snap,"shipEngineering":{**load_ship(42,"2026-10-10T12:02:00Z",2,.9),"status":"ready"}}
+    d=w.view(owner,partial)["overview"]["detail"];assert d["targets"]["percent"]==50
+    unavailable={**partial,"materialInventory":{"status":"review"}}
+    d=w.view(owner,unavailable)["overview"]["detail"];assert d["targets"]["unknown"]>0 and d["targets"]["short"]==0
+    lost={**snap,"shipEngineering":{**load_ship(42,"2026-10-10T12:03:00Z",2,1,"int_powerplant_size4_class5"),"status":"ready"}}
+    d=w.view(owner,lost)["overview"]["detail"];assert d["targets"]["unmatched"]==1 and d["work"]["rows"][0]["grade"]==0
+    before=deepcopy(w.store["plans"])
+    assert overview_req("overview_open_plan",16,snapshot=lost,ship=42,plan=two)
+    assert w.view(owner,lost)["mode"]=="planner" and w.store["active"]==two and w.store["plans"]==before
+    oldscope=w.token
+    assert w.view((2,"Other"),snap)["mode"]=="planner" and w.view((2,"Other"),{})["plans"]==[]
+    assert not w.request({"kind":"overview_select","scope":oldscope,"revision":0,"sequence":17,"ship":42},(2,"Other"),{})
+    # Archive corruption stays separate from wishlist evidence and is preserved.
+    arch.write_text("corrupt")
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":18},owner)
+    assert overview_req("trip_mode",19,mode="overview")
+    v=w.view(owner,snap)["overview"];assert v["archiveError"] and v["observedCount"]==1 and v["trackedCount"]==3
+    assert arch.read_text()=="corrupt"
+    # Wrong-hull binding cannot produce a combined completion percentage.
+    bad=deepcopy(plans);bad[0]["tracking"][pwr["id"]]["hull"]="anaconda"
+    ov=fleet_summary(bad,[],live,stock,combined_coverage,0,42,one,0,0,False)
+    assert ov["detail"]["targets"]["identityConflict"] and ov["detail"]["targets"]["percent"] is None
+    # Newer archive must never be overwritten in the overview by replayed older current evidence.
+    newer=load_ship(42,stamp1,5)
+    ov=fleet_summary(plans,[newer],live,stock,combined_coverage,0,42,one,0,0,False)
+    assert ov["detail"]["ship"]["status"]=="historical" and ov["detail"]["ship"]["timestamp"]==stamp1
+    assert ov["detail"]["targets"]["lastVerified"]==2 and all(r["status"]=="last_verified" for r in ov["detail"]["work"]["rows"])
+
+# Full archive plus tracked-only ship IDs: no eviction, off-page selection,
+# and bounded projection even with the longest accepted ship/wishlist names.
+with TemporaryDirectory() as root:
+    owner=(1,"Fleet max");plans=[]
+    archived=[{**free,"shipId":n,"name":"🚀"*68+str(n)} for n in range(1,MAX_FLEET+1)]
+    archive_file=fleet_path(root,owner[1]);write_fleet(archive_file,{"schema":1,"ships":archived},read_fleet(archive_file))
+    for i in range(MAX_PLANS):
+        es=[{**pwr,"id":ident(100+j),"label":"🚀"*70} for j in range(MAX_ENTRIES)]
+        bindings={e["id"]:{**pb,"shipId":10000+i*MAX_ENTRIES+j,"credit":0} for j,e in enumerate(es)}
+        plans.append({"id":ident(i+1),"name":"🚀"*69+str(i%10),"entries":es,"tracking":bindings})
+    write_store(owner_path(root,owner[1]),{"schema":1,"revision":1,"active":plans[0]["id"],"plans":plans})
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    snap={**route_snap,"shipEngineering":{**live,"shipId":1000}}
+    def max_overview(kind,seq,**extra):
+        v=w.view(owner,snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap)
+    assert max_overview("trip_mode",2,mode="overview")
+    v=w.view(owner,snap)["overview"];count=MAX_FLEET+1+MAX_PLANS*MAX_ENTRIES
+    assert v["fleet"]["total"]==count and v["selected"]==1000 and len(v["fleet"]["rows"])==OVERVIEW_SHIPS
+    assert len(read_fleet(archive_file)["ships"])==MAX_FLEET
+    for page in (0,10,(count-1)//OVERVIEW_SHIPS):
+        assert max_overview("overview_page",3+page,page=page)
+        v=w.view(owner,snap);assert v["overview"]["fleet"]["page"]==page
+        wire=frame(snapshot,bridge,age=1,engineering=v)
+        assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    assert max_overview("overview_select",100,ship=10000) and max_overview("overview_page",101,page=0)
+    assert w.view(owner,snap)["overview"]["detail"]["ship"]["shipId"]==10000
+
+# Dense full-capacity tracked targets for one ship and diverse recipes, with
+# target/material pages independent. Synthetic slots stress the wire bounds.
+from ship_engineering_symbols import ITEM_GROUP
+with TemporaryDirectory() as root:
+    owner=(1,"Dense fleet");plans=[];recipes=[]
+    for group,info in ENG["groups"].items():
+        item=next((k for k,g in ITEM_GROUP.items() if g==group),None)
+        if not item:continue
+        bpname=info["blueprints"][0];maxgrade=max(map(int,ENG["blueprints"][bpname]["grades"]))
+        recipes.append((item,validate_entry({"kind":"ship","equipment":group,"label":"🚀"*70,"quantity":1,"from":0,
+                                            "to":maxgrade,"blueprint":bpname,"rolls":[1,2,3,4,5],"mods":[],"existingSlots":0})))
+    for i in range(MAX_PLANS):
+        es=[];bindings={}
+        for j in range(MAX_ENTRIES):
+            n=i*MAX_ENTRIES+j;item,e=recipes[n%len(recipes)];entry={**e,"id":ident(100+j)};es.append(entry)
+            bindings[entry["id"]]={**pb,"item":item,"slot":"synthetic_slot_"+str(n),"credit":0}
+        plans.append({"id":ident(i+1),"name":"🚀"*69+str(i%10),"entries":es,"tracking":bindings})
+    write_store(owner_path(root,owner[1]),{"schema":1,"revision":1,"active":plans[0]["id"],"plans":plans})
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    def dense(kind,seq,**extra):
+        v=w.view(owner,{})
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,{})
+    assert dense("trip_mode",2,mode="overview")
+    d=w.view(owner,{})["overview"]["detail"]
+    assert d["work"]["total"]==MAX_PLANS*MAX_ENTRIES and d["materials"]["total"]>OVERVIEW_MATERIALS and d["targets"]["percent"]==0
+    expected_work=d["work"]["total"];expected_mat=d["materials"]["total"]
+    assert dense("overview_targets_page",3,page=100) and dense("overview_materials_page",4,page=100)
+    v=w.view(owner,{});d=v["overview"]["detail"]
+    assert d["work"]["page"]==(expected_work-1)//OVERVIEW_TARGETS and d["materials"]["page"]==(expected_mat-1)//OVERVIEW_MATERIALS
+    assert not d["work"]["more"] and not d["materials"]["more"]
+    wire=frame(snapshot,bridge,age=1,engineering=v)
+    assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    assert dense("overview_plan",5,ship=42,plan=plans[1]["id"]) and w.view(owner,{})["overview"]["detail"]["work"]["total"]==MAX_ENTRIES
+for good in ({**base_req,"kind":"overview_plan","ship":42,"plan":None},{**base_req,"kind":"overview_select","ship":42},
+             {**base_req,"kind":"overview_open_plan","ship":42,"plan":"b"*32},{**base_req,"kind":"overview_materials_page","page":100}):
+    assert dec_eng(enc_eng(good))==good
+for bad in ({**base_req,"kind":"overview_select","ship":True},{**base_req,"kind":"overview_plan","ship":42,"plan":"../"},
+            {**base_req,"kind":"overview_open_plan","ship":42,"plan":None},{**base_req,"kind":"overview_page","page":101},
+            {**base_req,"kind":"overview_build","ship":None},{**base_req,"kind":"overview_select","ship":42,"name":"Other"}):
+    try:enc_eng(bad);raise AssertionError("Invalid fleet overview request accepted")
+    except ValueError:pass
+print("Fleet engineering overview: observed/target distinction, alternative filters, archive freshness, tracked-only and unbound items, progress reopen, typed navigation, commander isolation, capacity and display frames passed")
