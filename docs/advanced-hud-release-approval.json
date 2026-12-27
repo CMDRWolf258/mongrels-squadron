@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "aae1ad30f6829f4022fdd02b8e312674e5750e91",
-  "scopeSHA256": "bd60b02d6be37288a60131fb13c26ab91e1269de0892ec349b7b19d4048b64b8",
+  "reviewedRevision": "92a1ece84d8b2893321cbe8c192cbc80efb4d36f",
+  "scopeSHA256": "76bc8b3cd7489db82b2fcd5d507e4d8db076d47954ce4caaa85857f715f1ed2d",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-unified-mining.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-ax-on-foot-profiles.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
