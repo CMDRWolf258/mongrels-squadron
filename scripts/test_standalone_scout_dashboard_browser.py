@@ -8,6 +8,7 @@ import copy
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "standalone" / "scout"))
 from command_deck_model import frame
 from hud_desktop import BOOLS,PROFILES,LEGACY_PROFILES,deck_view
+from engineering_planner import EngineeringWorkspace, material_catalogue
 
 HTML = ROOT / "standalone" / "scout" / "command_deck.html"
 SIZES = [(880, 560), (1024, 720), (1250, 800), (1600, 900)]
@@ -695,6 +697,154 @@ def verify_settings(page, data):
     return result
 
 
+def engineering_fixture():
+    """Create real, temporary native planner views, not hand-built UI fields."""
+    identity = ("fixture", "Synthetic Commander")
+    snapshot = {
+        "navigationObservation": {"system": {"name": "Synthetic origin", "coordinates": [-20.5, 40, 0]}},
+        "materialInventory": {"status": "ready", "rows": [{"key": "chemicalprocessors", "count": 2},
+                                                         {"key": "phosphorus", "count": 10}]},
+    }
+    with TemporaryDirectory() as folder:
+        w = EngineeringWorkspace(folder)
+        assert w.request({"kind": "open", "sequence": 1}, identity, snapshot)
+        v = w.view(identity, snapshot)
+        sequence = 1
+
+        def request(kind, **extra):
+            nonlocal v, sequence
+            sequence += 1
+            assert w.request({"kind": kind, "scope": v["scope"], "revision": v["revision"],
+                              "sequence": sequence, **extra}, identity, snapshot)
+            v = w.view(identity, snapshot)
+            assert v["result"]["ok"], v["result"]
+            return copy.deepcopy(v)
+
+        empty = copy.deepcopy(v)
+        request("create", name="Synthetic travel ship")
+        request("add", plan=v["active"], entry={
+            "kind": "ship", "equipment": "frameShiftDrives", "label": "Synthetic FSD",
+            "quantity": 1, "from": 0, "to": 3, "blueprint": "FSD_LongRange",
+            "rolls": [1, 2, 3, 0, 0], "mods": [], "existingSlots": 0,
+        })
+        planned = request("route", plan=v["active"], preference="local")
+        assert planned["short"] == 1 and planned["unknown"] == 2 and planned["covered"] == 1
+        assert planned["itinerary"]["status"] == "preview"
+        all_regions = request("route", plan=v["active"], preference="all")
+        gear = request("trip_mode", mode="gear")
+        w.request({"kind": "close", "sequence": sequence+1}, identity, snapshot)
+    def data(view):
+        return {**fixture(), "engineering": view}
+    return {"catalogue": material_catalogue(), "empty": data(empty), "planned": data(planned),
+            "all": data(all_regions), "gear": data(gear), "waiting": data({"status": "waiting"})}
+
+
+def engineering_capture(page, eng, output, name, width):
+    page.locator('#nav [aria-label="Engineering"]').click()
+    page.evaluate("c=>window.setEngineeringCatalogue(c)", eng["catalogue"])
+    render(page, eng["planned"])
+    def capture_pane(pane):
+        page.evaluate("window.scrollTo(0,0)")
+        page.screenshot(path=str(output / f"engineering-{name}-{pane}-{width}.png"),
+                        full_page=True, animations="disabled")
+        return page.evaluate("""() => {
+          const y = s => {const n=document.querySelector(s);return n?.getClientRects().length?Math.round(n.getBoundingClientRect().top):null};
+          return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+            height:document.documentElement.scrollHeight, editorY:y('#eng-editor-title'),
+            materialsY:y('#eng-summary'), itineraryY:y('#eng-route-preview'), workspaceY:y('.eng-workspace-nav'),
+            workspaceBottom:document.querySelector(".eng-workspace-nav")?.getBoundingClientRect().bottom??null};
+        }""")
+    if not page.locator("#eng-upgrades-tab").count():
+        return {"upgrades": capture_pane("stacked")}
+    result = {}
+    for pane in ("upgrades", "materials", "workshops"):
+        page.locator("#eng-"+pane+"-tab").click()
+        result[pane] = capture_pane(pane)
+    return result
+
+
+def verify_engineering(page, eng):
+    page.evaluate("""() => {
+      window.engRequests=[];
+      window.pywebview.api.engineering_request=async r=>{window.engRequests.push(r);return true};
+    }""")
+    render(page, eng["planned"])
+    page.locator("#eng-upgrades-tab").click()
+    expect(page.locator("#eng-plan-mode")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#eng-upgrades-summary")).to_have_text("1 planned")
+    expect(page.locator("#eng-materials-summary")).to_have_text("1 short · 2 stock unknown")
+    expect(page.locator("#eng-workshops-summary")).to_have_text("1 visit · Review needed")
+    page.locator("#eng-label").fill("Unsaved local draft")
+    page.evaluate("""() => {
+      window.oldEditor=document.getElementById("eng-label");
+      window.oldMaterial=document.querySelector("#eng-materials tr");
+      window.oldAssignment=document.querySelector(".eng-assignment-choice");
+    }""")
+    page.locator("#eng-materials-tab").click()
+    expect(page.locator("#eng-upgrades-pane")).not_to_be_visible()
+    expect(page.locator("#eng-materials-pane")).to_be_visible()
+    expect(page.locator("#eng-materials tr")).to_have_count(4)
+    assert "—" in page.locator("#eng-materials").inner_text()
+    render(page, eng["planned"])
+    page.locator("#eng-workshops-tab").click()
+    expect(page.locator("#eng-materials-pane")).not_to_be_visible()
+    expect(page.locator("#eng-route-activate")).to_be_enabled()
+    expect(page.locator("#eng-directory-card")).to_be_visible()
+    assert page.evaluate("engRequests.length") == 0
+    # Changing the preference invalidates the preview locally, immediately.
+    page.locator("#eng-route-preference").select_option("all")
+    expect(page.locator("#eng-route-activate")).to_be_disabled()
+    expect(page.locator("#eng-route-status")).to_contain_text("Travel preference changed")
+    expect(page.locator("#eng-workshops-summary")).to_have_text("Preview needs recalculation")
+    render(page, eng["planned"])
+    expect(page.locator("#eng-route-activate")).to_be_disabled()
+    page.evaluate("()=>document.getElementById('eng-route-activate').dispatchEvent(new Event('click'))")
+    assert page.evaluate("engRequests.length") == 0
+    # Restoring the preference restores eligibility for the same preview.
+    page.locator("#eng-route-preference").select_option("local")
+    expect(page.locator("#eng-route-activate")).to_be_enabled()
+    page.locator("#eng-upgrades-tab").click()
+    expect(page.locator("#eng-label")).to_have_value("Unsaved local draft")
+    assert page.evaluate("""() => oldEditor===document.getElementById("eng-label") &&
+        oldMaterial===document.querySelector("#eng-materials tr") &&
+        oldAssignment===document.querySelector(".eng-assignment-choice")""")
+    page.locator("#eng-workshops-tab").click()
+    render(page, eng["all"])
+    expect(page.locator("#eng-route-preference")).to_have_value("all")
+    expect(page.locator("#eng-route-activate")).to_be_enabled()
+    stale = copy.deepcopy(eng["all"])
+    stale["engineering"]["itinerary"]["stale"] = True
+    render(page, stale)
+    expect(page.locator("#eng-route-activate")).to_be_disabled()
+    expect(page.locator("#eng-workshops-summary")).to_have_text("Preview needs recalculation")
+    # Request a native mode, but highlight the *observed* view, not the click.
+    page.locator("#eng-gear-mode").click()
+    expect(page.locator("#eng-plan-mode")).to_have_attribute("aria-pressed", "true")
+    requests = page.evaluate("engRequests")
+    assert len(requests) == 1 and requests[0]["kind"] == "trip_mode" and requests[0]["mode"] == "gear"
+    gear = copy.deepcopy(eng["gear"])
+    gear["engineering"]["result"]["sequence"] = requests[0]["sequence"]
+    render(page, gear)
+    expect(page.locator("#eng-gear-mode")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#eng-active")).not_to_be_visible()
+    expect(page.locator("#eng-directory-card")).not_to_be_visible()
+    render(page, eng["all"])
+    expect(page.locator("#eng-workshops-pane")).to_be_visible()
+    render(page, eng["waiting"])
+    expect(page.locator("#eng-content")).not_to_be_visible()
+    assert page.locator("#eng-items").count() == 1 and page.locator("#eng-items").inner_text() == ""
+    assert page.locator("#eng-materials").inner_text() == ""
+    render(page, eng["empty"])
+    expect(page.locator("#eng-active")).not_to_be_visible()
+    expect(page.locator("#eng-directory-card")).to_be_visible()
+    page.locator("#eng-directory summary").click()
+    expect(page.locator("#eng-dir-count")).to_contain_text("engineers")
+    render(page, eng["planned"])
+    expect(page.locator("#eng-upgrades-pane")).to_be_visible()
+    expect(page.locator("#eng-label")).to_have_value("")
+    expect(page.locator("#eng-directory-card")).not_to_be_visible()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -706,6 +856,7 @@ def main():
     hud = hud_fixture()
     activity = activity_fixture()
     settings = settings_fixture()
+    engineering = engineering_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -719,6 +870,7 @@ def main():
                 item["hudBefore"] = hud_capture(old, hud, args.output, "before", width)
                 item["activityBefore"] = activity_capture(old, activity, args.output, "before", width)
                 item["settingsBefore"] = settings_capture(old, settings, args.output, "before", width)
+                item["engineeringBefore"] = engineering_capture(old, engineering, args.output, "before", width)
                 assert not errors, errors
                 old.close()
                 if width == 1250:
@@ -784,6 +936,18 @@ def main():
                 item["settingsTimeoutAfter"] = verify_settings(clock_page, settings)
                 assert not clock_errors, clock_errors
                 clock_page.close()
+            item["engineeringAfter"] = engineering_capture(page, engineering, args.output, "after", width)
+            for pane, geometry in item["engineeringAfter"].items():
+                assert geometry["scrollWidth"] <= geometry["viewport"]+2, geometry
+                assert geometry["workspaceBottom"] <= size[1], geometry
+                assert (geometry["editorY"] is not None) == (pane == "upgrades"), geometry
+                assert (geometry["materialsY"] is not None) == (pane == "materials"), geometry
+                assert (geometry["itineraryY"] is not None) == (pane == "workshops"), geometry
+            if args.baseline and "materials" not in item["engineeringBefore"]:
+                assert item["engineeringAfter"]["materials"]["materialsY"] < item["engineeringBefore"]["upgrades"]["materialsY"], item
+                assert item["engineeringAfter"]["workshops"]["itineraryY"] < item["engineeringBefore"]["upgrades"]["itineraryY"], item
+            if width == 1250:
+                verify_engineering(page, engineering)
             assert not errors, errors
             page.close()
             results.append(item)

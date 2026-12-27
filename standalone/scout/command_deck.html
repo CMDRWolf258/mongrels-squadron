@@ -281,6 +281,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 :root[data-animations=false] .map-pulse{opacity:0}
 @media(max-width:480px){.tactical-tools button{padding:5px 7px}.map-detail{grid-template-columns:1fr}.map-metrics strong{font-size:13px}}
 
+#other[data-page="Engineering"] #page-note,#other[data-page="Engineering"] #page-actions:empty,#other[data-page="Engineering"] #action-status:empty,#other[data-page="Engineering"] #page-cards:empty{display:none}
 #engineering-page{display:grid;gap:12px;min-width:0}
 #engineering-page.hidden,#engineering-page .hidden{display:none!important}
 .eng-header,.eng-planbar,.eng-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -296,6 +297,17 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-columns>.card{min-width:0;align-self:start}
 #eng-editor{display:grid;gap:10px}
 .eng-actions{display:flex;gap:8px;flex-wrap:wrap}
+.eng-modebar{margin:8px 0}
+.eng-modebar .action[aria-pressed=true],.eng-workspace-nav button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+#engineering-page .eng-modebar .action[aria-pressed=true]:disabled{opacity:1;color:var(--text)}
+.eng-workspace-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.eng-workspace-nav button{text-align:left;display:grid;gap:5px;padding:10px 12px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.eng-workspace-nav button strong{font-size:13px}
+.eng-workspace-nav button small{font-size:11px;color:var(--muted);font-weight:400;line-height:1.4}
+.eng-workspace-nav button small.eng-short{color:var(--warn)}
+#eng-workshops-pane>.eng-route{margin-top:0}
+#eng-feedback:empty{display:none}
+#eng-feedback:not(:empty){margin:8px 0}
 .eng-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .eng-rolls{grid-template-columns:repeat(5,minmax(0,1fr))}
 #eng-mod-field{min-width:0;border:1px solid var(--line);padding:10px}
@@ -558,9 +570,9 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <div class="journal-footer"><p class="muted" id="journal-page"></p><div class="journal-cursor"><button type="button" class="action" id="journal-prev">Previous page</button><button type="button" class="action" id="journal-next">Next page</button></div></div>
  </div>
 </section><section id="engineering-page" class="hidden">
- <article class="card eng-header"><div><div class="eyebrow">Engineering / Personal planning</div><h2>Upgrade wishlists</h2><p class="muted" id="eng-status" role="status">Waiting for Scout…</p></div><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
+ <article class="card eng-header"><p class="muted" id="eng-status" role="status">Waiting for Scout…</p><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
  <div id="eng-content" class="hidden">
-  <div class="eng-actions" style="margin:8px 0"><button class="action" id="eng-plan-mode" type="button">Wishlists &amp; planner</button><button class="action" id="eng-overview-mode" type="button">Fleet overview</button><button class="action" id="eng-ship-mode" type="button">Ship builds</button><button class="action" id="eng-gear-mode" type="button">On-foot gear</button><button class="action" id="eng-combined-mode" type="button">Combined wishlists</button><button class="action" id="eng-trip-mode" type="button">Active itinerary</button></div>
+  <div class="eng-actions eng-modebar" role="group" aria-label="Engineering views"><button class="action" id="eng-plan-mode" type="button">Wishlists &amp; planner</button><button class="action" id="eng-overview-mode" type="button">Fleet overview</button><button class="action" id="eng-ship-mode" type="button">Ship builds</button><button class="action" id="eng-gear-mode" type="button">On-foot gear</button><button class="action" id="eng-combined-mode" type="button">Combined wishlists</button><button class="action" id="eng-trip-mode" type="button">Active itinerary</button></div>
   <article class="card eng-planbar" id="eng-planbar">
    <label>Saved wishlist<select id="eng-plans" class="select"></select></label>
    <label>Wishlist name<input id="eng-name" maxlength="70" placeholder="e.g. Albatross outfitting"></label>
@@ -576,7 +588,12 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    <div class="eng-actions"><button class="action" id="eng-gear-prev">Previous</button><span id="eng-gear-page" class="muted"></span><button class="action" id="eng-gear-next">Next</button></div>
   </article>
   <div id="eng-active" class="hidden">
-   <div class="eng-columns">
+   <div class="eng-workspace-nav" role="group" aria-label="Wishlist workspace">
+    <button class="action" type="button" id="eng-upgrades-tab" aria-pressed="true" aria-controls="eng-upgrades-pane"><strong>Upgrades</strong><small id="eng-upgrades-summary"></small></button>
+    <button class="action" type="button" id="eng-materials-tab" aria-pressed="false" aria-controls="eng-materials-pane"><strong>Materials</strong><small id="eng-materials-summary"></small></button>
+    <button class="action" type="button" id="eng-workshops-tab" aria-pressed="false" aria-controls="eng-workshops-pane eng-directory-card"><strong>Workshops &amp; itinerary</strong><small id="eng-workshops-summary"></small></button>
+   </div>
+   <div class="eng-columns" id="eng-upgrades-pane">
     <article class="card"><div class="eyebrow">Upgrade catalogue</div><h2 id="eng-editor-title">Add an upgrade</h2>
      <form id="eng-editor">
       <label>Use observed on-foot gear<select id="eng-personal" class="select"><option value="">Manual catalogue choice</option></select></label>
@@ -601,10 +618,11 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     </article>
     <article class="card"><div class="eyebrow">Planned work</div><h2 id="eng-list-title">Wishlist</h2><p id="eng-list-count" class="muted"></p><div id="eng-items"></div></article>
    </div>
-   <article class="card eng-requirements"><div class="eyebrow">Material requirements</div><h2>Combined shopping list</h2><div class="eng-summary" id="eng-summary"></div><p class="muted" id="eng-stock-note"></p>
+   <article class="card eng-requirements hidden" id="eng-materials-pane"><div class="eyebrow">Material requirements</div><h2>Combined shopping list</h2><div class="eng-summary" id="eng-summary"></div><p class="muted" id="eng-stock-note"></p>
     <div class="eng-table-wrap"><table class="eng-table"><thead><tr><th>Material</th><th>Required</th><th>Owned</th><th>Missing</th></tr></thead><tbody id="eng-materials"></tbody></table></div>
     <div class="eng-pager"><span id="eng-page-count" class="muted"></span><div class="eng-actions"><button class="action" id="eng-prev">Previous</button><button class="action" id="eng-next">Next</button></div></div>
    </article>
+   <div id="eng-workshops-pane" class="hidden">
    <article class="card eng-route" id="eng-route">
     <div class="eng-route-head"><div><div class="eyebrow">Engineer itinerary</div><h2>Optimize workshop visits</h2></div><div class="eng-actions"><button class="action" id="eng-route-preview" type="button">Preview itinerary</button><button class="action" id="eng-route-activate" type="button" disabled>Activate itinerary</button></div></div>
     <label>Travel preference<select class="select" id="eng-route-preference"><option value="local">Prefer nearby region</option><option value="all">Consider all regions</option></select></label>
@@ -620,6 +638,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <p class="muted" id="eng-access-note"></p>
     <div id="eng-assignment-rows"></div>
    </article>
+   </div>
   </div>
   <article class="card eng-requirements hidden" id="eng-overview">
    <div class="eng-route-head"><h2>Fleet engineering overview</h2><button class="action" id="eng-overview-ship-builds" type="button">Ship builds</button></div>
@@ -1933,7 +1952,32 @@ const engOptions=(id,items,selected)=>{const el=$(id);el.replaceChildren(...item
 const engSorted=(data,keys)=>keys.map(k=>[k,data[k].name]).sort((a,b)=>a[1].localeCompare(b[1]));
 const engModel=()=>model?.engineering;
 const engReady=()=>engModel()?.status==="ready"&&current==="Engineering";
-let engPersonal=null,engPersonalSig="";
+let engPersonal=null,engPersonalSig="",engPane="upgrades",engRouteToken=null;
+const engPanes=["upgrades","materials","workshops"];
+function drawPlannerPane(view){
+ const active=!!view.active;
+ for(const pane of engPanes){
+  const selected=pane===engPane;
+  // Keep the actual editor, material rows and engineer choices mounted.
+  $("eng-"+pane+"-pane").classList.toggle("hidden",!selected);
+  $("eng-"+pane+"-tab").setAttribute("aria-pressed",String(selected));
+ }
+ $("eng-directory-card").classList.toggle("hidden",active&&engPane!=="workshops");
+ if(!active){for(const pane of engPanes)text($("eng-"+pane+"-summary"),"");return}
+ const tracked=Object.values(view.tracking||{}),complete=tracked.filter(t=>t.complete).length;
+ text($("eng-upgrades-summary"),view.entries.length+" planned"+(tracked.length?" · "+complete+" verified complete":""));
+ const materialSummary=$("eng-materials-summary");
+ text(materialSummary,view.total?view.short+" short · "+view.unknown+" stock unknown":"No required materials");
+ materialSummary.classList.toggle("eng-short",!!(view.short||view.unknown));
+ const route=view.itinerary,changed=!!route&&route.preference!==$("eng-route-preference").value,work=view.engineers?.work||[];
+ const routeSummary=$("eng-workshops-summary"),review=route?.status==="preview"&&(route.deferred.length>0||route.stops.some(s=>s.jobs.some(j=>j[1].length)));
+ text(routeSummary,route?.stale||changed?"Preview needs recalculation":!work.length?"No remaining work":route?.status==="no_position"?"Waiting for position":route?.status==="no_visits"?"No visits · review tasks":route?.status==="preview"?route.stops.length+(route.stops.length===1?" visit":" visits")+(review?" · Review needed":" · Preview ready"):work.length+(work.length===1?" task":" tasks")+" · Preview itinerary");
+ routeSummary.classList.toggle("eng-short",!!route&&(route.stale||changed||review||route.status==="no_position"||route.status==="no_visits"));
+}
+function resetPlannerPane(){
+ engPane="upgrades";engRouteToken=null;engSet("eng-route-preference","local");
+ for(const pane of engPanes)text($("eng-"+pane+"-summary"),"");
+}
 function engPersonalRows(view){
  return (view?.personalEquipment?.rows||[]).filter(r=>r.state==="ready");
 }
@@ -2162,21 +2206,26 @@ function engRouteWork(task,entry){
 }
 function drawEngineerRoute(view){
  const route=view.itinerary,work=view.engineers?.work||[],entries=new Map(view.entries.map(e=>[e.id,e])),directory=engCatalogue?.engineers||{};
- const button=$("eng-route-preview");button.disabled=!work.length||!!engPending;$("eng-route-preference").disabled=!!engPending;
- const activate=$("eng-route-activate");activate.disabled=!route?.previewId||route.stale||!["preview","no_visits"].includes(route.status)||!work.length||!!engPending||view.trip?.status==="storage_error";
+ const pref=$("eng-route-preference");
+ if(route?.previewId&&engRouteToken!==route.previewId){engRouteToken=route.previewId;pref.value=route.preference}
+ if(!route)engRouteToken=null;
+ const changed=!!route&&pref.value!==route.preference;
+ const button=$("eng-route-preview");button.disabled=!work.length||!!engPending;pref.disabled=!!engPending;
+ const activate=$("eng-route-activate");activate.disabled=!route?.previewId||route.stale||changed||!["preview","no_visits"].includes(route.status)||!work.length||!!engPending||view.trip?.status==="storage_error";
  text(activate,view.trip?.id?"Replace itinerary":"Activate itinerary");
  text(button,route?"Recalculate itinerary":"Preview itinerary");
- const sig=JSON.stringify([view.scope,view.active,view.entries,route]);
+ const sig=JSON.stringify([view.scope,view.active,view.entries,route,changed]);
  if(sig===engRouteSig)return;engRouteSig=sig;
  const summary=$("eng-route-summary"),host=$("eng-route-stops"),vendors=$("eng-route-vendors"),deferred=$("eng-route-deferred");
  summary.replaceChildren();host.replaceChildren();vendors.replaceChildren();deferred.replaceChildren();
  vendors.classList.add("hidden");deferred.classList.add("hidden");
  const status=$("eng-route-status");
  if(!route){status.classList.remove("eng-short");text(status,work.length?"Preview using your observed current system. Manual engineer choices are retained.":"Add upgrades to plan your workshop visits.");return}
- if(route.status==="no_position")text(status,"Waiting for observed system coordinates. Recalculate after Scout receives a valid Location or FSDJump event.");
+ if(changed)text(status,"Travel preference changed — recalculate the preview before activating.");
+ else if(route.status==="no_position")text(status,"Waiting for observed system coordinates. Recalculate after Scout receives a valid Location or FSDJump event.");
  else if(route.status==="no_visits")text(status,"No workshop visits can be planned for this wishlist. Review the outstanding items below.");
  else text(status,(route.stale?"Preview out of date — location or access changed. Recalculate before using. ":"")+"From "+route.origin+" · "+(route.preference==="local"&&route.nearby?"Nearby region preferred: "+route.nearby+". ":"All regions considered. ")+(route.coverExact?"Minimum workshop count for eligible choices.":"Bounded workshop search.")+" "+(route.orderExact?"Shortest open order for selected workshops.":"Heuristic or dependency-resolving order.")+" Straight-line LY, not a game jump plot.");
- status.classList.toggle("eng-short",!!route.stale);
+ status.classList.toggle("eng-short",!!route.stale||changed||route.status==="no_position");
  if(route.status==="preview"){
   const review=route.stops.reduce((sum,stop)=>sum+stop.jobs.filter(j=>j[1].length).length,0);
   for(const [name,value,cls] of [["Workshops",route.workshops,""],["Visits",route.stops.length,""],["Estimated distance",Number(route.distanceLy).toLocaleString(undefined,{maximumFractionDigits:2})+" ly",""],["Access / work review",review+route.deferred.length,review+route.deferred.length?"eng-short":"eng-covered"]]){
@@ -2612,7 +2661,7 @@ function drawEngineeringOverview(view){
  }
 }
 function engClear(){
- if(engScope!==null){clearEngineeringGear();clearEngineeringOverview();clearEngineeringCombined();engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig=engFleetSig="";$("eng-ship-fleet").replaceChildren();text($("eng-ship-fleet-count"),"");text($("eng-ship-fleet-status"),"");text($("eng-ship-fleet-recovery"),"");$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();engPersonalSig="";$("eng-personal").replaceChildren();text($("eng-personal-note"),"");}
+ if(engScope!==null){resetPlannerPane();clearEngineeringGear();clearEngineeringOverview();clearEngineeringCombined();engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig=engFleetSig="";$("eng-ship-fleet").replaceChildren();text($("eng-ship-fleet-count"),"");text($("eng-ship-fleet-status"),"");text($("eng-ship-fleet-recovery"),"");$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();engPersonalSig="";$("eng-personal").replaceChildren();text($("eng-personal-note"),"");}
 }
 function drawEngineering(){
  const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
@@ -2632,7 +2681,10 @@ function drawEngineering(){
  const tripMode=view.mode==="trip",shipMode=view.mode==="ship",combinedMode=view.mode==="combined",overviewMode=view.mode==="overview",gearMode=view.mode==="gear",hasTrip=!!view.trip?.id||view.trip?.status==="storage_error";
  $("eng-plan-mode").disabled=tripMode||shipMode||combinedMode||overviewMode||gearMode?!!engPending:true;$("eng-overview-mode").disabled=overviewMode||!!engPending;$("eng-gear-mode").disabled=gearMode||!!engPending;$("eng-combined-mode").disabled=combinedMode||!!engPending;$("eng-ship-mode").disabled=shipMode||!!engPending;$("eng-trip-mode").disabled=tripMode||!hasTrip||!!engPending;
  text($("eng-trip-mode"),hasTrip&&view.trip?.unitsTotal?"Active itinerary · "+view.trip.unitsDone+"/"+view.trip.unitsTotal:"Active itinerary");
- $("eng-planbar").classList.toggle("hidden",tripMode||shipMode||combinedMode||overviewMode||gearMode);$("eng-directory-card").classList.toggle("hidden",tripMode||shipMode||combinedMode||overviewMode||gearMode);
+ const mode=view.mode||"planner";
+ for(const [id,key] of [["plan","planner"],["overview","overview"],["ship","ship"],["gear","gear"],["combined","combined"],["trip","trip"]])$("eng-"+id+"-mode").setAttribute("aria-pressed",String(mode===key));
+ $("eng-planbar").classList.toggle("hidden",mode!=="planner");
+ $("eng-directory-card").classList.toggle("hidden",mode!=="planner"||!!view.active&&engPane!=="workshops");
  $("eng-ship").classList.toggle("hidden",!shipMode);
  $("eng-combined").classList.toggle("hidden",!combinedMode);
  $("eng-overview").classList.toggle("hidden",!overviewMode);
@@ -2647,12 +2699,12 @@ function drawEngineering(){
  if(tripMode){$("eng-active").classList.add("hidden");drawEngineeringTrip(view);return}
  $("eng-trip").classList.add("hidden");
  const sig=JSON.stringify([view.plans,view.active]);if(sig!==engPlansSig){engPlansSig=sig;engOptions("eng-plans",view.plans.map(p=>[p.id,p.name+" ("+p.count+")"]),view.active)}
- if(engPlan!==view.active){engPlan=view.active;engResetEditor()}
+ if(engPlan!==view.active){engPlan=view.active;resetPlannerPane();engResetEditor()}
  const active=!!view.active;$("eng-active").classList.toggle("hidden",!active);drawEngineerDirectory(view);
  $("eng-create").disabled=view.plans.length>=12||!!engPending;
  $("eng-rename").disabled=$("eng-delete").disabled=!active||!!engPending;$("eng-plans").disabled=!active||!!engPending;
- if(!active)return;
- drawPersonalOptions(view);engList(view);engRows(view);drawEngineerAssignments(view);drawEngineerRoute(view);
+ if(!active){drawPlannerPane(view);return}
+ drawPersonalOptions(view);engList(view);engRows(view);drawEngineerAssignments(view);drawEngineerRoute(view);drawPlannerPane(view);
  text($("eng-page-count"),view.total?((view.page*40+1)+"–"+Math.min(view.total,(view.page+1)*40)+" / "+view.total):"No required materials");
  $("eng-prev").disabled=view.page===0||!!engPending;$("eng-next").disabled=!view.more||!!engPending;
 }
@@ -2673,7 +2725,12 @@ $("eng-rename").addEventListener("click",()=>{const name=$("eng-name").value.tri
 $("eng-delete").addEventListener("click",()=>{if(engReady()&&window.confirm("Delete this wishlist and all its planned upgrades?"))engSend("delete",{plan:engModel().active})});
 $("eng-plans").addEventListener("change",()=>engSend("select",{plan:$("eng-plans").value}));
 $("eng-route-preview").addEventListener("click",()=>{if(engReady()&&engModel().active)engSend("route",{plan:engModel().active,preference:$("eng-route-preference").value})});
-$("eng-route-activate").addEventListener("click",()=>{const v=engModel(),r=v?.itinerary,t=v?.trip;if(!engReady()||!r?.previewId||r.stale)return;
+for(const pane of engPanes)$("eng-"+pane+"-tab").addEventListener("click",()=>{
+ const v=engModel();if(!engReady()||v.mode!=="planner"||!v.active)return;
+ engPane=pane;drawPlannerPane(v);if(pane==="workshops")drawEngineerDirectory(v);
+});
+$("eng-route-preference").addEventListener("change",()=>{const v=engModel();if(engReady()&&v.mode==="planner"&&v.active){drawEngineerRoute(v);drawPlannerPane(v)}});
+$("eng-route-activate").addEventListener("click",()=>{const v=engModel(),r=v?.itinerary,t=v?.trip;if(!engReady()||v.mode!=="planner"||!r?.previewId||r.stale||r.preference!==$("eng-route-preference").value||$("eng-route-activate").disabled)return;
  if(window.confirm(t?.id?"Replace the active engineering itinerary and its progress?":"Activate this engineering itinerary? Review access and permit warnings; no in-game route will be changed."))
  engSend("trip_activate",{plan:v.active,preview:r.previewId,trip:t?.id||null,tripRevision:t?.revision||0});});
 $("eng-plan-mode").onclick=()=>engSend("trip_mode",{mode:"planner"});
