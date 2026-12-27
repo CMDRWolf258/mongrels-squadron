@@ -38,3 +38,26 @@ visibility by width. The frozen qualification exercises routine source, actual
 operating, attention, completion and explicit warning override in the existing
 native WebEngine views. Actual Windows/compact browser checks are required
 before merging. No in-game acceptance, CPU improvement or publication claim.
+
+## First native compact evidence and compatibility correction
+
+Initial head `87eecfd66b310e4f83685fd2b815b93f7d5d2c5c`: actual Windows
+compact readability workflow 52151403466 passed 192 after-layout observations,
+zero containment/clip/numeric-wrap issues. Artifact 17991374780 downloaded
+and its SHA-256 verified:
+`c77cac9431b2f4f2db70ea6a3873694adb6b4ee93c7d47e8977109a33a446762`.
+Compared actual synthetic before/after captures for Ship Status, Exploration
+Summary and Target Intelligence. At 300 CSS px, Exploration Summary header
+62→42 px, whole panel 306→285 px; Target Intelligence header 64→44 px,
+panel 332→311 px; Ship Status panel 407→407 px (quiet source only).
+At 360 px, Exploration Summary panel 332→305 px and Logistics 508→480 px.
+WANTED, distinct quantities, gauges, and typography remained visible. These
+are layout measurements, not game performance.
+
+The separate Qt three-panel isolation assertion found a string collision:
+shared style excluded the mining/cargo panels using aria-label selectors, which
+put the exact Surface Navigation label into the isolated Survey HTML stylesheet.
+Changed the exclusions to existing instrument IDs instead. Verified the actual
+Survey HTML builder locally against the original exact isolation assertion;
+preserved the test, not relaxed it. The source-status visuals are otherwise
+unchanged. All corrected-head workflows still need fresh qualification.
