@@ -2886,3 +2886,101 @@ for bad in ({**base_req,"kind":"overview_select","ship":True},{**base_req,"kind"
     try:enc_eng(bad);raise AssertionError("Invalid fleet overview request accepted")
     except ValueError:pass
 print("Fleet engineering overview: observed/target distinction, alternative filters, archive freshness, tracked-only and unbound items, progress reopen, typed navigation, commander isolation, capacity and display frames passed")
+
+# Personal equipment uses exact 64-bit item identities, never ship slots or
+# the model name alone. A current loadout is not a full owned inventory.
+from personal_equipment import PersonalEquipment,find_row,MAX_ITEMS
+from ship_wishlist_progress import bind_personal,effective_entry,task_done
+from engineering_planner import combined_conflicts
+gear=PersonalEquipment()
+suit_id=2**53+19;weapon_id=2**53+21
+g1="suit_increasedmeleedamage";g2="suit_improvedradar"
+def gear_event(minute,event,**fields):
+    gear.observe({"timestamp":f"2026-10-20T12:{minute:02d}:00Z","event":event,**fields},"Wolf")
+def suit_load(minute,grade,mods,id_=suit_id):
+    gear_event(minute,"SwitchSuitLoadout",SuitID=id_,SuitName=f"utilitysuit_class{grade}",SuitMods=mods,
+        Modules=[{"SuitModuleID":weapon_id,"ModuleName":"wpn_s_pistol_kinetic_sauto","Class":2,"WeaponMods":["weapon_handling"]}])
+gear_event(0,"LoadGame",Commander="Wolf");suit_load(1,2,[g1]);suit_load(2,2,[g1],suit_id+1)
+snap_gear=gear.snapshot()
+assert len(snap_gear["rows"])==3 and find_row(snap_gear,"suit",str(suit_id))["grade"]==2
+assert find_row(snap_gear,"weapon",str(weapon_id))["mods"]==["weapon_handling"]
+entry={"kind":"suit","equipment":"utilitysuit","label":"Mining Maverick","quantity":1,"from":2,"to":4,
+       "blueprint":"","rolls":[0]*5,"mods":[g2],"existingSlots":1}
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    def gear_req(kind,seq,snap,**extra):
+        v=w.view(owner,snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap)
+    snap={**route_snap,"personalEquipment":snap_gear}
+    assert gear_req("create",2,snap,name="On foot")
+    pid=w.store["active"];observed=find_row(snap_gear,"suit",str(suit_id))["at"]
+    params={"plan":pid,"entry":entry,"gear":str(suit_id),"observed":observed}
+    assert not gear_req("personal_add",3,snap,**{**params,"observed":"2026-10-20T12:00:00Z"})
+    assert gear_req("personal_add",4,snap,**params)
+    assert not gear_req("personal_add",5,snap,**params)
+    eid=w.store["plans"][0]["entries"][0]["id"]
+    v=w.view(owner,snap);assert v["tracking"][eid]["kind"]=="suit" and v["entries"][0]["from"]==2
+    assert v["tracking"][eid]["status"]=="live" and len(v["rows"])>0
+    assert gear_req("route",6,snap,plan=pid,preference="all")
+    v=w.view(owner,snap);route=v["itinerary"]
+    assert route and route["status"] in ("preview","no_visits")
+    assert gear_req("trip_activate",7,snap,plan=pid,preview=route["previewId"],trip=None,tripRevision=0)
+    # Upgrade another physical copy; no credit. Upgrade target; only grade credit.
+    gear_event(3,"UpgradeSuit",SuitID=suit_id+1,Name="utilitysuit_class2",Class=4)
+    snap={**snap,"personalEquipment":gear.snapshot()};w.trip_hud_view(owner,snap)
+    assert w.store["plans"][0]["tracking"][eid]["credit"]==2
+    gear_event(4,"UpgradeSuit",SuitID=suit_id,Name="utilitysuit_class2",Class=4)
+    snap={**snap,"personalEquipment":gear.snapshot()};w.trip_hud_view(owner,snap)
+    assert w.store["plans"][0]["tracking"][eid]["credit"]==4
+    assert w.trip.trip["progress"]==[1,0]
+    # Reload verifies exact installed modifications, even across restart.
+    suit_load(5,4,[g1,g2]);snap={**snap,"personalEquipment":gear.snapshot()}
+    w.trip_hud_view(owner,snap);assert w.trip.trip["progress"]==[1,1]
+    assert gear_req("trip_mode",8,snap,mode="planner");v=w.view(owner,snap)
+    assert v["tracking"][eid]["complete"] and v["total"]==0
+    assert combined_conflicts([w.store["plans"][0],{**w.store["plans"][0],"id":"b"*32}],{pid,"b"*32})
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":9},owner)
+    assert gear_req("trip_mode",10,{},mode="planner");v=w.view(owner,{});assert v["tracking"][eid]["status"]=="last_verified" and v["tracking"][eid]["complete"]
+    # Sold item cannot be silently rebound to a replacement. Completed
+    # targets and frozen trips show review instead of a false live match.
+    gear_event(6,"SellSuit",SuitID=suit_id,Name="utilitysuit_class4")
+    snap={**snap,"personalEquipment":gear.snapshot()};v=w.view(owner,snap)
+    assert v["tracking"][eid]["status"]=="review" and not v["tracking"][eid]["complete"]
+    assert w.trip.project(snap)["trackingReview"]==1
+    # Private data and exact item identifiers never cross commander scopes.
+    assert not w.view((2,"Other"),{})["plans"]
+# Missing mod list, unsupported equipment, continuity and session boundaries.
+suit_load(7,3,None,suit_id+2)
+assert find_row(gear.snapshot(),"suit",str(suit_id+2))["state"]=="review"
+gear.invalidate_continuity();assert not gear.snapshot()["rows"]
+gear_event(8,"LoadGame",Commander="Wolf");assert not gear.snapshot()["rows"]
+gear.observe({"event":"Commander","timestamp":"2026-10-20T12:09:00Z"},"Other")
+assert gear.snapshot() is None
+print("Personal equipment: exact IDs, duplicate-copy isolation, known slots, verified grade/modification progress, itinerary, stale requests, restart, sale and commander isolation passed")
+# Full gear menu, dense wishlist/assignment projection, and hostile long
+# unknown mod symbols must not exceed the local display frame.
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    assert w.request({"kind":"create","sequence":2,"scope":w.token,"revision":w.store["revision"],"name":"Dense gear"},owner,{})
+    p=w.store["plans"][0]
+    p["entries"]=[{"id":f"{n+1:032x}",**entry,"from":1,"to":5,"existingSlots":0,"mods":ENG["equipment"]["utilitysuit"]["mods"][:4]} for n in range(MAX_ENTRIES)]
+    rows=[{"kind":"suit","equipment":"utilitysuit","grade":5,"id":str(2**53+n),"at":"2026-10-20T12:00:00Z",
+           "mods":[str(k)+"x"*99 for k in range(4)],"state":"ready"} for n in range(MAX_ITEMS)]
+    dense=w.view(owner,{**route_snap,"personalEquipment":{"status":"ready","rows":rows}})
+    wire=frame(snapshot,bridge,age=1,engineering=dense)
+    assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+print("Dense personal equipment menu and wishlist remain within the local frame budget")
+# Exact personal equipment observations are local-only, including when the
+# desktop simultaneously publishes the HUD and developer bridge snapshots.
+from desktop import Desktop
+from unittest.mock import Mock
+local_app=Desktop.__new__(Desktop)
+local_app.dev_bridge=Mock();local_app.hud_bridge=Mock()
+local_app.directory=None;local_app.labels={};local_app.copy_route_system=Mock()
+local_app.refresh_command_shell=Mock()
+local_snapshot={**snapshot,"personalEquipment":{"status":"ready","rows":rows}}
+local_app.render(local_snapshot)
+assert local_app.last_snapshot["personalEquipment"]==local_snapshot["personalEquipment"]
+assert "personalEquipment" not in local_app.dev_bridge.publish.call_args.args[0]
+assert "personalEquipment" not in local_app.hud_bridge.publish.call_args.args[0]
+print("Private gear remains in Scout; HUD and development bridge receive no item observations")

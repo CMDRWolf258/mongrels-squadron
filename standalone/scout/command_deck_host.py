@@ -598,6 +598,25 @@ def main(argv=None):
                       const stable=id('eng-label').value==='Draft item'&&id('eng-equipment')===editor&&id('eng-assignment-rows').querySelector('select')===choice&&id('eng-route-stops').querySelector('.eng-route-stop')===routeStop;
                       window.renderScout({...model,engineering:{...model.engineering,itinerary:{...model.engineering.itinerary,stale:true}}});
                       const stale=id('eng-route-status').textContent.includes('Preview out of date');
+                      const beforeGear=model;
+                      const gearRow={kind:'suit',id:'9007199254741003',equipment:'utilitysuit',grade:2,mods:['suit_improvedradar'],at:'2026-10-01T12:00:00Z',state:'ready'};
+                      const gearModel={...beforeGear,engineering:{...beforeGear.engineering,personalEquipment:{status:'ready',rows:[gearRow,{...gearRow,id:'9007199254741004'}]}}};
+                      window.renderScout(gearModel);
+                      const gearSelect=id('eng-personal');
+                      gearSelect.value='suit:9007199254741003';gearSelect.dispatchEvent(new Event('change'));
+                      const installed=id('eng-mods').querySelector('input[value=suit_improvedradar]');
+                      const gearSelected=gearSelect.options.length===3&&id('eng-equipment').value==='utilitysuit'&&
+                        id('eng-from').value==='2'&&id('eng-from').disabled&&id('eng-slots').value==='1'&&id('eng-slots').disabled&&
+                        id('eng-quantity').value==='1'&&id('eng-quantity').disabled&&installed?.disabled&&!installed.checked;
+                      const option=gearSelect.options[1];window.renderScout(gearModel);
+                      const gearStable=gearSelect.options[1]===option&&gearSelect.value==='suit:9007199254741003';
+                      window.renderScout({...gearModel,engineering:{...gearModel.engineering,personalEquipment:{status:'ready',rows:[{...gearRow,grade:3,at:'2026-10-01T12:01:00Z'}]}}});
+                      const gearStale=gearSelect.value==='stale'&&id('eng-add').disabled&&id('eng-personal-note').textContent.includes('Observation changed');
+                      gearSelect.value='suit:9007199254741003';gearSelect.dispatchEvent(new Event('change'));
+                      const gearReselect=id('eng-from').value==='3'&&!id('eng-add').disabled;
+                      gearSelect.value='';gearSelect.dispatchEvent(new Event('change'));
+                      const gearClear=!id('eng-kind').disabled&&!id('eng-from').disabled&&!id('eng-quantity').disabled;
+                      window.renderScout(beforeGear);
                       const saved=model;
                       const tripModel={...model,engineering:{status:'ready',mode:'trip',scope:model.engineering.scope,revision:1,owner:model.engineering.owner,
                         active:model.engineering.active,result:null,trip:window.__testEngineeringTrip}};
@@ -611,7 +630,7 @@ def main(argv=None):
                         jobs:window.__testEngineeringTrip.jobs.map(j=>({...j,tracking:'last_verified',verifiedGrade:1,completed:j.quantity}))};
                       window.renderScout({...tripModel,engineering:{...tripModel.engineering,trip:trackedTrip}});
                       const trackingTrip=id('eng-trip-status').textContent.includes('re-preview')&&id('eng-trip-status').textContent.includes('last verified')&&
-                        id('eng-trip-jobs').textContent.includes('Last verified ship observation')&&id('eng-trip-jobs').textContent.includes('Completed G1')&&
+                        id('eng-trip-jobs').textContent.includes('Last verified equipment observation')&&id('eng-trip-jobs').textContent.includes('Completed G1')&&
                         !id('eng-trip-jobs').querySelector('button')&&id('eng-trip-copy').disabled;
                       const trackedEntry=saved.engineering.entries[0];
                       const trackedPlan={...saved,engineering:{...saved.engineering,mode:'planner',tracking:{[trackedEntry.id]:{grade:1,effect:null,effectDone:false,matched:true,status:'last_verified',at:'2026-10-01T12:00:00Z',complete:true}},
@@ -708,7 +727,7 @@ def main(argv=None):
                       window.renderScout(combinedModel);
                       window.renderScout({...combinedModel,engineering:{...combinedModel.engineering,combined:{...window.__testCombinedPlan,
                         conflictCount:1,conflicts:[{ship:42,slot:'powerplant',plans:window.__testCombinedPlan.selected}],rows:[],total:0,merc:null}}});
-                      const combinedConflict=id('eng-combined-results').classList.contains('hidden')&&id('eng-combined-conflicts').textContent.includes('overlapping tracked module')&&
+                      const combinedConflict=id('eng-combined-results').classList.contains('hidden')&&id('eng-combined-conflicts').textContent.includes('overlapping tracked equipment')&&
                         id('eng-combined-conflicts').textContent.includes('Triad <test>')&&!id('eng-combined-materials').textContent;
                       const overviewModel={...combinedModel,engineering:{...combinedModel.engineering,mode:'overview',overview:window.__testFleetOverview}};
                       window.renderScout(overviewModel);
@@ -728,11 +747,15 @@ def main(argv=None):
                       const overviewFiltered=id('eng-overview-progress').querySelector('progress')?.value===0&&id('eng-overview-plan').value==='b'.repeat(32)&&
                         !id('eng-overview-open-plan').disabled&&id('eng-overview-materials').textContent.includes('Worn Shield Emitters');
                       window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent&&!id('eng-combined-choices').textContent&&!id('eng-combined-conflicts').textContent&&!id('eng-combined-materials').textContent&&!id('eng-combined-state').textContent&&!id('eng-combined-route-stops').textContent&&!id('eng-combined-route-jobs').textContent&&!id('eng-combined-route-status').textContent&&!id('eng-overview-ships').textContent&&!id('eng-overview-targets').textContent&&!id('eng-overview-materials').textContent&&!id('eng-overview-title').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-personal').options.length&&!id('eng-personal-note').textContent&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent&&!id('eng-combined-choices').textContent&&!id('eng-combined-conflicts').textContent&&!id('eng-combined-materials').textContent&&!id('eng-combined-state').textContent&&!id('eng-combined-route-stops').textContent&&!id('eng-combined-route-jobs').textContent&&!id('eng-combined-route-status').textContent&&!id('eng-overview-ships').textContent&&!id('eng-overview-targets').textContent&&!id('eng-overview-materials').textContent&&!id('eng-overview-title').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&combinedVisible&&combinedDraft&&combinedStable&&combinedRouteVisible&&combinedRouteStable&&combinedPreference&&combinedRouteStale&&combinedTripVisible&&combinedConflict&&overviewVisible&&overviewStable&&overviewConflict&&overviewFiltered&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      window.__engineeringGearChecks={gearSelected,gearStable,gearStale,gearReselect,gearClear,trackingTrip,combinedConflict,cleared,initial,stable};
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&gearSelected&&gearStable&&gearStale&&gearReselect&&gearClear&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&combinedVisible&&combinedDraft&&combinedStable&&combinedRouteVisible&&combinedRouteStable&&combinedPreference&&combinedRouteStale&&combinedTripVisible&&combinedConflict&&overviewVisible&&overviewStable&&overviewConflict&&overviewFiltered&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
-                    if not engineering_verified.wait(5):seventh=False
+                    if not engineering_verified.wait(5):
+                        seventh=False
+                        try:print("Engineering renderer checks:",window.evaluate_js("JSON.stringify(window.__engineeringGearChecks || {})"),flush=True)
+                        except Exception:pass
                     data.pop("engineering",None)
                     window.run_js(script_for(data))
                 if seventh:

@@ -452,3 +452,29 @@ never updates wishlist credit, active itineraries, reports, or the HUD.
 Current-session validation is still required for an exact comparison to
 create a tracked wishlist. No Frontier current-fleet roster synchronization
 is included.
+
+## Observed on-foot gear
+
+In **Engineering → Wishlists & planner**, use **Use observed on-foot gear**
+to select an individual suit or weapon seen through a qualified Live journal
+loadout. Switch suit loadouts in game to populate additional equipment.
+Identical models are separated by their exact item IDs (decimal strings,
+including 64-bit IDs). The grade and occupied modification slots are locked to
+the observation; already installed modifications cannot be selected again.
+Choose a target grade and new compatible modifications. The resulting target
+uses the existing Odyssey materials calculation and engineer itinerary.
+
+Scout reconciles the target against newer exact-item observations, deducting
+only verified completed grades and installed modifications. An UpgradeSuit or
+UpgradeWeapon observation can confirm grade, while a complete loadout mod list
+confirms modifications. Missing or conflicting lists are not treated as empty.
+A sale or incompatible observation retains last verified progress and requires
+target review; an unrelated item of the same model never earns credit. Review
+targets cannot start new itineraries. Re-observe the gear, or explicitly edit
+(detach tracking) or remove its target. Combined plans refuse duplicate
+physical targets as alternatives, and active itineraries update from the same
+verified evidence. A bound target survives Scout restart; live observations
+are session-scoped (up to 32 recent items) and are not a complete locker inventory. Unsupported
+catalogue items, unavailable current observations, and historical inventories
+do not receive automatic credit. This local UI does not publish item data or
+write to the game.
