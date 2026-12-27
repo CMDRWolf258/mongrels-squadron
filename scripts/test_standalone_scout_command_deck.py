@@ -2201,3 +2201,149 @@ with TemporaryDirectory() as root:
     wire=frame(snapshot,bridge,age=1,engineering=v);assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
     assert all("shipId" not in b and "slot" not in b for b in v["tracking"].values())
 print("Tracking split import, private compact projection and maximal tracked wishlist frame passed")
+
+# Retrospective ship evidence uses closed, stable, same-commander Live
+# sessions, with no game/reporting side effects. Merge remains historical.
+from ship_fleet_history import scan, FleetScan
+from engineer_progress import instant
+from threading import Event
+from unittest.mock import patch
+
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);journal=root/"journals";journal.mkdir()
+    prefs=root/"prefs";prefs.mkdir()
+    active_file=journal/"Journal.2026-10-20T120000.01.log"
+    active_file.touch()
+    cutoff=instant("2026-10-20T12:05:00Z")
+    def session(day,ship,*,commander="Wolf",version="4.1.0",mode="Open",grade=3,
+                part=1,closed=True,tail=None,load=True):
+        date=f"2026-10-{day:02d}T12:"
+        events=[{"event":"Fileheader","part":part,"gameversion":version,"timestamp":date+"00:00Z"},
+                {"event":"Commander","Name":commander,"timestamp":date+"00:01Z"}]
+        if load:
+            events.append({"event":"LoadGame","Commander":commander,"ShipID":ship,"GameMode":mode,"timestamp":date+"00:02Z"})
+        events.append({"event":"Loadout","ShipID":ship,"Ship":"anaconda","ShipName":"Archived Ship",
+                       "Modules":[{"Slot":"PowerPlant","Item":"int_powerplant_size8_class5",
+                                   "Engineering":{"BlueprintName":"PowerPlant_Armoured","Level":grade,"Quality":1}}],
+                       "timestamp":date+"00:03Z"})
+        if tail:events.append({**tail,"timestamp":date+"00:04Z"})
+        if closed:events.append({"event":"Shutdown","timestamp":date+"00:05Z"})
+        path=journal/f"Journal.2026-10-{day:02d}T120000.{part:02d}.log"
+        path.write_text("".join(json.dumps(e)+"\n" for e in events),encoding="utf8")
+        return path
+    session(2,7,grade=1)
+    session(3,7,grade=5)
+    session(4,99,commander="Other")
+    session(5,98,version="3.8.0")
+    session(6,97,mode="Training")
+    session(7,96,closed=False)
+    session(8,95,part=2)
+    session(9,94,load=False)
+    session(10,9,tail={"event":"EngineerCraft","Slot":"PowerPlant","Module":"int_powerplant_size8_class5",
+                        "BlueprintName":"PowerPlant_Armoured","Level":4,"Quality":1})
+    session(11,10,tail={"event":"ModuleBuy"})
+    session(20,101) # active session name excluded even when closed
+    session(21,102) # future session excluded
+    before={p.name:p.read_bytes() for p in journal.iterdir()}
+    rows,stats=scan(journal,active_file,"Wolf",cutoff)
+    by_id={v["shipId"]:v for v in rows}
+    assert set(by_id)=={7,9,10},(by_id,stats)
+    assert by_id[7]["rows"][0]["grade"]==5
+    assert by_id[9]["rows"][0]["grade"]==4,by_id[9]
+    assert by_id[10]["rows"][0]["grade"]==3 # retain last witnessed data, not inferred refit
+    assert stats["qualified"]==4 and stats["skipped"]==6,stats
+    assert before=={p.name:p.read_bytes() for p in journal.iterdir()}
+    assert scan(journal,active_file,"Wolf",cutoff,cancelled=lambda:True)[0]==[]
+    with patch("ship_fleet_history.MAX_FILES",1):
+        limited,coverage=scan(journal,active_file,"Wolf",cutoff)
+        assert coverage["limited"] and coverage["files"]==1 and len(limited)<=1
+    # Explicit asynchronous workspace action; only matching scope consumes
+    # the detached results. A newer primary observation cannot be regressed.
+    owner=(1,"Wolf");ws=EngineeringWorkspace(prefs)
+    live=deepcopy(current);live["timestamp"]="2026-10-20T12:04:00Z"
+    snap={**snapshot,"observation":{"commander":"Wolf","timestamp":"2026-10-20T12:05:00Z"},
+          "shipEngineering":live}
+    ws.trip_hud_view(owner,snap)
+    ws.request({"kind":"open","sequence":1},owner)
+    def scan_request(kind,seq,**extra):
+        v=ws.view(owner,snap)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},
+                          owner,snap,history_source=(journal,active_file))
+    assert scan_request("trip_mode",2,mode="ship")
+    plans=deepcopy(ws.store)
+    assert scan_request("ship_fleet_recover",3)
+    worker=ws._fleet_scan;worker.thread.join(5)
+    assert not worker.thread.is_alive()
+    recovery=ws.view(owner,snap)["ship"]["fleet"]["recovery"]
+    assert recovery["status"]=="complete" and recovery["added"]==2 and recovery["unchanged"]==1,recovery
+    assert ws.fleet.get(7)["timestamp"]==live["timestamp"]
+    assert ws.fleet.get(9)["status"]=="historical" and ws.store==plans
+    archive=fleet_path(prefs,"Wolf");mtime=archive.stat().st_mtime_ns
+    assert scan_request("ship_fleet_recover",4)
+    ws._fleet_scan.thread.join(5)
+    assert ws.view(owner,snap)["ship"]["fleet"]["recovery"]["added"]==0
+    assert archive.stat().st_mtime_ns==mtime
+    assert scan_request("ship_fleet_select",5,ship=9)
+    assert ws.view(owner,snap)["ship"]["fleet"]["selected"]["shipId"]==9
+    # A scope change discards even already-completed worker results before
+    # applying them; the cancelled worker never writes anything itself.
+    session(12,11)
+    assert scan_request("ship_fleet_recover",6)
+    ws._fleet_scan.thread.join(5)
+    ws.view((2,"Other"),None)
+    assert ws._fleet_scan is None and 11 not in {s["shipId"] for s in read_fleet(archive)["ships"]}
+    assert not fleet_path(prefs,"Other").exists()
+    # Cancel a still-running worker and forbid removal during the scan.
+    ws.request({"kind":"open","sequence":7},owner)
+    assert scan_request("trip_mode",8,mode="ship")
+    started=Event();release=Event()
+    def slow_scan(*args,**kwargs):
+        started.set();release.wait(5)
+        return rows,stats
+    with patch("ship_fleet_history.scan",slow_scan):
+        assert scan_request("ship_fleet_recover",9)
+        assert started.wait(2)
+        assert scan_request("ship_fleet_select",10,ship=9)
+        selected=ws.view(owner,snap)["ship"]["fleet"]["selected"]
+        assert not scan_request("ship_fleet_remove",11,ship=9,fingerprint=selected["fingerprint"])
+        cancelled_worker=ws._fleet_scan
+        assert scan_request("ship_fleet_cancel",12)
+        release.set();cancelled_worker.thread.join(5)
+        assert cancelled_worker.cancelled.is_set()
+        assert ws.view(owner,snap)["ship"]["fleet"]["recovery"]["status"]=="cancelled"
+        assert archive.stat().st_mtime_ns==mtime
+    for kind in ("ship_fleet_recover","ship_fleet_cancel"):
+        try:enc_eng({"kind":kind,"scope":"a"*32,"revision":1,"sequence":1,"directory":str(journal)})
+        except ValueError:pass
+        else:raise AssertionError("Accepted client-controlled journal path")
+print("Historical fleet recovery: exact commander and Live mode, closed sessions, active exclusion, craft replay, limits, atomic merge, no regressions, cancellation and scope isolation passed")
+
+# Two-part recovery, partial/torn sessions, ship caps and full existing
+# archive protection. A newer archive revision wins during worker merge.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);active=root/"Journal.2026-10-20T120000.01.log";active.touch()
+    def write_part(day,part,events):
+        prefix=f"2026-10-{day:02d}T12:"
+        path=root/f"Journal.2026-10-{day:02d}T120000.{part:02d}.log"
+        raw=[{"event":"Fileheader","gameversion":"4.1.0","part":part,"timestamp":prefix+("00:00Z" if part==1 else "01:00Z")}]
+        raw.extend({**event,"timestamp":prefix+when+"Z"} for when,event in events)
+        path.write_text("".join(json.dumps(event)+"\n" for event in raw),encoding="utf8")
+        return path
+    load={"event":"LoadGame","Commander":"Wolf","ShipID":8,"GameMode":"Solo"}
+    ship={"event":"Loadout","Ship":"anaconda","ShipID":8,"Modules":[{"Slot":"PowerPlant","Item":"int_powerplant_size8_class5"}]}
+    write_part(1,1,[("00:01",load),("00:02",ship)])
+    write_part(1,2,[("01:01",{"event":"ShipyardSwap"}),("01:02",{**ship,"ShipID":9}),("01:03",{"event":"Shutdown"})])
+    torn=write_part(2,1,[("00:01",load),("00:02",{**ship,"ShipID":8}),("00:03",{"event":"Shutdown"})])
+    torn.write_bytes(torn.read_bytes()[:-1])
+    loaded,stats=scan(root,active,"Wolf",instant("2026-10-20T12:05:00Z"))
+    assert {s["shipId"] for s in loaded}=={8,9} and stats["qualified"]==1 and stats["skipped"]==1,stats
+    with patch("ship_fleet_history.MAX_FLEET",1):
+        one,stats=scan(root,active,"Wolf",instant("2026-10-20T12:05:00Z"))
+        assert [s["shipId"] for s in one]==[9] and stats["shipLimit"]
+    from ship_engineering import FleetArchive
+    archive=FleetArchive(root);archive.sync((1,"Wolf"))
+    archive._write({"schema":1,"ships":[{**loaded[0],"shipId":n} for n in range(1,MAX_FLEET+1)]})
+    counts=archive.recover([{**loaded[0],"shipId":1000}, {**loaded[1],"shipId":1}])
+    assert counts["capacitySkipped"]==1 and len(archive.data["ships"])==MAX_FLEET
+    assert archive.get(1000) is None and archive.get(1)["timestamp"]==max(loaded[0]["timestamp"],loaded[1]["timestamp"])
+print("Historical fleet split sessions, torn logs, bounded distinct observations and full archive merge passed")

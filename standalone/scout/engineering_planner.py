@@ -20,6 +20,8 @@ from engineering_trip import ActiveTrip
 from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHIP_PAGE,
                               validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
                               FleetArchive,historical_fingerprint)
+from ship_fleet_history import FleetScan
+from engineer_progress import instant
 from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking)
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
@@ -143,7 +145,7 @@ def validate_request(v):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
-    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove")
+    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
     if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode")+trip_kinds+ship_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
@@ -153,6 +155,7 @@ def validate_request(v):
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
            "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
            "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
+           "ship_fleet_recover":set(),"ship_fleet_cancel":set(),
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
@@ -278,7 +281,10 @@ class EngineeringWorkspace:
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
         self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
         self._fleet_selected=None;self._fleet_page=0
+        self._fleet_scan=None;self._fleet_recovery={"status":"idle"}
     def invalidate(self):
+        self._cancel_fleet_scan()
+        self._fleet_recovery={"status":"idle"}
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
         self._assignment_cache=self._assignment_inputs=None
@@ -297,6 +303,26 @@ class EngineeringWorkspace:
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError):self.error=True
         try:self._ship_library=read_library(library_path(self.root,identity[1]))
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):self._ship_library_error=True
+    def _cancel_fleet_scan(self):
+        if self._fleet_scan is not None:
+            self._fleet_scan.cancel()
+            self._fleet_scan=None
+    def _finish_fleet_scan(self):
+        worker=self._fleet_scan
+        if worker is None or worker.result is None:return
+        self._fleet_scan=None
+        rows,stats,failed=worker.result
+        if failed:
+            self._fleet_recovery={"status":"error"};return
+        try:
+            counts=self.fleet.recover(rows)
+            self._fleet_recovery={"status":"complete",**stats,**counts}
+        except (OSError,ValueError,TypeError,RecursionError):
+            self._fleet_recovery={"status":"error"}
+    def _fleet_scan_view(self):
+        if self._fleet_scan is not None:
+            return {"status":"scanning",**self._fleet_scan.progress}
+        return self._fleet_recovery
     def _clear_ship_preview(self):
         self._ship_preview=self._ship_target=self._ship_saved_id=self._ship_token=None;self._ship_page=0
     def _baseline(self,current):
@@ -344,7 +370,7 @@ class EngineeringWorkspace:
             self._cached=self._cache_inputs=None
             self._assignment_cache=self._assignment_inputs=None
             self._route=self._route_context=self._route_token=None;self._route_requested=False
-    def request(self,v,identity,snapshot=None,clipboard=None,read_build=None):
+    def request(self,v,identity,snapshot=None,clipboard=None,read_build=None,history_source=None):
         r=validate_request(v);kind=r["kind"]
         if kind=="close":self.visible=False;self.invalidate();return True
         if kind=="open":
@@ -388,7 +414,23 @@ class EngineeringWorkspace:
                     message="Historical loadout selected; compare for review only" if r["ship"] is not None else "Current verified loadout selected"
                 elif kind=="ship_fleet_page":
                     self._fleet_page=r["page"];message="Fleet page loaded"
+                elif kind=="ship_fleet_recover":
+                    if self.fleet.error or self._fleet_scan is not None:raise ValueError("Fleet recovery unavailable")
+                    cutoff=instant(((snapshot or {}).get("observation") or {}).get("timestamp"))
+                    if history_source is None or cutoff is None:
+                        self._fleet_recovery={"status":"unavailable"}
+                        raise ValueError("No qualified journal source")
+                    directory,active_file=map(Path,history_source)
+                    if active_file.parent.resolve()!=directory.resolve():raise ValueError("Journal folder changed")
+                    self._fleet_scan=FleetScan(directory,active_file,identity[1],cutoff)
+                    self._fleet_recovery={"status":"scanning"}
+                    message="Historical fleet scan started; journals are read-only"
+                elif kind=="ship_fleet_cancel":
+                    if self._fleet_scan is None:raise ValueError("No fleet scan running")
+                    self._cancel_fleet_scan();self._fleet_recovery={"status":"cancelled"}
+                    message="Fleet recovery cancelled; no recovered observations applied"
                 elif kind=="ship_fleet_remove":
+                    if self._fleet_scan is not None:raise ValueError("Cancel or finish fleet recovery first")
                     if isinstance(current,dict) and current.get("status")=="ready" and current.get("shipId")==r["ship"]:
                         raise ValueError("Cannot remove the currently observed ship")
                     self.fleet.remove(r["ship"],r["fingerprint"])
@@ -518,6 +560,7 @@ class EngineeringWorkspace:
         # Record only a ready current-loadout projection during a qualified
         # live poll, even if the Engineering view is closed.
         self.fleet.observe((snapshot or {}).get("shipEngineering"))
+        self._finish_fleet_scan()
         self._observe_progress(snapshot)
         self.trip.observe(snapshot)
         return self.trip.project(snapshot,hud=True)
@@ -525,6 +568,7 @@ class EngineeringWorkspace:
         if not self.visible:return None
         self.synchronize(identity)
         if not identity:return {"status":"waiting"}
+        self._finish_fleet_scan()
         self._observe_progress(snapshot)
         self.trip.reconcile_progress(snapshot)
         if self.error:return {"status":"storage_error"}
@@ -538,6 +582,7 @@ class EngineeringWorkspace:
             rows=preview["rows"] if preview else (baseline["rows"] if baseline else [])
             fleet=self.fleet.project(self._fleet_page,self._fleet_selected)
             self._fleet_page=fleet["page"];fleet["selectedShipId"]=self._fleet_selected
+            fleet["recovery"]=self._fleet_scan_view()
             page=min(self._ship_page,max(0,(len(rows)-1)//SHIP_PAGE));self._ship_page=page
             trip=self.trip.project(snapshot)
             summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}

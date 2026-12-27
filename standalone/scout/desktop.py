@@ -282,6 +282,8 @@ class Desktop:
             deck.close()
         try:
             from command_deck_pipe import DeckPublisher
+            workspace=getattr(self,"engineering_workspace",None)
+            if workspace is not None:workspace.invalidate()
             self.engineering_workspace=None
             self.command_deck_preview=DeckPublisher()
             self.settings_text.set("Opening Command Deck · native recovery available")
@@ -606,7 +608,9 @@ class Desktop:
         def read_build_clipboard():
             try:return self.root.clipboard_get()
             except tk.TclError as exc:raise ValueError("Copy one ship build link or JSON export first") from exc
-        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next,read_build_clipboard)
+        active_journal=getattr(getattr(self,"reader",None),"path",None)
+        source=(self.directory,active_journal) if active_journal is not None else None
+        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next,read_build_clipboard,source)
 
     def engineering_view(self):
         workspace=getattr(self,"engineering_workspace",None)
@@ -695,6 +699,8 @@ class Desktop:
         if deck is not None and getattr(deck,"close_requested",None) is not None and deck.close_requested.is_set():
             primary=self.deck_hidden and self.deck_primary and not self.deck_legacy_override
             self.command_deck_preview=None
+            workspace=getattr(self,"engineering_workspace",None)
+            if workspace is not None:workspace.invalidate()
             self.engineering_workspace=None
             self.deck_hidden=False
             self.deck_focus_deadline=None
@@ -707,6 +713,8 @@ class Desktop:
         if deck is not None and (deck.process.poll() is not None or deck.channel_closed.is_set() or deck.stop.is_set()):
             deck.close()
             self.command_deck_preview=None
+            workspace=getattr(self,"engineering_workspace",None)
+            if workspace is not None:workspace.invalidate()
             self.engineering_workspace=None
             self.close_deck_identity()
             self.settings_text.set("Command Deck preview closed or unavailable")
@@ -1674,6 +1682,8 @@ class Desktop:
         if remember:
             self.clean_restart_scope=self.integration_scope()
         self.closed = True
+        workspace=getattr(self,"engineering_workspace",None)
+        if workspace is not None:workspace.invalidate()
         self.update_controller.close()
         browser=getattr(self,"journal_browser",None)
         if browser is not None:
