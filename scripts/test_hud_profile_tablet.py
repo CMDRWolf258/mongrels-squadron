@@ -127,8 +127,8 @@ with TemporaryDirectory() as tmp:
             page.unroute("**/api/profile")
             # Preserve explicit incompleteness on the pilot's status control,
             # while moving the full explanation into one-tap diagnostics.
+            # The next ordinary paired state poll surfaces this observation.
             app.scout_event_status="Event history incomplete; missing events not reconstructed"
-            page.evaluate("load(true)")
             page.wait_for_function("document.getElementById('connection').textContent==='Scout connected · Activity history incomplete'")
             assert "missing events not reconstructed" in page.locator("#flightLinkDetail").text_content()
             page.locator("#connectionControl").click()
@@ -140,7 +140,6 @@ with TemporaryDirectory() as tmp:
             page.locator("#hudTabButton").click()
             assert page.locator("#hudTab").is_visible()
             app.scout_event_status="Event queue synchronized"
-            page.evaluate("load(true)")
             page.wait_for_function("document.getElementById('connection').textContent==='Scout connected'")
             assert page.locator("#connectionControl").get_attribute("data-tone")=="live"
             assert page.locator("#combatPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == ["axEquipmentCard", *COMBAT]

@@ -616,6 +616,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.getElementById('fuelArc').getAttribute('stroke-dashoffset')")=="37.5"
         assert execute("return document.getElementById('shieldValue').textContent")=="UP"
         assert execute("return document.getElementById('fuel').textContent")=="10.5 t"
+        assert execute("return document.getElementById('fuelReserve').textContent")=="0.5 t"
         assert execute("return document.getElementById('mass').textContent")=="1,040.3 t"
         assert execute("return document.getElementById('cargo').textContent")=="0 t"
         assert execute("return document.getElementById('jump').textContent")=="25.00 LY"
@@ -643,12 +644,17 @@ with tempfile.TemporaryDirectory() as tmp:
           status:{fuelMain:10,fuelReserve:null,cargo:0,pips:[0,0,0],lowFuel:true}}})""")
         assert execute("return document.getElementById('shieldValue').textContent")=="DOWN"
         assert execute("return document.getElementById('fuelPercent').textContent")=="63%"
-        assert execute("return document.getElementById('fuel').textContent")=="10.0 t (main only)"
+        # The explicitly labelled TOTAL FUEL is unknown without reserve.
+        # The known main amount remains available on the main-tank gauge.
+        assert execute("return document.getElementById('fuel').textContent")=="—"
+        assert execute("return document.getElementById('fuelReserve').textContent")=="—"
+        assert execute("return document.getElementById('fuelTank').textContent")=="10.0/16.0 t"
         assert execute("return document.getElementById('ownNotice').textContent")=="LOW FUEL"
         assert execute("return document.querySelector('#pip0 strong').textContent")=="0.0"
         execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
           ship:{fuelCapacity:0,shieldsUp:1,currentJumpRange:-1},
           status:{fuelMain:null,fuelReserve:1,cargo:2.5,pips:[2,1,9]}}})""")
+        assert execute("return document.getElementById('fuelReserve').textContent")=="1.0 t"
         for key in ("fuelPercent","fuelTank","shieldValue","jump","fuel","cargo"):
             assert execute("return document.getElementById("+json.dumps(key)+").textContent")=="—"
         assert execute("return document.querySelector('#pip0 strong').textContent")=="—"
