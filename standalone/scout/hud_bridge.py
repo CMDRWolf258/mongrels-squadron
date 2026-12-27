@@ -30,6 +30,7 @@ from mission_observation import merged_requirements,cargo_priority_view
 
 from dev_bridge import LocalServer,project
 from inventory import stamp
+from mothership_continuity import MothershipContinuity
 from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
 from hud_navigation import NavigationRuntime,route_observation_fresh,route_navigation_verified,unverified_navigation
@@ -372,6 +373,7 @@ class HudBridge:
         self.preferences_root=preferences_root
         self.mothership_cache=None
         self.mothership_cache_written=None
+        self.ship_hold_continuity=MothershipContinuity(preferences_root,clock)
         self.intelligence=None
         self.community=CommunityLookup()
         self.mining_reader=read_archive
@@ -441,8 +443,22 @@ class HudBridge:
         if state is not None and self.feed_worker is not None:
             from website_credentials import CredentialStore
             website_revision=CredentialStore(self.preferences_root).revision()
-        if state is not None and surface_directory is not None:
-            self.retain_mothership_readings(snapshot,state,surface_directory)
+        if surface_directory is not None:
+            if state is not None:
+                self.retain_mothership_readings(snapshot,state,surface_directory)
+            # Display-only persistence can also see qualified ship-switch/death
+            # invalidation while the compatibility state is temporarily absent.
+            # Cache failures must never interrupt live telemetry (including
+            # mining). Stage its two display fields before publishing.
+            try:
+                cached=None if state is None else {**state,
+                    "shipDisplay":dict(state["shipDisplay"]) if isinstance(state.get("shipDisplay"),dict) else None}
+                self.ship_hold_continuity.apply(snapshot,cached,surface_directory)
+                if cached is not None:
+                    for key in ("shipDisplay","cargoDisplay"):
+                        if key in cached:state[key]=cached[key]
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError,ArithmeticError):
+                pass
         with self.lock:
             hud=(snapshot or {}).get("hudObservation") or {}
             epoch=hud.get("epoch")

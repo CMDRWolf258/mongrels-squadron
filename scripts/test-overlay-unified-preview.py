@@ -86,6 +86,15 @@ for partial in (True,False):
               "free":"—" if partial else "65 t","limpets":"—" if partial else "0 t"}
     assert cargo_expected(transfer,"cargo")==expected, (cargo_expected(transfer,"cargo"),expected)
     transfer_variants.append((cargo,expected))
+# Cross-session retained hold deliberately carries no mission readiness.
+retained={**known,"lastObserved":True,"missionNeeds":[{"name":"Platinum","remaining":20,"inHold":20}]}
+retained.pop("transferTracked",None)
+cargo=cargo_mining_frame({**state,"cargo":None,"cargoDisplay":retained},connected=True,age=0,now=now)["cargo"]
+assert cargo["lastObserved"] and not cargo["partial"] and "missionNeeds" not in cargo
+assert decode(encode({**frame,"cargo":cargo},UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)["cargo"]==cargo
+expected={"cargoState":"LAST KNOWN HOLD","hold":"135 / 200 t","free":"65 t","limpets":"0 t"}
+assert cargo_expected({"cargo":cargo},"cargo")==expected
+transfer_variants.append((cargo,expected))
 layout["panels"]["alerts"]["visible"]=False
 assert "factionAlerts" in capture_panels(app,None,selected=keys)
 assert "factionAlerts" not in capture_panels(app,None,alerts=True)
@@ -662,6 +671,15 @@ with tempfile.TemporaryDirectory() as directory:
         wait("frame",visible=True)
         for k in keys[1:]:
             wait(k+"_frame",visible=True,**observed_fields(k,True))
+        # Same native Own Status instrument renders the parked, assumed
+        # mothership after a direct Rhino login, including last-known fuel.
+        saved_ship={**payload,"own":{"verifiedShip":True,"telemetryMode":"MOTHERSHIP","assumedMothership":True,
+             "ship":{"name":"Test mothership","type":"Anaconda Mk II","fuelCapacity":64,"shieldsUp":True},
+             "status":{"fuelMain":61,"fuelReserve":.4,"cargo":151,"pips":[2,4,0]}}}
+        send(saved_ship)
+        wait("own_frame",visible=True,state="MOTHERSHIP",ghost=False,fuelPercent="95%",assumedMothership=True)
+        send(payload)
+        wait("own_frame",visible=True,state="OBSERVED",ghost=False)
         # The own-status window changes visual domains in the actual native
         # renderer, validates measured bars/unknown values through DOM ack,
         # and returns to ship status without restarting the child.

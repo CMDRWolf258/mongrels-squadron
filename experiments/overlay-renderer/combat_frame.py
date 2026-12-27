@@ -95,7 +95,10 @@ def sanitize_own(value, connected):
     if mode=="OBSERVED":
         for key in WARNINGS:
             if type(status.get(key)) is bool: clean[key]=status[key]
-    return {"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":clean}
+    result={"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":clean}
+    if mode=="MOTHERSHIP" and value.get("assumedMothership") is True:
+        result["assumedMothership"]=True
+    return result
 
 # Static variant reference from data/elite-knowledge-ax.json (reviewed
 # 2026-09-14, ax-interceptor-variants and ax-thargon-swarms). These
@@ -194,6 +197,11 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
             mode="TELEMETRY UNAVAILABLE"
         else:
             mode="MOTHERSHIP" if display.get("mothership") is True else "LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"
+            retained=mapping(display.get("retainedShip"))
+            if display.get("lastObserved") is True and label(retained.get("type")):
+                keys=("name","type","cargoCapacity","fuelCapacity","fuelReserveCapacity","maxJumpRange","hullHealth")
+                own={**{k:v for k,v in own.items() if k not in keys},
+                     **{k:retained[k] for k in keys if k in retained}}
             # Only fields explicitly qualified by the standalone display
             # projection. Do not fall back to unqualified dashboard values.
             own={**own,**{key:display.get(key) for key in
@@ -210,7 +218,8 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
         # previous ship readings as current personal status.
         projected=None
     else:
-        projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status},True)
+        projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status,
+                                "assumedMothership":standalone and mapping(snapshot.get("shipDisplay")).get("assumedMothership") is True},True)
     if projected is not None: frame["own"]=projected
     target=mapping(snapshot.get("target"))
     unsupported=snapshot.get("unsupportedCapabilities")

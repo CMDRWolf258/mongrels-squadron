@@ -118,6 +118,7 @@ class CombatPanel(MiningPanel):
                     track?.dataset.warning??null];
             }}),
             footNotice:document.getElementById('footNotice')?.textContent??null,
+            ownNotice:document.getElementById('ownNotice')?.textContent??null,
             alertPending:targetAlertPending(),
             legalStatus:document.getElementById('legalStatus')?.textContent??null,
             targetTitle:document.getElementById('targetTitle')?.textContent??null,
@@ -161,6 +162,9 @@ class CombatPanel(MiningPanel):
                               ("LOW OXYGEN" if foot.get("lowOxygen") is True else ""),
                               ("EXTREME HEAT" if foot.get("veryHot") is True else "HOT" if foot.get("hot") is True else ""),
                               ("EXTREME COLD" if foot.get("veryCold") is True else "COLD" if foot.get("cold") is True else "")]
+                    if (data and data.get("assumedMothership") is True
+                            and observed.get("ownNotice")!="Last known mothership · awaiting ship observation."):
+                        raise ValueError("retained_mothership_notice_mismatch")
                     if (observed.get("footVisible") is not on_foot or observed.get("shipVisible") is on_foot
                             or observed.get("footMeters")!=meters
                             or observed.get("footNotice")!=" · ".join(v for v in warnings if v)):
@@ -205,6 +209,8 @@ class CombatPanel(MiningPanel):
             self.finish_presentation(self.kind,same,scope)
             vitals=({"healthPercent":observed["footMeters"][0][0],"oxygenPercent":observed["footMeters"][1][0]}
                     if self.kind=="own" and state=="ON FOOT" else {})
+            if self.kind=="own" and data and data.get("assumedMothership") is True:
+                vitals["assumedMothership"]=True
             target_fields=({"axTarget":observed["axVisible"],"targetTitle":observed["targetTitle"],
                             "axShip":observed["name"] if observed["axVisible"] else None,
                             "axValues":observed["axValues"]}

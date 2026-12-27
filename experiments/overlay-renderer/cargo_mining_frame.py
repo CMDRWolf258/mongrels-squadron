@@ -47,6 +47,8 @@ def sanitize_cargo(value,connected):
     result={"verifiedShipHold":True,**hold}
     if row.get("transferTracked") is True:
         result.update(transferTracked=True,partial=row.get("partial") is True)
+    if row.get("lastObserved") is True:
+        result.update(lastObserved=True,partial=row.get("partial") is True)
     stamp=display_label(row.get("updatedAt"))
     if stamp: result["updatedAt"]=stamp
     for key,kind in (("items","cargo"),("stolenItems","stolen")):
@@ -57,7 +59,7 @@ def sanitize_cargo(value,connected):
             result[key]=rows
             result[key+"Omitted"]=extra+(prior or 0)
     needs=row.get("missionNeeds")
-    if isinstance(needs,list):
+    if isinstance(needs,list) and row.get("lastObserved") is not True:
         result["missionNeeds"]=[]
         for raw in needs[:MAX_ROWS]:
             n=mapping(raw)
@@ -119,6 +121,10 @@ def cargo_mining_frame(snapshot,*,connected,age,now=None):
     now=now or datetime.now(timezone.utc)
     snapshot=mapping(snapshot)
     cargo=mapping(snapshot.get("cargo") or snapshot.get("cargoDisplay"))
+    retained=mapping(snapshot.get("cargoDisplay"))
+    if (mapping(snapshot.get("shipDisplay")).get("assumedMothership") is True
+            and retained.get("lastObserved") is True and retained.get("used")==cargo.get("used")):
+        cargo=retained
     stamp=observed_time(cargo.get("updatedAt"))
     if cargo.get("vessel")=="Ship" and stamp is not None and stamp<=now:
         clean=sanitize_cargo({**cargo,"verifiedShipHold":True},True)

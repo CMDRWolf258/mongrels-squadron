@@ -2620,3 +2620,134 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 print("Short live ore append settles with real HUD HTTP continuity; incomplete tails and shutdown fail closed")
+
+# Elite restart directly into a Rhino: use a durable, scoped display-only
+# baseline and replay signed transfers; never mutate raw identity/cargo.
+from mothership_continuity import MothershipContinuity
+from copy import deepcopy
+from mining_session import hold_from_inventory
+with TemporaryDirectory() as tmp:
+    root_=Path(tmp);journal=root_/"journal";journal.mkdir()
+    observed=datetime.now(timezone.utc)-timedelta(minutes=5)
+    def at(n):return (observed+timedelta(seconds=n)).isoformat()
+    def ev(inv,n,kind,**fields):
+        inv.observe({"timestamp":at(n),"event":kind,**fields},"Synthetic")
+    def publication(inv,loaded,n,*,system="123",commander="Synthetic",dash=None):
+        snap={**surface_snapshot,"observation":{"commander":commander,"system":"Diaba","timestamp":at(n)},
+              "inventory":inv.snapshot(),"navigationObservation":{"system":{"source":"Location","name":"Diaba",
+                 "address":system,"coordinates":[1,2,3],"observedAt":at(n)}},
+              "hudObservation":{"loadAt":at(loaded),"dashboardInvalidatedAt":at(loaded)},"dashboard":dash or {"status":"missing"}}
+        # Project via actual Scout compatibility bridge; cover no route mutation.
+        state=project_state(snap,"new-local-session")
+        assert state is not None
+        return snap,state
+    def save(cache,inv,loaded,n,**kwargs):
+        snap,state=publication(inv,loaded,n,**kwargs)
+        authority=(deepcopy(state["ship"]),deepcopy(state["cargo"]),deepcopy(state["status"]))
+        cache.apply(snap,state,journal)
+        assert (state["ship"],state["cargo"],state["status"])==authority
+        return state
+    before=ShipInventory()
+    ev(before,0,"LoadGame",Ship="anacondamkii",ShipID=122)
+    ev(before,1,"Loadout",Ship="anacondamkii",ShipID=122,ShipName="Test mothership",CargoCapacity=480,
+       FuelCapacity={"Main":64,"Reserve":1.08},MaxJumpRange=34.32)
+    ev(before,2,"Cargo",Vessel="Ship",Count=110,Inventory=[{"Name":"monazite","Count":100},{"Name":"drones","Count":10}])
+    cache=MothershipContinuity(root_,lambda:500)
+    live=save(cache,before,0,3,dash={"status":"observed","timestamp":at(3),"Flags":(1<<24)|(1<<3),
+        "Flags2":0,"cargo":110,"fuel":{"FuelMain":61,"FuelReservoir":.4},"pips":[2,4,0]})
+    assert live["cargo"]["used"]==110 and live["shipDisplay"]["fuelMain"]==61
+    assert (root_/"last-ship-hold-display.json").is_file()
+    ev(before,4,"LaunchSRV",SRVType="mev_rhino",PlayerControlled=True,ID=700)
+    ev(before,5,"CargoTransfer",Transfers=[{"Type":"monazite","Count":20,"Direction":"toship"}])
+    parked=save(cache,before,0,6)
+    assert parked["cargo"] is None and parked["cargoDisplay"]["used"]==130
+    cache.apply({"status":"observed","unread":False,"observation":{"commander":"Synthetic","shutdown_observed":True},
+                 "inventory":before.snapshot()},None,journal)
+    # Separate persisted copy: a bare same-ship cockpit restart keeps metadata
+    # and hold; a newly observed count discards the obsolete breakdown.
+    cockpit_root=root_/"cockpit";cockpit_root.mkdir()
+    (cockpit_root/"last-ship-hold-display.json").write_bytes((root_/"last-ship-hold-display.json").read_bytes())
+    cockpit=ShipInventory();ev(cockpit,10,"LoadGame",Ship="anacondamkii",ShipID=122)
+    cockpit_cache=MothershipContinuity(cockpit_root,lambda:550)
+    bare=save(cockpit_cache,cockpit,10,11)
+    assert bare["shipDisplay"]["retainedShip"]["cargoCapacity"]==480
+    assert bare["cargoDisplay"]["used"]==130 and bare["cargoDisplay"]["lastObserved"]
+    count=save(cockpit_cache,cockpit,10,12,dash={"status":"observed","timestamp":at(12),
+        "Flags":1<<24,"Flags2":0,"cargo":44})
+    assert count["cargoDisplay"]["used"]==44 and "items" not in count["cargoDisplay"]
+    # Malformed/oversize local state cannot prevent a qualified publication.
+    corrupt_root=root_/"corrupt";corrupt_root.mkdir()
+    for payload in (b"not JSON",b" "*65537):
+        (corrupt_root/"last-ship-hold-display.json").write_bytes(payload)
+        result=save(MothershipContinuity(corrupt_root,lambda:560),cockpit,10,12)
+        assert not (result.get("shipDisplay") or {}).get("retainedShip")
+    # New Elite session has only Rhino identity. New Scout instance restores.
+    def rhino(loaded,transfers):
+        inv=ShipInventory()
+        ev(inv,loaded,"LoadGame",Ship="MEV_Rhino",ShipID=700)
+        for sec,items in transfers:
+            ev(inv,sec,"CargoTransfer",Transfers=items)
+        return inv
+    steps=[(12,[{"Type":"drones","Count":4,"Direction":"tosrv"}]),
+           (13,[{"Type":"monazite","Count":25,"Direction":"toship"}])]
+    direct=rhino(10,steps)
+    assert direct.ship_id==700 and direct.cargo is None and hold_from_inventory(direct.snapshot()) is None
+    restored=save(MothershipContinuity(root_,lambda:600),direct,10,14)
+    assert restored["ship"]["shipId"]==700 and restored["cargo"] is None and restored["status"] is None
+    assert restored["shipDisplay"]["mothership"] and restored["shipDisplay"]["assumedMothership"]
+    assert restored["shipDisplay"]["retainedShip"]["name"]=="Test mothership"
+    assert restored["shipDisplay"]["retainedShip"]["fuelCapacity"]==64
+    assert restored["shipDisplay"]["fuelMain"]==61 and restored["shipDisplay"]["cargo"]==151
+    assert restored["cargoDisplay"]["lastObserved"] and restored["cargoDisplay"]["used"]==151
+    assert restored["cargoDisplay"]["capacity"]==480 and restored["cargoDisplay"]["limpets"]==6
+    assert restored["cargoDisplay"]["items"]==[{"key":"monazite","name":"monazite","count":145}]
+    assert "currentMass" not in restored["shipDisplay"] and "currentJumpRange" not in restored["shipDisplay"]
+    frame_=combat_frame(restored,connected=True,age=0,own=restored["ship"],status=restored["status"])
+    assert frame_["own"]["ship"]["name"]=="Test mothership" and frame_["own"]["assumedMothership"]
+    assert frame_["own"]["status"]["cargo"]==151
+    frame_c=cargo_mining_frame(restored,connected=True,age=0)["cargo"]
+    assert frame_c["lastObserved"] and frame_c["used"]==151 and "missionNeeds" not in frame_c
+    # Repeat exact replay, including another Scout process, must NOT add 21 again.
+    for i in range(2):
+        replay=save(MothershipContinuity(root_,lambda:700+i),rhino(10,steps),10,14)
+        assert replay["cargoDisplay"]["used"]==151 and replay["cargoDisplay"]["limpets"]==6
+    second=rhino(20,[(21,[{"Type":"monazite","Count":9,"Direction":"toship"}])])
+    cache2=MothershipContinuity(root_,lambda:800)
+    assert save(cache2,second,20,22)["cargoDisplay"]["used"]==160
+    # Actual Cargo observation supersedes assumptions, including an empty hold.
+    ev(second,23,"Cargo",Vessel="Ship",Count=0,Inventory=[])
+    empty=save(cache2,second,20,24)
+    assert empty["cargoDisplay"]["used"]==0
+    ev(second,25,"CargoTransfer",Transfers=[{"Type":"monazite","Count":12,"Direction":"toship"}])
+    assert save(cache2,second,20,26)["cargoDisplay"]["used"]==12
+    # An invalid transfer leaves a last-known hold, not a negative or invented count.
+    ev(second,27,"CargoTransfer",Transfers=[{"Type":"monazite","Count":999,"Direction":"tosrv"}])
+    assert save(cache2,second,20,28)["cargoDisplay"]["used"]==12
+    # Different commander, folder, system or Rhino never borrows this ship.
+    for kwargs in ({"commander":"Different"},{"system":"456"}):
+        other=save(MothershipContinuity(root_,lambda:900),rhino(30,[]),30,31,**kwargs)
+        assert not (other.get("shipDisplay") or {}).get("assumedMothership")
+    other_inv=ShipInventory();ev(other_inv,30,"LoadGame",Ship="MEV_Rhino",ShipID=701)
+    assert not (save(MothershipContinuity(root_,lambda:900),other_inv,30,31).get("shipDisplay") or {}).get("assumedMothership")
+    snap,wrong=publication(rhino(30,[]),30,31);MothershipContinuity(root_,lambda:900).apply(snap,wrong,root_/"other")
+    assert not (wrong.get("shipDisplay") or {}).get("assumedMothership")
+    # Explicit return to same ship with no new manifest restores the last hold
+    # only for display. A different observed ship drops the old hold.
+    ev(second,29,"DockSRV",SRVType="mev_rhino",ID=700)
+    ev(second,30,"Loadout",Ship="anacondamkii",ShipID=122,ShipName="Test mothership",CargoCapacity=480,
+       FuelCapacity={"Main":64,"Reserve":1.08},MaxJumpRange=34.32)
+    returned=save(cache2,second,20,31)
+    assert returned["ship"]["shipId"]==122 and returned["cargo"] is None
+    assert returned["cargoDisplay"]["used"]==12 and returned["cargoDisplay"]["lastObserved"]
+    ev(second,32,"Cargo",Vessel="Ship",Count=3,Inventory=[{"Name":"silver","Count":3}])
+    assert save(cache2,second,20,33)["cargo"]["used"]==3
+    ev(second,34,"ShipyardSwap",ShipID=222)
+    ev(second,35,"Loadout",Ship="Corsair",ShipID=222,ShipName="New ship",CargoCapacity=100)
+    new=save(cache2,second,20,36)
+    assert new["ship"]["name"]=="New ship" and new["cargoDisplay"] is None
+    # A persisted shipyard/death fence with no state also invalidates the cache.
+    ev(second,37,"Died")
+    cache2.apply({"status":"observed","unread":False,"observation":{"commander":"Synthetic"},
+                  "inventory":second.snapshot()},None,journal)
+    assert not (save(cache2,rhino(40,[]),40,41).get("shipDisplay") or {}).get("assumedMothership")
+print("Cross-Elite/Scout Rhino restart: retained identity, capacity, fuel, signed transfers, no replay duplication, absolute/zero replacement and authority isolation passed")
