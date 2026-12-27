@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'downloads/mongrel-hud/**'
+      - 'scripts/test-hud-controller-voice-projection.py'
       - 'scripts/test-hud-http-diagnostics.py'
       - '.github/workflows/build-mongrel-hud-windows.yml'
   push:
@@ -35,6 +36,7 @@ jobs:
           python -m py_compile downloads/mongrel-scout/load.py downloads/mongrel-scout/mission_sync.py downloads/mongrel-scout/surveyor.py downloads/mongrel-scout/surveyor_history.py downloads/mongrel-scout/surveyor_intel.py downloads/mongrel-scout/surveyor_edd_bridge.py downloads/mongrel-hud/mongrel_hud.py
           node scripts/smoke-mongrel-scout.mjs
           python scripts/smoke-mongrel-hud-companion.py
+          python scripts/test-hud-controller-voice-projection.py
           python scripts/smoke-mongrel-hud.py
           node scripts/smoke-mongrel-hud-controller.mjs
       - name: Exercise Frontier journal, biology, expedition, navigation and cross-PC cargo
