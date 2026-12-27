@@ -223,17 +223,31 @@ or stored. Supported inputs:
 
 - EDSY current v20 (`#/L=K…`) native share hashes.
 - Coriolis A-format `/outfit/<ship>?code=…` share links with structured
-  gzip engineering records (or no engineering records).
+  gzip engineering records (or no engineering records); recognized older
+  links may append a ship-settings field or omit the final non-engineerable
+  Planetary Approach Suite. The formerly official coriolis.edcd.io domain
+  is also recognized for the same supported formats.
 - Data-bearing EDSY `#/I=…` or `/import?import=…` and Coriolis
-  `/import?data=…` links, including EDMC's gzip/base64 loadout interchange
+  `/import?data=…` links (optional build name allowed), including EDMC's gzip/base64 loadout interchange
   and percent-encoded JSON (EDSY additionally supports zlib/base64).
 - Single SLEF, journal-style Loadout JSON, and detailed Coriolis JSON.
 
-Native share codes use planner-local module/slot IDs, not exact journal
-identities. They can create a from-scratch engineering wishlist using
-explicit recognized recipes only; uncheck **Compare** for these links.
-Data-bearing links containing exact SLEF/Loadout modules retain exact
-comparison eligibility. Native Coriolis detailed JSON is also inexact.
+Native share codes contain planner-local module/slot IDs. Scout maps them
+to exact journal hull, item and slot identities using the pinned factual
+crosswalk when every engineering-intent row resolves to a distinct verified
+identity (including rows excluded for review). The source is then labeled
+**share link (mapped)** and the ordinary current-ship comparison and tracking
+rules apply. EDSY slot order and explicit overrides follow its published
+journal-export contract, including ship-specific armour and named slots.
+Coriolis uses its published ship-symbol and slot conventions but qualifies
+each slot group only when its order and names agree with EDSY's independent
+journal mapping. Some hulls, including Type-8 and Caspian hardpoints in
+Coriolis, fail this check; a build with an unresolved engineering-intent
+row stays inexact in its entirety. Uncheck **Compare** for a from-scratch
+wishlist or export SLEF to compare. Previously saved inexact links remain
+unchanged until the original link is re-imported. Data-bearing exact
+SLEF/Loadout modules retain comparison eligibility. Native Coriolis detailed
+JSON is inexact because it does not provide verified slot/item identity.
 Unsupported variants, unknown recipe IDs, custom/pre-engineered EDSY
 modifiers, and Coriolis provider-only/unverified modules are flagged for
 review and excluded from material estimates. This is an engineering
@@ -268,17 +282,17 @@ an observed loadout change invalidates a comparison preview. Explicit
 wishlists (one per 24 entries if necessary), never overwriting previous
 wishlists or changing an existing active trip. Only imports explicitly
 compared against a qualified current ship create automatically tracked
-entries. From-scratch and native share imports, older wishlists, and manually
-created ship/personal upgrades remain manual because exact target slot
-identity was not established. Raw
+entries. From-scratch imports, unmapped native links, older wishlists, and
+manually created ship/personal upgrades remain manual because exact target
+slot identity was not established. Raw
 external exports and current ship engineering do not go to the website,
 HUD or developer bridge; only the existing compact itinerary projection
 is shared locally if explicitly activated.
 
 ### Automatically tracked ship wishlists
 
-Import an exact SLEF or loadout build with **Compare against my currently
-observed ship** checked. The preview explains the new binding. When you
+Import a mapped share link, exact SLEF or loadout build with **Compare
+against my currently observed ship** checked. The preview explains the new binding. When you
 choose **Create wishlist**, each unfinished target is bound locally to that
 commander, ship ID, hull, slot, exact module symbol, target blueprint/grade
 and target experimental. The original wishlist intent is preserved, and the
@@ -349,8 +363,14 @@ Provider IDs are matched to the existing Scout catalogue by recognized
 module families and explicit blueprint/effect identifiers; the multicannon
 provider `Weapon_Overcharged` alias maps to Scout's `MC_Overcharged`
 recipe (identical grade material costs). The indexes are pinned, not
-fetched on demand. A provider format or catalogue update needs repeat
-qualification. Cross-ship current loadout matching and automatic
+fetched on demand. The exact identity crosswalk uses the same EDSY/data
+snapshots above and Coriolis serializer/ship-name contract tree
+`68c042ca6e3db62372cbbb2077cf972345511712`; module numeric ID and journal
+symbol agree with pinned outfitting.csv. EDSY Copperhead has no confirmed
+ship numeric ID in this snapshot and retains from-scratch fallback.
+Pre-engineered Coriolis aliases may map a known journal symbol for review
+only, never ordinary recipe credit. A provider format or catalogue update
+needs repeat qualification. Cross-ship current loadout matching and automatic
 material/engineer unlock planning are not included.
 
 ### Saved planned builds and recalculation
@@ -365,7 +385,7 @@ the selected comparison against the latest qualified current-ship Loadout
 without another clipboard read, including when the old comparison is
 marked stale. If the ship or evidence is unavailable/incompatible, the old
 preview cannot grant stale credit; wait for a fresh Loadout or uncheck
-comparison to plan from scratch. Native planner share-link and detailed Coriolis rows remain inexact.
+comparison to plan from scratch. Unmapped native links and detailed Coriolis rows remain inexact.
 
 Save is explicit and identical normalized targets are deduplicated.
 **Remove saved build** deletes only that target, never a generated wishlist
@@ -375,7 +395,8 @@ are preserved without disabling ordinary wishlist planning or clipboard
 preview. All comparison and recipe validation runs again when opening
 a saved target. Each generated wishlist remains a separate snapshot;
 refreshing a target does not rewrite existing wishlists or automatically
-confirm workshop tasks. Direct planner-link imports are not included.
+confirm workshop tasks. Saved mapped targets are revalidated against the
+pinned identities when reopened; the original link is not stored.
 
 ### Observed fleet (last-known loadouts)
 
@@ -395,8 +416,8 @@ grades, quality and experimental effects. Every historical observation
 has its own journal timestamp and is **not a live ownership roster**:
 changes, sales, transfers or refits after that timestamp may not be
 reflected. An imported target can be compared to the selected historical
-ship for review-only estimated remaining work, only with exact SLEF
-module/slot identities and matching hull. Historical comparisons cannot
+ship for review-only estimated remaining work, only with exact mapped or
+SLEF module/slot identities and matching hull. Historical comparisons cannot
 create a wishlist, even when a record is recent or matches the active
 ship ID. Recalculate the target from the current verified ship or without
 comparison to create a wishlist. A change to either selected baseline

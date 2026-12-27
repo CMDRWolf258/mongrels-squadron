@@ -597,6 +597,12 @@ def main(argv=None):
                       const shipVisible=!id('eng-ship').classList.contains('hidden')&&id('eng-active').classList.contains('hidden')&&id('eng-trip').classList.contains('hidden')&&
                         id('eng-ship-title').textContent.includes('EDSY SLEF')&&id('eng-ship-rows').textContent.includes('G3 → G5')&&
                         id('eng-ship-current').textContent.includes('Synthetic <ship>')&&!id('eng-ship-import').disabled;
+                      window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,
+                        preview:{...shipModel.engineering.ship.preview,source:'Coriolis share link (mapped)',exact:true,comparison:true,tracks:true}}}});
+                      const mappedLink=id('eng-ship-title').textContent.includes('Coriolis share link (mapped)')&&
+                        id('eng-ship-note').textContent.includes('identities verified by the pinned crosswalk')&&
+                        id('eng-ship-note').textContent.includes('automatically track')&&!id('eng-ship-import').disabled;
+                      window.renderScout(shipModel);
                       const select=id('eng-ship-saved'),savedOption=select.options[1];
                       const fleetSelect=id('eng-ship-fleet'),fleetOption=fleetSelect.options[2];
                       const fleetVisible=fleetSelect.options.length===3&&fleetOption.textContent.includes('Archive <ship>')&&
@@ -642,7 +648,7 @@ def main(argv=None):
                       window.renderScout({...model,engineering:{status:'waiting'}});
                       const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

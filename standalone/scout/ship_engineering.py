@@ -13,7 +13,7 @@ from tempfile import NamedTemporaryFile
 from engineer_progress import instant, account
 from engineering_catalogue import DATA
 from ship_engineering_symbols import ITEM_GROUP, DISPLAY_GROUP
-from ship_build_links import read_link
+from ship_build_links import read_link,validate_mapped_identity
 
 MAX_IMPORT = 256 * 1024
 MAX_MODULES = 96
@@ -219,9 +219,25 @@ def import_build(text):
     if re.match(r"[A-Za-z][A-Za-z0-9+.-]*://",text):
         link_source,payload,native=read_link(text)
         if native:
-            name,hull,records=payload
+            name,hull,records,journal_hull=payload
+            # All engineering-intent rows must have distinct provider-verified
+            # journal positions and item identities. Otherwise retain the
+            # original plan-from-scratch representation, never infer credit.
+            exact=bool(journal_hull and records and all(
+                journal_slot and journal_item
+                for _,_,group,_,issue,journal_slot,journal_item in records)
+                and len({r[5] for r in records})==len(records))
             rows=[]
-            for slot,item,group,raw,issue in records:
+            for slot,item,group,raw,issue,journal_slot,journal_item in records:
+                # A known item that does not belong to the recipe family in
+                # our qualified catalogue is review-only. The exact symbol
+                # is useful for inspection, never authority to price special
+                # module variants as an ordinary recipe.
+                if journal_item and ITEM_GROUP.get(journal_item)!=group and not issue:
+                    issue="Provider item outside the qualified engineering family"
+                if exact:
+                    slot,item=journal_slot,journal_item
+                    group=ITEM_GROUP.get(item)
                 # Provider share codes use a generic overcharged weapon ID;
                 # Scout's multicannon recipe has the same material costs.
                 if group=="multiCannons" and raw.get("BlueprintName")=="weapon_overcharged":
@@ -229,8 +245,8 @@ def import_build(text):
                 eng=engineering_fields(raw,group)
                 if issue:eng["issue"]=issue
                 rows.append({"slot":slot,"item":item,"group":group,**eng})
-            return {"name":label(name,hull[:70],70),"hull":label(hull,"Unknown hull"),
-                    "rows":rows,"source":link_source,"exact":False}
+            return {"name":label(name,hull[:70],70),"hull":journal_hull if exact else label(hull,"Unknown hull"),
+                    "rows":rows,"source":link_source+" (mapped)" if exact else link_source,"exact":exact}
         text=payload.lstrip("\ufeff")
     try:raw=json.loads(text,object_pairs_hook=unique_object,parse_constant=reject_nonfinite)
     except (ValueError,RecursionError,TypeError) as exc:raise ValueError("Clipboard must contain one supported build link or exported build JSON") from exc
@@ -264,9 +280,9 @@ def compare_build(target,current,use_current,*,historical=False):
     # prevent them from creating a credit-bearing wishlist.
     basis=(historical_fingerprint(current) if historical else fingerprint(current)) if use_current else None
     if use_current and not target["exact"]:
-        raise ValueError("This build lacks exact journal slots; uncheck Compare to plan from scratch, or import SLEF JSON.")
+        raise ValueError("This build lacks fully verified journal slots/items; uncheck Compare to plan from scratch, or import SLEF JSON.")
     if use_current and (not basis or current.get("hull")!=target["hull"]):
-        raise ValueError("Compare requires SLEF and an observed ship of the same hull")
+        raise ValueError("Compare requires exact module/slot identities and an observed ship of the same hull")
     observed={m["slot"]:m for m in current["rows"]} if use_current else {}
     items=[];reviews=[]
     for row in target["rows"]:
@@ -355,6 +371,9 @@ def validated_target(value):
             fields=engineering_fields({"BlueprintName":bp,"Level":grade,"Quality":quality,"ExperimentalEffect":effect},group)
             if issue:fields["issue"]=issue
         result.append({"slot":slot,"item":item,"group":group,**fields})
+    if source in ("EDSY share link (mapped)","Coriolis share link (mapped)") and (
+            not exact or not validate_mapped_identity(source,hull,result)):
+        raise ValueError("Saved share-link mapping is no longer qualified; re-import the original link")
     return {"name":name,"hull":hull,"source":source,"exact":exact,"rows":result}
 
 def library_path(root,owner):
