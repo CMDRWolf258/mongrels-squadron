@@ -751,7 +751,8 @@ def engineering_capture(page, eng, output, name, width):
           const y = s => {const n=document.querySelector(s);return n?.getClientRects().length?Math.round(n.getBoundingClientRect().top):null};
           return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
             height:document.documentElement.scrollHeight, editorY:y('#eng-editor-title'),
-            materialsY:y('#eng-summary'), itineraryY:y('#eng-route-preview'), workspaceY:y('.eng-workspace-nav')};
+            materialsY:y('#eng-summary'), itineraryY:y('#eng-route-preview'), workspaceY:y('.eng-workspace-nav'),
+            workspaceBottom:document.querySelector(".eng-workspace-nav")?.getBoundingClientRect().bottom??null};
         }""")
     if not page.locator("#eng-upgrades-tab").count():
         return {"upgrades": capture_pane("stacked")}
@@ -938,7 +939,7 @@ def main():
             item["engineeringAfter"] = engineering_capture(page, engineering, args.output, "after", width)
             for pane, geometry in item["engineeringAfter"].items():
                 assert geometry["scrollWidth"] <= geometry["viewport"]+2, geometry
-                assert geometry["workspaceY"] < size[1], geometry
+                assert geometry["workspaceBottom"] <= size[1], geometry
                 assert (geometry["editorY"] is not None) == (pane == "upgrades"), geometry
                 assert (geometry["materialsY"] is not None) == (pane == "materials"), geometry
                 assert (geometry["itineraryY"] is not None) == (pane == "workshops"), geometry
