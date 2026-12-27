@@ -53,7 +53,7 @@ function validRow(e){
   if(e.kind==='deposits')fields.push('commodity','rigs','notes','planetRadius');
   if(!exact(row,fields)||!clean(row.systemName,160)||!clean(row.body,240)||!clean(row.scopeKey,750)||row.storage!=='local_only')return false;
   const address=row.systemAddress;
-  if(typeof address!=='string'||!(/^[1-9][0-9]{0,19}$/).test(address)||BigInt(address)>=2n**64n||address==='560820275507')return false;
+  if(typeof address!=='string'||!(/^[1-9][0-9]{0,19}$/).test(address)||BigInt(address)>=2n**64n)return false;
   if(!row.body.toLowerCase().startsWith(row.systemName.toLowerCase()+' ')||!row.scopeKey.startsWith(address+':'))return false;
   if(!Number.isInteger(row.signal)||row.signal<1||row.signal>999||!coord(row.latitude,90)||!coord(row.longitude,180))return false;
   return e.kind==='centers'||(clean(row.commodity,90)&&Number.isInteger(row.rigs)&&row.rigs>=1&&row.rigs<=7&&
@@ -85,9 +85,12 @@ export async function onRequestPost({request,env}){
     if(!exact(body,['action','expectedCommander']))return fail('mining_sync_invalid_request');
     return reply({ok:true,ownerId:owner,commander:auth.commander});
   }
-  if(!exact(body,['action','expectedCommander','expectedOwnerId','cursor','rows'])||body.action!=='exchange'||body.expectedOwnerId!==owner)
+  const allSystems=body.allSystems===true;
+  const fields=['action','expectedCommander','expectedOwnerId','cursor','rows'];
+  if(allSystems)fields.push('allSystems');
+  if(!exact(body,fields)||body.action!=='exchange'||body.expectedOwnerId!==owner)
     return fail('mining_sync_identity_mismatch',403);
-  if(!cursorOK(body.cursor)||!Array.isArray(body.rows)||body.rows.length>PAGE||!body.rows.every(validRow)||new Set(body.rows.map(r=>r.key)).size!==body.rows.length)
+  if(!cursorOK(body.cursor)||!Array.isArray(body.rows)||body.rows.length>PAGE||!body.rows.every(r=>validRow(r)&&(allSystems||r.row.systemAddress!=='560820275507'))||new Set(body.rows.map(r=>r.key)).size!==body.rows.length)
     return fail('mining_sync_invalid_request');
   try{
     if(!(await Promise.all(body.rows.map(verifyKey))).every(Boolean))return fail("mining_sync_invalid_key");
@@ -95,7 +98,7 @@ export async function onRequestPost({request,env}){
     const writes=body.rows.map(e=>db.prepare('INSERT INTO personal_mining_locations_v1 (owner_id,commander,record_key,kind,payload) SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM personal_mining_locations_v1 WHERE owner_id=? AND commander=?)<? ON CONFLICT(owner_id,commander,record_key) DO NOTHING')
       .bind(owner,commander,e.key,e.kind,payload(e.row),owner,commander,CAPACITY));
     const checks=body.rows.length?[db.prepare('SELECT record_key,kind,payload FROM personal_mining_locations_v1 WHERE owner_id=? AND commander=? AND record_key IN ('+body.rows.map(()=>'?').join(',')+')').bind(owner,commander,...body.rows.map(e=>e.key))]:[];
-    const pull=db.prepare('SELECT seq,record_key,kind,payload FROM personal_mining_locations_v1 WHERE owner_id=? AND commander=? AND seq>? ORDER BY seq LIMIT ?').bind(owner,commander,body.cursor,PAGE+1);
+    const pull=db.prepare('SELECT seq,record_key,kind,payload FROM personal_mining_locations_v1 WHERE owner_id=? AND commander=? AND seq>?'+(allSystems?'':" AND json_extract(payload,'$.systemAddress')<>'560820275507'")+' ORDER BY seq LIMIT ?').bind(owner,commander,body.cursor,PAGE+1);
     const results=await db.batch([...writes,...checks,pull]);
     const acknowledged=[],conflicts=[];
     if(checks.length){

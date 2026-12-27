@@ -240,27 +240,22 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("private", str(caught.exception))
 
     def test_controller_posts_keep_upstream_failure_status_and_diagnostics(self):
-        handler_type = hud.make_handler(self.app)
-        for path, body in (
-            ("/api/site-center", {"siteNumber": 10}),
-            ("/api/deposit", {"commodity": "Platinum", "rigs": 1, "signal": 10}),
-            ("/api/alert-ack", {"alertId": "test-alert"}),
-        ):
-            with self.subTest(path=path):
-                handler = object.__new__(handler_type)
-                handler.path = path
-                handler.same_origin = lambda: True
-                handler.authorized = lambda: True
-                handler.json_body = lambda: body
-                sent = []
-                handler.send_json = lambda payload, status=200: sent.append((payload, status))
-                with patch.object(hud.urllib.request, "urlopen", side_effect=bridge_failure("http://127.0.0.1:43857", 403, 403, "site_admin_required")):
-                    handler.do_POST()
-                payload, status = sent[0]
-                self.assertEqual(status, 403)
-                self.assertEqual(payload["error"], "site_admin_required")
-                self.assertEqual(payload["diagnostics"]["upstreamStatus"], 403)
-                self.assertEqual(payload["diagnostics"]["bridgeStatus"], 403)
+        handler_type=hud.make_handler(self.app)
+        # Both local save operations now succeed without touching the archive.
+        for path,body in (("/api/site-center",{"siteNumber":10}),("/api/deposit",{"commodity":"Platinum","rigs":1,"signal":10}),("/api/alert-ack",{"alertId":"test-alert"})):
+            handler=object.__new__(handler_type);handler.path=path
+            handler.same_origin=lambda:True;handler.authorized=lambda:True;handler.json_body=lambda:body
+            sent=[];handler.send_json=lambda payload,status=200:sent.append((payload,status))
+            with patch.object(hud.urllib.request,"urlopen",side_effect=bridge_failure("http://127.0.0.1:43857",403,403,"site_admin_required")) as upstream:
+                handler.do_POST()
+            payload,status=sent[0]
+            if path!="/api/alert-ack":
+                self.assertEqual(status,200);upstream.assert_not_called()
+                row=payload["site"] if path=="/api/site-center" else payload["deposit"]["site"]
+                self.assertEqual(row["storage"],"local_only")
+            else:
+                self.assertEqual(status,403);self.assertEqual(payload["error"],"site_admin_required")
+                self.assertEqual(payload["diagnostics"]["upstreamStatus"],403)
 
     def test_mining_health_get_preserves_read_only_bridge_result_and_safe_failure(self):
         handler_type = hud.make_handler(self.app)
@@ -361,30 +356,30 @@ class HudDiagnosticsTests(unittest.TestCase):
         central={**state,"system":STATE["system"],"surfaceMining":central_fix,"surfaceDisplay":central_fix}
         self.app.snapshot=hud.ScoutSnapshot(central,True,"")
         with patch.object(self.app,"_read_scout_state",return_value=central),patch.object(hud,"request_scout_json",return_value={"ok":True,"center":CENTER}) as send:
-            self.app.set_site_center(10)
+            saved=self.app.set_site_center(10)
+            send.assert_not_called()
+            send.return_value={"ok":True,"status":"saved","center":CENTER}
+            self.app.publish_local_mining_record("center",str(saved["id"]))
         payload=json.loads(send.call_args.args[0].data)
         self.assertEqual(payload["body"],"7b")
         self.assertEqual(payload["latitude"],CENTER["latitude"])
 
-    def test_missing_or_invalid_canonical_center_never_becomes_local_success(self):
-        self.app.mining_centers = [dict(CENTER)]
-        before_store = json.loads(json.dumps(self.app.store.data))
-        invalid = [None, {**CENTER, "id": 0}, {**CENTER, "body": "8b"}, {**CENTER, "signal": 11}, {**CENTER, "latitude": float("nan")}, {**CENTER, "longitude": 181}]
+    def test_missing_or_invalid_canonical_center_never_becomes_shared_success(self):
+        # Local save is independent of an eventually successful share.
+        self.app.mining_centers=[dict(CENTER)]
+        saved=self.app.set_site_center(10)
+        invalid=[None,{**CENTER,"id":0},{**CENTER,"body":"8b"},{**CENTER,"signal":11},{**CENTER,"latitude":float("nan")},{**CENTER,"longitude":181}]
         for center in invalid:
-            with self.subTest(center=center):
-                response = {"ok": True}
-                if center is not None:
-                    response["center"] = center
-                with patch.object(hud.urllib.request, "urlopen", return_value=Response(response)):
-                    with self.assertRaises(hud.HudRequestError) as caught:
-                        self.app.set_site_center(10)
-                self.assertEqual(caught.exception.error_code, "invalid_mining_center_response")
-                self.assertEqual(self.app.mining_centers, [CENTER])
-                self.assertEqual(self.app.store.data, before_store)
-        with patch.object(hud.urllib.request, "urlopen", return_value=Response({"ok": True, "center": CENTER})):
-            saved = self.app.set_site_center(10)
-        self.assertEqual(saved["id"], 91)
-        self.assertEqual(self.app.store.data["miningCenters"][0]["id"], 91)
+            with self.subTest(center=center),patch.object(hud,"request_scout_json",return_value={"ok":True,"status":"saved","center":center}):
+                with self.assertRaises(ValueError):
+                    self.app.publish_local_mining_record("center",str(saved["id"]))
+                self.assertNotIn("sharedStatus",self.app.store.data["localMiningCenters"][0])
+                self.assertEqual(self.app.mining_centers,[dict(CENTER)])
+        with patch.object(hud,"request_scout_json",return_value={"ok":True,"status":"saved","center":CENTER}):
+            reply=self.app.publish_local_mining_record("center",str(saved["id"]))
+        self.assertTrue(reply["shared"])
+        self.assertEqual(self.app.store.data["localMiningCenters"][0]["sharedId"],91)
+        self.assertEqual(self.app.store.data["localMiningCenters"][0]["id"],saved["id"])
 
     def test_saved_unverified_cache_survives_but_cannot_become_central_data(self):
         cached = {key: value for key, value in CENTER.items() if key not in {"systemName", "systemAddress"}}
