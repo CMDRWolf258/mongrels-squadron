@@ -478,3 +478,64 @@ display=app.controller_ship_display(publication)
 assert display["ship"]["currentMass"] is None and display["status"]["cargo"] is None
 assert publication==before
 print("Cross-component ship telemetry parity, zero cargo and disconnected presentation passed")
+
+# On-foot Status.json readings only inside a fresh and consistent on-foot
+# context. A valid zero is distinct from an absent or malformed reading.
+with TemporaryDirectory() as temp:
+    folder=Path(temp)
+    now=datetime.now(timezone.utc)
+    when=(now-timedelta(seconds=2)).isoformat()
+    start=(now-timedelta(seconds=60)).isoformat()
+    raw={"event":"Status","timestamp":when,"Flags":(1<<21)|(1<<22),
+         "Flags2":1|(1<<4)|(1<<6)|(1<<8)|(1<<15),
+         "Oxygen":0.35,"Health":0,"Temperature":282.5,"Gravity":0.15,
+         "SelectedWeapon":"Test Carbine","BodyName":"Diaba 1","Latitude":1.5,"Longitude":-2.5}
+    def read_foot(overrides=None,remove=()):
+        data={**raw,**(overrides or {})}
+        for key in remove:data.pop(key,None)
+        (folder/"Status.json").write_text(json.dumps(data))
+        dash=status_snapshot(folder)
+        snap={"dashboard":dash,"hudObservation":{"loadAt":start,"dashboardInvalidatedAt":start}}
+        return dash,dashboard_projection(snap,{},None,now),snap
+    dash,view,snap=read_foot()
+    foot=view["onFootStatus"]
+    assert foot=={"oxygen":.35,"health":0,"temperatureKelvin":282.5,"gravityG":.15,
+        "selectedWeapon":"Test Carbine","lowOxygen":True,"lowHealth":False,
+        "cold":True,"hot":False,"veryCold":False,"veryHot":False,"aimDownSight":False,"breathableAtmosphere":False}
+    assert view["onFoot"] and view["inDanger"] and "fuelMain" not in view
+    assert dash["onFootStatus"]==foot
+    assert dashboard_projection(snap,{},None,now+timedelta(seconds=31)) is None
+    snap["hudObservation"]["dashboardInvalidatedAt"]=now.isoformat()
+    assert dashboard_projection(snap,{},None,now) is None
+    dash,view,_=read_foot({"Oxygen":True,"Health":1.01,"Temperature":-1,"Gravity":float("nan"),
+                            "SelectedWeapon":"bad\nweapon"})
+    assert not set(("oxygen","health","temperatureKelvin","gravityG","selectedWeapon"))&set(view["onFootStatus"])
+    dash,view,_=read_foot(remove=("Oxygen","Health","Temperature","Gravity","SelectedWeapon"))
+    assert not set(("oxygen","health","temperatureKelvin","gravityG","selectedWeapon"))&set(view["onFootStatus"])
+    for overrides in ({"Flags2":0},{"Flags":1<<24},{"Flags":1<<26},{"Flags2":1|2},{"Flags2":1|(1<<12)},{"Flags2":False}):
+        dash,view,_=read_foot(overrides)
+        assert "onFootStatus" not in dash and "onFootStatus" not in view
+    # The docked bit may describe the parked ship; it is not proof of a
+    # player being aboard when Flags2 explicitly says on foot.
+    dash,view,_=read_foot({"Flags":1,"Flags2":1|(1<<3)|(1<<13)|(1<<16)})
+    assert view["onFootStatus"]["breathableAtmosphere"] is True
+    assert view["onFootStatus"]["lowOxygen"] is False
+    dash,view,snap=read_foot()
+    snap["dashboard"]["onFootStatus"]["health"]=4
+    assert "health" not in dashboard_projection(snap,{},None,now)["onFootStatus"]
+    # Actual compatibility view carries the current display readings;
+    # existing website ship reporting remains ineligible while disembarked.
+    from ship_link import payload as ship_payload
+    from dev_bridge import project
+    current=deepcopy(observed)
+    current["observation"]["timestamp"]=when
+    current["hudObservation"].update(loadAt=start,dashboardInvalidatedAt=start)
+    current["dashboard"]=read_foot()[0]
+    local_foot=project_state(current,"foot-parity")
+    assert local_foot["status"]["onFootStatus"]==foot
+    assert ship_payload(current,"Pilot",now) is None
+    assert "onFootStatus" not in json.dumps(project(current))
+    current["dashboard"]["Flags2"]=0
+    current["dashboard"]["Flags"]=1<<24
+    assert "onFootStatus" not in project_state(current,"foot-parity")["status"]
+print("On-foot observed health, oxygen, temperature, gravity and weapon; malformed readings, unknown values and context/age fences passed")

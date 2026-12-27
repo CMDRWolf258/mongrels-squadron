@@ -19,7 +19,7 @@ from activity_preview import ActivityPreview
 from activity_history import recover as recover_activity_history,history_view,NAME as ACTIVITY_SESSION_NAME
 from snapshot_contract import SnapshotPreview
 from inventory import stamp
-from hud_observation import HudObservation
+from hud_observation import HudObservation,on_foot_status
 from mission_observation import MissionIntelligence,CargoMissions
 from mining_session import MiningSession,hold_from_inventory
 
@@ -135,6 +135,9 @@ def status_snapshot(directory: Path) -> dict:
         cargo=count(int(cargo)) if cargo is not None and cargo==int(cargo) else None
         result={"status":"observed","timestamp":timestamp,"commanderVerified":False,
                 "historicalOnly":True,**flags,"fuel":levels,"cargo":cargo}
+        foot=on_foot_status(data,flags.get("Flags"),flags.get("Flags2"))
+        if foot is not None:
+            result["onFootStatus"]=foot
         import math
         for key in ("BodyName","LegalState"):
             value=data.get(key)
