@@ -71,6 +71,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
 .panel .discovery-meta .status{font-size:10px;padding:1px 4px}
+/* The instrument face is for flying. Only a known routine source label loses
+   its chip. Never suppress a warning, ambiguous state, route mode or retained
+   observation. Keep mining/cargo and the discovery-alert banner unchanged
+   during their live acceptance. The original text remains in the DOM. */
+:is(.panel:not(#miningIntel) header :is(.state,.status):not(#miningStatus,#miningState,#cargoState),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+  color:var(--muted);background:none;box-shadow:none;padding:0;
+  font-weight:600;letter-spacing:.035em;
+}
+@media(max-width:380px){
+  /* Visually hidden, not display:none or aria-hidden: exact provenance remains
+     readable to assistive technologies and native verification/diagnostics. */
+  :is(.panel:not(#miningIntel) header :is(.state,.status):not(#miningStatus,#miningState,#cargoState),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+    position:absolute;inset-block-start:1px;inset-inline-start:1px;
+    width:1px;height:1px;min-width:1px;max-width:1px;
+    padding:0;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+  }
+}
+
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}
@@ -161,7 +179,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <!-- MONGREL_ICON_SUBSET_END -->
 <main>
 <section class="panel" aria-label="Own ship preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker" id="ownKicker">MONGREL // FLIGHT</div><h1 id="ownTitle">SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker" id="ownKicker">FLIGHT</div><h1 id="ownTitle">SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
 <div class="name" id="shipName">—</div>
 <div id="shipFlight">
 <div class="primary"><div class="fuel-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="32" stroke="#48657a66" stroke-width="6" fill="none"/><circle id="fuelArc" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 40 40)"/></svg><span class="fuel-percent" id="fuelPercent">—</span><span class="label">MAIN FUEL</span><div class="sub" id="fuelTank">—</div></div><div class="shield-box"><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="pips" id="pips"></div></div>
@@ -179,7 +197,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   <div class="notice" id="footNotice"></div>
 </div></section>
 <section class="panel" aria-label="Target preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker" id="targetKicker">MONGREL // TACTICAL</div><h1 id="targetTitle">TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker" id="targetKicker">TACTICAL</div><h1 id="targetTitle">TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
 <div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal" id="targetLegal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
 <div class="target-alert" id="targetAlert" hidden aria-hidden="true"><div class="target-alert-bg"></div><span class="target-alert-word"></span></div>
 <div id="legalAmounts"></div>
@@ -197,7 +215,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 </div>
 <div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
 <section class="panel" aria-label="Bounties preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>BOUNTIES</h1></div><span class="status" id="bountyState">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">COMBAT</div><h1>BOUNTIES</h1></div><span class="status" id="bountyState">OFFLINE</span></header>
 <div class="bounty-total-wrap"><div class="name" id="voucherTotal">—</div><div class="name bounty-countup" id="voucherCountup" hidden aria-hidden="true"></div></div>
 <div class="bounty-gain-row"><span class="label">UNCLAIMED VOUCHERS</span><span id="voucherGain" aria-hidden="true"></span></div>
 <div class="metrics"><div class="metric"><span class="label">SESSION EARNED</span><strong id="voucherEarned">—</strong></div><div class="metric"><span class="label">SESSION KILLS</span><strong id="voucherKills">—</strong></div><div class="metric"><span class="label">LAST AWARD</span><strong id="voucherLast">—</strong></div></div>
@@ -319,6 +337,15 @@ const mongrelAttentionStatus=new Set([
   "STALE / UNVERIFIED","CONFIRM WITH RAVEN","TELEMETRY UNAVAILABLE","POSITION UNAVAILABLE"
 ]);
 const mongrelPositiveStatus=new Set(["ARRIVED","COMPLETE","COMPLETED"]);
+// These labels describe routine evidence, rather than a pilot action or
+// operating mode. All other statuses retain the normal instrument chip.
+const mongrelRoutineSourceStatus=new Set([
+  "OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"
+]);
+function overlayStatusEmphasis(text){
+  return mongrelRoutineSourceStatus.has(text)?"source":"operational";
+}
+
 function overlayStatusTone(text){
   if(mongrelPositiveStatus.has(text))return "positive";
   if(mongrelAttentionStatus.has(text))return "attention";
@@ -334,6 +361,9 @@ function writeOverlayText(element,value){
   if(element.textContent!==text)element.textContent=text;
   const tone=overlayStatusTone(text);
   if(element.dataset.tone!==tone)element.dataset.tone=tone;
+  const emphasis=overlayStatusEmphasis(text);
+  if(element.dataset.emphasis!==emphasis)element.dataset.emphasis=emphasis;
+
 }
 /* MONGREL_SHARED_STATUS_END */
 "use strict";
@@ -466,7 +496,7 @@ function renderShipCombat(frame,deferTargetAlert=false){
   const ship=own?.ship||{},s=own?.status||{};
   $("shipFlight").hidden=!!foot;
   $("footVitals").hidden=!foot;
-  put("ownKicker",foot?"MONGREL // SURFACE":"MONGREL // FLIGHT");
+  put("ownKicker",foot?"SURFACE":"FLIGHT");
   put("ownTitle",foot?"ON-FOOT STATUS":"SHIP STATUS");
   for(const [key,head,track,value,warning] of [["health","healthHead","healthTrack","healthValue","lowHealth"],["oxygen","oxygenHead","oxygenTrack","oxygenValue","lowOxygen"]]){
     const v=foot?.[key],known=number(v,0,1),low=foot?.[warning]===true;
@@ -515,7 +545,7 @@ function renderShipCombat(frame,deferTargetAlert=false){
   const t=live&&f.target?.verifiedTarget===true?f.target:null;
   put("targetState",!live?"OFFLINE":t?"OBSERVED":"NO TARGET");
   const ax=t?.ax&&typeof t.ax.type==="string"?t.ax:null, ref=ax?.reference;
-  put("targetKicker",ax?"MONGREL // ANTI-XENO":"MONGREL // TACTICAL");
+  put("targetKicker",ax?"ANTI-XENO":"TACTICAL");
   put("targetTitle",ax?"AX TARGET INTEL":"TARGET INTELLIGENCE");
   put("targetName",ax?label(t.ship):label(t?.pilotName)!=="—"?label(t.pilotName):label(mongrelDisplayLabel("ship",t?.ship)));
   put("targetShip",ax?label(ax.type):label(mongrelDisplayLabel("ship",t?.ship)));

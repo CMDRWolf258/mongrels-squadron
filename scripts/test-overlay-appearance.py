@@ -53,21 +53,29 @@ subprocess.run(["node","-"],input=(root/"shared-status.js").read_text(encoding="
 const assert=require('node:assert/strict');
 let writes=0, stored="";
 const chip={matches:()=>true,dataset:{},get textContent(){return stored},set textContent(v){stored=v;writes++}};
-for(const [label,tone] of [
-  ["OFFLINE","neutral"],["NO TARGET","neutral"],["HISTORICAL","neutral"],
-  ["LAST OBSERVED","neutral"],["CURRENT","live"],["BODY VERIFIED","live"],
-  ["REFUEL REQUIRED","attention"],["STALE / UNVERIFIED","attention"],["FAILED","attention"],
-  ["CONFIRM WITH RAVEN","attention"],["ARRIVED","positive"],["<b>unknown</b>","neutral"]
+for(const [label,tone,emphasis] of [
+  ["OFFLINE","neutral","operational"],["NO TARGET","neutral","operational"],
+  ["HISTORICAL","neutral","operational"],["LAST OBSERVED","neutral","operational"],
+  ["CURRENT","live","source"],["OBSERVED","live","source"],["LOCAL SCAN","live","source"],
+  ["LOCAL TELEMETRY","live","source"],["JOURNAL OBSERVED","live","source"],
+  ["BODY VERIFIED","live","operational"],["OWNER SCOPED","live","operational"],
+  ["OBSERVED HOLD","live","operational"],["TRANSFER TRACKED","live","operational"],
+  ["ACTIVE","live","operational"],["ROUTE ACTIVE","live","operational"],
+  ["KNOWN SHIP CARGO","attention","operational"],["REFUEL REQUIRED","attention","operational"],
+  ["SAVED / UNVERIFIED","attention","operational"],["STALE / UNVERIFIED","attention","operational"],
+  ["FAILED","attention","operational"],["CONFIRM WITH RAVEN","attention","operational"],
+  ["ARRIVED","positive","operational"],["<b>unknown</b>","neutral","operational"]
 ]){
   writeOverlayText(chip,label);
   assert.equal(chip.textContent,label);assert.equal(chip.dataset.tone,tone);
+  assert.equal(chip.dataset.emphasis,emphasis);
   const before=writes;writeOverlayText(chip,label);assert.equal(writes,before);
 }
 const other={matches:()=>false,dataset:{},textContent:""};
 writeOverlayText(other,"ARRIVED");assert.equal(other.textContent,"ARRIVED");
 assert.deepEqual(other.dataset,{});
 """,text=True,encoding="utf-8",check=True)
-print("All 12 templates accept only reviewed presets, synchronized styling and valid offline scripts; status tones and text-only updates passed.")
+print("All 14 templates accept only reviewed presets, synchronized styling and valid offline scripts; status tones and text-only updates passed.")
 
 runpy.run_path(str(root.parents[1]/"scripts/test-presentation-labels.py"))["run"]()
 

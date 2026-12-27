@@ -80,6 +80,17 @@ CHECK=r"""()=>{
  for(const e of p.querySelectorAll("*")){
    if(!visible(e)||e instanceof SVGElement||e.closest("svg"))continue;
    const er=e.getBoundingClientRect(),style=getComputedStyle(e);
+   // A deliberately assistive-only source label is not a clipped pilot
+   // instrument. Validate its exact allowlist and bounds before excluding it.
+   if(e.dataset.emphasis==="source"&&style.clipPath==="inset(50%)"){
+     if(innerWidth>380||er.width>1.5||er.height>1.5||
+       !["OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"].includes(e.textContent)||
+       e.dataset.warning==="true"||e.getAttribute("aria-hidden")==="true"||
+       ["Surface navigation preview","Mining intel preview","Mining session preview","Cargo hold preview"].includes(p.getAttribute("aria-label"))||
+       !e.closest("header,.head")||er.left<b.left-limit||er.right>b.right+limit)
+       out.push([path(e),"invalid-assistive-source",0,e.textContent.trim().slice(0,80)]);
+     continue;
+   }
    if(er.right>b.right+limit||er.left<b.left-limit)out.push([path(e),"box-outside",Math.round(Math.max(er.right-b.right,b.left-er.left)),e.textContent.trim().slice(0,80)]);
    if(e.clientWidth>0&&e.scrollWidth>e.clientWidth+limit&&["hidden","clip","auto","scroll"].includes(style.overflowX)&&leafText(e).length)out.push([path(e),"text-clip",e.scrollWidth-e.clientWidth,e.textContent.trim().slice(0,80)]);
    for(const n of leafText(e)){
@@ -99,7 +110,9 @@ CHECK=r"""()=>{
      }
    }
  }
- return {height:Math.round(b.height),docOverflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),numberWrap,headerHeight:Math.round((p.querySelector("header,.discovery-banner")||p).getBoundingClientRect().height),issues:out.filter((x,i,a)=>a.findIndex(y=>JSON.stringify(x)===JSON.stringify(y))===i)};
+ const status=p.querySelector("header .status,header .state,.discovery-meta .status,.head #state");
+ const chrome=status?{text:status.textContent,emphasis:status.dataset.emphasis||"",assistiveOnly:getComputedStyle(status).clipPath==="inset(50%)"}:null;
+ return {height:Math.round(b.height),docOverflow:Math.max(0,document.documentElement.scrollWidth-innerWidth),numberWrap,chrome,headerHeight:Math.round((p.querySelector("header,.discovery-banner")||p).getBoundingClientRect().height),issues:out.filter((x,i,a)=>a.findIndex(y=>JSON.stringify(x)===JSON.stringify(y))===i)};
 }"""
 
 def run(report_dir,report_only=False,source_root=ROOT):
@@ -168,6 +181,14 @@ def run(report_dir,report_only=False,source_root=ROOT):
                 result=js("("+CHECK+")()")
                 row={"key":key,"width":width,"stress":stressed,**result}
                 rows.append(row)
+                if not report_only and result["chrome"]:
+                    chrome=result["chrome"]
+                    excluded={"miningCompass","miningIntel","miningSession","cargo","discoveryAlerts"}
+                    if chrome["emphasis"]=="source" and key not in excluded and width<=380:
+                        # data-warning is tested explicitly by packaged qualification.
+                        assert chrome["assistiveOnly"],(key,width,chrome)
+                    elif chrome["emphasis"]!="source" or key in excluded or width>380:
+                        assert not chrome["assistiveOnly"],(key,width,chrome)
                 if key=="trade" and not report_only:
                     # Directional endpoints must remain legible without relying
                     # on an arrow that disappears at compact widths.

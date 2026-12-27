@@ -84,6 +84,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .panel header [data-tone="attention"],.panel .discovery-meta [data-tone="attention"],.instrument .head #state[data-tone="attention"],
 .panel header [data-warning="true"]{color:var(--amber)}
 .panel .discovery-meta .status{font-size:10px;padding:1px 4px}
+/* The instrument face is for flying. Only a known routine source label loses
+   its chip. Never suppress a warning, ambiguous state, route mode or retained
+   observation. Keep mining/cargo and the discovery-alert banner unchanged
+   during their live acceptance. The original text remains in the DOM. */
+:is(.panel:not(#miningIntel) header :is(.state,.status):not(#miningStatus,#miningState,#cargoState),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+  color:var(--muted);background:none;box-shadow:none;padding:0;
+  font-weight:600;letter-spacing:.035em;
+}
+@media(max-width:380px){
+  /* Visually hidden, not display:none or aria-hidden: exact provenance remains
+     readable to assistive technologies and native verification/diagnostics. */
+  :is(.panel:not(#miningIntel) header :is(.state,.status):not(#miningStatus,#miningState,#cargoState),.instrument .head #state)[data-emphasis="source"]:not([data-warning="true"]){
+    position:absolute;inset-block-start:1px;inset-inline-start:1px;
+    width:1px;height:1px;min-width:1px;max-width:1px;
+    padding:0;margin:0;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+  }
+}
+
 /* Preserve the previously qualified compact readability and fit. */
 @media(max-width:340px){
   :root{--chrome-title:14px;--chrome-label:10px;--chrome-detail:11px;--chrome-status:10px;--chrome-icon:25px}
@@ -101,7 +119,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 /* MONGREL_SHARED_STYLE_END */
 </style></head><body><main>
 <section class="panel" aria-label="Target loadout preview">
-<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2v6m0 12v6M2 14h6m12 0h6M6 6l4 4m8 8 4 4M22 6l-4 4M10 18l-4 4"/><circle cx="14" cy="14" r="6"/></svg><div><div class="kicker" id="loadoutKicker">MONGREL // COMBAT</div><h1 id="loadoutTitle">TARGET LOADOUT</h1></div><span class="status" id="state">STANDBY</span></header>
+<header><svg class="mark" viewBox="0 0 28 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M14 2v6m0 12v6M2 14h6m12 0h6M6 6l4 4m8 8 4 4M22 6l-4 4M10 18l-4 4"/><circle cx="14" cy="14" r="6"/></svg><div><div class="kicker" id="loadoutKicker">COMBAT</div><h1 id="loadoutTitle">TARGET LOADOUT</h1></div><span class="status" id="state">STANDBY</span></header>
 <div id="pilot">—</div><div id="ship"></div><div class="ax-live" id="axLive" hidden></div><div id="message"></div>
 <div id="groups"></div><div id="omitted"></div></section>
 <div class="preview">SYNTHETIC PREVIEW</div></main>
@@ -219,6 +237,15 @@ const mongrelAttentionStatus=new Set([
   "STALE / UNVERIFIED","CONFIRM WITH RAVEN","TELEMETRY UNAVAILABLE","POSITION UNAVAILABLE"
 ]);
 const mongrelPositiveStatus=new Set(["ARRIVED","COMPLETE","COMPLETED"]);
+// These labels describe routine evidence, rather than a pilot action or
+// operating mode. All other statuses retain the normal instrument chip.
+const mongrelRoutineSourceStatus=new Set([
+  "OBSERVED","CURRENT","LOCAL SCAN","LOCAL TELEMETRY","JOURNAL OBSERVED"
+]);
+function overlayStatusEmphasis(text){
+  return mongrelRoutineSourceStatus.has(text)?"source":"operational";
+}
+
 function overlayStatusTone(text){
   if(mongrelPositiveStatus.has(text))return "positive";
   if(mongrelAttentionStatus.has(text))return "attention";
@@ -234,11 +261,14 @@ function writeOverlayText(element,value){
   if(element.textContent!==text)element.textContent=text;
   const tone=overlayStatusTone(text);
   if(element.dataset.tone!==tone)element.dataset.tone=tone;
+  const emphasis=overlayStatusEmphasis(text);
+  if(element.dataset.emphasis!==emphasis)element.dataset.emphasis=emphasis;
+
 }
 /* MONGREL_SHARED_STATUS_END */
 const $=id=>document.getElementById(id), categories=["offense","defense","special"];
 function renderFootEquipment(data){
-  $("loadoutKicker").textContent="MONGREL // ON FOOT";
+  $("loadoutKicker").textContent="ON FOOT";
   $("loadoutTitle").textContent="ON-FOOT EQUIPMENT";
   writeOverlayText($("state"),data.state);
   $("pilot").textContent=data.pilotName||"—";
@@ -289,7 +319,7 @@ function renderLoadout(frame){
   const data=frame.connected===true?frame.targetLoadout:null;
   if(data?.mode==="FOOT")return renderFootEquipment(data);
   const ax=data?.mode==="AX";
-  $("loadoutKicker").textContent=ax?"MONGREL // ANTI-XENO":"MONGREL // COMBAT";
+  $("loadoutKicker").textContent=ax?"ANTI-XENO":"COMBAT";
   $("loadoutTitle").textContent=ax?"AX EQUIPMENT":"TARGET LOADOUT";
   writeOverlayText($("state"),data?.state||"STANDBY");
   $("pilot").textContent=data?.pilotName||"—";

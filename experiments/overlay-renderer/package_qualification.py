@@ -104,19 +104,33 @@ def main():
                         if(!chip)return {ok:false,missing:true};
                         const original=chip.textContent,tone=chip.dataset.tone,warning=chip.getAttribute('data-warning');
                         const before=chip.getBoundingClientRect(),panel=section.getBoundingClientRect();
-                        const padded=parseFloat(getComputedStyle(chip).paddingLeft)>0;
+                        const excluded=['Surface navigation preview','Mining intel preview','Mining session preview','Cargo hold preview'];
+                        const quietEligible=!!chip.closest('header,.head')&&!excluded.includes(section.getAttribute('aria-label'));
                         chip.removeAttribute('data-warning');
-                        const states=[['OFFLINE','neutral'],['CURRENT','live'],['REFUEL REQUIRED','attention'],['ARRIVED','positive']];
+                        // Exercise the same element as a routine source, a real
+                        // operating state, a true caution, and a restored source.
+                        const states=[['OFFLINE','neutral'],['ACTIVE','live'],['REFUEL REQUIRED','attention'],['ARRIVED','positive']];
                         const colors=new Set();
+                        writeOverlayText(chip,'CURRENT');
+                        const sourceStyle=getComputedStyle(chip), sourceRect=chip.getBoundingClientRect();
+                        const quiet=chip.dataset.emphasis==='source'&&chip.textContent==='CURRENT'&&
+                            (quietEligible?sourceStyle.boxShadow==='none'&&parseFloat(sourceStyle.paddingLeft)===0&&
+                             (innerWidth>380||sourceRect.width<=1.5&&sourceRect.height<=1.5&&sourceStyle.clipPath!=='none'):
+                             sourceStyle.boxShadow!=='none'&&parseFloat(sourceStyle.paddingLeft)>0);
+                        chip.setAttribute('data-warning','true');
+                        const warningOverrides=getComputedStyle(chip).boxShadow!=='none'&&chip.getBoundingClientRect().width>1.5;
+                        chip.removeAttribute('data-warning');
                         const matched=states.every(([label,expected])=>{
                             writeOverlayText(chip,label);
-                            colors.add(getComputedStyle(chip).color);
-                            return chip.dataset.tone===expected&&chip.textContent===label;
+                            const style=getComputedStyle(chip);
+                            colors.add(style.color);
+                            return chip.dataset.tone===expected&&chip.dataset.emphasis==='operational'&&chip.textContent===label&&
+                                parseFloat(style.paddingLeft)>0&&style.boxShadow!=='none'&&chip.getBoundingClientRect().width>1.5;
                         });
                         writeOverlayText(chip,original);
                         if(warning!==null)chip.setAttribute('data-warning',warning);
-                        return {ok:!!original&&tone===overlayStatusTone(original)&&matched&&colors.size===4&&padded,
-                            label:original,tone,within:before.right<=panel.right+1&&before.left>=panel.left-1};
+                        return {ok:!!original&&tone===overlayStatusTone(original)&&matched&&colors.size===4&&quiet&&warningOverrides,
+                            quietEligible,quiet,warningOverrides,label:original,tone,within:before.right<=panel.right+1&&before.left>=panel.left-1};
                     })()
                 })""",0,done)
                 if not values: loop.exec()
