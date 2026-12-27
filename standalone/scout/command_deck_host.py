@@ -507,7 +507,7 @@ def main(argv=None):
                     })()""")
                     if not flight_verified.wait(5):seventh=False
                 if seventh:
-                    from engineering_planner import coverage,combined_requirements
+                    from engineering_planner import coverage,combined_requirements,combined_plan,combined_route_view
                     from engineer_assignment import assignment_view
                     from engineer_route import preview as engineer_preview
                     from engineering_trip import ActiveTrip
@@ -544,13 +544,24 @@ def main(argv=None):
                                           "remaining":1,"complete":0,"review":0,"ignored":0,"wishlistCount":1,"stale":False,"savedId":None,"exact":True}}
                     window.run_js("window.__testShipBuild="+json.dumps(ship_view,ensure_ascii=True))
                     combined_plans=[{"id":"a"*32,"name":"Albatross <test>","entries":[entry]},
-                                    {"id":"b"*32,"name":"Triad <test>","entries":[{**entry,"id":"d"*32}]}]
+                                    {"id":"b"*32,"name":"Triad <test>","entries":[{**entry,"id":"d"*32}],
+                                     "tracking":{"d"*32:{"shipId":43,"hull":"type8","slot":"powerplant","item":"int_powerplant_size5_class5",
+                                         "effect":None,"at":"2026-10-01T12:00:00Z","credit":0,"matched":True,"effectDone":False}}}]
                     selected=[p["id"] for p in combined_plans]
                     cplans,crows,ccoin,cn,cconflicts=combined_requirements(combined_plans,selected,
                         {"status":"ready","rows":[{"key":"wornshieldemitters","count":1}]},None)
                     combined_view={"plans":cplans,"selected":selected,"remaining":2,"complete":0,"lastVerified":0,
                                    "conflictCount":cn,"conflicts":cconflicts,"rows":crows,"total":len(crows),"page":0,"more":False,
                                    "merc":ccoin,"covered":0,"short":1,"unknown":0}
+                    route_plan=combined_plan(combined_plans,selected)
+                    combined_snap={**engineer_snap,"shipEngineering":ship_fixture}
+                    combined_route=engineer_preview(route_plan["entries"],assignment_view(route_plan["entries"],route_plan["assignments"],combined_snap),combined_snap)
+                    combined_view["itinerary"]=combined_route_view(route_plan,combined_route,"e"*32,False,0,combined_snap)
+                    with TemporaryDirectory() as trip_folder:
+                        trip=ActiveTrip(trip_folder);trip.sync((1,"Synthetic <test>"))
+                        trip.activate(route_plan,combined_route,None,0)
+                        combined_trip=trip.project(combined_snap)
+                    window.run_js("window.__testCombinedTrip="+json.dumps(combined_trip,ensure_ascii=True))
                     window.run_js("window.__testCombinedPlan="+json.dumps(combined_view,ensure_ascii=True))
                     data["engineering"]={"status":"ready","scope":"c"*32,"revision":1,"owner":"Synthetic <test>",
                         "plans":[{"id":"a"*32,"name":"Test wishlist","count":1}],"active":"a"*32,"entries":[entry],
@@ -670,14 +681,30 @@ def main(argv=None):
                       window.renderScout(combinedModel);
                       const combinedStable=combinedCheck.checked&&combinedCheck===id('eng-combined-choices').querySelector('input')&&
                         combinedRow2===id('eng-combined-materials').firstElementChild&&!id('eng-combined-results').classList.contains('hidden');
+                      const combinedRouteVisible=!id('eng-combined-route-detail').classList.contains('hidden')&&!id('eng-combined-route-activate').disabled&&
+                        id('eng-combined-route-stops').textContent.includes('Farseer Inc')&&id('eng-combined-route-jobs').textContent.includes('Triad <test>')&&
+                        id('eng-combined-route-jobs').textContent.includes('switch ship / transfer module')&&id('eng-combined-route-jobs').textContent.includes('Albatross <test>');
+                      const routeJob=id('eng-combined-route-jobs').firstElementChild;window.renderScout(combinedModel);
+                      const combinedRouteStable=routeJob===id('eng-combined-route-jobs').firstElementChild;
+                      id('eng-combined-route-preference').value='all';id('eng-combined-route-preference').dispatchEvent(new Event('change'));
+                      const combinedPreference=id('eng-combined-route-activate').disabled&&id('eng-combined-route-status').textContent.includes('Preview out of date');
+                      id('eng-combined-route-preference').value='local';id('eng-combined-route-preference').dispatchEvent(new Event('change'));
+                      window.renderScout({...combinedModel,engineering:{...combinedModel.engineering,combined:{...window.__testCombinedPlan,
+                        itinerary:{...window.__testCombinedPlan.itinerary,stale:true}}}});
+                      const combinedRouteStale=id('eng-combined-route-activate').disabled&&id('eng-combined-route-status').textContent.includes('Preview out of date');
+                      window.renderScout({...combinedModel,engineering:{...combinedModel.engineering,mode:'trip',trip:window.__testCombinedTrip}});
+                      const combinedTripVisible=!id('eng-trip').classList.contains('hidden')&&id('eng-trip-status').textContent.includes('2 selected wishlists')&&
+                        id('eng-trip-next').textContent.includes('Triad <test>')&&id('eng-trip-next').textContent.includes('switch ship / transfer module')&&
+                        id('eng-trip-jobs').textContent.includes('Albatross <test>');
+                      window.renderScout(combinedModel);
                       window.renderScout({...combinedModel,engineering:{...combinedModel.engineering,combined:{...window.__testCombinedPlan,
                         conflictCount:1,conflicts:[{ship:42,slot:'powerplant',plans:window.__testCombinedPlan.selected}],rows:[],total:0,merc:null}}});
                       const combinedConflict=id('eng-combined-results').classList.contains('hidden')&&id('eng-combined-conflicts').textContent.includes('overlapping tracked module')&&
                         id('eng-combined-conflicts').textContent.includes('Triad <test>')&&!id('eng-combined-materials').textContent;
                       window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent&&!id('eng-combined-choices').textContent&&!id('eng-combined-conflicts').textContent&&!id('eng-combined-materials').textContent&&!id('eng-combined-state').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent&&!id('eng-ship-fleet-recovery').textContent&&!id('eng-combined-choices').textContent&&!id('eng-combined-conflicts').textContent&&!id('eng-combined-materials').textContent&&!id('eng-combined-state').textContent&&!id('eng-combined-route-stops').textContent&&!id('eng-combined-route-jobs').textContent&&!id('eng-combined-route-status').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&combinedVisible&&combinedDraft&&combinedStable&&combinedConflict&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&mappedLink&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&scanRunning&&scanStable&&scanComplete&&combinedVisible&&combinedDraft&&combinedStable&&combinedRouteVisible&&combinedRouteStable&&combinedPreference&&combinedRouteStale&&combinedTripVisible&&combinedConflict&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

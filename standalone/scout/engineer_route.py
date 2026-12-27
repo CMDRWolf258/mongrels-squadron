@@ -51,6 +51,9 @@ def cover(options,start,positions,limit=COVER_LIMIT):
     guarantees a complete solution even if bounded enumeration is exhausted.
     """
     if not options:return set(),True
+    # Repeated fleet tasks with identical provider sets do not change the
+    # covering problem. Coalesce the search only; retain every actual job.
+    options=[list(keys) for keys in dict.fromkeys(tuple(sorted(choices)) for choices in options)]
     masks={}
     for i,choices in enumerate(options):
         for key in choices:masks[key]=masks.get(key,0)|(1<<i)
