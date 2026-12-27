@@ -18,6 +18,9 @@ MAX_IMPORT = 256 * 1024
 MAX_MODULES = 96
 MAX_SAVED_BUILDS = 16
 MAX_LIBRARY_BYTES = 1024 * 1024
+MAX_FLEET = 64
+FLEET_PAGE = 16
+MAX_FLEET_BYTES = 4 * 1024 * 1024
 BUILD_ID = re.compile(r"[a-f0-9]{32}\Z")
 PAGE = 16
 BP = {k.casefold(): k for k in DATA["blueprints"]}
@@ -200,9 +203,16 @@ def fingerprint(current):
     if not isinstance(current,dict) or current.get("status")!="ready":return None
     return sha256(json.dumps(current,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
-def compare_build(target,current,use_current):
-    if use_current and (not target["exact"] or not fingerprint(current) or current.get("hull")!=target["hull"]):
-        raise ValueError("Compare requires SLEF and an observed current ship of the same hull")
+def historical_fingerprint(value):
+    if not isinstance(value,dict) or value.get("status")!="historical":return None
+    return sha256(json.dumps(value,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+
+def compare_build(target,current,use_current,*,historical=False):
+    # Historical comparisons are explicitly labeled estimates; the caller must
+    # prevent them from creating a credit-bearing wishlist.
+    basis=(historical_fingerprint(current) if historical else fingerprint(current)) if use_current else None
+    if use_current and (not target["exact"] or not basis or current.get("hull")!=target["hull"]):
+        raise ValueError("Compare requires SLEF and an observed ship of the same hull")
     observed={m["slot"]:m for m in current["rows"]} if use_current else {}
     items=[];reviews=[]
     for row in target["rows"]:
@@ -223,7 +233,7 @@ def compare_build(target,current,use_current):
             if old["experimental"]==effect:effect=None
         detail["from"]=start
         if start==grade and effect is None:
-            detail.update(state="complete",note="Observed target already satisfied")
+            detail.update(state="complete",note="Last observed target satisfied" if historical else "Observed target already satisfied")
             reviews.append(detail);continue
         notes=[]
         if use_current and not match:notes.append("No exact matching engineering; plan from G0")
@@ -235,7 +245,7 @@ def compare_build(target,current,use_current):
                "mods":[effect] if effect else [],"existingSlots":0}
         items.append(entry);reviews.append(detail)
     return {"name":target["name"],"hull":target["hull"],"source":target["source"],"comparison":use_current,
-            "basis":fingerprint(current) if use_current else None,"rows":reviews,"entries":items,
+            "basis":basis,"historical":bool(use_current and historical),"rows":reviews,"entries":items,
             "ignored":len(target["rows"])-len(reviews)}
 
 
@@ -325,3 +335,95 @@ def write_library(path,value,expected):
     finally:
         if temp is not None and temp.exists():temp.unlink()
     return checked
+
+def fleet_path(root,owner):
+    return Path(root)/("engineering-fleet-"+sha256(owner.strip().casefold().encode("utf-8")).hexdigest()+".json")
+
+def validated_fleet_entry(value):
+    if not isinstance(value,dict) or set(value)!={"shipId","hull","name","timestamp","rows"}:
+        raise ValueError("Invalid fleet observation")
+    if type(value["shipId"]) is not int or not 0<value["shipId"]<2**53 or not instant(value["timestamp"]):
+        raise ValueError("Invalid fleet observation identity or time")
+    target=validated_target({"exact":True,"source":"Loadout JSON",**{k:value[k] for k in ("hull","name","rows")}})
+    return {"shipId":value["shipId"],"timestamp":value["timestamp"],**{k:target[k] for k in ("hull","name","rows")}}
+
+def validated_fleet(value):
+    if not isinstance(value,dict) or set(value)!={"schema","ships"} or type(value["schema"]) is not int or value["schema"]!=1:
+        raise ValueError("Invalid fleet archive")
+    if not isinstance(value["ships"],list) or len(value["ships"])>MAX_FLEET:raise ValueError("Invalid fleet size")
+    ships=[validated_fleet_entry(x) for x in value["ships"]]
+    if len({s["shipId"] for s in ships})!=len(ships):raise ValueError("Duplicate ship identity")
+    return {"schema":1,"ships":ships}
+
+def read_fleet(path):
+    try:
+        with path.open("rb") as stream:raw=stream.read(MAX_FLEET_BYTES+1)
+    except FileNotFoundError:return {"schema":1,"ships":[]}
+    if len(raw)>MAX_FLEET_BYTES:raise ValueError("Fleet archive too large")
+    return validated_fleet(json.loads(raw,object_pairs_hook=unique_object,parse_constant=reject_nonfinite))
+
+def write_fleet(path,value,expected):
+    checked=validated_fleet(value)
+    raw=json.dumps(checked,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+    if len(raw)>MAX_FLEET_BYTES:raise ValueError("Fleet archive too large")
+    path.parent.mkdir(parents=True,exist_ok=True);temp=None
+    try:
+        with NamedTemporaryFile(dir=path.parent,prefix=path.name+".",delete=False) as stream:
+            temp=Path(stream.name);stream.write(raw);stream.flush();os.fsync(stream.fileno())
+        if read_fleet(path)!=expected:raise ValueError("Fleet archive changed; reopen Engineering")
+        os.replace(temp,path)
+    finally:
+        if temp is not None and temp.exists():temp.unlink()
+    return checked
+
+class FleetArchive:
+    """Commander-local last observations, never a ship roster or live evidence."""
+    def __init__(self,root):
+        self.root=root;self.identity=None;self.data=None;self.error=False;self._last=None
+    def sync(self,identity):
+        if identity==self.identity:return
+        self.identity=identity;self.data=None;self.error=False;self._last=None
+        if identity:
+            try:self.data=read_fleet(fleet_path(self.root,identity[1]))
+            except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):self.error=True
+    def _write(self,data):
+        if self.error or self.data is None or not self.identity:raise ValueError("Fleet archive unavailable")
+        try:self.data=write_fleet(fleet_path(self.root,self.identity[1]),data,self.data)
+        except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):
+            self.error=True
+            raise ValueError("Fleet archive could not be changed; reopen Engineering")
+    def observe(self,current):
+        # Caller supplies only a scoped, qualified live snapshot from the
+        # journal reader. No planned build or historical record can enter here.
+        if self.error or self.data is None or not isinstance(current,dict) or current.get("status")!="ready" or current==self._last:return
+        try:
+            value=validated_fleet_entry({k:current[k] for k in ("shipId","hull","name","timestamp","rows")})
+        except (KeyError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):return
+        self._last=deepcopy(current)
+        prior=next((s for s in self.data["ships"] if s["shipId"]==value["shipId"]),None)
+        if prior==value or prior and instant(prior["timestamp"])>instant(value["timestamp"]):return
+        if prior is None and len(self.data["ships"])>=MAX_FLEET:return
+        data=deepcopy(self.data)
+        data["ships"]=[s for s in data["ships"] if s["shipId"]!=value["shipId"]]+[value]
+        try:self._write(data)
+        except ValueError:pass
+    def get(self,ship):
+        if self.error or self.data is None:return None
+        value=next((s for s in self.data["ships"] if s["shipId"]==ship),None)
+        # Never give archival evidence status="ready", including for active ships.
+        return {"status":"historical",**deepcopy(value)} if value else None
+    def remove(self,ship,expected):
+        value=self.get(ship)
+        if value is None or historical_fingerprint(value)!=expected:raise ValueError("Fleet observation changed")
+        data=deepcopy(self.data);data["ships"]=[s for s in data["ships"] if s["shipId"]!=ship]
+        self._write(data);self._last=None
+    def project(self,page,selected):
+        ships=[] if self.error or self.data is None else sorted(self.data["ships"],key=lambda s:(instant(s["timestamp"]),s["shipId"]),reverse=True)
+        page=min(page,max(0,(len(ships)-1)//FLEET_PAGE))
+        def meta(s):
+            return {k:s[k] for k in ("shipId","hull","name","timestamp")}
+        selected_value=self.get(selected)
+        return {"ships":[meta(s) for s in ships[page*FLEET_PAGE:(page+1)*FLEET_PAGE]],
+                "page":page,"total":len(ships),"more":(page+1)*FLEET_PAGE<len(ships),
+                "limit":MAX_FLEET,"error":self.error,
+                "selected":{**meta(selected_value),"fingerprint":historical_fingerprint(selected_value)} if selected_value else None}

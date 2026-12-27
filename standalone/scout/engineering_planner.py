@@ -18,7 +18,8 @@ from engineer_assignment import static_directory,tasks,task_id,engineer_id,assig
 from engineer_route import preview as route_preview,context_key as route_context
 from engineering_trip import ActiveTrip
 from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHIP_PAGE,
-                              validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS)
+                              validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
+                              FleetArchive,historical_fingerprint)
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -141,7 +142,7 @@ def validate_request(v):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
-    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh")
+    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove")
     if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode")+trip_kinds+ship_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
@@ -150,6 +151,7 @@ def validate_request(v):
            "trip_skip":{"trip","tripRevision","stop"},"trip_restore":{"trip","tripRevision","stop"},
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
            "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
+           "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
@@ -172,6 +174,12 @@ def validate_request(v):
     if "build" in extra:
         if not identifier(v["build"]):raise ValueError("saved build identity")
         r["build"]=v["build"]
+    if "ship" in extra:
+        if v["ship"] is None and kind=="ship_fleet_select":r["ship"]=None
+        else:r["ship"]=number(v["ship"],1,MAX_REVISION)
+    if "fingerprint" in extra:
+        if not isinstance(v["fingerprint"],str) or not re.fullmatch(r"[a-f0-9]{64}",v["fingerprint"]):raise ValueError("Fleet observation identity")
+        r["fingerprint"]=v["fingerprint"]
     if kind in trip_kinds:
         if v["trip"] is None:
             if kind!="trip_activate":raise ValueError("trip identity")
@@ -264,22 +272,24 @@ class EngineeringWorkspace:
         self._cached=None;self._cache_inputs=None
         self._assignment_cache=None;self._assignment_inputs=None
         self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
-        self.trip=ActiveTrip(self.root);self.mode="planner"
+        self.trip=ActiveTrip(self.root);self.fleet=FleetArchive(self.root);self.mode="planner"
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
         self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
+        self._fleet_selected=None;self._fleet_page=0
     def invalidate(self):
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
         self._assignment_cache=self._assignment_inputs=None
         self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
-        self.trip.sync(None);self.mode="planner"
+        self.trip.sync(None);self.fleet.sync(None);self.mode="planner"
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
         self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
+        self._fleet_selected=None;self._fleet_page=0
     def synchronize(self,identity):
         if identity==self.identity:return
         self.invalidate()
         if not identity:return
-        self.identity=identity;self.token=secrets.token_hex(16);self.trip.sync(identity)
+        self.identity=identity;self.token=secrets.token_hex(16);self.trip.sync(identity);self.fleet.sync(identity)
         if self.trip.trip is not None or self.trip.error:self.mode="trip"
         try:self.store=read_store(owner_path(self.root,identity[1]))
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError):self.error=True
@@ -287,9 +297,16 @@ class EngineeringWorkspace:
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):self._ship_library_error=True
     def _clear_ship_preview(self):
         self._ship_preview=self._ship_target=self._ship_saved_id=self._ship_token=None;self._ship_page=0
+    def _baseline(self,current):
+        return current if self._fleet_selected is None else self.fleet.get(self._fleet_selected)
+    def _comparison_stale(self,preview,current):
+        if not preview["comparison"]:return False
+        baseline=self._baseline(current)
+        digest=historical_fingerprint(baseline) if preview.get("historical") else fingerprint(baseline)
+        return preview["basis"]!=digest
     def _preview_ship(self,target,current,compare,saved_id=None):
         target=validated_target(target)
-        preview=compare_build(target,current,compare)
+        preview=compare_build(target,self._baseline(current),compare,historical=self._fleet_selected is not None)
         preview["entries"]=[validate_entry(e) for e in preview["entries"]]
         self._ship_target=target;self._ship_preview=preview;self._ship_token=secrets.token_hex(16)
         self._ship_saved_id=saved_id;self._ship_page=0
@@ -336,6 +353,18 @@ class EngineeringWorkspace:
                     except (ValueError,TypeError,RecursionError,UnicodeError,OverflowError) as exc:
                         self.result={"sequence":r["sequence"],"ok":False,"message":clean(str(exc) or "Invalid build export",150)};return False
                     message="Build preview ready; no wishlist has been changed"
+                elif kind=="ship_fleet_select":
+                    if r["ship"] is not None and self.fleet.get(r["ship"]) is None:raise ValueError("Fleet observation unavailable")
+                    self._fleet_selected=r["ship"];self._ship_page=0
+                    message="Historical loadout selected; compare for review only" if r["ship"] is not None else "Current verified loadout selected"
+                elif kind=="ship_fleet_page":
+                    self._fleet_page=r["page"];message="Fleet page loaded"
+                elif kind=="ship_fleet_remove":
+                    if isinstance(current,dict) and current.get("status")=="ready" and current.get("shipId")==r["ship"]:
+                        raise ValueError("Cannot remove the currently observed ship")
+                    self.fleet.remove(r["ship"],r["fingerprint"])
+                    if self._fleet_selected==r["ship"]:self._fleet_selected=None;self._ship_page=0
+                    message="Historical observation removed; saved targets and wishlists are unchanged"
                 elif kind=="ship_save":
                     if not self._ship_target or self._ship_token!=r["preview"]:raise ValueError("Build preview changed")
                     if self._ship_library_error or self._ship_library is None:raise ValueError("Saved builds unavailable")
@@ -357,14 +386,15 @@ class EngineeringWorkspace:
                     if self._ship_saved_id==r["build"]:self._ship_saved_id=None
                     message="Saved target removed; existing wishlists are unchanged"
                 elif kind=="ship_clear":
-                    self._clear_ship_preview();message="Returned to observed ship"
+                    self._clear_ship_preview();message="Returned to selected loadout"
                 elif kind=="ship_page":
                     self._ship_page=r["page"];message="Page loaded"
                 else:
                     preview=self._ship_preview
-                    if not preview or self._ship_token!=r["preview"] or (
-                        preview["comparison"] and preview["basis"]!=fingerprint(current)):
+                    if not preview or self._ship_token!=r["preview"] or self._comparison_stale(preview,current):
                         raise ValueError("Build preview changed")
+                    if preview.get("historical"):
+                        self.result={"sequence":r["sequence"],"ok":False,"message":"Historical comparison is review only. Recalculate against the verified current ship or without credit."};return False
                     entries=preview["entries"];count=(len(entries)+MAX_ENTRIES-1)//MAX_ENTRIES
                     if not count or len(self.store["plans"])+count>MAX_PLANS:
                         raise ValueError("No work to import or wishlist capacity reached")
@@ -443,6 +473,9 @@ class EngineeringWorkspace:
     def trip_hud_view(self,identity,snapshot):
         self.synchronize(identity)
         if not identity:return None
+        # Record only a ready current-loadout projection during a qualified
+        # live poll, even if the Engineering view is closed.
+        self.fleet.observe((snapshot or {}).get("shipEngineering"))
         self.trip.observe(snapshot)
         return self.trip.project(snapshot,hud=True)
     def view(self,identity,snapshot):
@@ -456,14 +489,17 @@ class EngineeringWorkspace:
             snap=(snapshot or {}).get("shipEngineering")
             current=snap if isinstance(snap,dict) and snap.get("status")=="ready" else None
             preview=self._ship_preview
-            rows=preview["rows"] if preview else (current["rows"] if current else [])
+            baseline=self._baseline(current)
+            rows=preview["rows"] if preview else (baseline["rows"] if baseline else [])
+            fleet=self.fleet.project(self._fleet_page,self._fleet_selected)
+            self._fleet_page=fleet["page"];fleet["selectedShipId"]=self._fleet_selected
             page=min(self._ship_page,max(0,(len(rows)-1)//SHIP_PAGE));self._ship_page=page
             trip=self.trip.project(snapshot)
             summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
             ship={"status":snap.get("status","waiting") if isinstance(snap,dict) else "waiting",
                   "current":{k:current[k] for k in ("hull","name","timestamp","shipId")} if current else None,
                   "rows":rows[page*SHIP_PAGE:(page+1)*SHIP_PAGE],"page":page,"total":len(rows),"more":(page+1)*SHIP_PAGE<len(rows),
-                  "preview":None,"slotsAvailable":MAX_PLANS-len(data["plans"]),
+                  "preview":None,"slotsAvailable":MAX_PLANS-len(data["plans"]),"fleet":fleet,
                   "savedBuilds":[{"id":b["id"],"name":b["target"]["name"],"hull":b["target"]["hull"],
                                   "source":b["target"]["source"],"exact":b["target"]["exact"]}
                                  for b in (self._ship_library or {}).get("builds",[])],
@@ -476,7 +512,8 @@ class EngineeringWorkspace:
                     complete=sum(r["state"]=="complete" for r in rows),
                     review=sum(r["state"]=="review" for r in rows),
                     wishlistCount=(count+MAX_ENTRIES-1)//MAX_ENTRIES,
-                    stale=preview["comparison"] and preview["basis"]!=fingerprint(current))
+                    historical=preview.get("historical",False),
+                    stale=self._comparison_stale(preview,current))
             return {"status":"ready","mode":"ship","scope":self.token,"revision":data["revision"],"owner":identity[1],
                     "active":data["active"],"result":self.result,"trip":summary,"ship":ship}
         if self.mode=="trip":
