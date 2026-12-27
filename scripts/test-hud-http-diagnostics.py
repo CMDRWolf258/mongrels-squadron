@@ -314,6 +314,54 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.assertEqual(restarted.mining_status_snapshot()["centersSource"], "central")
         self.assertEqual(restarted.mining_centers[0]["id"], 92)
 
+    def test_stationary_surface_capture_and_disagreement_fail_closed(self):
+        # The dashboard is expired, but direct surface capture still proves
+        # this unchanged location belongs to the currently qualified session.
+        system={"name":"Diaba","address":"123"}
+        fix={"bodyName":"Diaba A 1","systemAddress":"123","hasLatLong":True,
+             "latitude":-25.2,"longitude":93.1,"planetRadius":1000000,
+             "surfaceObservedAt":"2026-10-01T12:00:00Z"}
+        state={"system":system,"commander":"Synthetic","sessionId":"a"*32,
+               "status":None,"surfaceDisplay":fix,"surfaceMining":fix}
+        self.app.snapshot=hud.ScoutSnapshot(state,True,"")
+        self.app.last_scout_success_monotonic=hud.time.monotonic()
+        with patch.object(self.app,"_read_scout_state",return_value=state) as read:
+            report=self.app.report_deposit("Monazite",2,"Test",signal=4)
+            center=self.app.set_site_center(4)
+        self.assertEqual(read.call_count,2)
+        self.assertEqual(report["site"]["body"],"Diaba A 1")
+        self.assertEqual(center["latitude"],-25.2)
+        self.assertEqual(len(self.app.store.data["localMiningDeposits"]),1)
+        before=json.loads(json.dumps(self.app.store.data))
+        for candidate in ({**state,"surfaceMining":None},
+                          {**state,"surfaceMining":{**fix,"bodyName":"Diaba A 2"}},
+                          {**state,"surfaceMining":{**fix,"systemAddress":"999"}},
+                          {**state,"commander":"Other"},
+                          {**state,"sessionId":"b"*32},
+                          {**state,"system":{"name":"Elsewhere","address":"999"}}):
+            with self.subTest(candidate=candidate),patch.object(self.app,"_read_scout_state",return_value=candidate):
+                with self.assertRaises(ValueError):
+                    self.app.report_deposit("Monazite",2,"Rejected",signal=4)
+                with self.assertRaises(ValueError):
+                    self.app.set_site_center(4)
+                self.assertEqual(self.app.store.data,before)
+        # Current direct capture can recover from a momentary display rewrite
+        # without the post-save selection trying to use a now-empty snapshot.
+        self.app.snapshot=hud.ScoutSnapshot({**state,"surfaceDisplay":None,"surfaceMining":None},True,"")
+        with patch.object(self.app,"_read_scout_state",return_value=state):
+            result=self.app.report_deposit("Rutile",1,"Recovered",signal=4)
+        self.assertEqual(result["site"]["body"],fix["bodyName"])
+        # Central archive writes also use the captured fix, not expired status.
+        central_fix={**fix,"bodyName":hud.TEN16_SYSTEM+" 7 b","systemAddress":hud.TEN16_ID64,
+                     "latitude":CENTER["latitude"],"longitude":CENTER["longitude"]}
+        central={**state,"system":STATE["system"],"surfaceMining":central_fix,"surfaceDisplay":central_fix}
+        self.app.snapshot=hud.ScoutSnapshot(central,True,"")
+        with patch.object(self.app,"_read_scout_state",return_value=central),patch.object(hud,"request_scout_json",return_value={"ok":True,"center":CENTER}) as send:
+            self.app.set_site_center(10)
+        payload=json.loads(send.call_args.args[0].data)
+        self.assertEqual(payload["body"],"7b")
+        self.assertEqual(payload["latitude"],CENTER["latitude"])
+
     def test_missing_or_invalid_canonical_center_never_becomes_local_success(self):
         self.app.mining_centers = [dict(CENTER)]
         before_store = json.loads(json.dumps(self.app.store.data))

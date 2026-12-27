@@ -43,8 +43,8 @@ MAX_BODY=3*1024*1024
 SURFACE_FIELDS=("latitude","longitude","heading","altitude","planetRadius")
 SURFACE_GRACE=.65
 
-def surface_scope(snapshot,state,directory):
-    """Qualify a stationary display fix without extending flight authority."""
+def surface_scope(snapshot,state,directory,previous=None):
+    """Qualify a surface scope, retaining identity across partial file writes only."""
     if directory is None or not state:
         return None
     system=state["system"]
@@ -55,13 +55,23 @@ def surface_scope(snapshot,state,directory):
     invalidated=stamp(hud.get("dashboardInvalidatedAt"))
     surface_boundary=stamp(hud.get("surfaceInvalidatedAt")) or loaded
     when=stamp(dashboard.get("timestamp"))
-    if (dashboard.get("status")!="observed" or not loaded or not invalidated or not when
-            or when<max(loaded,invalidated,surface_boundary) or when>datetime.now(timezone.utc)
-            or not system.get("address") or not system.get("name")
+    if not loaded or not invalidated or not system.get("address") or not system.get("name"):
+        return None
+    boundary=max(loaded,invalidated,surface_boundary)
+    prefix=(Path(directory),state["sessionId"],state["commander"],hud.get("epoch"),system["address"])
+    suffix=(state["ship"].get("shipId"),boundary)
+    if dashboard.get("status") in ("changing","invalid","unavailable","missing"):
+        # The read-side grace is bounded independently. A transient journal-poll
+        # file read should not drop identity while the fast reader still has a
+        # qualified fix. A new epoch, system, ship or boundary never inherits it.
+        if (previous and previous[:5]==prefix and previous[6:]==suffix
+                and previous[5].startswith((system["name"]+" ").casefold())):
+            return previous
+        return None
+    if (dashboard.get("status")!="observed" or not when or when<boundary or when>datetime.now(timezone.utc)
             or not isinstance(body,str) or not body.casefold().startswith((system["name"]+" ").casefold())):
         return None
-    return (Path(directory),state["sessionId"],state["commander"],hud.get("epoch"),
-            system["address"],body.casefold(),state["ship"].get("shipId"),max(loaded,invalidated,surface_boundary))
+    return (*prefix,body.casefold(),*suffix)
 
 
 def surface_display(source,scope,now):
@@ -540,7 +550,7 @@ class HudBridge:
                     (state.get("sessionId"),state.get("commander")) !=
                     (self.state.get("sessionId"),self.state.get("commander"))):
                 self.hud_receipt=None
-            self.surface_scope=surface_scope(snapshot,state,surface_directory)
+            self.surface_scope=surface_scope(snapshot,state,surface_directory,self.surface_scope)
             self.state=state
             self.material_view=(snapshot.get("materialInventory") if state is not None else None)
             self.odyssey_view=(snapshot.get("odysseyInventory") if state is not None else None)
@@ -636,10 +646,11 @@ class HudBridge:
                 age=self.clock()-self.published if self.published is not None else None
             if scope is not None and base is not None and age is not None and 0<=age<=MAX_AGE:
                 source=status_snapshot(scope[0])
+                direct=source.get("status")=="observed"
                 observed=self.clock()
                 if source.get("status")=="observed":
                     self.surface_sample=(scope,observed,source)
-                elif (source.get("status") in ("changing","invalid","unavailable")
+                elif (source.get("status") in ("changing","invalid","unavailable","missing")
                         and self.surface_sample is not None and self.surface_sample[0]==scope
                         and 0<=observed-self.surface_sample[1]<=SURFACE_GRACE):
                     # A partial game file rewrite must not rewind the pointer.
@@ -654,14 +665,19 @@ class HudBridge:
                     if (scope==self.surface_scope and base is not None and age is not None
                             and 0<=age<=MAX_AGE):
                         now=datetime.now(timezone.utc)
-                        base={**base,"surfaceDisplay":surface_display(source,scope,now),
+                        display=surface_display(source,scope,now)
+                        # Mining is an explicit current-file capture, not a
+                        # refreshed flight status. Never authorize a write
+                        # from a retained display sample or a jump/dock state.
+                        mining=display if direct and not source.get("Flags",0)&((1<<0)|(1<<4)|(1<<30)) else None
+                        base={**base,"surfaceDisplay":display,"surfaceMining":mining,
                               "status":surface_status(base["status"],source,scope,now) if base.get("status") else None}
                     else:
                         self.surface_sample=None
             else:
                 self.surface_sample=None
             if base is not None and "surfaceDisplay" not in base:
-                base={**base,"surfaceDisplay":None}
+                base={**base,"surfaceDisplay":None,"surfaceMining":None}
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
             return base,age

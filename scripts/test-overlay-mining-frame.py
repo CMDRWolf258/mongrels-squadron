@@ -213,3 +213,35 @@ assert not panel.widget.visible
 panel.page.callback(render)
 assert not panel.widget.visible
 print("Actual mining render callback: ghost opacity, active opacity, and late manual-hide callback passed")
+
+from qt_live_utility import MiningIntelPanel
+intel=MiningIntelPanel.__new__(MiningIntelPanel)
+intel.widget=Widget();intel.page=Page()
+intel.loaded=True;intel.pending=False;intel.started=0;intel.last=None
+intel.body=None;intel.ghost=False;intel.presentation_allowed=False;intel.base_opacity=.8
+intel.view=SimpleNamespace(zoomFactor=lambda:1.)
+intel.report=lambda **kw:None
+intel.shutdown=lambda *args: (_ for _ in ()).throw(AssertionError(args))
+intel.fit_frame=lambda observed:True
+intel.box=box
+data={"body":CENTRAL_SYSTEM+" 7 b","signal":10,"total":1,
+      "rows":[{"commodity":"Monazite","selected":True,"preferred":False,"rigs":2,"distance":100}]}
+initial={"schema":1,"connected":True,"currentSystem":CENTRAL_SYSTEM,"presentationPanels":["miningIntel"],"miningIntel":data}
+box.frame=initial
+def intel_render():
+    return json.dumps({**intel.model(box.frame),"fits":True})
+intel.tick(box.frame);intel.page.callback(intel_render())
+assert intel.widget.visible and not intel.ghost
+for n in range(101,121):
+    box.frame={**initial,"miningIntel":{**data,"rows":[{**data["rows"][0],"distance":n}]}}
+    intel.tick(box.frame);render=intel_render()
+    # Another movement update lands before the renderer ack.
+    box.frame={**initial,"miningIntel":{**data,"rows":[{**data["rows"][0],"distance":n+1}]}}
+    intel.page.callback(render)
+    assert intel.widget.visible and not intel.ghost and intel.widget.opacity==.8
+# New site and manual hide must not reveal the old active render.
+intel.tick(box.frame);render=intel_render()
+box.frame={**initial,"presentationPanels":[]}
+intel.page.callback(render)
+assert not intel.widget.visible
+print("Mining intel asynchronous distance refresh remains visible; permission invalidation clears the old render")

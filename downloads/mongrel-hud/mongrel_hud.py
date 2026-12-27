@@ -9245,7 +9245,7 @@ class MongrelHudApp:
 
     def sites_for_current_body(self, state=None) -> list[dict[str, Any]]:
         state = state if isinstance(state,dict) else self.scout_state()
-        if isinstance(state.get("surfaceDisplay"),dict):
+        if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
@@ -9303,7 +9303,7 @@ class MongrelHudApp:
 
     def centers_for_current_body(self, state=None) -> list[dict[str, Any]]:
         state = state if isinstance(state,dict) else self.scout_state()
-        if isinstance(state.get("surfaceDisplay"),dict):
+        if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         if not self._in_ten16(state):
             scope = local_mining_scope(state)
@@ -9366,7 +9366,7 @@ class MongrelHudApp:
     def _mining_selection(self, state=None) -> tuple[int, int]:
         """Keep 10-16's legacy selection and separate other system/body picks."""
         state = state if isinstance(state,dict) else self.scout_state()
-        if isinstance(state.get("surfaceDisplay"),dict):
+        if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
             if self._in_ten16(state):
@@ -9384,9 +9384,9 @@ class MongrelHudApp:
             return (signal, site_id)
 
     def _select_mining(self, *, signal: int | None = None,
-                       site_id: int | None = None, explicit: bool = False) -> None:
-        state = self.scout_state()
-        if isinstance(state.get("surfaceDisplay"),dict):
+                       site_id: int | None = None, explicit: bool = False, state=None) -> None:
+        state = state if isinstance(state,dict) else self.scout_state()
+        if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
             if self._in_ten16(state):
@@ -9906,11 +9906,57 @@ class MongrelHudApp:
                 "shared": status in {"approved", "existing", "saved"},
                 "message": "Archive acknowledged the saved record; local copy retained."}
 
+    def mining_capture_state(self) -> dict[str, Any]:
+        """Capture a fresh, journal-scoped surface fix for an explicit save.
+
+        Older Scout versions use the existing fresh status contract. New Scout
+        exposes direct-file mining evidence separately from retained display
+        coordinates, so parked SRVs do not lose the ability to save a point.
+        """
+        previous=self.scout_state()
+        if "surfaceMining" not in previous:
+            return previous
+        try:
+            current=self._read_scout_state()
+        except (OSError,ValueError,TimeoutError,http.client.HTTPException):
+            raise ValueError("surface_location_not_verified") from None
+        def identity(v):
+            return (v.get("sessionId"),v.get("commander"),str((v.get("system") or {}).get("address") or ""))
+        if identity(current)!=identity(previous) or not all(identity(current)):
+            raise ValueError("surface_location_changed")
+        fix=current.get("surfaceMining")
+        if not isinstance(fix,dict) or fix.get("hasLatLong") is not True:
+            raise ValueError("surface_location_not_verified")
+        scope=local_mining_scope({**current,"status":fix})
+        if (not scope or str(fix.get("systemAddress") or "")!=scope["systemAddress"]):
+            raise ValueError("surface_body_identity_unavailable")
+        prior=previous.get("surfaceDisplay")
+        if isinstance(prior,dict) and str(prior.get("bodyName") or "").casefold()!=scope["bodyName"].casefold():
+            raise ValueError("surface_location_changed")
+        # Reject a concurrent scope change in the background poll.
+        with self.lock:
+            if not self.snapshot.connected or identity(self.snapshot.data)!=identity(current):
+                raise ValueError("surface_location_changed")
+            latest=self.snapshot.data.get("surfaceDisplay")
+            if isinstance(latest,dict) and str(latest.get("bodyName") or "").casefold()!=scope["bodyName"].casefold():
+                raise ValueError("surface_location_changed")
+        state={**current,"status":fix,"surfaceDisplay":fix}
+        local_mining_point(state) # same coordinate/identity checks in both systems
+        return state
+
+    def mining_capture_signal(self,state,signal):
+        if signal:
+            return int(signal)
+        rows=self.sites_for_current_body(state)+self.centers_for_current_body(state)
+        valid={int(row.get("signal") or 0) for row in rows if int(row.get("signal") or 0)>0}
+        selected,_=self._mining_selection(state)
+        return selected if selected in valid else next(iter(valid)) if len(valid)==1 else 0
+
     def set_site_center(self, site_number: int, commodity: str = "") -> dict[str, Any]:
         signal = int(site_number)
         if signal < 1:
             raise ValueError("invalid_signal")
-        state = self.scout_state()
+        state = self.mining_capture_state()
         if not self._in_ten16(state):
             if signal > 999:
                 raise ValueError("invalid_signal")
@@ -9949,7 +9995,7 @@ class MongrelHudApp:
                     if old_sync is not None: self.store.data["personalMiningSync"]=old_sync
                     raise
             if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
-            self._select_mining(signal=signal, site_id=0)
+            self._select_mining(signal=signal, site_id=0,state=state)
             return saved
         status = state.get("status") or {}
         system = state.get("system") or {}
@@ -10080,11 +10126,11 @@ class MongrelHudApp:
             raise ValueError("commodity_required")
         if not 0 <= int(rigs) <= 100:
             raise ValueError("invalid_rig_count")
-        state = self.scout_state()
+        state = self.mining_capture_state()
         if not self._in_ten16(state):
             point = local_mining_point(state)
             scope = point["scope"]
-            chosen_signal = int(signal or self.active_location_signal() or 0)
+            chosen_signal = self.mining_capture_signal(state,signal)
             if chosen_signal < 1 or chosen_signal > 999:
                 raise ValueError("signal_required")
             if not 1 <= int(rigs) <= 7:
@@ -10128,7 +10174,7 @@ class MongrelHudApp:
                     if old_sync is not None: self.store.data["personalMiningSync"]=old_sync
                     raise
             if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
-            self._select_mining(signal=chosen_signal, site_id=int(saved["id"]))
+            self._select_mining(signal=chosen_signal, site_id=int(saved["id"]),state=state)
             return {
                 "ok": True, "status": "archive_queued" if saved.get("archiveSyncState") else "duplicate_review_local" if duplicate else "saved_local",
                 "site": saved, "duplicate": duplicate, "nearestMatch": nearest,
@@ -10143,7 +10189,7 @@ class MongrelHudApp:
         body = short_body_name(state)
         if lat is None or lon is None or not body:
             raise ValueError("surface_position_unavailable")
-        chosen_signal = int(signal or self.active_location_signal() or 0)
+        chosen_signal = self.mining_capture_signal(state,signal)
         if chosen_signal < 1:
             raise ValueError("signal_required")
         payload = {
