@@ -185,6 +185,169 @@ def verify_states(page, data):
     assert fuel.locator(".metric").inner_text() == "—" and fuel.locator(".dial strong").inner_text() == "—"
 
 
+def comms_fixture():
+    data = fixture()
+    data["connections"] = {
+        "websiteSaved": True, "websiteVerified": True, "ravenSaved": True,
+        "hudConnected": True, "hudApplicationChannel": "advanced",
+        "hudApplicationMessage": "Ready for explicit launch / reuse",
+        "feedMessage": "Squadron data refreshed.", "feed": {
+            "generatedAt": "2026-12-27T19:20:00Z", "sections": [
+                {"name": "Mission Control", "count": 1, "omitted": 0, "rows": [
+                    {"title": "Construction supply run", "system": "Synthetic system",
+                     "current": 125, "target": 250, "priority": "normal"}]}]},
+    }
+    data["controls"] = {
+        "websiteOwned": True, "websiteBusy": False, "websiteCapable": True,
+        "scoutLinkEnabled": True, "scoutLinkAvailable": True,
+        "ravenOwned": True, "ravenCapable": True,
+        "surveyorActive": True, "surveyorAvailable": True, "surveyorBusy": False,
+    }
+    data["reportDetail"] = "Local outbox totals, not current session rewards"
+    for row in data["services"]:
+        row["evidence"] = "2026-12-27 19:23:05 UTC"
+        if row["label"] == "Scout Link":
+            row.update(state="SRV standby", tone="muted",
+                       detail="In SRV; waiting for fresh main-ship telemetry. Resumes automatically.")
+        if row["label"] == "Raven Colonial":
+            row.update(detail="Local writer armed; delivery syncing with Raven")
+    return data
+
+
+def service(data, label, **changes):
+    next(row for row in data["services"] if row["label"] == label).update(changes)
+
+
+def comms_capture(page, data, output, name, width):
+    result = {}
+    for tab in ("Connections", "Reporting"):
+        page.locator(f'#nav [aria-label="{tab}"]').click()
+        render(page, data)
+        page.evaluate("window.scrollTo(0,0)")
+        page.screenshot(path=str(output / f"comms-{name}-{tab.lower()}-{width}.png"),
+                        full_page=True, animations="disabled")
+        result[tab] = page.evaluate("""() => {
+          const y = s => { const n=document.querySelector(s);return n?.getClientRects().length?Math.round(n.getBoundingClientRect().top):null };
+          return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+              height:document.documentElement.scrollHeight,controlsY:y('#reporting-controls'),feedY:y('#squadron-feed'),
+              queueY:y('#report-queue')??y('#page-cards')};
+        }""")
+    return result
+
+
+def verify_comms(page, data):
+    tabs = page.locator("#nav")
+    tabs.locator('[aria-label="Connections"]').click()
+    render(page, data)
+    for name in ("Journal", "HUD bridge", "Squadron feed", "Website reporting", "Scout Link", "Raven Colonial", "Surveyor"):
+        assert page.locator(f'#other [data-service="{name}"]').count() == 1
+        assert page.locator(f'#other [data-service="{name}"]').is_visible()
+    link = page.locator('#reporting-controls [data-service="Scout Link"]')
+    website = page.locator('#reporting-controls [data-service="Website reporting"]')
+    raven = page.locator('#reporting-controls [data-service="Raven Colonial"]')
+    assert link.locator(".status").inner_text() == "SRV standby"
+    assert link.locator(".status").get_attribute("data-tone") == "muted"
+    assert "Resumes automatically" in link.inner_text()
+    assert "Delivery syncing" in raven.inner_text()
+    assert website.locator('[data-action="reporting_stop"]').is_enabled()
+    assert link.locator('[data-action="scout_link_off"]').is_enabled()
+    assert raven.locator('[data-action="raven_stop"]').is_enabled()
+    assert page.locator("#squadron-feed").is_visible()
+    assert "Construction supply run" in page.locator("#feed-records").inner_text()
+    assert not page.locator("#report-queue").is_visible()
+    assert page.locator("#recovery-list .card").count() == 0
+    assert not page.locator("#service-recovery").evaluate("(e)=>e.open")
+    page.evaluate("""() => {
+      window.originalComms = {
+        journal:document.querySelector('#setup-grid [data-service="Journal"]'),
+        verify:document.querySelector('#verify-website'),
+        stop:document.querySelector('[data-action="reporting_stop"]'),
+        link:document.querySelector('#reporting-controls [data-service="Scout Link"]'),
+        raven:document.querySelector('#reporting-controls [data-service="Raven Colonial"]')
+      }
+    }""")
+    page.locator("#verify-website").focus()
+    heartbeat = copy.deepcopy(data)
+    for row in heartbeat["services"]:
+        row["evidence"] = "2026-12-27 19:23:06 UTC"
+    heartbeat["connections"]["sequence"] = 2
+    render(page, heartbeat)
+    assert page.evaluate("""() => originalComms.journal===document.querySelector('#setup-grid [data-service="Journal"]') &&
+      originalComms.verify===document.querySelector('#verify-website') &&
+      originalComms.stop===document.querySelector('[data-action="reporting_stop"]') &&
+      document.activeElement===originalComms.verify""")
+    assert page.locator("#recovery-list .card").count() == 0
+    page.locator("#service-recovery summary").click()
+    expect(page.locator("#recovery-list .card")).to_have_count(7)
+    assert "2026-12-27 19:23:06 UTC" in page.locator("#recovery-list").inner_text()
+    warn = copy.deepcopy(heartbeat)
+    service(warn, "Raven Colonial", state="Review", tone="warn", detail="Delivery needs review; no replay.")
+    render(page, warn)
+    assert raven.locator(".status").inner_text() == "Review"
+    assert "Delivery needs review" in raven.inner_text()
+    assert page.evaluate("""() => originalComms.link===document.querySelector('#reporting-controls [data-service="Scout Link"]') &&
+      originalComms.stop===document.querySelector('[data-action="reporting_stop"]') &&
+      originalComms.raven!==document.querySelector('#reporting-controls [data-service="Raven Colonial"]')""")
+    # Reporting has independent website, optional ship-link and Raven controls;
+    # mission intelligence stays reachable once, under Connections.
+    tabs.locator('[aria-label="Reporting"]').click()
+    render(page, warn)
+    assert not page.locator("#setup-grid").is_visible()
+    assert not page.locator("#squadron-feed").is_visible()
+    assert not page.locator("#service-recovery").evaluate("(e)=>e.open")
+    assert page.locator("#report-queue").is_visible()
+    assert page.locator("#report-queue-cards .metric").all_inner_texts() == ["0", "0", "42"]
+    warn["queue"].update(pending="2", review="1")
+    service(warn, "Scout Link", state="On-foot standby", tone="muted",
+            detail="On foot. Resumes automatically. Last ship upload needs review.")
+    render(page, warn)
+    assert "On-foot standby" in link.inner_text() and "Last ship upload needs review." in link.inner_text()
+    assert page.locator("#report-queue-cards .metric").all_inner_texts() == ["2", "1", "42"]
+    assert page.locator('#report-queue-cards [data-row-name="Needs review"]').evaluate("(e)=>e.classList.contains('queue-attention')")
+    page.locator("#service-recovery summary").click()
+    expect(page.locator("#recovery-list .card")).to_have_count(3)
+    # Updates lock all reporting buttons and no click sends a request.
+    blocked = copy.deepcopy(warn)
+    blocked["updates"] = {"phase": "draining"}
+    render(page, blocked)
+    assert all(page.locator("#reporting-controls button").evaluate_all("(els)=>els.map(e=>e.disabled)"))
+    assert page.evaluate("window.testRequests.length") == 0
+    render(page, warn)
+    link.locator('[data-action="scout_link_off"]').click()
+    expect(page.locator("#reporting-feedback")).to_have_text("Request sent to Scout.")
+    assert page.evaluate("window.testRequests") == ["scout_link_off"]
+    assert all(page.locator("#reporting-controls button").evaluate_all("(els)=>els.map(e=>e.disabled)"))
+    # Expire the UI's local debounce using a synthetic clock, not server calls.
+    page.evaluate("connectionRequestUntil=0")
+    render(page, warn)
+    inactive = copy.deepcopy(data)
+    inactive["controls"].update(websiteOwned=False, scoutLinkEnabled=False, ravenOwned=False)
+    service(inactive, "Website reporting", state="Not started", tone="muted", detail="Explicit handoff required")
+    service(inactive, "Scout Link", state="Disabled", tone="muted", detail="Optional ship sharing")
+    service(inactive, "Raven Colonial", state="Read-only", tone="muted", detail="Delivery reporting off")
+    render(page, inactive)
+    assert website.locator('[data-action="reporting_start_share"]').is_enabled()
+    assert website.locator('[data-action="reporting_start"]').is_enabled()
+    assert link.locator("button").count() == 0
+    assert raven.locator('[data-action="raven_start"]').is_enabled()
+    inactive["connections"].update(websiteSaved=False, ravenSaved=False)
+    render(page, inactive)
+    assert not website.locator('[data-action="reporting_start_share"]').is_enabled()
+    assert not raven.locator('[data-action="raven_start"]').is_enabled()
+    assert "Delivery key not saved" in raven.inner_text()
+    # No data never keeps a green status or active authority control.
+    empty = frame(None, None, age=None)
+    render(page, empty)
+    assert page.locator('#reporting-controls .status[data-tone="good"]').count() == 0
+    assert all(page.locator("#reporting-controls button").evaluate_all("(els)=>els.map(e=>e.disabled)"))
+    assert page.locator("#report-queue-cards .metric").all_inner_texts() == ["—", "—", "—"]
+    tabs.locator('[aria-label="Connections"]').click()
+    render(page, data)
+    assert page.locator("#service-recovery").evaluate("(e)=>e.open")
+    assert page.locator("#verify-website").is_enabled()
+    assert "Construction supply run" in page.locator("#feed-records").inner_text()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -192,6 +355,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     data = fixture()
+    comms = comms_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -201,6 +365,7 @@ def main():
             if args.baseline:
                 old, errors = load(browser, args.baseline, size, data)
                 item["before"] = capture(old, args.output, f"dashboard-before-{width}")
+                item["commsBefore"] = comms_capture(old, comms, args.output, "before", width)
                 assert not errors, errors
                 old.close()
             page, errors = load(browser, HTML, size, data)
@@ -226,6 +391,15 @@ def main():
             render(page, data)
             if width == 1250:
                 verify_states(page, data)
+            assert not errors, errors
+            item["commsAfter"] = comms_capture(page, comms, args.output, "after", width)
+            for tab, geometry in item["commsAfter"].items():
+                assert geometry["scrollWidth"] <= geometry["viewport"]+2, geometry
+                if args.baseline:
+                    assert geometry["controlsY"] < item["commsBefore"][tab]["controlsY"], item
+            assert item["commsAfter"]["Reporting"]["feedY"] is None
+            if width == 1250:
+                verify_comms(page, comms)
             assert not errors, errors
             page.close()
             results.append(item)
