@@ -693,6 +693,29 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 #axEquipmentCard .module-row strong{flex:none;font-variant-numeric:tabular-nums}
 #combatCargoCard h3,#surveyorBioCard h3{font-size:.78rem;letter-spacing:.065em;color:#aacbd5;margin:16px 0 7px}
 
+#onfootPanel .foot-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+#onfootPanel .foot-metric,#onfootPanel .foot-stock{min-width:0;background:#091b24;border:1px solid #294654;border-radius:9px;padding:10px}
+#onfootPanel .foot-metric>span,#onfootPanel .foot-stock>span{display:block;color:var(--muted);font-size:.83rem}
+#onfootPanel .foot-metric>strong,#onfootPanel .foot-stock>strong{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums;margin:4px 0;overflow-wrap:anywhere}
+#onfootPanel .foot-meter{height:7px;border-radius:6px;overflow:hidden;background:#203744}
+#onfootPanel .foot-meter>span{display:block;height:100%;width:0;background:#53bcd1}
+#onfootPanel .foot-meter.critical>span{background:#ed8468}
+#onfootPanel .foot-warnings{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+#onfootPanel .foot-warning{background:#37251c;border:1px solid #82553c;color:#ffc690;font-weight:700;border-radius:6px;padding:5px 8px;font-size:.8rem}
+#onfootPanel .foot-equipment{display:grid;gap:8px;margin-top:12px}
+#onfootPanel .foot-equipment:empty,#onfootPanel .foot-inventory:empty,#onfootPanel .foot-inventory-note:empty{display:none}
+#onfootPanel .foot-item{min-width:0;padding:10px;background:#091b24;border:1px solid #294654;border-radius:8px}
+#onfootPanel .foot-item-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#onfootPanel .foot-item-heading strong{min-width:0;overflow-wrap:anywhere}
+#onfootPanel .foot-grade{color:#9ee0ed;white-space:nowrap;font-weight:800}
+#onfootPanel .foot-item small{display:block;color:var(--muted);margin-top:4px}
+#onfootPanel .foot-inventory{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+#onfootPanel .foot-inventory-row{align-items:flex-start}
+#onfootPanel .foot-inventory-row small{display:block;color:var(--muted);font-size:.78rem}
+#onfootPanel .foot-inventory-row strong{flex:none;max-width:50%}
+#onfootPanel .foot-mission{color:#ffc690;font-size:.78rem;font-weight:650}
+#onfootPanel .foot-inventory-note{margin:8px 0 0;font-size:.82rem}
+@media(max-width:740px){#onfootPanel .foot-inventory{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .profile-dashboard .profile-fold{border-top:1px solid #2a4855;margin-top:8px;padding:0 0 8px}
 .profile-dashboard .profile-fold>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:47px;padding:9px 2px;color:#b7dce7;font-size:.89rem;font-weight:750;cursor:pointer}
 .profile-dashboard .profile-fold>summary::-webkit-details-marker{display:none}
@@ -1272,14 +1295,41 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </section>
 
   <section id="onfootPanel" class="hidden profile-dashboard">
-    <div class="card">
-      <h2>ON-FOOT STATUS</h2>
-      <div class="big" id="footContext">Waiting for Scout</div>
-      <div class="row"><span>Current system</span><strong id="footSystem">—</strong></div>
-      <div class="row"><span>Body</span><strong id="footBody">—</strong></div>
-      <div class="row"><span>Position</span><strong id="footPosition">—</strong></div>
-      <div class="row"><span>Danger</span><strong id="footDanger">—</strong></div>
-      <div class="row"><span>Observation age</span><strong id="footAge">—</strong></div>
+    <div class="profile-group-grid">
+      <div id="footStatusCard" class="card profile-primary">
+        <div class="top"><h2>ON-FOOT STATUS</h2><button class="action compact-action" id="footStatusOptions" type="button">OVERLAY OPTIONS</button></div>
+        <div class="big" id="footContext">Waiting for Scout</div>
+        <div id="footVitalsDetails" class="hidden">
+          <div class="foot-metrics">
+            <div class="foot-metric"><span>Health</span><strong id="footHealth">—</strong><div class="foot-meter" id="footHealthTrack" role="meter" aria-label="Suit health" aria-valuemin="0" aria-valuemax="100"><span id="footHealthFill"></span></div></div>
+            <div class="foot-metric"><span>Oxygen</span><strong id="footOxygen">—</strong><div class="foot-meter" id="footOxygenTrack" role="meter" aria-label="Suit oxygen" aria-valuemin="0" aria-valuemax="100"><span id="footOxygenFill"></span></div></div>
+          </div>
+          <div class="row"><span>Temperature</span><strong id="footTemperature">—</strong></div>
+          <div class="row"><span>Gravity</span><strong id="footGravity">—</strong></div>
+          <div class="row"><span>Atmosphere</span><strong id="footAtmosphere">—</strong></div>
+          <div class="row"><span>Selected weapon</span><strong id="footSelectedWeapon">—</strong></div>
+          <div class="foot-warnings" id="footWarnings"></div>
+        </div>
+        <div class="row"><span>Current system</span><strong id="footSystem">—</strong></div>
+        <div class="row"><span>Body</span><strong id="footBody">—</strong></div>
+        <div class="row"><span>Position</span><strong id="footPosition">—</strong></div>
+        <div class="row"><span>Danger</span><strong id="footDanger">—</strong></div>
+        <div class="row"><span>Observation age</span><strong id="footAge">—</strong></div>
+      </div>
+      <div id="footEquipmentCard" class="card profile-primary">
+        <div class="top"><h2>ON-FOOT EQUIPMENT</h2><button class="action compact-action" id="footEquipmentOptions" type="button">OVERLAY OPTIONS</button></div>
+        <div class="big" id="footLoadout">Waiting for loadout</div>
+        <div class="status" id="footEquipmentStatus">Awaiting verified active equipment.</div>
+        <div class="foot-equipment" id="footEquipmentRows"></div>
+      </div>
+      <div id="footBackpackCard" class="card profile-wide profile-primary">
+        <div class="top"><h2>ON-FOOT BACKPACK</h2><button class="action compact-action" id="footBackpackOptions" type="button">OVERLAY OPTIONS</button></div>
+        <div class="big" id="footBackpackTotal">Waiting for backpack</div>
+        <div class="status" id="footBackpackStatus">Awaiting current carried inventory.</div>
+        <div class="foot-inventory" id="footBackpackCategories"></div>
+        <div id="footBackpackRows"></div>
+        <div class="muted foot-inventory-note" id="footBackpackOmitted"></div>
+      </div>
     </div>
   </section>
   <section id="combatPanel" class="profile-dashboard">
@@ -3717,14 +3767,67 @@ function renderAxDashboard(){
   }).join(""):"";
   if(el("axEquipmentGroups").innerHTML!==html)el("axEquipmentGroups").innerHTML=html;
 }
-function openAxOverlayOptions(){
+function openProfileOverlayOptions(profile,key){
   var cfg=advancedSnapshot();
-  if(!state||state.profile!=="ax"||!cfg||cfg.profile!=="ax"||!advancedControllerReachable)return;
+  if(!state||state.profile!==profile||!cfg||cfg.profile!==profile||!advancedControllerReachable)return;
   el("overlayOptions").open=true;
   advancedShowAll=true;renderAdvancedLayout();
-  var target=el("advancedPanelRows").querySelector('[data-advanced-visible="targetLoadout"]')||el("advancedOverlayCard");
+  var target=el("advancedPanelRows").querySelector('[data-advanced-visible="'+key+'"]')||el("advancedOverlayCard");
   target.scrollIntoView({block:"center",behavior:"auto"});
   if(!target.disabled&&target.focus)target.focus({preventScroll:true});
+}
+function openAxOverlayOptions(){openProfileOverlayOptions("ax","targetLoadout")}
+function renderFootDashboard(){
+  var active=Boolean(state&&state.profile==="onfoot"),online=active&&state.connected===true&&advancedControllerReachable;
+  var dashboard=online&&state.onFootDashboard||{},cfg=advancedSnapshot(),observed=dashboard.state==="OBSERVED";
+  var vitals=observed?dashboard.vitals||{}:{};
+  // Compatibility: the legacy controller gets its prior basic location view,
+  // but the new cards never infer from unqualified raw telemetry.
+  var context={context:online?"Awaiting verified on-foot status":"Scout disconnected",system:"—",body:"—",position:"—",danger:"—",age:"—"};
+  if(online&&!state.onFootDashboard&&!cfg)context=onFootDisplay(state.scout,true,Date.now());
+  if(observed){
+    var pos=dashboard.position||{},seen=(Date.now()-Date.parse(dashboard.observedAt))/1000;
+    context={context:vitals.location||"On foot",system:dashboard.system||"—",body:dashboard.body||"—",position:Number.isFinite(pos.latitude)&&Number.isFinite(pos.longitude)?pos.latitude.toFixed(5)+"°, "+pos.longitude.toFixed(5)+"°":"—",
+      danger:dashboard.danger===true?"Danger reported":dashboard.danger===false?"No danger flag":"—",age:Number.isFinite(seen)&&seen>=0?Math.floor(seen)+" s":"—"};
+  }
+  [["footContext",context.context],["footSystem",context.system],["footBody",context.body],["footPosition",context.position],["footDanger",context.danger],["footAge",context.age]].forEach(row=>setText(el(row[0]),row[1]));
+  el("footVitalsDetails").classList.toggle("hidden",!observed);
+  [["Health","health","lowHealth"],["Oxygen","oxygen","lowOxygen"]].forEach(function(row){
+    var n=vitals[row[1]],known=Number.isFinite(n)&&n>=0&&n<=1,pct=known?Math.round(n*100):0,track=el("foot"+row[0]+"Track");
+    setText(el("foot"+row[0]),known?pct+"%":"—");
+    track.classList.toggle("hidden",!known);track.classList.toggle("critical",vitals[row[2]]===true);
+    if(known)track.setAttribute("aria-valuenow",String(pct));else track.removeAttribute("aria-valuenow");
+    el("foot"+row[0]+"Fill").style.width=pct+"%";
+  });
+  setText(el("footTemperature"),Number.isFinite(vitals.temperatureKelvin)?vitals.temperatureKelvin.toFixed(1)+" K":"—");
+  setText(el("footGravity"),Number.isFinite(vitals.gravityG)?vitals.gravityG.toFixed(2)+" g":"—");
+  setText(el("footAtmosphere"),vitals.breathableAtmosphere===true?"Breathable":vitals.breathableAtmosphere===false?"Not breathable":"—");
+  setText(el("footSelectedWeapon"),vitals.selectedWeapon||"—");
+  function markup(id,html){if(el(id).innerHTML!==html)el(id).innerHTML=html}
+  var warnings=[["lowHealth","Low health"],["lowOxygen","Low oxygen"],["veryCold","Extreme cold"],["veryHot","Extreme heat"],["cold","Cold"],["hot","Hot"]].filter(row=>vitals[row[0]]===true);
+  markup("footWarnings",warnings.map(row=>'<span class="foot-warning">'+row[1]+'</span>').join(""));
+  var canOpen=active&&advancedControllerReachable&&cfg&&cfg.available===true&&cfg.profile==="onfoot";
+  ["footStatusOptions","footEquipmentOptions","footBackpackOptions"].forEach(id=>el(id).disabled=!canOpen);
+  function message(model,waiting){return !online||model.state==="OFFLINE"?"Scout disconnected":model.state==="UNSUPPORTED"?"Scout update required":waiting}
+  var equipment=observed?dashboard.equipment||{}:dashboard.equipment&&dashboard.equipment.state==="UNSUPPORTED"?dashboard.equipment:{};
+  var fitted=observed&&equipment.state==="FITTED"&&equipment.suit;
+  setText(el("footLoadout"),fitted?equipment.pilotName:message(equipment,"Waiting for loadout"));
+  setText(el("footEquipmentStatus"),fitted?"Active equipment · observed "+age(equipment.observedAt)+" ago":equipment.state==="UNSUPPORTED"?"Installed Scout does not advertise on-foot equipment.":"Awaiting verified active equipment.");
+  var slots=fitted?[equipment.suit].concat(Array.isArray(equipment.weapons)?equipment.weapons:[]):[];
+  markup("footEquipmentRows",slots.map(function(item){
+    var mods=Array.isArray(item.mods)?item.mods.length?item.mods.map(escapeHtml).join(" · "):"No modifications observed":"Modifications unverified";
+    return '<div class="foot-item"><small>'+escapeHtml(item.slot)+'</small><div class="foot-item-heading"><strong>'+escapeHtml(item.name)+'</strong><span class="foot-grade">G'+item.grade+'</span></div><small>'+mods+'</small></div>';
+  }).join(""));
+  var backpack=observed?dashboard.backpack||{}:dashboard.backpack&&dashboard.backpack.state==="UNSUPPORTED"?dashboard.backpack:{};
+  var carried=observed&&backpack.state==="OBSERVED";
+  var totals=carried&&Array.isArray(backpack.totals)?backpack.totals:[],rows=carried&&Array.isArray(backpack.items)?backpack.items:[];
+  var total=totals.reduce((sum,r)=>sum+r.count,0),mission=totals.reduce((sum,r)=>sum+r.missionCount,0);
+  var names={asset:"Assets",good:"Goods",data:"Data",consumable:"Consumables"};
+  setText(el("footBackpackTotal"),carried?total.toLocaleString()+" carried":message(backpack,"Waiting for backpack"));
+  setText(el("footBackpackStatus"),carried?(mission.toLocaleString()+" mission-bound · Capacity unverified · Observed "+age(backpack.observedAt)+" ago"):backpack.state==="UNSUPPORTED"?"Installed Scout does not advertise on-foot backpack.":"Awaiting current carried inventory.");
+  markup("footBackpackCategories",totals.map(r=>'<div class="foot-stock"><span>'+names[r.category]+'</span><strong>'+r.count.toLocaleString()+'</strong>'+(r.missionCount?'<span class="foot-mission">'+r.missionCount.toLocaleString()+' mission</span>':'')+'</div>').join(""));
+  markup("footBackpackRows",carried?(rows.length?rows.map(r=>'<div class="row foot-inventory-row"><span>'+escapeHtml(r.name)+'<small>'+names[r.category]+'</small></span><strong>'+r.count.toLocaleString()+(r.missionCount?'<small class="foot-mission">'+r.missionCount.toLocaleString()+' mission</small>':'')+'</strong></div>').join(""):'<span class="muted">Backpack confirmed empty.</span>'):"");
+  setText(el("footBackpackOmitted"),carried&&backpack.itemsOmitted?backpack.itemsOmitted.toLocaleString()+" additional item types not shown. Totals include them.":"");
 }
 function renderAdvancedLayout(){
   var cfg=advancedSnapshot(),card=el("advancedOverlayCard"),legacy=el("legacyOverlayOptions");
@@ -4927,9 +5030,7 @@ function render(){
   var lastRole=voiceStatus.lastRole?(" · "+String(voiceStatus.lastRole).toUpperCase()):"",lastRoom=voiceStatus.lastAcousticProfile?(" · "+String(voiceStatus.lastAcousticProfile).replaceAll("_"," ")):"";
   setText(el("voiceRuntime"),carrierName+" · "+runtime+(voiceStatus.lastCue?" · last: "+String(voiceStatus.lastCue).replaceAll("."," "):"")+lastRole+lastRoom);
   var scout=state.scout||{},own=scout.ship||{},target=scout.target||{},status=scout.status||{};
-  var foot=onFootDisplay(scout,state.connected,Date.now());
-  setText(el("footContext"),foot.context);setText(el("footSystem"),foot.system);setText(el("footBody"),foot.body);
-  setText(el("footPosition"),foot.position);setText(el("footDanger"),foot.danger);setText(el("footAge"),foot.age);
+  renderFootDashboard();
   var scan=state.targetScan||{},recent=Array.isArray(state.recentTargets)?state.recentTargets:[];
   renderAxDashboard();
   var scanButton=el("scanTargetLoadout");scanButton.disabled=scan.active?scan.phase!=="capturing":profile==="ax"||target.locked!==true||!target.pilotName||!target.ship;
@@ -5374,7 +5475,7 @@ async function load(force,pairing){
     stateAcceptedSeq=seq;
     if(state){
       state.connected=false;invalidateRouteDisplay();
-      advancedControllerReachable=false;renderAdvancedLayout();renderAxDashboard();renderMiningRecovery();
+      advancedControllerReachable=false;renderAdvancedLayout();renderAxDashboard();renderFootDashboard();renderMiningRecovery();
       renderRouteControls();
       renderDataDisplay();
     }
@@ -5407,7 +5508,7 @@ document.querySelectorAll("[data-profile-jump]").forEach(function(b){b.onclick=f
   target.scrollIntoView({block:"start",behavior:"auto"});
   if(target.focus)target.focus({preventScroll:true});
 }});
-document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){var profile=b.getAttribute("data-profile");try{var r=await mutate("/api/profile",{profile:profile});state=state||{};if(state.profile!==(r.profile||profile))delete state.axEquipmentView;state.profile=r.profile||profile;if(r.layout)state.layout=r.layout;render();showLayoutStatus(profileLabel(state.profile)+" profile active",false)}catch(e){showLayoutStatus("Profile switch failed · "+e.message,true)}}});
+document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){var profile=b.getAttribute("data-profile");try{var r=await mutate("/api/profile",{profile:profile});state=state||{};if(state.profile!==(r.profile||profile)){delete state.axEquipmentView;delete state.onFootDashboard;}state.profile=r.profile||profile;if(r.layout)state.layout=r.layout;render();showLayoutStatus(profileLabel(state.profile)+" profile active",false)}catch(e){showLayoutStatus("Profile switch failed · "+e.message,true)}}});
 el("hudTabButton").onclick=function(){showControllerTab("hud")};
 el("carrierTabButton").onclick=function(){showControllerTab("carrier")};
 el("deckTabButton").onclick=function(){showControllerTab("deck")};
@@ -5525,6 +5626,9 @@ el("surveyorLogLimit").onchange=async function(){
   }
 };
 el("axOverlayOptions").onclick=function(){openAxOverlayOptions()};
+el("footStatusOptions").onclick=function(){openProfileOverlayOptions("onfoot","own")};
+el("footEquipmentOptions").onclick=function(){openProfileOverlayOptions("onfoot","targetLoadout")};
+el("footBackpackOptions").onclick=function(){openProfileOverlayOptions("onfoot","cargo")};
 el("advancedSelected").onclick=function(){advancedShowAll=false;renderAdvancedLayout()};
 el("advancedAll").onclick=function(){advancedShowAll=true;renderAdvancedLayout()};
 el("advancedOpenStudio").onclick=function(){updateAdvancedLayout("studio")};

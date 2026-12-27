@@ -329,7 +329,7 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
         import studio_layout as sl
         import studio_library as library
-        from advanced_controller import view,apply,attach_ax_equipment
+        from advanced_controller import view,apply,attach_profile_dashboard
         from threading import Lock,RLock,Event
         config=Path(tmp)/"studio.json"
         selected=sl.replace_panel(sl.defaults(),"combat","targetLoadout",{"visible":True})
@@ -340,7 +340,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.candidate_controls=types.SimpleNamespace(lock=Lock(),editor_worker=None,studio=None,editor_status="")
         pending=Event()
         stable_state=app.controller_state
-        app.controller_state=lambda:attach_ax_equipment({**stable_state(),"advancedLayout":view(app,pending=pending)})
+        app.controller_state=lambda:attach_profile_dashboard({**stable_state(),"advancedLayout":view(app,pending=pending)})
         app.advanced_overlay_action=lambda body:apply(app,body,pending=pending)
         app.set_profile("combat")
         legacy_before=app.layout_snapshot()
@@ -414,6 +414,56 @@ with tempfile.TemporaryDirectory() as tmp:
         execute("document.getElementById('combatButton').click()")
         wait("return document.getElementById('axEquipmentCard').classList.contains('hidden') && !document.getElementById('combatLoadoutCard').classList.contains('hidden')")
         print("Paired AX dashboard: fittings, hardpoints, responsive geometry, actual AX layout edit, identity change, disconnect and Combat scanner restoration passed")
+        # On-foot cards use the same qualified projection, not a parallel
+        # inventory request or a second saved layout.
+        stamp=datetime.now(timezone.utc).isoformat()
+        foot_status={"association":"current_journal_session","timestamp":stamp,"systemAddress":10477373803,
+            "flags":(1<<21)|(1<<22),"flags2":1|(1<<4)|(1<<6),"onFoot":True,
+            "bodyName":"Fixture body with long surface designation","latitude":-12.34,"longitude":56.78,
+            "onFootStatus":{"oxygen":0.25,"health":0.9,"temperatureKelvin":280.5,"gravityG":0.45,"selectedWeapon":"Karma fixture"}}
+        foot_snapshot={**snapshot,"source":"standalone-scout-hud-compatibility",
+            "supportedCapabilities":["footEquipment","footBackpack"],"status":foot_status,
+            "footEquipment":{"name":"Fixture long loadout name","observedAt":stamp,
+                "suit":{"slot":"Suit","name":"Maverick","grade":3,"mods":["Extra Backpack Capacity"]},
+                "weapons":[{"slot":"Primary 1","name":"Karma fixture","grade":2,"mods":None}]},
+            "footBackpack":{"observedAt":stamp,"totals":[{"category":k,"count":n,"missionCount":m}
+                for k,n,m in (("asset",4,0),("good",2,1),("data",0,0),("consumable",1,0))],
+                "items":[{"category":"asset","name":"Graphene","count":4,"missionCount":0},
+                         {"category":"good","name":"Long settlement mission specimen with an extended identifying label","count":2,"missionCount":1},
+                         {"category":"consumable","name":"Energy cell","count":1,"missionCount":0}],"itemsOmitted":0}}
+        poll_once(foot_snapshot)
+        execute("document.getElementById('onfootButton').click()")
+        wait("return !document.getElementById('onfootPanel').classList.contains('hidden') && document.getElementById('footBackpackTotal').textContent==='7 carried'")
+        assert execute("return document.getElementById('footOxygen').textContent")=="25%"
+        assert execute("return document.getElementById('footHealth').textContent")=="90%"
+        assert execute("return document.getElementById('footEquipmentRows').textContent.includes('Extra Backpack Capacity') && document.getElementById('footEquipmentRows').textContent.includes('Modifications unverified')")
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1 && [...document.querySelectorAll('#onfootPanel .card')].every(e=>e.scrollWidth<=e.clientWidth+1)")
+            assert execute("return [...document.querySelectorAll('#onfootPanel button')].every(b=>b.getBoundingClientRect().height>=44)")
+        for button,key in (("footStatusOptions","own"),("footEquipmentOptions","targetLoadout"),("footBackpackOptions","cargo")):
+            execute("document.getElementById('overlayOptions').open=false")
+            execute("document.getElementById("+json.dumps(button)+").click()")
+            wait("return document.getElementById('overlayOptions').open && document.activeElement.getAttribute('data-advanced-visible')==="+json.dumps(key))
+        previous=sl.load(config)["profiles"]["onfoot"]["cargo"]["visible"]
+        execute("document.querySelector('[data-advanced-visible=cargo]').click()")
+        wait("return document.querySelector('[data-advanced-visible=cargo]').getAttribute('aria-pressed')==="+json.dumps(str(not previous).lower()))
+        assert sl.load(config)["profiles"]["onfoot"]["cargo"]["visible"] is not previous
+        assert sl.load(config)["profiles"]["ax"]["targetLoadout"]["visible"]
+        assert app.layout_snapshot()==legacy_before
+        # Confirmed empty inventory vs no current inventory, vehicle switch and loss of the link.
+        empty={**foot_snapshot["footBackpack"],"totals":[{**r,"count":0,"missionCount":0} for r in foot_snapshot["footBackpack"]["totals"]],"items":[]}
+        poll_once({**foot_snapshot,"footBackpack":empty})
+        wait("return document.getElementById('footBackpackTotal').textContent==='0 carried' && document.getElementById('footBackpackRows').textContent.includes('confirmed empty')")
+        poll_once({**foot_snapshot,"status":{**foot_status,"onFoot":False,"flags2":0}})
+        wait("return document.getElementById('footVitalsDetails').classList.contains('hidden') && document.getElementById('footBackpackRows').textContent==='' && document.getElementById('footEquipmentRows').textContent===''")
+        with app.lock:app.snapshot.connected=False
+        wait("return document.getElementById('footBackpackTotal').textContent==='Scout disconnected'")
+        poll_once(snapshot)
+        execute("document.getElementById('combatButton').click()")
+        wait("return document.getElementById('onfootPanel').classList.contains('hidden') && !document.getElementById('combatLoadoutCard').classList.contains('hidden')")
+        print("Paired On-foot dashboard: responsive cards, exact overlay shortcuts, independent saved layout, verified empty, return-to-ship and disconnect clearing passed")
         # Recovery uses production storage, paired state, and real browser controls.
         # Seed a personal deposit, then simulate a replaced live state.
         with store.lock:

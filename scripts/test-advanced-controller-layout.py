@@ -12,7 +12,7 @@ import studio_layout as sl
 import studio_opacity as so
 import studio_activity as sa
 import studio_library as library
-from advanced_controller import view,apply,attach_ax_equipment
+from advanced_controller import view,apply,attach_ax_equipment,attach_profile_dashboard
 from datetime import datetime, timezone, timedelta
 from studio_supervisor import StudioSupervisor
 
@@ -164,3 +164,56 @@ assert "hardpointsDeployed" not in project({**source,"status":{**source["status"
 assert "hardpointsDeployed" not in project({**source,"status":{**source["status"],"systemAddress":124}})["axEquipmentView"]
 assert project({**source,"axEquipment":{**source["axEquipment"],"groups":{"offense":[],"defense":[],"special":[]}}})["axEquipmentView"]["state"]=="FITTED"
 print("AX dashboard: qualified current ship, no target dependency, offline/unsupported/waiting, verified hardpoints and profile isolation passed")
+
+# On-foot controller uses precisely the same projections as the live overlays.
+from combat_frame import project_foot, project_foot_equipment
+from backpack_frame import project_foot_backpack
+foot_status={"association":"current_journal_session","timestamp":stamp,"systemAddress":123,
+    "flags":(1<<21)|(1<<22),"flags2":1|(1<<4)|(1<<6),"onFoot":True,
+    "bodyName":"Fixture A 1","latitude":-12.34,"longitude":56.78,
+    "onFootStatus":{"health":0.91,"oxygen":0.25,"temperatureKelvin":250.5,"gravityG":0.5,
+                    "selectedWeapon":"Fixture weapon","ammo":999}}
+foot_equipment={"name":"Fixture <loadout>","observedAt":stamp,
+    "suit":{"slot":"Suit","name":"Maverick","grade":3,"mods":["Extra Backpack Capacity"]},
+    "weapons":[{"slot":"Primary 1","name":"Karma <fixture>","grade":2,"mods":None}],
+    "privateId":"do-not-copy"}
+foot_backpack={"observedAt":stamp,"totals":[{"category":kind,"count":qty,"missionCount":mission}
+    for kind,qty,mission in (("asset",4,0),("good",2,1),("data",0,0),("consumable",1,0))],
+    "items":[{"category":"asset","name":"Graphene","count":4,"missionCount":0},
+             {"category":"good","name":"Fixture <specimen>","count":2,"missionCount":1},
+             {"category":"consumable","name":"Energy cell","count":1,"missionCount":0}],
+    "itemsOmitted":0,"locker":{"private":999}}
+foot_source={**source,"supportedCapabilities":["footEquipment","footBackpack"],"system":{"address":123,"name":"Fixture system"},
+             "status":foot_status,"footEquipment":foot_equipment,"footBackpack":foot_backpack}
+def foot_dashboard(snapshot=foot_source, connected=True, profile="onfoot"):
+    return attach_profile_dashboard({"profile":profile,"connected":connected,"scout":snapshot},now=now)
+d=foot_dashboard()["onFootDashboard"]
+assert d["state"]=="OBSERVED" and d["observedAt"]==stamp
+assert d["vitals"]==project_foot(foot_source,now) and d["equipment"]==project_foot_equipment(foot_source,now)
+assert d["backpack"]==project_foot_backpack(foot_source,now)
+assert d["position"]=={"latitude":-12.34,"longitude":56.78} and d["danger"] is True
+assert d["system"]=="Fixture system" and d["body"]=="Fixture A 1"
+assert d["vitals"]["lowOxygen"] is True and "ammo" not in d["vitals"]
+assert "privateId" not in d["equipment"] and "locker" not in d["backpack"]
+for profile in ("combat","ax","navigation","surface","exploration"):
+    assert "onFootDashboard" not in foot_dashboard(profile=profile)
+assert foot_dashboard(connected=False)["onFootDashboard"]=={"state":"OFFLINE","equipment":{"state":"OFFLINE"},"backpack":{"state":"OFFLINE"}}
+for change in ({"association":"old_session"},{"systemAddress":124},{"timestamp":(now-timedelta(seconds=31)).isoformat()},
+               {"timestamp":(now+timedelta(seconds=1)).isoformat()},{"onFoot":False},{"flags2":0},{"flags":1<<26}):
+    bad=foot_dashboard({**foot_source,"status":{**foot_status,**change}})["onFootDashboard"]
+    assert bad=={"state":"WAITING","equipment":{"state":"WAITING"},"backpack":{"state":"WAITING"}},bad
+for change in ({"latitude":91},{"longitude":float("nan")},{"flags":1<<22}):
+    bad=foot_dashboard({**foot_source,"status":{**foot_status,**change}})["onFootDashboard"]
+    assert bad["state"]=="OBSERVED" and "position" not in bad
+unknown=foot_dashboard({**foot_source,"status":{**foot_status,"onFootStatus":{"health":0}}})["onFootDashboard"]
+assert unknown["vitals"]["health"]==0 and "oxygen" not in unknown["vitals"]
+partial=foot_dashboard({**foot_source,"footEquipment":None})["onFootDashboard"]
+assert partial["equipment"]=={"state":"WAITING"} and partial["backpack"]["state"]=="OBSERVED"
+partial=foot_dashboard({**foot_source,"unsupportedCapabilities":["footBackpack"]})["onFootDashboard"]
+assert partial["equipment"]["state"]=="FITTED" and partial["backpack"]=={"state":"UNSUPPORTED"}
+partial=foot_dashboard({**foot_source,"supportedCapabilities":[]})["onFootDashboard"]
+assert partial["state"]=="OBSERVED" and partial["equipment"]==partial["backpack"]=={"state":"UNSUPPORTED"}
+empty={**foot_backpack,"totals":[{**r,"count":0,"missionCount":0} for r in foot_backpack["totals"]],"items":[]}
+assert foot_dashboard({**foot_source,"footBackpack":empty})["onFootDashboard"]["backpack"]["state"]=="OBSERVED"
+assert foot_dashboard({**foot_source,"footBackpack":None})["onFootDashboard"]["backpack"]=={"state":"WAITING"}
+print("On-foot dashboard: shared projections, signed GPS, unknown/zero vitals, independently supported gear/backpack, empty/stale/ship/disconnect clearing and isolation passed")
