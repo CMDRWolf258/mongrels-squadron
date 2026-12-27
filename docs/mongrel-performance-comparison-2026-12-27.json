@@ -1,0 +1,932 @@
+{
+  "round1_baseline": [
+    {
+      "files": 100,
+      "reports": 100,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          1.351,
+          1.248,
+          1.951
+        ],
+        "reporting": [
+          0.33,
+          0.296,
+          0.61
+        ],
+        "bridge": [
+          0.126,
+          0.094,
+          0.24
+        ],
+        "http": [
+          1.417,
+          1.194,
+          2.452
+        ],
+        "controller": [
+          1.301,
+          1.219,
+          1.639
+        ],
+        "serialize": [
+          0.205,
+          0.185,
+          0.337
+        ],
+        "total": [
+          4.73,
+          4.68,
+          6.104
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 12466,
+      "semantic_digest": "51b6844b29f0da62232e011747e91eaa9897679eba79405be77fa6e6ec78fd0f"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          54.367,
+          51.713,
+          65.332
+        ],
+        "reporting": [
+          87.688,
+          86.132,
+          97.201
+        ],
+        "bridge": [
+          0.277,
+          0.266,
+          0.363
+        ],
+        "http": [
+          2.213,
+          1.998,
+          4.246
+        ],
+        "controller": [
+          22.694,
+          22.353,
+          25.724
+        ],
+        "serialize": [
+          4.085,
+          4.033,
+          5.389
+        ],
+        "total": [
+          171.324,
+          169.85,
+          187.172
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 5,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          56.838,
+          51.697,
+          72.85
+        ],
+        "reporting": [
+          88.495,
+          87.462,
+          97.667
+        ],
+        "bridge": [
+          0.27,
+          0.254,
+          0.452
+        ],
+        "http": [
+          3.206,
+          2.246,
+          6.761
+        ],
+        "controller": [
+          24.461,
+          23.45,
+          31.956
+        ],
+        "serialize": [
+          4.291,
+          4.082,
+          5.607
+        ],
+        "total": [
+          177.561,
+          171.763,
+          195.306
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 1,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          58.236,
+          51.648,
+          74.043
+        ],
+        "reporting": [
+          92.496,
+          89.732,
+          108.106
+        ],
+        "bridge": [
+          0.264,
+          0.232,
+          0.383
+        ],
+        "http": [
+          2.47,
+          1.986,
+          4.294
+        ],
+        "controller": [
+          24.979,
+          23.255,
+          39.712
+        ],
+        "serialize": [
+          4.499,
+          4.077,
+          6.545
+        ],
+        "total": [
+          182.944,
+          177.645,
+          226.032
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    }
+  ],
+  "round1_candidate": [
+    {
+      "files": 100,
+      "reports": 100,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          1.955,
+          1.194,
+          3.508
+        ],
+        "reporting": [
+          0.33,
+          0.052,
+          1.584
+        ],
+        "bridge": [
+          0.272,
+          0.092,
+          0.783
+        ],
+        "http": [
+          3.458,
+          2.999,
+          9.304
+        ],
+        "controller": [
+          2.472,
+          1.927,
+          5.666
+        ],
+        "serialize": [
+          0.557,
+          0.16,
+          2.281
+        ],
+        "total": [
+          9.044,
+          8.093,
+          15.491
+        ]
+      },
+      "aggregate_sql": 12,
+      "output_bytes": 12466,
+      "semantic_digest": "51b6844b29f0da62232e011747e91eaa9897679eba79405be77fa6e6ec78fd0f"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          10.01,
+          9.559,
+          14.915
+        ],
+        "reporting": [
+          14.023,
+          0.097,
+          121.302
+        ],
+        "bridge": [
+          0.297,
+          0.14,
+          1.639
+        ],
+        "http": [
+          2.839,
+          2.063,
+          5.908
+        ],
+        "controller": [
+          35.228,
+          33.376,
+          53.709
+        ],
+        "serialize": [
+          6.531,
+          6.774,
+          9.212
+        ],
+        "total": [
+          68.929,
+          53.625,
+          175.604
+        ]
+      },
+      "aggregate_sql": 12,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 5,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          11.182,
+          10.505,
+          16.842
+        ],
+        "reporting": [
+          31.05,
+          0.1,
+          152.057
+        ],
+        "bridge": [
+          0.247,
+          0.154,
+          0.834
+        ],
+        "http": [
+          4.076,
+          3.785,
+          6.789
+        ],
+        "controller": [
+          41.749,
+          40.229,
+          68.007
+        ],
+        "serialize": [
+          7.338,
+          6.442,
+          12.899
+        ],
+        "total": [
+          95.643,
+          64.778,
+          225.242
+        ]
+      },
+      "aggregate_sql": 24,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 1,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          12.623,
+          11.47,
+          20.439
+        ],
+        "reporting": [
+          160.746,
+          143.183,
+          228.644
+        ],
+        "bridge": [
+          0.454,
+          0.264,
+          1.667
+        ],
+        "http": [
+          4.014,
+          3.633,
+          6.802
+        ],
+        "controller": [
+          46.66,
+          45.205,
+          66.868
+        ],
+        "serialize": [
+          8.351,
+          8.257,
+          13.797
+        ],
+        "total": [
+          232.848,
+          207.209,
+          327.661
+        ]
+      },
+      "aggregate_sql": 120,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    }
+  ],
+  "round2_candidate": [
+    {
+      "files": 100,
+      "reports": 100,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          0.59,
+          0.5,
+          1.169
+        ],
+        "reporting": [
+          0.086,
+          0.049,
+          0.27
+        ],
+        "bridge": [
+          0.089,
+          0.083,
+          0.125
+        ],
+        "http": [
+          1.431,
+          1.114,
+          3.138
+        ],
+        "controller": [
+          1.24,
+          1.075,
+          1.982
+        ],
+        "serialize": [
+          0.209,
+          0.157,
+          0.396
+        ],
+        "total": [
+          3.645,
+          3.277,
+          5.635
+        ]
+      },
+      "aggregate_sql": 12,
+      "output_bytes": 12466,
+      "semantic_digest": "51b6844b29f0da62232e011747e91eaa9897679eba79405be77fa6e6ec78fd0f"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          6.444,
+          5.671,
+          9.699
+        ],
+        "reporting": [
+          16.086,
+          0.078,
+          85.278
+        ],
+        "bridge": [
+          0.26,
+          0.121,
+          0.319
+        ],
+        "http": [
+          2.705,
+          2.221,
+          5.892
+        ],
+        "controller": [
+          20.167,
+          19.515,
+          23.972
+        ],
+        "serialize": [
+          3.952,
+          3.672,
+          5.662
+        ],
+        "total": [
+          49.614,
+          32.709,
+          120.146
+        ]
+      },
+      "aggregate_sql": 12,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 5,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          6.494,
+          6.144,
+          8.743
+        ],
+        "reporting": [
+          17.415,
+          0.085,
+          87.221
+        ],
+        "bridge": [
+          0.223,
+          0.124,
+          0.286
+        ],
+        "http": [
+          2.208,
+          1.8,
+          3.894
+        ],
+        "controller": [
+          21.785,
+          21.071,
+          29.193
+        ],
+        "serialize": [
+          4.158,
+          3.747,
+          6.161
+        ],
+        "total": [
+          52.283,
+          35.07,
+          123.978
+        ]
+      },
+      "aggregate_sql": 24,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 1,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          7.383,
+          6.165,
+          12.761
+        ],
+        "reporting": [
+          101.097,
+          86.991,
+          171.741
+        ],
+        "bridge": [
+          0.265,
+          0.205,
+          0.481
+        ],
+        "http": [
+          3.167,
+          2.416,
+          5.83
+        ],
+        "controller": [
+          24.906,
+          22.799,
+          36.891
+        ],
+        "serialize": [
+          4.923,
+          4.202,
+          8.655
+        ],
+        "total": [
+          141.741,
+          124.017,
+          239.165
+        ]
+      },
+      "aggregate_sql": 120,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    }
+  ],
+  "round2_baseline": [
+    {
+      "files": 100,
+      "reports": 100,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          1.827,
+          1.489,
+          3.523
+        ],
+        "reporting": [
+          0.397,
+          0.263,
+          1.089
+        ],
+        "bridge": [
+          0.137,
+          0.094,
+          0.398
+        ],
+        "http": [
+          1.702,
+          1.434,
+          3.339
+        ],
+        "controller": [
+          1.522,
+          1.366,
+          3.035
+        ],
+        "serialize": [
+          0.225,
+          0.165,
+          0.496
+        ],
+        "total": [
+          5.81,
+          5.305,
+          9.087
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 12466,
+      "semantic_digest": "51b6844b29f0da62232e011747e91eaa9897679eba79405be77fa6e6ec78fd0f"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          66.368,
+          66.202,
+          90.583
+        ],
+        "reporting": [
+          104.063,
+          96.832,
+          134.32
+        ],
+        "bridge": [
+          0.358,
+          0.248,
+          0.669
+        ],
+        "http": [
+          2.691,
+          2.146,
+          5.367
+        ],
+        "controller": [
+          27.8,
+          25.357,
+          47.337
+        ],
+        "serialize": [
+          4.999,
+          4.559,
+          7.435
+        ],
+        "total": [
+          206.279,
+          203.458,
+          273.356
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 5,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          53.356,
+          49.571,
+          73.716
+        ],
+        "reporting": [
+          88.834,
+          83.339,
+          106.767
+        ],
+        "bridge": [
+          0.263,
+          0.227,
+          0.469
+        ],
+        "http": [
+          2.34,
+          1.846,
+          5.287
+        ],
+        "controller": [
+          24.177,
+          21.806,
+          35.53
+        ],
+        "serialize": [
+          4.375,
+          4.084,
+          6.231
+        ],
+        "total": [
+          173.346,
+          162.424,
+          209.329
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 1,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          49.759,
+          47.888,
+          62.12
+        ],
+        "reporting": [
+          86.021,
+          83.494,
+          99.825
+        ],
+        "bridge": [
+          0.229,
+          0.219,
+          0.299
+        ],
+        "http": [
+          3.036,
+          2.632,
+          5.094
+        ],
+        "controller": [
+          22.962,
+          22.202,
+          29.995
+        ],
+        "serialize": [
+          4.2,
+          3.887,
+          5.831
+        ],
+        "total": [
+          166.207,
+          162.802,
+          186.953
+        ]
+      },
+      "aggregate_sql": 160,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    }
+  ],
+  "candidate_harness_recheck": [
+    {
+      "files": 100,
+      "reports": 100,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          0.472,
+          0.406,
+          0.689
+        ],
+        "reporting": [
+          0.084,
+          0.05,
+          0.27
+        ],
+        "bridge": [
+          0.139,
+          0.085,
+          0.36
+        ],
+        "http": [
+          1.375,
+          1.115,
+          2.323
+        ],
+        "controller": [
+          1.141,
+          1.021,
+          1.781
+        ],
+        "serialize": [
+          0.19,
+          0.158,
+          0.337
+        ],
+        "total": [
+          3.401,
+          3.093,
+          5.626
+        ]
+      },
+      "aggregate_sql": 12,
+      "output_bytes": 12466,
+      "semantic_digest": "51b6844b29f0da62232e011747e91eaa9897679eba79405be77fa6e6ec78fd0f"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": null,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          6.059,
+          5.405,
+          9.301
+        ],
+        "reporting": [
+          8.829,
+          0.076,
+          78.453
+        ],
+        "bridge": [
+          0.195,
+          0.123,
+          0.287
+        ],
+        "http": [
+          1.717,
+          1.554,
+          2.945
+        ],
+        "controller": [
+          20.47,
+          18.738,
+          29.17
+        ],
+        "serialize": [
+          4.195,
+          3.797,
+          6.081
+        ],
+        "total": [
+          41.466,
+          30.228,
+          107.802
+        ]
+      },
+      "aggregate_sql": 12,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 5,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          6.515,
+          6.027,
+          8.645
+        ],
+        "reporting": [
+          18.348,
+          0.078,
+          97.411
+        ],
+        "bridge": [
+          0.199,
+          0.125,
+          0.713
+        ],
+        "http": [
+          1.975,
+          1.536,
+          2.949
+        ],
+        "controller": [
+          22.146,
+          20.173,
+          29.306
+        ],
+        "serialize": [
+          4.391,
+          4.06,
+          6.995
+        ],
+        "total": [
+          53.574,
+          37.769,
+          140.373
+        ]
+      },
+      "aggregate_sql": 24,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    },
+    {
+      "files": 5000,
+      "reports": 50000,
+      "write_every": 1,
+      "polls": 40,
+      "stages_mean_median_p95_ms": {
+        "journal": [
+          6.988,
+          6.458,
+          9.518
+        ],
+        "reporting": [
+          90.264,
+          86.631,
+          104.634
+        ],
+        "bridge": [
+          0.235,
+          0.208,
+          0.322
+        ],
+        "http": [
+          2.991,
+          1.654,
+          5.623
+        ],
+        "controller": [
+          23.134,
+          22.134,
+          30.986
+        ],
+        "serialize": [
+          4.457,
+          4.238,
+          6.748
+        ],
+        "total": [
+          128.07,
+          123.573,
+          154.799
+        ]
+      },
+      "aggregate_sql": 120,
+      "output_bytes": 426288,
+      "semantic_digest": "be83809fb0d43531be851f11e44d7eed2408f26507c78cfbf8fdd0085d4d81b1"
+    }
+  ]
+}
