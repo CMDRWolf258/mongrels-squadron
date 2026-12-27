@@ -226,7 +226,7 @@ class Desktop:
                 "Pause automatic Surveyor" if getattr(self,"restore_surveyor_pending",None) is not None else
                 "Import and enable Surveyor" if getattr(self,"surveyor_startup_issue",None)=="import_required" else "Enable persistent Surveyor")
         # Active engineering trips live independently of the visible planner.
-        # A qualified poll may record an exact workshop dock, never work completion.
+        # A qualified poll records exact workshop docks and bound ship evidence.
         trip_view=None
         if hasattr(self,"preferences_root") and hasattr(self,"generation"):
             try:

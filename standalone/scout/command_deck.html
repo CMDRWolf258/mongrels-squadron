@@ -1591,16 +1591,23 @@ async function engSend(kind,extra={}){
 }
 function engList(view){
  const plan=view.plans.find(p=>p.id===view.active);
- text($("eng-list-title"),plan?.name||"Wishlist");text($("eng-list-count"),view.entries.length+" / 24 planned items");
- const sig=JSON.stringify([view.scope,view.active,view.entries]);
+ const tracked=view.tracking||{},complete=Object.values(tracked).filter(v=>v.complete).length;
+ text($("eng-list-title"),plan?.name||"Wishlist");text($("eng-list-count"),view.entries.length+" / 24 planned items"+(Object.keys(tracked).length?" · "+complete+" verified complete":""));
+ const sig=JSON.stringify([view.scope,view.active,view.entries,tracked]);
  if(sig===engListSig)return;engListSig=sig;$("eng-items").replaceChildren();
  for(const e of view.entries){
   const ship=e.kind==="ship",item=(ship?engCatalogue.groups:engCatalogue.equipment)[e.equipment],recipe=ship?engCatalogue.blueprints[e.blueprint]?.name:null;
-  const article=node("div","eng-item");article.append(node("h3","",e.label||item?.name||e.equipment));
-  article.append(node("p","muted",[e.label?item?.name:null,recipe,"G"+e.from+" → G"+e.to,"×"+e.quantity].filter(Boolean).join(" · ")));
-  if(e.mods.length)article.append(node("p","",e.mods.map(k=>(ship?engCatalogue.experimentals:engCatalogue.modifications)[k]?.name||k).join(" · ")));
+  const t=tracked[e.id],article=node("div","eng-item");article.append(node("h3","",e.label||item?.name||e.equipment));
+  article.append(node("p","muted",[e.label?item?.name:null,recipe,t?.complete?"G"+e.to+" complete":"G"+e.from+" → G"+e.to,"×"+e.quantity].filter(Boolean).join(" · ")));
+  if(e.mods.length&&!t?.complete)article.append(node("p","",e.mods.map(k=>(ship?engCatalogue.experimentals:engCatalogue.modifications)[k]?.name||k).join(" · ")));
+  if(t){
+   const state=t.status==="live"?"Verified ship":"Last verified "+t.at;
+   const details=[state,t.complete?"Target satisfied":!t.matched?"Module or engineering unverified · plan from G0":"Completed G"+t.grade];
+   if(t.effect&&t.effectDone)details.push((engCatalogue.experimentals[t.effect]?.name||"Experimental")+" installed");
+   article.append(node("p",t.complete&&t.status==="live"?"eng-covered":!t.matched?"eng-short":"muted",details.join(" · ")));
+  }
   const buttons=node("div","eng-actions"),edit=node("button","action","Edit"),remove=node("button","action","Remove");edit.type=remove.type="button";
-  edit.addEventListener("click",()=>engEdit(e));remove.addEventListener("click",()=>{if(engReady()&&window.confirm("Remove this planned upgrade?"))engSend("remove",{plan:engModel().active,item:e.id})});
+  edit.addEventListener("click",()=>{if(!t||window.confirm("Editing this item switches it to manual engineering progress. Continue?"))engEdit(e)});remove.addEventListener("click",()=>{if(engReady()&&window.confirm("Remove this planned upgrade?"))engSend("remove",{plan:engModel().active,item:e.id})});
   buttons.append(edit,remove);article.append(buttons);$("eng-items").append(article);
  }
  if(!view.entries.length)$("eng-items").append(node("p","muted","No upgrades yet. Choose equipment from the catalogue."));
@@ -1697,7 +1704,7 @@ function drawEngineerAssignments(view){
    }
    host.append(group)
   }
-  if(!work.length)host.append(node("p","muted","Add upgrades to see compatible engineers and workshop locations."));
+  if(!work.length)host.append(node("p","muted",Object.values(view.tracking||{}).some(t=>t.complete)?"No remaining tracked engineering work.":"Add upgrades to see compatible engineers and workshop locations."));
  }
  // Restore a rejected/unacknowledged choice; otherwise preserve the user's
  // open select on identical telemetry frames.
@@ -1784,7 +1791,8 @@ function drawEngineeringTrip(view){
  const summary=$("eng-trip-summary"),next=$("eng-trip-next"),stops=$("eng-trip-stop-list"),jobs=$("eng-trip-jobs"),materials=$("eng-trip-materials");
  for(const el of [summary,next,stops,jobs,materials])el.replaceChildren();
  text($("eng-trip-title"),t.name||"Engineering itinerary");
- text($("eng-trip-status"),t.status==="storage_error"?"Saved itinerary could not be read. No progress has been overwritten.":t.status==="complete"?"All planned units confirmed complete.":t.status==="remaining"?"No additional scheduled stops. Review unfinished, skipped or vendor work.":"Itinerary saved locally. Workshop order remains fixed as you travel.");
+ text($("eng-trip-status"),t.status==="storage_error"?"Saved itinerary could not be read. No progress has been overwritten.":t.trackingReview?"Previously credited engineering changed. Return to the wishlist and re-preview the itinerary before continuing.":t.status==="complete"?"All planned units confirmed complete.":t.status==="remaining"?"No additional scheduled stops. Review unfinished, skipped or vendor work.":"Itinerary saved locally. Workshop order remains fixed as you travel.");
+ if(t.trackingLastVerified)text($("eng-trip-status"),$("eng-trip-status").textContent+" · "+t.trackingLastVerified+" tracked items using last verified ship observations.");
  if(!valid){text($("eng-trip-page"),"");return}
  for(const [name,value,cls] of [["Upgrades confirmed",t.unitsDone+" / "+t.unitsTotal,""],["Workshops complete",t.stopsDone+" / "+t.stopsTotal,""],["Visits observed",t.visitsDone,""],["Material shortages",t.shortageCount,t.shortageCount?"eng-short":""]]){
   const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,value));summary.append(box)
@@ -1802,13 +1810,14 @@ function drawEngineeringTrip(view){
  for(const j of t.jobs){const line=node("div","eng-trip-job"),detail=node("div",""),buttons=node("div","eng-trip-progress");
   detail.append(node("strong","",j.item+" — "+j.work),node("p","muted",j.stop===null?(tripReason(j.reason)||"Unassigned"):"Visit "+(j.stop+1)+(j.reason?" · "+tripReason(j.reason):"")));
   buttons.append(node("span",j.completed===j.quantity?"eng-covered":"",j.completed+" / "+j.quantity));
-  for(const [label,done] of [["Undo",Math.max(0,j.completed-1)],["+1",Math.min(j.quantity,j.completed+1)],["Complete",j.quantity]]){
+  if(j.tracking)detail.append(node("p",j.completed===j.quantity&&j.tracking==="live"?"eng-covered":"muted",(j.tracking==="live"?"Journal verified":"Last verified ship observation")+(j.verifiedGrade===undefined?"":" · Completed G"+j.verifiedGrade)));
+  if(!j.tracking)for(const [label,done] of [["Undo",Math.max(0,j.completed-1)],["+1",Math.min(j.quantity,j.completed+1)],["Complete",j.quantity]]){
    const b=node("button","action",label);b.type="button";b.disabled=done===j.completed;b.onclick=()=>tripSend("trip_progress",{task:j.task,completed:done});buttons.append(b)
   }
   line.append(detail,buttons);jobs.append(line)
  }
  text($("eng-trip-page"),t.total?((t.page*12+1)+"–"+Math.min(t.total,(t.page+1)*12)+" / "+t.total):"No tasks");
- materials.append(node("h3","","Remaining material shortages"),node("p","muted",t.unknownCount?t.unknownCount+" material types have unverified stock.":"Based on observed inventory and manually confirmed units."));
+ materials.append(node("h3","","Remaining material shortages"),node("p","muted",t.unknownCount?t.unknownCount+" material types have unverified stock.":(t.trackingCount?"Based on verified ship engineering, manual units and observed inventory.":"Based on observed inventory and manually confirmed units.")));
  if(t.shortages.length){const list=node("ul","");for(const m of t.shortages)list.append(node("li","",m.name+" — "+m.missing.toLocaleString()+" missing"));materials.append(list);
  if(t.shortageCount>t.shortages.length)materials.append(node("p","muted","+"+(t.shortageCount-t.shortages.length)+" additional shortage types."))}
  else materials.append(node("p","muted",t.unknownCount?"No confirmed shortages; some stock is unknown.":"No remaining confirmed material shortages."));
@@ -1887,7 +1896,7 @@ function drawEngineeringShip(view){
  }
  text($("eng-ship-note"),p?(p.stale?"Comparison loadout changed. Recalculate the preview. ":
    p.review?"Unsupported engineering is excluded; review those rows before importing. ":
-   "")+(p.historical?"Historical estimate only. Wishlist creation is disabled; recalculate against the verified current ship or without comparison. ":p.comparison?"Compared with the explicitly selected current ship. ":"No observed-ship credit applied. ")+
+   "")+(p.historical?"Historical estimate only. Wishlist creation is disabled; recalculate against the verified current ship or without comparison. ":p.comparison?"Compared with the explicitly selected current ship. Imported unfinished targets will automatically track verified engineering on this ship. ":"No observed-ship credit applied. ")+
    (p.wishlistCount>1?"More than 24 entries: imports as "+p.wishlistCount+" separate wishlists. ":"")+
    (p.wishlistCount>s.slotsAvailable?"Not enough free wishlist slots. ":"")+
    (p.savedId?"Target saved on this PC. ":"Save the target to reopen it later. ")+

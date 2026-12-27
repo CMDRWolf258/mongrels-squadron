@@ -802,3 +802,40 @@ with TemporaryDirectory() as tmp:
     assert reader.poll()["shipEngineering"]["shipId"]==43
     add_ship(mat_event("Shutdown",8));assert reader.poll()["shipEngineering"] is None
 print("Current ship engineering journal loadout, mutation, continuity, swap and shutdown checks passed")
+
+# Qualified craft events update absolute fitted state without needing a new
+# full Loadout after every roll. No slot guessing, inferred effect or roll count.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp);file=root/("Journal."+base.strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    def append_craft(*events):
+        with file.open("a",encoding="utf-8") as f:
+            for event in events:f.write(json.dumps(event)+"\n")
+    modules=[{"Slot":"FrameShiftDrive","Item":"Int_Hyperdrive_Size5_Class5",
+              "Engineering":{"BlueprintName":"FSD_LongRange","Level":3,"Quality":0.5,"ExperimentalEffect":"special_fsd_heavy"}},
+             {"Slot":"PowerPlant","Item":"Int_PowerPlant_Size5_Class5"}]
+    append_craft(mat_event("Fileheader",0,gameversion="4.5.0.2",part=1),startup_commander(1),startup_load(2),
+                 mat_event("Loadout",3,Ship="Krait_MkII",ShipID=42,Modules=modules))
+    reader=JournalReader(root);before=reader.poll()["shipEngineering"]
+    def craft(sec,grade,quality,**details):
+        fields={"Slot":"FrameShiftDrive","Module":"int_hyperdrive_size5_class5","BlueprintName":"FSD_LongRange","Level":grade,"Quality":quality,"Ingredients":[{"Name":"phosphorus","Count":1}]}
+        return mat_event("EngineerCraft",sec,**{**fields,**details})
+    e=craft(4,3,0.9);append_craft(e);v=reader.poll()["shipEngineering"]
+    assert v["status"]=="ready" and v["rows"][0]["quality"]==0.9 and v["rows"][0]["experimental"]=="special_fsd_heavy"
+    assert v["rows"][1]==before["rows"][1] and v["shipId"]==42
+    append_craft(e);assert reader.poll()["shipEngineering"]==v
+    append_craft(craft(5,3,1),craft(6,4,0.25));v=reader.poll()["shipEngineering"]
+    assert v["rows"][0]["grade"]==4 and v["rows"][0]["quality"]==0.25
+    append_craft(craft(7,4,1,ApplyExperimentalEffect="special_fsd_cooled"));v=reader.poll()["shipEngineering"]
+    assert v["rows"][0]["experimental"]=="special_fsd_cooled"
+    cold=JournalReader(root);assert cold.poll()["shipEngineering"]==v
+    # Changing blueprint does not carry the old experimental.
+    append_craft(craft(8,1,0.2,BlueprintName="FSD_FastBoot"));v=reader.poll()["shipEngineering"]
+    assert v["rows"][0]["blueprint"]=="FSD_FastBoot" and v["rows"][0]["experimental"] is None
+    # A mismatched ship/module, unknown effect or partial fields cannot
+    # revive a broken observation, even if more crafts follow.
+    append_craft(craft(9,2,0.2,ShipID=99),craft(10,5,1));assert reader.poll()["shipEngineering"]["status"]=="review"
+    append_craft(mat_event("Loadout",11,Ship="Krait_MkII",ShipID=42,Modules=modules));assert reader.poll()["shipEngineering"]["status"]=="ready"
+    append_craft(craft(12,3,0.8,ApplyExperimentalEffect="unknown_special"));assert reader.poll()["shipEngineering"]["status"]=="review"
+    append_craft(mat_event("Loadout",13,Ship="Krait_MkII",ShipID=42,Modules=modules),craft(14,3,0.4));assert reader.poll()["shipEngineering"]["status"]=="review"
+    append_craft(mat_event("Loadout",15,Ship="Krait_MkII",ShipID=42,Modules=modules),mat_event("ModuleSwap",16),craft(17,5,1));assert reader.poll()["shipEngineering"]["status"]=="review"
+print("Qualified exact-slot EngineerCraft, cumulative quality, explicit effect, duplicate/replay and invalidation checks passed")

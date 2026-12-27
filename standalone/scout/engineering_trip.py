@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from engineer_assignment import ENGINEERS,tasks,eligible,progress_view,actual_position
 from engineering_catalogue import DATA
 from inventory import stamp
+from ship_wishlist_progress import (validate_bindings,reconcile,effective_entry,review_needed,status as tracking_status)
 
 MAX_FILE=256*1024
 PAGE=12
@@ -33,7 +34,7 @@ def validate(value):
         raise ValueError("trip schema")
     trip=value["trip"]
     if trip is None:return value
-    if not isinstance(trip,dict) or set(trip)!={"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped"}:
+    if not isinstance(trip,dict) or not {"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped"}<=set(trip)<={"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped","tracking"}:
         raise ValueError("trip fields")
     if not ident(trip["id"]) or not ident(trip["plan"]) or not integer(trip["revision"],1,2**53-1) or stamp(trip["createdAt"]) is None:
         raise ValueError("trip identity")
@@ -44,6 +45,7 @@ def validate(value):
     for e in entries:
         if not isinstance(e,dict) or not ident(e.get("id")) or e["id"] in seen:raise ValueError("entry id")
         seen.add(e["id"]);validate_entry({k:v for k,v in e.items() if k!="id"})
+    bindings=validate_bindings(trip.get("tracking",{}),entries)
     work=tasks(entries);qty={e["id"]:e["quantity"] for e in entries}
     assigned=set()
     def accept(i):
@@ -68,6 +70,11 @@ def validate(value):
     progress=trip["progress"]
     if not isinstance(progress,list) or len(progress)!=len(work) or any(not integer(n,0,qty[t["item"]]) for n,t in zip(progress,work)):
         raise ValueError("progress")
+    byid={e["id"]:e for e in entries}
+    for i,t in enumerate(work):
+        b=bindings.get(t["item"])
+        if b and progress[i]!=int(b["credit"]==byid[t["item"]]["to"] if t["work"]=="grade" else b["effectDone"]):
+            raise ValueError("tracked trip progress mismatch")
     for key in ("visited","skipped"):
         rows=trip[key]
         if not isinstance(rows,list) or any(not integer(i,0,len(trip["stops"])-1) for i in rows) or len(set(rows))!=len(rows):
@@ -104,11 +111,18 @@ def work_label(task,entry):
 def item_label(entry):
     return entry["label"] or (DATA["groups"] if entry["kind"]=="ship" else DATA["equipment"])[entry["equipment"]]["name"]
 
-def remaining_requirements(entries,work,progress):
-    """Subtract only whole manually completed units, not visits or estimates."""
+def remaining_requirements(entries,work,progress,tracking=None):
+    """Manual whole units and verified absolute grade/effect state."""
     needed=defaultdict(int);coins=0
-    byid={e["id"]:e for e in entries}
+    byid={e["id"]:e for e in entries};tracking=tracking or {}
+    # Tracked entries are recalculated once from their complete target,
+    # including work not in the frozen route if prior credit was lost.
+    from engineering_planner import requirements
+    tracked=[remaining for e in entries if e["id"] in tracking and (remaining:=effective_entry(e,tracking[e["id"]])) is not None]
+    auto,auto_coins=requirements(tracked)
+    needed.update(auto);coins+=auto_coins
     for i,t in enumerate(work):
+        if t["item"] in tracking:continue
         e=byid[t["item"]];qty=e["quantity"]-progress[i]
         if not qty:continue
         ship=e["kind"]=="ship";domain="ship" if ship else "odyssey"
@@ -126,6 +140,8 @@ def remaining_requirements(entries,work,progress):
     return dict(needed),coins
 
 def next_index(trip):
+    tracked=trip.get("tracking",{})
+    if any(review_needed(e,tracked[e["id"]]) for e in trip["entries"] if e["id"] in tracked):return None
     work=tasks(trip["entries"]);qty={e["id"]:e["quantity"] for e in trip["entries"]}
     return next((i for i,s in enumerate(trip["stops"]) if i not in trip["skipped"] and
                  any(trip["progress"][j]<qty[work[j]["item"]] for j in s["jobs"])),None)
@@ -161,8 +177,22 @@ class ActiveTrip:
             "createdAt":datetime.now(timezone.utc).isoformat(),"entries":deepcopy(plan["entries"]),
             "stops":[{"engineer":s["engineer"],"jobs":[j[0] for j in s["jobs"]]} for s in route["stops"]],
             "vendors":list(route["vendors"]),"deferred":deepcopy(route["deferred"]),"progress":[0]*len(work),"visited":[],"skipped":[]}
+        if plan.get("tracking"):candidate["tracking"]=deepcopy(plan["tracking"])
         self.save(candidate);self.page=0
+    def reconcile_progress(self,snapshot):
+        if not self.trip or self.error or not self.trip.get("tracking"):return
+        old=self.trip["tracking"];updated,changed=reconcile(old,self.trip["entries"],(snapshot or {}).get("shipEngineering"))
+        if updated==old:return
+        candidate=deepcopy(self.trip);candidate["tracking"]=updated
+        byid={e["id"]:e for e in candidate["entries"]}
+        for i,t in enumerate(tasks(candidate["entries"])):
+            b=updated.get(t["item"])
+            if b:candidate["progress"][i]=int(b["credit"]==byid[t["item"]]["to"] if t["work"]=="grade" else b["effectDone"])
+        if changed:candidate["revision"]+=1
+        try:self.save(candidate)
+        except (OSError,ValueError,TypeError,RecursionError):self.error=True
     def observe(self,snapshot):
+        self.reconcile_progress(snapshot)
         if not self.trip or self.error:return
         i=next_index(self.trip)
         if i is None or i in self.trip["visited"]:return
@@ -188,6 +218,7 @@ class ActiveTrip:
             work=tasks(t["entries"]);qty={e["id"]:e["quantity"] for e in t["entries"]}
             i=request["task"];n=request["completed"]
             if not integer(i,0,len(work)-1) or not integer(n,0,qty[work[i]["item"]]):raise ValueError("task progress")
+            if work[i]["item"] in t.get("tracking",{}):raise ValueError("Tracked work requires verified ship evidence")
             candidate["progress"][i]=n
         elif kind=="trip_skip":
             i=next_index(t)
@@ -205,7 +236,9 @@ class ActiveTrip:
         if self.trip is None:return {"status":"none"}
         t=self.trip;work=tasks(t["entries"]);byid={e["id"]:e for e in t["entries"]}
         qty=[byid[j["item"]]["quantity"] for j in work];progress=t["progress"]
-        current=next_index(t);complete=sum(progress)==sum(qty)
+        bindings=t.get("tracking",{})
+        review=sum(review_needed(byid[key],b) for key,b in bindings.items())
+        current=next_index(t);complete=sum(progress)==sum(qty) and not review
         state="complete" if complete else "active" if current is not None else "remaining"
         stop_for={j:i for i,s in enumerate(t["stops"]) for j in s["jobs"]}
         live_progress,_=progress_view(snapshot)
@@ -222,8 +255,12 @@ class ActiveTrip:
                 if eng["permit"]:flags.append("permit")
                 if task.get("variant"):flags.append("variant")
                 status=" · ".join(flags) or None
-            return {"task":j,"item":item_label(entry),"work":work_label(task,entry),"quantity":qty[j],"completed":progress[j],
+            result={"task":j,"item":item_label(entry),"work":work_label(task,entry),"quantity":qty[j],"completed":progress[j],
                     "stop":s,"reason":status if s is not None else deferred.get(j,"vendor")}
+            if not hud and task["item"] in bindings:
+                b=bindings[task["item"]];result["tracking"]=tracking_status(b,(snapshot or {}).get("shipEngineering"))
+                if task["work"]=="grade":result["verifiedGrade"]=b["credit"]
+            return result
         stops=[]
         for i,s in enumerate(t["stops"]):
             eng=ENGINEERS[str(s["engineer"])]
@@ -240,7 +277,7 @@ class ActiveTrip:
         ship=(snapshot or {}).get("materialInventory");ody=(snapshot or {}).get("odysseyInventory")
         key=(t["id"],t["revision"],ship,ody)
         if self.cache is None or self.cache_key!=key:
-            needed,coins=remaining_requirements(t["entries"],work,progress)
+            needed,coins=remaining_requirements(t["entries"],work,progress,bindings)
             rows,_=coverage_needed(needed,coins,ship,ody)
             self.cache={"shortageCount":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
                         "unknownCount":sum(r["missing"] is None for r in rows),
@@ -257,5 +294,6 @@ class ActiveTrip:
         # Compact page keeps a full wishlist plus active trip inside the Deck frame cap.
         ordered=sorted(range(len(work)),key=lambda j:(current is None or stop_for.get(j)!=current,progress[j]==qty[j],j))
         self.page=min(self.page,max(0,(len(ordered)-1)//PAGE))
-        return {**out,"id":t["id"],"revision":t["revision"],"stops":[{k:v for k,v in s.items() if k not in ("station","system","engineer")} | {"engineer":s["engineer"]} for s in stops],
+        return {**out,"id":t["id"],"revision":t["revision"],"trackingCount":len(bindings),"trackingReview":review,
+                "trackingLastVerified":sum(tracking_status(b,(snapshot or {}).get("shipEngineering"))!="live" for b in bindings.values()),"stops":[{k:v for k,v in s.items() if k not in ("station","system","engineer")} | {"engineer":s["engineer"]} for s in stops],
                 "jobs":[row(j) for j in ordered[self.page*PAGE:(self.page+1)*PAGE]],"page":self.page,"total":len(ordered),"more":(self.page+1)*PAGE<len(ordered)}

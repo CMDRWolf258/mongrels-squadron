@@ -20,11 +20,12 @@ from engineering_trip import ActiveTrip
 from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHIP_PAGE,
                               validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
                               FleetArchive,historical_fingerprint)
+from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking)
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
 MAX_WIRE=4096
-MAX_FILE=256*1024
+MAX_FILE=512*1024
 MAX_PLANS=12
 MAX_ENTRIES=24
 PAGE_SIZE=40
@@ -228,13 +229,14 @@ def validated_store(v):
     if not isinstance(v["plans"],list) or len(v["plans"])>MAX_PLANS:raise ValueError("plans")
     ids=set()
     for p in v["plans"]:
-        if not isinstance(p,dict) or set(p) not in ({"id","name","entries"},{"id","name","entries","assignments"}) or not identifier(p["id"]) or p["id"] in ids:raise ValueError("plan")
+        if not isinstance(p,dict) or not {"id","name","entries"}<=set(p)<={"id","name","entries","assignments","tracking"} or not identifier(p["id"]) or p["id"] in ids:raise ValueError("plan")
         ids.add(p["id"]);clean(p["name"])
         if not isinstance(p["entries"],list) or len(p["entries"])>MAX_ENTRIES:raise ValueError("entries")
         seen=set()
         for e in p["entries"]:
             if not isinstance(e,dict) or not identifier(e.get("id")) or e["id"] in seen:raise ValueError("item")
             seen.add(e["id"]);validate_entry({k:v for k,v in e.items() if k!="id"})
+        validate_bindings(p.get("tracking",{}),p["entries"])
         # Older wishlists have no assignments field. A removed catalogue
         # provider is ignored by the projection; preserve the underlying plan.
         assigned=p.get("assignments",{})
@@ -317,6 +319,31 @@ class EngineeringWorkspace:
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):
             self._ship_library_error=True
             raise ValueError("Saved builds could not be changed; reopen Engineering")
+    def _observe_progress(self,snapshot):
+        if not self.store or self.error:return
+        current=(snapshot or {}).get("shipEngineering")
+        if not isinstance(current,dict) or current.get("status")!="ready":return
+        # Reconciliation is absolute, not an increment. Persist only new
+        # observations, including while the workspace is closed. Avoid
+        # invalidating an itinerary on timestamp-only refreshes.
+        data=None;changed=False
+        for index,plan in enumerate(self.store["plans"]):
+            old=plan.get("tracking",{})
+            if not old:continue
+            updated,material_changed=reconcile(old,plan["entries"],current)
+            if updated!=old:
+                if data is None:data=deepcopy(self.store)
+                data["plans"][index]["tracking"]=updated;changed|=material_changed
+        if data is None:return
+        if changed:data["revision"]+=1
+        try:write_store(owner_path(self.root,self.identity[1]),data)
+        except (OSError,ValueError,TypeError,RecursionError):
+            self.error=True;return
+        self.store=data
+        if changed:
+            self._cached=self._cache_inputs=None
+            self._assignment_cache=self._assignment_inputs=None
+            self._route=self._route_context=self._route_token=None;self._route_requested=False
     def request(self,v,identity,snapshot=None,clipboard=None,read_build=None):
         r=validate_request(v);kind=r["kind"]
         if kind=="close":self.visible=False;self.invalidate();return True
@@ -324,6 +351,8 @@ class EngineeringWorkspace:
             self.visible=True;self.synchronize(identity);return True
         if not self.visible:return False
         self.synchronize(identity)
+        self._observe_progress(snapshot)
+        self.trip.reconcile_progress(snapshot)
         if not self.store or self.error or r["scope"]!=self.token:return False
         if r["revision"]!=self.store["revision"]:
             self.result={"sequence":r["sequence"],"ok":False,"message":"Wishlist changed. Review and try again."};return False
@@ -401,24 +430,32 @@ class EngineeringWorkspace:
                     # Explicit import creates new independent wishlists; never
                     # overwrite an existing one or mutate an active itinerary.
                     data=deepcopy(self.store);created=[]
+                    # A current, exact comparison explicitly binds each
+                    # unfinished target to the observed ship and module slot.
+                    # Native or from-scratch imports remain manual plans.
+                    tracked=bool(preview["comparison"] and self._ship_target["exact"])
+                    planned_rows=[r for r in preview["rows"] if r["state"]=="remaining"]
+                    if len(planned_rows)!=len(entries):raise ValueError("build preview changed")
                     for i in range(count):
                         name=preview["name"]
                         if count>1:name=name[:62]+" ("+str(i+1)+"/"+str(count)+")"
                         plan={"id":secrets.token_hex(16),"name":clean(name),"entries":[
                             {"id":secrets.token_hex(16),**entry} for entry in entries[i*MAX_ENTRIES:(i+1)*MAX_ENTRIES]]}
+                        if tracked:
+                            plan["tracking"]={e["id"]:bind(e,row,current) for e,row in zip(plan["entries"],planned_rows[i*MAX_ENTRIES:(i+1)*MAX_ENTRIES])}
                         data["plans"].append(plan);created.append(plan["id"])
                     data["active"]=created[0];data["revision"]+=1
                     write_store(owner_path(self.root,identity[1]),data)
                     self.store=data;self.mode="planner";self.page=0;self._cached=None
                     self._clear_ship_preview()
                     self._route=self._route_context=self._route_token=None;self._route_requested=False;self._route_preference="local"
-                    message="Created "+str(count)+" wishlist"+("s" if count!=1 else "")+" from remaining engineering"
+                    message="Created "+str(count)+" wishlist"+("s" if count!=1 else "")+" from remaining engineering"+("; verified ship progress enabled" if tracked else "")
             elif kind=="trip_activate":
                 p=next((p for p in self.store["plans"] if p["id"]==self.store["active"]),None)
                 if (p is None or p["id"]!=r["plan"] or not self._route or self._route_token!=r["preview"]
                         or self._route_context!=route_context(snapshot)):
                     raise ValueError("preview changed")
-                self.trip.activate(p,self._route,r["trip"],r["tripRevision"]);self.mode="trip";message="Engineering itinerary activated"
+                self.trip.activate(effective_plan(p),self._route,r["trip"],r["tripRevision"]);self.mode="trip";message="Engineering itinerary activated"
             elif kind=="trip_mode":
                 if r["mode"]=="trip" and self.trip.trip is None and not self.trip.error:raise ValueError("No active itinerary")
                 self.mode=r["mode"];message="Engineering view selected"
@@ -443,7 +480,7 @@ class EngineeringWorkspace:
                 elif kind=="delete":
                     plans.remove(plan);data["active"]=plans[0]["id"] if plans else None
                 elif kind=="assign":
-                    task=next((x for x in tasks(plan["entries"]) if task_id(x)==r["task"]),None)
+                    task=next((x for x in tasks(effective_plan(plan)["entries"]) if task_id(x)==r["task"]),None)
                     if task is None or task["work"]=="vendor":raise ValueError("work unavailable")
                     assigned=plan.setdefault("assignments",{})
                     if r["engineer"] is None:assigned.pop(r["task"],None)
@@ -459,8 +496,13 @@ class EngineeringWorkspace:
                     if isinstance(assigned,dict):
                         for key in list(assigned):
                             if key.startswith(item["id"]+":"):assigned.pop(key)
+                    tracking=plan.get("tracking",{})
+                    detached=tracking.pop(item["id"],None) is not None
+                    if not tracking:plan.pop("tracking",None)
                     if kind=="remove":plan["entries"].remove(item)
-                    elif kind=="edit":plan["entries"][plan["entries"].index(item)]={"id":item["id"],**r["entry"]}
+                    elif kind=="edit":
+                        plan["entries"][plan["entries"].index(item)]={"id":item["id"],**r["entry"]}
+                        if detached:message="Upgrade updated; automatic ship tracking disabled for this item"
                 data["revision"]+=1
                 write_store(owner_path(self.root,identity[1]),data)
                 self.store=data;self.page=0;self._cached=None
@@ -476,12 +518,15 @@ class EngineeringWorkspace:
         # Record only a ready current-loadout projection during a qualified
         # live poll, even if the Engineering view is closed.
         self.fleet.observe((snapshot or {}).get("shipEngineering"))
+        self._observe_progress(snapshot)
         self.trip.observe(snapshot)
         return self.trip.project(snapshot,hud=True)
     def view(self,identity,snapshot):
         if not self.visible:return None
         self.synchronize(identity)
         if not identity:return {"status":"waiting"}
+        self._observe_progress(snapshot)
+        self.trip.reconcile_progress(snapshot)
         if self.error:return {"status":"storage_error"}
         if self.store is None:return {"status":"waiting"}
         data=self.store
@@ -513,6 +558,7 @@ class EngineeringWorkspace:
                     review=sum(r["state"]=="review" for r in rows),
                     wishlistCount=(count+MAX_ENTRIES-1)//MAX_ENTRIES,
                     historical=preview.get("historical",False),
+                    tracks=bool(preview["comparison"] and not preview.get("historical") and self._ship_target["exact"]),
                     stale=self._comparison_stale(preview,current))
             return {"status":"ready","mode":"ship","scope":self.token,"revision":data["revision"],"owner":identity[1],
                     "active":data["active"],"result":self.result,"trip":summary,"ship":ship}
@@ -520,7 +566,13 @@ class EngineeringWorkspace:
             return {"status":"ready","mode":"trip","scope":self.token,"revision":data["revision"],"owner":identity[1],
                     "active":data["active"],"result":self.result,"trip":self.trip.project(snapshot)}
         p=next((p for p in data["plans"] if p["id"]==data["active"]),None)
-        entries=p["entries"] if p else []
+        plan=effective_plan(p)
+        entries=plan["entries"] if plan else []
+        # Completed tracked rows remain visible and editable (an edit makes
+        # them manual), but never contribute to requirements or routing.
+        projected={e["id"]:e for e in entries}
+        display=[projected.get(e["id"],e) for e in p["entries"]] if p else []
+        tracking=display_tracking(p,(snapshot or {}).get("shipEngineering"))
         ship=(snapshot or {}).get("materialInventory");ody=(snapshot or {}).get("odysseyInventory")
         inputs=(data["revision"],ship,ody)
         if self._cached is None or self._cache_inputs!=inputs:
@@ -550,7 +602,7 @@ class EngineeringWorkspace:
         summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
         return {"status":"ready","mode":"planner","scope":self.token,"revision":data["revision"],"owner":identity[1],
                 "plans":[{"id":x["id"],"name":x["name"],"count":len(x["entries"])} for x in data["plans"]],
-                "active":data["active"],"entries":entries,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
+                "active":data["active"],"entries":display,"tracking":tracking,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
                 "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
                 "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
                 "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache,"itinerary":itinerary,"trip":summary}
