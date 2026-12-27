@@ -2,6 +2,7 @@
 from collections import deque
 from datetime import datetime,timezone
 import secrets
+import math
 
 from inventory import stamp,count,amount
 from navigation_observation import address,label
@@ -32,6 +33,37 @@ DASHBOARD_AGE=30
 
 def mapping(value):
     return value if isinstance(value,dict) else {}
+
+# Frontier Player Journal Manual v34, section 14 (Status File).
+# This is a display-only observation, not a suit or inventory estimate.
+# Never read values from a previous vehicle / on-foot session.
+FOOT_VALUES=(("Oxygen","oxygen",0,1),("Health","health",0,1),
+             ("Temperature","temperatureKelvin",0,100000),("Gravity","gravityG",0,10000))
+FOOT_FLAGS={"aimDownSight":5,"lowOxygen":6,"lowHealth":7,"cold":8,"hot":9,
+            "veryCold":10,"veryHot":11,"breathableAtmosphere":16}
+
+def on_foot_status(values,flags,flags2,*,normalized=False):
+    """Allowlisted optional readings; missing values are never defaulted to zero.
+
+    Both the reader and the fresh current-session HUD projection apply this
+    gate. No ship/suit inference, raw JSON, or fabricated shield/energy value.
+    """
+    if (type(flags) is not int or not 0<=flags<2**64
+            or type(flags2) is not int or not 0<=flags2<2**64
+            or not flags2&1 or flags2&((1<<1)|(1<<2)|(1<<12)|(1<<17)|(1<<18))
+            or flags&((1<<4)|(1<<24)|(1<<25)|(1<<26)|(1<<30))):
+        return None
+    values=mapping(values)
+    result={key:bool(flags2&(1<<bit)) for key,bit in FOOT_FLAGS.items()}
+    for raw,key,low,high in FOOT_VALUES:
+        value=values.get(key if normalized else raw)
+        if type(value) in (int,float) and low<=value<=high and math.isfinite(value):
+            result[key]=value
+    weapon=values.get("selectedWeapon" if normalized else "SelectedWeapon")
+    if isinstance(weapon,str) and 0<len(weapon)<=180 and all(ord(c)>=32 and ord(c)!=127 for c in weapon):
+        weapon=weapon.strip()
+        if weapon:result["selectedWeapon"]=weapon
+    return result
 
 def voucher_issuers(event,rows_key,amount_key,total):
     """Attribute only fully reconciled issuer lists, never VictimFaction."""
@@ -264,6 +296,9 @@ def dashboard_projection(snapshot,ship,cargo,now=None):
     for key,bit in {"onFoot":0,"onFootInStation":3,"onFootOnPlanet":4,
                     "onFootInHangar":13,"onFootSocialSpace":14,"onFootExterior":15}.items():
         result[key]=bool(flags2&(1<<bit)) if flags2 is not None else None
+    foot=on_foot_status(source.get("onFootStatus"),flags,flags2,normalized=True)
+    if foot is not None:
+        result["onFootStatus"]=foot
     for key in ("bodyName","latitude","longitude","altitude","heading","planetRadius","legalState","pips","fireGroup","guiFocus","destination"):
         if key in source:
             result[key]=source[key]
