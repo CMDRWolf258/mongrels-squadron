@@ -19,6 +19,7 @@ from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout,projec
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
+from backpack_frame import project_foot_backpack
 from operations_frame import operations_frame
 from scout_intel_frame import scout_intel_frame
 from alerts_frame import alerts_frame
@@ -302,7 +303,9 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
                 observed=cargo_mining_frame(app.snapshot.data,connected=True,age=age)
                 for key,enabled in (("cargo",show_cargo),("miningSession",show_session)):
-                    if enabled and key in observed:
+                    if enabled and key=="cargo" and unified and profile=="onfoot":
+                        frame[key]=project_foot_backpack(app.snapshot.data) or {"mode":"FOOT","state":"WAITING"}
+                    elif enabled and key in observed:
                         frame[key]=observed[key]
             if carrier and owner_scope and owner_scope==str(mapping(mapping(app.snapshot.data).get("ownerCarrier")).get("carrierId") or "") and "carrier" in carrier_observation:
                 frame["carrier"]=carrier_observation["carrier"]

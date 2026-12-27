@@ -34,7 +34,7 @@ TEMPLATES={
 assert set(TEMPLATES)==set(PANELS)
 
 def preview_html(root,key,panel,*,profile=None):
-    filename,section=TEMPLATES[key]
+    filename,section=("onfoot-backpack.html","Backpack preview") if key=="cargo" and profile=="onfoot" else TEMPLATES[key]
     html=(root/"experiments/overlay-renderer"/filename).read_text(encoding="utf-8")
     pattern=r'<section\b[^>]*\baria-label="([^"]+)"[^>]*>'
     labels=re.findall(pattern,html)

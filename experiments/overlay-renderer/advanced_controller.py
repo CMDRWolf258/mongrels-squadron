@@ -55,7 +55,7 @@ def view(app,*,pending):
             rows=saved["layout"]["profiles"][profile]
             result.update(configured=saved["layout"]["enabled"],revision=library.revision(saved),
                 count=sum(p["visible"] for p in rows.values()),groups=[
-                    {"name":name,"panels":[{"key":key,"label":("AX Equipment" if profile=="ax" else "On-foot Equipment" if profile=="onfoot" else "Target Loadout") if key=="targetLoadout" else layout.TITLES[key],
+                    {"name":name,"panels":[{"key":key,"label":("AX Equipment" if profile=="ax" else "On-foot Equipment" if profile=="onfoot" else "Target Loadout") if key=="targetLoadout" else "On-foot Backpack" if key=="cargo" and profile=="onfoot" else layout.TITLES[key],
                         "visible":rows[key]["visible"],"scale":rows[key]["scale"],
                         "mode":saved["activity"][profile][key],"activitySupported":key in STUDIO_DIMMABLE} for key in keys]}
                     for name,keys in GROUPS.items()])

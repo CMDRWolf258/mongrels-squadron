@@ -101,6 +101,42 @@ for invalid in ({**foot_equipment,"suit":{**foot_equipment["suit"],"grade":True}
                 {**foot_equipment,"suit":{**foot_equipment["suit"],"mods":["a","b","c"]}}):
     assert sanitize_loadout(invalid,True) is None
 assert sanitize_loadout(foot_equipment,False) is None
+# The same cargo placement becomes independent on-foot backpack data only
+# in the On-foot profile. None of the retained ship hold crosses that frame.
+from backpack_frame import sanitize_backpack
+from qt_live_backpack import projection as backpack_projection
+backpack_source={"observedAt":stamp,"totals":[
+    {"category":"asset","count":5,"missionCount":0},{"category":"good","count":2,"missionCount":1},
+    {"category":"data","count":0,"missionCount":0},{"category":"consumable","count":3,"missionCount":0}],
+    "items":[{"category":"good","name":"Building Schematic","count":2,"missionCount":1},
+             {"category":"asset","name":"Graphene","count":5,"missionCount":0},
+             {"category":"consumable","name":"Energy Cell","count":3,"missionCount":0}],"itemsOmitted":0}
+backpack_live={**foot_source,"supportedCapabilities":["footEquipment","footBackpack"],"footBackpack":backpack_source}
+app.snapshot.data=backpack_live
+backpack_packet=capture_panels(app,None,selected=("cargo","targetLoadout"),profile="onfoot")
+backpack=backpack_packet["cargo"]
+assert backpack=={"mode":"FOOT","state":"OBSERVED",**backpack_source},backpack
+assert "used" not in backpack and "capacity" not in backpack
+assert decode(encode(backpack_packet,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==backpack_packet
+assert capture_panels(app,None,selected=("cargo",),profile="surface")["cargo"]==frame["cargo"]
+assert "cargo" not in capture_panels(app,None,selected=("targetLoadout",),profile="onfoot")
+for changed in ({"onFoot":False},{"flags":1<<26},{"timestamp":(now-timedelta(seconds=31)).isoformat()},{"systemAddress":"456"}):
+    app.snapshot.data={**backpack_live,"status":{**foot_status,**changed}}
+    assert capture_panels(app,None,selected=("cargo",),profile="onfoot")["cargo"]=={"mode":"FOOT","state":"WAITING"}
+for bad in ({"supportedCapabilities":[]},{"footBackpack":None},{"footBackpack":{**backpack_source,"observedAt":(now+timedelta(seconds=10)).isoformat()}}):
+    app.snapshot.data={**backpack_live,**bad}
+    assert capture_panels(app,None,selected=("cargo",),profile="onfoot")["cargo"]["state"]=="WAITING"
+for bad in ({**backpack,"totals":backpack["totals"][:-1]},
+            {**backpack,"itemsOmitted":1},
+            {**backpack,"items":[{**backpack["items"][0],"missionCount":True},*backpack["items"][1:]]},
+            {**backpack,"items":[{**backpack["items"][0],"missionCount":0},*backpack["items"][1:]]},
+            {**backpack,"items":backpack["items"][:-1]}):
+    assert sanitize_backpack(bad,True) is None
+assert sanitize_backpack(backpack,False) is None
+assert not backpack_projection(OFFLINE)["connected"]
+assert not backpack_projection({"connected":True,"cargo":frame["cargo"]})["connected"]
+empty_backpack={**backpack,"totals":[{**r,"count":0,"missionCount":0} for r in backpack["totals"]],"items":[]}
+assert sanitize_backpack(empty_backpack,True)==empty_backpack
 app.snapshot.data=state
 assert capture_panels(app,None,selected=("own",))["own"]==frame["own"]
 
@@ -918,22 +954,31 @@ with tempfile.TemporaryDirectory() as directory:
 
     # Actual on-foot Equipment window: observed rows, unknown mods, clearing.
     footcfg=defaults();footcfg["enabled"]=True
-    save(path,replace_panel(footcfg,"onfoot","targetLoadout",{"visible":True,"width":.43,"height":.8,"scale":1.0}))
+    footcfg=replace_panel(footcfg,"onfoot","targetLoadout",{"visible":True,"width":.43,"height":.8,"scale":1.0})
+    footcfg=replace_panel(footcfg,"onfoot","cargo",{"visible":True,"x":.05,"y":.08,"width":.43,"height":.8,"scale":1.0})
+    save(path,footcfg)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","onfoot"],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
     events=Queue();backlog=[]
     Thread(target=read,daemon=True).start()
     try:
-        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout"],"targetLoadout":foot_equipment}
+        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout","cargo"],"targetLoadout":foot_equipment,"cargo":backpack}
         send(packet)
         wait("targetLoadout_frame",visible=True,mode="FOOT",title="ON-FOOT EQUIPMENT",state="FITTED",
             footRows=[["Suit","Dominator Suit",3,["Improved radar"]],["Primary 1","TK Aphelion",3,None],["Secondary","Karma P-15",1,[]]],omitted=0)
-        send({**packet,"targetLoadout":{**foot_equipment,"weapons":[]}})
+        wait("cargo_frame",visible=True,mode="FOOT",state="OBSERVED",total=10,missionTotal=1,
+            totals=[["Assets",5,0],["Goods",2,1],["Data",0,0],["Consumables",3,0]],
+            rows=[["Goods","Building Schematic",2,1],["Assets","Graphene",5,0],["Consumables","Energy Cell",3,0]],omitted=0)
+        send({**packet,"cargo":empty_backpack})
+        wait("cargo_frame",visible=True,mode="FOOT",state="OBSERVED",total=0,missionTotal=0,rows=[],omitted=0)
+        send({**packet,"targetLoadout":{**foot_equipment,"weapons":[]},"cargo":empty_backpack})
         wait("targetLoadout_frame",visible=True,mode="FOOT",state="FITTED",footRows=[["Suit","Dominator Suit",3,["Improved radar"]]],omitted=0)
-        send({**packet,"targetLoadout":{"mode":"FOOT","state":"WAITING"}})
+        send({**packet,"targetLoadout":{"mode":"FOOT","state":"WAITING"},"cargo":{"mode":"FOOT","state":"WAITING"}})
         wait("targetLoadout_frame",visible=True,mode="FOOT",state="WAITING",footRows=[])
+        wait("cargo_frame",visible=True,mode="FOOT",state="WAITING",total=None,rows=[],omitted=0)
         send(OFFLINE)
         wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
+        wait("cargo_frame",visible=False,mode="FOOT",state="OFFLINE",total=None,rows=[])
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:

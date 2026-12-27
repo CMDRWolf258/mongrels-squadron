@@ -9,7 +9,7 @@ STATUS_START="/* MONGREL_SHARED_STATUS_START */"
 STATUS_END="/* MONGREL_SHARED_STATUS_END */"
 TEMPLATES=("navigation.html","flagship-showcase.html","ship-combat-showcase.html",
            "carrier-showcase.html","logistics-showcase.html","cargo-mining-showcase.html",
-           "operations-showcase.html","scout-intel-showcase.html","alerts-showcase.html","survey-instruments.html","target-loadout.html","utility-instruments.html")
+           "operations-showcase.html","scout-intel-showcase.html","alerts-showcase.html","survey-instruments.html","target-loadout.html","utility-instruments.html","onfoot-backpack.html")
 
 def sync(root=ROOT,write=False):
     css=(root/"shared-style.css").read_text(encoding="utf-8").strip()

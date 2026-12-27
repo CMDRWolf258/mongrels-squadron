@@ -263,6 +263,47 @@ def foot_equipment_view(snapshot,status):
         slots.add(slot);clean.append(item)
     return {"name":name,"observedAt":selection["observedAt"],"suit":suit,"weapons":clean}
 
+def foot_backpack_view(snapshot,status):
+    """Bounded current carried stock; never export locker quantities or mission IDs."""
+    from material_inventory import count,symbol,label
+    from odyssey_inventory import MAX_ROWS,FIELDS
+    from inventory import stamp
+    from datetime import datetime,timezone
+    if not isinstance(status,dict) or status.get("onFoot") is not True:
+        return None
+    source=snapshot.get("odysseyInventory")
+    if not isinstance(source,dict):return None
+    meta=source.get("backpack")
+    if not isinstance(meta,dict) or meta.get("status")!="ready":return None
+    at=stamp(meta.get("updatedAt"))
+    load=stamp((snapshot.get("hudObservation") or {}).get("loadAt"))
+    if (snapshot.get("hudCompatibilityReady") is not True or snapshot.get("unread") is not False
+            or at is None or load is None or not load<=at<=datetime.now(timezone.utc)):
+        return None
+    categories=tuple(FIELDS.values())
+    totals={c:{"category":c,"count":0,"missionCount":0} for c in categories}
+    rows=source.get("rows")
+    if not isinstance(rows,list) or len(rows)>MAX_ROWS:return None
+    seen=set();items=[]
+    for row in rows:
+        if not isinstance(row,dict):return None
+        kind=row.get("category");key=symbol(row.get("key"))
+        if kind not in categories or not key or (kind,key) in seen:return None
+        seen.add((kind,key))
+        free,mission=count(row.get("backpack")),count(row.get("backpackMission"))
+        if free is None or mission is None:return None
+        qty=free+mission
+        if not qty:continue
+        name=label(row.get("name"))
+        if not name or count(qty) is None:return None
+        totals[kind]["count"]+=qty;totals[kind]["missionCount"]+=mission
+        items.append({"category":kind,"name":name,"count":qty,"missionCount":mission})
+    if sum(row["count"] for row in totals.values())>10**9:return None
+    # Mission cargo first, then stable category and alphabetical display order.
+    items.sort(key=lambda row:(not row["missionCount"],categories.index(row["category"]),row["name"].casefold(),row["name"]))
+    return {"observedAt":meta["updatedAt"],"totals":list(totals.values()),
+            "items":items[:12],"itemsOmitted":max(0,len(items)-12)}
+
 def project_state(snapshot,session):
     if (not isinstance(snapshot,dict) or snapshot.get("status")!="observed"
             or snapshot.get("unread") is not False or snapshot.get("hudCompatibilityReady") is not True):
@@ -345,6 +386,7 @@ def project_state(snapshot,session):
             "target":project_target(hud.get("target"),system),
             "axEquipment":ax_equipment_view(snapshot,ship,status),
             "footEquipment":foot_equipment_view(snapshot,status),
+            "footBackpack":foot_backpack_view(snapshot,status),
             "journalSystem":project_system(hud.get("journalSystem"),system),
             "journalFacilities":[row for row in hud.get("journalFacilities",[])[:24]
                 if row.get("address")==system.get("address") and row.get("system")==system.get("name")],
@@ -352,7 +394,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","footEquipment","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","footEquipment","footBackpack","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):

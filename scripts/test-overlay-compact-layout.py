@@ -319,6 +319,38 @@ def run(report_dir,report_only=False,source_root=ROOT):
         js("renderLoadout({connected:true,targetLoadout:{mode:'FOOT',state:'WAITING'}})")
         assert js("document.getElementById('groups').children.length")==0
         assert js("document.getElementById('state').textContent")=="WAITING"
+        # The actual on-foot Cargo placement uses a separate backpack preview.
+        html=preview_html(source_root,"cargo",{**default_panel(),"motion":"off"},profile="onfoot")
+        finished=[];loop=QEventLoop()
+        def loaded_backpack(ok):
+            finished.append(ok);loop.quit()
+        page.loadFinished.connect(loaded_backpack)
+        timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(loop.quit);timer.start(15000)
+        view.setHtml(html)
+        if not finished:loop.exec()
+        timer.stop();page.loadFinished.disconnect(loaded_backpack)
+        assert finished and finished[-1]
+        assert js("document.getElementById('title').textContent")=="ON-FOOT BACKPACK"
+        assert js("document.getElementById('total').textContent")=="30"
+        assert js("document.getElementById('missionTotal').textContent")=="3"
+        assert js("document.querySelectorAll('.category').length")==4
+        assert js("document.querySelectorAll('.item').length")==7
+        for stressed in (False,True):
+            if stressed:
+                js("(()=>{const f=structuredClone(window.backpackFixture);f.cargo.items[0].name='Long settlement mission specimen with extended identifying label';f.cargo.items[0].count=12345;f.cargo.totals[1].count+=12343;renderBackpack(f);return true;})()")
+            for width in (300,360,500):
+                resize(width)
+                result=js("("+CHECK+")()")
+                rows.append({"key":"foot-backpack","width":width,"stress":stressed,**result})
+                if width in (300,500):
+                    paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(
+                        str(report_dir/f"foot-backpack-{width}-{'stress' if stressed else 'normal'}.png"))
+        js("renderBackpack({connected:true,cargo:{mode:'FOOT',state:'WAITING'}})")
+        assert js("document.getElementById('ready').hidden") is True
+        assert js("document.querySelectorAll('.item').length")==0
+        assert js("document.getElementById('state').textContent")=="WAITING"
     view.close()
     page.deleteLater();profile.deleteLater();view.deleteLater()
     app.processEvents()

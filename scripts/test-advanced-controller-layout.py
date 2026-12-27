@@ -101,6 +101,8 @@ with TemporaryDirectory() as tmp:
         assert get()["count"]==0 and get()["profile"]==profile
         assert next(p["label"] for g in get()["groups"] for p in g["panels"] if p["key"]=="targetLoadout")==("AX Equipment" if profile=="ax" else "On-foot Equipment")
         assert "targetLoadout" in library.WIDE_STARTERS[profile] and "targetLoadout" in library.COMPACT_STARTERS[profile]
+        assert next(p["label"] for g in get()["groups"] for p in g["panels"] if p["key"]=="cargo")==("On-foot Backpack" if profile=="onfoot" else sl.TITLES["cargo"])
+        if profile=="onfoot":assert "cargo" in library.WIDE_STARTERS[profile] and "cargo" in library.COMPACT_STARTERS[profile]
         previous=library.current(path)
         change("notes",visible=True)
         changed=library.current(path)

@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 SOURCE="shared/presentation-labels.js"
 OVERLAYS=("survey-instruments.html","flagship-showcase.html","scout-intel-showcase.html",
           "operations-showcase.html","logistics-showcase.html","cargo-mining-showcase.html","alerts-showcase.html",
-          "ship-combat-showcase.html","target-loadout.html")
+          "ship-combat-showcase.html","target-loadout.html","onfoot-backpack.html")
 TARGETS=tuple("experiments/overlay-renderer/"+name for name in OVERLAYS)+(
     "downloads/mongrel-hud/controller.html","standalone/scout/command_deck.html")
 START="/* MONGREL_PRESENTATION_START */"
