@@ -75,6 +75,57 @@ with TemporaryDirectory() as directory:
 print("Standalone Scout bounded journal, partial writes, rotation and identity fixtures passed")
 
 
+# A large historical directory must not reopen/re-stat all its journal files
+# or build a replay suffix on every steady-state poll. Count operations, not
+# wall-clock thresholds (the CI filesystem and runner load are variable).
+import os
+from unittest.mock import patch
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    for i in range(256):
+        (root / f"Journal.2025-01-01T000000.{i+1:03d}.log").touch()
+    (root / "Journal.2026-12-13T230000.01.log").mkdir()  # not a file
+    (root / "unrelated.log").touch()
+    path = root / "Journal.2026-12-13T000000.01.log"
+    path.write_bytes(event("Fileheader", gameversion="4.0.0", part=1) +
+                     event("LoadGame", Commander="Pilot", Ship="Python", GameMode="Solo") +
+                     event("Location", StarSystem="Diaba"))
+    reader = JournalReader(root)
+    original = reader.poll()
+    assert original["observation"]["commander"] == "Pilot" and reader.path == path
+    with patch("journal_reader.os.scandir", wraps=os.scandir) as scans, \
+            patch.object(Path, "is_file", autospec=True, side_effect=Path.is_file) as is_file, \
+            patch.object(reader, "_replay_parts", wraps=reader._replay_parts) as replay:
+        for _ in range(3):
+            assert reader.poll() == original
+        assert scans.call_count == 3, scans.call_count
+        assert replay.call_count == 0, replay.call_count
+        assert not any(call.args[0].name.startswith("Journal.") for call in is_file.call_args_list)
+    with path.open("ab") as stream:
+        stream.write(event("FSDJump", StarSystem="Sol"))
+    assert reader.poll()["observation"]["system"] == "Sol"
+    # No cached directory: a new adjacent part is seen on the next poll, and
+    # the verified continuation still retains the commander.
+    part2 = root / "Journal.2026-12-13T000000.02.log"
+    part2.write_bytes(event("Fileheader", gameversion="4.0.0", part=2) +
+                      event("FSDJump", StarSystem="Achenar"))
+    result = reader.poll()
+    assert reader.path == part2 and result["observation"]["system"] == "Achenar"
+    assert result["observation"]["commander"] == "Pilot"
+    # Replacing the current path must still clear the prior identity.
+    replacement = root / "replacement.tmp"
+    replacement.write_bytes(event("Fileheader", gameversion="4.0.0", part=2) +
+                            event("Commander", Name="Different"))
+    replacement.replace(part2)
+    obs = reader.poll()["observation"]
+    assert obs["commander"] == "Different" and not obs["system"]
+    # A matching-name directory isn't a skipped session or a newer journal;
+    # if the active file vanishes, do not retain its commander.
+    part2.unlink()
+    assert reader.poll()["observation"]["commander"] == "Pilot"
+print("Journal directory enumeration budget, live append, immediate rollover and replacement passed")
+
+
 with TemporaryDirectory() as directory:
     root = Path(directory)
     reader = JournalReader(root)
