@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "18aef0d47be117531c13633afe04f0dc71846264",
-  "scopeSHA256": "5a82ad353632225f18a72f7545d88765073f6da824e6eebfb2920063125e1da3",
+  "reviewedRevision": "32cf6bfa5acca878dc141ec2a13fc1e1e8b5f925",
+  "scopeSHA256": "eb067e83eae7651b186125d65d345c54124fef9ecc56f8d0aa3500e32ced52c9",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-27-ax-controller.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-27-onfoot-equipment.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
