@@ -18,7 +18,7 @@ INIT = r"""
 (() => {
   const pending=[], timers={}, writes={};
   let revision=0, starts=0, hidden=false, acks=0;
-  Date.now=()=>Date.parse("2026-12-27T12:00:00Z");
+  let now=Date.parse("2026-12-27T12:00:00Z");Date.now=()=>now;
   const tracked=new Set(["recentTargetIntel","factionAlerts","orderAlerts","cargoMissionNeeds",
       "cargoStolen","cargoItems","modules","voiceSelectAnnouncement","voiceSelectAtc",
       "voiceSelectConcourse1","voiceSelectConcourse2","voiceSelectConcourse3","voiceSelectConcourse4"]);
@@ -65,6 +65,7 @@ INIT = r"""
       fixture.voiceCatalog=[{provider:"system",id:"voice-y",name:"New Fixture Voice"}]},
     hidden:v=>{hidden=v;document.dispatchEvent(new Event("visibilitychange"))},
     reset:()=>{for(const key of Object.keys(writes))delete writes[key]},
+    advance:ms=>{now+=ms},
     tickAndSettle:async()=>{timers[1000]();await window.perfFixture.settle()},
   };
 })();
@@ -108,7 +109,10 @@ with sync_playwright() as pw:
         assert " ".join(page.locator("#cargoItems").inner_text().split()) == "Platinum 13 t"
         assert page.evaluate("originalAck===document.querySelector('[data-alert-ack]')")
         page.locator("[data-alert-ack]").click()
-        page.evaluate("perfFixture.settle()")
+        # Actual pointer/touch events briefly hold ordinary reads. Advance the
+        # synthetic clock past that intentional protection, then poll.
+        page.evaluate("perfFixture.advance(1300)")
+        page.evaluate("perfFixture.tickAndSettle()")
         assert page.evaluate("perfFixture.acks()") == 1
         assert page.locator("#factionAlerts .ack-state").inner_text() == "ACKNOWLEDGED"
         # Open PA without a new state poll: latest catalog must render immediately.

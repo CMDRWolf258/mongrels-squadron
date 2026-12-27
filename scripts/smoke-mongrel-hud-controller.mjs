@@ -121,6 +121,20 @@ function harness(storage = new Map()) {
 }
 
 {
+  // An abort-ignoring fetch must not trap the periodic reader indefinitely.
+  // The shortened timeout is only for this API-helper fixture.
+  const h=harness(),c=h.controller;
+  const pending=c.api('/api/state',undefined,20).catch(e=>e);
+  assert.equal(h.requests.length,1);
+  const timeout=await pending;
+  assert.equal(timeout.name,'AbortError');
+  h.respond(h.requests[0],null,{ok:true,connected:true});
+  // The accepted logical read timed out; its late transport settlement
+  // cannot change the Controller snapshot.
+  assert.equal(c.getState().connected,undefined);
+}
+
+{
   const h=harness(),c=h.controller,tracked=['recentTargetIntel','cargoMissionNeeds','cargoStolen','cargoItems','modules','factionAlerts','orderAlerts'];
   const fixture={...h.backend,connected:true,voiceCatalog:[{provider:'system',id:'first',name:'First Voice'}],
     carrierVoiceContext:{name:'Fixture Carrier',relationship:'owner'},

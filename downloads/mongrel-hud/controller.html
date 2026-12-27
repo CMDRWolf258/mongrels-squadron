@@ -3985,10 +3985,23 @@ async function api(path,body,timeoutMs){
   if(path==="/api/state")opt.cache="no-store";
   if(body!==undefined){opt.method="POST";opt.body=JSON.stringify(body)}
   var timer=null,controller=timeoutMs&&typeof AbortController!=="undefined"?new AbortController():null;
-  if(controller){opt.signal=controller.signal;timer=setTimeout(function(){controller.abort()},timeoutMs)}
+  if(controller)opt.signal=controller.signal;
+  async function request(){
+    var r=await fetch(path,opt),nonJson=false;var data=await r.json().catch(function(e){if(e&&e.name==="AbortError")throw e;nonJson=true;return {}});
+    if(!r.ok){var error=new Error(diagnosticText(data,r.status)+(nonJson?" · non-JSON response":""));var code=String(data.error||(data.diagnostics&&data.diagnostics.errorCode)||"request_failed");error.code=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(code)&&!code.includes("mscout_")?code:"request_failed";error.status=r.status;error.diagnostics=data.diagnostics||null;throw error}return data
+  }
   try{
-  var r=await fetch(path,opt),nonJson=false;var data=await r.json().catch(function(e){if(e&&e.name==="AbortError")throw e;nonJson=true;return {}});
-  if(!r.ok){var error=new Error(diagnosticText(data,r.status)+(nonJson?" · non-JSON response":""));var code=String(data.error||(data.diagnostics&&data.diagnostics.errorCode)||"request_failed");error.code=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(code)&&!code.includes("mscout_")?code:"request_failed";error.status=r.status;error.diagnostics=data.diagnostics||null;throw error}return data
+    if(path==="/api/state"&&timeoutMs){
+      // A browser/bridge may fail to settle a fetch even after abort. Bound
+      // the entire read (including JSON parsing) so polling can recover.
+      var deadline=new Promise(function(_,reject){timer=setTimeout(function(){
+        var error=new Error("Controller state request timed out");error.name="AbortError";
+        reject(error);if(controller)controller.abort();
+      },timeoutMs)});
+      return await Promise.race([request(),deadline]);
+    }
+    if(controller)timer=setTimeout(function(){controller.abort()},timeoutMs);
+    return await request();
   }finally{if(timer!==null)clearTimeout(timer)}
 }
 function age(v){if(!v)return "?";var s=Math.max(0,Math.floor((Date.now()-Date.parse(v))/1000));return s<60?s+"s":Math.floor(s/60)+"m"}
