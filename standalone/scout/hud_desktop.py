@@ -18,7 +18,8 @@ import time
 
 MAX_BYTES=4096
 TTL=6
-PROFILES=("combat","navigation","surface","exploration")
+LEGACY_PROFILES=("combat","navigation","surface","exploration")
+PROFILES=(*LEGACY_PROFILES,"ax","onfoot")
 ACTIONS=frozenset(("window","studio","advanced_on","advanced_off","legacy_on","legacy_off",
                    "retry","show","hide","lock","unlock","check_update","install_update",
                    *("profile_"+p for p in PROFILES)))
@@ -90,10 +91,16 @@ def public_state(value):
             or value.get("profile") not in PROFILES
             or any(type(value.get(k)) is not bool for k in BOOLS)):
         return None
+    # Older HUDs never advertised the two newer modes. Keep their authority
+    # at the original four, and require an exact explicit capability list
+    # before selecting either additional profile.
+    offered=value.get("profileOptions")
+    profiles=PROFILES if offered==list(PROFILES) else LEGACY_PROFILES
+    if value["profile"] not in profiles:return None
     renderer=value.get("renderer")
     message=value.get("updateMessage")
     message=message if isinstance(message,str) and len(message)<=180 and all(c.isprintable() for c in message) else ""
-    result={"build":value["build"],"profile":value["profile"],"renderer":renderer if isinstance(renderer,str) and renderer in RENDERER_STATES else "unknown",
+    result={"build":value["build"],"profile":value["profile"],"profileOptions":list(profiles),"renderer":renderer if isinstance(renderer,str) and renderer in RENDERER_STATES else "unknown",
             "updateMessage":message,**{k:value[k] for k in BOOLS}}
     # Optional field preserves compatibility with prior HUD/Scout builds.
     if type(value.get("studioLaunching")) is bool:result["studioLaunching"]=value["studioLaunching"]
@@ -128,6 +135,8 @@ def allowed(state,action):
     if action=="install_update":return state["updateOffered"] or state["updateReady"]
     if state["updateReady"]:return False
     if action=="check_update":return True
+    if action.startswith("profile_"):
+        return action.removeprefix("profile_") in state.get("profileOptions",LEGACY_PROFILES)
     if action=="retry":return state["advanced"]
     if action=="studio":return not state["studioOpen"]
     if action.startswith("legacy_"):return state["legacyAvailable"]
