@@ -84,8 +84,11 @@ class CurrentShipEngineering:
     def __init__(self):
         self.owner="";self.active=False;self.ship_id=None;self.load_time=None
         self.data=None;self.status="waiting";self.revision=0
+        # A direct Rhino login identifies the vehicle, not the mothership.
+        self.srv_login=False;self.srv_id=None;self.srv_dock_at=None
     def invalidate_continuity(self):
         self.data=None;self.status="review";self.revision+=1
+        self.srv_dock_at=None
     def _craft(self,event,when):
         """Apply only a complete, exact journal craft to a verified fitted slot.
 
@@ -126,23 +129,46 @@ class CurrentShipEngineering:
             self.active=when is not None and account(event.get("Commander"))==owner
             self.load_time=when;self.ship_id=None
             sid=event.get("ShipID")
-            if type(sid) is int and 0<sid<2**53:self.ship_id=sid
+            self.srv_login=symbol(event.get("Ship"))=="mev_rhino"
+            self.srv_id=None;self.srv_dock_at=None
+            if type(sid) is int and 0<sid<2**53:
+                if self.srv_login:self.srv_id=sid
+                else:self.ship_id=sid
+            return
+        if self.srv_login and kind in ("DockSRV","LaunchSRV","Embark","Disembark"):
+            self.srv_dock_at=None
+            if (kind=="DockSRV" and self.active and self.srv_id is not None
+                    and type(event.get("ID")) is int and event["ID"]==self.srv_id
+                    and symbol(event.get("SRVType"))=="mev_rhino"
+                    and when is not None and self.load_time is not None and when>=self.load_time):
+                self.srv_dock_at=when
             return
         if kind=="EngineerCraft" and self._craft(event,when):return
         if kind in MUTATIONS:
             self.invalidate_continuity()
-            if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Died"):self.ship_id=None
-            if kind=="Shutdown":self.active=False
+            if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Died"):
+                self.ship_id=None;self.srv_login=False;self.srv_id=None
+            if kind=="Shutdown":
+                self.active=False;self.srv_login=False;self.srv_id=None
             if when is not None and (self.load_time is None or when>=self.load_time):self.load_time=when
             return
         if kind!="Loadout" or not self.active:return
         sid=event.get("ShipID")
         if (when is None or self.load_time is None or when<self.load_time or type(sid) is not int
-                or not 0<sid<2**53 or self.ship_id is not None and sid!=self.ship_id):
+                or not 0<sid<2**53 or self.ship_id is not None and sid!=self.ship_id
+                or symbol(event.get("Ship"))=="mev_rhino"):
             self.invalidate_continuity();return
+        if self.srv_login:
+            # Require the same exact Rhino's observed dock followed by
+            # its immediate real mothership loadout. A mismatched ID,
+            # delayed loadout, gap or vehicle transition cannot bind it.
+            if (self.srv_dock_at is None or sid==self.srv_id
+                    or not 0<=(when-self.srv_dock_at).total_seconds()<=5):
+                self.invalidate_continuity();return
         try:result=loadout(event)
         except (ValueError,TypeError,RecursionError):
             self.invalidate_continuity();return
+        self.srv_login=False;self.srv_id=None;self.srv_dock_at=None
         self.ship_id=sid;self.load_time=when;self.revision+=1
         self.data={**result,"shipId":sid,"timestamp":event["timestamp"]}
         self.status="ready"
