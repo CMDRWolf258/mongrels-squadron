@@ -578,6 +578,19 @@ def main(argv=None):
                         id('eng-trip-materials').textContent.includes('Remaining material shortages')&&!id('eng-trip-copy').disabled;
                       const tripJob=id('eng-trip-jobs').firstElementChild;window.renderScout(tripModel);
                       const tripStable=id('eng-trip-jobs').firstElementChild===tripJob;
+                      const trackedTrip={...window.__testEngineeringTrip,status:'remaining',next:null,trackingCount:1,trackingReview:1,trackingLastVerified:1,
+                        jobs:window.__testEngineeringTrip.jobs.map(j=>({...j,tracking:'last_verified',verifiedGrade:1,completed:j.quantity}))};
+                      window.renderScout({...tripModel,engineering:{...tripModel.engineering,trip:trackedTrip}});
+                      const trackingTrip=id('eng-trip-status').textContent.includes('re-preview')&&id('eng-trip-status').textContent.includes('last verified')&&
+                        id('eng-trip-jobs').textContent.includes('Last verified ship observation')&&id('eng-trip-jobs').textContent.includes('Completed G1')&&
+                        !id('eng-trip-jobs').querySelector('button')&&id('eng-trip-copy').disabled;
+                      const trackedEntry=saved.engineering.entries[0];
+                      const trackedPlan={...saved,engineering:{...saved.engineering,mode:'planner',tracking:{[trackedEntry.id]:{grade:1,effect:null,effectDone:false,matched:true,status:'last_verified',at:'2026-10-01T12:00:00Z',complete:true}},
+                        engineers:{...saved.engineering.engineers,work:[]},itinerary:null,rows:[],total:0,covered:0,short:0,unknown:0}};
+                      window.renderScout(trackedPlan);
+                      const trackingPlan=id('eng-list-count').textContent.includes('verified complete')&&id('eng-items').textContent.includes('Target satisfied')&&
+                        id('eng-items').textContent.includes('Last verified')&&id('eng-route-preview').disabled;
+                      window.renderScout(saved);
                       const shipModel={...model,engineering:{status:'ready',mode:'ship',scope:model.engineering.scope,revision:1,owner:model.engineering.owner,
                         active:model.engineering.active,result:null,trip:{status:'none'},ship:window.__testShipBuild}};
                       window.renderScout(shipModel);
@@ -614,7 +627,7 @@ def main(argv=None):
                       window.renderScout({...model,engineering:{status:'waiting'}});
                       const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent&&!id('eng-ship-fleet').options.length&&!id('eng-ship-fleet-count').textContent&&!id('eng-ship-fleet-status').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&shipVisible&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&trackingTrip&&trackingPlan&&shipVisible&&libraryVisible&&fleetVisible&&selectable&&shipStable&&shipStale&&libraryError&&historicalReview&&activeProtected&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

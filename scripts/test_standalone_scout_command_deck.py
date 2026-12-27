@@ -2093,3 +2093,111 @@ for invalid in ({"kind":"ship_fleet_select","ship":"7"},{"kind":"ship_fleet_sele
     try:enc_eng({"scope":"a"*32,"revision":1,"sequence":1,**invalid});raise AssertionError("Unexpected fleet payload")
     except ValueError:pass
 print("Fleet archive: bounded pages, full-capacity preservation, off-page selection, maximum display frame, concurrent-edit guard and typed wire passed")
+
+# Tracked exact comparisons: progress is absolute, commander-local, reversible
+# and persisted. A partial grade budgets its full roll estimate; active routes
+# are frozen and must be replanned if previously credited engineering is lost.
+from ship_wishlist_progress import validate_bindings,effective_plan
+from engineering_planner import read_store
+from datetime import datetime,timezone,timedelta
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");ws=EngineeringWorkspace(root)
+    base_ship=deepcopy(current)
+    base_snap={**route_snap,"shipEngineering":base_ship}
+    ws.request({"kind":"open","sequence":1},owner)
+    def track_req(kind,seq,snap=base_snap,read=None,**extra):
+        v=ws.view(owner,snap)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap,read_build=read)
+    assert track_req("trip_mode",2,mode="ship")
+    assert track_req("ship_preview",3,read=lambda:export(modules=[target_modules[0]]),compare=True)
+    preview=ws.view(owner,base_snap)["ship"]["preview"]
+    assert preview["tracks"] and preview["remaining"]==1
+    assert track_req("ship_import",4,preview=preview["id"])
+    plan=ws.store["plans"][0];pid=plan["id"];entry=plan["entries"][0];eid=entry["id"]
+    initial=deepcopy(plan)
+    assert entry["from"]==2 and entry["mods"]==[] and plan["tracking"][eid]["effectDone"]
+    assert ws.view(owner,base_snap)["tracking"][eid]["status"]=="live"
+    assert track_req("route",5,plan=pid,preference="local")
+    route=ws.view(owner,base_snap)["itinerary"]
+    assert route["previewId"] and route["status"] in ("preview","no_visits")
+    assert track_req("trip_activate",6,plan=pid,preview=route["previewId"],trip=None,tripRevision=0)
+    trip=ws.trip.trip;tid=trip["id"]
+    assert eid in trip["tracking"] and trip["progress"]==[0]
+    assert not track_req("trip_progress",7,trip=tid,tripRevision=trip["revision"],task=0,completed=1)
+    def ship_at(sec,grade,quality,effect="special_fsd_heavy",ship_id=7,item=None):
+        ship=deepcopy(base_ship)
+        ship.update(shipId=ship_id,revision=100+sec,timestamp=(datetime.fromisoformat(base_ship["timestamp"].replace("Z","+00:00"))+timedelta(seconds=sec)).isoformat())
+        r=next(row for row in ship["rows"] if row["slot"]=="frameshiftdrive")
+        r.update(grade=grade,quality=quality,experimental=effect)
+        if item:r["item"]=item
+        return {**base_snap,"shipEngineering":ship}
+    four=ship_at(1,4,1);hud=ws.trip_hud_view(owner,four)
+    assert hud["unitsDone"]==0 and ws.store["plans"][0]["tracking"][eid]["credit"]==4
+    assert ws.trip.trip["tracking"][eid]["credit"]==4
+    assert effective_plan(ws.store["plans"][0])["entries"][0]["rolls"]==[0,0,0,0,5]
+    assert remaining_requirements(ws.trip.trip["entries"],tasks(ws.trip.trip["entries"]),ws.trip.trip["progress"],ws.trip.trip["tracking"])==requirements(effective_plan(ws.store["plans"][0])["entries"])
+    saved=owner_path(root,"Wolf").read_bytes();rev=ws.store["revision"];trev=ws.trip.trip["revision"]
+    ws.trip_hud_view(owner,four);assert owner_path(root,"Wolf").read_bytes()==saved and ws.store["revision"]==rev and ws.trip.trip["revision"]==trev
+    # Partial grade 5 and older observations do not reduce another grade or
+    # reverse a newer observation. Current quality must reach exactly 1.
+    partial=ship_at(2,5,.99);ws.trip_hud_view(owner,partial)
+    assert ws.store["revision"]==rev and ws.trip.trip["revision"]==trev
+    ws.trip_hud_view(owner,base_snap);assert ws.store["plans"][0]["tracking"][eid]["credit"]==4
+    done=ship_at(3,5,1);hud=ws.trip_hud_view(owner,done)
+    assert hud["status"]=="complete" and hud["unitsDone"]==1 and hud["shortageCount"]==hud["unknownCount"]==0
+    assert ws.trip.trip["progress"]==[1] and not effective_plan(ws.store["plans"][0])["entries"]
+    assert ws.store["plans"][0]["entries"]==initial["entries"]
+    # The frozen trip remains visible while closed and across restart.
+    ws.request({"kind":"close","sequence":8},owner)
+    wrong_ship=ship_at(4,1,0,ship_id=8);assert ws.trip_hud_view(owner,wrong_ship)["unitsDone"]==1
+    ws=EngineeringWorkspace(root);ws.request({"kind":"open","sequence":9},owner)
+    v=ws.view(owner,wrong_ship);assert v["mode"]=="trip" and v["trip"]["jobs"][0]["tracking"]=="last_verified"
+    assert track_req("trip_mode",10,snap=wrong_ship,mode="planner")
+    v=ws.view(owner,wrong_ship);assert v["tracking"][eid]["complete"] and v["tracking"][eid]["status"]=="last_verified" and not v["rows"]
+    assert len(v["entries"])==1 and not v["engineers"]["work"]
+    # Losing the initially credited experimental reopens the wishlist and
+    # pauses the frozen itinerary, even though its only scheduled grade is done.
+    lost=ship_at(5,5,1,effect=None);hud=ws.trip_hud_view(owner,lost)
+    v=ws.view(owner,lost);assert v["tracking"][eid]["effectDone"] is False
+    assert v["entries"][0]["from"]==5 and v["entries"][0]["mods"]==["special_fsd_heavy"] and v["rows"]
+    assert hud["status"]=="remaining" and hud["next"] is None
+    assert track_req("trip_mode",11,snap=lost,mode="trip")
+    v=ws.view(owner,lost);assert v["trip"]["trackingReview"]==1 and v["trip"]["next"] is None
+    assert not track_req("trip_copy",12,snap=lost,trip=tid,tripRevision=v["trip"]["revision"])
+    # Different fitted module on the bound ship restores the full G0 budget.
+    changed=ship_at(6,5,1,item="int_hyperdrive_overcharge_size5_class5");ws.trip_hud_view(owner,changed)
+    assert track_req("trip_mode",13,snap=changed,mode="planner")
+    v=ws.view(owner,changed)
+    assert not v["tracking"][eid]["matched"] and v["entries"][0]["from"]==0 and v["entries"][0]["rolls"]==[1,2,3,4,5]
+    assert v["entries"][0]["mods"]==["special_fsd_heavy"]
+    # An explicit edit detaches wishlist tracking but cannot alter the frozen trip.
+    edited={k:v for k,v in v["entries"][0].items() if k!="id"}
+    frozen=deepcopy(ws.trip.trip["tracking"])
+    assert track_req("edit",14,snap=changed,plan=pid,item=eid,entry=edited)
+    assert not ws.view(owner,changed)["tracking"] and ws.trip.trip["tracking"]==frozen
+    # Account isolation; data-bearing same-hull snapshots cannot cross owners.
+    assert ws.view((2,"Other"),done)["plans"]==[]
+    assert read_store(owner_path(root,"Wolf"))["plans"][0]["entries"][0]["from"]==0
+    for bad in ({**initial["tracking"][eid],"credit":6},{**initial["tracking"][eid],"item":"int_powerplant_size5_class5"},
+                {**initial["tracking"][eid],"effect":"malicious"}):
+        try:validate_bindings({eid:bad},[entry]);raise AssertionError("Invalid binding accepted")
+        except ValueError:pass
+print("Tracked wishlist and active trip: absolute progress, partial grades, replay, restart, wrong ship, lost credit, manual detach, route review and owner isolation passed")
+
+# Maximal 24 tracked items remain within the compact local frame, and a
+# multi-part imported target stores bindings for exactly its own entries.
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");ws=EngineeringWorkspace(root);snap={**route_snap,"shipEngineering":current}
+    ws.request({"kind":"open","sequence":1},owner)
+    def tracked_req(kind,seq,**extra):
+        v=ws.view(owner,snap)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap,read_build=lambda:export(modules=many))
+    assert tracked_req("trip_mode",2,mode="ship")
+    assert tracked_req("ship_preview",3,compare=True)
+    preview=ws.view(owner,snap)["ship"]["preview"]
+    assert tracked_req("ship_import",4,preview=preview["id"])
+    assert [len(p["tracking"]) for p in ws.store["plans"]]==[24,24]
+    v=ws.view(owner,snap);assert len(v["tracking"])==24 and all(not t["matched"] for t in v["tracking"].values())
+    wire=frame(snapshot,bridge,age=1,engineering=v);assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    assert all("shipId" not in b and "slot" not in b for b in v["tracking"].values())
+print("Tracking split import, private compact projection and maximal tracked wishlist frame passed")

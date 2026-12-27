@@ -86,6 +86,35 @@ class CurrentShipEngineering:
         self.data=None;self.status="waiting";self.revision=0
     def invalidate_continuity(self):
         self.data=None;self.status="review";self.revision+=1
+    def _craft(self,event,when):
+        """Apply only a complete, exact journal craft to a verified fitted slot.
+
+        Frontier reports the cumulative blueprint grade/quality, not a
+        roll counter. Unknown or conflicting evidence requires a new Loadout.
+        """
+        if (not self.active or self.status!="ready" or not self.data or when is None
+                or self.load_time is None or when<self.load_time or self.ship_id!=self.data["shipId"]):return False
+        if "ShipID" in event and (type(event["ShipID"]) is not int or event["ShipID"]!=self.ship_id):return False
+        slot=symbol(event.get("Slot"));item=symbol(event.get("Module"))
+        row=next((r for r in self.data["rows"] if r["slot"]==slot and r["item"]==item),None)
+        if not row or not row["group"] or row["issue"]:return False
+        bp=BP.get(symbol(event.get("BlueprintName")));level=event.get("Level");quality=event.get("Quality")
+        if not bp or type(level) is not int or not 1<=level<=5 or type(quality) not in (int,float) or not 0<=quality<=1:return False
+        same=bp==row["blueprint"]
+        if same and (level<row["grade"] or (level==row["grade"] and row["quality"] is not None and quality<row["quality"])):return False
+        # A normal roll retains the effect on that same blueprint. A new
+        # blueprint cannot inherit a previous effect. Only the documented
+        # explicit effect field can confirm a newly installed experimental.
+        effect=row["experimental"] if same else None
+        if "ApplyExperimentalEffect" in event:
+            effect=EX.get(symbol(event["ApplyExperimentalEffect"]))
+            if not effect:return False
+        if "ExperimentalEffect" in event and symbol(event["ExperimentalEffect"])!=symbol(effect):return False
+        eng=engineering_fields({"BlueprintName":bp,"Level":level,"Quality":quality,"ExperimentalEffect":effect},row["group"])
+        if eng["issue"]:return False
+        if all(row[k]==v for k,v in eng.items()) and when==self.load_time:return True
+        row.update(eng);self.load_time=when;self.data["timestamp"]=event["timestamp"];self.revision+=1
+        return True
     def observe(self,event,commander):
         owner=account(commander);kind=event.get("event")
         if owner!=self.owner or kind=="Commander":
@@ -99,6 +128,7 @@ class CurrentShipEngineering:
             sid=event.get("ShipID")
             if type(sid) is int and 0<sid<2**53:self.ship_id=sid
             return
+        if kind=="EngineerCraft" and self._craft(event,when):return
         if kind in MUTATIONS:
             self.invalidate_continuity()
             if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Died"):self.ship_id=None

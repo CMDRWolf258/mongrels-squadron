@@ -165,7 +165,8 @@ work.
 Activate a current, non-stale preview explicitly. The active itinerary is a
 separate locally stored, commander-scoped snapshot of its source wishlist,
 including its workshop order, vendor and deferred work, per-task quantities,
-and manually confirmed completed units. One active trip is kept per commander.
+and confirmed completed units. Tracked ship work uses verified journal evidence;
+other tasks retain manual confirmation. One active trip is kept per commander.
 Replacing or ending it requires explicit confirmation in the Scout UI;
 editing/switching/deleting a wishlist does not change the saved trip. The
 planner and active trip use separate views to keep the local frame bounded.
@@ -174,16 +175,18 @@ An active itinerary survives page closure, Scout restart, and game relogin.
 Scout records a visit only when the journal-derived current system address
 and the docked station market ID both match the next workshop. Visits and
 jumps never mark upgrades complete. Use the manual unit controls to confirm
-or undo work, and skip/restore a workshop if needed. Skipped or deferred
-work remains outstanding. Material requirements subtract only confirmed
-completed units using the chosen grade/roll assumptions; stock unknowns
-remain unknown. No game action or automatic route activation is performed.
+or undo untracked work, and skip/restore a workshop if needed. Tracked ship
+tasks show journal-verified completed grades/effects instead of manual
+buttons. Skipped or deferred work remains outstanding. Material requirements
+subtract only verified completed grades/effects or whole manually confirmed
+units; partial grades retain the full configured roll estimate. Stock
+unknowns remain unknown. No game action or automatic route activation is performed.
 The explicit Copy Next System button copies the next workshop's system name
 to the PC clipboard; plot the desired jump route in the game.
 
 The HUD Data Display layout offers **Engineering Itinerary** as a selectable
 module. It shows the next workshop, current dock/distance, outstanding work,
-observed visits, manually confirmed completion and up to eight verified
+observed visits, confirmed completion and up to eight verified
 material shortages. It can explicitly copy the next system to the PC.
 The paired controller reads the compact local projection only when the
 module is visible, via a session-matched demand-only endpoint; it does not
@@ -199,8 +202,17 @@ qualified journal Loadout, including equipped module identities, recognized
 blueprints, grade, journal Quality, and installed experimental effects.
 Current-session verification applies only to the active ship; the separate
 Observed fleet archive below retains last-known loadouts. Module
-changes, engineering events, ship changes, journal gaps and logout
-invalidate the observation until a fresh qualified Loadout is received.
+changes, ship changes, journal gaps and logout invalidate the observation
+until a fresh qualified Loadout is received. A documented `EngineerCraft`
+with an exact fitted slot and module symbol, explicit supported blueprint,
+grade and cumulative Quality can update that verified observation in place.
+The explicit `ApplyExperimentalEffect` field confirms a newly applied effect;
+ordinary rolls on the same blueprint retain its known effect, while a new
+blueprint does not inherit it. Conflicting, incomplete, unsupported or
+out-of-order craft events invalidate the observation rather than granting
+credit until a fresh qualified Loadout. This follows Frontier's
+[Player Journal manual, EngineerCraft](https://hosting.zaonce.net/community/journal/v31/Journal_Manual_v31.pdf#page=40).
+
 An imported build never becomes observed current-ship evidence.
 
 To import a planned build, copy its full EDSY or Coriolis address, or
@@ -254,13 +266,59 @@ Preview shows completed, pending and excluded modules before writing;
 an observed loadout change invalidates a comparison preview. Explicit
 **Create wishlist** imports supported remaining work into new private
 wishlists (one per 24 entries if necessary), never overwriting previous
-wishlists or changing an existing active trip. Imported wishlists use
-the existing editor and are a snapshot of the comparison: subsequent
-gameplay does not auto-update them or mark trip tasks complete. Compare
-again against a fresh Loadout when a new assessment is needed. Raw
+wishlists or changing an existing active trip. Only imports explicitly
+compared against a qualified current ship create automatically tracked
+entries. From-scratch and native share imports, older wishlists, and manually
+created ship/personal upgrades remain manual because exact target slot
+identity was not established. Raw
 external exports and current ship engineering do not go to the website,
 HUD or developer bridge; only the existing compact itinerary projection
 is shared locally if explicitly activated.
+
+### Automatically tracked ship wishlists
+
+Import an exact SLEF or loadout build with **Compare against my currently
+observed ship** checked. The preview explains the new binding. When you
+choose **Create wishlist**, each unfinished target is bound locally to that
+commander, ship ID, hull, slot, exact module symbol, target blueprint/grade
+and target experimental. The original wishlist intent is preserved, and the
+planner calculates only remaining work from absolute qualified state. It
+never decrements an additive roll counter, so duplicated and replayed craft
+records cannot deduct an upgrade twice. A fully completed target stays visible
+as satisfied, with no materials or route work remaining. Grade completion
+requires quality 1 (or progression to a higher grade); a partially completed
+grade retains its full configured remaining-grade estimate. Actual stock is
+updated independently by the existing inventory tracker.
+
+Tracked progress persists across Scout restart and page closure. If the ship
+is not currently verified, the last verified observation and its timestamp
+are retained and marked as such; another ship, a journal gap or historical
+archive cannot apply new credit. New observations of the same bound ship
+restore remaining materials if its target module or blueprint changed or its
+experimental was lost. Unfinished exact targets that are not currently fitted
+plan from G0 until a matching module is observed. Editing a tracked entry
+explicitly switches it to manual progress; removing it deletes only that
+entry. Already-satisfied targets omitted by the original import are not
+tracked. To enable this feature for an existing saved target, re-import it
+with a current exact comparison.
+
+Activating an itinerary snapshots the then-remaining work and its bindings.
+Subsequent verified observations update the frozen trip's grade/effect
+completion and required materials without changing its workshop order or
+editable wishlist intent. If previously credited work that was not included
+in the frozen route reopens, Scout pauses the route and directs the user to
+re-preview from the wishlist; no unscheduled workshop is inserted. Manual
+unit controls remain available for untracked tasks. A tracked trip cannot be
+manually marked complete; refresh qualified evidence, or create a manual plan
+if the target cannot be verified. Last verified tracking is explicitly labeled
+in Scout. The HUD receives only the existing compact itinerary projection,
+not module identities or private tracking metadata.
+
+Tracked records extend the existing local wishlist/trip file shape. New Scout
+reads older untracked files unchanged; downgrading to an earlier Scout that
+predates tracking may make a tracked file unavailable (older validation
+preserves it instead of rewriting it). Reopen it in a tracking-capable build.
+All state remains commander-local; nothing is sent to providers or reporting.
 
 Interchange references (format and factual IDs only, no application code
 or UI copied): [SLEF specification](https://inara.cz/elite/inara-impexp-slef/),
