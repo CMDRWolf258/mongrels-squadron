@@ -1602,13 +1602,15 @@ function engPersonalRows(view){
 }
 function engPersonalKey(r){return r.kind+":"+r.id}
 function drawPersonalOptions(view){
- const rows=engPersonalRows(view),sig=JSON.stringify(rows);
+ const rows=engPersonalRows(view),now=engPersonal&&rows.find(r=>engPersonalKey(r)===engPersonalKey(engPersonal));
+ const stale=!!engPersonal&&(!now||now.at!==engPersonal.at);
+ const sig=JSON.stringify([rows,stale,engPersonal?.id,engPersonal?.at]);
  if(sig!==engPersonalSig){
   engPersonalSig=sig;
-  engOptions("eng-personal",[["","Manual catalogue choice"],...rows.map(r=>[engPersonalKey(r),(engCatalogue.equipment[r.equipment]?.name||r.equipment)+" · G"+r.grade+" · #"+r.id])],engPersonal?engPersonalKey(engPersonal):"");
+  // Keep a stale selection distinct from the manual option even if the
+  // item disappeared. The commander can reselect the updated row or clear.
+  engOptions("eng-personal",[["","Manual catalogue choice"],...(stale?[["stale","Previous selection — reselect or clear"]]:[]),...rows.map(r=>[engPersonalKey(r),(engCatalogue.equipment[r.equipment]?.name||r.equipment)+" · G"+r.grade+" · #"+r.id])],stale?"stale":engPersonal?engPersonalKey(engPersonal):"");
  }
- const now=engPersonal&&rows.find(r=>engPersonalKey(r)===engPersonalKey(engPersonal));
- const stale=engPersonal&&(!now||now.at!==engPersonal.at);
  const installed=engPersonal?.mods.map(m=>engCatalogue.modifications[m]?.name||m).join(", ");
  text($("eng-personal-note"),stale?"Observation changed — reselect the item before saving.":engPersonal?"Verified G"+engPersonal.grade+" · Installed: "+(installed||"None"):"Up to 32 recently observed items from this session. Switch loadouts in Elite to discover more.");
  $("eng-personal").disabled=!!engEditing;
@@ -1620,6 +1622,7 @@ function engUnlockPersonal(){
 }
 function engChoosePersonal(){
  const key=$("eng-personal").value;
+ if(key==="stale")return;
  engUnlockPersonal();
  if(!key){engResetEditor();return}
  const row=engPersonalRows(engModel()).find(r=>engPersonalKey(r)===key);
