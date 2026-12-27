@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFor
     QSplitter,QScrollArea,QMenu,QInputDialog,QFileDialog)
 from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from studio_layout import (PANELS,PROFILES,APPEARANCES,MOTION,defaults,default_panel,panel_defaults,
+from studio_layout import (PANELS,PROFILES,PROFILE_TITLES,APPEARANCES,MOTION,defaults,default_panel,panel_defaults,
     load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT,TITLES)
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
@@ -291,7 +291,7 @@ class Studio(QWidget):
         left=QWidget(); controls=QVBoxLayout(left)
         form=QFormLayout(); controls.addLayout(form)
         self.profile=QComboBox()
-        for p in PROFILES: self.profile.addItem(p.title(),p)
+        for p in PROFILES: self.profile.addItem(PROFILE_TITLES[p],p)
         self.profile.setCurrentIndex(self.profile.findData(profile or "navigation"))
         self.instrument=QComboBox()
         for key in PANELS: self.instrument.addItem(TITLES[key],key)
@@ -481,7 +481,7 @@ class Studio(QWidget):
     def refresh(self):
         profile,key=self.selection()
         if self.hud_profile:
-            active=self.hud_profile.title()
+            active=PROFILE_TITLES[self.hud_profile]
             context=("Editing the HUD profile active when Studio opened." if profile==self.hud_profile else
                      "Editing a different profile; the HUD was in "+active+" when Studio opened.")
             self.application_note.setText(context+" Save to apply when that profile and advanced preview are active. Legacy overlays are separate.")
@@ -655,7 +655,7 @@ class Studio(QWidget):
     def copy_selected_profile(self):
         source,_=self.selection()
         choices=[p for p in PROFILES if p!=source]
-        labels={"combat":"Combat","surface":"Surface mining","navigation":"Navigation","exploration":"Exploration"}
+        labels=PROFILE_TITLES
         name,ok=QInputDialog.getItem(self,"Copy profile",f"Copy {labels[source]} into (replaces the destination draft):",[labels[p] for p in choices],0,False)
         if not ok:return
         destination=next(p for p in choices if labels[p]==name)

@@ -95,7 +95,18 @@ with TemporaryDirectory() as tmp:
     assert not s.enabled.is_set() and library.current(path)==before
     app.store.data["profile"]="exploration"
     assert get()["count"]==1
-    # Portable layout sets keep all four profile settings and no app data.
+    for profile in ("ax","onfoot"):
+        app.store.data["profile"]=profile
+        assert get()["count"]==0 and get()["profile"]==profile
+        previous=library.current(path)
+        change("notes",visible=True)
+        changed=library.current(path)
+        assert changed["layout"]["profiles"][profile]["notes"]["visible"]
+        assert all(changed["layout"]["profiles"][p]==previous["layout"]["profiles"][p] for p in sl.PROFILES if p!=profile)
+        assert not s.enabled.is_set() and s.desired()[0][0]==profile
+        change("notes",visible=False)
+    app.store.data["profile"]="exploration"
+    # Portable layout sets keep all six profile settings and no app data.
     named=library.named_path(path,"Serenity")
     library.write(named,before)
     assert library.named_sets(path)==[named] and library.read(named)==before

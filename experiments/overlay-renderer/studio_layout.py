@@ -6,7 +6,11 @@ from pathlib import Path
 import tempfile
 
 SCHEMA=1
-PROFILES=("combat","surface","navigation","exploration")
+LEGACY_PROFILES=("combat","surface","navigation","exploration")
+NEW_PROFILES=("ax","onfoot")
+PROFILES=LEGACY_PROFILES+NEW_PROFILES
+PROFILE_TITLES={"combat":"Combat","surface":"Surface mining","navigation":"Navigation",
+                "exploration":"Exploration","ax":"AX","onfoot":"On foot"}
 APPEARANCES=("standard","glass","contrast")
 MOTION=("system","off")
 TARGET_MOTION=(*MOTION,"on")
@@ -83,9 +87,14 @@ def validate(value):
     if type(value["schema"]) is not int or value["schema"]!=SCHEMA:
         raise ValueError("unsupported layout schema")
     if type(value["enabled"]) is not bool: raise ValueError("invalid enable flag")
-    strict(value["profiles"],PROFILES)
+    # All historical four-profile documents are still accepted; new profiles
+    # are initially empty rather than changing any existing user selection.
+    profiles=value["profiles"]
+    if not isinstance(profiles,dict) or set(profiles) not in (set(LEGACY_PROFILES),set(PROFILES)):
+        raise ValueError("invalid layout profiles")
+    profiles={**{p:{k:panel_defaults(k) for k in PANELS} for p in NEW_PROFILES},**profiles}
     result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
-    for profile,panels in value["profiles"].items():
+    for profile,panels in profiles.items():
         if isinstance(panels,dict) and set(panels) in (set(BUILD147_KEYS),set(BUILD144_KEYS),set(BUILD100_KEYS),set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
             panels={**panels,**{k:panel_defaults(k) for k in PANELS if k not in panels}}
         strict(panels,PANELS)
@@ -106,7 +115,7 @@ def visible_keys(layout,profile):
     choice(profile,PROFILES)
     keys=tuple(key for key in PANELS if layout["profiles"][profile][key]["visible"])
     if len(keys)>UNIFIED_LIMIT:
-        raise ValueError(f"{profile.title()} has {len(keys)} visible instruments; maximum is {UNIFIED_LIMIT}")
+        raise ValueError(f"{PROFILE_TITLES[profile]} has {len(keys)} visible instruments; maximum is {UNIFIED_LIMIT}")
     return keys
 
 def validate_runtime_profiles(layout):
@@ -176,6 +185,23 @@ def parity_layout_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-utility-instruments.json")
 
+def new_profiles_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-additional-profiles.json")
+
+def read_additional(path,limit):
+    try:
+        with Path(path).open("rb") as stream: raw=stream.read(limit+1)
+    except FileNotFoundError:
+        return None
+    if len(raw)>limit:raise ValueError("additional profile settings too large")
+    data=json.loads(raw)
+    strict(data,("schema","profiles"))
+    if type(data["schema"]) is not int or data["schema"]!=1:
+        raise ValueError("unsupported additional profile settings")
+    strict(data["profiles"],NEW_PROFILES)
+    return data["profiles"]
+
 def load(path):
     """Missing file is a clean start; corrupt/future settings are not overwritten."""
     path=Path(path)
@@ -192,7 +218,7 @@ def load(path):
         ext=json.loads(extension)
         strict(ext,("schema","profiles"))
         if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported bounties layout")
-        strict(ext["profiles"],PROFILES)
+        strict(ext["profiles"],LEGACY_PROFILES)
         for profile,panel in ext["profiles"].items():
             result["profiles"][profile]["bounties"]=panel
     # Keep the old layout readable on rollback. The new explicit opt-in
@@ -206,7 +232,7 @@ def load(path):
         strict(extra,("schema","profiles"))
         if type(extra["schema"]) is not int or extra["schema"]!=1:
             raise ValueError("unsupported target motion settings")
-        strict(extra["profiles"],PROFILES)
+        strict(extra["profiles"],LEGACY_PROFILES)
         for profile,enabled in extra["profiles"].items():
             if type(enabled) is not bool: raise ValueError("invalid target motion setting")
             if enabled and result["profiles"][profile]["target"]["motion"]=="system":
@@ -224,7 +250,7 @@ def load(path):
         strict(ext,("schema","profiles"))
         if type(ext["schema"]) is not int or ext["schema"]!=1:
             raise ValueError("unsupported extra visibility settings")
-        strict(ext["profiles"],PROFILES)
+        strict(ext["profiles"],LEGACY_PROFILES)
         for profile,row in ext["profiles"].items():
             strict(row,("base","extra"))
             base,extra=row["base"],row["extra"]
@@ -252,7 +278,7 @@ def load(path):
             ext=json.loads(raw)
             strict(ext,("schema","profiles"))
             if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported instrument layout")
-            strict(ext["profiles"],PROFILES)
+            strict(ext["profiles"],LEGACY_PROFILES)
             for profile,row in ext["profiles"].items():
                 strict(row,("base","panels"))
                 base=row["base"]
@@ -267,6 +293,8 @@ def load(path):
                     strict(panel,default_panel())
                     if type(panel["visible"]) is not bool: raise ValueError("invalid instrument visibility")
                     panels[key]={**panel,"visible":panel["visible"] and matches}
+    new=read_additional(new_profiles_path(path),MAX_BYTES)
+    if new is not None:result["profiles"].update(new)
     return validate(result)
 
 def save(path,layout):
@@ -275,9 +303,10 @@ def save(path,layout):
     clean=validate_runtime_profiles(validate(layout))
     # Keep the shared base selection runnable by previous six-window builds;
     # the complete ten-window layout is reconstructed by the current reader.
+    old_profiles={p:clean["profiles"][p] for p in LEGACY_PROFILES}
     rollback_profiles={}
     visibility={}
-    for p,rows in clean["profiles"].items():
+    for p,rows in old_profiles.items():
         active=[k for k in LEGACY_KEYS if rows[k]["visible"]]
         baseline,extra=active[:ROLLBACK_LIMIT],active[ROLLBACK_LIMIT:]
         visibility[p]={"base":baseline,"extra":extra}
@@ -285,14 +314,14 @@ def save(path,layout):
     legacy={**clean,"profiles":{p:{k:({**v,"motion":"system"} if k=="target" and v["motion"]=="on" else v)
                                   for k,v in rows.items() if k in LEGACY_KEYS and k!="bounties"} for p,rows in rollback_profiles.items()}}
     target_motion=(json.dumps({"schema":1,"profiles":{p:rows["target"]["motion"]=="on"
-                       for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
+                       for p,rows in old_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
     raw=(json.dumps(legacy,indent=2,ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8")
     extension=(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in rollback_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
-    survey_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in LEGACY_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in SURVEY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
-    discovery_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD82_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
-    log_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD100_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_LOG_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
-    loadout_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD144_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in LOADOUT_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
-    parity_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD147_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in PARITY_KEYS}} for p,rows in clean["profiles"].items()}},allow_nan=False)+"\n").encode("utf-8")
+    survey_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in LEGACY_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in SURVEY_KEYS}} for p,rows in old_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
+    discovery_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD82_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_KEYS}} for p,rows in old_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
+    log_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD100_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in DISCOVERY_LOG_KEYS}} for p,rows in old_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
+    loadout_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD144_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in LOADOUT_KEYS}} for p,rows in old_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
+    parity_extension=(json.dumps({"schema":1,"profiles":{p:{"base":[k for k in BUILD147_KEYS if rows[k]["visible"]],"panels":{k:rows[k] for k in PARITY_KEYS}} for p,rows in old_profiles.items()}},allow_nan=False)+"\n").encode("utf-8")
     extra_visibility=(json.dumps({"schema":1,"profiles":visibility},allow_nan=False)+"\n").encode("utf-8")
     if len(raw)>MAX_BYTES: raise ValueError("layout too large")
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -317,4 +346,6 @@ def save(path,layout):
     write(discovery_log_layout_path(path),log_extension)
     write(loadout_layout_path(path),loadout_extension)
     write(parity_layout_path(path),parity_extension)
+    write(new_profiles_path(path),(json.dumps({"schema":1,"profiles":{p:clean["profiles"][p] for p in NEW_PROFILES}},
+          ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8"))
     return clean

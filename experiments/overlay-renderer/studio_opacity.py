@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
-from studio_layout import PROFILES,PANELS,LEGACY_KEYS,SURVEY_KEYS,DISCOVERY_KEYS,DISCOVERY_LOG_KEYS,BUILD100_KEYS,BUILD82_KEYS,BUILD144_KEYS,LOADOUT_KEYS,BUILD147_KEYS,PARITY_KEYS,finite,strict
+from studio_layout import PROFILES,LEGACY_PROFILES,NEW_PROFILES,read_additional,PANELS,LEGACY_KEYS,SURVEY_KEYS,DISCOVERY_KEYS,DISCOVERY_LOG_KEYS,BUILD100_KEYS,BUILD82_KEYS,BUILD144_KEYS,LOADOUT_KEYS,BUILD147_KEYS,PARITY_KEYS,finite,strict
 
 def path_for(layout):
     path=Path(layout)
@@ -33,11 +33,17 @@ def parity_opacity_path(layout):
     path=Path(layout)
     return path.with_name(path.stem+"-utility-opacity.json")
 
+def additional_path(layout):
+    path=Path(layout)
+    return path.with_name(path.stem+"-additional-opacity.json")
+
 def defaults():
     return {profile:{key:1.0 for key in PANELS} for profile in PROFILES}
 
 def validate(value):
-    strict(value,PROFILES)
+    if not isinstance(value,dict) or set(value) not in (set(LEGACY_PROFILES),set(PROFILES)):
+        raise ValueError("invalid opacity profiles")
+    value={**defaults(),**value}
     result={}
     for profile,panels in value.items():
         if isinstance(panels,dict) and set(panels) in (set(BUILD147_KEYS),set(BUILD144_KEYS),set(BUILD100_KEYS),set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
@@ -65,7 +71,7 @@ def load(layout):
         extra=json.loads(raw)
         strict(extra,("schema","profiles"))
         if type(extra["schema"]) is not int or extra["schema"]!=1: raise ValueError("unsupported bounty opacity")
-        strict(extra["profiles"],PROFILES)
+        strict(extra["profiles"],LEGACY_PROFILES)
         for p,v in extra["profiles"].items():result[p]["bounties"]=finite(v,.20,1.0)
     for extension_path,keys in ((survey_opacity_path(layout),SURVEY_KEYS),(discovery_opacity_path(layout),DISCOVERY_KEYS),(discovery_log_opacity_path(layout),DISCOVERY_LOG_KEYS),(loadout_opacity_path(layout),LOADOUT_KEYS),(parity_opacity_path(layout),PARITY_KEYS)):
         try:
@@ -76,14 +82,17 @@ def load(layout):
             ext=json.loads(raw)
             strict(ext,("schema","profiles"))
             if type(ext["schema"]) is not int or ext["schema"]!=1: raise ValueError("unsupported survey opacity")
-            strict(ext["profiles"],PROFILES)
+            strict(ext["profiles"],LEGACY_PROFILES)
             for profile,rows in ext["profiles"].items():
                 strict(rows,keys)
                 result[profile].update({k:finite(v,.20,1.0) for k,v in rows.items()})
-    return result
+    new=read_additional(additional_path(layout),16384)
+    if new is not None:result.update(new)
+    return validate(result)
 
 def save(layout,value):
     clean=validate(value)
+    old={p:clean[p] for p in LEGACY_PROFILES}
     path=path_for(layout)
     path.parent.mkdir(parents=True,exist_ok=True)
     def write(target,profiles):
@@ -96,11 +105,12 @@ def save(layout,value):
             os.replace(name,target)
         finally:
             if os.path.exists(name): os.unlink(name)
-    write(bounty_opacity_path(layout),{p:v["bounties"] for p,v in clean.items()})
-    write(path,{p:{k:v for k,v in rows.items() if k in LEGACY_KEYS and k!="bounties"} for p,rows in clean.items()})
-    write(survey_opacity_path(layout),{p:{k:rows[k] for k in SURVEY_KEYS} for p,rows in clean.items()})
-    write(discovery_opacity_path(layout),{p:{k:rows[k] for k in DISCOVERY_KEYS} for p,rows in clean.items()})
-    write(discovery_log_opacity_path(layout),{p:{k:rows[k] for k in DISCOVERY_LOG_KEYS} for p,rows in clean.items()})
-    write(loadout_opacity_path(layout),{p:{k:rows[k] for k in LOADOUT_KEYS} for p,rows in clean.items()})
-    write(parity_opacity_path(layout),{p:{k:rows[k] for k in PARITY_KEYS} for p,rows in clean.items()})
+    write(bounty_opacity_path(layout),{p:v["bounties"] for p,v in old.items()})
+    write(path,{p:{k:v for k,v in rows.items() if k in LEGACY_KEYS and k!="bounties"} for p,rows in old.items()})
+    write(survey_opacity_path(layout),{p:{k:rows[k] for k in SURVEY_KEYS} for p,rows in old.items()})
+    write(discovery_opacity_path(layout),{p:{k:rows[k] for k in DISCOVERY_KEYS} for p,rows in old.items()})
+    write(discovery_log_opacity_path(layout),{p:{k:rows[k] for k in DISCOVERY_LOG_KEYS} for p,rows in old.items()})
+    write(loadout_opacity_path(layout),{p:{k:rows[k] for k in LOADOUT_KEYS} for p,rows in old.items()})
+    write(parity_opacity_path(layout),{p:{k:rows[k] for k in PARITY_KEYS} for p,rows in old.items()})
+    write(additional_path(layout),{p:clean[p] for p in NEW_PROFILES})
     return clean

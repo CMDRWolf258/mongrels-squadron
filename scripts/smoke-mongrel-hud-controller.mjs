@@ -26,7 +26,7 @@ function harness(storage = new Map()) {
     nodes.set(id, value);
     return value;
   }
-  const profileButtons = ['combat', 'surface', 'navigation', 'exploration'].map(profile => node(profile + 'Button', { 'data-profile': profile }));
+  const profileButtons = ['combat', 'surface', 'navigation', 'exploration','ax','onfoot'].map(profile => node(profile + 'Button', { 'data-profile': profile }));
   const visibilityButtons = ['own', 'surface', 'mission'].map(panel => node(panel + 'Visible', { 'data-panel-visible': panel }));
   const pcSystemPasteButtons = [
     node('pcPasteCarrierSource', {'data-pc-system-target': 'carrierRouteSource'}),
@@ -61,7 +61,7 @@ function harness(storage = new Map()) {
     },
   };
   vm.createContext(context);
-  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},engineeringTripValid,renderEngineeringTrip,refreshEngineeringTrip,setEngineeringTripAttempt(v){engineeringTripAttempt=v},odysseyValid,odysseyFilterRows,renderOdyssey,refreshOdyssey,setOdysseyAttempt(v){odysseyAttempt=v},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
+  const expose = 'globalThis.testController={setState(v){state=v;routeDeadline=routeClock()+5000},getState(){return state},onFootDisplay,dataSecurity,dataGovernment,dataShipType,dataFacilityType,renderRavenCart,browseFilterOptions,acceptSnapshotOrder,renderRouteControls,expireRouteDisplay,load,render,api,renderOwnShipDisplay,renderIntelligence,renderIntelDataSources,renderSavedSquadronReference,setMiningBrowserReference(v){miningBrowser.data=v;miningBrowser.selected="123";renderMiningBrowseResults()},renderActivity,searchActivity,clearActivity,showControllerTab,intelAge,diagnosticText,renderFlightManifest,renderScoutNetwork,renderRavenCart,renderSourcingControls,renderDataDisplay,dataArtwork,dataBody,dataStation,dataFaction,dataOperations,dataSurveyIntel,dataBioIntel,dataDiscoveryIntel,dataMissionIntelligence,dataMiningSession,dataContext,dataContextModule,applyDataContextSuggestion,dataSignalLabel,dataSystemTree,dataStationMatches,dataRemoteSelection,dataRemoteTarget,setRemoteReport(v){dataRemoteReport=v;dataRemoteRequestedKey=String(v.address)+"|"+String(v.name).toLowerCase();dataRemoteLastAttempt=Date.now()},ravenFacilityRef,dataStationVisual,dataColonization,dataCarrier,setDataModule,saveDataProfile,loadDataProfile,deleteDataProfile,setDataModuleFirst,setDataFocus,dataPlacements,setDataVisible,setDataPrimary,resetDataLayout,openDataLayout,closeDataLayout,pinDataTarget,clearDataPin,getDataLayout(){return dataLayout},engineeringTripValid,renderEngineeringTrip,refreshEngineeringTrip,setEngineeringTripAttempt(v){engineeringTripAttempt=v},odysseyValid,odysseyFilterRows,renderOdyssey,refreshOdyssey,setOdysseyAttempt(v){odysseyAttempt=v},materialValid,materialFilterRows,materialStock,renderMaterials,refreshMaterials,renderTraders,searchTraders,traderValid,exchangeRatio,exchangePlan,exchangeRank,exchangeCatalogue,renderExchange,setMaterialsAttempt(v){materialAttempt=v},openDataDetail,setDataReport(v){dataReport=v;controllerTab="data";dataRequestedAddress=String(v.address);dataRequestedObservation=dataCurrentObservation(dataCurrent());dataLastAttempt=Date.now();renderDataDisplay()},deckEnqueue,deckCancelInputs,deckStartHold,deckStopHold,deckRunPhoto,setDeck(v){controllerTab="deck";deckActions=v;renderDeck()},setDeckProfile(v){deckProfile=v;renderDeck()},setSourcingResult(v){sourcingResult=v},renderSourcingResults,setRavenManualRefresh(v){ravenManualRefresh=v},expireRavenNotice(){ravenManualNoticeUntil=Date.now()-1},renderSurveyorDiscovery,renderSurveyorControls,renderCarrierRoute,restoreSavedCarrierPlan,disableRender(){render=function(){}}};';
   assert.ok(inline.includes('load();setInterval(load,1000);'), 'Initial poll entry point is present');
   vm.runInContext(inline.replace('load();setInterval(load,1000);setInterval(expireRouteDisplay,200);', expose), context);
   context.testController.disableRender();
@@ -202,8 +202,8 @@ async function drain(h, expected) {
   assert.match(select.innerHTML,/All profiles/);
   assert.doesNotMatch(select.innerHTML,/All three/i);
   assert.match(select.innerHTML,/Combat \+ Exploration/);
-  for (const profiles of [['surface'], ['combat', 'exploration'], ['combat','surface','navigation','exploration'], ['combat']]) {
-    select.value = profiles.length===4?'all':profiles.join('+');
+  for (const profiles of [['surface'], ['combat', 'exploration'], ['combat','surface','navigation','exploration','ax','onfoot'], ['ax','onfoot'], ['combat']]) {
+    select.value = profiles.length===6?'all':profiles.join('+');
     actions.push(select.onchange());
     expected.push({ path: '/api/panel', body: { panel: 'own', profiles } });
     actions.push(h.node('surfaceButton').onclick());
@@ -2121,3 +2121,29 @@ console.log("✓ Odyssey inventory: separate stock, mission quantities, category
   assert.equal(h.node("engineeringTripBody").innerHTML,"");
 }
 console.log("✓ Engineering itinerary: private demand-only read, next stop, manual progress and shortages, explicit clipboard, session invalidation");
+
+{
+  const h=harness();
+  const now=Date.parse("2026-12-26T22:00:00Z"),status={timestamp:"2026-12-26T21:59:58Z",onFoot:true,onFootOnPlanet:true,onFootExterior:true,bodyName:"Diaba 1",hasLatLong:true,latitude:1.25,longitude:-2.5,inDanger:false};
+  const obs={system:{name:"Diaba"},status};
+  const seen=h.controller.onFootDisplay(obs,true,now);
+  assert.equal(seen.context,"Outside");assert.equal(seen.body,"Diaba 1");assert.equal(seen.position,"1.25000°, -2.50000°");
+  assert.equal(seen.danger,"No danger flag");assert.equal(seen.age,"2 s");
+  assert.equal(h.controller.onFootDisplay(obs,false,now).context,"Waiting for Scout");
+  assert.equal(h.controller.onFootDisplay(obs,true,now+31000).position,"—");
+  assert.equal(h.controller.onFootDisplay({system:obs.system,status:{...status,onFoot:false}},true,now).body,"—");
+  assert.equal(h.controller.onFootDisplay({system:obs.system,status:{...status,hasLatLong:false}},true,now).position,"—");
+  const actions=[{id:"DeployHeatSink",label:"Heat sink",binding:"K",profile:"AX",group:"Thermal management",origin:"imported"},{id:"CycleNextSubsystem",label:"Next subsystem",binding:"J",profile:"Combat",group:"Targeting",origin:"imported"},{id:"UseShieldCell",label:"Shield cell",binding:"",profile:"AX",group:"Defense",origin:"unmapped"}];
+  h.controller.setDeck(actions);h.controller.setDeckProfile("AX");
+  assert.match(h.node("deckControls").innerHTML,/Heat sink/);
+  assert.match(h.node("deckControls").innerHTML,/Next subsystem/);
+  assert.equal(h.controller.deckEnqueue("UseShieldCell",false),false);
+  assert.equal(h.controller.deckEnqueue("DeployHeatSink",false),true);
+  await drain(h,[{path:"/api/ship-deck",body:{action:"send",id:"DeployHeatSink",binding:"K"}}]);
+  h.controller.setDeckProfile("Combat");
+  assert.equal(h.controller.deckEnqueue("DeployHeatSink",false),false);
+  const control=harness(),switchProfile=control.node("onfootButton").onclick();
+  await drain(control,[{path:"/api/profile",body:{profile:"onfoot"}}]);await switchProfile;
+  assert.equal(control.backend.profile,"onfoot");
+}
+console.log("✓ AX/on-foot profile controls, independent assignment, fresh on-foot display, mapped-only AX deck");

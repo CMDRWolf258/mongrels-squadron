@@ -181,7 +181,7 @@ with tempfile.TemporaryDirectory() as directory:
     else: raise AssertionError("editor save accepted over-budget profile")
     # Simulate an already-saved legacy invalid file without the corrected API.
     path.write_text(json.dumps(too_many),encoding="utf-8")
-    bounty_layout_path(path).write_text(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in too_many["profiles"].items()}}),encoding="utf-8")
+    bounty_layout_path(path).write_text(json.dumps({"schema":1,"profiles":{p:rows["bounties"] for p,rows in too_many["profiles"].items() if p in ("combat","surface","navigation","exploration")}}),encoding="utf-8")
     try: supervisor.desired()
     except ValueError: pass
     else: raise AssertionError("supervisor budget ignored")
