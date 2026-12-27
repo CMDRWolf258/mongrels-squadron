@@ -802,6 +802,9 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   #dataTab .data-grid{display:flex;flex-direction:column;align-items:stretch;gap:8px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
   #dataTab .data-grid>.data-panel{flex:0 0 clamp(270px,55vh,460px);min-height:0;padding:8px 10px}
   #dataTab .data-grid.data-expanded>.data-panel,#dataTab .data-grid.data-layout-one>.data-panel{flex:1 1 0}
+  /* Allow a swipe to continue into the phone's panel stack when an inner
+     scroll region reaches its end; keep the outer MFD itself contained. */
+  #dataTab .data-grid .data-panel :is(.data-panel-scroll,.data-list,.data-module-extra,.data-native-module),#dataTab #dataNativeSystem{overscroll-behavior-y:auto}
   #dataTab .data-panel h3{font-size:.8rem}
   #dataTab .data-section-tabs button{font-size:.72rem}
   #dataTab .data-panel-scroll{font-size:.86rem}

@@ -144,12 +144,15 @@ def check_mfd_shell(browser):
         assert len(g["panels"])==4,g
         if width<=620:
             assert g["mode"]=="flex",g
+            assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="auto"
+            assert page.locator("#dataNativeSystem").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="auto"
             ordered=sorted(g["panels"],key=lambda p:p["top"])
             assert [p["id"] for p in ordered]==keys,g
             assert max(p["left"] for p in ordered)-min(p["left"] for p in ordered)<2,g
             assert all(b["top"]>=a["bottom"]-1 for a,b in zip(ordered,ordered[1:])),g
         else:
             assert g["mode"]=="grid",g
+            assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="contain"
             a,b,c,d=g["panels"]
             assert abs(a["top"]-b["top"])<2 and abs(c["top"]-d["top"])<2 and b["left"]>a["left"] and d["left"]>c["left"],g
         assert page.evaluate("mfdTest.layout()")==original
