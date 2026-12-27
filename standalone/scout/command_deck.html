@@ -99,6 +99,26 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   .tactical-info strong{max-width:100%;text-align:left}
 }
 
+/* Settings: the updater and current preference evidence precede secondary controls. */
+#other[data-page="Settings"] #page-note,#other[data-page="Settings"] #action-status:empty{display:none}
+#other[data-page="Settings"] #page-actions{gap:7px;margin:10px 0}
+#other[data-page="Settings"] #page-actions .action{padding:9px 12px;min-height:38px}
+#update-panel{margin:10px 0;padding:14px}
+#update-panel h2,#preferences h2{font-size:16px;margin:0 0 8px}
+#update-panel .operations-actions{margin:10px 0 0}
+#update-feedback:empty,#preference-status:empty,#preferences-observation:empty{display:none}
+#update-feedback:not(:empty){margin:8px 0 0}
+#preferences{gap:10px;margin:12px 0}
+#preferences .pref-row{gap:12px;padding:10px 0}
+#preferences .pref-row .muted{margin-top:3px;font-size:12px;line-height:1.4}
+#preferences .pref-control-group{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:0 0 auto;max-width:100%}
+.pref-state{font-size:11px;color:var(--muted);text-align:right}
+.pref-state:empty{display:none}
+.switch[data-known=false]::before{visibility:hidden}
+#preferences-observation,#preference-status{grid-column:1/-1}
+@media(min-width:1250px){#preferences{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+@media(max-width:480px){#preferences .pref-control-group{align-items:flex-start}.pref-state{text-align:left}}
+
 /* Activity workspace: compact session instruments with explicit retained scope. */
 #other[data-page="Activity"] #page-note,#other[data-page="Activity"] #action-status:empty{display:none}
 #timeline{margin:10px 0}
@@ -478,7 +498,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <details id="service-details"><summary>Service details</summary><div id="service-details-grid"></div></details>
 </section>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
-<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+<section class="hidden" id="other"><div class="notice" id="page-note"></div><article class="card hidden" id="update-panel"><h2>Scout updates</h2><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 <section id="flight-briefing" class="flight-shell hidden">
  <article class="card">
   <div class="flight-title"><h2>In-game plotted route</h2><span id="flight-status" class="status" role="status"></span></div>
@@ -707,7 +727,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <div class="timeline-toolbar"><label>Journal session<select id="activity-session" class="select" aria-label="Journal session"></select></label><label>Activity category<select id="activity-category" class="select" aria-label="Activity category"></select></label></div>
  <section id="activity-summary-section"><div class="activity-heading"><h3>Session totals</h3><span class="muted">Qualified journal values · Missions count observations</span></div><div class="activity-totals" id="activity-totals"></div></section>
  <div class="activity-heading"><h3>Recent observations</h3></div><p class="muted" id="timeline-summary"></p><div class="timeline-list" id="timeline-list"></div>
-</article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
+</article><div class="preferences hidden" id="preferences"><p class="muted" id="preferences-observation" role="status"></p><article class="card"><h2>Command Deck appearance</h2><div id="appearance-rows"></div></article><article class="card"><h2>Windows &amp; background behavior</h2><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
 <div class="notice">Manage connections here. Protected credential entry and first reporting handoff confirmations use native dialogs.</div></main>
 <script>
 "use strict";
@@ -1467,10 +1487,10 @@ function drawUpdates(){
 }
 async function requestUpdate(action){
  if(pendingUpdate||!window.pywebview?.api?.request)return;
- pendingUpdate={revision:model?.updates?.revision??0,until:performance.now()+10000};
+ const request={revision:model?.updates?.revision??0,until:performance.now()+10000};pendingUpdate=request;
  text($("update-feedback"),"Request sent · waiting for Scout.");drawUpdates();
- try{if(!await window.pywebview.api.request(action)){pendingUpdate=null;text($("update-feedback"),"Request not accepted. Try again.");drawUpdates()}}
- catch{pendingUpdate=null;text($("update-feedback"),"Local controls unavailable.");drawUpdates()}
+ try{const accepted=await window.pywebview.api.request(action);if(pendingUpdate===request&&!accepted){pendingUpdate=null;text($("update-feedback"),"Request not accepted. Try again.");drawUpdates()}}
+ catch{if(pendingUpdate===request){pendingUpdate=null;text($("update-feedback"),"Local controls unavailable.");drawUpdates()}}
 }
 $("update-check").addEventListener("click",()=>requestUpdate("updates"));
 $("update-install").addEventListener("click",()=>requestUpdate("update_install"));
@@ -1487,10 +1507,10 @@ const prefSpecs=[
 ];
 async function requestPreference(key,action){
  if(pendingPreference||!window.pywebview?.api?.request)return;
- pendingPreference={key,sequence:model?.settings?.result?.sequence??0,until:performance.now()+7000};
+ const request={key,sequence:model?.settings?.result?.sequence??0,until:performance.now()+7000};pendingPreference=request;
  text($("preference-status"),"Saving preference…");syncPreferences();
- try{if(!await window.pywebview.api.request(action)){pendingPreference=null;text($("preference-status"),"Request not accepted. Try again.");syncPreferences()}}
- catch{pendingPreference=null;text($("preference-status"),"Local controls unavailable.");syncPreferences()}
+ try{const accepted=await window.pywebview.api.request(action);if(pendingPreference===request&&!accepted){pendingPreference=null;text($("preference-status"),"Request not accepted. Try again.");syncPreferences()}}
+ catch{if(pendingPreference===request){pendingPreference=null;text($("preference-status"),"Local controls unavailable.");syncPreferences()}}
 }
 function initPreferences(){
  for(const [key,name,detail,action,availability] of prefSpecs){
@@ -1498,13 +1518,16 @@ function initPreferences(){
   copy.append(node("strong","",name),node("p","muted",detail));row.append(copy);
   let control;
   if(key==="theme"){
-   control=node("select","select");for(const [v,n] of [["imperial","Imperial Blue"],["arctic","Arctic Silver"]]){const o=node("option","",n);o.value=v;control.append(o)}
+   control=node("select","select");const unknown=node("option","","—");unknown.value="";unknown.disabled=true;control.append(unknown);
+   for(const [v,n] of [["imperial","Imperial Blue"],["arctic","Arctic Silver"]]){const o=node("option","",n);o.value=v;control.append(o)}
    control.addEventListener("change",()=>requestPreference(key,"theme_"+control.value));
   }else{
    control=node("button","switch");control.type="button";control.setAttribute("role","switch");control.setAttribute("aria-checked","false");
    control.addEventListener("click",()=>requestPreference(key,action+(control.getAttribute("aria-checked")==="true"?"_off":"_on")));
   }
-  control.setAttribute("aria-label",name);control.id="pref-"+key;row.append(control);preferenceControls[key]={control,availability};
+  control.setAttribute("aria-label",name);control.id="pref-"+key;
+  const group=node("div","pref-control-group"),state=node("span","pref-state");state.id="pref-state-"+key;
+  control.setAttribute("aria-describedby",state.id);group.append(control,state);row.append(group);preferenceControls[key]={control,availability,state};
   $(["primaryDeck","theme","animations","compact"].includes(key)?"appearance-rows":"windows-rows").append(row);
  }
 }
@@ -1517,11 +1540,17 @@ function syncPreferences(){
   if(p.result?.sequence>pendingPreference.sequence&&p.result.key===pendingPreference.key){text($("preference-status"),p.result.message||"Preference updated");pendingPreference=null}
   else if(performance.now()>pendingPreference.until){text($("preference-status"),"No confirmation received. Check Scout and try again.");pendingPreference=null}
  }
- for(const [key,{control,availability}] of Object.entries(preferenceControls)){
+ let observed=0;
+ for(const [key,{control,availability,state}] of Object.entries(preferenceControls)){
   const known=key==="theme"?["imperial","arctic"].includes(p[key]):typeof p[key]==="boolean";
-  control.disabled=!known||!!pendingPreference||!window.pywebview?.api?.request||(availability&&p[availability]!==true&&!(key==="launchAdvancedHud"&&p[key]===true));
-  if(key==="theme"){if(known)control.value=p[key]}else{control.setAttribute("aria-checked",String(p[key]===true))}
+  if(known)observed++;
+  const unavailable=!!availability&&p[availability]!==true&&!(key==="launchAdvancedHud"&&p[key]===true);
+  control.disabled=!known||!!pendingPreference||!window.pywebview?.api?.request||unavailable;
+  control.dataset.known=String(known);
+  if(key==="theme"){const value=known?p[key]:"";if(control.value!==value)control.value=value}else{control.setAttribute("aria-checked",String(known&&p[key]===true))}
+  text(state,!known?"Unknown":pendingPreference?.key===key?"Saving…":key==="theme"?"":(p[key]===true?"On":"Off")+(unavailable?" · unavailable":""));
  }
+ text($("preferences-observation"),observed?"":"Waiting for current Scout preferences. Existing appearance is retained.");
  $("preferences").classList.toggle("hidden",current!=="Settings");
 }
 const fmt=(x,u="")=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2})+u:"—";
@@ -2740,6 +2769,15 @@ function draw(){
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
 for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{const before=current;current=p;if(p==="Engineering"&&before!==p){engLastOpen=performance.now();engSend("open")}if(before==="Engineering"&&p!==before){engLastClose=performance.now();engSend("close")}for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
 window.renderScout=value=>{if(!value||value.schema!==1||value.mode!=="read-only-preview")return;model=value;received=performance.now();draw();announceReady()};
-setInterval(()=>{if(model&&performance.now()-received>6000){model=null;draw()}},1000);
+setInterval(()=>{
+ const now=performance.now();
+ if(model&&now-received>6000){model=null;draw()}
+ // The owner may stop sending frames before a request deadline. Service
+ // only an expired request, even when the full model is already absent.
+ else{
+  if(pendingUpdate&&now>pendingUpdate.until)drawUpdates();
+  if(pendingPreference&&now>pendingPreference.until)syncPreferences();
+ }
+},1000);
 initPreferences();initTimeline();initFeed();initOperations();initJournal();initMining();draw();drawActions();
 </script></body></html>
