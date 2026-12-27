@@ -22,7 +22,7 @@ from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHI
                               FleetArchive,historical_fingerprint)
 from ship_fleet_history import FleetScan
 from engineer_progress import instant
-from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking)
+from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking,status as tracking_status)
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -138,6 +138,25 @@ def coverage_needed(needed,coins,ship,odyssey):
     rows.sort(key=lambda r:(r["missing"] is not None, -(r["missing"] or 0),r["name"].casefold(),r["domain"]))
     return rows,coins
 
+def combined_requirements(plans,selected,ship,odyssey):
+    """Sum outstanding work once against the commander's single inventory.
+
+    A known physical slot in two selected plans may represent alternatives,
+    not two modules. Do not produce misleading totals until the user resolves
+    the overlap. Manual entries without verified identities stay independent.
+    """
+    summaries=[];entries=[];slots=defaultdict(list)
+    for p in plans:
+        effective=effective_plan(p)["entries"]
+        summaries.append({"id":p["id"],"name":p["name"],"count":len(p["entries"]),"remaining":len(effective)})
+        if p["id"] not in selected:continue
+        entries.extend(effective)
+        for b in p.get("tracking",{}).values():
+            slots[b["shipId"],b["slot"]].append(p["id"])
+    conflicts=[{"ship":ship_id,"slot":slot,"plans":ids} for (ship_id,slot),ids in slots.items() if len(ids)>1]
+    rows,coins=coverage(entries,ship,odyssey) if not conflicts else ([],None)
+    return summaries,rows,coins,len(conflicts),conflicts[:5]
+
 def validate_request(v):
     if not isinstance(v,dict):raise ValueError("request")
     kind=v.get("kind")
@@ -146,7 +165,7 @@ def validate_request(v):
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
     ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
-    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode")+trip_kinds+ship_kinds:raise ValueError("kind")
+    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page")+trip_kinds+ship_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
            "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
@@ -155,7 +174,7 @@ def validate_request(v):
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
            "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
            "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
-           "ship_fleet_recover":set(),"ship_fleet_cancel":set(),
+           "ship_fleet_recover":set(),"ship_fleet_cancel":set(),"combined_select":{"plans"},"combined_page":{"page"},
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
@@ -167,8 +186,13 @@ def validate_request(v):
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
     if "page" in extra:r["page"]=number(v["page"],0,100)
     if kind=="trip_mode":
-        if v["mode"] not in ("planner","trip","ship"):raise ValueError("trip view mode")
+        if v["mode"] not in ("planner","trip","ship","combined"):raise ValueError("trip view mode")
         r["mode"]=v["mode"]
+    if "plans" in extra:
+        vals=v["plans"]
+        if not isinstance(vals,list) or len(vals)>MAX_PLANS or any(not identifier(p) for p in vals) or len(set(vals))!=len(vals):
+            raise ValueError("wishlist selection")
+        r["plans"]=list(vals)
     if "compare" in extra:
         if type(v["compare"]) is not bool:raise ValueError("compare")
         r["compare"]=v["compare"]
@@ -275,6 +299,7 @@ class EngineeringWorkspace:
         self.root=Path(root);self.visible=False;self.identity=None;self.token=None
         self.store=None;self.error=False;self.page=0;self.result=None
         self._cached=None;self._cache_inputs=None
+        self._combined_selected=[];self._combined_page=0;self._combined_cache=self._combined_inputs=None
         self._assignment_cache=None;self._assignment_inputs=None
         self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip=ActiveTrip(self.root);self.fleet=FleetArchive(self.root);self.mode="planner"
@@ -287,6 +312,7 @@ class EngineeringWorkspace:
         self._fleet_recovery={"status":"idle"}
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
+        self._combined_selected=[];self._combined_page=0;self._combined_cache=self._combined_inputs=None
         self._assignment_cache=self._assignment_inputs=None
         self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip.sync(None);self.fleet.sync(None);self.mode="planner"
@@ -492,6 +518,16 @@ class EngineeringWorkspace:
                     self._clear_ship_preview()
                     self._route=self._route_context=self._route_token=None;self._route_requested=False;self._route_preference="local"
                     message="Created "+str(count)+" wishlist"+("s" if count!=1 else "")+" from remaining engineering"+("; verified ship progress enabled" if tracked else "")
+            elif kind.startswith("combined_"):
+                if self.mode!="combined":raise ValueError("Open combined wishlists first")
+                if kind=="combined_select":
+                    wanted=set(r["plans"])
+                    known={p["id"] for p in self.store["plans"]}
+                    if not wanted<=known:raise ValueError("Wishlist unavailable")
+                    self._combined_selected=[p["id"] for p in self.store["plans"] if p["id"] in wanted]
+                    self._combined_page=0
+                    message="Combined material requirements updated"
+                else:self._combined_page=r["page"];message="Page loaded"
             elif kind=="trip_activate":
                 p=next((p for p in self.store["plans"] if p["id"]==self.store["active"]),None)
                 if (p is None or p["id"]!=r["plan"] or not self._route or self._route_token!=r["preview"]
@@ -574,6 +610,33 @@ class EngineeringWorkspace:
         if self.error:return {"status":"storage_error"}
         if self.store is None:return {"status":"waiting"}
         data=self.store
+        if self.mode=="combined":
+            snap=snapshot or {}
+            # A removed wishlist must not remain selected, and must never
+            # silently be replaced by the newly active wishlist.
+            known={p["id"] for p in data["plans"]}
+            selected=[p for p in self._combined_selected if p in known]
+            if selected!=self._combined_selected:self._combined_selected=selected;self._combined_page=0
+            ship=snap.get("materialInventory");ody=snap.get("odysseyInventory")
+            inputs=(data["revision"],tuple(selected),ship,ody)
+            if self._combined_cache is None or self._combined_inputs!=inputs:
+                self._combined_cache=combined_requirements(data["plans"],selected,ship,ody)
+                self._combined_inputs=inputs
+            plans,rows,coins,conflict_count,conflicts=self._combined_cache
+            page=min(self._combined_page,max(0,(len(rows)-1)//PAGE_SIZE));self._combined_page=page
+            chosen=[p for p in plans if p["id"] in selected]
+            last_verified=sum(tracking_status(b,snap.get("shipEngineering"))=="last_verified"
+                              for p in data["plans"] if p["id"] in selected for b in p.get("tracking",{}).values())
+            trip=self.trip.project(snap)
+            summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
+            combined={"plans":plans,"selected":selected,"conflictCount":conflict_count,"conflicts":conflicts,
+                      "remaining":sum(p["remaining"] for p in chosen),"complete":sum(p["count"]-p["remaining"] for p in chosen),
+                      "lastVerified":last_verified,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
+                      "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
+                      "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
+                      "unknown":sum(r["missing"] is None for r in rows)}
+            return {"status":"ready","mode":"combined","scope":self.token,"revision":data["revision"],"owner":identity[1],
+                    "active":data["active"],"result":self.result,"trip":summary,"combined":combined}
         if self.mode=="ship":
             snap=(snapshot or {}).get("shipEngineering")
             current=snap if isinstance(snap,dict) and snap.get("status")=="ready" else None

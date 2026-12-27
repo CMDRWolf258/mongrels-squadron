@@ -2441,3 +2441,115 @@ with TemporaryDirectory() as tmp:
     assert counts["capacitySkipped"]==1 and len(archive.data["ships"])==MAX_FLEET
     assert archive.get(1000) is None and archive.get(1)["timestamp"]==max(loaded[0]["timestamp"],loaded[1]["timestamp"])
 print("Historical fleet split sessions, torn logs, bounded distinct observations and full archive merge passed")
+
+# Combined planning is a read-only, owner-scoped preview. The material bank is
+# shared, not a separate allocation per wishlist; completed tracked targets
+# disappear and reopened work returns. Known overlapping slots block totals.
+from engineering_planner import coverage as combined_coverage,write_store,MAX_PLANS,MAX_ENTRIES
+from ship_engineering import loadout as combined_loadout
+with TemporaryDirectory() as root:
+    owner=(1,"Combined owner");other=(2,"Other")
+    def ident(n):return f"{n:032x}"
+    module={**ship_entry,"id":ident(101),"quantity":1,"to":1,"rolls":[1,0,0,0,0],"mods":[]}
+    bind_at="2026-10-10T12:00:00Z"
+    binding={"shipId":42,"hull":"type8","slot":"powerplant","item":"int_powerplant_size5_class5","effect":None,
+             "at":bind_at,"credit":0,"effectDone":False,"matched":True}
+    plan1={"id":ident(1),"name":"Albatross","entries":[module],"tracking":{module["id"]:binding}}
+    plan2={"id":ident(2),"name":"Triad","entries":[{**module,"id":ident(102)}]}
+    plan3={"id":ident(3),"name":"Suit","entries":[{**suit_entry,"id":ident(103)}]}
+    alternate={"id":ident(4),"name":"Alternative refit","entries":[{**module,"id":ident(104)}],"tracking":{ident(104):binding}}
+    plan5={"id":ident(5),"name":"Merc plasma","entries":[{**plasma,"id":ident(105)}]}
+    plans=[plan1,plan2,plan3,alternate,plan5]
+    file=owner_path(root,owner[1]);write_store(file,{"schema":1,"revision":1,"active":plan2["id"],"plans":plans})
+    original=file.read_bytes();w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    inventory={"materialInventory":stock,"odysseyInventory":ody}
+    def request_combined(kind,seq,snap=inventory,**extra):
+        v=w.view(owner,snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap)
+    assert not request_combined("combined_select",2,plans=[plan1["id"]])
+    assert request_combined("trip_mode",3,mode="combined")
+    c=w.view(owner,inventory)["combined"]
+    assert c["selected"]==[] and c["rows"]==[] and not c["conflictCount"]
+    assert request_combined("combined_select",4,plans=[plan3["id"],plan2["id"],plan1["id"],plan5["id"]])
+    c=w.view(owner,inventory)["combined"]
+    assert c["selected"]==[plan1["id"],plan2["id"],plan3["id"],plan5["id"]] and c["remaining"]==4
+    expected=combined_coverage([module,plan2["entries"][0],plan3["entries"][0],plan5["entries"][0]],stock,ody)
+    assert c["rows"]==expected[0] and c["merc"]==expected[1] and c["lastVerified"]==1
+    r=next(r for r in c["rows"] if r["key"]=="wornshieldemitters")
+    assert r["required"]==2 and r["owned"]==1 and r["missing"]==1,r
+    assert file.read_bytes()==original and w.store["active"]==plan2["id"] and w.trip.trip is None
+    assert all(r["missing"] is None for r in w.view(owner,{})["combined"]["rows"])
+    filled={**inventory,"materialInventory":{"status":"ready","rows":[{"key":"wornshieldemitters","count":4}]}}
+    assert next(r for r in w.view(owner,filled)["combined"]["rows"] if r["key"]=="wornshieldemitters")["missing"]==0
+    assert not request_combined("combined_select",5,plans=[ident(999)])
+    assert w.view(owner,inventory)["combined"]["selected"]==c["selected"]
+    assert request_combined("combined_select",6,plans=[plan1["id"],alternate["id"]])
+    c=w.view(owner,inventory)["combined"]
+    assert c["conflictCount"]==1 and c["conflicts"][0]["plans"]==[plan1["id"],alternate["id"]] and c["rows"]==[] and c["merc"] is None
+    assert request_combined("combined_select",7,plans=[plan1["id"],plan2["id"]])
+    before=w.view(owner,inventory);old_revision=before["revision"]
+    fitted_power={"Slot":"PowerPlant","Item":"Int_Powerplant_Size5_Class5","Engineering":{"BlueprintName":"PowerPlant_Armoured","Level":1,"Quality":1}}
+    ship={**combined_loadout({"Ship":"Type8","Modules":[fitted_power]}),"status":"ready","shipId":42,"timestamp":"2026-10-10T12:01:00Z"}
+    now={**inventory,"shipEngineering":ship}
+    result=w.view(owner,now);c=result["combined"]
+    # Both alternative plans automatically reconcile, but only plan1 was selected.
+    assert result["revision"]>old_revision and c["remaining"]==1 and c["complete"]==1 and c["lastVerified"]==0
+    assert next(r for r in c["rows"] if r["key"]=="wornshieldemitters")["missing"]==0
+    assert not w.request({"kind":"combined_select","scope":before["scope"],"revision":old_revision,"sequence":8,"plans":[]},owner,now)
+    ship2={**ship,"timestamp":"2026-10-10T12:02:00Z","rows":[{**r,"quality":.9} for r in ship["rows"]]}
+    later={**inventory,"shipEngineering":ship2};c=w.view(owner,later)["combined"]
+    assert c["remaining"]==2 and c["complete"]==0 and next(r for r in c["rows"] if r["key"]=="wornshieldemitters")["missing"]==1
+    # Remove one selected plan in the ordinary editor, then return. Selection
+    # must not automatically include an unrelated replacement active plan.
+    assert request_combined("trip_mode",9,snap=later,mode="planner")
+    assert request_combined("select",10,snap=later,plan=plan2["id"])
+    assert request_combined("delete",11,snap=later,plan=plan2["id"])
+    assert request_combined("trip_mode",12,snap=later,mode="combined")
+    assert w.view(owner,later)["combined"]["selected"]==[plan1["id"]]
+    oldscope=w.token
+    assert w.view(other,inventory)["mode"]=="planner" and w.view(other,inventory)["plans"]==[]
+    assert not w.request({"kind":"combined_select","scope":oldscope,"revision":0,"sequence":13,"plans":[plan1["id"]]},other,inventory)
+    assert request_combined("trip_mode",14,mode="combined") and w.view(owner,inventory)["combined"]["selected"]==[]
+    assert request_combined("combined_select",15,plans=[]) and w.view(owner,inventory)["combined"]["rows"]==[]
+    assert w.request({"kind":"close","sequence":16},owner)
+    assert w.request({"kind":"open","sequence":17},owner)
+    assert w.view(owner,inventory)["mode"]=="planner"
+
+# Full planner capacity and bounded material pages. Diverse recipes exercise
+# all domains, including stock-unknown rows and high roll / quantity totals.
+with TemporaryDirectory() as root:
+    owner=(1,"Max combined");plans=[];entries=[]
+    recipes=[{"kind":"ship","equipment":g,"label":"","quantity":20,"from":0,
+              "to":max(map(int,ENG["blueprints"][bp]["grades"])),"blueprint":bp,"rolls":[30]*5,
+              "mods":[],"existingSlots":0} for g,group in ENG["groups"].items() for bp in group["blueprints"]]
+    recipes.extend({"kind":i["kind"],"equipment":k,"label":"","quantity":20,"from":1,"to":5,
+                    "blueprint":"","rolls":[0]*5,"mods":i["mods"][:4],"existingSlots":0} for k,i in ENG["equipment"].items())
+    for n in range(MAX_PLANS):
+        es=[{"id":ident(1000+n*MAX_ENTRIES+j),**validate_entry(recipes[(n*MAX_ENTRIES+j)%len(recipes)])} for j in range(MAX_ENTRIES)]
+        entries.extend(es);plans.append({"id":ident(n+1),"name":"🚀"*70,"entries":es})
+    write_store(owner_path(root,owner[1]),{"schema":1,"revision":5,"active":plans[0]["id"],"plans":plans})
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    def maxcall(kind,seq,**extra):
+        v=w.view(owner,{})
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,{})
+    assert maxcall("trip_mode",2,mode="combined")
+    assert maxcall("combined_select",3,plans=[p["id"] for p in plans])
+    v=w.view(owner,{});c=v["combined"];expected,merc=combined_coverage(entries,None,None)
+    assert c["remaining"]==MAX_PLANS*MAX_ENTRIES and c["total"]==len(expected)>PAGE_SIZE and c["unknown"]==c["total"] and c["merc"]==merc
+    gathered=[]
+    for i in range((len(expected)+PAGE_SIZE-1)//PAGE_SIZE):
+        assert maxcall("combined_page",4+i,page=i)
+        v=w.view(owner,{});gathered+=v["combined"]["rows"]
+        wire=frame(snapshot,bridge,age=1,engineering=v)
+        assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    assert gathered==expected
+    assert maxcall("combined_page",99,page=100) and not w.view(owner,{})["combined"]["more"]
+    assert maxcall("combined_select",100,plans=[]) and w.view(owner,{})["combined"]["page"]==0
+req={"kind":"combined_select","scope":"a"*32,"revision":1,"sequence":1,"plans":[ident(1),ident(2)]}
+assert dec_eng(enc_eng(req))==req
+for invalid in ({**req,"plans":[ident(1)]*2},{**req,"plans":[ident(n) for n in range(MAX_PLANS+1)]},
+                {**req,"plans":[True]},{**req,"plans":ident(1)},{**req,"plans":["../../"]},{**req,"extra":1},
+                {"kind":"combined_page","scope":"a"*32,"revision":1,"sequence":1,"page":-1}):
+    try:enc_eng(invalid);raise AssertionError("Invalid combined request accepted")
+    except ValueError:pass
+print("Combined fleet planning: shared stock, Odyssey/Merc, overlap refusal, live completion and reopening, stale scope, non-destructive selection, max capacity and page bounds passed")
