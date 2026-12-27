@@ -539,3 +539,21 @@ with TemporaryDirectory() as temp:
     current["dashboard"]["Flags"]=1<<24
     assert "onFootStatus" not in project_state(current,"foot-parity")["status"]
 print("On-foot observed health, oxygen, temperature, gravity and weapon; malformed readings, unknown values and context/age fences passed")
+
+
+# The display-only assumption must not overwrite the active Rhino identity
+# or use the Rhino's onboard dashboard for missing mother-ship readings.
+saved={"source":"standalone-scout-hud-compatibility","ship":{"name":"Rhino","type":"MEV_Rhino","shipId":700,
+       "fuelCapacity":10,"hullHealth":95},"status":{"cargo":3,"pips":[4,0,2],"fuelMain":9},
+       "shipDisplay":{"timestamp":old,"lastObserved":True,"mothership":True,"assumedMothership":True,
+                      "retainedShip":{"name":"Test mothership","type":"Anaconda Mk II","fuelCapacity":64,"cargoCapacity":480},
+                      "fuelMain":61,"cargo":151,"shieldsUp":True}}
+app.snapshot=hud.ScoutSnapshot(saved,True)
+own,status,note=app.own_ship_display(saved)
+assert note=="MOTHERSHIP" and own["name"]=="Test mothership" and own["fuelCapacity"]==64
+assert "hullHealth" not in own and "pips" not in status and status["fuelMain"]==61 and status["cargo"]==151
+assert saved["ship"]["shipId"]==700 and saved["status"]["cargo"]==3
+app.snapshot.connected=False
+own,status,note=app.own_ship_display(saved)
+assert note=="TELEMETRY UNAVAILABLE" and "fuelMain" not in status and own["name"]=="Rhino"
+print("Assumed mothership HUD presentation preserves actual Rhino telemetry and fails closed on disconnect")

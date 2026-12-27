@@ -10513,6 +10513,13 @@ class MongrelHudApp:
             return unavailable()
         if age<0:
             return unavailable()
+        retained = display.get("retainedShip")
+        if display.get("lastObserved") is True and isinstance(retained,dict) and retained.get("type"):
+            # The assumed mothership is only a presentation. In particular
+            # do not show the Rhino's name, fuel tank or hull as its ship's.
+            for key in ("name","type","cargoCapacity","fuelCapacity","fuelReserveCapacity","maxJumpRange","hullHealth"):
+                own.pop(key,None)
+                if key in retained:own[key]=retained[key]
         for key in ("fuelMain", "fuelReserve", "cargo", "pips", "cargoPartial"):
             if key in display:
                 status[key] = display[key]
@@ -11895,8 +11902,12 @@ class MongrelHudApp:
     def _render_cargo_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
         cargo = state.get("cargo") or state.get("cargoDisplay") or {}
+        retained = state.get("cargoDisplay") or {}
+        if ((state.get("shipDisplay") or {}).get("assumedMothership") is True
+                and retained.get("lastObserved") is True and retained.get("used")==cargo.get("used")):
+            cargo=retained
         width = round(410 * scale)
-        y = self._draw_title(canvas, "CARGO", scale, width)
+        y = self._draw_title(canvas, "CARGO · LAST KNOWN" if cargo.get("lastObserved") is True else "CARGO", scale, width)
 
         used = cargo.get("used")
         capacity = cargo.get("capacity")

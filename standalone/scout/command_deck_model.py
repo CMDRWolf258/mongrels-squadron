@@ -73,7 +73,10 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
              and mapping(snapshot).get("unread") is False and mapping(snapshot).get("hudCompatibilityReady") is True)
     display=mapping(mapping(bridge).get("shipDisplay")) if current else {}
     ship=mapping(mapping(bridge).get("ship")) if display else {}
-    if current and not bridge_open and not display:
+    # The Command Deck labels its instruments with the active vehicle.
+    # Durable mothership readings belong only in the explicitly labeled HUD.
+    if current and (display.get("retainedShip") is not None or display.get("assumedMothership") is True or
+                    display.get("lastObserved") is True or not bridge_open and not display):
         ship,display=local_ship_projection(snapshot)
         display=mapping(display)
     fields={key:numeric(display.get(key)) for key in ("fuelMain","fuelReserve","cargo","currentMass","currentJumpRange")}

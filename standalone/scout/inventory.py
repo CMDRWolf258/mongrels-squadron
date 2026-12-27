@@ -124,6 +124,10 @@ class ShipInventory:
     display_main: dict | None = field(default=None, repr=False)
     display_ship_id: int | None = None
     in_srv: bool = False
+    # Separate, replayable presentation evidence for direct Rhino logins.
+    # Do not use the SRV ID as the mothership or seed authoritative inventory.
+    rhino_display: dict | None = field(default=None, repr=False)
+    display_invalidated_at: str | None = None
 
     def clear_cargo(self):
         self.cargo = None
@@ -137,6 +141,86 @@ class ShipInventory:
         self.personal_equipment.observe(event,commander)
         self._observe_authoritative(event,commander)
         self._observe_display(event,commander)
+        self._observe_rhino_display(event,commander)
+
+    def _observe_rhino_display(self,event,commander):
+        from inventory_comparison import commodity_key,quantity,MAX_COMMODITIES
+        kind=event.get("event");at=event.get("timestamp");when=stamp(at)
+        if not commander or when is None:
+            return
+        if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Died","SRVDestroyed",
+                    "ModuleBuy","ModuleSell","ModuleSwap","ModuleStore","ModuleRetrieve","MassModuleStore"):
+            self.display_invalidated_at=at
+            self.rhino_display=None
+            return
+        if kind=="LoadGame":
+            self.rhino_display=None
+            ident=quantity(event.get("ShipID"))
+            if ident and str(event.get("Ship","")).casefold()=="mev_rhino":
+                self.rhino_display={"loadedAt":at,"vehicleId":ident,"lastAt":at,
+                                    "valid":True,"base":None,"delta":{}}
+            return
+        if kind=="Loadout" and self.ship_id is not None and self.ship_type and self.ship_type.casefold()!="mev_rhino":
+            # A newly observed actual ship supersedes an earlier switch fence,
+            # including a same-second loadout following a module change.
+            self.display_invalidated_at=None
+        view=self.rhino_display
+        if view is None:return
+        if kind=="Loadout" and (str(event.get("Ship","")).casefold()!="mev_rhino"
+                or event.get("ShipID")!=view["vehicleId"]):
+            self.rhino_display=None
+            return
+        if when<stamp(view["lastAt"]):
+            view["valid"]=False
+            return
+        if kind=="Cargo" and event.get("Vessel")=="Ship":
+            # Count alone supersedes the old total; a matched manifest can
+            # subsequently restore its commodity breakdown.
+            used=quantity(event.get("Count"))
+            if used is None:
+                view["valid"]=False
+            elif self.cargo is not None:
+                self._rhino_manifest(self.cargo)
+            else:
+                view.update(base={"timestamp":at,"used":used,"items":{} if used==0 else None,
+                                  "partial":False},delta={},valid=True,lastAt=at)
+        elif kind=="CargoTransfer":
+            transfers=event.get("Transfers")
+            if not view["valid"]:return
+            if not isinstance(transfers,list) or not 0<len(transfers)<=MAX_ROWS:
+                view["valid"]=False;return
+            delta=dict(view["delta"])
+            for move in transfers:
+                if not isinstance(move,dict):
+                    view["valid"]=False;return
+                key=commodity_key(move.get("Type"));n=quantity(move.get("Count"))
+                direction=str(move.get("Direction","")).casefold()
+                if not key or n is None or not 0<n<=25000 or direction not in ("toship","tosrv"):
+                    view["valid"]=False;return
+                total=delta.get(key,0)+(n if direction=="toship" else -n)
+                if abs(total)>2**31-1:
+                    view["valid"]=False;return
+                if total:delta[key]=total
+                else:delta.pop(key,None)
+                if len(delta)>MAX_COMMODITIES:
+                    view["valid"]=False;return
+            view.update(delta=delta,lastAt=at)
+        elif kind in ("MarketBuy","MarketSell","CargoDepot","ColonisationContribution","MissionCompleted",
+                      "MissionAbandoned","MissionFailed","SearchAndRescue","PowerplayCollect",
+                      "PowerplayDeliver","EngineerContribution"):
+            # An unclassified hold mutation is not a quantity observation.
+            view.update(valid=False,lastAt=at)
+
+    def _rhino_manifest(self,cargo):
+        from inventory_comparison import standalone_totals
+        view=self.rhino_display
+        if view is None:return
+        when=stamp(cargo.get("timestamp"))
+        if when is None or when<stamp(view["lastAt"]):return
+        totals=standalone_totals(cargo)
+        if totals is not None:
+            view.update(base={"timestamp":cargo["timestamp"],"used":cargo["count"],
+                              "items":totals,"partial":False},delta={},valid=True,lastAt=cargo["timestamp"])
 
     def _observe_display(self,event,commander):
         from inventory_comparison import commodity_key
@@ -342,6 +426,7 @@ class ShipInventory:
             if self.cargo is not None:
                 self.cargo_reference = None
                 self.remember_manifest(self.cargo)
+                self._rhino_manifest(self.cargo)
 
     def snapshot(self):
         return {"historicalOnly": True, "ship": self.ship, "cargo": self.cargo,
@@ -349,4 +434,6 @@ class ShipInventory:
                 "mothershipCargo": self.display_cargo if self.in_srv else None,
                 "mothershipDashboard":self.display_main if self.in_srv else None,
                 "mainShipDashboard":self.display_main if not self.in_srv else None,
-                "inSrv":self.in_srv}
+                "inSrv":self.in_srv,
+                "rhinoDisplay":self.rhino_display,
+                "displayInvalidatedAt":self.display_invalidated_at}
