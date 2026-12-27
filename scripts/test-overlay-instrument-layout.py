@@ -2,12 +2,83 @@
 from pathlib import Path
 from html.parser import HTMLParser
 import subprocess
+import ast
+import json
 import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 LAB=ROOT/"experiments/overlay-renderer"
 
+def check_fuel():
+    src=(LAB/"ship-combat-showcase.html").read_text(encoding="utf-8")
+    numeric=src[src.index("const number="):src.index("let lastTargetAlert=")]
+    # Isolate the actual display and motion functions, not an imitation.
+    motion=src[src.index("let lastOwn=null;"):src.index("function renderShipCombat(")]
+    cases=[
+        ([10,.5,16],["63%","10.0/16.0 t","10.5 t","0.5 t"]),
+        ([15.99,0,16],["99%","≈16.0/16.0 t","16.0 t","0.0 t"]),
+        ([16,None,16],["100%","16.0/16.0 t","—","—"]),
+        ([10,0,None],["—","10.0 t","10.0 t","0.0 t"]),
+        ([None,.5,16],["—","—/16.0 t","—","0.5 t"]),
+        ([0,0,16],["0%","0.0/16.0 t","0.0 t","0.0 t"]),
+        ([18,.5,16],["—","18.0 t","18.5 t","0.5 t"]),
+        ([-1,-1,0],["—","—","—","—"]),
+        (["10",False,16],["—","—/16.0 t","—","—"]),
+        ([None,None,None],["—","—","—","—"]),
+    ]
+    code="""
+const assert=require("node:assert/strict");
+const nodes=new Map();
+const $=id=>{
+ if(!nodes.has(id))nodes.set(id,{id,dataset:{},style:{setProperty(){}},animations:[],
+  getAnimations(){return this.animations.slice()},querySelectorAll(){return []},
+  animate(frames,options){const a={frames,options,cancel:()=>{this.animations=this.animations.filter(x=>x!==a)}};this.animations.push(a)}});
+ return nodes.get(id);
+};
+let enabled=true;
+const alertMotionAllowed=()=>enabled;
+"""+numeric+motion+"""
+for(const [args,expected] of CASES){
+ const f=fuelDisplay(...args);
+ assert.deepEqual([f.percentText,f.tank,f.total,f.reserve],expected);
+}
+assert.equal(fuelDisplay(15.999,0,16).full,false);
+assert.equal(fuelDisplay(16,0,16).full,true);
+const ship={name:'Triad',type:'Corsair',fuelCapacity:16};
+const draw=(v,mode='OBSERVED',s=ship,low=false)=>{
+ const f=fuelDisplay(v,.5,s.fuelCapacity);
+ ownMotion({},s,{lowFuel:low},mode,f.percent,'up',[2,2,2],f.full);
+};
+const sweep=$('fuelFullSweep'),active=()=>sweep.getAnimations()[0];
+draw(16);assert.equal(active(),undefined);
+draw(15.99);draw(16);assert.equal(active(),undefined);
+draw(15.2);draw(15.99);draw(16);const first=active();
+assert.equal(first.options.duration,1400);assert.equal(first.frames.length,4);
+draw(16);assert.equal(active(),first);
+draw(15.99);draw(16);assert.equal(active(),undefined);
+draw(14);draw(16);assert.ok(active());
+draw(16,'MOTHERSHIP');assert.equal(active(),undefined);
+draw(16);assert.equal(active(),undefined);
+draw(8);draw(null);draw(16);assert.equal(active(),undefined);
+draw(8);draw(16,'OBSERVED',{...ship,name:'Other'});assert.equal(active(),undefined);
+draw(8);enabled=false;draw(16);enabled=true;draw(16);assert.equal(active(),undefined);
+draw(8);draw(16,'OBSERVED',ship,true);draw(16);assert.equal(active(),undefined);
+draw(8);draw(16,'OBSERVED',{...ship,name:''});assert.equal(active(),undefined);
+"""
+    subprocess.run(["node","-"],input=code.replace("CASES",json.dumps(cases,ensure_ascii=False)),text=True,encoding="utf-8",check=True)
+    # Import the pure independent native expectation without requiring Qt.
+    tree=ast.parse((LAB/"qt_live_combat.py").read_text(encoding="utf-8"))
+    func=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="expected_fuel")
+    ns={}
+    exec(compile(ast.Module(body=[func],type_ignores=[]),"<expected_fuel>","exec"),ns)
+    keys=("fuelPercent","fuelTank","fuelTotal","fuelReserve")
+    for (main,reserve,cap),expected in cases:
+        result=ns["expected_fuel"]({"fuelCapacity":cap},{"fuelMain":main,"fuelReserve":reserve})
+        assert [result[k] for k in keys]==expected,result
+    print("Fuel quantity agreement and one-shot full-tank scope/hysteresis passed.")
+
 def run():
+    check_fuel()
     src=(LAB/"cargo-mining-showcase.html").read_text(encoding="utf-8")
     script=src.split("<script>",1)[1].split("</script>",1)[0]
     # Run the real renderer under a small DOM test double. No fake rate or source

@@ -36,6 +36,25 @@ def project(frame,kind):
         return {"schema":1,"connected":True,kind:data}
     return {"schema":1,"connected":False}
 
+def expected_fuel(ship,status):
+    """Independently verify displayed quantities from the bounded frame."""
+    from decimal import Decimal, ROUND_HALF_UP
+    import math
+    def valid(v):
+        return type(v) in (int,float) and math.isfinite(v) and 0<=v<=2**53-1
+    def fmt(v):
+        return f"{Decimal(str(v)).quantize(Decimal('0.1'),rounding=ROUND_HALF_UP):,.1f}"
+    main,reserve,capacity=status.get("fuelMain"),status.get("fuelReserve"),ship.get("fuelCapacity")
+    cap=valid(capacity) and capacity>0
+    full=cap and main==capacity
+    gauge=cap and valid(main) and main<=capacity
+    pct=("100%" if full else f"{math.floor(min(99,100*main/capacity)+.5)}%") if gauge else "—"
+    tank=(("≈" if not full and fmt(main)==fmt(capacity) else "")+f"{fmt(main)}/{fmt(capacity)} t" if gauge else f"{fmt(main)} t" if valid(main)
+          else f"—/{fmt(capacity)} t" if cap else "—")
+    total=f"{fmt(main+reserve)} t" if valid(main) and valid(reserve) and valid(main+reserve) else "—"
+    return {"fuelPercent":pct,"fuelTank":tank,"fuelTotal":total,
+            "fuelReserve":f"{fmt(reserve)} t" if valid(reserve) else "—"}
+
 def expected(frame,kind):
     data=frame.get(kind)
     if not data:
@@ -108,6 +127,9 @@ class CombatPanel(MiningPanel):
             name:document.getElementById('{name_id}').textContent,
             shield:document.getElementById('shieldValue')?.dataset.state??null,
             fuelPercent:document.getElementById('fuelPercent')?.textContent??null,
+            fuelTank:document.getElementById('fuelTank')?.textContent??null,
+            fuelTotal:document.getElementById('fuel')?.textContent??null,
+            fuelReserve:document.getElementById('fuelReserve')?.textContent??null,
             pipWidths:Array.from(document.querySelectorAll('.pip-bar b'),e=>e.style.width),
             footVisible:document.getElementById('footVitals')?.hidden===false,
             shipVisible:document.getElementById('shipFlight')?.hidden===false,
@@ -144,11 +166,10 @@ class CombatPanel(MiningPanel):
                     import math
                     ship=(data or {}).get("ship",{})
                     status=(data or {}).get("status",{})
-                    main,capacity=status.get("fuelMain"),ship.get("fuelCapacity")
-                    fuel="—" if main is None or capacity is None or not 0<capacity or not 0<=main<=capacity else f"{math.floor(100*main/capacity+.5)}%"
+                    fuel=expected_fuel(ship,status)
                     pips=status.get("pips")
                     bars=[str(int(max(0,min(1,pip-j))*100))+"%" for pip in (pips if pips is not None else [0,0,0]) for j in range(4)]
-                    if observed.get("fuelPercent")!=fuel or observed.get("pipWidths")!=bars:
+                    if any(observed.get(key)!=value for key,value in fuel.items()) or observed.get("pipWidths")!=bars:
                         raise ValueError("combat_gauge_mismatch")
                     on_foot=bool(data and data.get("verifiedOnFoot") is True)
                     foot=data.get("foot",{}) if on_foot else {}
@@ -215,7 +236,8 @@ class CombatPanel(MiningPanel):
                             "axShip":observed["name"] if observed["axVisible"] else None,
                             "axValues":observed["axValues"]}
                            if self.kind=="target" else {})
-            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost,**vitals,**target_fields)
+            fuel_fields=({key:observed[key] for key in ("fuelTank","fuelTotal","fuelReserve")} if self.kind=="own" else {})
+            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost,**fuel_fields,**vitals,**target_fields)
             if same:
                 self.present_alert()
         self.page.runJavaScript(script,0,done)
