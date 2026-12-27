@@ -26,7 +26,7 @@ PANELS={
     "bodyIntelligence":None,"discoveryAlerts":None,"discoveryLog":"surveyor_log","targetLoadout":"subsystems","miningIntel":"miningintel","notes":"notes","routeItinerary":"navsteps",
 }
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","Exploration Target Director",
-    "Own ship","Target intelligence","Fleet Carrier Director","Colonization logistics",
+    "Own status (ship / on foot)","Target intelligence","Fleet Carrier Director","Colonization logistics",
     "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
     "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log","Target Loadout","Mining Intel","Notes","Route Itinerary")))
 

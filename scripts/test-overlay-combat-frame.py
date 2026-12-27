@@ -76,3 +76,53 @@ assert decode(encode({**nav,"target":stage_frame["target"]}))["target"]["scanSta
 for invalid in (0,4,True,2.5,"2"):
     assert "scanStage" not in project({"target":{**target,"scanStage":invalid}})["target"]
 print("Optional scan stage survives bounded frame transport; malformed stages rejected")
+
+# The exact standalone session-associated dashboard projection, rather
+# than retained ship status or a guessed suit loadout.
+foot_status={"association":"current_journal_session","timestamp":stamp(1),"systemAddress":"123",
+    "flags":0,"flags2":1|(1<<4)|(1<<6)|(1<<8),"onFoot":True,
+    "onFootStatus":{"health":.84,"oxygen":.42,"temperatureKelvin":218.5,"gravityG":.24,
+        "selectedWeapon":"TK Aphelion","lowOxygen":False,"private":"not displayed","shield":1}}
+foot_state={**qualified,"status":foot_status}
+foot=project(foot_state)["own"]
+assert foot["verifiedOnFoot"] and foot["telemetryMode"]=="ON FOOT"
+assert foot["ship"]==foot["status"]=={} and "verifiedShip" not in foot
+assert foot["foot"]=={"location":"Planet surface","health":.84,"oxygen":.42,
+    "temperatureKelvin":218.5,"gravityG":.24,"selectedWeapon":"TK Aphelion",
+    "aimDownSight":False,"lowOxygen":True,"lowHealth":False,"cold":True,"hot":False,
+    "veryCold":False,"veryHot":False,"breathableAtmosphere":False}
+assert decode(encode({**nav,"own":foot}))["own"]==foot
+assert "own" not in decode(encode({**nav,"own":foot,"connected":False}))
+dirty={**foot,"ship":own,"status":status,"foot":{**foot["foot"],"oxygen":True,"health":float("inf"),"private":"secret"}}
+from combat_frame import sanitize_own
+clean=sanitize_own(dirty,True)
+assert clean["ship"]==clean["status"]=={} and "oxygen" not in clean["foot"] and "health" not in clean["foot"]
+assert "private" not in clean["foot"]
+assert sanitize_own({**foot,"verifiedShip":True},True) is None
+# Absence is unknown; literal zero is measured zero.
+missing=project({**foot_state,"status":{**foot_status,"onFootStatus":{"oxygen":0}}})["own"]["foot"]
+assert missing["oxygen"]==0 and "health" not in missing and "temperatureKelvin" not in missing
+for fields in ({"timestamp":stamp(31)},{"timestamp":stamp(-1)},{"systemAddress":"456"},
+               {"association":"other_session"},{"flags":1<<26},{"flags2":1|(1<<1)},{"flags2":True}):
+    assert "own" not in project({**foot_state,"status":{**foot_status,**fields}})
+# Entering ship or SRV discards the on-foot values; existing own-ship
+# presentation and its explicit retained-data modes are unchanged.
+returned=project({**foot_state,"status":{**foot_status,"onFoot":False,"flags2":0}})["own"]
+assert returned["verifiedShip"] and "foot" not in returned
+assert project(foot_state,age=5.01)=={"schema":1,"connected":False}
+print("On-foot own-status projection: qualified scope, flags, zero/unknown, expiry, transport and return to ship passed")
+
+# On-foot opt-in presets and Studio preview preserve the old instrument ID.
+from studio_layout import defaults,visible_keys,default_panel
+from studio_library import bundle,starter_profile
+from studio_preview import preview_html
+import studio_opacity,studio_activity
+before=bundle(defaults(),studio_opacity.defaults(),studio_activity.defaults())
+for mode in ("wide","compact"):
+    after=starter_profile(before,"onfoot",mode)
+    assert "own" in visible_keys(after["layout"],"onfoot")
+    assert all(after["layout"]["profiles"][p]==before["layout"]["profiles"][p] for p in before["layout"]["profiles"] if p!="onfoot")
+root=Path(__file__).resolve().parents[1]
+assert "renderShipCombat(window.onFootFixture);" in preview_html(root,"own",default_panel(),profile="onfoot")
+assert "renderShipCombat(window.shipCombatFixture);" in preview_html(root,"own",default_panel(),profile="ax")
+print("On-foot starter configuration and synthetic Studio preview remain profile-isolated")

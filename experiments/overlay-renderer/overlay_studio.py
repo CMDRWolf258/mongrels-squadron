@@ -557,11 +557,11 @@ class Studio(QWidget):
         # Position, dimensions, monitor and visibility affect the desktop
         # geometry, not the synthetic HTML. Keep the live preview DOM when
         # only those (or zoom) change; load a new document for actual content.
-        signature=(key,p["appearance"],p["motion"])
+        signature=(key,p["appearance"],p["motion"],profile=="onfoot" if key=="own" else False)
         if signature==self._preview_signature:
             self.update_preview_opacity()
             return
-        html=preview_html(self.root,key,p)
+        html=preview_html(self.root,key,p,profile=profile)
         html=html.replace("</style>",f"\n:root {{--studio-opacity:{opacity:.2f}}} main,.shell {{opacity:var(--studio-opacity)}}\n</style>")
         self._preview_signature=signature
         self._preview_ready=False

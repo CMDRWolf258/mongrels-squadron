@@ -33,7 +33,7 @@ TEMPLATES={
 }
 assert set(TEMPLATES)==set(PANELS)
 
-def preview_html(root,key,panel):
+def preview_html(root,key,panel,*,profile=None):
     filename,section=TEMPLATES[key]
     html=(root/"experiments/overlay-renderer"/filename).read_text(encoding="utf-8")
     pattern=r'<section\b[^>]*\baria-label="([^"]+)"[^>]*>'
@@ -41,6 +41,10 @@ def preview_html(root,key,panel):
     if labels.count(section)!=1: raise ValueError("missing instrument section")
     # Keep sibling DOM for the shared fixture renderer but remove it from layout.
     html=re.sub(pattern,lambda m:m[0] if m[1]==section else m[0][:-1]+" hidden>",html)
+    if key=="own" and profile=="onfoot":
+        marker="renderShipCombat(window.shipCombatFixture);"
+        if html.count(marker)!=1:raise ValueError("missing own-status fixture")
+        html=html.replace(marker,"renderShipCombat(window.onFootFixture);")
     if key=="dss":
         # Match the modern combined director projection: overview and active
         # sample progress have their own independent instruments. Retain the

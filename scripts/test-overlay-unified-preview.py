@@ -51,6 +51,20 @@ assert all(k in frame for k in keys[1:])
 assert not any(k in frame for k in ("carrier","mining","survey","miningSession","mission","trade"))
 assert decode(encode(frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==frame
 
+# Switch the actual HUD capture to the standalone on-foot observation.
+# The same selected own window and transport carry personal vitals without
+# touching the other selected instruments or the saved profile.
+foot_status={"association":"current_journal_session","timestamp":datetime.now(timezone.utc).isoformat(),
+    "systemAddress":"123","flags":0,"flags2":1|(1<<4)|(1<<6),"onFoot":True,
+    "onFootStatus":{"health":.84,"oxygen":.42,"selectedWeapon":"TK Aphelion"}}
+app.snapshot.data={**state,"source":"standalone-scout-hud-compatibility","status":foot_status}
+captured_foot=capture_panels(app,None,selected=("own",))
+assert captured_foot["own"]["foot"]["health"]==.84 and captured_foot["own"]["foot"]["oxygen"]==.42
+assert captured_foot["presentationPanels"]==["own"] and captured_foot["own"]["ship"]=={}
+assert decode(encode(captured_foot,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==captured_foot
+app.snapshot.data=state
+assert capture_panels(app,None,selected=("own",))["own"]==frame["own"]
+
 # Real SRV transfer shape: the main ship manifest is absent, while the
 # independently qualified display records a lower bound or complete hold.
 # Keep both flags through the producer, sanitizer and receiver, and verify
@@ -648,6 +662,19 @@ with tempfile.TemporaryDirectory() as directory:
         wait("frame",visible=True)
         for k in keys[1:]:
             wait(k+"_frame",visible=True,**observed_fields(k,True))
+        # The own-status window changes visual domains in the actual native
+        # renderer, validates measured bars/unknown values through DOM ack,
+        # and returns to ship status without restarting the child.
+        foot_payload={**payload,"own":{"verifiedOnFoot":True,"telemetryMode":"ON FOOT","ship":{},"status":{},
+            "foot":{"location":"Planet surface","health":.84,"oxygen":.42,"gravityG":.24,
+                    "temperatureKelvin":218.5,"lowOxygen":True,"cold":True,"breathableAtmosphere":False}}}
+        send(foot_payload)
+        wait("own_frame",visible=True,state="ON FOOT",ghost=False,healthPercent="84%",oxygenPercent="42%")
+        send({**foot_payload,"own":{**foot_payload["own"],"foot":{"location":"Planet surface","oxygen":0,"lowOxygen":True}}})
+        wait("own_frame",visible=True,state="ON FOOT",ghost=False,healthPercent="—",oxygenPercent="0%")
+        send(payload)
+        wait("own_frame",visible=True,state="OBSERVED",ghost=False)
+        assert proc.poll() is None
         # These live transfer records must receive the exact DOM acknowledgement
         # without terminating the shared ten-window renderer. Return to a fully
         # observed manifest to exercise all three transitions.

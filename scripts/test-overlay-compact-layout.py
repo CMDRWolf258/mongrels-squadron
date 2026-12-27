@@ -197,6 +197,38 @@ def run(report_dir,report_only=False,source_root=ROOT):
                     shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(str(report_dir/filename))
                 if result["issues"] or result["docOverflow"] or result["numberWrap"]:
                     print("COMPACT_LAYOUT",json.dumps(row,ensure_ascii=True),flush=True)
+    if not report_only:
+        # The on-foot profile reuses the own-status window and geometry, but
+        # must preview the dedicated vitals layout rather than ship gauges.
+        html=preview_html(source_root,"own",{**default_panel(),"motion":"off"},profile="onfoot")
+        finished=[];loop=QEventLoop()
+        def loaded_foot(ok):
+            finished.append(ok);loop.quit()
+        page.loadFinished.connect(loaded_foot)
+        timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(loop.quit);timer.start(15000)
+        view.setHtml(html)
+        if not finished:loop.exec()
+        timer.stop();page.loadFinished.disconnect(loaded_foot)
+        assert finished and finished[-1]
+        assert js("document.getElementById('ownTitle').textContent")=="ON-FOOT STATUS"
+        assert js("document.getElementById('healthValue').textContent")=="84%"
+        for stressed in (False,True):
+            if stressed:
+                js("(()=>{const f=structuredClone(window.onFootFixture);f.own.foot.selectedWeapon='Long engineered plasma weapon with a long display name';delete f.own.foot.health;f.own.foot.oxygen=0;renderShipCombat(f);return true;})()")
+                assert js("document.getElementById('oxygenValue').textContent")=="0%"
+                assert js("document.getElementById('healthTrack').dataset.known")=="false"
+            for width in (300,360,500):
+                resize(width)
+                result=js("("+CHECK+")()")
+                rows.append({"key":"own-onfoot","width":width,"stress":stressed,**result})
+                if width in (300,500):
+                    paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(
+                        str(report_dir/f"own-onfoot-{width}-{'stress' if stressed else 'normal'}.png"))
+        js("(()=>{renderShipCombat(window.shipCombatFixture);return true;})()")
+        assert js("document.getElementById('ownTitle').textContent")=="SHIP STATUS"
+        assert js("document.getElementById('footVitals').hidden") is True
     view.close()
     page.deleteLater();profile.deleteLater();view.deleteLater()
     app.processEvents()

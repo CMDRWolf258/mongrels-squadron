@@ -359,7 +359,7 @@ WIDE_STARTERS={
     "navigation":("navigation","routeItinerary","scoutNearby","own","carrier","cargo"),
     "exploration":("explorationSummary","bodyIntelligence","exobiology","dss","discoveryLog","own"),
     "ax":("target","targetLoadout","own","cargo","notes","localIntel"),
-    "onfoot":("mission","notes","localIntel","scoutNearby"),
+    "onfoot":("own","mission","notes","localIntel","scoutNearby"),
 }
 COMPACT_STARTERS={
     "combat":("target","targetLoadout","own","bounties"),
@@ -367,7 +367,7 @@ COMPACT_STARTERS={
     "navigation":("navigation","routeItinerary","own","carrier"),
     "exploration":("explorationSummary","exobiology","dss","bodyIntelligence"),
     "ax":("target","targetLoadout","own","notes"),
-    "onfoot":("mission","notes","localIntel","scoutNearby"),
+    "onfoot":("own","mission","notes","localIntel"),
 }
 
 def starter_profile(value,profile,mode):

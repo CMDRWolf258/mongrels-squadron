@@ -9,9 +9,59 @@ WARNINGS=("massLocked","silentRunning","lowFuel","overheating")
 LEGAL_FIELDS=tuple(prefix+kind for prefix in
     ("Global","LocalUnconfirmedFaction","LocalUnconfirmedPower") for kind in ("Bounty","Fine"))
 MODES=("OBSERVED","LAST OBSERVED","MOTHERSHIP","TELEMETRY UNAVAILABLE")
+FOOT_VALUES=(("oxygen",1),("health",1),("temperatureKelvin",100000),("gravityG",10000))
+FOOT_FLAGS={"aimDownSight":5,"lowOxygen":6,"lowHealth":7,"cold":8,"hot":9,
+            "veryCold":10,"veryHot":11,"breathableAtmosphere":16}
+FOOT_LOCATIONS=((13,"Hangar"),(14,"Social space"),(15,"Exterior"),(3,"Station"),(4,"Planet surface"))
+FOOT_LOCATION_NAMES=frozenset(("On foot",*(name for _,name in FOOT_LOCATIONS)))
+
+def sanitize_foot(value):
+    """Keep only optional measured vitals and explicit game flags."""
+    value=mapping(value)
+    location=value.get("location")
+    if not isinstance(location,str) or location not in FOOT_LOCATION_NAMES:return None
+    result={"location":location}
+    for key,high in FOOT_VALUES:
+        v=number(value.get(key),0,high)
+        if v is not None:result[key]=v
+    for key in FOOT_FLAGS:
+        if type(value.get(key)) is bool:result[key]=value[key]
+    weapon=label(value.get("selectedWeapon"))
+    if weapon:result["selectedWeapon"]=weapon
+    return result
+
+def project_foot(snapshot,now):
+    """Require the same fresh, current-session status scope as Scout.
+    
+    The renderer never uses ship readings as suit readings, extends the
+    observation lease, or accepts Status.json from another system.
+    """
+    status=mapping(snapshot.get("status"))
+    system=mapping(snapshot.get("system"))
+    system_address=address(system.get("address"))
+    at=observed_time(status.get("timestamp"))
+    flags,flags2=status.get("flags"),status.get("flags2")
+    if (snapshot.get("source")!="standalone-scout-hud-compatibility"
+            or status.get("association")!="current_journal_session"
+            or system_address is None or address(status.get("systemAddress"))!=system_address
+            or at is None or not 0<=(now-at).total_seconds()<=30
+            or status.get("onFoot") is not True
+            or type(flags) is not int or not 0<=flags<2**64
+            or type(flags2) is not int or not 0<=flags2<2**64
+            or not flags2&1 or flags2&((1<<1)|(1<<2)|(1<<12)|(1<<17)|(1<<18))
+            or flags&((1<<4)|(1<<24)|(1<<25)|(1<<26)|(1<<30))):
+        return None
+    location=next((name for bit,name in FOOT_LOCATIONS if flags2&(1<<bit)),"On foot")
+    return sanitize_foot({**mapping(status.get("onFootStatus")),"location":location,
+                          **{key:bool(flags2&(1<<bit)) for key,bit in FOOT_FLAGS.items()}})
 
 def sanitize_own(value, connected):
     value=mapping(value)
+    if value.get("verifiedOnFoot") is True:
+        if not connected or value.get("verifiedShip") is True or value.get("telemetryMode")!="ON FOOT":return None
+        foot=sanitize_foot(value.get("foot"))
+        if foot is None:return None
+        return {"verifiedOnFoot":True,"telemetryMode":"ON FOOT","ship":{},"status":{},"foot":foot}
     ship=mapping(value.get("ship"))
     status=mapping(value.get("status"))
     mode=value.get("telemetryMode")
@@ -110,7 +160,17 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
                 ("shieldsUp","currentMass","currentJumpRange")}}
             status={**status,**{key:display.get(key) for key in
                 ("fuelMain","fuelReserve","cargo","pips","cargoPartial")}}
-    projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status},True)
+    # Keep the existing own-status instrument/geometry across profiles.
+    # On foot it projects a separate measured-vitals domain, never ship data.
+    foot=project_foot(snapshot,now) if standalone else None
+    if foot is not None:
+        projected=sanitize_own({"verifiedOnFoot":True,"telemetryMode":"ON FOOT","foot":foot},True)
+    elif standalone and mapping(snapshot.get("status")).get("onFoot") is True:
+        # A stale, contradictory or wrong-system claim must not display
+        # previous ship readings as current personal status.
+        projected=None
+    else:
+        projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status},True)
     if projected is not None: frame["own"]=projected
     target=mapping(snapshot.get("target"))
     unsupported=snapshot.get("unsupportedCapabilities")

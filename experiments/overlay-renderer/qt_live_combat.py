@@ -41,6 +41,8 @@ def expected(frame,kind):
     if not data:
         return "OFFLINE","—",None
     if kind=="own":
+        if data.get("verifiedOnFoot") is True:
+            return "ON FOOT",data["foot"]["location"],None
         ship=data["ship"]
         return data["telemetryMode"],ship.get("name") or ship.get("type"),(
             "up" if ship.get("shieldsUp") is True else "down" if ship.get("shieldsUp") is False else "unknown")
@@ -107,6 +109,15 @@ class CombatPanel(MiningPanel):
             shield:document.getElementById('shieldValue')?.dataset.state??null,
             fuelPercent:document.getElementById('fuelPercent')?.textContent??null,
             pipWidths:Array.from(document.querySelectorAll('.pip-bar b'),e=>e.style.width),
+            footVisible:document.getElementById('footVitals')?.hidden===false,
+            shipVisible:document.getElementById('shipFlight')?.hidden===false,
+            footMeters:["health","oxygen"].map(k=>{{
+                const track=document.getElementById(k+'Track');
+                return [document.getElementById(k+'Value')?.textContent??null,
+                    track?.querySelector('b')?.style.width??null,track?.dataset.known??null,
+                    track?.dataset.warning??null];
+            }}),
+            footNotice:document.getElementById('footNotice')?.textContent??null,
             alertPending:targetAlertPending(),
             legalStatus:document.getElementById('legalStatus')?.textContent??null,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
@@ -129,6 +140,22 @@ class CombatPanel(MiningPanel):
                     bars=[str(int(max(0,min(1,pip-j))*100))+"%" for pip in (pips if pips is not None else [0,0,0]) for j in range(4)]
                     if observed.get("fuelPercent")!=fuel or observed.get("pipWidths")!=bars:
                         raise ValueError("combat_gauge_mismatch")
+                    on_foot=bool(data and data.get("verifiedOnFoot") is True)
+                    foot=data.get("foot",{}) if on_foot else {}
+                    meters=[]
+                    for key,warning in (("health","lowHealth"),("oxygen","lowOxygen")):
+                        v=foot.get(key)
+                        pct=math.floor(100*v+.5) if v is not None else None
+                        meters.append([f"{pct}%" if pct is not None else "—",f"{pct or 0}%",
+                            "true" if pct is not None else "false","true" if foot.get(warning) is True else "false"])
+                    warnings=[("LOW HEALTH" if foot.get("lowHealth") is True else ""),
+                              ("LOW OXYGEN" if foot.get("lowOxygen") is True else ""),
+                              ("EXTREME HEAT" if foot.get("veryHot") is True else "HOT" if foot.get("hot") is True else ""),
+                              ("EXTREME COLD" if foot.get("veryCold") is True else "COLD" if foot.get("cold") is True else "")]
+                    if (observed.get("footVisible") is not on_foot or observed.get("shipVisible") is on_foot
+                            or observed.get("footMeters")!=meters
+                            or observed.get("footNotice")!=" · ".join(v for v in warnings if v)):
+                        raise ValueError("on_foot_gauge_mismatch")
                 if (observed.get("state")!=state or observed.get("name")!=name
                         or type(observed.get("fits")) is not bool
                         or type(observed.get("alertPending")) is not bool
@@ -147,7 +174,9 @@ class CombatPanel(MiningPanel):
                 return
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
-            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost)
+            vitals=({"healthPercent":observed["footMeters"][0][0],"oxygenPercent":observed["footMeters"][1][0]}
+                    if self.kind=="own" and state=="ON FOOT" else {})
+            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost,**vitals)
             if same:
                 self.present_alert()
         self.page.runJavaScript(script,0,done)
