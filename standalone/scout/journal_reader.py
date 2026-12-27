@@ -171,9 +171,29 @@ def status_snapshot(directory: Path) -> dict:
         return {"status": "invalid"}
 
 
-def journal_key(path: Path) -> tuple[str, int]:
-    session, part, _ = path.name.rsplit(".", 2)
+def journal_key(path: Path | str) -> tuple[str, int]:
+    session, part, _ = (path if isinstance(path, str) else path.name).rsplit(".", 2)
     return session, int(part)
+
+
+def journal_names(directory: Path):
+    """Enumerate matching regular file names using directory entry metadata.
+
+    Directory entries normally avoid a separate stat for each historical log.
+    Follow symlinks as Path.is_file did; fall back to its existing missing-file
+    and error handling if an entry cannot be classified directly. No listing
+    or file identity is cached between polls.
+    """
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if not JOURNAL_NAME.fullmatch(entry.name):
+                continue
+            try:
+                is_file = entry.is_file()
+            except OSError:
+                is_file = Path(entry.path).is_file()
+            if is_file:
+                yield entry.name
 
 
 def default_directory() -> Path:
@@ -356,13 +376,11 @@ class JournalReader:
         """Select a bounded contiguous suffix of the newest filename session."""
         session, last = journal_key(newest)
         parts: dict[int, Path | None] = {}
-        for path in self.directory.iterdir():
-            if not JOURNAL_NAME.fullmatch(path.name) or not path.is_file():
-                continue
-            key, number = journal_key(path)
+        for name in journal_names(self.directory):
+            key, number = journal_key(name)
             if key != session or not last - MAX_REPLAY_PARTS < number <= last:
                 continue
-            parts[number] = path if number not in parts else None
+            parts[number] = self.directory / name if number not in parts else None
         if parts.get(last) != newest:
             return [newest]
         result = [newest]
@@ -378,6 +396,11 @@ class JournalReader:
         return list(reversed(result))
 
     def _select_part(self, newest: Path) -> Path:
+        # No replay suffix can change the selection when we already follow
+        # the newest file. The subsequent open/fstat still checks replacement,
+        # truncation and live append against the current cursor.
+        if self.path == newest:
+            return newest
         parts = self._replay_parts(newest)
         if self.path is None:
             return parts[0]
@@ -393,7 +416,7 @@ class JournalReader:
                 except OSError:
                     pass
             return parts[0]
-        if self.path == newest or self.path not in parts:
+        if self.path not in parts:
             return newest
         stat = self.path.stat()
         if (stat.st_dev, stat.st_ino) != self.identity or stat.st_size < self.offset:
@@ -437,16 +460,15 @@ class JournalReader:
 
     def _poll(self) -> dict:
         try:
-            candidates = [p for p in self.directory.iterdir()
-                          if JOURNAL_NAME.fullmatch(p.name) and p.is_file()]
+            candidates = list(journal_names(self.directory))
             # Numeric part ordering avoids part 100 sorting before part 99.
-            newest = max(candidates, key=journal_key, default=None)
-            if newest is None:
+            newest_name = max(candidates, key=journal_key, default=None)
+            if newest_name is None:
                 if self.report_capture is not None:
                     self.report_capture.halt("journal_unavailable")
                 self._reset()
                 return self.snapshot("no_journal")
-            latest = newest
+            latest = self.directory / newest_name
             newest = self._select_part(latest)
             with newest.open("rb") as stream:
                 prior_complete=self._caught_up
