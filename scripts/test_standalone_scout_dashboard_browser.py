@@ -178,7 +178,7 @@ def verify_states(page, data):
     # tab focus; native qualification independently covers stale state.
     page.locator("#service-details summary").click()
     page.locator('#nav [aria-label="Reporting"]').click()
-    page.wait_for_function("model===null", timeout=8500)
+    expect(page.locator("#services .status")).to_have_text(["—"] * 8, timeout=8500)
     page.locator('#nav [aria-label="Dashboard"]').click()
     assert page.locator("#services .status").all_inner_texts() == ["—"] * 8
     assert "client receipt unverified" not in page.locator("#service-details-grid").inner_text()
