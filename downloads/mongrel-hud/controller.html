@@ -794,6 +794,8 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 #dataTab .data-panel-actions button:focus-visible,#dataTab .data-section-tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 #dataTab .data-section-tabs button,#dataTab .data-grid.data-expanded .data-section-tabs button{min-height:44px;min-width:0;overflow-wrap:anywhere;line-height:1.18}
 #dataTab .data-section-tabs button.active{box-shadow:inset 0 -2px 0 var(--accent)}
+/* Let whole task controls wrap rather than split short flight labels. */
+#dataTab [aria-label="System directory view"] button,#dataTab [aria-label="Operations mode"] button:not(#dataAuto){white-space:nowrap;min-width:max-content}
 @media(max-width:620px){
   #dataTab .data-banner{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
   #dataTab .data-banner-actions{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
@@ -807,12 +809,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   #dataTab .data-grid .data-panel :is(.data-panel-scroll,.data-list,.data-module-extra,.data-native-module),#dataTab #dataNativeSystem{overscroll-behavior-y:auto}
   #dataTab .data-panel h3{font-size:.8rem}
   #dataTab .data-section-tabs button{font-size:.72rem}
+  #dataTab [aria-label="Operations mode"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   #dataTab .data-panel-scroll{font-size:.86rem}
   #dataTab .data-hero>svg{display:block;max-width:95px}
 }
 @media(max-width:360px){
   #dataTab [aria-label="System directory view"] button{font-size:.64rem;letter-spacing:0;padding:4px 3px;white-space:nowrap}
-  #dataTab [aria-label="Operations mode"]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 </style>
 </head>

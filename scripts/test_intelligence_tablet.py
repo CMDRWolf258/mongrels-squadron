@@ -143,9 +143,11 @@ def check_mfd_shell(browser):
         assert all(p["header"] and p["actions"] for p in g["panels"]),g
         assert len(g["panels"])==4,g
         # Avoid mid-word wrapping in both directory and the manual task tabs.
-        assert page.locator("#dataNativeSystem .data-section-tabs button,#dataShip,#dataExplore,#dataRoute,#dataCargo").evaluate_all(
-            """els=>els.every(e=>{const r=document.createRange();r.selectNodeContents(e);
-            return [...r.getClientRects()].filter(b=>b.width>0).length===1&&e.scrollWidth<=e.clientWidth+1})"""),(width,g)
+        split=page.locator("#dataNativeSystem .data-section-tabs button,#dataShip,#dataExplore,#dataRoute,#dataCargo").evaluate_all(
+            """els=>els.flatMap(e=>{const r=document.createRange();r.selectNodeContents(e);
+            const lines=[...r.getClientRects()].filter(b=>b.width>0).length;
+            return lines===1&&e.scrollWidth<=e.clientWidth+1?[]:[{id:e.id,lines,scroll:e.scrollWidth,width:e.clientWidth}]})""")
+        assert not split,(width,split,g)
         if width<=620:
             assert g["mode"]=="flex",g
             assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="auto"
