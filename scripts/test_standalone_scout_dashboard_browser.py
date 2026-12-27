@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from datetime import datetime, timedelta, timezone
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -17,6 +18,8 @@ sys.path.insert(0, str(ROOT / "standalone" / "scout"))
 from command_deck_model import frame
 from hud_desktop import BOOLS,PROFILES,LEGACY_PROFILES,deck_view
 from engineering_planner import EngineeringWorkspace, material_catalogue
+from mining_history import record, display_row, summarize, project as project_mining, project_live
+from route_recovery import briefing_projection
 
 HTML = ROOT / "standalone" / "scout" / "command_deck.html"
 SIZES = [(880, 560), (1024, 720), (1250, 800), (1600, 900)]
@@ -845,6 +848,199 @@ def verify_engineering(page, eng):
     expect(page.locator("#eng-directory-card")).not_to_be_visible()
 
 
+def cockpit_fixture():
+    """Real native display projections with synthetic qualified observations."""
+    now = "2026-10-01T12:02:00Z"
+    base = fixture()
+    base["navigation"] = ["Synthetic Mongrel destination", "Synthetic Mongrel waypoint", "6", "In progress"]
+    nav = next(s for s in base["services"] if s["label"] == "Navigation")
+    nav.update(state="Active", tone="good", detail=base["navigation"][1],
+               recovery="Use Route Director in HUD for explicit route actions.")
+    system = {"name": "Synthetic origin", "address": "1234", "observedAt": now}
+    plan = {
+        "observedAt": "2026-10-01T12:00:00Z", "locationAt": now, "current": system["name"],
+        "currentAddress": system["address"], "destination": "Synthetic actual game destination",
+        "completed": 1, "total": 4, "remaining": 3, "totalLy": 44.5, "remainingLy": 34.5,
+        "targetStatus": "different",
+        "upcoming": [
+            {"jump": 2, "name": "Synthetic next game waypoint", "starClass": "T", "legLy": 10.5},
+            {"jump": 3, "name": "Synthetic scoop-class system", "starClass": "K", "legLy": 12},
+            {"jump": 4, "name": "Synthetic actual game destination", "starClass": "G", "legLy": 12},
+        ],
+        "nextScoopClass": {"name": "Synthetic scoop-class system", "starClass": "K", "jumpsAhead": 2},
+    }
+    base["flightBriefing"] = briefing_projection({"status": "tracked", "plan": plan}, system, now)
+    assert base["flightBriefing"]["status"] == "tracked"
+    # Separate stored tracker and observed game plot. A cleared plot does not
+    # clear the Mongrel tracker; neither view offers a route activation.
+    cleared = copy.deepcopy(base)
+    cleared["flightBriefing"] = briefing_projection({"status": "cleared"}, system, now)
+    unverified = copy.deepcopy(cleared)
+    unverified["navigation"] = ["—", "—", "—", "No completion receipt"]
+    next(s for s in unverified["services"] if s["label"] == "Navigation").update(
+        state="Unverified", tone="muted", detail="Saved plan; no verified next waypoint")
+    arrived = copy.deepcopy(base)
+    final_system = {"name": plan["destination"], "address": "9876", "observedAt": now}
+    finish = {**plan, "current": final_system["name"], "currentAddress": final_system["address"],
+              "completed": 4, "remaining": 0, "remainingLy": 0, "upcoming": [], "nextScoopClass": None}
+    arrived["flightBriefing"] = briefing_projection({"status": "arrived", "plan": finish}, final_system, now)
+    assert arrived["flightBriefing"]["status"] == "arrived"
+
+    # Eight visible sessions and a ninth on a subsequent page. Use actual
+    # record validation, comparison calculation and bounded wire projection.
+    records = []
+    for i in range(9):
+        start = datetime(2026, 10, 1, tzinfo=timezone.utc)-timedelta(days=i)
+        stamp = start.isoformat()
+        end = (start+timedelta(minutes=30+i*5)).isoformat()
+        tons = 20+i*3
+        surface = tons if i%3 != 2 else 0
+        row = record({"id": f"{i+1:032x}", "status": "active" if not i else "ended",
+                      "startedAt": stamp, "lastAt": end, "endedAt": end if i else None,
+                      "endReason": "Session complete" if i else "", "system": "Synthetic Rhino site" if surface else "Synthetic ring system",
+                      "refinedTons": tons, "shipRefinedTons": tons-surface, "surfaceRefinedTons": surface,
+                      "rhinoRefinedTons": surface, "refined": [{"name": "Platinum" if surface else "Palladium", "count": tons}],
+                      "surfacePickups": [{"name": "Iron", "count": 3}] if surface else [], "productionSeconds": 120,
+                      "outputValue": None, "priceSource": None})
+        assert row is not None
+        records.append(row)
+    insights = summarize(records)
+    def history(page):
+        return project_mining({"status": "ready", "page": page, "more": page==0, "total": len(records),
+                               "rows": [display_row(r, records[0]["id"]) for r in records[page*8:page*8+8]],
+                               "insights": insights})
+    mining = copy.deepcopy(base)
+    mining["mining"] = ["Active", "20 t", "40 t/h", "—"]
+    mining["miningHistory"] = history(0)
+    mining["miningLive"] = project_live({"status": "active", "refinedTons": 20, "shipRefinedTons": 0,
+                  "surfaceRefinedTons": 20, "fillSeconds": 60, "hold": {"used": 20, "capacity": 100, "free": 80},
+                  "recoveredFromJournal": True})
+    assert mining["miningHistory"]["status"] == "ready" and len(mining["miningHistory"]["rows"])==8
+    assert mining["miningLive"]["fillSeconds"] is None and mining["miningHistory"]["insights"]["groups"]["rhino"]["sessions"]>1
+    older = copy.deepcopy(mining)
+    older["miningHistory"] = history(1)
+    warning = copy.deepcopy(mining)
+    warning["miningHistory"]["status"] = "storage_warning"
+    return {"flight": base, "cleared": cleared, "unverified": unverified, "arrived": arrived,
+            "mining": mining, "older": older, "warning": warning, "waiting": frame(None, None, age=None)}
+
+
+def cockpit_capture(page, cockpit, output, name, width):
+    result = {}
+    def capture_pane(key):
+        page.evaluate("window.scrollTo(0,0)")
+        page.screenshot(path=str(output / f"cockpit-{name}-{key}-{width}.png"),
+                       full_page=True, animations="disabled")
+        return page.evaluate("""() => {
+          const pos = s => {const n=document.querySelector(s);return n?.getClientRects().length?Math.round(n.getBoundingClientRect().top):null};
+          const list=document.getElementById("mining-history-list");
+          return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+            height:document.documentElement.scrollHeight, nextY:pos("#flight-next"), recoveryY:pos("#service-recovery"),
+            liveY:pos("#mining-live-grid"), workspaceY:pos(".mining-workspace-nav"), historyY:pos("#mining-history-list"),
+            compareY:pos("#mining-comparison"), detailY:pos("#mining-detail"),
+            listH:list.getClientRects().length?list.clientHeight:null, listScroll:list.getClientRects().length?list.scrollHeight:null};
+        }""")
+    page.locator('#nav [aria-label="Navigation"]').click()
+    render(page, cockpit["flight"])
+    result["flight"] = capture_pane("flight")
+    page.locator('#nav [aria-label="Mining"]').click()
+    render(page, cockpit["mining"])
+    if not page.locator("#mining-history-tab").count():
+        result["history"] = capture_pane("stacked")
+    else:
+        page.locator("#mining-history-tab").click()
+        result["history"] = capture_pane("history")
+        page.locator("#mining-comparison-tab").click()
+        result["comparison"] = capture_pane("comparison")
+    return result
+
+
+def verify_cockpit(page, cockpit):
+    page.evaluate("()=>{window.testRequests=[]}")
+    page.locator('#nav [aria-label="Navigation"]').click()
+    render(page, cockpit["flight"])
+    expect(page.locator("#nav-mongrel-grid")).to_contain_text("Synthetic Mongrel destination")
+    expect(page.locator("#flight-destination")).to_have_text("Synthetic actual game destination")
+    expect(page.locator("#flight-next")).to_contain_text("Synthetic next game waypoint")
+    expect(page.locator("#flight-next")).to_contain_text("Synthetic scoop-class system")
+    expect(page.locator("#flight-target")).to_contain_text("target differs")
+    expect(page.locator("#flight-legs .flight-leg")).to_have_count(3)
+    expect(page.locator("#flight-progress")).to_have_attribute("aria-valuenow","25")
+    assert not page.locator("#service-recovery").evaluate("n=>n.open")
+    page.locator("#service-recovery summary").click()
+    expect(page.locator("#recovery-list")).to_contain_text("Route Director in HUD")
+    page.evaluate("()=>{window.oldLeg=document.querySelector('.flight-leg');window.oldNav=document.querySelector('#nav-mongrel-grid .card')}")
+    render(page, cockpit["flight"])
+    assert page.evaluate("()=>oldLeg===document.querySelector('.flight-leg') && oldNav===document.querySelector('#nav-mongrel-grid .card')")
+    render(page, cockpit["arrived"])
+    expect(page.locator("#flight-status")).to_have_text("Destination reached")
+    expect(page.locator("#flight-target")).to_have_text("All consecutive plotted arrivals observed.")
+    expect(page.locator("#flight-progress")).to_have_attribute("aria-valuenow","100")
+    expect(page.locator("#flight-next")).not_to_be_visible()
+    render(page, cockpit["cleared"])
+    expect(page.locator("#flight-content")).not_to_be_visible()
+    expect(page.locator("#nav-mongrel-grid")).to_contain_text("Synthetic Mongrel destination")
+    render(page, cockpit["unverified"])
+    expect(page.locator("#nav-mongrel-status")).to_have_text("Unverified")
+    expect(page.locator("#nav-route-detail")).to_contain_text("no verified next waypoint")
+    assert page.evaluate("testRequests.length")==0
+    page.locator('#nav [aria-label="Mining"]').click()
+    render(page, cockpit["mining"])
+    page.locator("#mining-history-tab").click()
+    expect(page.locator("#mining-live-source")).to_contain_text("recovered")
+    expect(page.locator("#mining-live-grid")).to_contain_text("Surface refined")
+    expect(page.locator("#mining-live-grid [data-row-name='Estimated time to fill'] .metric")).to_have_text("—")
+    expect(page.locator("#mining-history-list .mining-history-row")).to_have_count(8)
+    expect(page.locator("#mining-comparison")).not_to_be_visible()
+    row=page.locator("#mining-history-list .mining-history-row").nth(2)
+    row.click()
+    expect(row).to_have_attribute("aria-pressed","true")
+    expect(page.locator("#mining-detail")).to_contain_text("Synthetic ring system")
+    page.evaluate("()=>{window.oldMining=document.querySelector('#mining-history-list .mining-history-row:nth-child(3)');window.oldDetail=document.querySelector('#mining-detail h3')}")
+    page.locator("#mining-comparison-tab").click()
+    expect(page.locator("#mining-history-workspace")).not_to_be_visible()
+    expect(page.locator("#mining-live-extra")).to_be_visible()
+    page.locator("#mining-compare-method").select_option("rhino")
+    page.locator("#mining-compare-order").select_option("rate")
+    expect(page.locator("#mining-system-heading")).to_have_text("Systems by repeated session rate")
+    expect(page.locator("#mining-compare-systems")).to_contain_text("Synthetic Rhino site")
+    # Inline spans previously let the bar expand over neighboring rows.
+    assert page.evaluate("""() => {
+      const tracks=[...document.querySelectorAll('#mining-comparison .mining-rate-track')];
+      return tracks.length>0&&tracks.every(track=>{
+        const r=track.getBoundingClientRect(),bar=track.firstElementChild.getBoundingClientRect(),
+          row=track.closest('.mining-compare-line').getBoundingClientRect();
+        return r.height===5&&bar.height<=r.height&&bar.width<=r.width+.5&&r.bottom<=row.bottom+.5;
+      });
+    }""")
+    render(page, cockpit["mining"])
+    expect(page.locator("#mining-compare-method")).to_have_value("rhino")
+    expect(page.locator("#mining-compare-order")).to_have_value("rate")
+    page.locator("#mining-history-tab").click()
+    expect(row).to_have_attribute("aria-pressed","true")
+    assert page.evaluate("()=>oldMining===document.querySelector('#mining-history-list .mining-history-row:nth-child(3)') && oldDetail===document.querySelector('#mining-detail h3')")
+    assert page.evaluate("testRequests.length")==0
+    # Existing typed native pagination action and observed page acknowledgement.
+    page.locator("#mining-older").click()
+    assert page.evaluate("testRequests")==["mining_history_older"]
+    render(page, cockpit["older"])
+    expect(page.locator("#mining-history-list .mining-history-row")).to_have_count(1)
+    expect(page.locator("#mining-newer")).to_be_enabled()
+    expect(page.locator("#mining-older")).to_be_disabled()
+    page.locator("#mining-comparison-tab").click()
+    render(page, cockpit["warning"])
+    expect(page.locator("#mining-compare-status")).to_contain_text("storage needs attention")
+    expect(page.locator("#mining-compare-body")).not_to_be_visible()
+    expect(page.locator("#mining-current-grid")).to_contain_text("20 t")
+    render(page, cockpit["waiting"])
+    expect(page.locator("#mining-history-tab")).to_have_attribute("aria-pressed","true")
+    expect(page.locator("#mining-live-extra")).not_to_be_visible()
+    assert page.locator("#mining-live-grid .card").count()==0
+    expect(page.locator("#mining-history-list .mining-history-row")).to_have_count(0)
+    expect(page.locator("#mining-detail")).not_to_be_visible()
+    assert "Synthetic" not in page.locator("#mining-intelligence").inner_text()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -857,6 +1053,7 @@ def main():
     activity = activity_fixture()
     settings = settings_fixture()
     engineering = engineering_fixture()
+    cockpit = cockpit_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -871,6 +1068,7 @@ def main():
                 item["activityBefore"] = activity_capture(old, activity, args.output, "before", width)
                 item["settingsBefore"] = settings_capture(old, settings, args.output, "before", width)
                 item["engineeringBefore"] = engineering_capture(old, engineering, args.output, "before", width)
+                item["cockpitBefore"] = cockpit_capture(old, cockpit, args.output, "before", width)
                 assert not errors, errors
                 old.close()
                 if width == 1250:
@@ -948,6 +1146,29 @@ def main():
                 assert item["engineeringAfter"]["workshops"]["itineraryY"] < item["engineeringBefore"]["upgrades"]["itineraryY"], item
             if width == 1250:
                 verify_engineering(page, engineering)
+            item["cockpitAfter"] = cockpit_capture(page, cockpit, args.output, "after", width)
+            for pane, geometry in item["cockpitAfter"].items():
+                assert geometry["scrollWidth"] <= geometry["viewport"]+2, geometry
+            flight = item["cockpitAfter"]["flight"]
+            hist = item["cockpitAfter"]["history"]
+            compare = item["cockpitAfter"]["comparison"]
+            assert flight["nextY"] < size[1] and flight["recoveryY"] > flight["nextY"], flight
+            assert hist["workspaceY"] < size[1] and hist["compareY"] is None, hist
+            assert hist["listH"] <= 282 and hist["listScroll"] > hist["listH"], hist
+            assert compare["historyY"] is None and compare["detailY"] is None, compare
+            assert page.evaluate("""() => {
+              const tracks=[...document.querySelectorAll('#mining-comparison .mining-rate-track')];
+              return tracks.length>0&&tracks.every(track=>{
+                const r=track.getBoundingClientRect(),bar=track.firstElementChild.getBoundingClientRect(),
+                  row=track.closest('.mining-compare-line').getBoundingClientRect();
+                return r.height===5&&bar.height<=r.height&&bar.width<=r.width+.5&&r.bottom<=row.bottom+.5;
+              });
+            }"""), compare
+            if args.baseline and "comparison" not in item["cockpitBefore"]:
+                assert flight["nextY"] < item["cockpitBefore"]["flight"]["nextY"], item
+                assert hist["detailY"] < item["cockpitBefore"]["history"]["detailY"], item
+            if width == 1250:
+                verify_cockpit(page, cockpit)
             assert not errors, errors
             page.close()
             results.append(item)
