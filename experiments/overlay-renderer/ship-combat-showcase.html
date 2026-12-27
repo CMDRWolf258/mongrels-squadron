@@ -123,6 +123,24 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   .legal>div{min-width:0}
   .legal strong{font-size:clamp(14px,4.8vw,18px)}
 }
+/* On-foot instrument uses the existing panel footprint. Missing measurements
+   are shown as unknown, not empty-tank/zero-health readings. */
+#shipFlight[hidden],#footVitals[hidden]{display:none!important}
+#footVitals{display:grid;gap:10px;min-width:0}
+.foot-meter{display:grid;gap:5px;min-width:0}
+.foot-meter-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.foot-meter-head strong{font-size:19px;font-variant-numeric:tabular-nums}
+.foot-track{height:9px;background:#48657a44;border:1px solid #48657a88;border-radius:3px;overflow:hidden}
+.foot-track[data-known="false"]{background:repeating-linear-gradient(135deg,#48657a22 0px,#48657a22 4px,#48657a55 4px,#48657a55 8px)}
+.foot-track b{display:block;height:100%;width:0;background:var(--cyan)}
+#healthTrack b{background:var(--green)}
+.foot-track[data-warning="true"] b{background:var(--red)!important}
+.foot-meter-head[data-warning="true"] strong{color:var(--red)}
+.foot-environment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid var(--chrome-divider);padding-top:9px}
+.foot-environment .metric strong{font-size:15px}
+#footWeapon{font-size:14px;overflow-wrap:anywhere}
+#footNotice:empty{display:none}
+#footNotice.danger{font-weight:700}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -132,11 +150,23 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <!-- MONGREL_ICON_SUBSET_END -->
 <main>
 <section class="panel" aria-label="Own ship preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker">MONGREL // FLIGHT</div><h1>SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker" id="ownKicker">MONGREL // FLIGHT</div><h1 id="ownTitle">SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
 <div class="name" id="shipName">—</div>
+<div id="shipFlight">
 <div class="primary"><div class="fuel-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="32" stroke="#48657a66" stroke-width="6" fill="none"/><circle id="fuelArc" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 40 40)"/></svg><span class="fuel-percent" id="fuelPercent">—</span><span class="label">MAIN FUEL</span><div class="sub" id="fuelTank">—</div></div><div class="shield-box"><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="pips" id="pips"></div></div>
 <div class="metrics"><div class="metric"><span class="label">CURRENT JUMP</span><strong id="jump">—</strong></div><div class="metric"><span class="label">UNLADEN JUMP</span><strong id="unladen">—</strong></div><div class="metric"><span class="label">FUEL</span><strong id="fuel">—</strong></div><div class="metric"><span class="label">CARGO</span><strong id="cargo">—</strong></div><div class="metric"><span class="label">MASS</span><strong id="mass">—</strong></div></div>
-<div class="notice" id="ownNotice">Live ship data unavailable.</div></section>
+<div class="notice" id="ownNotice">Live ship data unavailable.</div></div>
+<div id="footVitals" hidden>
+  <div class="foot-meter"><div class="foot-meter-head" id="healthHead"><span class="label">HEALTH</span><strong id="healthValue">—</strong></div><div class="foot-track" id="healthTrack" data-known="false"><b></b></div></div>
+  <div class="foot-meter"><div class="foot-meter-head" id="oxygenHead"><span class="label">OXYGEN</span><strong id="oxygenValue">—</strong></div><div class="foot-track" id="oxygenTrack" data-known="false"><b></b></div></div>
+  <div class="foot-environment">
+    <div class="metric"><span class="label">TEMPERATURE</span><strong id="footTemp">—</strong></div>
+    <div class="metric"><span class="label">GRAVITY</span><strong id="footGravity">—</strong></div>
+    <div class="metric"><span class="label">ATMOSPHERE</span><strong id="footAir">—</strong></div>
+    <div class="metric"><span class="label">SELECTED WEAPON</span><strong id="footWeapon">—</strong></div>
+  </div>
+  <div class="notice" id="footNotice"></div>
+</div></section>
 <section class="panel" aria-label="Target preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
 <div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
@@ -407,11 +437,37 @@ function ownMotion(own,ship,s,mode,percent,shield,pips){
 }
 function renderShipCombat(frame,deferTargetAlert=false){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
-  const own=live&&f.own?.verifiedShip===true?f.own:null;
+  const foot=live&&f.own?.verifiedOnFoot===true&&f.own?.telemetryMode==="ON FOOT"?f.own.foot:null;
+  const own=live&&f.own?.verifiedShip===true&&!foot?f.own:null;
   const ship=own?.ship||{},s=own?.status||{};
+  $("shipFlight").hidden=!!foot;
+  $("footVitals").hidden=!foot;
+  put("ownKicker",foot?"MONGREL // SURFACE":"MONGREL // FLIGHT");
+  put("ownTitle",foot?"ON-FOOT STATUS":"SHIP STATUS");
+  for(const [key,head,track,value,warning] of [["health","healthHead","healthTrack","healthValue","lowHealth"],["oxygen","oxygenHead","oxygenTrack","oxygenValue","lowOxygen"]]){
+    const v=foot?.[key],known=number(v,0,1),low=foot?.[warning]===true;
+    const percent=known?Math.round(v*100):null;
+    put(value,known?percent+"%":"—");
+    $(head).dataset.warning=$(track).dataset.warning=String(low);
+    $(track).dataset.known=String(known);
+    $(track).querySelector("b").style.width=(percent??0)+"%";
+  }
+  put("footTemp",measure(foot?.temperatureKelvin,"K",1));
+  put("footGravity",measure(foot?.gravityG,"g",2));
+  put("footAir",foot?.breathableAtmosphere===true?"BREATHABLE":foot?.breathableAtmosphere===false?"NOT BREATHABLE":"—");
+  put("footWeapon",label(foot?.selectedWeapon));
+  const footWarnings=[
+    foot?.lowHealth===true?"LOW HEALTH":"",
+    foot?.lowOxygen===true?"LOW OXYGEN":"",
+    foot?.veryHot===true?"EXTREME HEAT":foot?.hot===true?"HOT":"",
+    foot?.veryCold===true?"EXTREME COLD":foot?.cold===true?"COLD":""
+  ].filter(Boolean);
+  put("footNotice",footWarnings.join(" · "));
+  $("footNotice").classList.toggle("danger",footWarnings.length>0);
   const telemetryMode=["OBSERVED","LAST OBSERVED","MOTHERSHIP","TELEMETRY UNAVAILABLE"].includes(own?.telemetryMode)?own.telemetryMode:null;
-  put("ownState",!live?"OFFLINE":own?(telemetryMode||"LOCAL TELEMETRY"):"STANDBY");
-  put("shipName",label(ship.name)!=="—"?label(ship.name):label(mongrelDisplayLabel("ship",ship.type)));
+  put("ownState",foot?"ON FOOT":!live?"OFFLINE":own?(telemetryMode||"LOCAL TELEMETRY"):"STANDBY");
+  if(foot)$("ownState").dataset.tone="live";
+  put("shipName",foot?label(foot.location):label(ship.name)!=="—"?label(ship.name):label(mongrelDisplayLabel("ship",ship.type)));
   const shield=ship.shieldsUp===true?"up":ship.shieldsUp===false?"down":"unknown";
   $("shieldValue").dataset.state=shield;put("shieldValue",shield==="unknown"?"—":shield.toUpperCase());
   put("jump",measure(ship.currentJumpRange,"LY",2));put("unladen",measure(ship.maxJumpRange,"LY",2));
@@ -517,6 +573,8 @@ function updateBountyMotion(b){
   bountyCountFrame=requestAnimationFrame(step);
 }
 window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,telemetryMode:"OBSERVED",ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
+window.onFootFixture={schema:1,connected:true,own:{verifiedOnFoot:true,telemetryMode:"ON FOOT",ship:{},status:{},
+  foot:{location:"Planet surface",health:.84,oxygen:.42,temperatureKelvin:218.5,gravityG:.24,selectedWeapon:"TK Aphelion",breathableAtmosphere:false,lowOxygen:true,cold:true}}};
 renderShipCombat(window.shipCombatFixture);
 renderBounties({schema:1,connected:true,bounties:{unclaimed:5321000,runEarned:3210000,runKills:12,last:186000,controllingFaction:{name:"Example faction",unclaimed:2810000,runEarned:1320000,partial:false}}});
 </script></body></html>
