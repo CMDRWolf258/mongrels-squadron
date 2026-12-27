@@ -232,15 +232,37 @@ def main():
                         return JSON.stringify({baseline,tick,locked,repeat,transit,estimated,ready,disabled});
                     })()""",
                     "explorationSummary": """(() => {
-                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,o=s.overview;
-                        renderSurveyInstruments(f);
+                        const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,o=s.overview,root=document.documentElement;
+                        const originalMatchMedia=window.matchMedia;
+                        root.dataset.motion='on';renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f,true);
                         const figures=$('expKnown').textContent==='14 / 21'&&$('expBioWorlds').textContent==='2'&&$('expBioWorlds').dataset.detected==='true'&&$('expSystemValue').textContent==='~4,650,000 Cr'&&$('expTotal').textContent==='~12,500,000 Cr';
-                        o.known=21;o.fssComplete=true;renderSurveyInstruments(f);
-                        const complete=$('expMeter').dataset.met==='true'&&$('expFss').textContent==='FSS COMPLETE';
+                        const layer=$('scanCompletion'),panel=layer.parentElement;
+                        o.known=21;renderSurveyInstruments(f,true);const countsNotEvidence=!scanCompletionPending()&&layer.hidden;
+                        o.fssComplete=true;renderSurveyInstruments(f,true);
+                        const deferred=scanCompletionPending()&&layer.hidden;
+                        panel.hidden=true;const waiting=presentScanCompletion()==='waiting'&&scanCompletionPending();panel.hidden=false;
+                        const started=presentScanCompletion()==='animated',cue=scanPlaying?.[0];
+                        const duration=cue?.effect.getTiming().duration===2400;
+                        const complete=$('expMeter').dataset.met==='true'&&$('expFss').textContent==='FSS COMPLETE'&&!layer.hidden&&layer.textContent.includes('SCAN COMPLETE');
+                        renderSurveyInstruments(f,true);const repeat=presentScanCompletion()==='none'&&scanPlaying?.[0]===cue;
                         s.historicalOnly=true;delete s.expedition;delete s.biology;renderSurveyInstruments(f);
-                        const historical=$('expState').textContent==='HISTORICAL'&&$('expTotal').textContent==='—';
-                        renderSurveyInstruments({schema:1,connected:false});const offline=$('expSystem').textContent==='—'&&$('expMeter').hidden;
-                        return JSON.stringify({figures,complete,historical,offline});
+                        const historical=$('expState').textContent==='HISTORICAL'&&$('expTotal').textContent==='—'&&layer.hidden&&!scanPlaying;
+                        renderSurveyInstruments({schema:1,connected:false});const offline=$('expSystem').textContent==='—'&&$('expMeter').hidden&&layer.hidden;
+                        s.historicalOnly=false;renderSurveyInstruments(f);const reconnect=layer.hidden&&!scanCompletionPending();
+                        o.fssComplete=false;renderSurveyInstruments(f);o.fssComplete=true;renderSurveyInstruments(f);
+                        const correction=layer.hidden&&!scanCompletionPending();
+                        s.system='Initial already complete';renderSurveyInstruments(f);const initialComplete=layer.hidden&&!scanCompletionPending();
+                        s.system='Reduced motion system';o.fssComplete=false;renderSurveyInstruments(f);
+                        root.dataset.motion='system';window.matchMedia=()=>({matches:true});
+                        o.fssComplete=true;renderSurveyInstruments(f,true);
+                        const reduced=presentScanCompletion()==='reduced-motion'&&layer.hidden&&$('expFss').textContent==='FSS COMPLETE';
+                        root.dataset.motion='on';renderSurveyInstruments(f);const noReplay=layer.hidden&&!scanCompletionPending();
+                        s.system='Next live system';delete o.fssComplete;o.known=14;renderSurveyInstruments(f);
+                        o.known=21;renderSurveyInstruments(f);const countStillQuiet=layer.hidden&&!scanCompletionPending();
+                        o.fssComplete=true;renderSurveyInstruments(f,true);const next=presentScanCompletion()==='animated';
+                        s.system='Jumped away';renderSurveyInstruments(f);const jumpClears=layer.hidden&&!scanCompletionPending()&&!scanPlaying;
+                        window.matchMedia=originalMatchMedia;
+                        return JSON.stringify({figures,countsNotEvidence,deferred,waiting,started,duration,complete,repeat,historical,offline,reconnect,correction,initialComplete,reduced,noReplay,countStillQuiet,next,jumpClears});
                     })()""",
                     "exobiology": """(() => {
                         const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture)),s=f.survey,b=s.biology,root=document.documentElement;

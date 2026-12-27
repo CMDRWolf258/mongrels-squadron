@@ -10,7 +10,7 @@ from layout_fit import exobiology_geometry_zoom,exobiology_overflow_zoom
 
 LABELS={"explorationSummary":"Exploration summary preview","exobiology":"Exobiology preview","bodyIntelligence":"Body intelligence preview","discoveryAlerts":"Discovery alerts preview","discoveryLog":"Discovery log preview"}
 FIELDS={
-    "explorationSummary":("expState","expSystem","expKnown","expScanned","expMapped","expBioWorlds","expSystemValue","expSession","expTotal","expCounts"),
+    "explorationSummary":("expState","expSystem","expKnown","expScanned","expMapped","expBioWorlds","expSystemValue","expSession","expTotal","expCounts","expFss"),
     "exobiology":("bioState","bioBody","bioFocus","bioSpecies","bioSamples","bioDistance","bioSpacing","bioBearing","bioValue","bioSession","bioDone","bioTotal","bioBonus","bioSold","bioUncertain","bioRoster"),
     "bodyIntelligence":("bodyState","bodyName","bodyFocus","bodyClass","bodyFlags","bodyGravity","bodyTemp","bodyDistance","bodyAtmosphere","bodySignals","bodyValue","bodyGain"),
     "discoveryAlerts":("discoveryState","discoveryRows","discoveryTarget","discoveryGain"),
@@ -68,7 +68,8 @@ def expected(frame,kind):
             qty(overview.get("known"))+" / "+qty(overview.get("reported")) if overview else "—",
             qty(overview.get("scanned")),qty(overview.get("mapped")),qty(overview.get("bioWorlds")),credits(overview.get("estimate")),
             status,credits(session.get("estimate")) if active else "—",
-            qty(session.get("countedScans"))+" SCANS · "+qty(session.get("countedMaps"))+" MAPS" if active else "—")))
+            qty(session.get("countedScans"))+" SCANS · "+qty(session.get("countedMaps"))+" MAPS" if active else "—",
+            "FSS COMPLETE" if overview.get("fssComplete") is True else "")))
     if kind=="bodyIntelligence":
         r=s.get("bodyIntel") or {}
         focus={"surface":"SURFACE BODY","destination":"SELECTED DESTINATION","last_observed":"LAST AVAILABLE SCAN"}.get(r.get("focus"),"—")
@@ -126,6 +127,7 @@ class SurveyInstrumentPanel(MiningPanel):
             self.shutdown(self.kind+"_page_load_failed",True)
             return
         self.loaded=True
+        self.alert_pending=False
         self.preferred_zoom=self.view.zoomFactor()
         self.bio_fit_geometry=None
         if self.kind=="exobiology":self.configure_bio_scale()
@@ -156,6 +158,30 @@ class SurveyInstrumentPanel(MiningPanel):
             self.report(event="studio_panel_too_small",title=self.title,scale=zoom)
         return False
 
+    def present_scan_completion(self):
+        if self.kind!="explorationSummary" or not self.alert_pending or self.pending:
+            return
+        if not self.widget.isVisible() or self.ghost or self.body is None:
+            # Hidden panels must not keep the dispatcher awake. If shown again,
+            # the fresh render may recover a still-current, unexpired cue.
+            self.alert_pending=False
+            return
+        if self.last!=projection(self.box.current(),self.kind):
+            return
+        # Present only on the validated, visible native instrument after fit.
+        self.pending,self.started=True,time.monotonic()
+        def done(status):
+            self.pending=False
+            if self.box.closed:
+                self.hide()
+                return
+            self.alert_pending=status=="waiting"
+            if status in ("animated","reduced-motion"):
+                self.report(event="scan_completion",status=status,visible=self.widget.isVisible(),ghost=self.ghost)
+            elif status not in ("none","waiting"):
+                self.report(event="scan_completion_unavailable")
+        self.page.runJavaScript("presentScanCompletion()",0,done)
+
     def tick(self,frame):
         if not self.loaded:return
         projected=projection(frame,self.kind)
@@ -178,16 +204,19 @@ class SurveyInstrumentPanel(MiningPanel):
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown(self.kind+"_render_timeout",True)
             return
-        if projected==self.last:return
+        if projected==self.last:
+            self.present_scan_completion()
+            return
         self.pending,self.started=True,time.monotonic()
         self.page.setVisible(True)
         raw=json.dumps(projected,ensure_ascii=True,allow_nan=False)
-        script="window.renderSurveyInstruments(JSON.parse("+json.dumps(raw)+"));"
+        script="window.renderSurveyInstruments(JSON.parse("+json.dumps(raw)+"),true);"
         script+="JSON.stringify({...Object.fromEntries("+json.dumps(FIELDS[self.kind])+""".map(k=>[k,document.getElementById(k).textContent])),
           fits:document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1,
           viewportWidth:innerWidth,viewportHeight:innerHeight,contentWidth:document.documentElement.scrollWidth,contentHeight:Math.ceil(document.querySelector('main').getBoundingClientRect().bottom),
           bioRosterCount:document.querySelectorAll('#bioRoster .bio-roster-entry').length,
           bioScrollbars:innerWidth>document.documentElement.clientWidth||innerHeight>document.documentElement.clientHeight,
+          scanCompletionPending:scanCompletionPending(),
           discoveryPhase:document.getElementById("discoveryBanner").closest(".panel").dataset.alertPhase||""})"""
         def done(raw):
             self.pending=False
@@ -198,6 +227,10 @@ class SurveyInstrumentPanel(MiningPanel):
                 result=json.loads(raw)
                 if type(result.get("fits")) is not bool or any(result.get(k)!=v for k,v in expected(projected,self.kind).items()):
                     raise ValueError("survey_instrument_mismatch")
+                if self.kind=="explorationSummary":
+                    if type(result.get("scanCompletionPending")) is not bool:
+                        raise ValueError("scan_completion_mismatch")
+                    self.alert_pending=result["scanCompletionPending"]
                 if self.kind=="exobiology":
                     b=(projected.get("survey") or {}).get("biology") or {}
                     if result.get("bioRosterCount")!=len(b.get("roster",[])) or type(result.get("bioScrollbars")) is not bool:
@@ -215,6 +248,7 @@ class SurveyInstrumentPanel(MiningPanel):
             same=latest==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(result):
+                self.alert_pending=False
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
@@ -224,6 +258,7 @@ class SurveyInstrumentPanel(MiningPanel):
                 self.finish_presentation(self.kind,same or scope is not None and scope_for(latest)==scope,scope)
             if self.kind=="exobiology":result["bioZoom"]=self.view.zoomFactor()
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),**result)
+            self.present_scan_completion()
         self.page.runJavaScript(script,0,done)
 
 class ExplorationPanel(SurveyInstrumentPanel):
