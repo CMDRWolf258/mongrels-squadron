@@ -339,12 +339,48 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-dir-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;border-top:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}
 .eng-dir-row p{margin:3px 0}
 @media(max-width:650px){.eng-work{grid-template-columns:minmax(0,1fr)}.eng-work-detail{grid-column:1}.eng-directory-filter,.eng-dir-row{grid-template-columns:minmax(0,1fr)}}
+/* Dashboard instrument bank: compact, readable service states; details on demand. */
+#dashboard .hero{padding:16px 20px}
+#dashboard .identity{margin-top:10px}
+#dashboard .deck-strip{margin:10px 0}
+#dashboard .deck-strip>div{padding:9px 12px}
+.readiness{margin:12px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);min-width:0}
+.readiness-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;margin-bottom:7px}
+.readiness-head h2{font-size:13px;letter-spacing:.7px;color:var(--accent);text-transform:uppercase}
+#services{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;align-items:stretch}
+.service-cell{min-width:0;min-height:42px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:3px;border:1px solid var(--line);border-radius:5px;background:var(--bg);padding:6px 9px;text-align:left}
+.service-cell:hover,.service-cell:focus-visible{border-color:var(--accent)}
+.service-cell .service-label{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.service-cell .status{font-size:13px;line-height:1.2;overflow-wrap:anywhere}
+.service-cell .status:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:2px}
+.service-cell[data-tone=warn]{border-color:var(--warn)}
+#service-alerts{display:grid;gap:4px;margin-top:7px}
+#service-alerts:empty{display:none}
+.service-alert{font-size:12px;color:var(--warn);line-height:1.35;overflow-wrap:anywhere}
+#service-details{margin-top:8px;font-size:12px;color:var(--muted)}
+#service-details summary{cursor:pointer;width:fit-content;color:var(--accent)}
+#service-details-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+#service-details-grid .card{padding:10px;border-radius:6px}
+#service-details-grid .eyebrow{letter-spacing:1px}
+.fuel-dial .dial strong{transform:translateY(-6px)}
+.fuel-dial .dial .dial-caption{position:absolute;z-index:1;bottom:24px;font-size:9px;font-weight:600;letter-spacing:.3px;color:var(--muted);white-space:nowrap}
+.fuel-dial .fuel-total-label{font-size:10px;letter-spacing:1px;text-align:center;color:var(--accent);margin:2px 0 -7px}
+.fuel-dial .muted{white-space:pre-line;line-height:1.45}
+#dashboard .instrument-panel .grid{align-content:start}
+@media(min-width:1500px){#services{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media(max-width:850px){#services{grid-template-columns:repeat(2,minmax(0,1fr))}#service-details-grid{grid-template-columns:1fr}}
 </style></head><body>
-<aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot">COMMAND DECK X<br>Presentation · No writer authority<br><span id="build-label">—</span></div></aside>
+<aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot"><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
 <section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong></div></div></div>
-<div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div><div class="command-layout"><article class="instrument-panel"><div class="eyebrow">01 / Flight instrumentation</div><div class="grid" id="telemetry"></div></article>
-<article class="tactical"><div class="eyebrow">02 / Local navigation</div>
+<div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div>
+<section class="readiness" aria-labelledby="readiness-title">
+  <div class="readiness-head"><h2 id="readiness-title">Operations readiness</h2></div>
+  <div id="services" aria-label="Service states"></div><div id="service-alerts" role="status"></div>
+  <details id="service-details"><summary>Service details</summary><div id="service-details-grid"></div></details>
+</section>
+<div class="command-layout"><article class="instrument-panel"><div class="eyebrow">Flight instruments</div><div class="grid" id="telemetry"></div></article>
+<article class="tactical"><div class="eyebrow">Local navigation</div>
 <div class="tactical-toolbar"><div class="tactical-tools" aria-label="Map view"><button type="button" id="navmap-auto" aria-pressed="true">Auto</button><button type="button" id="navmap-local" aria-pressed="false">Local</button><button type="button" id="navmap-route" aria-pressed="false">Route</button><button type="button" id="navmap-overview" aria-pressed="false">Overview</button></div>
 <div class="tactical-tools" aria-label="Projection and map zoom"><button type="button" id="navmap-xz" aria-pressed="true" title="Galactic X/Z plane">XZ</button><button type="button" id="navmap-xy" aria-pressed="false" title="Galactic X/Y plane">XY</button><button type="button" id="navmap-yz" aria-pressed="false" title="Galactic Y/Z plane">YZ</button><button type="button" id="navmap-minus" aria-label="Zoom out">−</button><button type="button" id="navmap-plus" aria-label="Zoom in">+</button><button type="button" id="navmap-fit" aria-label="Fit map">Fit</button></div></div>
 <div class="map-browser-tools tactical-tools"><select id="navmap-filter" aria-label="Filter local map markers"><option value="all">All markers</option><option value="inhabited">Known inhabited</option><option value="scoopable">Known scoopable</option></select><button type="button" id="navmap-center">Center selected</button><button type="button" id="navmap-ship">Ship</button><button type="button" id="navmap-home" title="Locate home bookmark">Home</button><button type="button" id="navmap-hq" title="Locate headquarters bookmark">HQ</button></div>
@@ -360,7 +396,6 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <div class="map-detail" id="navmap-overview-summary" hidden><div><span class="muted">Destination</span><strong id="navmap-destination">—</strong></div><div><strong id="navmap-overview-left" class="map-distance">—</strong><div class="muted" id="navmap-overview-total">—</div></div></div>
 <div class="map-metrics" id="navmap-metrics" hidden><div><strong id="navmap-next-distance">—</strong><span>Next plotted leg</span></div><div><strong id="navmap-remaining-distance">—</strong><span>Remaining distance</span></div><div><strong id="navmap-progress">—</strong><span>Jumps completed</span><div class="map-progress" role="progressbar" id="navmap-progress-bar" aria-label="Route completion" aria-valuemin="0" aria-valuemax="100"><i></i></div></div></div>
 <div class="tactical-info"><div><span class="muted">Observed system</span><strong id="tactical-system">—</strong></div><div><span class="muted">Galactic XYZ (LY)</span><strong id="tactical-coords">—</strong></div><div><span class="muted">In-game FSD target</span><strong id="tactical-target">—</strong></div><div><span class="muted">Target star class</span><strong id="tactical-class">—</strong></div><div><span class="muted">Remaining game jumps</span><strong id="tactical-jumps">—</strong></div></div></article></div>
-<div class="section"><h2>Operations status</h2></div><div class="status-grid" id="services"></div>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 <section id="flight-briefing" class="flight-shell hidden">
@@ -726,21 +761,24 @@ function cards(container,rows){
  rows.forEach((row,i)=>{
   const [name,value,detail,ratio,tone]=row,rowSignature=JSON.stringify(row),existing=container.children[i];
   if(existing?.dataset.rowSignature===rowSignature)return;
-  const dialRow=container.id==="telemetry"&&(name==="Fuel"||name==="Cargo");
+  const dialRow=container.id==="telemetry"&&(name==="Fuel"||name==="Cargo"),fuelRow=dialRow&&name==="Fuel";
   const known=Number.isFinite(ratio),fraction=known?Math.max(0,Math.min(1,ratio)):0;
+  const percentText=known?(fuelRow&&fraction<1?Math.min(99,Math.round(fraction*100)):Math.round(fraction*100))+"%":"—";
   if(dialRow&&existing?.dataset.rowName===name&&existing.querySelector(".dial")){
    const dial=existing.querySelector(".dial");dial.classList.toggle("dial-unknown",!known);
-   dial.style.setProperty("--progress",String(fraction));text(dial.querySelector("strong"),known?Math.round(fraction*100)+"%":"—");
+   dial.style.setProperty("--progress",String(fraction));text(dial.querySelector("strong"),percentText);
    text(existing.querySelector(".metric"),value);
-   let description=existing.querySelector(".muted");
-   if(detail){if(!description){description=node("div","muted");existing.append(description)}text(description,detail)}
+   let description=existing.querySelector(".instrument-detail")||existing.querySelector(".muted");
+   if(detail){if(!description){description=node("div","muted instrument-detail");existing.append(description)}text(description,detail)}
    else if(description)description.remove();
    existing.dataset.rowSignature=rowSignature;return;
   }
   const card=node("article","card service");card.dataset.rowName=name;card.dataset.rowSignature=rowSignature;
   card.append(node("div","eyebrow",name));const v=node("div",tone?"status":"metric",value);
-  if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted",detail));
-  if(dialRow){card.classList.add("telemetry-dial");const dial=node("div","dial"+(known?"":" dial-unknown"));dial.style.setProperty("--progress",String(fraction));dial.append(node("strong","",known?Math.round(fraction*100)+"%":"—"));card.insertBefore(dial,v)}
+  if(tone)v.dataset.tone=tone;card.append(v);if(detail)card.append(node("div","muted instrument-detail",detail));
+  if(dialRow){card.classList.add("telemetry-dial");const dial=node("div","dial"+(known?"":" dial-unknown"));dial.style.setProperty("--progress",String(fraction));dial.append(node("strong","",percentText));card.insertBefore(dial,v);
+   if(fuelRow){card.classList.add("fuel-dial");dial.append(node("span","dial-caption","MAIN TANK"));card.insertBefore(node("div","fuel-total-label","TOTAL FUEL"),v)}
+  }
   else if(container.id==="telemetry"&&name==="Power distribution"){const bars=node("div","power-bars"),raw=model?.telemetry?.pips,values=Array.isArray(raw)&&raw.length===3&&raw.every(v=>validInstrument(v)&&v<=4&&Number.isInteger(v*2))?raw:null;for(const [i,caption] of ["SYS","ENG","WEP"].entries()){const line=node("div","power-line"),segments=node("div","power-segments");for(let k=0;k<8;k++)segments.append(node("i",Array.isArray(values)&&k<Math.round(values[i]*2)?"on":""));line.append(node("span","muted",caption),segments);bars.append(line)}card.append(bars)}
   else if(container.id==="telemetry"&&name==="Shields"){v.classList.add("shield-indicator");v.dataset.state=value==="UP"?"up":value==="DOWN"?"down":"unknown"}
   else if(Number.isFinite(ratio)){const gauge=node("div","gauge"),bar=node("span");bar.style.width=Math.max(0,Math.min(100,ratio*100))+"%";gauge.append(bar);card.append(gauge)}
@@ -1579,25 +1617,65 @@ navMapChart.addEventListener("pointerdown",e=>{if(!navMap.lastCurrent||e.button!
 navMapChart.addEventListener("pointermove",e=>{const d=navMap.drag;if(!d||e.pointerId!==d.id)return;const rect=navMapChart.getBoundingClientRect(),ratio=Math.min(rect.width/NAVMAP_W,rect.height/NAVMAP_H);if(!(ratio>0))return;navMap.panX=Math.max(-NAVMAP_W*4,Math.min(NAVMAP_W*4,d.panX+(e.clientX-d.x)/ratio));navMap.panY=Math.max(-NAVMAP_H*4,Math.min(NAVMAP_H*4,d.panY+(e.clientY-d.y)/ratio));navMapRedraw();});
 for(const evt of ["pointerup","pointercancel","lostpointercapture"])navMapChart.addEventListener(evt,e=>{if(navMap.drag?.id===e.pointerId){navMap.drag=null;navMapChart.classList.remove("dragging")}});
 
+function dashboardFuel(t){
+ const main=t.fuelMain,reserve=t.fuelReserve,capacity=t.fuelCapacity;
+ const capacityKnown=validInstrument(capacity)&&capacity>0,mainKnown=validInstrument(main),reserveKnown=validInstrument(reserve);
+ const full=capacityKnown&&main===capacity,gauge=capacityKnown&&mainKnown&&main<=capacity;
+ const amount=instrument(main," t",1),cap=instrument(capacity," t",1);
+ const mainDetail=gauge?(!full&&instrument(main,"",1)===instrument(capacity,"",1)?"≈ ":"")+instrument(main,"",1)+" / "+cap:
+   mainKnown?amount+(capacityKnown?" · capacity conflict":" · capacity unknown"):capacityKnown?"— / "+cap:"—";
+ return {total:mainKnown&&reserveKnown?instrument(main+reserve," t",1):"—",
+         detail:"Main tank: "+mainDetail+"\nReserve fuel: "+instrument(reserve," t",1),
+         ratio:gauge?(full?1:Math.min(1-Number.EPSILON,main/capacity)):null};
+}
+// Existing in-app page navigation only. These buttons do not send backend
+// requests or activate reporting, routes, or other protected operations.
+const servicePages={"Journal":"Connections","HUD bridge":"Connections","Website reporting":"Reporting","Raven Colonial":"Connections","Squadron feed":"Connections","Surveyor":"Exploration","Scout Link":"Reporting","Navigation":"Navigation"};
+let serviceSignature="";
+function drawReadiness(services){
+ const rows=Object.entries(servicePages).map(([label,page])=>{
+   const s=services.find(x=>x.label===label);
+   return {label,page,state:s?.state||"—",tone:s?.tone==="good"||s?.tone==="warn"?s.tone:"muted",detail:s?.detail||"",recovery:s?.recovery||""};
+ });
+ const sig=JSON.stringify(rows);
+ if(sig!==serviceSignature){
+  serviceSignature=sig;
+  const bank=$("services"),alerts=$("service-alerts");
+  rows.forEach((s,i)=>{
+   let cell=bank.children[i];
+   if(!cell){
+    cell=node("button","service-cell");cell.type="button";cell.dataset.serviceState=s.label;
+    cell.append(node("span","service-label",s.label),node("span","status"));
+    cell.addEventListener("click",()=>Array.from($("nav").children).find(b=>b.getAttribute("aria-label")===s.page)?.click());
+    bank.append(cell);
+   }
+   text(cell.querySelector(".status"),s.state);
+   cell.querySelector(".status").dataset.tone=s.tone;cell.dataset.tone=s.tone;
+   const label=s.label+": "+s.state+". Open "+s.page;
+   if(cell.getAttribute("aria-label")!==label)cell.setAttribute("aria-label",label);
+   cell.title=s.detail;
+  });
+  const warnings=rows.filter(s=>s.tone==="warn").map(s=>s.label+": "+s.state+(s.detail?" · "+s.detail:""));
+  const warningSig=JSON.stringify(warnings);
+  if(alerts.dataset.signature!==warningSig){alerts.dataset.signature=warningSig;alerts.replaceChildren(...warnings.map(w=>node("p","service-alert",w)))}
+  if(!$("service-details").open)cards($("service-details-grid"),[]);
+ }
+ if($("service-details").open)cards($("service-details-grid"),rows.map(s=>[s.label,s.state,[s.detail,s.recovery].filter(Boolean).join(" · "),null,s.tone]));
+}
+$("service-details").addEventListener("toggle",()=>drawReadiness(model?.services||[]));
 function drawDashboard(m){
  const t=m.telemetry||{},services=m.services||[];
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
  drawNavigationMap(m);
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");
- let fuel=validInstrument(t.fuelMain)&&validInstrument(t.fuelReserve)?t.fuelMain+t.fuelReserve:null;
- let fuelText=validInstrument(fuel)?instrument(fuel," t",1):validInstrument(t.fuelMain)?instrument(t.fuelMain," t",1)+" (main only)":"—";
- // The Advanced overlay's gauge measures the main tank; reserve is included
- // in the separate total readout, never in the percentage needed for jumps.
- const mainKnown=validInstrument(t.fuelMain)&&validInstrument(t.fuelCapacity)&&t.fuelCapacity>0&&t.fuelMain<=t.fuelCapacity;
- const mainDetail=mainKnown?"Main tank: "+instrument(t.fuelMain,"",1)+" / "+instrument(t.fuelCapacity," t",1):"Main tank unverified";
+ const fuel=dashboardFuel(t);
  const partial=t.cargoPartial===true, cargo=instrument(t.cargo," t",0);
  const cargoText=partial&&cargo!=="—"?"≥ "+cargo:cargo;
  const cargoDetail=partial?"Known cargo only · Full hold unverified":instrument(t.cargoCapacity," t capacity",0);
  const pips=Array.isArray(t.pips)&&t.pips.length===3&&t.pips.every(v=>validInstrument(v)&&v<=4&&Number.isInteger(v*2))?t.pips:null;
- cards($("telemetry"),[["Fuel",fuelText,mainDetail,mainKnown?t.fuelMain/t.fuelCapacity:null],["Cargo",cargoText,cargoDetail,!partial&&Number.isSafeInteger(t.cargoCapacity)&&t.cargoCapacity>0&&Number.isSafeInteger(t.cargo)&&t.cargo>=0&&t.cargo<=t.cargoCapacity?t.cargo/t.cargoCapacity:null],["Current mass",instrument(t.currentMass," t",1)],["Current jump",instrument(t.currentJumpRange," LY",2),"Unladen "+instrument(t.maxJumpRange," LY",2)],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",pips?pips.map(v=>v.toFixed(1)).join(" / "):"—","SYS / ENG / WEP"]]);
- const serviceRows=services.map(s=>[s.label,s.state,s.detail,null,s.tone]);
- cards($("services"),serviceRows);
+ cards($("telemetry"),[["Fuel",fuel.total,fuel.detail,fuel.ratio],["Cargo",cargoText,cargoDetail,!partial&&Number.isSafeInteger(t.cargoCapacity)&&t.cargoCapacity>0&&Number.isSafeInteger(t.cargo)&&t.cargo>=0&&t.cargo<=t.cargoCapacity?t.cargo/t.cargoCapacity:null],["Current mass",instrument(t.currentMass," t",1)],["Current jump",instrument(t.currentJumpRange," LY",2),"Unladen "+instrument(t.maxJumpRange," LY",2)],["Shields",t.shieldsUp===true?"UP":t.shieldsUp===false?"DOWN":"—"],["Power distribution",pips?pips.map(v=>v.toFixed(1)).join(" / "):"—","SYS / ENG / WEP"]]);
+ drawReadiness(services);
 }
 // Engineering is a separate local request plane. Never rebuild a user's
 // recipe editor from automatic journal heartbeats.
