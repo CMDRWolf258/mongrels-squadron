@@ -271,6 +271,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-table th,.eng-table td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--line)}
 .eng-table th:first-child,.eng-table td:first-child{text-align:left;overflow-wrap:anywhere}
 .eng-table th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-size:11px}
+#eng-gear-rows article{overflow-wrap:anywhere;margin:6px 0}
 .eng-table small{display:block;color:var(--muted);margin-top:3px}
 .eng-short{color:var(--warn)}.eng-covered{color:var(--good)}
 .eng-pager{margin-top:12px}
@@ -423,13 +424,21 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 </section><section id="engineering-page" class="hidden">
  <article class="card eng-header"><div><div class="eyebrow">Engineering / Personal planning</div><h2>Upgrade wishlists</h2><p class="muted" id="eng-status" role="status">Waiting for Scout…</p></div><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
  <div id="eng-content" class="hidden">
-  <div class="eng-actions" style="margin:8px 0"><button class="action" id="eng-plan-mode" type="button">Wishlists &amp; planner</button><button class="action" id="eng-overview-mode" type="button">Fleet overview</button><button class="action" id="eng-ship-mode" type="button">Ship builds</button><button class="action" id="eng-combined-mode" type="button">Combined wishlists</button><button class="action" id="eng-trip-mode" type="button">Active itinerary</button></div>
+  <div class="eng-actions" style="margin:8px 0"><button class="action" id="eng-plan-mode" type="button">Wishlists &amp; planner</button><button class="action" id="eng-overview-mode" type="button">Fleet overview</button><button class="action" id="eng-ship-mode" type="button">Ship builds</button><button class="action" id="eng-gear-mode" type="button">On-foot gear</button><button class="action" id="eng-combined-mode" type="button">Combined wishlists</button><button class="action" id="eng-trip-mode" type="button">Active itinerary</button></div>
   <article class="card eng-planbar" id="eng-planbar">
    <label>Saved wishlist<select id="eng-plans" class="select"></select></label>
    <label>Wishlist name<input id="eng-name" maxlength="70" placeholder="e.g. Albatross outfitting"></label>
    <div class="eng-actions"><button class="action" id="eng-create">Create</button><button class="action" id="eng-rename">Rename</button><button class="action" id="eng-delete">Delete</button></div>
   </article>
   <p id="eng-feedback" class="muted" role="status"></p>
+  <article class="card hidden" id="eng-gear">
+   <h2>Observed suits &amp; weapons</h2>
+   <p class="muted">Local journal observations, not a complete ownership roster. Only verified current-session gear can track wishlist progress. Switch loadouts in Elite to confirm equipment.</p>
+   <div class="eng-actions"><button class="action" id="eng-gear-recover">Recover from journals</button><button class="action hidden" id="eng-gear-cancel">Cancel recovery</button></div>
+   <p id="eng-gear-recovery" class="muted" role="status"></p><p id="eng-gear-status" class="muted"></p>
+   <div id="eng-gear-rows" class="eng-table"></div>
+   <div class="eng-actions"><button class="action" id="eng-gear-prev">Previous</button><span id="eng-gear-page" class="muted"></span><button class="action" id="eng-gear-next">Next</button></div>
+  </article>
   <div id="eng-active" class="hidden">
    <div class="eng-columns">
     <article class="card"><div class="eyebrow">Upgrade catalogue</div><h2 id="eng-editor-title">Add an upgrade</h2>
@@ -1937,7 +1946,37 @@ function drawEngineeringTrip(view){
  else materials.append(node("p","muted",t.unknownCount?"No confirmed shortages; some stock is unknown.":"No remaining confirmed material shortages."));
 }
 
-let engShipSig="",engSavedShipSig="",engFleetSig="";
+let engShipSig="",engSavedShipSig="",engFleetSig="",engGearSig="";
+function clearEngineeringGear(){
+ engGearSig="";$("eng-gear-rows").replaceChildren();for(const id of ["eng-gear-recovery","eng-gear-status","eng-gear-page"])text($(id),"");$("eng-gear").classList.add("hidden");
+}
+function drawEngineeringGear(view){
+ const g=view.gear,r=g.recovery||{},scanning=r.status==="scanning",blocked=!!engPending;
+ $("eng-gear-recover").disabled=blocked||scanning||g.error;
+ $("eng-gear-cancel").classList.toggle("hidden",!scanning);$("eng-gear-cancel").disabled=blocked||!scanning;
+ $("eng-gear-prev").disabled=blocked||!g.page;$("eng-gear-next").disabled=blocked||!g.more;
+ text($("eng-gear-status"),g.error?"Gear archive unavailable. Existing file preserved; reopen Engineering to retry.":g.saved+" / "+g.limit+" saved observations"+(g.saved>=g.limit?" · Archive full; forget an inactive observation to make room.":""));
+ text($("eng-gear-page"),g.total?((g.page*16+1)+"–"+Math.min(g.total,(g.page+1)*16)+" / "+g.total):"No observations");
+ let note="";
+ if(scanning)note="Scanning older Live journals · "+(r.scanned||0)+" sessions checked · "+(r.found||0)+" items found. No changes applied yet.";
+ else if(r.status==="complete")note="Recovery: "+r.added+" added · "+r.updated+" updated · "+r.unchanged+" unchanged · "+r.qualified+" verified / "+r.scanned+" sessions checked."+(r.skipped?" "+r.skipped+" sessions skipped.":"")+(r.capacitySkipped?" "+r.capacitySkipped+" items skipped because the archive is full.":"")+(r.limited?" Scan limit reached; older history may remain.":"")+(r.gearLimit?" Only the newest 128 distinct items retained for review.":"");
+ else if(r.status==="cancelled")note="Scan cancelled. No recovered observations applied.";
+ else if(r.status==="error")note="Recovery could not complete. Existing archive preserved.";
+ else if(r.status==="unavailable")note="A qualified current journal is required.";
+ text($("eng-gear-recovery"),note);
+ const sig=JSON.stringify([view.scope,g.rows,blocked,scanning,g.error]);if(sig===engGearSig)return;engGearSig=sig;
+ const rows=$("eng-gear-rows");rows.replaceChildren();
+ for(const item of g.rows){
+  const row=node("article","eng-assignment-group"),name=engCatalogue.equipment[item.equipment]?.name||item.equipment;
+  row.append(node("h3","",name+" · G"+item.grade),node("p","muted",(item.kind==="suit"?"Suit":"Weapon")+" #"+item.id+" · "+item.at));
+  row.append(node("p",item.state==="ready"&&item.current?"eng-covered":"eng-short",item.state==="sold"?"Sale recorded":item.state==="review"?"Modification list needs review":item.current?"Observed this session":"Last recorded · historical review only"));
+  row.append(node("p","",item.mods===null?"Installed modifications unknown":item.mods.length?item.mods.map(m=>engCatalogue.modifications[m]?.name||m).join(" · "):"No installed modifications recorded"));
+  if(item.fingerprint){const button=node("button","action","Forget observation");button.type="button";button.disabled=blocked||scanning||g.error;
+   button.onclick=()=>{if(window.confirm("Forget this last-known equipment observation? Wishlists are unchanged; future observations or recovery may record it again."))engSend("gear_remove",{itemKind:item.kind,gear:item.id,fingerprint:item.fingerprint})};row.append(button)}
+  rows.append(row);
+ }
+}
+
 function drawObservedFleet(view){
  const s=view.ship||{},f=s.fleet||{},rows=f.ships||[],select=$("eng-ship-fleet");
  const selected=f.selectedShipId??null,desired=selected===null?"":String(selected);
@@ -2245,7 +2284,7 @@ function drawEngineeringOverview(view){
  }
 }
 function engClear(){
- if(engScope!==null){clearEngineeringOverview();clearEngineeringCombined();engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig=engFleetSig="";$("eng-ship-fleet").replaceChildren();text($("eng-ship-fleet-count"),"");text($("eng-ship-fleet-status"),"");text($("eng-ship-fleet-recovery"),"");$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();engPersonalSig="";$("eng-personal").replaceChildren();text($("eng-personal-note"),"");}
+ if(engScope!==null){clearEngineeringGear();clearEngineeringOverview();clearEngineeringCombined();engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig=engFleetSig="";$("eng-ship-fleet").replaceChildren();text($("eng-ship-fleet-count"),"");text($("eng-ship-fleet-status"),"");text($("eng-ship-fleet-recovery"),"");$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();engPersonalSig="";$("eng-personal").replaceChildren();text($("eng-personal-note"),"");}
 }
 function drawEngineering(){
  const visible=current==="Engineering",view=engModel();$("engineering-page").classList.toggle("hidden",!visible);
@@ -2262,13 +2301,16 @@ function drawEngineering(){
   if(view.result.ok&&["create","rename"].includes(engPending.kind))engSet("eng-name","");
   engPending=null;
  }else if(engPending&&performance.now()-engPending.at>9000){engPending=null;text($("eng-feedback"),"No confirmation received. Review the Engineering view before retrying.")}
- const tripMode=view.mode==="trip",shipMode=view.mode==="ship",combinedMode=view.mode==="combined",overviewMode=view.mode==="overview",hasTrip=!!view.trip?.id||view.trip?.status==="storage_error";
- $("eng-plan-mode").disabled=tripMode||shipMode||combinedMode||overviewMode?!!engPending:true;$("eng-overview-mode").disabled=overviewMode||!!engPending;$("eng-combined-mode").disabled=combinedMode||!!engPending;$("eng-ship-mode").disabled=shipMode||!!engPending;$("eng-trip-mode").disabled=tripMode||!hasTrip||!!engPending;
+ const tripMode=view.mode==="trip",shipMode=view.mode==="ship",combinedMode=view.mode==="combined",overviewMode=view.mode==="overview",gearMode=view.mode==="gear",hasTrip=!!view.trip?.id||view.trip?.status==="storage_error";
+ $("eng-plan-mode").disabled=tripMode||shipMode||combinedMode||overviewMode||gearMode?!!engPending:true;$("eng-overview-mode").disabled=overviewMode||!!engPending;$("eng-gear-mode").disabled=gearMode||!!engPending;$("eng-combined-mode").disabled=combinedMode||!!engPending;$("eng-ship-mode").disabled=shipMode||!!engPending;$("eng-trip-mode").disabled=tripMode||!hasTrip||!!engPending;
  text($("eng-trip-mode"),hasTrip&&view.trip?.unitsTotal?"Active itinerary · "+view.trip.unitsDone+"/"+view.trip.unitsTotal:"Active itinerary");
- $("eng-planbar").classList.toggle("hidden",tripMode||shipMode||combinedMode||overviewMode);$("eng-directory-card").classList.toggle("hidden",tripMode||shipMode||combinedMode||overviewMode);
+ $("eng-planbar").classList.toggle("hidden",tripMode||shipMode||combinedMode||overviewMode||gearMode);$("eng-directory-card").classList.toggle("hidden",tripMode||shipMode||combinedMode||overviewMode||gearMode);
  $("eng-ship").classList.toggle("hidden",!shipMode);
  $("eng-combined").classList.toggle("hidden",!combinedMode);
  $("eng-overview").classList.toggle("hidden",!overviewMode);
+ $("eng-gear").classList.toggle("hidden",!gearMode);
+ if(gearMode){if(engCombinedDraft!==null)clearEngineeringCombined();if(engOverviewFleetSig||engOverviewDetailSig)clearEngineeringOverview();$("eng-active").classList.add("hidden");$("eng-trip").classList.add("hidden");drawEngineeringGear(view);return}
+ if(engGearSig)clearEngineeringGear();
  if(overviewMode){if(engCombinedDraft!==null)clearEngineeringCombined();$("eng-active").classList.add("hidden");$("eng-trip").classList.add("hidden");drawEngineeringOverview(view);return}
  if(engOverviewFleetSig||engOverviewDetailSig)clearEngineeringOverview();
  if(combinedMode){$("eng-active").classList.add("hidden");$("eng-trip").classList.add("hidden");drawEngineeringCombined(view);return}
@@ -2307,6 +2349,11 @@ $("eng-route-activate").addEventListener("click",()=>{const v=engModel(),r=v?.it
  if(window.confirm(t?.id?"Replace the active engineering itinerary and its progress?":"Activate this engineering itinerary? Review access and permit warnings; no in-game route will be changed."))
  engSend("trip_activate",{plan:v.active,preview:r.previewId,trip:t?.id||null,tripRevision:t?.revision||0});});
 $("eng-plan-mode").onclick=()=>engSend("trip_mode",{mode:"planner"});
+$("eng-gear-mode").onclick=()=>engSend("trip_mode",{mode:"gear"});
+$("eng-gear-recover").onclick=()=>engSend("gear_recover");
+$("eng-gear-cancel").onclick=()=>engSend("gear_cancel");
+$("eng-gear-prev").onclick=()=>engSend("gear_page",{page:engModel().gear.page-1});
+$("eng-gear-next").onclick=()=>engSend("gear_page",{page:engModel().gear.page+1});
 $("eng-overview-mode").onclick=()=>engSend("trip_mode",{mode:"overview"});
 $("eng-overview-ship-builds").onclick=()=>engSend("trip_mode",{mode:"ship"});
 $("eng-overview-prev").onclick=()=>engSend("overview_page",{page:engModel().overview.fleet.page-1});

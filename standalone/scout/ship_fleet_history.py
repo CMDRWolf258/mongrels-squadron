@@ -72,7 +72,8 @@ class _Collector:
         return (list(self.rows.values()), self.truncated) if self.eligible and not self.gap else None
 
 
-def scan(directory, active_file, commander, cutoff, *, cancelled=lambda: False, progress=lambda _: None):
+def scan(directory, active_file, commander, cutoff, *, cancelled=lambda: False, progress=lambda _: None,
+         collector_factory=_Collector, retain=_retain, limit_key="shipLimit"):
     """Return detached rows and aggregate coverage; no writes or live status."""
     active_match = NAME.fullmatch(active_file.name)
     if active_match is None or not commander or cutoff is None:
@@ -80,7 +81,7 @@ def scan(directory, active_file, commander, cutoff, *, cancelled=lambda: False, 
     groups = {}
     deadline = monotonic() + MAX_SECONDS
     stats = {"scanned": 0, "qualified": 0, "skipped": 0, "files": 0, "bytes": 0,
-             "found": 0, "limited": False, "shipLimit": False}
+             "found": 0, "limited": False, limit_key: False}
     rows = {}
 
     def stop():
@@ -133,15 +134,15 @@ def scan(directory, active_file, commander, cutoff, *, cancelled=lambda: False, 
             if not _live_version(version):
                 raise ValueError("Not a supported Live journal")
             result = read_session(paths, commander, version, None, cutoff,
-                                  preview_factory=_Collector, max_age=timedelta(days=36500),
+                                  preview_factory=collector_factory, max_age=timedelta(days=36500),
                                   max_bytes=size, cancelled=stop)
             if result is None or any(p.is_symlink() or signature(p)!=st for p,st in zip(paths,signatures)):
                 raise ValueError("Session could not be verified")
             stats["qualified"] += 1
             values,truncated=result
-            stats["shipLimit"] |= truncated
+            stats[limit_key] |= truncated
             for value in values:
-                stats["shipLimit"] |= _retain(rows, value)
+                stats[limit_key] |= retain(rows, value)
         except (OSError, ValueError, TypeError, RecursionError, UnicodeError, OverflowError):
             stats["skipped"] += 1
         stats["found"] = len(rows)
@@ -153,6 +154,10 @@ def scan(directory, active_file, commander, cutoff, *, cancelled=lambda: False, 
 
 class FleetScan:
     """One detached background scan. Results are consumed only by its owner."""
+
+    @staticmethod
+    def scan(*args, **kwargs):
+        return scan(*args, **kwargs)
 
     def __init__(self, directory, active_file, commander, cutoff):
         self.cancelled = Event()
@@ -166,7 +171,7 @@ class FleetScan:
         def update(value):
             self.progress = value
         try:
-            rows, stats = scan(directory, active_file, commander, cutoff,
+            rows, stats = self.scan(directory, active_file, commander, cutoff,
                                cancelled=self.cancelled.is_set, progress=update)
             self.result = (rows, stats, False)
         except (OSError, ValueError, TypeError, RecursionError, UnicodeError, OverflowError):
