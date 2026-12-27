@@ -369,6 +369,47 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 #dashboard .instrument-panel .grid{align-content:start}
 @media(min-width:1500px){#services{grid-template-columns:repeat(8,minmax(0,1fr))}}
 @media(max-width:850px){#services{grid-template-columns:repeat(2,minmax(0,1fr))}#service-details-grid{grid-template-columns:1fr}}
+
+/* Communication instruments: operation and authority stay separate from diagnostics. */
+#other[data-page="Connections"] #page-note,#other[data-page="Reporting"] #page-note{display:none}
+#other[data-page="Connections"] #page-actions,#other[data-page="Reporting"] #page-actions{gap:6px;margin:0 0 10px;align-items:center}
+#other[data-page="Connections"] #page-actions .action,#other[data-page="Reporting"] #page-actions .action{padding:8px 11px;min-height:38px;font-size:12px}
+#other[data-page="Connections"] #action-status:empty,#other[data-page="Reporting"] #action-status:empty{display:none}
+#setup-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 0}
+#reporting-controls{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.comms-card{display:flex;flex-direction:column;gap:6px;position:relative;padding:12px 14px;min-width:0;border-radius:8px;border-inline-start:3px solid var(--line)}
+.comms-card[data-tone=good]{border-inline-start-color:var(--good)}
+.comms-card[data-tone=warn]{border-inline-start-color:var(--warn)}
+.comms-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:5px 9px;min-width:0}
+.comms-head h2{color:var(--text);font-size:13px;line-height:1.4}
+.comms-head .status{font-size:13px;text-align:right;overflow-wrap:anywhere;max-width:100%;font-weight:600}
+.comms-head .status:before{content:"";display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin-right:6px;vertical-align:2px}
+.comms-card p,.comms-card .muted{font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.comms-card .actionbar{margin:6px 0 0;gap:5px;align-items:center}
+.comms-card .action{min-height:35px;font-size:12px;padding:7px 10px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.comms-card .actionbar:last-child{margin-top:auto;padding-top:3px}
+.comms-card .action.primary{border-color:var(--accent);background:linear-gradient(135deg,#22506b,#122d42)}
+.comms-card .action[data-action$="_stop"]{background:var(--panel)}
+.comms-section-title{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:5px 12px}
+#report-queue{border:1px solid var(--line);border-radius:9px;padding:12px;margin:12px 0}
+#report-queue-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 0}
+#report-queue-cards .card{padding:10px;border-radius:6px}
+#report-queue-cards .metric{font-size:24px;margin-top:6px;font-weight:600}
+#report-queue-cards .queue-attention{border-color:var(--warn)}#report-queue-cards .queue-attention .metric{color:var(--warn)}
+#surveyor-control{margin:10px 0;padding:12px 14px;border-radius:8px}
+#surveyor-control .operations-actions{margin-top:7px}
+#surveyor-feedback:empty,#reporting-feedback:empty{display:none}
+#service-recovery{margin:12px 0;border-top:1px solid var(--line);padding-top:9px}
+#service-recovery summary{cursor:pointer;color:var(--accent);font-size:12px;font-weight:600;width:fit-content}
+#service-recovery .recovery-list{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0 0}
+#service-recovery .card{border-radius:7px;padding:10px}
+#service-recovery .card .muted{font-size:11px;line-height:1.45}
+#squadron-feed{margin-top:14px}
+@media(min-width:1500px){#setup-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1050px){#reporting-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){#setup-grid,#reporting-controls,#service-recovery .recovery-list{grid-template-columns:1fr}#report-queue-cards .metric{font-size:20px}}
+@media(max-width:420px){#report-queue-cards{grid-template-columns:1fr}}
+
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot"><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -398,7 +439,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <details id="service-details"><summary>Service details</summary><div id="service-details-grid"></div></details>
 </section>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
-<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+<section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 <section id="flight-briefing" class="flight-shell hidden">
  <article class="card">
   <div class="flight-title"><h2>In-game plotted route</h2><span id="flight-status" class="status" role="status"></span></div>
@@ -623,7 +664,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   </article>
  </div>
 </section>
-<section class="setup-grid hidden" id="reporting-controls"></section><article class="card hidden" id="surveyor-control"><div class="eyebrow">Persistent local exploration ledger</div><h2 id="surveyor-state">—</h2><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><div class="recovery-list hidden" id="recovery-list"></div><article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
+<article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
 <div class="notice">Manage connections here. Protected credential entry and first reporting handoff confirmations use native dialogs.</div></main>
 <script>
 "use strict";
@@ -753,7 +794,7 @@ function drawActions(){
 }
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawUpdates();drawJournal();drawEngineering();announceReady()});
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawJournal();drawEngineering();announceReady()});
 const text=(el,v)=>{const next=String(v??"—");if(el.textContent!==next)el.textContent=next};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){
@@ -1072,44 +1113,76 @@ function drawHudManagement(){
  button(data.updateReady?"Restart to apply update":"Update and restart","install_update",busy||(!data.updateOffered&&!data.updateReady))]);
  grid.append(app,overlays,profile,updates);host.append(grid,feedback);
 }
+function serviceState(label){
+ return model?.services?.find(s=>s.label===label)||{label,state:"Waiting",detail:"Awaiting Scout engine",tone:"muted"};
+}
+function commsDetail(row){
+ if(row.tone==="warn")return row.detail;
+ if(row.label==="Scout Link"){
+  if(["SRV standby","On-foot standby","Vehicle standby","Awaiting ship update"].includes(row.state))
+   return "Resumes automatically with fresh ship telemetry."+ (row.detail?.includes("Last ship upload needs review.")?" Last ship upload needs review.":"");
+  if(row.state==="Stored")return "Personal ship snapshot stored.";
+  if(row.state==="Disabled")return "Optional personal ship sharing.";
+ }
+ if(row.label==="Raven Colonial"&&row.state==="Armed"&&row.detail?.includes("delivery syncing"))return "Delivery syncing with Raven.";
+ if(row.label==="Surveyor"&&row.state==="Active"&&row.detail?.includes("current system data"))return "Recording exploration; current system data pending.";
+ if(row.label==="HUD bridge"&&row.state==="Disconnected")return "HUD data link not enabled.";
+ if(row.tone==="good"){
+  const copy={"Journal":"Current session observed.","HUD bridge":row.state==="Receiving"?"HUD receipt confirmed.":"Local data ready; awaiting HUD receipt.","Squadron feed":"Verified squadron data.","Website reporting":"Activity reporting active.","Raven Colonial":"Delivery reporting armed.","Surveyor":"Recording exploration."};
+  if(copy[row.label])return copy[row.label];
+ }
+ return row.detail;
+}
+function commsCard(row,title=row.label){
+ const item=node("article","card comms-card");item.dataset.service=row.label;item.dataset.tone=row.tone;
+ const heading=node("div","comms-head"),status=node("strong","status",row.state);status.dataset.tone=row.tone;
+ heading.append(node("h2","",title),status);item.append(heading);
+ const detail=commsDetail(row);if(detail)item.append(node("p","muted",detail));
+ return item;
+}
+function commitCommsCard(host,key,sig,make){
+ const old=Array.from(host.children).find(el=>el.dataset.commsKey===key);
+ if(old?.dataset.signature===sig)return old;
+ const active=old?.contains(document.activeElement)?document.activeElement:null;
+ const selector=active?.id?"#"+active.id:active?.dataset.action?'[data-action="'+active.dataset.action+'"]':null;
+ const el=make();el.dataset.commsKey=key;el.dataset.signature=sig;
+ if(old)old.replaceWith(el);else host.append(el);
+ if(selector){const next=el.querySelector(selector);if(next&&!next.disabled)next.focus({preventScroll:true});}
+ return el;
+}
 function drawSetup(){
  const visible=current==="Connections",grid=$("setup-grid");grid.classList.toggle("hidden",!visible);if(!visible)return;
- const setup=model?.connections||{},services=model?.services||[];
- const labels=["Journal","HUD bridge","Squadron feed","Raven Colonial","Surveyor","Scout Link"];
- const rows=labels.map(label=>services.find(s=>s.label===label)||{label,state:"Waiting",detail:"Awaiting Scout engine",tone:"muted"});
- const saved=v=>v===true?"saved":v===false?"not saved":"unknown";
- const credential=setup.busy?"Checking saved token…":setup.websiteVerified===true?"Saved token: commander verified":setup.websiteSaved===true?"Saved token: present (identity not verified)":"Website token: "+saved(setup.websiteSaved);
- const hud=rows.find(s=>s.label==="HUD bridge");
+ const setup=model?.connections||{},hud=serviceState("HUD bridge");
  const button=document.querySelector('#page-actions [data-action=hud_control]');
  if(button)text(button,hud.state==="Restore pending"?"Cancel HUD restore":hud.state==="Receiving"||hud.state==="Serving"||hud.state==="Waiting"&&setup.hudConnected===true?"Disconnect HUD":"Connect HUD");
  const launch=document.querySelector('#page-actions [data-action=hud_application]');
  if(launch)text(launch,setup.hudApplicationChannel==="advanced"?"Launch Advanced HUD":"Launch HUD");
- const sig=JSON.stringify([rows,credential,setup.websiteMessage,setup.ravenSaved,setup.hudApplicationMessage,setup.hudApplicationChannel,setup.sequence,!!window.pywebview?.api?.request]);
- if(grid.dataset.signature===sig)return;grid.dataset.signature=sig;grid.replaceChildren();
- for(const row of rows){
-  const item=node("article","card setup-card");item.dataset.service=row.label;
-  const state=node("strong","status",row.state);state.dataset.tone=row.tone;
-  item.append(node("div","step",row.label),state,node("div","muted",row.detail));
-  if(row.evidence&&row.evidence!=="—")item.append(node("div","evidence","Source: "+row.evidence));
-  if(row.label==="Squadron feed"){
-   item.append(node("div","muted",credential));
-   if(setup.websiteMessage)item.append(node("div","muted",setup.websiteMessage));
-   const verify=node("button","action","Verify saved website identity");verify.id="verify-website";verify.type="button";
-   verify.disabled=setup.websiteSaved!==true||setup.busy===true||!window.pywebview?.api?.request;
-   verify.addEventListener("click",async()=>{
-    verify.disabled=true;
-    try{const ok=await window.pywebview.api.request("verify_saved_website");text($("action-status"),ok?"Identity check requested.":"Request not accepted. Try again.");}
-    catch{text($("action-status"),"Local controls unavailable.")}
-    finally{if(verify.isConnected)verify.disabled=setup.busy===true;}
-   });item.append(verify);
-  }
-  if(row.label==="Raven Colonial")item.append(node("div","muted","Delivery API key: "+saved(setup.ravenSaved)+(setup.ravenSaved===true?" (ownership not verified)":"")));
-  grid.append(item);
+ for(const label of ["Journal","HUD bridge","Squadron feed"]){
+  const row=serviceState(label),credential=setup.busy?"Checking saved identity…":setup.websiteVerified===true?"Website identity verified":setup.websiteSaved===true?"Saved identity needs verification":setup.websiteSaved===false?"Website credentials not saved":"Website identity unknown";
+  const extra=label==="Squadron feed"?[credential,setup.websiteMessage,setup.websiteSaved,setup.busy,!!window.pywebview?.api?.request]:[];
+  commitCommsCard(grid,label,JSON.stringify([row.state,row.tone,commsDetail(row),extra]),()=>{
+   const item=commsCard(row);
+   if(label==="Squadron feed"){
+    item.append(node("p","muted",credential));
+    if(setup.websiteMessage&&setup.websiteVerified!==true&&setup.websiteMessage!==credential)item.append(node("p","muted",setup.websiteMessage));
+    const verify=node("button","action","Verify saved identity");verify.id="verify-website";verify.type="button";
+    verify.disabled=setup.websiteSaved!==true||setup.busy===true||!window.pywebview?.api?.request;
+    verify.addEventListener("click",async()=>{
+     verify.disabled=true;
+     try{const ok=await window.pywebview.api.request("verify_saved_website");text($("action-status"),ok?"Identity check requested.":"Request not accepted. Try again.");}
+     catch{text($("action-status"),"Local controls unavailable.")}
+     finally{if(verify.isConnected)verify.disabled=model?.connections?.busy===true;}
+    });const bar=node("div","actionbar");bar.append(verify);item.append(bar);
+   }
+   return item;
+  });
  }
- const launcher=node("article","card setup-card");
- launcher.append(node("div","step","HUD application"),node("strong","",setup.hudApplicationMessage||"Launch status unknown"),
-  node("div","muted",setup.hudApplicationChannel==="advanced"?"Advanced HUD found. Starts or reuses the installed HUD; the bridge status is separate.":"Choose your installed stable HUD if Advanced is not installed. The bridge status is separate."));
- grid.append(launcher);
+ commitCommsCard(grid,"HUD application",JSON.stringify([setup.hudApplicationMessage,setup.hudApplicationChannel]),()=>{
+  const item=node("article","card comms-card"),heading=node("div","comms-head");
+  heading.append(node("h2","","HUD application"),node("strong","",setup.hudApplicationChannel==="advanced"?"Advanced HUD":setup.hudApplicationChannel==="stable"?"Stable HUD":"—"));
+  item.append(heading,node("p","muted",setup.hudApplicationMessage||"Launch status unknown"));
+  return item;
+ });
 }
 
 const feedNames=["Mission Control","Trade","Scout jobs","Fleet carriers","Alerts"];
@@ -1142,7 +1215,7 @@ function squadronFeedMeta(section){
 const squadronFeedFields={profitPerTon:"Profit (Cr/t, est.)",loopProfit:"Loop Profit (Cr, est.)",rewardMillions:"Reward (M Cr)",claimMine:"Assigned to Me",current:"Progress",target:"Target",updatedAt:"Updated",latestScoutAt:"Last Scouted",createdAt:"Created",callsign:"Callsign"};
 function squadronFeedFieldName(key){return Object.hasOwn(squadronFeedFields,key)?squadronFeedFields[key]:key.replace(/([A-Z])/g," $1").replace(/^./,x=>x.toUpperCase());}
 function drawFeed(){
- const visible=current==="Connections"||current==="Reporting";
+ const visible=current==="Connections";
  $("squadron-feed").classList.toggle("hidden",!visible);
  if(!visible)return;
  const state=model?.connections||{},feed=state.feed;
@@ -1178,35 +1251,54 @@ function initOperations(){
   finally{surveyorPending=false;drawOperations()}
  });
 }
+const recoveryOpen={Connections:false,Reporting:false};
+let recoveryPage=null;
+function drawRecovery(){
+ const groups={Connections:["Journal","HUD bridge","Squadron feed","Website reporting","Scout Link","Raven Colonial","Surveyor"],Reporting:["Website reporting","Scout Link","Raven Colonial"],Exploration:["Surveyor"],Navigation:["Navigation"]};
+ const host=$("service-recovery"),list=$("recovery-list"),labels=groups[current];
+ host.classList.toggle("hidden",!labels);
+ if(!labels){recoveryPage=null;return}
+ if(recoveryPage!==current){
+  recoveryPage=current;host.open=Object.hasOwn(recoveryOpen,current)?recoveryOpen[current]:true;
+  text(host.querySelector("summary"),current==="Reporting"?"Reporting details & recovery":current==="Connections"?"Connection details & recovery":"Recovery guidance");
+ }
+ // Closed details do not build evidence cards or mutate the live controls.
+ if(!host.open){if(list.childElementCount)list.replaceChildren();list.dataset.signature="";return}
+ const rows=(model?.services||[]).filter(s=>labels.includes(s.label));
+ const signature=JSON.stringify(rows);if(list.dataset.signature===signature)return;list.dataset.signature=signature;list.replaceChildren();
+ for(const s of rows){
+  const card=node("article","card");card.append(node("strong","",s.label+" · "+s.state),node("p","muted",s.detail||""),node("p","muted",s.recovery||""));
+  if(s.evidence&&s.evidence!=="—")card.append(node("p","evidence","Source: "+s.evidence));list.append(card);
+ }
+}
+$("service-recovery").addEventListener("toggle",()=>{
+ if(current===recoveryPage&&Object.hasOwn(recoveryOpen,current))recoveryOpen[current]=$("service-recovery").open;
+ drawRecovery();
+});
 function drawOperations(){
  const m=model||{},state=m.controls||{},visible=current==="Exploration"||current==="Connections",button=$("surveyor-toggle");
  $("surveyor-control").classList.toggle("hidden",!visible);
  if(visible){
-  text($("surveyor-state"),state.surveyorBusy?"Transition in progress":state.surveyorRestoring?"Starting automatically · waiting for current journal":typeof state.surveyorActive!=="boolean"?"Waiting for engine":state.surveyorActive?"Persistent ledger enabled":state.surveyorImportRequired?"Existing EDMC ledger requires import confirmation":"Persistent ledger paused or not enabled");
-  text(button,state.surveyorRestoring?"Pause automatic Surveyor":state.surveyorActive?"Pause persistent Surveyor":state.surveyorImportRequired?"Import and enable Surveyor":"Enable persistent Surveyor");
+  const row=serviceState("Surveyor"),status=$("surveyor-service-state");
+  text(status,row.state);status.dataset.tone=row.tone;
+  text($("surveyor-state"),state.surveyorBusy?"Transition in progress":state.surveyorRestoring?"Starting automatically · waiting for current journal":typeof state.surveyorActive!=="boolean"?"Waiting for engine":state.surveyorActive?commsDetail(row):state.surveyorImportRequired?"Existing EDMC ledger requires import confirmation":"Persistent ledger paused or not enabled");
+  text(button,state.surveyorRestoring?"Pause automatic Surveyor":state.surveyorActive?"Pause Surveyor":state.surveyorImportRequired?"Import and enable Surveyor":"Enable Surveyor");
   button.disabled=surveyorPending||state.surveyorBusy===true||(!state.surveyorRestoring&&state.surveyorAvailable!==true)||typeof state.surveyorActive!=="boolean"||!window.pywebview?.api?.request;
  }
- drawReportingControls();
- const list=$("recovery-list"),groups={Connections:["Journal","HUD bridge","Squadron feed","Raven Colonial"],Reporting:["Website reporting","Raven Colonial","Scout Link"],Exploration:["Surveyor"],Navigation:["Navigation"]};
- const rows=(m.services||[]).filter(s=>(groups[current]||[]).includes(s.label));
- list.classList.toggle("hidden",!groups[current]);
- const signature=JSON.stringify(rows);if(list.dataset.signature===signature)return;list.dataset.signature=signature;list.replaceChildren();
- for(const s of rows){const card=node("article","card");card.append(node("strong","",s.label+" · "+s.state),node("p","muted",s.recovery));if(s.evidence&&s.evidence!=="—")card.append(node("p","evidence","Source evidence: "+s.evidence));list.append(card)}
+ drawReportingControls();drawRecovery();
 }
 let connectionRequestUntil=0,connectionFeedback="";
 function drawReportingControls(){
  const host=$("reporting-controls"),visible=current==="Connections"||current==="Reporting";
- host.classList.toggle("hidden",!visible);if(!visible)return;
- const state=model?.controls||{},setup=model?.connections||{},services=model?.services||[];
- const service=name=>services.find(x=>x.label===name)?.state||"Waiting";
+ host.classList.toggle("hidden",!visible);const feedback=$("reporting-feedback");
+ feedback.classList.toggle("hidden",!visible||!connectionFeedback);if(!visible)return;text(feedback,connectionFeedback);
+ const state=model?.controls||{},setup=model?.connections||{};
  const busy=performance.now()<connectionRequestUntil||state.websiteBusy===true;
  const blocked=["draining","installing"].includes(model?.updates?.phase);
- const values=[state,setup.websiteSaved,setup.ravenSaved,service("Website reporting"),service("Raven Colonial"),service("Scout Link"),busy,blocked,connectionFeedback,!!window.pywebview?.api?.request];
- const sig=JSON.stringify(values);if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();
- function panel(title,status){const box=node("article","card");box.append(node("h2","",title),node("p","muted",status));return box}
- function button(label,action,disabled){
-  const b=node("button","action",label);b.type="button";b.dataset.action=action;
-  b.disabled=disabled||blocked||busy||!window.pywebview?.api?.request;
+ const api=!!window.pywebview?.api?.request;
+ function button(label,action,disabled,primary=false){
+  const b=node("button","action"+(primary?" primary":""),label);b.type="button";b.dataset.action=action;
+  b.disabled=disabled||blocked||busy||!api;
   b.addEventListener("click",async()=>{
    if(b.disabled)return;
    connectionRequestUntil=performance.now()+4000;connectionFeedback="Request sent to Scout.";drawReportingControls();
@@ -1216,21 +1308,39 @@ function drawReportingControls(){
   });return b;
  }
  function row(box,buttons){const bar=node("div","actionbar");bar.append(...buttons);box.append(bar)}
- const website=panel("Website reporting",state.websiteRestoring?"Restoring after restart · waiting for current journal":service("Website reporting")+" · Scout Link: "+service("Scout Link"));
- if(state.websiteOwned||state.websiteRestoring){
-  const buttons=[button("Stop reporting","reporting_stop",false)];
-  if(state.websiteOwned&&state.scoutLinkAvailable===true)buttons.unshift(button(state.scoutLinkEnabled?"Disable Scout Link":"Enable Scout Link",state.scoutLinkEnabled?"scout_link_off":"scout_link_on",false));
-  row(website,buttons);
- }else{
-  row(website,[button("Start reporting + Scout Link","reporting_start_share",state.websiteCapable!==true||setup.websiteSaved!==true),
-   button("Start reporting only","reporting_start",state.websiteCapable!==true||setup.websiteSaved!==true)]);
+ function lane(label,title,deps,fn){
+  const service=serviceState(label);
+  return commitCommsCard(host,label,JSON.stringify([service.state,service.tone,commsDetail(service),busy,blocked,api,deps]),()=>{
+   const box=commsCard(service,title);fn(box,service);return box;
+  });
  }
- const raven=panel("Raven delivery reporting",service("Raven Colonial"));
- if(state.ravenOwned||service("Raven Colonial")==="Restoring")row(raven,[button("Stop and drain","raven_stop",false)]);
- else row(raven,[button("Start Raven reporting","raven_start",state.ravenCapable!==true||setup.ravenSaved!==true)]);
- host.append(website,raven);
- if(connectionFeedback){const feedback=node("p","action-status",connectionFeedback);feedback.setAttribute("role","status");host.append(feedback)}
+ lane("Website reporting","Website activity",[state.websiteRestoring,state.websiteOwned,state.websiteCapable,setup.websiteSaved],box=>{
+  if(state.websiteOwned===true||state.websiteRestoring===true)row(box,[button("Stop reporting","reporting_stop",false)]);
+  else row(box,[button("Start reporting + Scout Link","reporting_start_share",state.websiteCapable!==true||setup.websiteSaved!==true,true),
+    button("Start reporting only","reporting_start",state.websiteCapable!==true||setup.websiteSaved!==true)]);
+ });
+ lane("Scout Link","Scout Link",[state.websiteOwned,state.websiteCapable,state.scoutLinkAvailable,state.scoutLinkEnabled],box=>{
+  if(state.websiteOwned===true&&state.scoutLinkAvailable===true)
+   row(box,[button(state.scoutLinkEnabled===true?"Disable Scout Link":"Enable Scout Link",state.scoutLinkEnabled===true?"scout_link_off":"scout_link_on",false,state.scoutLinkEnabled!==true)]);
+  else if(state.websiteOwned===false&&state.websiteCapable===true)box.append(node("p","muted","Enable with website reporting."));
+ });
+ lane("Raven Colonial","Raven delivery reporting",[state.ravenOwned,state.ravenCapable,setup.ravenSaved],(box,service)=>{
+  if(state.ravenOwned===true||service.state==="Restoring")row(box,[button("Stop and drain","raven_stop",false)]);
+  else {
+   if(setup.ravenSaved===false)box.append(node("p","muted","Delivery key not saved. Open Raven credentials."));
+   row(box,[button("Start Raven reporting","raven_start",state.ravenCapable!==true||setup.ravenSaved!==true,true)]);
+  }
+ });
 }
+function drawReportQueue(){
+ const host=$("report-queue"),visible=current==="Reporting";host.classList.toggle("hidden",!visible);if(!visible)return;
+ const m=model||{},q=m.queue||{};
+ text($("report-queue-note"),m.reportDetail||"Local outbox not yet available");
+ cards($("report-queue-cards"),[["Pending",q.pending??"—"],["Needs review",q.review??"—"],["Acknowledged",q.acknowledged??"—"]]);
+ const review=$("report-queue-cards").querySelector('[data-row-name="Needs review"]');
+ review?.classList.toggle("queue-attention",typeof q.review==="string"&&/^\d[\d,]*$/.test(q.review)&&Number(q.review.replaceAll(",",""))>0);
+}
+
 let pendingUpdate=null;
 function drawUpdates(){
  const visible=current==="Settings",u=model?.updates||{},api=window.pywebview?.api?.request;
@@ -2507,16 +2617,17 @@ $("eng-editor").addEventListener("submit",event=>{
 
 function draw(){
  const m=model||{};
+ $("other").dataset.page=current;
  text($("health"),m.health||"WAITING FOR ENGINE");text($("build-label"),m.build);
  const color=m.tone==="good"?"var(--good)":m.tone==="warn"?"var(--warn)":"var(--muted)";
  if($("health").style.color!==color)$("health").style.color=color;
  // Keep only the newest model; a hidden Dashboard does not rebuild its
  // cards. Render it immediately on return and clear it on loss of freshness.
  if(current==="Dashboard"||!model)drawDashboard(m);
- const rows=current==="Connections"?[]:current==="Reporting"?Object.entries(m.queue||{}).map(([k,v])=>[({pending:"Pending",review:"Requires review",acknowledged:"Acknowledged"})[k]||k,v,m.reportDetail]):current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Mongrel destination","Mongrel next waypoint","Mongrel remaining","Mongrel completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
+ const rows=current==="Connections"||current==="Reporting"?[]:current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Mongrel destination","Mongrel next waypoint","Mongrel remaining","Mongrel completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
  cards($("page-cards"),rows);
  text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
- syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();
+ syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
 for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{const before=current;current=p;if(p==="Engineering"&&before!==p){engLastOpen=performance.now();engSend("open")}if(before==="Engineering"&&p!==before){engLastClose=performance.now();engSend("close")}for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
