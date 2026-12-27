@@ -93,6 +93,120 @@ def check_overlay_layout(browser):
         page.close()
     print("Four actual Studio previews: 300/360/500px fit, qualified graphics and offline clearing passed.")
 
+def check_mfd_shell(browser):
+    """Real MFD geometry, explicit focus/return and saved placement authority."""
+    page=browser.new_page(viewport={"width":390,"height":844},has_touch=True)
+    page.set_default_timeout(8000)
+    errors=[]
+    page.on("pageerror",lambda exc:errors.append(str(exc)))
+    html=HTML.replace("pollState();setInterval(pollState,1000);",
+        "window.mfdTest={fixture(next,report){state=next;dataReport=report;renderFlightLink(state)},layout(){return JSON.stringify(dataLayout)}};")
+    page.route("**/*",lambda route:route.fulfill(content_type="text/html",body=html)
+               if route.request.resource_type=="document" else route.abort())
+    page.goto("http://localhost:43858/")
+    page.evaluate("""()=>{
+      document.querySelector("#pair").style.display="none";
+      window.fetch=async()=>({ok:true,json:async()=>({ok:true})});
+      const system={name:"NGC 2546 Sector UZ-G d10-16",address:"123"};
+      window.mfdTest.fixture({connected:true,profile:"navigation",scout:{
+        system,ship:{name:"Fixture long range ship",type:"Caspian Explorer"},
+        navigation:{active:true,destination:"Diaba",nextSystem:"Next star",remainingTargets:12}}},
+        {address:"123",name:system.name,status:"available",fetchedAt:Date.now()/1000,
+         data:{...system,security:"High",population:12000000,updatedAt:new Date().toISOString(),
+         factions:[],stations:[],bodies:[]}});
+    }""")
+    page.tap("#dataTabButton")
+    assert page.locator("#dataTitleSystem").inner_text()=="SYSTEM DIRECTORY"
+    assert page.locator("#dataAuto").inner_text()=="AUTO · ROUTE"
+    assert page.locator("#dataAuto").get_attribute("aria-pressed")=="true"
+    assert "ROUTE STATUS" in page.locator("#dataOps").inner_text()
+
+    def geometry():
+        return page.evaluate("""()=>{
+          const g=document.querySelector('#dataGrid'),r=g.getBoundingClientRect();
+          const panels=[...g.querySelectorAll(':scope>.data-panel')].filter(e=>getComputedStyle(e).display!=='none')
+           .map(e=>{const b=e.getBoundingClientRect();return {id:e.id,left:b.left,right:b.right,top:b.top,bottom:b.bottom,
+             header:e.querySelector('.data-panel-head').scrollWidth<=e.querySelector('.data-panel-head').clientWidth+1,
+             actions:[...e.querySelectorAll('.data-panel-actions button')].filter(n=>getComputedStyle(n).display!=='none')
+               .every(n=>{const z=n.getBoundingClientRect();return z.width>=44&&z.height>=44&&z.left>=b.left&&z.right<=b.right})}});
+          return {mode:getComputedStyle(g).display,left:r.left,right:r.right,scrollWidth:g.scrollWidth,clientWidth:g.clientWidth,
+             doc:document.documentElement.scrollWidth,panels};
+        }""")
+    screenshots=ROOT/"hud-profile-screenshots"
+    screenshots.mkdir(exist_ok=True)
+    original=page.evaluate("mfdTest.layout()")
+    keys=["dataPanelSystem","dataPanelTarget","dataPanelContact","dataPanelOps"]
+    for width,height in [(320,768),(390,844),(768,1024),(1024,768)]:
+        page.set_viewport_size({"width":width,"height":height})
+        g=geometry()
+        assert g["scrollWidth"]<=g["clientWidth"]+1 and g["doc"]<=width+1,g
+        assert all(p["header"] and p["actions"] for p in g["panels"]),g
+        assert len(g["panels"])==4,g
+        # Avoid mid-word wrapping in both directory and the manual task tabs.
+        split=page.locator("#dataNativeSystem .data-section-tabs button,#dataShip,#dataExplore,#dataRoute,#dataCargo").evaluate_all(
+            """els=>els.flatMap(e=>{const r=document.createRange();r.selectNodeContents(e);
+            const lines=[...r.getClientRects()].filter(b=>b.width>0).length;
+            return lines===1&&e.scrollWidth<=e.clientWidth+1?[]:[{id:e.id,lines,scroll:e.scrollWidth,width:e.clientWidth}]})""")
+        assert not split,(width,split,g)
+        if width<=620:
+            assert g["mode"]=="flex",g
+            assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="auto"
+            assert page.locator("#dataNativeSystem").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="auto"
+            ordered=sorted(g["panels"],key=lambda p:p["top"])
+            assert [p["id"] for p in ordered]==keys,g
+            assert max(p["left"] for p in ordered)-min(p["left"] for p in ordered)<2,g
+            assert all(b["top"]>=a["bottom"]-1 for a,b in zip(ordered,ordered[1:])),g
+            # Sparse fixtures should not occupy an entire tall viewport.
+            assert ordered[0]["bottom"]-ordered[0]["top"]<=320,g
+        else:
+            assert g["mode"]=="grid",g
+            assert page.locator("#dataTarget").evaluate("e=>getComputedStyle(e).overscrollBehaviorY")=="contain"
+            a,b,c,d=g["panels"]
+            assert abs(a["top"]-b["top"])<2 and abs(c["top"]-d["top"])<2 and b["left"]>a["left"] and d["left"]>c["left"],g
+        assert page.evaluate("mfdTest.layout()")==original
+        page.screenshot(path=str(screenshots/f"mfd-shell-{width}.png"))
+
+    page.set_viewport_size({"width":390,"height":844})
+    page.locator("#dataExpandOps").scroll_into_view_if_needed()
+    prior=page.locator("#dataGrid").evaluate("e=>e.scrollTop")
+    assert prior>0
+    page.tap("#dataExpandOps")
+    assert page.locator("#dataExpandOps").inner_text()=="RETURN"
+    assert page.locator("#dataExpandOps").get_attribute("aria-pressed")=="true"
+    assert page.locator("#dataHideOps").is_hidden()
+    assert [p["id"] for p in geometry()["panels"]]==["dataPanelOps"]
+    assert page.locator("#dataGrid").evaluate("e=>e.scrollTop")==0
+    page.tap("#dataExpandOps")
+    assert page.locator("#dataExpandOps").inner_text()=="FOCUS"
+    assert page.locator("#dataGrid").evaluate("e=>e.scrollTop")>=prior-2
+    assert page.evaluate("mfdTest.layout()")==original
+    # Explicit hide and primary selection still use the existing layout model.
+    page.locator("#dataHideContact").scroll_into_view_if_needed()
+    page.tap("#dataHideContact")
+    page.tap("#dataLayoutOpen")
+    page.select_option("#dataPrimary","Target")
+    page.tap("#dataLayoutClose")
+    assert page.locator("#dataPanelContact").is_hidden()
+    g=geometry()
+    assert sorted(g["panels"],key=lambda p:p["top"])[0]["id"]=="dataPanelTarget"
+    custom=page.evaluate("mfdTest.layout()")
+    page.set_viewport_size({"width":1024,"height":768})
+    g=geometry()
+    target=next(p for p in g["panels"] if p["id"]=="dataPanelTarget")
+    system=next(p for p in g["panels"] if p["id"]=="dataPanelSystem")
+    assert target["left"]<system["left"] and target["bottom"]>system["bottom"],g
+    assert page.evaluate("mfdTest.layout()")==custom
+    # The layout action names follow a module that has been reassigned.
+    page.tap("#dataLayoutOpen")
+    page.select_option("#dataModuleOps","materials")
+    page.tap("#dataLayoutClose")
+    assert "MATERIAL" in page.locator("#dataTitleOps").inner_text()
+    assert "Material" in page.locator("#dataExpandOps").get_attribute("aria-label")
+    assert "Material" in page.locator("#dataHideOps").get_attribute("aria-label")
+    assert not errors,errors
+    page.close()
+    print("MFD shell: 320/390 phone stack, 768/1024 quadrants, 44px actions, auto mode, focus/return scroll, saved-order and dynamic module names passed.")
+
 def check():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
@@ -434,6 +548,7 @@ def check():
         print("Odyssey preset: touch filters, independent stock, stable DOM, responsive geometry and review clearing passed.")
         assert not errors, errors
         check_overlay_layout(browser)
+        check_mfd_shell(browser)
         browser.close()
         print("Synthetic tablet orientations, touch targets, local actions and disclosure state passed")
 
