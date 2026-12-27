@@ -24,6 +24,8 @@ on:
       - 'scripts/test-overlay-studio-editor.py'
       - 'scripts/test-overlay-studio-runtime.py'
       - 'scripts/test-overlay-unified-preview.py'
+      - 'scripts/overlay_sustained_probe.py'
+      - 'scripts/test-overlay-sustained-probe.py'
       - 'scripts/test-overlay-renderer-health.py'
       - 'scripts/test-overlay-takeover-evidence.py'
       - 'scripts/test-overlay-scout-intel-preview.py'
@@ -142,10 +144,12 @@ jobs:
         run: |
           python scripts/test-overlay-studio-runtime.py
           if ($LASTEXITCODE -ne 0) { throw "Overlay Studio runtime qualification failed" }
-      - name: Qualify six cross-mode native windows and sample renderer resources
+      - name: Verify sustained probe measurement and health accounting
+        run: python scripts/test-overlay-sustained-probe.py
+      - name: Qualify ten cross-mode native windows and sustained renderer resources
         shell: pwsh
         run: |
-          python scripts/test-overlay-unified-preview.py
+          python scripts/test-overlay-unified-preview.py --sustained-resource-report overlay-sustained-resource-report.json
           if ($LASTEXITCODE -ne 0) { throw "Unified preview qualification failed" }
       - name: Verify exact navigation takeover evidence policy
         run: python scripts/test-overlay-takeover-evidence.py
@@ -162,4 +166,5 @@ jobs:
             overlay-qt-report.json
             overlay-qt-stream-report.json
             overlay-qt-three-panel-report.json
+            overlay-sustained-resource-report.json
           if-no-files-found: ignore
