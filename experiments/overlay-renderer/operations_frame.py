@@ -5,6 +5,7 @@ from logistics_frame import display_label
 from commodity_labels import commodity_display
 from mining_frame import number
 from survey_frame import observed_time
+from foot_mission_frame import sanitize_foot_missions
 
 MAX=9007199254740991
 STATES=("CURRENT","STALE / UNVERIFIED","SAVED / UNVERIFIED")
@@ -79,7 +80,9 @@ def sanitize(value,connected,kind):
     result.update(text_fields(row,"generatedAt filter"))
     return result
 
-def sanitize_mission(value,connected): return sanitize(value,connected,"mission")
+def sanitize_mission(value,connected):
+    if mapping(value).get("mode")=="FOOT":return sanitize_foot_missions(value,connected)
+    return sanitize(value,connected,"mission")
 def sanitize_trade(value,connected): return sanitize(value,connected,"trade")
 
 def operations_frame(snapshot,*,connected,age,mission_filter="all",trade_selection=None,now=None):

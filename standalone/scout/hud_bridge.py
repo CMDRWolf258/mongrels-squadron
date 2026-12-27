@@ -376,6 +376,23 @@ def project_state(snapshot,session):
     if status is not None:
         ship["shieldsUp"]=status.get("shieldsUp")
         status["systemAddress"]=system["address"]
+    footprint=foot_backpack_view(snapshot,status)
+    # Foot mission rows already contain only display fields. Do not publish
+    # even exact tagged quantities without qualified current on-foot inventory.
+    foot_missions=snapshot.get("footMissions")
+    if isinstance(foot_missions,dict):
+        foot_missions={k:foot_missions[k] for k in ("state","observedAt","currentSystem","fullBoard","activeCount","otherCount","rowsOmitted","backpackObservedAt","rows","latestOutcome") if k in foot_missions}
+        qualified=footprint is not None and footprint.get("observedAt")==foot_missions.get("backpackObservedAt")
+        if not qualified:foot_missions.pop("backpackObservedAt",None)
+        if isinstance(foot_missions.get("rows"),list):
+            allowed=("name","faction","destinationSystem","destinationStation","destinationSettlement","target","targetType","targetCount","expiry","delivery")
+            if qualified:allowed+=("taggedCarried",)
+            foot_missions["rows"]=[{k:r[k] for k in allowed if k in r} for r in foot_missions["rows"] if isinstance(r,dict)]
+            for r in foot_missions["rows"]:
+                if isinstance(r.get("delivery"),dict):
+                    r["delivery"]={k:r["delivery"][k] for k in ("required","delivered") if k in r["delivery"]}
+        if isinstance(foot_missions.get("latestOutcome"),dict):
+            foot_missions["latestOutcome"]={k:foot_missions["latestOutcome"][k] for k in ("name","outcome","observedAt") if k in foot_missions["latestOutcome"]}
     return {"source":"standalone-scout-hud-compatibility","sessionId":session,
             "bridgeVersion":1,"pluginVersion":"","commander":dev["commander"],
             "updatedAt":dev["observedAt"],"system":{"name":system["name"],"address":system["address"],
@@ -386,7 +403,7 @@ def project_state(snapshot,session):
             "target":project_target(hud.get("target"),system),
             "axEquipment":ax_equipment_view(snapshot,ship,status),
             "footEquipment":foot_equipment_view(snapshot,status),
-            "footBackpack":foot_backpack_view(snapshot,status),
+            "footBackpack":footprint,"footMissions":foot_missions,
             "journalSystem":project_system(hud.get("journalSystem"),system),
             "journalFacilities":[row for row in hud.get("journalFacilities",[])[:24]
                 if row.get("address")==system.get("address") and row.get("system")==system.get("name")],
@@ -394,7 +411,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","footEquipment","footBackpack","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","footEquipment","footBackpack","footMissions","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):

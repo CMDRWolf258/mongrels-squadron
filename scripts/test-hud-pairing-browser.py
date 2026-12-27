@@ -410,6 +410,7 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return document.getElementById('axEquipmentShip').textContent==='Waiting for ship fittings' && document.getElementById('axEquipmentGroups').textContent===''")
         with app.lock:app.snapshot.connected=False
         wait("return document.getElementById('axEquipmentShip').textContent==='Scout disconnected'")
+        assert execute("return document.getElementById('footMissionsRows').textContent===''")
         poll_once(snapshot)
         execute("document.getElementById('combatButton').click()")
         wait("return document.getElementById('axEquipmentCard').classList.contains('hidden') && !document.getElementById('combatLoadoutCard').classList.contains('hidden')")
@@ -422,7 +423,7 @@ with tempfile.TemporaryDirectory() as tmp:
             "bodyName":"Fixture body with long surface designation","latitude":-12.34,"longitude":56.78,
             "onFootStatus":{"oxygen":0.25,"health":0.9,"temperatureKelvin":280.5,"gravityG":0.45,"selectedWeapon":"Karma fixture"}}
         foot_snapshot={**snapshot,"source":"standalone-scout-hud-compatibility",
-            "supportedCapabilities":["footEquipment","footBackpack"],"status":foot_status,
+            "supportedCapabilities":["footEquipment","footBackpack","footMissions"],"status":foot_status,
             "footEquipment":{"name":"Fixture long loadout name","observedAt":stamp,
                 "suit":{"slot":"Suit","name":"Maverick","grade":3,"mods":["Extra Backpack Capacity"]},
                 "weapons":[{"slot":"Primary 1","name":"Karma fixture","grade":2,"mods":None}]},
@@ -430,10 +431,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 for k,n,m in (("asset",4,0),("good",2,1),("data",0,0),("consumable",1,0))],
                 "items":[{"category":"asset","name":"Graphene","count":4,"missionCount":0},
                          {"category":"good","name":"Long settlement mission specimen with an extended identifying label","count":2,"missionCount":1},
-                         {"category":"consumable","name":"Energy cell","count":1,"missionCount":0}],"itemsOmitted":0}}
+                         {"category":"consumable","name":"Energy cell","count":1,"missionCount":0}],"itemsOmitted":0},
+                    "footMissions":{"state":"OBSERVED","currentSystem":"Sol","observedAt":stamp,"fullBoard":True,"activeCount":1,"otherCount":1,"rowsOmitted":0,"backpackObservedAt":stamp,
+                       "rows":[{"name":"Recover specimen from research settlement","destinationSystem":"Sol","destinationSettlement":"Extended Research and Development Settlement","taggedCarried":1}],"latestOutcome":{"name":"Previous assignment","observedAt":stamp,"outcome":"MissionCompleted"}}}
         poll_once(foot_snapshot)
         execute("document.getElementById('onfootButton').click()")
         wait("return !document.getElementById('onfootPanel').classList.contains('hidden') && document.getElementById('footBackpackTotal').textContent==='7 carried'")
+        wait("return document.getElementById('footMissionsRows').textContent.includes('1 mission-tagged carried (not completion)')")
         assert execute("return document.getElementById('footOxygen').textContent")=="25%"
         assert execute("return document.getElementById('footHealth').textContent")=="90%"
         assert execute("return document.getElementById('footEquipmentRows').textContent.includes('Extra Backpack Capacity') && document.getElementById('footEquipmentRows').textContent.includes('Modifications unverified')")
@@ -442,7 +446,7 @@ with tempfile.TemporaryDirectory() as tmp:
             wait("return window.innerWidth <= "+str(width+2))
             assert execute("return document.documentElement.scrollWidth<=innerWidth+1 && [...document.querySelectorAll('#onfootPanel .card')].every(e=>e.scrollWidth<=e.clientWidth+1)")
             assert execute("return [...document.querySelectorAll('#onfootPanel button')].every(b=>b.getBoundingClientRect().height>=44)")
-        for button,key in (("footStatusOptions","own"),("footEquipmentOptions","targetLoadout"),("footBackpackOptions","cargo")):
+        for button,key in (("footStatusOptions","own"),("footEquipmentOptions","targetLoadout"),("footMissionsOptions","mission"),("footBackpackOptions","cargo")):
             execute("document.getElementById('overlayOptions').open=false")
             execute("document.getElementById("+json.dumps(button)+").click()")
             wait("return document.getElementById('overlayOptions').open && document.activeElement.getAttribute('data-advanced-visible')==="+json.dumps(key))
@@ -458,8 +462,10 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return document.getElementById('footBackpackTotal').textContent==='0 carried' && document.getElementById('footBackpackRows').textContent.includes('confirmed empty')")
         poll_once({**foot_snapshot,"status":{**foot_status,"onFoot":False,"flags2":0}})
         wait("return document.getElementById('footVitalsDetails').classList.contains('hidden') && document.getElementById('footBackpackRows').textContent==='' && document.getElementById('footEquipmentRows').textContent===''")
+        wait("return document.getElementById('footMissionsTotal').textContent==='1 identified active' && !document.getElementById('footMissionsRows').textContent.includes('mission-tagged carried')")
         with app.lock:app.snapshot.connected=False
         wait("return document.getElementById('footBackpackTotal').textContent==='Scout disconnected'")
+        assert execute("return document.getElementById('footMissionsRows').textContent===''")
         poll_once(snapshot)
         execute("document.getElementById('combatButton').click()")
         wait("return document.getElementById('onfootPanel').classList.contains('hidden') && !document.getElementById('combatLoadoutCard').classList.contains('hidden')")

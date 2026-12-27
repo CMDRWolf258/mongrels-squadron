@@ -197,6 +197,9 @@ def main():
                    for i,(key,cls) in enumerate((("cargo",CargoPanel),("miningSession",MiningSessionPanel)),1) if enabled(key)]
     if operations_enabled:
         from qt_live_operations import MissionPanel,TradePanel
+        if unified and studio_profile=="onfoot":
+            from qt_live_foot_missions import FootMissionPanel
+            MissionPanel=FootMissionPanel
         operations=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                     for i,(key,cls) in enumerate((("mission",MissionPanel),("trade",TradePanel)),1) if enabled(key)]
     if intel_enabled:

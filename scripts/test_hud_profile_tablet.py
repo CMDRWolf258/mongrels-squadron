@@ -244,7 +244,7 @@ with TemporaryDirectory() as tmp:
             stamp=datetime.now(timezone.utc).isoformat()
             with app.lock:
                 app.snapshot.data={**scout,"source":"standalone-scout-hud-compatibility",
-                    "supportedCapabilities":["footEquipment","footBackpack"],
+                    "supportedCapabilities":["footEquipment","footBackpack","footMissions"],
                     "status":{"timestamp":stamp,"association":"current_journal_session","systemAddress":12345,
                         "flags":(1<<21)|(1<<22),"flags2":1|(1<<4)|(1<<6),"onFoot":True,"bodyName":"Fixture A 1",
                         "latitude":-20.12345,"longitude":50.12345,"onFootStatus":{"health":.9,"oxygen":.25,"temperatureKelvin":280.5,"gravityG":.5}},
@@ -256,17 +256,20 @@ with TemporaryDirectory() as tmp:
                         "items":[{"category":"asset","name":"Graphene","count":14,"missionCount":0},
                                  {"category":"good","name":"Long settlement mission specimen with extended identifying label","count":12345,"missionCount":2},
                                  {"category":"data","name":"Settlement Defence Plans","count":4,"missionCount":1},
-                                 {"category":"consumable","name":"Energy cell","count":4,"missionCount":0}],"itemsOmitted":0}}
+                                 {"category":"consumable","name":"Energy cell","count":4,"missionCount":0}],"itemsOmitted":0},
+                    "footMissions":{"state":"OBSERVED","currentSystem":system,"observedAt":stamp,"fullBoard":True,"activeCount":1,"otherCount":1,"rowsOmitted":0,"backpackObservedAt":stamp,
+                       "rows":[{"name":"Recover specimen from research settlement","destinationSystem":system,"destinationSettlement":"Extended Research and Development Settlement","taggedCarried":1}],"latestOutcome":{"name":"Previous assignment","observedAt":stamp,"outcome":"MissionCompleted"}}}
             page.locator("#onfootButton").click()
             page.wait_for_function("document.getElementById('footBackpackRows').textContent.includes('Long settlement mission specimen')")
+            page.wait_for_function("document.getElementById('footMissionsRows').textContent.includes('1 mission-tagged carried')")
             assert page.locator("#footHealth").inner_text()=="90%"
             assert page.locator("#footOxygen").inner_text()=="25%"
             assert page.locator("#footBackpackTotal").inner_text()=="12,367 carried"
-            assert page.locator("#onfootPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)")==["footStatusCard","footEquipmentCard","footBackpackCard"]
+            assert page.locator("#onfootPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)")==["footStatusCard","footEquipmentCard","footBackpackCard","footMissionsCard"]
             for width in WIDTHS:
                 page.set_viewport_size({"width":width,"height":1024})
                 assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1")
-                for id in ("footStatusCard","footEquipmentCard","footBackpackCard"):
+                for id in ("footStatusCard","footEquipmentCard","footBackpackCard","footMissionsCard"):
                     card=page.locator("#"+id)
                     assert card.is_visible() and card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
                     if SCREENSHOTS:card.screenshot(path=str(SCREENSHOTS/f"onfoot-{id}-{width}.png"))

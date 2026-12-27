@@ -595,6 +595,10 @@ with TemporaryDirectory() as temp:
         replay=reader.poll()["activeFootLoadout"]
         assert replay["name"]=="Settlement operations" and replay["weapons"][0]["slot"]=="Secondary"
         assert JournalReader(journal_root).poll()["activeFootLoadout"]==replay
+        append_foot(3,"MissionAccepted",MissionID=987654321234,Name="Mission_Collect",LocalisedName="Recover building schematic",
+                    DestinationSystem="Diaba",DestinationSettlement="Fixture research settlement")
+        append_foot(3,"MissionAccepted",MissionID=987654321235,Name="Mission_Delivery",LocalisedName="Other mission",DestinationStation="Port")
+        append_foot(3,"Missions",Active=[{"MissionID":987654321234},{"MissionID":987654321235}])
         # Current backpack is independently verified; locker-only quantities
         # and mission IDs never cross the regular compatibility projection.
         empty={"Components":[],"Items":[],"Data":[],"Consumables":[]}
@@ -603,8 +607,14 @@ with TemporaryDirectory() as temp:
         append_foot(5,"Backpack",**{**empty,"Components":[{"Name":"graphene","Count":2}],
              "Items":[{"Name":"buildingschematic","Count":1,"MissionID":987654321234}],
              "Data":[{"Name":"accidentlogs","Count":3}],"Consumables":[{"Name":"energycell","Count":4}]})
-        inventory=reader.poll()["odysseyInventory"]
+        mission_snapshot=reader.poll();inventory=mission_snapshot["odysseyInventory"]
         assert inventory["backpack"]["status"]=="ready"
+        foot_missions=mission_snapshot["footMissions"]
+        assert foot_missions["activeCount"]==1 and foot_missions["otherCount"]==1 and foot_missions["fullBoard"]
+        assert foot_missions["rows"][0]["taggedCarried"]==1 and foot_missions["rows"][0]["destinationSettlement"]=="Fixture research settlement"
+        assert "987654321234" not in json.dumps(foot_missions)
+        current["footMissions"]=foot_missions
+        assert "footMissions" not in json.dumps(project(current))
         current["odysseyInventory"]=inventory
         backpack=project_state(current,"foot-parity")["footBackpack"]
         assert backpack["totals"]==[
@@ -614,6 +624,12 @@ with TemporaryDirectory() as temp:
         assert all(not token in json.dumps(backpack) for token in ("Private locker row","987654321234","locker","MissionID"))
         assert "footBackpack" not in json.dumps(project(current)) and "odysseyInventory" not in json.dumps(project(current))
         assert "odysseyInventory" not in project_state(current,"foot-parity")
+        foot_compat=project_state(current,"foot-parity")["footMissions"]
+        assert foot_compat["rows"][0]["taggedCarried"]==1
+        bad={**current,"footMissions":{**foot_missions,"privateId":987654321234,"rows":[{**foot_missions["rows"][0],"id":987654321234}]}}
+        assert "987654321234" not in json.dumps(project_state(bad,"foot-parity")["footMissions"])
+        assert "taggedCarried" not in project_state({**current,"odysseyInventory":None},"foot-parity")["footMissions"]["rows"][0]
+        assert "footMissions" in project_state(current,"foot-parity")["supportedCapabilities"]
         from hud_bridge import HudBridge
         from urllib.request import urlopen
         backpack_bridge=HudBridge(port=0);url=backpack_bridge.start()
