@@ -19,7 +19,7 @@ from types import SimpleNamespace
 # Source-only runner and the Windows packager share the Scout mailbox contract.
 if not getattr(sys,"frozen",False):
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"standalone"/"scout"))
-from hud_desktop import HudEndpoint,management_root
+from hud_desktop import HudEndpoint,management_root,PROFILES as DESKTOP_PROFILES
 import mongrel_hud as hud
 from hud_candidate_controls import (CandidateControls,CandidateSupervisor,desktop_card,desktop_button,desktop_label,
     DESKTOP_BG,DESKTOP_CARD,DESKTOP_MUTED,DESKTOP_ACCENT)
@@ -417,7 +417,7 @@ class CandidateHud(hud.MongrelHudApp):
             studio_launching=bool(controls.editor_worker and controls.editor_worker.is_alive())
             studio_message=controls.editor_status[:180]
             studio_percent=controls.editor_progress if studio_launching else None
-        return {"build":self._advanced_sequence,"profile":profile,
+        return {"build":self._advanced_sequence,"profile":profile,"profileOptions":list(DESKTOP_PROFILES),
             "advanced":supervisor.enabled.is_set(),"renderer":supervisor.status,
             "legacyDisabled":supervisor.legacy_hidden(),"legacyAvailable":supervisor.legacy_hide_available,
             "masterVisible":layout.get("masterVisible") is True,"locked":layout.get("locked") is True,
@@ -816,12 +816,19 @@ def qualify(report,sidecar,*,user_runtime=None):
                     mailbox=Path(tmp)/"desktop-management"
                     endpoint=HudEndpoint(mailbox)
                     client=ScoutClient(mailbox)
-                    target=SimpleNamespace(root=root,candidate_controls=controls,candidate_supervisor=supervisor)
+                    target=SimpleNamespace(root=root,candidate_controls=controls,candidate_supervisor=supervisor,profile="combat")
+                    target.set_profile=lambda profile:setattr(target,"profile",profile)
                     def management_state():
-                        return {**{key:False for key in BOOLS},"build":1,"profile":"combat",
+                        return {**{key:False for key in BOOLS},"build":1,"profile":target.profile,"profileOptions":list(DESKTOP_PROFILES),
                                 "renderer":supervisor.status,"legacyAvailable":True,"masterVisible":True}
                     endpoint.tick(management_state,lambda action:CandidateHud.desktop_management_action(target,action))
-                    assert client.view()["available"] and client.request("studio")
+                    assert client.view()["available"]
+                    for profile in ("ax","onfoot","combat"):
+                        assert client.request("profile_"+profile)
+                        endpoint.next_tick=0
+                        endpoint.tick(management_state,lambda action:CandidateHud.desktop_management_action(target,action))
+                        assert client.view()["available"] and client.view()["state"]["profile"]==profile and not client.view()["pending"]
+                    assert client.request("studio")
                     endpoint.next_tick=0
                     endpoint.tick(management_state,lambda action:CandidateHud.desktop_management_action(target,action))
                     assert not client.view()["pending"] and client.view()["message"]=="Request accepted by Advanced HUD."

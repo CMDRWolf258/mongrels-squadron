@@ -832,11 +832,18 @@ assert connection_row(frame(snap,{**state,"hudReceiptConfirmed":True},age=8,brid
 print("Optional startup, local receipt status and stale evidence checks passed")
 
 # Desktop-only management mailbox, independent of journal and reporting.
-from hud_desktop import HudEndpoint,ScoutClient,ACTIONS as DESKTOP_ACTIONS,BOOLS,deck_view,public_state
+from hud_desktop import HudEndpoint,ScoutClient,ACTIONS as DESKTOP_ACTIONS,BOOLS,LEGACY_PROFILES,PROFILES,deck_view,public_state
 import json
 clock=[100.]
 state={"build":68,"profile":"combat","renderer":"running","updateMessage":"Build 68 · up to date",
        **{key:False for key in BOOLS},"advanced":True,"legacyAvailable":True,"masterVisible":True}
+assert public_state(state)["profileOptions"]==list(LEGACY_PROFILES)
+assert public_state({**state,"profile":"ax"}) is None
+for profile in ("ax","onfoot"):
+    assert public_state({**state,"profile":profile,"profileOptions":list(PROFILES)})["profile"]==profile
+for malformed in (["combat","ax"],["combat","navigation","surface","exploration","ax","bogus"],"all",None):
+    assert public_state({**state,"profileOptions":malformed})["profileOptions"]==list(LEGACY_PROFILES)
+    assert public_state({**state,"profile":"onfoot","profileOptions":malformed}) is None
 assert "studioLaunching" not in public_state(state)
 assert public_state({**state,"studioLaunching":True})["studioLaunching"] is True
 assert "studioLaunching" not in public_state({**state,"studioLaunching":"invalid"})
@@ -864,6 +871,7 @@ with TemporaryDirectory() as directory:
         return True
     endpoint.tick(lambda:state,apply)
     assert client.view()["available"] and client.view()["state"]["profile"]=="combat"
+    assert not client.request("profile_ax") and not client.request("profile_onfoot")
     assert not client.request("run_shell") and client.request("profile_navigation")
     request=(root/"request.json").read_bytes()
     assert not client.request("legacy_off")
@@ -907,6 +915,38 @@ with TemporaryDirectory() as directory:
     (root/"status.json").write_bytes(b"x"*4097)
     assert not client.view()["available"]
     new_endpoint.close()
+# An endpoint must advertise the complete supported profile list; both client
+# and owner revalidate it, including a queued request after capability loss.
+with TemporaryDirectory() as directory:
+    root=Path(directory)/"management"
+    observed={**state,"profile":"combat","profileOptions":list(PROFILES),"updateBusy":False}
+    endpoint=HudEndpoint(root,clock=lambda:clock[0],monotonic=lambda:clock[0])
+    client=ScoutClient(root,clock=lambda:clock[0])
+    applied=[]
+    def switch_profile(action):
+        applied.append(action)
+        observed["profile"]=action.removeprefix("profile_")
+        return True
+    def tick():
+        clock[0]+=1
+        endpoint.tick(lambda:observed,switch_profile)
+    tick()
+    for profile in ("ax","onfoot","combat"):
+        assert client.view()["available"] and client.request("profile_"+profile)
+        tick()
+        assert client.view()["available"] and client.view()["state"]["profile"]==profile and not client.view()["pending"]
+    assert applied==["profile_ax","profile_onfoot","profile_combat"]
+    assert client.request("profile_onfoot")
+    observed.pop("profileOptions")
+    tick()
+    assert client.view()["available"] and "busy" in client.view()["message"]
+    assert applied==["profile_ax","profile_onfoot","profile_combat"]
+    assert not client.request("profile_ax") and not client.request("profile_onfoot")
+    observed["profileOptions"]=list(PROFILES)
+    observed["updateReady"]=True
+    tick()
+    assert not client.request("profile_ax")
+    endpoint.close()
 projected=frame(None,None,age=None,hud_desktop={"available":True,"pending":False,"state":{**state,"credential":"PRIVATE","path":"PRIVATE"},"session":"PRIVATE"})
 assert projected["hudManagement"]["state"]["build"]==68 and b"PRIVATE" not in encode(projected)
 assert not frame(None,None,age=None,hud_desktop={"available":True,"state":{}})["hudManagement"]["available"]

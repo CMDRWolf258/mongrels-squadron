@@ -410,6 +410,25 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 @media(max-width:700px){#setup-grid,#reporting-controls,#service-recovery .recovery-list{grid-template-columns:1fr}#report-queue-cards .metric{font-size:20px}}
 @media(max-width:420px){#report-queue-cards{grid-template-columns:1fr}}
 
+
+/* HUD desktop workspace: observed controls, with independent renderer, layout and update state. */
+#other[data-page="HUD"] #page-note,#other[data-page="HUD"] #action-status:empty,
+#other[data-page="HUD"][data-hud-ready="true"] #page-actions{display:none}
+#hud-management{margin:10px 0}
+.hud-deck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hud-panel{display:flex;flex-direction:column;gap:8px;padding:13px}
+.hud-app{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hud-app .muted{margin-top:4px}
+.hud-panel .actionbar{margin:0;gap:6px;align-items:center}
+.hud-panel .action,.hud-app .action{min-height:36px;padding:8px 12px;max-width:100%;white-space:normal;text-align:center}
+.hud-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.hud-profile-grid .action[aria-pressed=true]{opacity:1;color:var(--accent);border-color:var(--accent);box-shadow:inset 0 -2px var(--accent);background:var(--panel)}
+.hud-note{line-height:1.4;overflow-wrap:anywhere}
+.hud-feedback{margin:8px 0;line-height:1.4}
+.hud-feedback:empty,.hud-panel .muted:empty{display:none}
+.hud-panel .transfer-progress{margin:4px 0}
+@media(min-width:1200px){.hud-profile-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:850px){.hud-deck{grid-template-columns:1fr}.hud-app{grid-column:1}}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot"><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -794,7 +813,7 @@ function drawActions(){
 }
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawJournal();drawEngineering();announceReady()});
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawEngineering();announceReady()});
 const text=(el,v)=>{const next=String(v??"—");if(el.textContent!==next)el.textContent=next};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){
@@ -1059,59 +1078,119 @@ function drawJournal(){
   line.append(meta,copy,value);list.append(line);
  }
 }
-let hudRequestUntil=0;
+let hudRequestUntil=0,hudView=null,hudLocalFeedback="";
+const hudProfiles={combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration",ax:"AX",onfoot:"On-foot"};
+function hudControl(label,action){
+ const b=node("button","action",label);b.type="button";b.dataset.action="hud_desktop_"+action;
+ b.addEventListener("click",async()=>{
+  if(b.disabled||!window.pywebview?.api?.request)return;
+  const request=b.dataset.action;
+  hudRequestUntil=performance.now()+2500;hudLocalFeedback="";
+  drawHudManagement();
+  try{if(!await window.pywebview.api.request(request)){hudRequestUntil=0;hudLocalFeedback="HUD request not accepted. Check the HUD state.";drawHudManagement()}}
+  catch{hudRequestUntil=0;hudLocalFeedback="Local HUD controls unavailable.";drawHudManagement()}
+ });return b
+}
+function updateHudButton(b,label,action,disabled){
+ text(b,label);b.dataset.action="hud_desktop_"+action;b.disabled=!!disabled;
+}
+function hudPanel(title,id){
+ const box=node("article","card hud-panel");box.id=id;box.append(node("h2","",title));return box;
+}
+function hudBar(box,buttons,cls="actionbar"){
+ const bar=node("div",cls);bar.append(...buttons);box.append(bar);return bar;
+}
+function hudProgress(id,label){
+ const p=node("progress","transfer-progress hidden");p.id=id;p.max=100;p.setAttribute("aria-label",label);return p;
+}
+function updateHudProgress(bar,percent,active){
+ const known=active&&Number.isInteger(percent)&&percent>=0&&percent<=100;
+ bar.classList.toggle("hidden",!known);if(known&&bar.value!==percent)bar.value=percent;
+}
+function makeHudView(host,available){
+ // Retain controls across progress, state and unrelated engine heartbeats.
+ // An expired mailbox drops the whole operational surface; no last-known action.
+ host.replaceChildren();const refs={available};
+ if(!available){
+  const box=hudPanel("Advanced HUD","hud-unavailable");
+  refs.unavailable=node("p","muted hud-note");box.append(refs.unavailable);
+  host.append(box);
+ }else{
+  const grid=node("div","hud-deck");
+  const app=node("article","card hud-app"),intro=node("div");
+  refs.title=node("h2");refs.connection=node("p","muted hud-note");intro.append(refs.title,refs.connection);
+  refs.window=hudControl("Show HUD window","window");app.append(intro,refs.window);
+  const profiles=hudPanel("Overlay profile","hud-profiles");
+  refs.active=node("strong","status");profiles.append(refs.active);
+  refs.profiles=Object.fromEntries(Object.entries(hudProfiles).map(([key,label])=>[key,hudControl(label,"profile_"+key)]));
+  hudBar(profiles,Object.values(refs.profiles),"hud-profile-grid");
+  refs.compat=node("p","muted hud-note");profiles.append(refs.compat);
+  const overlays=hudPanel("Overlay controls","hud-overlays");
+  refs.renderer=node("strong","status");refs.visibility=node("p","muted hud-note");refs.legacy=node("p","muted hud-note");
+  overlays.append(refs.renderer,refs.visibility,refs.legacy);
+  refs.master=hudControl("Hide overlays","hide");refs.advanced=hudControl("Disable advanced overlays","advanced_off");
+  refs.retry=hudControl("Retry renderer","retry");refs.legacyToggle=hudControl("Disable legacy overlays","legacy_off");
+  hudBar(overlays,[refs.master,refs.advanced,refs.retry,refs.legacyToggle]);
+  const studio=hudPanel("Overlay Studio & layout","hud-studio");
+  refs.studioStatus=node("strong","status");refs.studioMessage=node("p","muted hud-note");
+  refs.studioProgress=hudProgress("studio-verify-progress","Studio package verification progress");
+  studio.append(refs.studioStatus,refs.studioMessage,refs.studioProgress);
+  refs.studio=hudControl("Open Overlay Studio","studio");refs.lock=hudControl("Lock legacy layout","lock");
+  hudBar(studio,[refs.studio,refs.lock]);
+  const updates=hudPanel("HUD updates","hud-updates");
+  refs.updateMessage=node("p","muted hud-note");refs.download=hudProgress("hud-update-progress","HUD update download progress");
+  updates.append(refs.updateMessage,refs.download);
+  refs.check=hudControl("Check for update","check_update");refs.install=hudControl("Update and restart","install_update");
+  hudBar(updates,[refs.check,refs.install]);grid.append(app,profiles,overlays,studio,updates);host.append(grid);
+ }
+ refs.feedback=node("p","action-status hud-feedback");refs.feedback.setAttribute("role","status");host.append(refs.feedback);
+ return refs;
+}
 function drawHudManagement(){
  const host=$("hud-management"),visible=current==="HUD";host.classList.toggle("hidden",!visible);if(!visible)return;
  const state=model?.hudManagement||{},data=state.state,channel=model?.connections?.hudApplicationChannel,launchMessage=model?.connections?.hudApplicationMessage;
+ const available=state.available===true&&!!data;
+ $("other").dataset.hudReady=String(available);
  const launch=$("page-actions").querySelector('[data-action="hud_application"]');
  if(launch)text(launch,channel==="advanced"?"Launch / reuse Advanced HUD":"Launch HUD");
  if(state.pending)hudRequestUntil=0;
  const waiting=state.pending===true||performance.now()<hudRequestUntil;
- const sig=JSON.stringify([state,channel,launchMessage,waiting,!!window.pywebview?.api?.request]);
- if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();
- function panel(title,detail){const box=node("article","card");box.append(node("h2","",title));if(detail)box.append(node("p","muted",detail));return box}
- const feedback=node("p","action-status",state.message||"");feedback.setAttribute("role","status");
- if(!state.available||!data){
-  const box=panel("Advanced HUD",channel==="advanced"?(launchMessage||"Ready to launch / reuse Advanced HUD."):"Install Advanced HUD to enable desktop management.");
-  if(channel==="advanced")box.append(node("p","muted","The HUD window remains available. Journal and bridge status are shown separately in Connections."));
-  host.append(box,feedback);return;
+ if(!hudView||hudView.available!==available)hudView=makeHudView(host,available);
+ const r=hudView;
+ text(r.feedback,hudLocalFeedback||state.message||(waiting?"Waiting for Advanced HUD confirmation…":""));
+ if(!available){
+  text(r.unavailable,channel==="advanced"?(launchMessage||"Ready to launch / reuse Advanced HUD.")+" · Desktop management not connected.":channel==="stable"?"Stable HUD detected. Advanced desktop management is unavailable.":"Install or launch Advanced HUD to enable desktop management.");
+  return;
  }
- const grid=node("div","setup-grid"),busy=waiting||data.updateBusy===true,blocked=busy||data.updateReady===true;
- function button(label,action,disabled=false,selected=false){
-  const b=node("button","action",label);b.type="button";b.dataset.action="hud_desktop_"+action;b.disabled=disabled||waiting||!window.pywebview?.api?.request;
-  if(selected)b.setAttribute("aria-pressed","true");
-  b.addEventListener("click",async()=>{
-   if(b.disabled)return;
-   hudRequestUntil=performance.now()+2500;
-   drawHudManagement();
-   try{if(!await window.pywebview.api.request("hud_desktop_"+action)){hudRequestUntil=0;text($("action-status"),"HUD request not accepted. Check the HUD state.");drawHudManagement()}}
-   catch{hudRequestUntil=0;text($("action-status"),"Local HUD controls unavailable.");drawHudManagement()}
-  });return b
+ const api=!!window.pywebview?.api?.request,busy=waiting||data.updateBusy===true,blocked=busy||data.updateReady===true;
+ const gate=!api||waiting,change=gate||blocked;
+ text(r.title,"Advanced HUD · Build "+data.build);text(r.connection,data.scoutConnected?"Scout data connected":"Waiting for Scout data");
+ updateHudButton(r.window,"Show HUD window","window",gate);
+ text(r.active,"Active: "+(hudProfiles[data.profile]||"Unknown"));r.active.dataset.tone=hudProfiles[data.profile]?"good":"muted";
+ const supported=Array.isArray(data.profileOptions)?data.profileOptions:["combat","navigation","surface","exploration"];
+ for(const [key,b] of Object.entries(r.profiles)){
+  const chosen=data.profile===key;
+  updateHudButton(b,hudProfiles[key],"profile_"+key,change||chosen||!supported.includes(key));b.setAttribute("aria-pressed",String(chosen));
  }
- function row(box,buttons){const actions=node("div","actionbar");for(const b of buttons)actions.append(b);box.append(actions)}
- const app=panel("Advanced HUD · Build "+data.build,data.scoutConnected?"Scout data connected":"Waiting for Scout data");
- row(app,[button("Show HUD window","window")]);
- const overlays=panel("Overlays",data.advanced?"Advanced renderer: "+data.renderer.replaceAll("_"," "):"Advanced renderer disabled");
- row(overlays,[button(data.masterVisible?"Hide overlays":"Show overlays",data.masterVisible?"hide":"show",blocked),
- button(data.advanced?"Disable advanced overlays":"Enable advanced overlays",data.advanced?"advanced_off":"advanced_on",blocked),
- button("Retry renderer","retry",blocked||!data.advanced),
- button(data.legacyDisabled?"Enable legacy overlays":"Disable legacy overlays",data.legacyDisabled?"legacy_on":"legacy_off",blocked||!data.legacyAvailable)]);
- overlays.append(node("p","muted",data.legacyDisabled?"Legacy overlays are disabled.":"Legacy overlays are enabled."));
- const profile=panel("Overlay profile","Active: "+({combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration"}[data.profile]||"Unknown"));
- row(profile,Object.entries({combat:"Combat",navigation:"Navigation",surface:"Surface",exploration:"Exploration"}).map(([key,label])=>button(label,"profile_"+key,blocked||data.profile===key,data.profile===key)));
- row(profile,[button(data.studioLaunching?"Opening Overlay Studio…":data.studioOpen?"Overlay Studio running":"Open Overlay Studio","studio",blocked||data.studioOpen||data.studioLaunching),
- button(data.locked?"Unlock legacy layout":"Lock legacy layout",data.locked?"unlock":"lock",blocked)]);
- if(data.studioMessage)profile.append(node("p","muted",data.studioMessage));
- if(data.studioLaunching&&Number.isInteger(data.studioPercent)&&data.studioPercent>=0&&data.studioPercent<=100){
-   const bar=node("progress","transfer-progress");bar.id="studio-verify-progress";bar.max=100;bar.value=data.studioPercent;
-   bar.setAttribute("aria-label","Studio package verification progress");profile.append(bar)
- }
- const updates=panel("HUD updates",data.updateMessage||"Check for a new advanced build.");
- const progress=node("progress","transfer-progress");progress.id="hud-update-progress";progress.max=100;progress.setAttribute("aria-label","HUD update download progress");
- const percent=data.downloadPercent;if(data.updateBusy&&Number.isInteger(percent)&&percent>=0&&percent<=100){progress.value=percent;updates.append(progress)}
- row(updates,[button("Check for update","check_update",busy||data.updateReady),
- button(data.updateReady?"Restart to apply update":"Update and restart","install_update",busy||(!data.updateOffered&&!data.updateReady))]);
- grid.append(app,overlays,profile,updates);host.append(grid,feedback);
+ text(r.compat,supported.includes("ax")&&supported.includes("onfoot")?"":"AX and On-foot require a compatible HUD update.");
+ const renderer=data.renderer||"unknown";
+ const healthy=["running","starting","hidden","idle"].includes(renderer);
+ text(r.renderer,data.advanced?"Advanced renderer: "+renderer.replaceAll("_"," "):"Advanced renderer disabled");
+ r.renderer.dataset.tone=!data.advanced||renderer==="hidden"||renderer==="starting"||renderer==="idle"?"muted":healthy?"good":"warn";
+ text(r.visibility,data.masterVisible?"Overlays visible (master setting)":"Overlays hidden (master setting)");
+ text(r.legacy,!data.legacyAvailable?"Legacy visibility control unavailable":data.legacyDisabled?"Legacy overlays disabled":"Legacy overlays enabled");
+ updateHudButton(r.master,data.masterVisible?"Hide overlays":"Show overlays",data.masterVisible?"hide":"show",change);
+ updateHudButton(r.advanced,data.advanced?"Disable advanced overlays":"Enable advanced overlays",data.advanced?"advanced_off":"advanced_on",change);
+ updateHudButton(r.retry,"Retry renderer","retry",change||!data.advanced);
+ updateHudButton(r.legacyToggle,data.legacyDisabled?"Enable legacy overlays":"Disable legacy overlays",data.legacyDisabled?"legacy_on":"legacy_off",change||!data.legacyAvailable);
+ text(r.studioStatus,data.studioLaunching?"Opening Studio…":data.studioOpen?"Studio running":"Studio closed");r.studioStatus.dataset.tone=data.studioOpen?"good":"muted";
+ text(r.studioMessage,data.studioMessage||"");
+ updateHudProgress(r.studioProgress,data.studioPercent,data.studioLaunching===true);
+ updateHudButton(r.studio,data.studioLaunching?"Opening Overlay Studio…":data.studioOpen?"Overlay Studio running":"Open Overlay Studio","studio",change||data.studioOpen||data.studioLaunching);
+ updateHudButton(r.lock,data.locked?"Unlock legacy layout":"Lock legacy layout",data.locked?"unlock":"lock",change);
+ text(r.updateMessage,data.updateMessage||"Check for a new advanced build.");updateHudProgress(r.download,data.downloadPercent,data.updateBusy===true);
+ updateHudButton(r.check,"Check for update","check_update",gate||busy||data.updateReady);
+ updateHudButton(r.install,data.updateReady?"Restart to apply update":"Update and restart","install_update",gate||busy||(!data.updateOffered&&!data.updateReady));
 }
 function serviceState(label){
  return model?.services?.find(s=>s.label===label)||{label,state:"Waiting",detail:"Awaiting Scout engine",tone:"muted"};

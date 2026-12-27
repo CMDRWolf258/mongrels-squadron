@@ -259,13 +259,13 @@ def main(argv=None):
                 hud_ok=first and hud_requested.wait(10)
                 if hud_ok:
                     time.sleep(1.1)
-                    from hud_desktop import BOOLS,deck_view
+                    from hud_desktop import BOOLS,PROFILES,deck_view
                     data["hudManagement"]=deck_view({"available":True,"state":{
-                        **{key:False for key in BOOLS},"build":68,"profile":"combat","renderer":"running",
+                        **{key:False for key in BOOLS},"build":68,"profile":"ax","profileOptions":list(PROFILES),"renderer":"running",
                         "advanced":True,"masterVisible":True,"legacyAvailable":True,"scoutConnected":True,
                         "updateMessage":"Build 68 · up to date"}})
                     window.run_js(script_for(data))
-                    window.run_js("""document.querySelector('#nav button[aria-label=HUD]').click();const studio=document.querySelector('#hud-management [data-action=hud_desktop_studio]');if(studio&&!studio.disabled&&document.getElementById('hud-management').textContent.includes('Advanced HUD · Build 68')&&document.getElementById('hud-management').textContent.includes('Advanced renderer: running'))studio.click()""")
+                    window.run_js("""document.querySelector('#nav button[aria-label=HUD]').click();const studio=document.querySelector('#hud-management [data-action=hud_desktop_studio]');if(studio&&!studio.disabled&&document.querySelector('#hud-management [data-action=hud_desktop_profile_ax]')?.getAttribute('aria-pressed')==='true'&&!document.querySelector('#hud-management [data-action=hud_desktop_profile_onfoot]')?.disabled&&document.getElementById('hud-management').textContent.includes('Advanced HUD · Build 68')&&document.getElementById('hud-management').textContent.includes('Advanced renderer: running'))studio.click()""")
                 hud_desktop_ok=hud_ok and hud_studio_requested.wait(10)
                 if hud_desktop_ok:
                     data["hudManagement"]["state"].update(updateBusy=True,downloadPercent=52,updateMessage="Downloading · 52%")

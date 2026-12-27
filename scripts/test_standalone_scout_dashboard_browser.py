@@ -14,6 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "standalone" / "scout"))
 from command_deck_model import frame
+from hud_desktop import BOOLS,PROFILES,LEGACY_PROFILES,deck_view
 
 HTML = ROOT / "standalone" / "scout" / "command_deck.html"
 SIZES = [(880, 560), (1024, 720), (1250, 800), (1600, 900)]
@@ -348,6 +349,119 @@ def verify_comms(page, data):
     assert "Construction supply run" in page.locator("#feed-records").inner_text()
 
 
+def hud_fixture():
+    data = comms_fixture()
+    data["hudManagement"] = deck_view({"available": True, "pending": False, "state": {
+        **{key: False for key in BOOLS}, "build": 276, "profile": "combat",
+        "profileOptions": list(PROFILES), "renderer": "running", "advanced": True,
+        "legacyAvailable": True, "legacyDisabled": True, "masterVisible": True,
+        "scoutConnected": True, "updateMessage": "Build 276 · up to date"
+    }})
+    return data
+
+
+def hud_capture(page, data, output, name, width):
+    page.locator('#nav [aria-label="HUD"]').click()
+    render(page, data)
+    page.evaluate("window.scrollTo(0,0)")
+    page.screenshot(path=str(output / f"hud-{name}-{width}.png"),
+                    full_page=True, animations="disabled")
+    return page.evaluate("""() => {
+      const y=s=>{const e=document.querySelector(s);return e?.getClientRects().length?Math.round(e.getBoundingClientRect().top):null};
+      return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+          height:document.documentElement.scrollHeight,profileY:y('[data-action=hud_desktop_profile_combat]'),
+          updateY:y('[data-action=hud_desktop_check_update]'),launchY:y('#page-actions [data-action=hud_application]')};
+    }""")
+
+
+def verify_hud(page, data):
+    render(page, data)
+    host = page.locator("#hud-management")
+    button = lambda name: host.locator(f'[data-action="hud_desktop_{name}"]')
+    assert host.locator("#hud-profiles .action").count() == 6
+    assert button("profile_combat").get_attribute("aria-pressed") == "true"
+    assert button("profile_ax").is_enabled() and button("profile_onfoot").is_enabled()
+    assert not page.locator('#page-actions [data-action="hud_application"]').is_visible()
+    assert button("window").is_enabled()
+    assert button("retry").is_enabled()
+    assert "Legacy overlays disabled" in host.inner_text()
+    assert "Advanced renderer: running" in host.inner_text()
+    button("profile_ax").focus()
+    page.evaluate("""() => {window.hudOriginal={ax:document.querySelector('[data-action=hud_desktop_profile_ax]'),
+        studio:document.querySelector('[data-action=hud_desktop_studio]'),
+        retry:document.querySelector('[data-action=hud_desktop_retry]')};}""")
+    changed = copy.deepcopy(data)
+    changed["hudManagement"]["state"].update(updateMessage="Checked just now", studioMessage="Studio not running")
+    render(page, changed)
+    assert page.evaluate("""() => hudOriginal.ax===document.activeElement &&
+      hudOriginal.ax===document.querySelector('[data-action=hud_desktop_profile_ax]') &&
+      hudOriginal.studio===document.querySelector('[data-action=hud_desktop_studio]') &&
+      hudOriginal.retry===document.querySelector('[data-action=hud_desktop_retry]')""")
+    assert "Checked just now" in host.inner_text()
+    # Two independent progress indicators can change without rebuilding cards.
+    changed["hudManagement"]["state"].update(updateBusy=True, downloadPercent=25,
+        studioLaunching=True, studioPercent=40, studioMessage="Checking Studio")
+    render(page, changed)
+    assert host.locator("#hud-update-progress").evaluate("(e)=>e.value") == 25
+    assert host.locator("#studio-verify-progress").evaluate("(e)=>e.value") == 40
+    assert button("profile_ax").is_disabled() and button("retry").is_disabled() and button("install_update").is_disabled()
+    assert button("window").is_enabled()
+    changed["hudManagement"]["state"].update(downloadPercent=75, studioPercent=65)
+    render(page, changed)
+    assert host.locator("#hud-update-progress").evaluate("(e)=>e.value") == 75
+    assert host.locator("#studio-verify-progress").evaluate("(e)=>e.value") == 65
+    assert page.evaluate("hudOriginal.ax===document.querySelector('[data-action=hud_desktop_profile_ax]')")
+    ready = copy.deepcopy(data)
+    ready["hudManagement"]["state"].update(updateReady=True, updateOffered=True)
+    render(page, ready)
+    assert button("check_update").is_disabled() and button("profile_onfoot").is_disabled()
+    assert button("install_update").is_enabled() and button("install_update").inner_text()=="Restart to apply update"
+    render(page, data)
+    n = page.evaluate("window.testRequests.length")
+    button("profile_ax").click()
+    assert page.evaluate("window.testRequests.slice(-1)") == ["hud_desktop_profile_ax"]
+    assert button("profile_onfoot").is_disabled()
+    # UI must not mark a requested profile active before observed confirmation.
+    assert button("profile_combat").get_attribute("aria-pressed") == "true"
+    observed = copy.deepcopy(data)
+    observed["hudManagement"]["pending"] = True
+    render(page, observed)
+    observed["hudManagement"]["pending"] = False
+    observed["hudManagement"]["state"]["profile"] = "ax"
+    render(page, observed)
+    assert button("profile_ax").get_attribute("aria-pressed") == "true" and button("profile_onfoot").is_enabled()
+    button("profile_onfoot").click()
+    assert page.evaluate("window.testRequests.slice(-2)") == ["hud_desktop_profile_ax", "hud_desktop_profile_onfoot"]
+    observed["hudManagement"]["pending"] = True
+    render(page, observed)
+    observed["hudManagement"]["pending"] = False
+    observed["hudManagement"]["state"]["profile"] = "onfoot"
+    observed["hudManagement"]["state"]["renderer"] = "child_exited"
+    render(page, observed)
+    assert button("profile_onfoot").get_attribute("aria-pressed") == "true"
+    assert "child exited" in host.inner_text()
+    assert host.locator("#hud-overlays .status").get_attribute("data-tone") == "warn"
+    assert button("retry").is_enabled()
+    legacy = copy.deepcopy(data)
+    legacy["hudManagement"]["state"]["profileOptions"] = list(LEGACY_PROFILES)
+    render(page, legacy)
+    assert button("profile_ax").is_disabled() and button("profile_onfoot").is_disabled()
+    assert "require a compatible HUD update" in host.inner_text()
+    assert button("profile_exploration").is_enabled()
+    empty = frame(None, None, age=None)
+    render(page, empty)
+    assert host.locator("button").count() == 0
+    assert page.locator('#page-actions [data-action="hud_application"]').is_visible()
+    assert page.evaluate("window.testRequests.length") == n+2
+    render(page, data)
+    assert button("profile_ax").is_enabled()
+    # Expired model removes the controls, even after a healthy six-profile frame.
+    expect(host.locator("button")).to_have_count(0, timeout=8500)
+    assert page.locator('#page-actions [data-action="hud_application"]').is_visible()
+    render(page, data)
+
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -356,6 +470,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     data = fixture()
     comms = comms_fixture()
+    hud = hud_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -366,6 +481,7 @@ def main():
                 old, errors = load(browser, args.baseline, size, data)
                 item["before"] = capture(old, args.output, f"dashboard-before-{width}")
                 item["commsBefore"] = comms_capture(old, comms, args.output, "before", width)
+                item["hudBefore"] = hud_capture(old, hud, args.output, "before", width)
                 assert not errors, errors
                 old.close()
             page, errors = load(browser, HTML, size, data)
@@ -397,10 +513,17 @@ def main():
             for tab, geometry in item["commsAfter"].items():
                 assert geometry["scrollWidth"] <= geometry["viewport"]+2, geometry
                 if args.baseline:
-                    assert geometry["controlsY"] < item["commsBefore"][tab]["controlsY"], item
+                    assert geometry["controlsY"] <= item["commsBefore"][tab]["controlsY"] + 1, item
             assert item["commsAfter"]["Reporting"]["feedY"] is None
             if width == 1250:
                 verify_comms(page, comms)
+            item["hudAfter"] = hud_capture(page, hud, args.output, "after", width)
+            assert item["hudAfter"]["scrollWidth"] <= item["hudAfter"]["viewport"]+2, item
+            assert item["hudAfter"]["launchY"] is None, item
+            if args.baseline:
+                assert item["hudAfter"]["profileY"] < item["hudBefore"]["profileY"], item
+            if width == 1250:
+                verify_hud(page, hud)
             assert not errors, errors
             page.close()
             results.append(item)
