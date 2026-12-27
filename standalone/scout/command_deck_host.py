@@ -365,15 +365,23 @@ def main(argv=None):
                         const rows=document.querySelectorAll('.mining-history-row'),detail=document.getElementById('mining-detail');
                         let ok=rows.length===2&&detail.textContent.includes('Monazite')&&detail.textContent.includes('Rhino refinery')&&detail.textContent.includes('48,000 Cr')&&!document.getElementById('mining-older').disabled&&document.getElementById('mining-newer').disabled&&document.getElementById('mining-live-grid').textContent.includes('20m');
                         rows[1]?.click();ok=ok&&detail.textContent.includes('Platinum')&&rows[1].getAttribute('aria-pressed')==='true';
-                        const select=document.getElementById('mining-method');select.value='surface';select.dispatchEvent(new Event('change'));ok=ok&&document.querySelectorAll('.mining-history-row').length===1&&detail.textContent.includes('Monazite')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        const id=x=>document.getElementById(x);
+                        ok=ok&&id('mining-history-workspace').getClientRects().length>0&&id('mining-comparison').getClientRects().length===0;
+                        const select=id('mining-method');select.value='surface';select.dispatchEvent(new Event('change'));ok=ok&&document.querySelectorAll('.mining-history-row').length===1&&detail.textContent.includes('Monazite')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
                         select.value='all';select.dispatchEvent(new Event('change'));
-                        const comp=document.getElementById('mining-compare-method'),order=document.getElementById('mining-compare-order'),systems=document.getElementById('mining-compare-systems'),commodities=document.getElementById('mining-compare-commodities');
+                        const chosen=document.querySelector('.mining-history-row[aria-pressed=true]');
+                        id('mining-comparison-tab').click();
+                        ok=ok&&id('mining-history-workspace').getClientRects().length===0&&id('mining-comparison').getClientRects().length>0&&id('mining-live-extra').getClientRects().length>0;
+                        const comp=id('mining-compare-method'),order=id('mining-compare-order'),systems=id('mining-compare-systems'),commodities=id('mining-compare-commodities');
                         ok=ok&&systems.textContent.includes('Synthetic mining system')&&systems.textContent.includes('Long synthetic ring system')&&commodities.textContent.includes('Monazite')&&commodities.textContent.includes('Platinum');
                         comp.value='rhino';comp.dispatchEvent(new Event('change'));ok=ok&&systems.textContent.includes('36 t')&&!commodities.textContent.includes('Platinum')&&document.querySelectorAll('.mining-history-row').length===2;
                         order.value='rate';order.dispatchEvent(new Event('change'));ok=ok&&systems.textContent.includes('360 t/h')&&systems.textContent.includes('2 rate samples');
                         comp.value='ship';comp.dispatchEvent(new Event('change'));ok=ok&&systems.textContent.includes('More qualifying sessions')&&commodities.textContent.includes('Platinum');
                         comp.value='all';comp.dispatchEvent(new Event('change'));order.value='output';order.dispatchEvent(new Event('change'));
-                        ok=ok&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        const bars=[...id('mining-comparison').querySelectorAll('.mining-rate-track')];
+                        ok=ok&&bars.length>0&&bars.every(track=>{const r=track.getBoundingClientRect(),bar=track.firstElementChild.getBoundingClientRect(),row=track.closest('.mining-compare-line').getBoundingClientRect();return r.height===5&&bar.height<=r.height&&bar.width<=r.width+.5&&r.bottom<=row.bottom+.5;})&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        id('mining-history-tab').click();
+                        ok=ok&&chosen===document.querySelector('.mining-history-row[aria-pressed=true]')&&id('mining-history-workspace').getClientRects().length>0&&id('mining-comparison').getClientRects().length===0;
                         if(ok)window.pywebview.api.ack('mining_verified')
                     })()""")
                     if not mining_verified.wait(5):seventh=False
@@ -485,6 +493,7 @@ def main(argv=None):
                     if not map_verified.wait(5):seventh=False
                     data["navigationMap"]={"status":"local","current":origin,"trail":[prior,origin],"nearby":[prior,saved],"route":[],"routeOmitted":0,"historyStatus":"ready"}
                 if seventh:
+                    data["navigation"]=["Synthetic Mongrel destination","Synthetic Mongrel waypoint","6","In progress"]
                     data["flightBriefing"]={"status":"tracked","plan":{
                         "observedAt":"2026-10-01T12:00:00Z","locationAt":"2026-10-01T12:02:00Z",
                         "current":"Synthetic origin","destination":"A very long destination "+"Z"*85,
@@ -502,7 +511,11 @@ def main(argv=None):
                         legs.querySelector('[data-next=true]')?.textContent.includes('Synthetic waypoint')&&
                         progress.getAttribute('aria-valuenow')==='25'&&document.getElementById('flight-metrics').textContent.includes('30 ly')&&
                         document.getElementById('flight-next').textContent.includes('2 jumps')&&document.getElementById('flight-target').textContent.includes('differs')&&
-                        document.getElementById('page-cards').textContent.includes('Mongrel destination')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                        document.getElementById('nav-mongrel-grid').textContent.includes('Synthetic Mongrel destination')&&
+                        document.getElementById('nav-mongrel-grid').textContent.includes('Synthetic Mongrel waypoint')&&
+                        document.getElementById('flight-destination').textContent.includes('A very long destination')&&
+                        document.getElementById('flight-next').getBoundingClientRect().top<document.getElementById('service-recovery').getBoundingClientRect().top&&
+                        document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
                         if(ok)window.pywebview.api.ack('flight_verified')
                     })()""")
                     if not flight_verified.wait(5):seventh=False
@@ -774,7 +787,7 @@ def main(argv=None):
                     window.run_js("""(() => {const rail=document.getElementById(\'rail-toggle\');rail.click();const collapsed=document.body.dataset.rail===\'compact\' && rail.getAttribute(\'aria-expanded\')===\'false\';const buttons=[...document.querySelectorAll(\'#nav button\')];const labels=buttons.every(b=>b.getAttribute(\'aria-label\'));const pages=buttons.every(b=>{b.click();return document.getElementById(\'page-title\').textContent===b.getAttribute(\'aria-label\') && document.documentElement.scrollWidth<=document.documentElement.clientWidth+2});rail.click();if(collapsed && labels && pages && rail.getAttribute(\'aria-expanded\')===\'true\')window.pywebview.api.ack(\'layout_verified\')})()""")
                     if layout_verified.wait(5):
                         time.sleep(7.2)
-                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow');document.querySelector('#nav button[aria-label=Dashboard]').click();const mapCleared=!document.querySelector('#navmap-chart .map-point')&&document.getElementById('navmap-route').disabled&&document.getElementById('navmap-overview').disabled&&document.getElementById('navmap-overview-summary').hidden&&document.getElementById('navmap-intel').hidden;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&mapCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled&&document.querySelectorAll('#services .service-cell').length===8&&[...document.querySelectorAll('#services .status')].every(x=>x.textContent==='—')&&!document.getElementById('service-alerts').textContent)window.pywebview.api.ack('stale_verified')})()""")
+                        window.run_js("""(() => {document.querySelector('#nav button[aria-label=Mining]').click();const cleared=document.querySelectorAll('.mining-history-row').length===0&&document.getElementById('mining-live-grid').childElementCount===0&&document.getElementById('mining-older').disabled&&document.getElementById('mining-compare-method').disabled&&document.getElementById('mining-compare-body').classList.contains('hidden')&&!document.querySelector('.mining-compare-line');document.querySelector('#nav button[aria-label=Navigation]').click();const flightCleared=document.getElementById('flight-content').classList.contains('hidden')&&!document.querySelector('.flight-leg')&&!document.getElementById('flight-progress').hasAttribute('aria-valuenow')&&!document.getElementById('nav-mongrel-grid').textContent.includes('Synthetic Mongrel');document.querySelector('#nav button[aria-label=Dashboard]').click();const mapCleared=!document.querySelector('#navmap-chart .map-point')&&document.getElementById('navmap-route').disabled&&document.getElementById('navmap-overview').disabled&&document.getElementById('navmap-overview-summary').hidden&&document.getElementById('navmap-intel').hidden;document.querySelector('#nav button[aria-label=Exploration]').click();if(cleared&&flightCleared&&mapCleared&&document.getElementById('commander').textContent==='—'&&document.getElementById('surveyor-toggle').disabled&&document.querySelectorAll('#services .service-cell').length===8&&[...document.querySelectorAll('#services .status')].every(x=>x.textContent==='—')&&!document.getElementById('service-alerts').textContent)window.pywebview.api.ack('stale_verified')})()""")
                 renderer=getattr(window.gui,"renderer","unknown")
                 test.write_text(json.dumps({"ok":seventh and layout_verified.is_set() and map_verified.is_set() and engineering_verified.is_set() and stale_verified.wait(5) and renderer=="edgechromium",
                     "stage":"completed","renderer":renderer,"layout":layout_verified.is_set(),"expeditionJournal":journal_verified.is_set(),"miningHistory":mining_verified.is_set(),"flightBriefing":flight_verified.is_set(),"navigationMap":map_verified.is_set(),"engineeringPlanner":engineering_verified.is_set(),"staleControls":stale_verified.is_set(),

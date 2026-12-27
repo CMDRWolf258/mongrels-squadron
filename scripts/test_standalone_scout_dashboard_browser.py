@@ -1004,6 +1004,15 @@ def verify_cockpit(page, cockpit):
     page.locator("#mining-compare-order").select_option("rate")
     expect(page.locator("#mining-system-heading")).to_have_text("Systems by repeated session rate")
     expect(page.locator("#mining-compare-systems")).to_contain_text("Synthetic Rhino site")
+    # Inline spans previously let the bar expand over neighboring rows.
+    assert page.evaluate("""() => {
+      const tracks=[...document.querySelectorAll('#mining-comparison .mining-rate-track')];
+      return tracks.length>0&&tracks.every(track=>{
+        const r=track.getBoundingClientRect(),bar=track.firstElementChild.getBoundingClientRect(),
+          row=track.closest('.mining-compare-line').getBoundingClientRect();
+        return r.height===5&&bar.height<=r.height&&bar.width<=r.width+.5&&r.bottom<=row.bottom+.5;
+      });
+    }""")
     render(page, cockpit["mining"])
     expect(page.locator("#mining-compare-method")).to_have_value("rhino")
     expect(page.locator("#mining-compare-order")).to_have_value("rate")
@@ -1147,6 +1156,14 @@ def main():
             assert hist["workspaceY"] < size[1] and hist["compareY"] is None, hist
             assert hist["listH"] <= 282 and hist["listScroll"] > hist["listH"], hist
             assert compare["historyY"] is None and compare["detailY"] is None, compare
+            assert page.evaluate("""() => {
+              const tracks=[...document.querySelectorAll('#mining-comparison .mining-rate-track')];
+              return tracks.length>0&&tracks.every(track=>{
+                const r=track.getBoundingClientRect(),bar=track.firstElementChild.getBoundingClientRect(),
+                  row=track.closest('.mining-compare-line').getBoundingClientRect();
+                return r.height===5&&bar.height<=r.height&&bar.width<=r.width+.5&&r.bottom<=row.bottom+.5;
+              });
+            }"""), compare
             if args.baseline and "comparison" not in item["cockpitBefore"]:
                 assert flight["nextY"] < item["cockpitBefore"]["flight"]["nextY"], item
                 assert hist["detailY"] < item["cockpitBefore"]["history"]["detailY"], item
