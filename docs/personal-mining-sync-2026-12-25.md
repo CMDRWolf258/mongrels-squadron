@@ -11,3 +11,35 @@ A capped append-only insert per canonical wire key makes retry after a lost resp
 Disable stops future exchanges on that PC, retains all local and website copies, and may not cancel a request already in flight. It does not delete cloud records; there is not yet a user-facing cloud deletion or account-rebinding feature. A different commander pauses exchanges, and a different website owner cannot silently reuse the enrolled local vault. Pending records and pull cursor survive restart; failed local saves do not advance the cursor. At the per-account/commander ceiling of 10,000 locations, new locations remain queued locally with a capacity warning. Local recovery files and manual export/import remain independent fallback options; cloud backup is not a disk-loss guarantee.
 
 Tests use synthetic users, real local HTTP boundaries and a SQLite-backed D1 fixture. No production private mining data was accessed, uploaded or removed during implementation. Physical dual-PC verification is still required after both applications and the website are released.
+
+## Uniform all-system update (2026-12-26)
+
+The same local-first save path now handles every system. Both deposits and
+centers are personally saved before any archive request; a connected commander
+can automatically queue new deposits (existing Save & Share behavior remains
+the default), or turn automatic sharing off. Turning it off pauses previously
+queued deposits, and new deposits saved while off do not acquire a publishing
+permission; in-flight requests may finish. Centers are explicitly shared using
+the browser. Personal and squadron browser filters apply equally to all
+systems. The browser no longer preselects the original archive's system in
+preference to the active/saved system.
+
+Only the original archive transport still uses its historical short numbered
+body identifiers. The HUD translates exact system/body identities when
+sending explicit or queued submissions; original central IDs and backing
+records are retained. Unsupported legacy body spellings fail closed for
+sharing, not for personal capture. Shared public caches are never enrolled as
+owned discoveries. Personal recovery includes the original system's local
+records and their validated original deposit submission receipts only with a
+new explicit all-system opt-in. Historical shared centers remain discoverable
+as shared records; their original author cannot be inferred from the cache.
+No database records are deleted or moved, and original recovery receipts are
+retained. A personal sync import does not create squad-sharing authority.
+
+Existing v1 consent is not silently widened: disable and enable personal sync
+once on each updated PC to authorize every system. The versioned v2 exchange
+requires compatible Scout; old clients still receive their original filtered
+view and cannot submit newly included records. Re-enrollment resets the
+owner-scoped cursor for an idempotent catch-up. Both PCs must update Scout and
+HUD for the new functionality. Physical dual-PC and live gameplay verification
+remain outstanding.

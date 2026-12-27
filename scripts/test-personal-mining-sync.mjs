@@ -66,3 +66,19 @@ test('capacity never falsely acknowledges new rows; existing rows remain readabl
   const r=await send(env,command([e,entry('fffff')]));
   assert.equal(r.status,200);assert.equal(r.body.capacity,true);assert.deepEqual(r.body.acknowledged,[e.key]);assert.equal(r.body.rows.length,12);
 });
+
+test('all-system peers recover home-system locations without breaking older peers',async()=>{
+  const env=await fixture(),home=entry('12'),r=home.row;
+  r.systemName='NGC 2546 Sector UZ-G d10-16';r.systemAddress='560820275507';r.body=r.systemName+' 7 b';r.scopeKey=r.systemAddress+':'+r.body.toLowerCase();
+  const bits=v=>{const b=Buffer.alloc(8);b.writeDoubleBE(v||0);return b.toString('hex')};
+  home.key=createHash('sha256').update(JSON.stringify([home.kind,r.scopeKey,String(r.signal),r.commodity.toLowerCase(),bits(r.latitude),bits(r.longitude)])).digest('hex');
+  const ordinary=entry('13');
+  assert.equal((await send(env,command([home]))).status,400);
+  const write=await send(env,{...command([home,ordinary]),allSystems:true});
+  assert.equal(write.status,200);assert.deepEqual(write.body.acknowledged,[home.key,ordinary.key]);
+  const old=await send(env,command());assert.deepEqual(old.body.rows.map(x=>x.key),[ordinary.key]);
+  assert.equal((await send(env,command([],old.body.nextCursor))).body.rows.length,0);
+  const upgraded=await send(env,{...command(),allSystems:true});
+  assert.deepEqual(upgraded.body.rows.map(x=>x.key),[home.key,ordinary.key]);
+  assert.equal((await send(env,{...command([],0,'owner-b','Other'),allSystems:true},tokenB)).body.rows.length,0);
+});

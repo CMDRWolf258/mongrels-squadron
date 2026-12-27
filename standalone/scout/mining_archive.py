@@ -297,7 +297,8 @@ def personal_sync(root,command,commander,*,guard,store_factory=CredentialStore,
             return fail("mining_sync_invalid_request")
     elif action=="exchange":
         owner,cursor,rows=command.get("expectedOwnerId"),command.get("cursor"),command.get("rows")
-        if (set(command)!={"action","expectedCommander","expectedOwnerId","cursor","rows"}
+        if (set(command) not in ({"action","expectedCommander","expectedOwnerId","cursor","rows"},{"action","expectedCommander","expectedOwnerId","cursor","rows","allSystems"})
+                or ("allSystems" in command and command["allSystems"] is not True)
                 or not isinstance(owner,str) or not 0<len(owner)<=128
                 or type(cursor) is not int or not 0<=cursor<2**53
                 or not isinstance(rows,list) or len(rows)>12):

@@ -723,12 +723,12 @@ with tempfile.TemporaryDirectory() as td:
     },True,"")
     with app.mining_lock:
         app.mining_sites=[
-            {"id":42,"systemName":"NGC 2546 Sector UZ-G d10-16","commodity":"Periclase","body":"7b","bodyType":"moon","signal":10,"latitude":-22.7738,"longitude":-98.8161,"rigs":2,"preferred":True,"notes":"Primary test site"},
-            {"id":43,"systemName":"NGC 2546 Sector UZ-G d10-16","commodity":"Periclase","body":"7b","bodyType":"moon","signal":8,"latitude":-22.9000,"longitude":-98.9000,"rigs":1,"preferred":False,"notes":""},
+            {"id":42,"systemName":"NGC 2546 Sector UZ-G d10-16","systemAddress":"560820275507","commodity":"Periclase","body":"7b","bodyType":"moon","signal":10,"latitude":-22.7738,"longitude":-98.8161,"rigs":2,"preferred":True,"notes":"Primary test site"},
+            {"id":43,"systemName":"NGC 2546 Sector UZ-G d10-16","systemAddress":"560820275507","commodity":"Periclase","body":"7b","bodyType":"moon","signal":8,"latitude":-22.9000,"longitude":-98.9000,"rigs":1,"preferred":False,"notes":""},
         ]
         app.mining_centers=[
-            {"id":501,"systemName":"NGC 2546 Sector UZ-G d10-16","body":"7b","bodyType":"moon","signal":10,"latitude":-22.7738,"longitude":-98.8161,"updatedAt":"2026-10-04T05:00:00Z"},
-            {"id":502,"systemName":"NGC 2546 Sector UZ-G d10-16","body":"7b","bodyType":"moon","signal":8,"latitude":-22.8800,"longitude":-98.8800,"updatedAt":"2026-10-04T05:00:00Z"},
+            {"id":501,"systemName":"NGC 2546 Sector UZ-G d10-16","systemAddress":"560820275507","body":"7b","bodyType":"moon","signal":10,"latitude":-22.7738,"longitude":-98.8161,"updatedAt":"2026-10-04T05:00:00Z"},
+            {"id":502,"systemName":"NGC 2546 Sector UZ-G d10-16","systemAddress":"560820275507","body":"7b","bodyType":"moon","signal":8,"latitude":-22.8800,"longitude":-98.8800,"updatedAt":"2026-10-04T05:00:00Z"},
         ]
         app.mining_status={"ok":True,"updatedAt":"2026-10-04T05:00:00Z","error":""}
     assert hud.short_body_name(app.scout_state())=="7b"
@@ -990,7 +990,7 @@ assert "_render_miningintel_canvas" in source and '"miningintel": "MINING INTEL"
 assert "_render_cargo_canvas" in source and '"cargo": "CARGO"' in source
 assert "SCOUT_CARGO_PRIORITY_URL" in source and "set_cargo_priority" in source
 assert "width = round(410 * scale)" in source
-assert "mining_center_save_failed" in source and "signal_required" in source and '"/api/location-select"' in source
+assert "invalid_mining_share_response" in source and "localMiningCenters" in source and "signal_required" in source and '"/api/location-select"' in source
 assert "LOCATION CENTER · SIGNAL #" in source and "SELECTED DEPOSIT" in source
 assert 'class="mining-select"' in html and "min-height:58px" in html
 assert "Known on this body" in html and "All surface mining commodities" in html

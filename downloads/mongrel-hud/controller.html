@@ -1377,7 +1377,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 
     <div class="card"><h2>MINING LOCATIONS ON THIS BODY</h2><p class="muted">Choose the planetary signal first. Its center and deposits are separate navigation targets.</p><div class="sites" id="miningLocations"><span class="muted">No mining locations found.</span></div></div>
     <div class="card"><h2>SET MINING LOCATION CENTER</h2><div class="grid"><div><label for="centerSignal">Signal #</label><input id="centerSignal" type="number" min="1" max="999" placeholder="13"></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><button class="action" id="setCenter">SET / UPDATE CENTER</button><div class="notice" id="siteNotice"></div></div>
-    <div class="card"><h2>REPORT DEPOSIT</h2><div class="grid"><div><label for="depositCommodity">Commodity</label><select id="depositCommodity" class="mining-select"><option value="">Select commodity…</option><option value="__other">Other / not listed…</option></select><input id="depositCommodityOther" class="hidden" placeholder="Enter new commodity"></div><div><label for="depositSignal">Signal #</label><input id="depositSignal" type="number" min="1" max="999" placeholder="13"></div></div><div class="grid"><div><label for="rigs">Mining rigs</label><select id="rigs" class="mining-select"><option value="1" selected>1 rig</option><option value="2">2 rigs</option><option value="3">3 rigs</option><option value="4">4 rigs</option><option value="5">5 rigs</option><option value="6">6 rigs</option><option value="7">7+ rigs</option></select></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><label for="notes">Notes</label><textarea id="notes" placeholder="Deposit size, terrain, approach notes…"></textarea><button class="action" id="reportDeposit">SAVE &amp; SHARE DEPOSIT</button><div class="notice" id="depositNotice"></div><button type="button" id="reviewLastDeposit" class="action hidden">REVIEW FLAGGED DEPOSIT</button></div>
+    <div class="card"><h2>REPORT DEPOSIT</h2><div class="grid"><div><label for="depositCommodity">Commodity</label><select id="depositCommodity" class="mining-select"><option value="">Select commodity…</option><option value="__other">Other / not listed…</option></select><input id="depositCommodityOther" class="hidden" placeholder="Enter new commodity"></div><div><label for="depositSignal">Signal #</label><input id="depositSignal" type="number" min="1" max="999" placeholder="13"></div></div><div class="grid"><div><label for="rigs">Mining rigs</label><select id="rigs" class="mining-select"><option value="1" selected>1 rig</option><option value="2">2 rigs</option><option value="3">3 rigs</option><option value="4">4 rigs</option><option value="5">5 rigs</option><option value="6">6 rigs</option><option value="7">7+ rigs</option></select></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><label for="notes">Notes</label><textarea id="notes" placeholder="Deposit size, terrain, approach notes…"></textarea><label class="muted"><input type="checkbox" id="miningAutoShare"> Automatically share newly saved deposits with the squadron</label><button class="action" id="reportDeposit">SAVE DEPOSIT</button><div class="notice" id="depositNotice"></div><button type="button" id="reviewLastDeposit" class="action hidden">REVIEW FLAGGED DEPOSIT</button></div>
     <div class="card" id="miningRecoveryCard" hidden>
       <h2>MINING DATA PROTECTION</h2>
       <div class="notice" id="miningRecoveryStatus" role="status">Loading local recovery status…</div>
@@ -1386,7 +1386,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <div><span class="muted">Backed-up centers</span><strong id="miningRecoveryCenters">—</strong></div>
       </div>
       <div class="status" id="miningRecoveryAge"></div>
-      <div class="status">Archive status · personal off-system deposits</div>
+      <div class="status">Squadron sharing status · personal deposits</div>
       <div class="mining-recovery-stats">
         <div><span class="muted">Archive confirmed</span><strong id="miningSyncConfirmed">—</strong></div>
         <div><span class="muted">Awaiting archive</span><strong id="miningSyncQueued">—</strong></div>
@@ -1414,7 +1414,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <h3>PERSONAL CROSS-PC SYNC</h3>
         <div id="personalMiningStatus" class="notice" role="status"></div>
         <div id="personalMiningDetails" class="status"></div>
-        <div class="status">Private website-account copies of off-system deposits and centers. Imported locations are not automatically shared with the squad.</div>
+        <div class="status">Synchronize personal deposits and centers in every star system between your PCs. Imported locations are not automatically shared with the squad.</div>
         <div class="mining-recovery-actions">
           <button type="button" id="personalMiningEnable" class="action">ENABLE PERSONAL SYNC</button>
           <button type="button" id="personalMiningSyncNow" class="action" hidden>SYNC NOW</button>
@@ -1434,7 +1434,8 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
       </div>
       <button type="button" id="browseRefresh" class="action">REFRESH SAVED SYSTEMS</button>
       <button type="button" id="browseHealth" class="action">CHECK SHARED MINING DATABASE</button>
-      <div class="layout-hint" id="browseHealthStatus" aria-live="polite">Shared database not checked. Off-system reports are local-only until the production database and backup are verified.</div>
+      <div class="layout-hint" id="browseHealthStatus" aria-live="polite">Shared database not checked. Personal saves remain available even when the squadron database is unavailable.</div>
+      <label for="browseRecordSource">Records</label><select id="browseRecordSource" class="mining-select"><option value="">All records</option><option value="personal">Personal records</option><option value="squad">Squadron records</option></select>
       <div class="grid">
         <div><label for="browseCommodity">Commodity</label><select id="browseCommodity" class="mining-select"><option value="">All commodities</option></select></div>
         <div><label for="browseBody">Planet / moon</label><select id="browseBody" class="mining-select"><option value="">All bodies</option></select></div>
@@ -1442,7 +1443,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <div><label for="browseRigs">Minimum rig count</label><select id="browseRigs" class="mining-select"><option value="0">Any size</option><option value="1">1+ rigs</option><option value="2">2+ rigs</option><option value="3">3+ rigs</option><option value="4">4+ rigs</option><option value="5">5+ rigs</option><option value="6">6+ rigs</option><option value="7">7+ rigs</option></select></div>
       </div>
       <p class="status" id="browseStatus" aria-live="polite">Open Surface Mining to load saved systems.</p>
-      <div class="layout-hint">Saved off-system reports stay on Serenity until you deliberately press SHARE WITH SQUAD. An archive acknowledgement is required before a report is labeled shared.</div>
+      <div class="layout-hint">Personal saves stay on this PC and are synchronized privately if enabled. Share with the squad using automatic deposit sharing or the explicit sharing controls. An archive acknowledgement is required before a record is labeled shared.</div>
       <div class="notice" id="browseShareNotice" aria-live="polite"></div>
       <div class="notice" id="browseNavNotice" aria-live="polite"></div>
       <div id="browseResults" class="mining-browser-results"></div>
@@ -4575,7 +4576,7 @@ function renderMiningRecovery(){
   setText(status,!online?"HUD disconnected · last known protection status":cfg.state==="review"?(problems[cfg.problem]||"Backup requires review"):cfg.state==="protected"?"Automatic local backup active":"No personal mining records to back up yet");
   setText(el("miningRecoveryDeposits"),String(cfg.deposits||0));setText(el("miningRecoveryCenters"),String(cfg.centers||0));
   var when=cfg.lastSavedAt?new Date(cfg.lastSavedAt):null;
-  setText(el("miningRecoveryAge"),(when&&Number.isFinite(when.getTime())?"Last backup: "+when.toLocaleString():"No backup saved yet")+(cfg.receipts?" · "+cfg.receipts+" 10-16 submission receipts retained":""));
+  setText(el("miningRecoveryAge"),(when&&Number.isFinite(when.getTime())?"Last backup: "+when.toLocaleString():"No backup saved yet")+(cfg.receipts?" · "+cfg.receipts+" earlier archive submission receipts retained":""));
   setText(el("miningSyncConfirmed"),String(publish.confirmed||0));setText(el("miningSyncQueued"),String(Number(publish.queued||0)+Number(publish.sending||0)));
   setText(el("miningSyncReview"),String(Number(publish.review||0)+Number(publish.uncertain||0)));setText(el("miningSyncLocal"),String(publish.localOnly||0));
   var missing=Number(cfg.recoverableDeposits||0)+Number(cfg.recoverableCenters||0);
@@ -4602,14 +4603,14 @@ function renderPersonalMiningSync(){
   status.className="notice "+(online&&cfg.state==="connected"?"success":!online||["review","paused","waiting"].includes(cfg.state)?"review":"");
   setText(status,!online?"HUD disconnected · last known sync status":labels[cfg.state]||"Personal sync unavailable");
   var when=cfg.lastSuccessAt?new Date(cfg.lastSuccessAt):null;
-  setText(el("personalMiningDetails"),[cfg.commander?("CMDR "+cfg.commander):"",cfg.pending?cfg.pending+" awaiting upload":"",cfg.conflicts?cfg.conflicts+" differing locations retained locally":"",when&&Number.isFinite(when.getTime())?"Last exchange "+when.toLocaleString():"",problems[cfg.problem]||""].filter(Boolean).join(" · "));
+  setText(el("personalMiningDetails"),[cfg.commander?("CMDR "+cfg.commander):"",cfg.pending?cfg.pending+" awaiting upload":"",cfg.conflicts?cfg.conflicts+" differing locations retained locally":"",cfg.enabled&&cfg.allSystemsConsent!==true?"Disable and re-enable to authorize personal sync in every system":"",when&&Number.isFinite(when.getTime())?"Last exchange "+when.toLocaleString():"",problems[cfg.problem]||""].filter(Boolean).join(" · "));
   el("personalMiningEnable").hidden=cfg.enabled===true;
   el("personalMiningSyncNow").hidden=el("personalMiningDisable").hidden=cfg.enabled!==true;
   ["personalMiningEnable","personalMiningSyncNow","personalMiningDisable"].forEach(id=>{el(id).disabled=personalMiningBusy||!online});
 }
 async function controlPersonalMining(action){
   if(personalMiningBusy||!advancedControllerReachable)return;
-  if(action==="enable"&&!confirm("Enable private personal mining sync for the live, verified commander?\nThis authorizes uploading all currently saved personal off-system deposits and centers on this PC, plus future discoveries saved by that commander. Use the same website account on your other PC. Existing locations are kept on conflict. Only enable if these local records are yours. No squad sharing changes."))return;
+  if(action==="enable"&&!confirm("Enable private personal mining sync for the live, verified commander?\nThis authorizes uploading all currently saved personal deposits and centers in every system, previously recorded local archive submission receipts, and future discoveries saved by that commander. Use the same website account on your other PC. Existing locations are kept on conflict. Only enable if these local records are yours. No squad sharing changes."))return;
   if(action==="disable"&&!confirm("Stop personal sync on this PC? Existing local and private website copies will remain. An exchange already in flight may finish."))return;
   personalMiningBusy=true;renderPersonalMiningSync();
   var notice=el("personalMiningNotice");notice.className="notice";setText(notice,action==="enable"?"Verifying website identity…":action==="disable"?"Disabling personal sync…":"Requesting sync…");
@@ -4651,7 +4652,7 @@ async function previewMiningImport(file){
     var summary="Add "+miningImportCount(plan.addDeposits,"deposit")+" and "+miningImportCount(plan.addCenters,"center")+". Keep "+miningImportCount(plan.existingDeposits,"existing or backed-up deposit")+" and "+miningImportCount(plan.existingCenters,"center")+".";
     if(plan.conflictingCenters)summary+=" "+miningImportCount(plan.conflictingCenters,"conflicting center")+" — destination coordinates kept.";
     if(plan.backupOnlyDeposits+plan.backupOnlyCenters)summary+=" "+(plan.backupOnlyDeposits+plan.backupOnlyCenters)+" already in the local backup; use Restore Missing to recover them.";
-    if(plan.ignoredReceipts)summary+=" "+miningImportCount(plan.ignoredReceipts,"10-16 receipt")+" will not be imported (evidence only).";
+    if(plan.ignoredReceipts)summary+=" "+miningImportCount(plan.ignoredReceipts,"historical archive receipt")+" will not be imported (evidence only).";
     if(plan.addDeposits+plan.addCenters)summary+=" New locations remain local and require archive verification. No existing locations or navigation targets will change.";
     setText(el("miningImportSummary"),summary);
     notice.className="notice "+(plan.addDeposits+plan.addCenters?"":"success");
@@ -4912,17 +4913,20 @@ function render(){
   [["offense","OFFENSE"],["defense","DEFENSE"],["special","SPECIAL"]].forEach(function(pair){var rows=Array.isArray(intelGroups[pair[0]])?intelGroups[pair[0]]:[];if(!rows.length)return;moduleHtml+='<div class="module-group"><h3>'+pair[1]+'</h3>'+rows.map(function(m){var count=Number(m.count)||1;return '<div class="module-row"><span>'+escapeHtml(m.name||"Module")+(count>1?' ×'+count:'')+'</span></div>'}).join("")+'</div>'});el("modules").innerHTML=moduleHtml||'<span class="muted">No tactical loadout captured for this target.</span>';
   var sys=scout.system||{},surfaceStatus=("surfaceDisplay" in scout?scout.surfaceDisplay:status)||{};el("surfaceBody").textContent=surfaceStatus.bodyName||"—";el("surfaceSystem").textContent=sys.name||"—";
   el("coords").textContent=typeof surfaceStatus.latitude==="number"&&typeof surfaceStatus.longitude==="number"?surfaceStatus.latitude.toFixed(6)+", "+surfaceStatus.longitude.toFixed(6):"—";
-  var miningStatus=state.miningStatus||{},miningStatusText=miningStatus.ok===true?"10-16 mining database synced":(miningStatus.depositsOk===true&&miningStatus.centersOk!==true?"Deposits synced · center feed retrying":(miningStatus.centersOk===true&&miningStatus.depositsOk!==true?"Centers synced · deposit feed retrying":"Mining database waiting"));
+  var miningStatus=state.miningStatus||{},miningStatusText=miningStatus.ok===true?"Shared mining archive connected":(miningStatus.depositsOk===true&&miningStatus.centersOk!==true?"Deposits synced · center feed retrying":(miningStatus.centersOk===true&&miningStatus.depositsOk!==true?"Centers synced · deposit feed retrying":"Mining database waiting"));
   if(miningStatus.depositsDiagnostics)miningStatusText+=" · deposits: "+diagnosticText(miningStatus.depositsDiagnostics);
   if(miningStatus.centersDiagnostics)miningStatusText+=" · centers: "+diagnosticText(miningStatus.centersDiagnostics);
   if(miningStatus.centersSource==="cache")miningStatusText+=" · centers from outage cache";
   else if(miningStatus.centersSource==="central")miningStatusText+=" · centers from central database";
   else if(miningStatus.centersSource==="unavailable")miningStatusText+=" · shared centers unavailable";
   if(miningStatus.centersCacheUnverified===true)miningStatusText+=" · saved center has no central ID";
-  if(state.miningStorage==="local_only")miningStatusText="NEW DEPOSITS · SAVED LOCALLY + AUTOMATIC ARCHIVE SUBMISSION";
+  var autoShare=state.miningAutoShare!==false;
+  if(!el("miningAutoShare").disabled)el("miningAutoShare").checked=autoShare;
+  el("reportDeposit").textContent=autoShare?"SAVE & SHARE DEPOSIT":"SAVE DEPOSIT";
+  if(state.miningStorage==="local_only")miningStatusText=autoShare?"NEW DEPOSITS · SAVED PERSONALLY + SQUAD SHARING QUEUED":"NEW DEPOSITS · SAVED PERSONALLY · AUTOMATIC SHARING OFF";
   else if(state.miningStorage==="surface_identity_unavailable")miningStatusText="WAITING FOR VERIFIED SURFACE FIX · DEPOSIT SAVES REQUIRE CURRENT LOCATION";
   var publish=state.miningPublish||{},latestPublish=publish.latest||{};
-  if(publish.queued||publish.sending)miningStatusText+=" · "+(Number(publish.queued||0)+Number(publish.sending||0))+" awaiting archive";
+  if(publish.queued||publish.sending)miningStatusText+=" · "+(Number(publish.queued||0)+Number(publish.sending||0))+(autoShare?" awaiting archive":" pending shares · paused");
   if(publish.queued&&!(scout.supportedCapabilities||[]).includes("miningAutoPublishV1"))miningStatusText+=" · waiting for compatible Scout and verified website connection";
   if(publish.uncertain)miningStatusText+=" · "+publish.uncertain+" need archive review";
   el("miningDbStatus").textContent=miningStatusText;
@@ -5003,6 +5007,9 @@ function renderMiningBrowseResults(){
   if(!data)return;
   var sites=Array.isArray(data.deposits)?data.deposits:[],centers=Array.isArray(data.centers)?data.centers:[];
   var commodity=el("browseCommodity").value,body=el("browseBody").value,signal=el("browseSignal").value,rigs=Number(el("browseRigs").value)||0;
+  var source=el("browseRecordSource").value;
+  function matchesSource(row){var personal=row.storage==="local_only";return source==="personal"?personal:source==="squad"?(!personal||["approved","existing","saved"].includes(row.sharedStatus)):true}
+  sites=sites.filter(matchesSource);centers=centers.filter(matchesSource);
   var filtered=sites.filter(function(row){
     return (!commodity||row.commodity===commodity)&&(!body||row.body===body)
       &&(!signal||String(row.signal)===signal)&&(!rigs||Number(row.rigs||0)>=rigs);
@@ -5068,7 +5075,7 @@ function renderMiningBrowseResults(){
     html+='<details class="mining-browser-group" data-browse-group="center-only"'+(miningBrowser.groupExpanded["center-only"]?' open':'')+'>'
       +'<summary>Centers without deposits · '+centerOnly.length+'</summary><div class="mining-browser-group-items">'+centerHtml+'</div></details>';
   }
-  var historical=(Array.isArray(data.historicalDeposits)?data.historicalDeposits:[]).filter(function(row){
+  var historical=(source!=="personal"&&Array.isArray(data.historicalDeposits)?data.historicalDeposits:[]).filter(function(row){
     return (!commodity||row.commodity===commodity)&&(!body||row.body===body)
       &&(!signal||String(row.signal)===signal)&&(!rigs||Number(row.rigs||0)>=rigs);
   });
@@ -5107,7 +5114,7 @@ async function reviewMiningSearchResult(id,button){
   try{
     await api("/api/mining-browser/review",{id:String(id),decision:"confirm_distinct"});
     notice.className="notice success";
-    notice.textContent="CONFIRMED SEPARATE · LOCAL ONLY · Report retained on Serenity; nothing uploaded.";
+    notice.textContent="CONFIRMED SEPARATE · LOCAL ONLY · Report retained on this PC; nothing uploaded.";
     if(flaggedDepositToReview&&String(flaggedDepositToReview.id)===String(id)){
       flaggedDepositToReview=null;el("reviewLastDeposit").classList.add("hidden");
     }
@@ -5121,7 +5128,7 @@ async function shareMiningSearchResult(kind,id,button){
   var system=miningBrowser.systems.find(function(item){return item.systemAddress===miningBrowser.selected});
   var notice=el("browseShareNotice");
   if(!row||!system){notice.textContent="Select a locally saved, unpublished deposit or center.";return}
-  if(!confirm("Publish this saved "+kind+" to the squad mining archive?\n"+system.systemName+" · "+row.body+" · Signal #"+row.signal+"\nYour local record will remain on Serenity."))return;
+  if(!confirm("Publish this saved "+kind+" to the squad mining archive?\n"+system.systemName+" · "+row.body+" · Signal #"+row.signal+"\nYour local record will remain on this PC."))return;
   button.disabled=true;notice.textContent="Submitting one saved "+kind+" to the shared archive…";
   try{
     var result=await api("/api/mining-browser/share",{kind:kind,id:String(id)});
@@ -5764,10 +5771,10 @@ el("browseHealth").onclick=async function(){
     var status=await api("/api/mining-browser/health");
     if(status.ok!==true){label.textContent="DATABASE CHECK FAILED · Invalid response. No writes attempted.";return}
     if(status.dbBound!==true){label.textContent="ARCHIVE DATABASE NOT CONNECTED · No writes attempted.";return}
-    if(!status.legacyReady){label.textContent="LEGACY 10-16 TABLES MISSING · No writes attempted.";return}
+    if(!status.legacyReady){label.textContent="COMPATIBILITY ARCHIVE TABLES MISSING · No writes attempted.";return}
     if(!status.multiSchemaReady){label.textContent="MULTI-SYSTEM TABLES MISSING · Database migration not verified. No writes attempted.";return}
     label.textContent="DATABASE SCHEMA READY · Legacy and multi-system tables found. "+
-      (status.sharedOffSystemReady===true?"Archive reports off-system sharing ready.":"Archive does not report off-system sharing ready.")+
+      (status.sharedOffSystemReady===true?"Archive reports multi-system sharing ready.":"Multi-system sharing unavailable.")+
       " Backup and write permissions were not verified. No writes attempted.";
   }catch(e){
     var hints={
@@ -5808,13 +5815,19 @@ el("reviewLastDeposit").onclick=async function(){
   if(browser&&typeof browser.scrollIntoView==="function")browser.scrollIntoView({behavior:"smooth",block:"start"});
 };
 el("browseBody").onchange=function(){populateMiningSignalOptions();renderMiningBrowseResults()};
-["browseCommodity","browseSignal","browseRigs"].forEach(function(id){el(id).onchange=renderMiningBrowseResults});
+["browseCommodity","browseSignal","browseRigs","browseRecordSource"].forEach(function(id){el(id).onchange=renderMiningBrowseResults});
 function miningSaveMessage(error){
   var code=String(error&&error.message||error||"");
   return ({surface_location_not_verified:"Waiting for a verified surface fix. Stay on the body and try again.",surface_location_changed:"Surface location changed. Check your current body and try again.",surface_body_identity_unavailable:"Current body is not verified. Check Scout and your surface position.",surface_position_unavailable:"Surface coordinates unavailable. Wait for a surface fix and try again."})[code]||code;
 }
 el("setCenter").onclick=async function(){try{var signal=Number(el("centerSignal").value||0);if(!signal)throw new Error("signal_required");var r=await api("/api/site-center",{siteNumber:signal});var local=r.site&&r.site.storage==="local_only";el("siteNotice").textContent=(local?"CENTER SAVED LOCALLY · NOT SQUAD SYNCED":"Center saved")+" · Signal #"+signal+" · "+Number(r.site.latitude).toFixed(6)+", "+Number(r.site.longitude).toFixed(6);el("depositSignal").value=signal;await api("/api/location-select",{signal:signal});await load()}catch(e){el("siteNotice").textContent=miningSaveMessage(e)}};
 el("depositCommodity").onchange=function(){var other=el("depositCommodityOther"),show=el("depositCommodity").value==="__other";other.classList.toggle("hidden",!show);if(show)other.focus()};
+el("miningAutoShare").onchange=async function(){
+  var checkbox=this,enabled=checkbox.checked;checkbox.disabled=true;
+  try{await mutate("/api/mining-auto-share",{enabled:enabled});await load()}
+  catch(e){checkbox.checked=!enabled;setText(el("depositNotice"),"Sharing preference could not be saved · "+e.message)}
+  finally{checkbox.disabled=false}
+};
 el("reportDeposit").onclick=async function(){var notice=el("depositNotice"),button=el("reportDeposit");if(button.disabled)return;button.disabled=true;lastSavedMiningDeposit=null;try{var selected=el("depositCommodity").value,commodity=selected==="__other"?el("depositCommodityOther").value.trim():selected;if(!commodity)throw new Error("commodity_required");var signal=Number(el("depositSignal").value||0),rigs=Number(el("rigs").value||1),rigLabel=rigs>=7?"7+":String(rigs);var r=await api("/api/deposit",{commodity:commodity,signal:signal,rigs:rigs,notes:el("notes").value});var status=String(r.deposit.status||"");flaggedDepositToReview=null;lastSavedMiningDeposit=null;
 if(status==="archive_queued"&&r.deposit.site&&r.deposit.site.id)lastSavedMiningDeposit={id:r.deposit.site.id,label:commodity+" · "+rigLabel+" rigs · Signal #"+(r.deposit.signal||signal)};
 var reviewButton=el("reviewLastDeposit");reviewButton.classList.add("hidden");

@@ -1371,6 +1371,8 @@ def _validated_mining_center(value: Any, *, body: str | None = None, signal: int
         center["systemName"] = TEN16_SYSTEM
     elif center["systemName"].casefold() != TEN16_SYSTEM.casefold():
         raise ValueError("invalid_mining_center_response")
+    else:
+        center["systemAddress"]=TEN16_ID64
     return center
 
 
@@ -1813,7 +1815,7 @@ def short_body_name(state: dict[str, Any]) -> str:
 
 
 def local_mining_scope(state: dict[str, Any]) -> dict[str, str] | None:
-    """Identity for locally staged mining outside the 10-16 central archive.
+    """Identity for personal mining in any star system.
 
     Use Frontier's numeric system ID64 AND the *full* body name. Shortened
     planet labels like '3a' repeat across systems and cannot identify a site.
@@ -1828,7 +1830,7 @@ def local_mining_scope(state: dict[str, Any]) -> dict[str, str] | None:
     address = str(system.get("address") or "").strip()
     name = " ".join(str(system.get("name") or "").split())
     body = " ".join(str(status.get("bodyName") or "").split())
-    if not (re.fullmatch(r"[0-9]{1,20}", address) and name and body):
+    if not (re.fullmatch(r"[0-9]{1,20}", address) and 0<int(address)<2**64 and name and body):
         return None
     # A stale Status BodyName from a previous system is not a valid target.
     if not body.casefold().startswith((name + " ").casefold()):
@@ -2480,7 +2482,7 @@ def _mining_recovery_record(kind, row):
             raise ValueError("unconfirmed legacy receipt")
         scope = f"{address}:{body.casefold()}"
     else:
-        if address == TEN16_ID64 or row.get("storage") != "local_only":
+        if row.get("storage") != "local_only":
             raise ValueError("not a personal local location")
         scope = local_mining_scope({"system": {"address": address, "name": system}, "status": {"bodyName": body}})
         if scope is None or row.get("scopeKey") != scope["key"]:
@@ -3043,14 +3045,16 @@ class LocalStore:
                 return {"enabled":False,"state":"review" if "personalMiningSync" in self.data else "off","commander":"","pending":0,"conflicts":0,"lastSuccessAt":None,"problem":"invalid_local_sync_config" if "personalMiningSync" in self.data else ""}
             return {"enabled":cfg["enabled"],"state":"off" if not cfg["enabled"] else
                     "review" if cfg.get("capacity") or cfg["conflicts"] else "syncing" if cfg["pending"] or cfg.get("more") or not cfg.get("lastSuccessAt") else "connected",
-                    "commander":cfg["commander"],"pending":len(cfg["pending"]),"conflicts":len(cfg["conflicts"]),
+                    "commander":cfg["commander"],"allSystemsConsent":cfg.get("allSystemsConsent") is True,"pending":len(cfg["pending"]),"conflicts":len(cfg["conflicts"]),
                     "lastSuccessAt":cfg.get("lastSuccessAt"),"problem":"storage_capacity" if cfg.get("capacity") else ""}
 
     def stage_personal_mining(self,kind,row,commander):
         # Called only in the same durable save as a newly captured location.
         # Restores/imports and any other commander's capture do not opt in.
         cfg=self.personal_mining_config()
-        if not cfg or not cfg["enabled"] or not isinstance(commander,str) or commander.casefold()!=cfg["commander"].casefold():
+        if (not cfg or not cfg["enabled"] or not isinstance(row,dict)
+                or (cfg.get("allSystemsConsent") is not True and row.get("systemAddress")==TEN16_ID64)
+                or not isinstance(commander,str) or commander.casefold()!=cfg["commander"].casefold()):
             return
         try:
             entry=_personal_mining_entry(kind,row)
@@ -8878,12 +8882,9 @@ class MongrelHudApp:
         with self.mining_lock:
             shared = list(self.mining_sites) + list(self.mining_centers)
             known_remote = list(getattr(self, "mining_browser_directory", []))
-        systems: dict[str, dict[str, str]] = {
-            TEN16_ID64: {"systemName": TEN16_SYSTEM, "systemAddress": TEN16_ID64}
-        }
+        systems: dict[str, dict[str, str]] = {}
         for addr,entry in historical.items():
-            if addr!=TEN16_ID64:
-                systems[addr]={"systemAddress":addr,"systemName":entry["systemName"]}
+            systems[addr]={"systemAddress":addr,"systemName":entry["systemName"]}
         for row in saved + shared + known_remote:
             if not isinstance(row, dict):
                 continue
@@ -8891,14 +8892,15 @@ class MongrelHudApp:
             name = str(row.get("systemName") or "").strip()
             if not re.fullmatch(r"[0-9]{1,20}", address) or not name:
                 continue
-            if address == TEN16_ID64:
-                continue
             systems[address] = {"systemName": name[:160], "systemAddress": address}
         current = self.scout_state().get("system") or {}
         address = str(current.get("address") or "").strip()
-        # A system without saved mining records is not a catalog entry.
+        # Retain the original archive as a known directory source even if its
+        # cached coordinates expire. It is not the default over actual records.
+        known_record_systems = set(systems)
+        systems.setdefault(TEN16_ID64, {"systemAddress": TEN16_ID64, "systemName": TEN16_SYSTEM})
         if selected not in systems:
-            selected = address if address in systems else TEN16_ID64
+            selected = address if address in systems else next(iter(sorted(known_record_systems,key=lambda key:systems[key]["systemName"].casefold())),TEN16_ID64)
         return {
             "ok": True, "systems": sorted(systems.values(), key=lambda row: row["systemName"].casefold()),
             "selected": selected,
@@ -9056,7 +9058,7 @@ class MongrelHudApp:
             if row.get("storage") == "local_only" and row.get("needsReview") is True:
                 row["nearestMatch"] = self._nearest_local_mining_deposit(row, deposits)
         def safe_row(row: dict[str, Any]) -> dict[str, Any]:
-            return {
+            record = {
                 key: row.get(key) for key in (
                     "id", "body", "bodyType", "signal", "commodity", "rigs", "latitude",
                     "longitude", "notes", "storage", "preferred", "needsReview",
@@ -9064,6 +9066,10 @@ class MongrelHudApp:
                     "reviewStatus", "reviewedAt", "nearestMatch", "archiveSyncState",
                 )
             }
+            short=str(record.get("body") or "")
+            if addr==TEN16_ID64 and record["storage"]=="shared" and re.fullmatch(r"\d+[a-z]*",short,re.I):
+                record["body"]=TEN16_SYSTEM+" "+re.sub(r"(\d)([a-z])",r"\1 \2",short.lower(),count=1)
+            return record
         # Capped response for iPad memory; filter in the UI without more reads.
         return {
             "ok": True, "system": record,
@@ -9088,14 +9094,8 @@ class MongrelHudApp:
             return False
         if not name or name.casefold() != str(target.get("systemName") or "").casefold():
             return False
-        if address == TEN16_ID64:
-            # The existing 10-16 mining site records have a short body label.
-            return bool(body and (
-                body.casefold() == str(target.get("body") or "").casefold()
-                or short_body_name(state).casefold() == str(target.get("body") or "").casefold()
-            ))
-        scope = local_mining_scope(state)
-        return bool(scope and scope["bodyName"].casefold() == str(target.get("body") or "").casefold())
+        scope=local_mining_scope(state)
+        return bool(scope and self._body_matches_mining(state,scope,target))
 
     def _mining_nav_pin_row(self, kind: str) -> dict[str, Any] | None:
         with self.store.lock:
@@ -9200,7 +9200,11 @@ class MongrelHudApp:
             raise ValueError("invalid_mining_navigation_coordinates")
         def body_key(value):
             text = str(value or "").casefold()
-            return text.replace(" ", "") if addr == TEN16_ID64 else text
+            if addr==TEN16_ID64:
+                if text.startswith(system_name.casefold()+" "):
+                    text=text[len(system_name):].strip()
+                return text.replace(" ","")
+            return text
         candidates = [item for item in data["centers"]
                       if body_key(item.get("body")) == body_key(body)
                       and int(item.get("signal") or 0) == sig]
@@ -9235,6 +9239,27 @@ class MongrelHudApp:
                 "centersCacheUnverified": self.mining_centers_source == "cache" and any(row.get("cacheOnly") for row in self.mining_centers),
             }
 
+    def _legacy_archive_body(self,address,system,body):
+        """Translate only the original archive's exact system and numbered body."""
+        if address!=TEN16_ID64:return body
+        if system.casefold()!=TEN16_SYSTEM.casefold():raise ValueError("invalid_mining_share_identity")
+        if not body.casefold().startswith((system+" ").casefold()):raise ValueError("invalid_mining_share_identity")
+        suffix=body[len(system):].strip()
+        if not re.fullmatch(r"\d+\s*[a-z]*",suffix,re.I):raise ValueError("invalid_mining_share_identity")
+        return suffix.replace(" ","").lower()
+
+    def _body_matches_mining(self,state,scope,row):
+        address=scope["systemAddress"]
+        if str(row.get("systemAddress") or "")!=address:return False
+        name=row.get("systemName")
+        if name and str(name).casefold()!=scope["systemName"].casefold():return False
+        body=str(row.get("body") or "")
+        if body.casefold()==scope["bodyName"].casefold():return True
+        if address!=TEN16_ID64 or scope["systemName"].casefold()!=TEN16_SYSTEM.casefold():return False
+        try:
+            return body.casefold()==self._legacy_archive_body(address,scope["systemName"],scope["bodyName"])
+        except ValueError:return False
+
     def _in_ten16(self, state: dict[str, Any] | None = None) -> bool:
         current = state if isinstance(state, dict) else self.scout_state()
         system = current.get("system") or {}
@@ -9243,109 +9268,43 @@ class MongrelHudApp:
             or str(system.get("address") or "").strip() == TEN16_ID64
         )
 
-    def sites_for_current_body(self, state=None) -> list[dict[str, Any]]:
-        state = state if isinstance(state,dict) else self.scout_state()
-        if "surfaceDisplay" in state:
-            state={**state,"status":state["surfaceDisplay"]}
-        if not self._in_ten16(state):
-            scope = local_mining_scope(state)
-            if scope is None:
-                return []
-            with self.store.lock:
-                local_rows = [dict(row) for row in self.store.data.get("localMiningDeposits", [])
-                              if isinstance(row, dict) and row.get("scopeKey") == scope["key"]]
-            with self.mining_lock:
-                cache = getattr(self, "mining_browser_remote_cache", {}).get(scope["systemAddress"], {})
-                remote_rows = [
-                    {**row, "storage": "shared"} for row in cache.get("deposits", [])
-                    if str(row.get("systemAddress") or "") == scope["systemAddress"]
-                    and str(row.get("body") or "").casefold() == scope["bodyName"].casefold()
-                    and isinstance(row.get("latitude"), (int, float))
-                    and isinstance(row.get("longitude"), (int, float))
-                ] if cache.get("expires", 0) > time.monotonic() else []
-            # Local entries remain available when remote storage is offline.
-            pinned = self._mining_nav_pin_row("deposit")
-            if pinned and str(pinned.get("id")) not in {str(r.get("id")) for r in remote_rows + local_rows}:
-                local_rows.append(pinned)
-            shared_backup_ids = {str(row["sharedId"]) for row in local_rows
-                                 if row.get("sharedStatus") in ("approved", "existing")
-                                 and row.get("sharedId") is not None}
-            remote_rows = [row for row in remote_rows if str(row.get("id")) not in shared_backup_ids]
-            return sorted(remote_rows + local_rows, key=lambda row: (
-                int(row.get("signal") or 0), int(row.get("id") or 0)))
-        body = short_body_name(state).casefold()
-        system = state.get("system") or {}
-        system_name = str(system.get("name") or "").strip().casefold()
-        if not body or not system_name:
-            return []
+    def _mining_current_rows(self,state,kind):
+        if "surfaceDisplay" in state:state={**state,"status":state["surfaceDisplay"]}
+        scope=local_mining_scope(state)
+        if scope is None:return []
+        address=scope["systemAddress"]
+        collection="localMiningDeposits" if kind=="deposit" else "localMiningCenters"
+        with self.store.lock:
+            local=[dict(r) for r in self.store.data.get(collection,[]) if isinstance(r,dict) and r.get("scopeKey")==scope["key"]]
         with self.mining_lock:
-            rows = [
-                dict(row)
-                for row in self.mining_sites
-                if str(row.get("systemName") or TEN16_SYSTEM).strip().casefold() == system_name
-                and str(row.get("body") or "").casefold() == body
-                and isinstance(row.get("latitude"), (int, float))
-                and isinstance(row.get("longitude"), (int, float))
-            ]
-        pinned = self._mining_nav_pin_row("deposit")
-        if pinned and str(pinned.get("id")) not in {str(r.get("id")) for r in rows}:
-            rows.append(pinned)
-        return sorted(
-            rows,
-            key=lambda row: (
-                int(row.get("signal") or 0),
-                not bool(row.get("preferred")),
-                -(int(row.get("rigs")) if isinstance(row.get("rigs"), int) else -1),
-                str(row.get("commodity") or "").casefold(),
-                int(row.get("id") or 0),
-            ),
-        )
-
-    def centers_for_current_body(self, state=None) -> list[dict[str, Any]]:
-        state = state if isinstance(state,dict) else self.scout_state()
-        if "surfaceDisplay" in state:
-            state={**state,"status":state["surfaceDisplay"]}
-        if not self._in_ten16(state):
-            scope = local_mining_scope(state)
-            if scope is None:
-                return []
-            with self.store.lock:
-                local_rows = [dict(row) for row in self.store.data.get("localMiningCenters", [])
-                              if isinstance(row, dict) and row.get("scopeKey") == scope["key"]]
-            with self.mining_lock:
-                cache = getattr(self, "mining_browser_remote_cache", {}).get(scope["systemAddress"], {})
-                remote_rows = [
-                    {**row, "storage": "shared"} for row in cache.get("centers", [])
-                    if str(row.get("systemAddress") or "") == scope["systemAddress"]
-                    and str(row.get("body") or "").casefold() == scope["bodyName"].casefold()
-                ] if cache.get("expires", 0) > time.monotonic() else []
-            # Prefer remotely approved center coordinates for matching signals.
-            by_signal = {int(row["signal"]):row for row in local_rows}
-            by_signal.update({int(row["signal"]):row for row in remote_rows})
-            pinned = self._mining_nav_pin_row("center")
-            if pinned:
-                # An explicitly selected saved center wins over another
-                # center record carrying the same body/signal.
-                by_signal[int(pinned["signal"])] = pinned
-            return [by_signal[key] for key in sorted(by_signal)]
-        body = short_body_name(state).casefold()
-        system = state.get("system") or {}
-        system_name = str(system.get("name") or "").strip().casefold()
-        if not body or not system_name:
-            return []
-        with self.mining_lock:
-            rows = [
-                dict(row)
-                for row in self.mining_centers
-                if str(row.get("systemName") or TEN16_SYSTEM).strip().casefold() == system_name
-                and str(row.get("body") or "").casefold() == body
-            ]
-        pinned = self._mining_nav_pin_row("center")
+            cache=getattr(self,"mining_browser_remote_cache",{}).get(address,{})
+            records=list(cache.get("deposits" if kind=="deposit" else "centers",[])) if cache.get("expires",0)>time.monotonic() else []
+            if address==TEN16_ID64:
+                records+=self.mining_sites if kind=="deposit" else self.mining_centers
+            shared={(str(row.get("id")) if row.get("id") else "center:"+str(row.get("signal"))):{**row,"storage":"shared"} for row in records
+                    if isinstance(row,dict) and (row.get("id") is not None or kind=="center") and self._body_matches_mining(state,scope,row)
+                    and isinstance(row.get("latitude"),(int,float)) and isinstance(row.get("longitude"),(int,float))}
+        local_ids={str(r.get("sharedId")) for r in local if r.get("sharedStatus") in ("approved","existing","saved") and r.get("sharedId") is not None}
+        rows=[row for key,row in shared.items() if key not in local_ids]+local
+        pinned=self._mining_nav_pin_row(kind)
         if pinned:
-            rows = [row for row in rows
-                    if int(row.get("signal") or 0) != int(pinned["signal"])]
+            rows=[r for r in rows if str(r.get("id"))!=str(pinned.get("id"))]
             rows.append(pinned)
-        return sorted(rows, key=lambda row: int(row.get("signal") or 0))
+        if kind=="center":
+            # Shared approved centers retain priority; an explicitly selected
+            # center is always honored, and a personal center works offline.
+            by_signal={int(r["signal"]):r for r in local}
+            by_signal.update({int(r["signal"]):r for r in shared.values()})
+            if pinned:by_signal[int(pinned["signal"])]=pinned
+            return [by_signal[k] for k in sorted(by_signal)]
+        return sorted(rows,key=lambda r:(int(r.get("signal") or 0),not bool(r.get("preferred")),
+                      -(r["rigs"] if type(r.get("rigs")) is int else -1),int(r.get("id") or 0)))
+
+    def sites_for_current_body(self,state=None):
+        return self._mining_current_rows(state if isinstance(state,dict) else self.scout_state(),"deposit")
+
+    def centers_for_current_body(self,state=None):
+        return self._mining_current_rows(state if isinstance(state,dict) else self.scout_state(),"center")
 
     def mining_locations_for_current_body(self) -> list[dict[str, Any]]:
         deposits = self.sites_for_current_body()
@@ -9364,18 +9323,18 @@ class MongrelHudApp:
         return out
 
     def _mining_selection(self, state=None) -> tuple[int, int]:
-        """Keep 10-16's legacy selection and separate other system/body picks."""
+        """Use body-scoped selections and retain old stored selections as a fallback."""
         state = state if isinstance(state,dict) else self.scout_state()
         if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
-            if self._in_ten16(state):
-                row = {"signal": self.store.data.get("activeMiningLocationSignal"),
-                       "siteId": self.store.data.get("activeMiningSiteId")}
-            else:
-                scope = local_mining_scope(state)
-                selections = self.store.data.get("localMiningSelections")
-                row = (selections.get(scope["key"], {}) if scope and isinstance(selections, dict) else {})
+            scope=local_mining_scope(state)
+            selections=self.store.data.get("localMiningSelections")
+            row=(selections.get(scope["key"]) if scope and isinstance(selections,dict) else None)
+            if row is None and scope and scope["systemAddress"]==TEN16_ID64:
+                row={"signal":self.store.data.get("activeMiningLocationSignal"),
+                     "siteId":self.store.data.get("activeMiningSiteId")}
+            row=row or {}
             try:
                 signal = int(row.get("signal") or 0)
                 site_id = int(row.get("siteId") or 0)
@@ -9389,21 +9348,12 @@ class MongrelHudApp:
         if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         with self.store.lock:
-            if self._in_ten16(state):
-                if signal is not None:
-                    self.store.data["activeMiningLocationSignal"] = signal
-                if site_id is not None:
-                    self.store.data["activeMiningSiteId"] = site_id or None
-            else:
-                scope = local_mining_scope(state)
-                if scope is None:
-                    raise ValueError("surface_body_identity_unavailable")
-                selections = self.store.data.setdefault("localMiningSelections", {})
-                row = selections.setdefault(scope["key"], {"signal": 0, "siteId": 0})
-                if signal is not None:
-                    row["signal"] = signal
-                if site_id is not None:
-                    row["siteId"] = site_id
+            scope=local_mining_scope(state)
+            if scope is None:raise ValueError("surface_body_identity_unavailable")
+            selections=self.store.data.setdefault("localMiningSelections",{})
+            row=selections.setdefault(scope["key"],{"signal":0,"siteId":0})
+            if signal is not None:row["signal"]=signal
+            if site_id is not None:row["siteId"]=site_id
             if explicit:
                 system=state.get("system") or {}
                 status=state.get("status") or {}
@@ -9555,7 +9505,7 @@ class MongrelHudApp:
             commander = state.get("commander") if isinstance(state, dict) else None
             if (not self.snapshot.connected or not isinstance(commander, str) or not commander.strip()
                     or time.monotonic() - self.last_scout_success_monotonic > 5
-                    or "personalMiningSyncV1" not in (state.get("supportedCapabilities") or [])):
+                    or "personalMiningSyncV2" not in (state.get("supportedCapabilities") or [])):
                 return None
             session=state.get("sessionId")
             return (session, commander) if isinstance(session,str) and session else None
@@ -9625,7 +9575,21 @@ class MongrelHudApp:
                     except (ValueError,TypeError,OverflowError,RecursionError):
                         continue
                     pending.setdefault(entry["key"],entry)
-            cfg = {"schema":1,"enabled":True,"ownerId":owner,"commander":commander,
+            # Original personal deposit receipts (not the public archive
+            # cache) are eligible only after this new, all-system consent.
+            for receipt in self.store.mining_recovery.archive.get("receipts",{}).values():
+                if receipt.get("personalMiningCommander") and receipt["personalMiningCommander"].casefold()!=commander.casefold():continue
+                try:
+                    _,legacy=_mining_recovery_record("receipts",receipt)
+                    suffix=legacy["body"].strip().lower()
+                    if not re.fullmatch(r"\d+[a-z]*",suffix):continue
+                    full=TEN16_SYSTEM+" "+re.sub(r"(\d)([a-z])",r"\1 \2",suffix,count=1)
+                    private={**legacy,"systemName":TEN16_SYSTEM,"body":full,"storage":"local_only",
+                             "scopeKey":TEN16_ID64+":"+full.casefold()}
+                    entry=_personal_mining_entry("deposits",private)
+                except (ValueError,TypeError,OverflowError,RecursionError):continue
+                pending.setdefault(entry["key"],entry)
+            cfg = {"schema":1,"enabled":True,"ownerId":owner,"commander":commander,"allSystemsConsent":True,
                    "epoch":secrets.token_hex(16),"pending":pending,"cursor":0,
                    "conflicts":list(old["conflicts"]) if old else [],
                    "lastSuccessAt":None,"capacity":False,"more":True}
@@ -9665,8 +9629,10 @@ class MongrelHudApp:
                 if not isinstance(entry,dict) or entry.get("kind") not in ("deposits","centers") or _personal_mining_entry(entry["kind"],entry.get("row"))!=entry or key!=entry["key"]:
                     raise ValueError("mining_sync_invalid_local_config")
                 batch.append(entry)
+        all_systems=cfg.get("allSystemsConsent") is True
         command = {"action":"exchange","expectedCommander":commander,"expectedOwnerId":owner,
-                   "cursor":cursor,"rows":batch}
+                   "cursor":0 if all_systems and cfg.get("allSystems") is not True else cursor,"rows":batch}
+        if all_systems:command["allSystems"]=True
         result = self._personal_mining_request(command)
         if self._personal_mining_context()!=context:
             raise ValueError("mining_sync_context_changed")
@@ -9688,7 +9654,7 @@ class MongrelHudApp:
                 prior=self.store.mining_recovery.live["centers"].get(key) or self.store.mining_recovery.archive["centers"].get(key)
                 if prior and any(prior[f]!=row[f] for f in ("latitude","longitude")):
                     conflict_keys.add(_personal_mining_entry("centers",row)["key"])
-            updated={**cfg,"pending":pending,"cursor":result["nextCursor"],
+            updated={**cfg,"pending":pending,"cursor":result["nextCursor"],"allSystems":all_systems,
                      "conflicts":sorted(conflict_keys)[:10000],"capacity":result["capacity"],"more":result["more"],
                      "lastSuccessAt":datetime.now(timezone.utc).isoformat().replace("+00:00","Z")}
             before = self.store.data.get("personalMiningSync")
@@ -9732,9 +9698,10 @@ class MongrelHudApp:
                 self.store.save()
 
     def _mining_publish_step(self, *, now=None):
-        """One durable off-system deposit submission; no historical migration."""
+        """One durable deposit submission in any system; no historical migration."""
         # Avoid copying the potentially large Scout snapshot during idle polls.
         with self.store.lock:
+            if self.store.data.get("miningAutoShare",True) is not True:return False
             if not any(isinstance(r, dict) and r.get("archiveSyncState") == "queued"
                        for r in self.store.data.get("localMiningDeposits", [])):
                 return False
@@ -9745,6 +9712,7 @@ class MongrelHudApp:
             return False
         now = time.time() if now is None else now
         with self.store.lock:
+            if self.store.data.get("miningAutoShare",True) is not True:return False
             row = next((r for r in self.store.data.get("localMiningDeposits", [])
                         if isinstance(r, dict) and r.get("archiveSyncState") == "queued"
                         and not r.get("sharedStatus")
@@ -9845,17 +9813,19 @@ class MongrelHudApp:
         body = str(found.get("body") or "").strip()
         signal = found.get("signal")
         latitude, longitude = found.get("latitude"), found.get("longitude")
-        if (not re.fullmatch(r"[0-9]{1,20}", address) or address == TEN16_ID64
+        if (not re.fullmatch(r"[0-9]{1,20}", address) 
                 or not system or not body.casefold().startswith((system + " ").casefold())
                 or type(signal) is not int or not 1 <= signal <= 999
                 or any(type(v) not in (float, int) or not math.isfinite(v)
                        for v in (latitude, longitude))
                 or abs(latitude) > 90 or abs(longitude) > 180):
             raise ValueError("invalid_mining_share_identity")
+        archive_body=self._legacy_archive_body(address,system,body)
         payload = {
-            "system": system, "systemAddress": address, "body": body,
+            "system": system, "systemAddress": address, "body": archive_body,
             "signal": signal, "latitude": latitude, "longitude": longitude,
         }
+        if address==TEN16_ID64:payload["bodyType"]=body_type_for_short_name(archive_body)
         if kind == "deposit":
             payload.update({
                 "commodity": str(found.get("commodity") or ""),
@@ -9881,9 +9851,14 @@ class MongrelHudApp:
         if status in {"approved", "existing", "saved"}:
             if not isinstance(record, dict) or str(record.get("systemAddress") or "") != address:
                 raise ValueError("invalid_mining_share_response")
-            if str(record.get("body") or "").casefold() != body.casefold():
+            if str(record.get("body") or "").casefold() != archive_body.casefold():
                 raise ValueError("invalid_mining_share_response")
-            if int(record.get("signal") or 0) != signal:
+            if type(record.get("signal")) is not int or record["signal"]!=signal:
+                raise ValueError("invalid_mining_share_response")
+            if type(record.get("id")) is not int or record["id"]<=0:
+                raise ValueError("invalid_mining_share_response")
+            if kind=="center" and any(type(record.get(k)) not in (float,int) or not math.isfinite(record[k]) or abs(record[k])>limit
+                    for k,limit in (("latitude",90),("longitude",180))):
                 raise ValueError("invalid_mining_share_response")
         with self.store.lock:
             row = next((row for row in self.store.data.get(key, [])
@@ -9957,92 +9932,51 @@ class MongrelHudApp:
         if signal < 1:
             raise ValueError("invalid_signal")
         state = self.mining_capture_state()
-        if not self._in_ten16(state):
-            if signal > 999:
-                raise ValueError("invalid_signal")
-            point = local_mining_point(state)
-            scope = point["scope"]
-            sync_commander=state.get("commander")
-            sync_context=self._personal_mining_context() if hasattr(self,"personal_mining_wake") else None
-            with self.store.lock:
-                rows = self.store.data.setdefault("localMiningCenters", [])
-                existing = next((row for row in rows if isinstance(row, dict)
-                                 and row.get("scopeKey") == scope["key"]
-                                 and int(row.get("signal") or 0) == signal), None)
-                if existing is None:
-                    identifier = self._next_local_mining_id_locked()
-                    existing = {"id": identifier, "scopeKey": scope["key"],
-                                "systemName": scope["systemName"],
-                                "systemAddress": scope["systemAddress"],
-                                "body": scope["bodyName"], "signal": signal,
-                                "storage": "local_only"}
-                    rows.append(existing)
-                if (existing.get("latitude"), existing.get("longitude")) != (point["latitude"], point["longitude"]):
-                    for field in ("sharedStatus", "sharedId", "sharedReportId", "sharedAcknowledgedAt", "recoveredVerifyArchive"):
-                        existing.pop(field, None)
-                existing.update({"latitude": point["latitude"],
-                                 "longitude": point["longitude"],
-                                 "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
-                if isinstance(sync_commander,str) and sync_commander:
-                    existing["personalMiningCommander"]=sync_commander
-                saved = dict(existing)
-                old_sync=self.store.data.get("personalMiningSync")
-                if sync_context and sync_context[0]==state.get("sessionId") and sync_context[1]==sync_commander:
-                    self.store.stage_personal_mining("centers",saved,sync_commander)
-                try:
-                    self.store.save()
-                except (OSError,ValueError,TypeError,OverflowError):
-                    if old_sync is not None: self.store.data["personalMiningSync"]=old_sync
-                    raise
-            if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
-            self._select_mining(signal=signal, site_id=0,state=state)
-            return saved
-        status = state.get("status") or {}
-        system = state.get("system") or {}
-        lat, lon = status.get("latitude"), status.get("longitude")
-        body = short_body_name(state)
-        if lat is None or lon is None or not body:
-            raise ValueError("surface_position_unavailable")
-        payload = {
-            "system": str(system.get("name") or ""),
-            "systemAddress": str(system.get("address") or ""),
-            "body": body,
-            "bodyType": body_type_for_short_name(body),
-            "signal": signal,
-            "latitude": float(lat),
-            "longitude": float(lon),
-        }
-        request = urllib.request.Request(
-            SCOUT_MINING_CENTER_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        result = request_scout_json(request, "mining_center_save_failed")
-        try:
-            saved_center = canonical_mining_center(result.get("center"), body=body, signal=signal)
-        except ValueError as exc:
-            diagnostics = scout_diagnostics(result, SCOUT_MINING_CENTER_URL, 200, "invalid_mining_center_response")
-            diagnostics["errorCode"] = "invalid_mining_center_response"
-            diagnostics["detail"] += " · canonical center missing or invalid"
-            raise HudRequestError(diagnostics) from exc
-        with self.mining_lock:
-            self.mining_centers = [
-                row for row in self.mining_centers
-                if not (
-                    str(row.get("body") or "").casefold() == saved_center["body"].casefold()
-                    and int(row.get("signal") or 0) == signal
-                )
-            ]
-            self.mining_centers.append(saved_center)
-            cached_centers = [dict(row) for row in self.mining_centers]
+        if signal > 999:
+            raise ValueError("invalid_signal")
+        point = local_mining_point(state)
+        scope = point["scope"]
+        sync_commander=state.get("commander")
+        sync_context=self._personal_mining_context() if hasattr(self,"personal_mining_wake") else None
         with self.store.lock:
-            self.store.data["activeMiningLocationSignal"] = signal
-            self.store.data["miningCenters"] = cached_centers
-            self.store.save()
-        # Refresh in the background path, but the just-saved center is already
-        # available to the compass immediately.
-        return saved_center
+            rows = self.store.data.setdefault("localMiningCenters", [])
+            old_rows = [dict(row) if isinstance(row,dict) else row for row in rows]
+            old_counter = self.store.data.get("nextLocalMiningId")
+            existing = next((row for row in rows if isinstance(row, dict)
+                             and row.get("scopeKey") == scope["key"]
+                             and int(row.get("signal") or 0) == signal), None)
+            if existing is None:
+                identifier = self._next_local_mining_id_locked()
+                existing = {"id": identifier, "scopeKey": scope["key"],
+                            "systemName": scope["systemName"],
+                            "systemAddress": scope["systemAddress"],
+                            "body": scope["bodyName"], "signal": signal,
+                            "storage": "local_only"}
+                rows.append(existing)
+            if (existing.get("latitude"), existing.get("longitude")) != (point["latitude"], point["longitude"]):
+                for field in ("sharedStatus", "sharedId", "sharedReportId", "sharedAcknowledgedAt", "recoveredVerifyArchive"):
+                    existing.pop(field, None)
+            existing.update({"latitude": point["latitude"],
+                             "longitude": point["longitude"],
+                             "updatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
+            if isinstance(sync_commander,str) and sync_commander:
+                existing["personalMiningCommander"]=sync_commander
+            saved = dict(existing)
+            old_sync=self.store.data.get("personalMiningSync")
+            if sync_context and sync_context[0]==state.get("sessionId") and sync_context[1]==sync_commander:
+                self.store.stage_personal_mining("centers",saved,sync_commander)
+            try:
+                self.store.save()
+            except (OSError,ValueError,TypeError,OverflowError):
+                rows[:] = old_rows
+                if old_counter is None: self.store.data.pop("nextLocalMiningId",None)
+                else: self.store.data["nextLocalMiningId"]=old_counter
+                if old_sync is None: self.store.data.pop("personalMiningSync",None)
+                else: self.store.data["personalMiningSync"]=old_sync
+                raise
+        if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
+        self._select_mining(signal=signal, site_id=0,state=state)
+        return saved
 
     def _nearest_local_mining_deposit(
         self, candidate: dict[str, Any], saved: list[dict[str, Any]],
@@ -10127,108 +10061,66 @@ class MongrelHudApp:
         if not 0 <= int(rigs) <= 100:
             raise ValueError("invalid_rig_count")
         state = self.mining_capture_state()
-        if not self._in_ten16(state):
-            point = local_mining_point(state)
-            scope = point["scope"]
-            chosen_signal = self.mining_capture_signal(state,signal)
-            if chosen_signal < 1 or chosen_signal > 999:
-                raise ValueError("signal_required")
-            if not 1 <= int(rigs) <= 7:
-                raise ValueError("invalid_rig_count")
-            sync_context=self._personal_mining_context() if hasattr(self,"personal_mining_wake") else None
-            with self.store.lock:
-                rows = self.store.data.setdefault("localMiningDeposits", [])
-                saved = {
-                    "id": self._next_local_mining_id_locked(),
-                    "scopeKey": scope["key"],
-                    "systemName": scope["systemName"],
-                    "systemAddress": scope["systemAddress"],
-                    "body": scope["bodyName"],
-                    "signal": chosen_signal,
-                    "latitude": point["latitude"],
-                    "longitude": point["longitude"],
-                    "planetRadius": point["planetRadius"],
-                    "commodity": commodity[:90],
-                    "rigs": int(rigs),
-                    "notes": notes.strip()[:1600],
-                    "storage": "local_only",
-                    "needsReview": False,
-                    "reportedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                }
-                nearest = self._nearest_local_mining_deposit(saved, rows)
-                # Warn within 500 m, but always retain the new report.
-                duplicate = bool(nearest and nearest["distanceM"] <= 500.0)
-                saved["needsReview"] = duplicate
-                # Only newly reported deposits are automatically submitted.
-                # Existing local-only rows retain their prior sharing choice.
-                commander = state.get("commander")
-                if isinstance(commander, str) and commander.strip():
-                    saved.update(archiveSyncState="queued", archiveCommander=commander, personalMiningCommander=commander)
-                rows.append(saved)
-                old_sync=self.store.data.get("personalMiningSync")
-                if sync_context and sync_context[0]==state.get("sessionId") and sync_context[1]==commander:
-                    self.store.stage_personal_mining("deposits",saved,commander)
-                try:
-                    self.store.save()
-                except (OSError,ValueError,TypeError,OverflowError):
-                    if old_sync is not None: self.store.data["personalMiningSync"]=old_sync
-                    raise
-            if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
-            self._select_mining(signal=chosen_signal, site_id=int(saved["id"]),state=state)
-            return {
-                "ok": True, "status": "archive_queued" if saved.get("archiveSyncState") else "duplicate_review_local" if duplicate else "saved_local",
-                "site": saved, "duplicate": duplicate, "nearestMatch": nearest,
-                "latitude": saved["latitude"],
-                "longitude": saved["longitude"], "signal": chosen_signal,
-                "storage": "local_only", "message": "Saved on this PC; archive submission queued." if saved.get("archiveSyncState") else "Saved locally; commander identity unavailable for automatic sharing.",
-            }
-        status = state.get("status") or {}
-        system = state.get("system") or {}
-        lat, lon = status.get("latitude"), status.get("longitude")
-        radius = status.get("planetRadius")
-        body = short_body_name(state)
-        if lat is None or lon is None or not body:
-            raise ValueError("surface_position_unavailable")
+        point = local_mining_point(state)
+        scope = point["scope"]
         chosen_signal = self.mining_capture_signal(state,signal)
-        if chosen_signal < 1:
+        if chosen_signal < 1 or chosen_signal > 999:
             raise ValueError("signal_required")
-        payload = {
-            "system": str(system.get("name") or ""),
-            "systemAddress": str(system.get("address") or ""),
-            "body": body,
-            "bodyType": body_type_for_short_name(body),
-            "signal": chosen_signal,
-            "latitude": float(lat),
-            "longitude": float(lon),
-            "planetRadius": float(radius) if isinstance(radius, (int, float)) else None,
-            "commodity": commodity,
-            "rigs": int(rigs),
-            "notes": notes.strip(),
-        }
-        request = urllib.request.Request(
-            SCOUT_MINING_REPORT_URL,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        result = request_scout_json(request, "mining_report_failed")
+        if not 1 <= int(rigs) <= 7:
+            raise ValueError("invalid_rig_count")
+        sync_context=self._personal_mining_context() if hasattr(self,"personal_mining_wake") else None
         with self.store.lock:
-            log = self.store.data.setdefault("deposits", [])
-            log.append({**payload, "remoteStatus": result.get("status"), "reportedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")})
-            self.store.data["deposits"] = log[-100:]
-            self.store.data["activeMiningLocationSignal"] = chosen_signal
-            self.store.save()
-        self._refresh_mining_data_once()
+            rows = self.store.data.setdefault("localMiningDeposits", [])
+            old_counter = self.store.data.get("nextLocalMiningId")
+            saved = {
+                "id": self._next_local_mining_id_locked(),
+                "scopeKey": scope["key"],
+                "systemName": scope["systemName"],
+                "systemAddress": scope["systemAddress"],
+                "body": scope["bodyName"],
+                "signal": chosen_signal,
+                "latitude": point["latitude"],
+                "longitude": point["longitude"],
+                "planetRadius": point["planetRadius"],
+                "commodity": commodity[:90],
+                "rigs": int(rigs),
+                "notes": notes.strip()[:1600],
+                "storage": "local_only",
+                "needsReview": False,
+                "reportedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            }
+            nearest = self._nearest_local_mining_deposit(saved, rows)
+            # Warn within 500 m, but always retain the new report.
+            duplicate = bool(nearest and nearest["distanceM"] <= 500.0)
+            saved["needsReview"] = duplicate
+            # Only newly reported deposits are automatically submitted.
+            # Existing local-only rows retain their prior sharing choice.
+            commander = state.get("commander")
+            if isinstance(commander, str) and commander.strip():
+                saved["personalMiningCommander"]=commander
+                if self.store.data.get("miningAutoShare",True) is True:
+                    saved.update(archiveSyncState="queued", archiveCommander=commander)
+            rows.append(saved)
+            old_sync=self.store.data.get("personalMiningSync")
+            if sync_context and sync_context[0]==state.get("sessionId") and sync_context[1]==commander:
+                self.store.stage_personal_mining("deposits",saved,commander)
+            try:
+                self.store.save()
+            except (OSError,ValueError,TypeError,OverflowError):
+                rows.remove(saved)
+                if old_counter is None: self.store.data.pop("nextLocalMiningId",None)
+                else: self.store.data["nextLocalMiningId"]=old_counter
+                if old_sync is None: self.store.data.pop("personalMiningSync",None)
+                else: self.store.data["personalMiningSync"]=old_sync
+                raise
+        if hasattr(self,"personal_mining_wake"): self.personal_mining_wake.set()
+        self._select_mining(signal=chosen_signal, site_id=int(saved["id"]),state=state)
         return {
-            "ok": True,
-            "status": result.get("status"),
-            "site": result.get("site"),
-            "duplicate": result.get("duplicate"),
-            "reportId": result.get("reportId"),
-            "message": result.get("message") or "Mining deposit saved.",
-            "latitude": float(lat),
-            "longitude": float(lon),
-            "signal": chosen_signal,
+            "ok": True, "status": "archive_queued" if saved.get("archiveSyncState") else "duplicate_review_local" if duplicate else "saved_local",
+            "site": saved, "duplicate": duplicate, "nearestMatch": nearest,
+            "latitude": saved["latitude"],
+            "longitude": saved["longitude"], "signal": chosen_signal,
+            "storage": "local_only", "message": "Saved on this PC; archive submission queued." if saved.get("archiveSyncState") else "Saved personally; not queued for squad sharing.",
         }
 
     def mining_commodity_choices(self) -> tuple[list[str], list[str]]:
@@ -10481,12 +10373,12 @@ class MongrelHudApp:
             "surfaceNav": self.surface_nav(),
             "miningStatus": self.mining_status_snapshot(),
             "miningPublish": self.mining_publish_status(),
+            "miningAutoShare": self.store.data.get("miningAutoShare",True) is True,
             "miningRecovery": self.store.mining_recovery_status() if hasattr(self.store, "mining_recovery_status") else None,
             "personalMiningSync": self.personal_mining_sync_status() if hasattr(self.store,"personal_mining_status") else None,
             "miningBrowserNavigation": self.mining_browser_navigation_status(),
             "miningStorage": (
                 "surface_identity_unavailable" if scope is None
-                else "shared_10_16" if self._in_ten16(state)
                 else "local_only"
             ),
             "miningCommoditiesCurrentBody": current_body_commodities,
@@ -11170,13 +11062,10 @@ class MongrelHudApp:
         self._draw_text(canvas, width - 8 * scale, y, self.clip_line(system.get("name") or "—", 42), scale, 8, HUD_MUTED, True, "ne")
         y += 24 * scale
 
-        if not self._in_ten16(state) and local_mining_scope(state) is None:
+        if local_mining_scope(state) is None:
             self._draw_text(canvas, 8 * scale, y, "WAITING FOR VERIFIED SURFACE BODY IDENTITY", scale, 10, HUD_MUTED, True)
             self._notify_surface_preview()
             return width, round(y + 30 * scale)
-        if not self._in_ten16(state):
-            self._draw_text(canvas, 8 * scale, y, "LOCAL RECORDS · NOT SQUAD SYNCED", scale, 9, HUD_AMBER, True)
-            y += 18 * scale
 
         signal = self.active_location_signal()
         if signal is None:
@@ -14219,6 +14108,17 @@ def make_handler(app: MongrelHudApp):
                     result = {"ok": True, "voicePack": app.start_voice_pack_install(repair=True)}
                 elif path == "/api/voice-pack-remove":
                     result = {"ok": True, "voicePack": app.remove_voice_pack(), "voice": app.voice_settings_snapshot()}
+                elif path == "/api/mining-auto-share":
+                    if set(body)!={"enabled"} or type(body["enabled"]) is not bool:
+                        raise ValueError("invalid_mining_auto_share")
+                    with app.store.lock:
+                        previous=app.store.data.get("miningAutoShare",True)
+                        app.store.data["miningAutoShare"]=body["enabled"]
+                        try:app.store.save()
+                        except (OSError,ValueError,TypeError):
+                            app.store.data["miningAutoShare"]=previous
+                            raise
+                    result={"ok":True,"enabled":body["enabled"]}
                 elif path == "/api/mining-personal-sync":
                     result = app.personal_mining_sync_control(body)
                 elif path == "/api/mining-recovery/restore":

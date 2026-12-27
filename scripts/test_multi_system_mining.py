@@ -28,7 +28,7 @@ assert {x.name for x in functions} == wanted
 classes = [x for x in tree.body if isinstance(x, ast.ClassDef) and x.name == "MongrelHudApp"]
 assert len(classes) == 1
 method_names = {
-    "_in_ten16", "sites_for_current_body", "centers_for_current_body",
+    "_in_ten16", "_legacy_archive_body", "_body_matches_mining", "_mining_current_rows", "sites_for_current_body", "centers_for_current_body",
     "mining_locations_for_current_body", "active_location_signal",
     "select_location", "active_center", "deposits_for_active_location",
     "select_site", "active_site", "_nav_to_point", "location_nav",
@@ -275,7 +275,8 @@ with tempfile.TemporaryDirectory() as temp:
     catalog = restarted.mining_browser_catalog()
     names = {r["systemAddress"]: r["systemName"] for r in catalog["systems"]}
     assert "12345678901234567" in names and "88888888888888888" in names
-    assert "560820275507" in names
+    assert scope["TEN16_ID64"] in names  # Original archive remains discoverable.
+    assert catalog["selected"] == "12345678901234567"  # No home-system preference.
     browsing = restarted.browse_mining_system("12345678901234567")
     assert browsing["system"]["systemName"] == "Icy Test"
     assert any(r["commodity"] == "Alexandrite" for r in browsing["deposits"])
@@ -545,3 +546,61 @@ assert "NOT SQUAD SYNCED" in controller
 
 print("Multi-system local mining persistence, identity isolation, duplicate review, compass, legacy 10-16 guard PASSED")
 
+
+# A home-system discovery is a normal local save with the same opt-in queue.
+# Neither an archive outage nor a paused sharing queue prevents local capture.
+with tempfile.TemporaryDirectory() as temp:
+    app=make(Store(Path(temp)/"uniform.json"),scene(system_id=scope["TEN16_ID64"],name=scope["TEN16_SYSTEM"],body=scope["TEN16_SYSTEM"]+" 7 b"))
+    app.current["commander"]="Pilot"
+    app.current["supportedCapabilities"]=["miningAutoPublishV1"]
+    scope["request_scout_json"]=no_network
+    app.store.data["miningAutoShare"]=False
+    center=app.set_site_center(5)
+    deposit=app.report_deposit("Platinum",4,"private",5)["site"]
+    assert deposit["storage"]=="local_only" and "archiveSyncState" not in deposit
+    assert deposit["body"]==scope["TEN16_SYSTEM"]+" 7 b"
+    assert center["body"]==deposit["body"] and app.active_site()["id"]==deposit["id"]
+    assert not app._mining_publish_step()
+    assert app.mining_browser_catalog()["selected"]==scope["TEN16_ID64"]
+    # Explicit sharing translates only the original archive's wire body.
+    sent=[]
+    def post(req,*args,**kw):
+        payload=json.loads(req.data);sent.append(payload)
+        assert payload["body"]=="7b"
+        is_center=req.full_url.endswith("/center")
+        return {"ok":True,"status":"saved" if is_center else "approved","center" if is_center else "site":{**payload,"id":91 if is_center else 92}}
+    scope["request_scout_json"]=post
+    assert app.publish_local_mining_record("center",str(center["id"]))["shared"]
+    assert app.publish_local_mining_record("deposit",str(deposit["id"]))["shared"]
+    app.store.data["miningAutoShare"]=True
+    queued=app.report_deposit("Gold",2,"",5)["site"]
+    assert queued["archiveSyncState"]=="queued"
+    app.store.data["miningAutoShare"]=False
+    assert not app._mining_publish_step() and len(sent)==2
+    app.store.data["miningAutoShare"]=True
+    assert app._mining_publish_step() and len(sent)==3
+    assert sent[-1]["expectedCommander"]=="Pilot"
+    app.current=scene()
+    assert not app.sites_for_current_body() and not app.centers_for_current_body()
+print("Uniform all-system local save, selected body, explicit archive translation and sharing pause passed")
+
+with tempfile.TemporaryDirectory() as temp:
+    app=make(Store(Path(temp)/"failed-save.json"),scene())
+    app.current["commander"]="Pilot"
+    app.set_site_center(5)
+    original=json.loads(json.dumps(app.store.data))
+    app.current["status"]["latitude"]=13
+    def fail_save():
+        raise OSError("disk full")
+    app.store.save=fail_save
+    for capture in (lambda: app.report_deposit("Gold",2,"",5),lambda: app.set_site_center(5)):
+        try:
+            capture()
+        except OSError:
+            pass
+        else:
+            raise AssertionError("failed save was reported as successful")
+        assert app.store.data.get("localMiningDeposits",[])==original.get("localMiningDeposits",[])
+        assert app.store.data["localMiningCenters"]==original["localMiningCenters"]
+        assert app.store.data["nextLocalMiningId"]==original["nextLocalMiningId"]
+print("Failed local capture leaves no publishable deposit or modified center")

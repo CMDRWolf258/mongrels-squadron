@@ -46,7 +46,7 @@ def create(path,vault,existing=(),centers=()):
     if not path.exists():path.write_text(json.dumps({"localMiningDeposits":list(existing),"localMiningCenters":list(centers),"activeMiningSiteId":1000000099}))
     app=hud.MongrelHudApp.__new__(hud.MongrelHudApp)
     app.store=hud.LocalStore(path);app.lock=threading.RLock()
-    app.snapshot=hud.ScoutSnapshot({"sessionId":"s1","commander":"Wolf258","supportedCapabilities":["personalMiningSyncV1"]},True,"")
+    app.snapshot=hud.ScoutSnapshot({"sessionId":"s1","commander":"Wolf258","supportedCapabilities":["personalMiningSyncV1","personalMiningSyncV2"]},True,"")
     app.last_scout_success_monotonic=time.monotonic();app.personal_mining_wake=threading.Event()
     app.personal_mining_problem="";app._personal_mining_request=vault
     return app
@@ -183,3 +183,39 @@ class Changed(Connection):
 result=mining_archive.personal_sync(Path("."),cmd,"Wolf258",guard=lambda:True,store_factory=Credentials,connection_factory=Changed)
 assert result["error"]=="mining_sync_context_changed" and len(Connection.requests)==1
 print("Scout personal sync: fixed HTTPS origin, scoped identity and credential replacement fence passed")
+
+# A prior v1 opt-in doesn't silently widen to older personal receipts or new
+# discoveries in the formerly excluded system. Re-enabling explicitly does.
+with tempfile.TemporaryDirectory() as tmp:
+    root2=Path(tmp);vault=PrivateVault()
+    home=hud.TEN16_SYSTEM;address=hud.TEN16_ID64
+    fields={"systemName":home,"systemAddress":address,"body":home+" 7 b","scopeKey":address+":"+home.casefold()+" 7 b"}
+    own=row(signal=9,**fields);own.pop("sharedStatus");own.pop("sharedId")
+    a=create(root2/"one"/"state.json",vault,[row(),own])
+    a.personal_mining_sync_control({"action":"enable"})
+    cfg=a.store.personal_mining_config()
+    assert cfg["allSystemsConsent"] and any(e["row"]["systemAddress"]==address for e in cfg["pending"].values())
+    a._personal_mining_step()
+    assert vault.sent[-1]["allSystems"] is True
+    b=create(root2/"two"/"state.json",vault)
+    b.personal_mining_sync_control({"action":"enable"});b._personal_mining_step()
+    assert any(r["systemAddress"]==address and r["signal"]==9 for r in b.store.data["localMiningDeposits"])
+    # Simulate pre-update consent and a previously filtered cursor.
+    old={**b.store.personal_mining_config(),"allSystemsConsent":False,"allSystems":False,"cursor":99,"pending":{}}
+    b.store.set_personal_mining_config(old)
+    b.store.stage_personal_mining("deposits",{**own,"signal":10},"Wolf258")
+    assert not b.store.personal_mining_config()["pending"]
+    b._personal_mining_step()
+    assert "allSystems" not in vault.sent[-1]
+    # Local original archive evidence is eligible only with new consent.
+    b.store.data["deposits"]=[{"system":home,"systemAddress":address,"body":"7b","signal":11,"latitude":20.0,"longitude":2.0,
+                               "commodity":"Gold","rigs":2,"notes":"original saved point","remoteStatus":"approved"}]
+    b.store.save()
+    b.personal_mining_sync_control({"action":"disable"})
+    b.personal_mining_sync_control({"action":"enable"})
+    assert b.store.personal_mining_config()["cursor"]==0
+    assert any(e["row"]["systemAddress"]==address and e["row"]["signal"]==11 for e in b.store.personal_mining_config()["pending"].values())
+    b._personal_mining_step()
+    assert vault.sent[-1]["allSystems"] is True and vault.sent[-1]["cursor"]==0
+    assert any(r["systemAddress"]==address and r["signal"]==11 for r in b.store.data["localMiningDeposits"])
+print("All-system consent, legacy cursor isolation, recovered own archive receipts and two-PC home-system merge passed")

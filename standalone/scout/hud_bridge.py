@@ -486,7 +486,7 @@ class HudBridge:
                 if mission_status.get("ok"):
                     state["supportedCapabilities"].append("missionSyncRead")
             if state is not None and self.preferences_root is not None and LIVE_RELEASE_ENABLED:
-                state["supportedCapabilities"].append("personalMiningSyncV1")
+                state["supportedCapabilities"].extend(["personalMiningSyncV1","personalMiningSyncV2"])
             self.route_authority=(route_authority or {}).get("credential") if state is not None else None
             self.mining_authority=mining_authority if state is not None else None
             if state is not None and self.mining_authority:

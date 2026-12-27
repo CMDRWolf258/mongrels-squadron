@@ -60,7 +60,7 @@ test('Combined commodity, body, minimum rig count are applied locally without an
   assert.match(all.html,/SHARE DEPOSIT WITH SQUAD/);
   assert.match(all.html,/data-browse-share="deposit"/);
   assert.match(script,/\/api\/mining-browser\/share/);
-  assert.match(script,/Your local record will remain on Serenity/);
+  assert.match(script,/Your local record will remain on this PC/);
   assert.doesNotMatch(all.html,/<img src=x/);
   const high=run('', '', 6);
   assert.match(high.status,/1 matching deposits/);
@@ -234,7 +234,7 @@ test('new automatic archive reports show truthful status and cannot be submitted
     signal:1,latitude:12.3,longitude:44.2,storage:'local_only',archiveSyncState:'queued',needsReview:true};
   rows.push(row);
   try{
-    assert.match(html,/SAVE &amp; SHARE DEPOSIT/);
+    assert.match(html,/id="miningAutoShare"/);assert.match(script,/SAVE & SHARE DEPOSIT/);
     assert.match(run().html,/SAVED LOCALLY · ARCHIVE QUEUED/);
     assert.doesNotMatch(run().html,/data-browse-share-id="auto-report"/);
     assert.doesNotMatch(run().html,/data-browse-review-id="auto-report"/);
@@ -398,4 +398,10 @@ test('recognized lowercase commodity displays canonically while raw filter and r
     assert.match(result.html,/data-browse-group="commodity:tritium"/);
     assert.equal(row.commodity,'tritium');
   }finally{rows.pop();run()}
+});
+
+test("Personal and squadron filters are independent of system",()=>{
+  el("browseRecordSource").value="personal";assert.match(run().status,/2 matching deposits/);
+  el("browseRecordSource").value="squad";assert.match(run().status,/1 matching deposits/);
+  el("browseRecordSource").value="";assert.match(run().status,/3 matching deposits/);
 });
