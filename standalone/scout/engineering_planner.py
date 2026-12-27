@@ -24,7 +24,8 @@ from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHI
 from ship_fleet_history import FleetScan
 from fleet_engineering_overview import overview as fleet_overview,observations as fleet_observations,grouped_targets
 from engineer_progress import instant
-from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking,status as tracking_status)
+from ship_wishlist_progress import (validate_bindings,bind,effective_plan,reconcile,display_tracking,status as tracking_status,bind_personal,target_key,personal)
+from personal_equipment import item_id,find_row
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -144,13 +145,18 @@ def combined_conflicts(plans,selected):
     slots=defaultdict(list)
     for p in plans:
         if p["id"] not in selected:continue
-        for b in p.get("tracking",{}).values():slots[b["shipId"],b["slot"]].append(p["id"])
+        for b in p.get("tracking",{}).values():slots[target_key(b)].append(p["id"])
     return [{"ship":ship_id,"slot":slot,"plans":ids} for (ship_id,slot),ids in slots.items() if len(ids)>1]
+
+def personal_review(plan):
+    return any(personal(b) and not b["matched"] for b in (plan or {}).get("tracking",{}).values())
+
 
 def combined_plan(plans,selected):
     """Freeze the selected remaining work, preserving per-wishlist identity."""
     if not selected or set(selected)-{p["id"] for p in plans} or combined_conflicts(plans,selected):
         raise ValueError("Combined selection unavailable or overlapping")
+    if any(personal_review(p) for p in plans if p["id"] in selected):raise ValueError("On-foot equipment target needs review")
     names={p["id"]:p["name"] for p in plans if p["id"] in selected}
     out={"id":combined_plan_id(names),"name":"Combined itinerary ("+str(len(names))+" wishlists)",
          "entries":[],"assignments":{},"tracking":{},"sourcePlans":names,"sourceEntries":{}}
@@ -220,10 +226,10 @@ def validate_request(v):
     trip_kinds=("trip_activate","combined_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
     ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
     overview_kinds=("overview_select","overview_page","overview_plan","overview_targets_page","overview_materials_page","overview_build","overview_open_plan")
-    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds+overview_kinds:raise ValueError("kind")
+    if kind not in ("create","select","rename","delete","add","personal_add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds+overview_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
-           "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
+           "add":{"plan","entry"},"personal_add":{"plan","entry","gear","observed"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
            "trip_activate":{"plan","preview","trip","tripRevision"},"trip_progress":{"trip","tripRevision","task","completed"},
            "trip_skip":{"trip","tripRevision","stop"},"trip_restore":{"trip","tripRevision","stop"},
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
@@ -240,6 +246,9 @@ def validate_request(v):
             r[k]=v[k]
     if "name" in extra:r["name"]=clean(v["name"])
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
+    if kind=="personal_add":
+        if r["entry"]["kind"] not in ("suit","weapon") or not isinstance(v["gear"],str) or not item_id(v["gear"]) or instant(v["observed"]) is None:raise ValueError("equipment identity")
+        r["gear"]=v["gear"];r["observed"]=v["observed"]
     if "page" in extra:r["page"]=number(v["page"],0,MAX_TRIP_PAGE if kind in ("trip_page","combined_route_page") else 100)
     if kind=="trip_mode":
         if v["mode"] not in ("planner","trip","ship","combined","overview"):raise ValueError("trip view mode")
@@ -443,7 +452,8 @@ class EngineeringWorkspace:
     def _observe_progress(self,snapshot):
         if not self.store or self.error:return
         current=(snapshot or {}).get("shipEngineering")
-        if not isinstance(current,dict) or current.get("status")!="ready":return
+        gear=(snapshot or {}).get("personalEquipment")
+        if not isinstance(current,dict) and not isinstance(gear,dict):return
         # Reconciliation is absolute, not an increment. Persist only new
         # observations, including while the workspace is closed. Avoid
         # invalidating an itinerary on timestamp-only refreshes.
@@ -451,7 +461,7 @@ class EngineeringWorkspace:
         for index,plan in enumerate(self.store["plans"]):
             old=plan.get("tracking",{})
             if not old:continue
-            updated,material_changed=reconcile(old,plan["entries"],current)
+            updated,material_changed=reconcile(old,plan["entries"],current,gear)
             if updated!=old:
                 if data is None:data=deepcopy(self.store)
                 data["plans"][index]["tracking"]=updated;changed|=material_changed
@@ -650,7 +660,7 @@ class EngineeringWorkspace:
                     self.mode="trip";self._clear_combined_route();message="Combined engineering itinerary activated"
             elif kind=="trip_activate":
                 p=next((p for p in self.store["plans"] if p["id"]==self.store["active"]),None)
-                if (p is None or p["id"]!=r["plan"] or not self._route or self._route_token!=r["preview"]
+                if (p is None or personal_review(p) or p["id"]!=r["plan"] or not self._route or self._route_token!=r["preview"]
                         or self._route_context!=route_context(snapshot)):
                     raise ValueError("preview changed")
                 self.trip.activate(effective_plan(p),self._route,r["trip"],r["tripRevision"]);self.mode="trip";message="Engineering itinerary activated"
@@ -664,6 +674,8 @@ class EngineeringWorkspace:
             elif kind=="page":self.page=r["page"];self._cached=None
             elif kind=="route":
                 if r["plan"]!=self.store["active"]:raise ValueError("Select wishlist first")
+                if personal_review(next((p for p in self.store["plans"] if p["id"]==r["plan"]),None)):
+                    self.result={"sequence":r["sequence"],"ok":False,"message":"On-foot equipment target needs review before routing. Reobserve or revise the target."};return False
                 self._route_requested=True;self._route_preference=r["preference"];self._route=self._route_context=self._route_token=None
             else:
                 data=deepcopy(self.store);plans=data["plans"]
@@ -684,9 +696,17 @@ class EngineeringWorkspace:
                     if r["engineer"] is None:assigned.pop(r["task"],None)
                     elif r["engineer"] in task["options"]:assigned[r["task"]]=r["engineer"]
                     else:raise ValueError("incompatible engineer")
-                elif kind=="add":
+                elif kind in ("add","personal_add"):
                     if len(plan["entries"])>=MAX_ENTRIES:raise ValueError("Upgrade limit reached")
-                    plan["entries"].append({"id":secrets.token_hex(16),**r["entry"]})
+                    entry={"id":secrets.token_hex(16),**r["entry"]}
+                    if kind=="personal_add":
+                        row=find_row((snapshot or {}).get("personalEquipment"),entry["kind"],r["gear"])
+                        if not row or row["at"]!=r["observed"]:raise ValueError("Personal equipment observation changed")
+                        binding=bind_personal(entry,row)
+                        if any(target_key(b)==target_key(binding) for b in plan.get("tracking",{}).values()):raise ValueError("Item already tracked")
+                        plan.setdefault("tracking",{})[entry["id"]]=binding
+                        message="Verified equipment target added"
+                    plan["entries"].append(entry)
                 else:
                     item=next((e for e in plan["entries"] if e["id"]==r["item"]),None)
                     if item is None:raise ValueError("Upgrade unavailable")
@@ -700,7 +720,7 @@ class EngineeringWorkspace:
                     if kind=="remove":plan["entries"].remove(item)
                     elif kind=="edit":
                         plan["entries"][plan["entries"].index(item)]={"id":item["id"],**r["entry"]}
-                        if detached:message="Upgrade updated; automatic ship tracking disabled for this item"
+                        if detached:message="Upgrade updated; automatic tracking disabled for this item"
                 data["revision"]+=1
                 write_store(owner_path(self.root,identity[1]),data)
                 self.store=data;self.page=0;self._cached=None
@@ -763,7 +783,7 @@ class EngineeringWorkspace:
             plans,rows,coins,conflict_count,conflicts=self._combined_cache
             page=min(self._combined_page,max(0,(len(rows)-1)//PAGE_SIZE));self._combined_page=page
             chosen=[p for p in plans if p["id"] in selected]
-            last_verified=sum(tracking_status(b,snap.get("shipEngineering"))=="last_verified"
+            last_verified=sum(tracking_status(b,snap.get("shipEngineering"),snap.get("personalEquipment"))!="live"
                               for p in data["plans"] if p["id"] in selected for b in p.get("tracking",{}).values())
             trip=self.trip.project(snap)
             summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
@@ -823,7 +843,7 @@ class EngineeringWorkspace:
         # them manual), but never contribute to requirements or routing.
         projected={e["id"]:e for e in entries}
         display=[projected.get(e["id"],e) for e in p["entries"]] if p else []
-        tracking=display_tracking(p,(snapshot or {}).get("shipEngineering"))
+        tracking=display_tracking(p,(snapshot or {}).get("shipEngineering"),(snapshot or {}).get("personalEquipment"))
         ship=(snapshot or {}).get("materialInventory");ody=(snapshot or {}).get("odysseyInventory")
         inputs=(data["revision"],ship,ody)
         if self._cached is None or self._cache_inputs!=inputs:
@@ -853,7 +873,7 @@ class EngineeringWorkspace:
         summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
         return {"status":"ready","mode":"planner","scope":self.token,"revision":data["revision"],"owner":identity[1],
                 "plans":[{"id":x["id"],"name":x["name"],"count":len(x["entries"])} for x in data["plans"]],
-                "active":data["active"],"entries":display,"tracking":tracking,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
+                "active":data["active"],"entries":display,"tracking":tracking,"personalEquipment":(snapshot or {}).get("personalEquipment"),"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
                 "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,
                 "covered":sum(r["missing"]==0 for r in rows),"short":sum(r["missing"] is not None and r["missing"]>0 for r in rows),
                 "unknown":sum(r["missing"] is None for r in rows),"result":self.result,"engineers":self._assignment_cache,"itinerary":itinerary,"trip":summary}

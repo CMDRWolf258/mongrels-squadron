@@ -32,7 +32,7 @@ def grouped_targets(plans):
         manual=personal=0
         for entry in plan["entries"]:
             binding=plan.get("tracking",{}).get(entry["id"])
-            if binding:
+            if binding and "shipId" in binding:
                 groups[binding["shipId"]].append((plan,entry,binding))
             elif entry["kind"]=="ship":manual+=1
             else:personal+=1

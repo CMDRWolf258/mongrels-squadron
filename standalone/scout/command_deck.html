@@ -434,6 +434,8 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    <div class="eng-columns">
     <article class="card"><div class="eyebrow">Upgrade catalogue</div><h2 id="eng-editor-title">Add an upgrade</h2>
      <form id="eng-editor">
+      <label>Use observed on-foot gear<select id="eng-personal" class="select"><option value="">Manual catalogue choice</option></select></label>
+      <p id="eng-personal-note" class="muted">Switch suit loadouts in Elite to discover your individual suits and weapons.</p>
       <label>Equipment category<select id="eng-kind" class="select"><option value="ship">Ship modules</option><option value="suit">On-foot suits</option><option value="weapon">On-foot weapons</option></select></label>
       <label>Find equipment<input id="eng-search" type="search" placeholder="Filter by name"></label>
       <label>Equipment<select id="eng-equipment" class="select"></select></label>
@@ -1594,6 +1596,40 @@ const engOptions=(id,items,selected)=>{const el=$(id);el.replaceChildren(...item
 const engSorted=(data,keys)=>keys.map(k=>[k,data[k].name]).sort((a,b)=>a[1].localeCompare(b[1]));
 const engModel=()=>model?.engineering;
 const engReady=()=>engModel()?.status==="ready"&&current==="Engineering";
+let engPersonal=null,engPersonalSig="";
+function engPersonalRows(view){
+ return (view?.personalEquipment?.rows||[]).filter(r=>r.state==="ready");
+}
+function engPersonalKey(r){return r.kind+":"+r.id}
+function drawPersonalOptions(view){
+ const rows=engPersonalRows(view),sig=JSON.stringify(rows);
+ if(sig!==engPersonalSig){
+  engPersonalSig=sig;
+  engOptions("eng-personal",[["","Manual catalogue choice"],...rows.map(r=>[engPersonalKey(r),(engCatalogue.equipment[r.equipment]?.name||r.equipment)+" · G"+r.grade+" · #"+r.id])],engPersonal?engPersonalKey(engPersonal):"");
+ }
+ const now=engPersonal&&rows.find(r=>engPersonalKey(r)===engPersonalKey(engPersonal));
+ const stale=engPersonal&&(!now||now.at!==engPersonal.at);
+ const installed=engPersonal?.mods.map(m=>engCatalogue.modifications[m]?.name||m).join(", ");
+ text($("eng-personal-note"),stale?"Observation changed — reselect the item before saving.":engPersonal?"Verified G"+engPersonal.grade+" · Installed: "+(installed||"None"):"Up to 32 recently observed items from this session. Switch loadouts in Elite to discover more.");
+ $("eng-personal").disabled=!!engEditing;
+ if(stale)$("eng-add").disabled=true;
+}
+function engUnlockPersonal(){
+ engPersonal=null;engSet("eng-personal","");engSet("eng-quantity",1);
+ for(const id of ["eng-kind","eng-search","eng-equipment","eng-from","eng-quantity","eng-slots"])$(id).disabled=false;
+}
+function engChoosePersonal(){
+ const key=$("eng-personal").value;
+ engUnlockPersonal();
+ if(!key){engResetEditor();return}
+ const row=engPersonalRows(engModel()).find(r=>engPersonalKey(r)===key);
+ if(!row)return;
+ engPersonal=row;engSet("eng-personal",key);engSet("eng-kind",row.kind);engSet("eng-search","");engSet("eng-label","");
+ engSet("eng-from",row.grade);engSet("eng-to",5);engSet("eng-slots",row.mods.length);
+ engEquipment(row.equipment);engGrades();
+ for(const id of ["eng-kind","eng-search","eng-equipment","eng-from","eng-quantity","eng-slots"])$(id).disabled=true;
+ drawPersonalOptions(engModel());
+}
 const engCurrentItem=()=>{const k=$("eng-kind").value,id=$("eng-equipment").value;return k==="ship"?engCatalogue?.groups[id]:engCatalogue?.equipment[id]};
 function engEquipment(selected){
  if(!engCatalogue)return;
@@ -1611,7 +1647,7 @@ function engRecipe(blueprint,mods=[]){
  engOptions("eng-experimental",[["","None"],...(ship&&item?engSorted(engCatalogue.experimentals,item.experimentals):[])],mods[0]||"");
  $("eng-mods").replaceChildren();
  if(!ship&&item)for(const [id,name] of engSorted(engCatalogue.modifications,item.mods)){
-  const label=node("label",""),input=document.createElement("input");input.type="checkbox";input.value=id;input.checked=mods.includes(id);input.addEventListener("change",engGrades);label.append(input,node("span","",name));$("eng-mods").append(label)
+  const label=node("label",""),input=document.createElement("input");input.type="checkbox";input.value=id;input.checked=mods.includes(id);input.disabled=!!engPersonal?.mods.includes(id);if(input.disabled){input.checked=false;label.title="Already installed"}input.addEventListener("change",engGrades);label.append(input,node("span","",name));$("eng-mods").append(label)
  }
  engGrades();
 }
@@ -1624,20 +1660,20 @@ function engGrades(){
  if(to.value!==""&&(Number(to.value)<Number(to.min)||Number(to.value)>max))to.value=Math.max(Number(to.min),Math.min(Number(to.value),max));
  const start=Number(from.value),end=Number(to.value);
  for(let g=1;g<=5;g++){const input=$("eng-roll-"+g),needed=ship&&start<g&&g<=end;input.disabled=!needed;input.required=needed;}
- const slots=$("eng-slots");slots.max=Math.max(0,start-1);slots.disabled=ship;
+ const slots=$("eng-slots");slots.max=Math.max(0,start-1);slots.disabled=ship||!!engPersonal;
  if(ship)slots.value=0;
  const selected=Array.from($("eng-mods").querySelectorAll("input:checked")).length,remaining=Math.max(0,end-1-Number(slots.value));
  text($("eng-editor-hint"),!item?"Choose matching equipment.":start>end?"Target grade must be at least the current grade.":ship?"One experimental effect per module.":selected+" of "+remaining+" remaining modification slots selected.");
  $("eng-add").disabled=!engReady()||!engModel().active||!item;
 }
 function engResetEditor(){
- engEditing=null;text($("eng-editor-title"),"Add an upgrade");text($("eng-add"),"Add to wishlist");$("eng-cancel").classList.add("hidden");
+ engUnlockPersonal();engEditing=null;text($("eng-editor-title"),"Add an upgrade");text($("eng-add"),"Add to wishlist");$("eng-cancel").classList.add("hidden");
  engSet("eng-kind","ship");engSet("eng-search","");engSet("eng-label","");engSet("eng-from",0);engSet("eng-to",5);engSet("eng-quantity",1);engSet("eng-slots",0);
  for(let g=1;g<=5;g++)engSet("eng-roll-"+g,g);
  engEquipment("");
 }
 function engEdit(e){
- engEditing=e.id;text($("eng-editor-title"),"Edit upgrade");text($("eng-add"),"Save changes");$("eng-cancel").classList.remove("hidden");
+ engUnlockPersonal();engEditing=e.id;text($("eng-editor-title"),"Edit upgrade");text($("eng-add"),"Save changes");$("eng-cancel").classList.remove("hidden");
  engSet("eng-kind",e.kind);engSet("eng-search","");engSet("eng-label",e.label);engSet("eng-quantity",e.quantity);
  engSet("eng-from",e.from);engSet("eng-to",e.to);engEquipment(e.equipment);engRecipe(e.blueprint,e.mods);
  engSet("eng-from",e.from);engSet("eng-to",e.to);engSet("eng-slots",e.existingSlots);
@@ -1666,8 +1702,8 @@ function engList(view){
   article.append(node("p","muted",[e.label?item?.name:null,recipe,t?.complete?"G"+e.to+" complete":"G"+e.from+" → G"+e.to,"×"+e.quantity].filter(Boolean).join(" · ")));
   if(e.mods.length&&!t?.complete)article.append(node("p","",e.mods.map(k=>(ship?engCatalogue.experimentals:engCatalogue.modifications)[k]?.name||k).join(" · ")));
   if(t){
-   const state=t.status==="live"?"Verified ship":"Last verified "+t.at;
-   const details=[state,t.complete?"Target satisfied":!t.matched?"Module or engineering unverified · plan from G0":"Completed G"+t.grade];
+   const state=t.status==="review"?"Equipment changed — review target":t.status==="live"?(t.kind?"Verified on-foot gear":"Verified ship"):"Last verified "+t.at;
+   const details=[state,t.complete?"Target satisfied":!t.matched?(t.kind?"Last verified progress retained":"Module or engineering unverified · plan from G0"):"Completed G"+t.grade];
    if(t.effect&&t.effectDone)details.push((engCatalogue.experimentals[t.effect]?.name||"Experimental")+" installed");
    article.append(node("p",t.complete&&t.status==="live"?"eng-covered":!t.matched?"eng-short":"muted",details.join(" · ")));
   }
@@ -1844,7 +1880,7 @@ function tripSend(kind,extra={}){
 }
 function engSourceLabel(j){
  if(!j.source)return "";
- const ship=j.shipState==="manual"?"Ship identity unbound":j.shipState==="other"?"Ship #"+j.ship+" · switch ship / transfer module":j.shipState==="unverified"?"Ship #"+j.ship+" · current ship unverified":j.shipState==="current"?"Ship #"+j.ship+" · currently observed ship":"";
+ const ship=j.shipState==="personal"?"Tracked on-foot equipment":j.shipState==="manual"?"Ship identity unbound":j.shipState==="other"?"Ship #"+j.ship+" · switch ship / transfer module":j.shipState==="unverified"?"Ship #"+j.ship+" · current ship unverified":j.shipState==="current"?"Ship #"+j.ship+" · currently observed ship":"";
  return j.source+(ship?" · "+ship:"");
 }
 function drawEngineeringTrip(view){
@@ -1863,7 +1899,7 @@ function drawEngineeringTrip(view){
  text($("eng-trip-title"),t.name||"Engineering itinerary");
  text($("eng-trip-status"),t.status==="storage_error"?"Saved itinerary could not be read. No progress has been overwritten.":t.trackingReview?"Previously credited engineering changed. Return to the wishlist and re-preview the itinerary before continuing.":t.status==="complete"?"All planned units confirmed complete.":t.status==="remaining"?"No additional scheduled stops. Review unfinished, skipped or vendor work.":"Itinerary saved locally. Workshop order remains fixed as you travel.");
  if(t.sourceCount)text($("eng-trip-status"),$("eng-trip-status").textContent+" · "+t.sourceCount+" selected wishlists. Workshop order excludes ship and module transport.");
- if(t.trackingLastVerified)text($("eng-trip-status"),$("eng-trip-status").textContent+" · "+t.trackingLastVerified+" tracked items using last verified ship observations.");
+ if(t.trackingLastVerified)text($("eng-trip-status"),$("eng-trip-status").textContent+" · "+t.trackingLastVerified+" tracked items using last verified equipment observations.");
  if(!valid){text($("eng-trip-page"),"");return}
  for(const [name,value,cls] of [["Upgrades confirmed",t.unitsDone+" / "+t.unitsTotal,""],["Workshops complete",t.stopsDone+" / "+t.stopsTotal,""],["Visits observed",t.visitsDone,""],["Material shortages",t.shortageCount,t.shortageCount?"eng-short":""]]){
   const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,value));summary.append(box)
@@ -1885,14 +1921,14 @@ function drawEngineeringTrip(view){
   detail.append(node("strong","",j.item+" — "+j.work),node("p","muted",j.stop===null?(tripReason(j.reason)||"Unassigned"):"Visit "+(j.stop+1)+(j.reason?" · "+tripReason(j.reason):"")));
   if(j.source)detail.append(node("p",j.shipState==="other"||j.shipState==="unverified"?"eng-short":"muted",engSourceLabel(j)));
   buttons.append(node("span",j.completed===j.quantity?"eng-covered":"",j.completed+" / "+j.quantity));
-  if(j.tracking)detail.append(node("p",j.completed===j.quantity&&j.tracking==="live"?"eng-covered":"muted",(j.tracking==="live"?"Journal verified":"Last verified ship observation")+(j.verifiedGrade===undefined?"":" · Completed G"+j.verifiedGrade)));
+  if(j.tracking)detail.append(node("p",j.completed===j.quantity&&j.tracking==="live"?"eng-covered":"muted",(j.tracking==="live"?"Journal verified":j.tracking==="review"?"Equipment target needs review":"Last verified equipment observation")+(j.verifiedGrade===undefined?"":" · Completed G"+j.verifiedGrade)));
   if(!j.tracking)for(const [label,done] of [["Undo",Math.max(0,j.completed-1)],["+1",Math.min(j.quantity,j.completed+1)],["Complete",j.quantity]]){
    const b=node("button","action",label);b.type="button";b.disabled=done===j.completed;b.onclick=()=>tripSend("trip_progress",{task:j.task,completed:done});buttons.append(b)
   }
   line.append(detail,buttons);jobs.append(line)
  }
  text($("eng-trip-page"),t.total?((t.page*12+1)+"–"+Math.min(t.total,(t.page+1)*12)+" / "+t.total):"No tasks");
- materials.append(node("h3","","Remaining material shortages"),node("p","muted",t.unknownCount?t.unknownCount+" material types have unverified stock.":(t.trackingCount?"Based on verified ship engineering, manual units and observed inventory.":"Based on observed inventory and manually confirmed units.")));
+ materials.append(node("h3","","Remaining material shortages"),node("p","muted",t.unknownCount?t.unknownCount+" material types have unverified stock.":(t.trackingCount?"Based on verified engineering, manual units and observed inventory.":"Based on observed inventory and manually confirmed units.")));
  if(t.shortages.length){const list=node("ul","");for(const m of t.shortages)list.append(node("li","",m.name+" — "+m.missing.toLocaleString()+" missing"));materials.append(list);
  if(t.shortageCount>t.shortages.length)materials.append(node("p","muted","+"+(t.shortageCount-t.shortages.length)+" additional shortage types."))}
  else materials.append(node("p","muted",t.unknownCount?"No confirmed shortages; some stock is unknown.":"No remaining confirmed material shortages."));
@@ -2092,9 +2128,9 @@ function drawEngineeringCombined(view){
  if(sig!==engCombinedResultsSig){
   engCombinedResultsSig=sig;$("eng-combined-conflicts").replaceChildren();$("eng-combined-summary").replaceChildren();$("eng-combined-materials").replaceChildren();
   if(!dirty&&c.conflictCount){
-   $("eng-combined-conflicts").append(node("p","",c.conflictCount+" overlapping tracked module slot(s). Deselect an alternative wishlist before calculating totals."));
+   $("eng-combined-conflicts").append(node("p","",c.conflictCount+" overlapping tracked equipment target(s). Deselect an alternative wishlist before calculating totals."));
    for(const r of c.conflicts){const names=r.plans.map(id=>c.plans.find(p=>p.id===id)?.name||"Wishlist");
-    $("eng-combined-conflicts").append(node("p","", "Ship #"+r.ship+" · "+r.slot+" · "+names.join(" / ")))}
+    $("eng-combined-conflicts").append(node("p","", (typeof r.ship==="string"?("On-foot "+r.slot+" #"+r.ship):("Ship #"+r.ship+" · "+r.slot))+" · "+names.join(" / ")))}
    if(c.conflictCount>c.conflicts.length)$("eng-combined-conflicts").append(node("p","",(c.conflictCount-c.conflicts.length)+" more overlapping slots."))
   }
   if(show){
@@ -2219,7 +2255,7 @@ function drawEngineering(){
  if(engScope!==view.scope){engClear();engScope=view.scope;engPlan=null;engResetEditor()}
  if(engPending&&view.result?.sequence===engPending.sequence){
   text($("eng-feedback"),view.result.message);
-  if(view.result.ok&&["add","edit"].includes(engPending.kind))engResetEditor();
+  if(view.result.ok&&["add","personal_add","edit"].includes(engPending.kind))engResetEditor();
   if(view.result.ok&&["create","rename"].includes(engPending.kind))engSet("eng-name","");
   engPending=null;
  }else if(engPending&&performance.now()-engPending.at>9000){engPending=null;text($("eng-feedback"),"No confirmation received. Review the Engineering view before retrying.")}
@@ -2243,7 +2279,7 @@ function drawEngineering(){
  $("eng-create").disabled=view.plans.length>=12||!!engPending;
  $("eng-rename").disabled=$("eng-delete").disabled=!active||!!engPending;$("eng-plans").disabled=!active||!!engPending;
  if(!active)return;
- engList(view);engRows(view);drawEngineerAssignments(view);drawEngineerRoute(view);
+ drawPersonalOptions(view);engList(view);engRows(view);drawEngineerAssignments(view);drawEngineerRoute(view);
  text($("eng-page-count"),view.total?((view.page*40+1)+"–"+Math.min(view.total,(view.page+1)*40)+" / "+view.total):"No required materials");
  $("eng-prev").disabled=view.page===0||!!engPending;$("eng-next").disabled=!view.more||!!engPending;
 }
@@ -2252,6 +2288,7 @@ window.setEngineeringCatalogue=value=>{if(!value?.groups||!value?.equipment)retu
 for(const evt of ["input","change"])$("eng-dir-query").addEventListener(evt,()=>drawEngineerDirectory(engModel()));
 $("eng-dir-filter").addEventListener("change",()=>drawEngineerDirectory(engModel()));
 $("eng-directory").addEventListener("toggle",()=>drawEngineerDirectory(engModel()));
+$("eng-personal").addEventListener("change",engChoosePersonal);
 $("eng-kind").addEventListener("change",()=>{engSet("eng-search","");engSet("eng-from",$("eng-kind").value==="ship"?0:1);engSet("eng-to",5);engSet("eng-slots",0);engEquipment("")});
 $("eng-search").addEventListener("input",()=>engEquipment());
 $("eng-equipment").addEventListener("change",()=>engRecipe());
@@ -2328,7 +2365,13 @@ $("eng-editor").addEventListener("submit",event=>{
  const slots=ship?0:Number($("eng-slots").value);
  if(from>to||from===to&&!mods.length||!ship&&(slots>from-1||slots+mods.length>to-1)){text($("eng-feedback"),"Check the grade range and available modification slots.");return}
  const entry={kind,equipment:$("eng-equipment").value,label:$("eng-label").value,quantity:Number($("eng-quantity").value),from,to,blueprint:ship?$("eng-blueprint").value:"",rolls:Array.from({length:5},(_,i)=>ship&&from<i+1&&i+1<=to?Number($("eng-roll-"+(i+1)).value):0),mods,existingSlots:slots};
- const extra={plan:engModel().active,entry};if(engEditing)extra.item=engEditing;engSend(engEditing?"edit":"add",extra)
+ const extra={plan:engModel().active,entry};if(engEditing)extra.item=engEditing;
+ if(engPersonal){
+  const now=engPersonalRows(engModel()).find(r=>engPersonalKey(r)===engPersonalKey(engPersonal));
+  if(!now||now.at!==engPersonal.at){text($("eng-feedback"),"Observation changed; reselect gear.");return}
+  extra.gear=engPersonal.id;extra.observed=engPersonal.at;
+ }
+ engSend(engEditing?"edit":engPersonal?"personal_add":"add",extra)
 });
 
 function draw(){
