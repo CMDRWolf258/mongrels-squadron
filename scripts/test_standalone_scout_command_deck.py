@@ -1743,6 +1743,11 @@ assert cor_preview["rows"][-1]["state"]=="review"
 assert validated_target(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))))["exact"]
 pre=compare_build(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))),current,False)
 assert len(pre["rows"])==1 and pre["rows"][0]["state"]=="review" and not pre["entries"]
+for token in ("7X","7Y"):
+    cargo_target=validated_target(import_build(cor_link(b"\xff",cor_code.replace("4f",token))))
+    cargo_preview=compare_build(cargo_target,current,False)
+    assert len(cargo_preview["rows"])==1 and cargo_preview["rows"][0]["state"]=="review" and not cargo_preview["entries"]
+    assert cargo_target["exact"]
 # Matching exact live module identities can now subtract work and bind
 # progress, but a different class, slot, experimental or hull cannot.
 compared=compare_build(cor_target,current,True)

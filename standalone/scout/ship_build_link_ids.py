@@ -2083,6 +2083,6 @@ CORIOLIS_UNVERIFIED = {'hardpoints': ['6A',
                 '6B',
                 '6D',
                 '6C'],
- 'internal': ['5F', '5V'],
+ 'internal': ['5F', '5V', '7X', '7Y'],
  'standard': ['5O', '6Q', '6L', '6M', '6N', '6O', '6P', '5P', '5Q', '5R', '5S', '5T', '5U', '7T']}
 
