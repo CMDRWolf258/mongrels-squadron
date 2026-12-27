@@ -1,0 +1,238 @@
+"""Actual Chromium layout and interaction qualification with synthetic local data.
+
+The native WebView2 host/packaged qualification is independent. Optional
+baseline is the unchanged previous Dashboard retrieved from the PR base.
+"""
+import argparse
+import copy
+import json
+from pathlib import Path
+import sys
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "standalone" / "scout"))
+from command_deck_model import frame
+
+HTML = ROOT / "standalone" / "scout" / "command_deck.html"
+SIZES = [(880, 560), (1024, 720), (1250, 800), (1600, 900)]
+
+
+def fixture():
+    data = frame(None, None, age=None)
+    origin = {"name": "Synthetic origin", "coordinates": [-20.5, 40, 0], "starClass": "G", "arrival": "FSDJump"}
+    prior = {"name": "Prior system", "coordinates": [-26.5, 32, -4], "starClass": "A", "arrival": "Location"}
+    next_point = {"name": "Synthetic waypoint", "coordinates": [-12.5, 46, 8], "starClass": "K", "arrival": "FSDJump", "jump": 2, "legLy": 12.806}
+    end_point = {"name": "Synthetic destination", "coordinates": [-2.5, 46, 8], "starClass": "M", "arrival": "FSDJump", "jump": 3, "legLy": 10}
+    data.update(commander="Synthetic Commander", ship="Synthetic vessel · Corsair", system=origin["name"],
+                health="SESSION OBSERVED", tone="good", event="FSDJump", eventTime="2026-10-01 12:02:00 UTC",
+                navigation=[end_point["name"], next_point["name"], "2", "1 / 3"],
+                queue={"pending": "0", "review": "0", "acknowledged": "42"},
+                telemetry={"fuelMain": 10, "fuelCapacity": 16, "fuelReserve": .5, "fuelReserveCapacity": 1,
+                           "cargo": 40, "cargoCapacity": 160, "currentMass": 1040.3, "currentJumpRange": 25,
+                           "maxJumpRange": 29.5, "shieldsUp": True, "pips": [2.5, 1.5, 2]},
+                location={"name": origin["name"], "coordinates": origin["coordinates"], "target": next_point["name"],
+                          "starClass": "K", "remainingJumps": 2},
+                settings={"theme": "imperial", "animations": False, "compact": False},
+                navigationMap={"status": "route", "current": origin, "trail": [prior, origin], "nearby": [prior],
+                               "route": [{**origin, "jump": 1, "legLy": None}, next_point, end_point],
+                               "routeOmitted": 0, "historyStatus": "ready",
+                               "overview": {"points": [p["coordinates"] for p in (prior, origin, next_point, end_point)],
+                                            "origin": prior, "destination": end_point}},
+                flightBriefing={"status": "tracked", "plan": {"observedAt": "2026-10-01T12:00:00Z",
+                                "locationAt": "2026-10-01T12:02:00Z", "current": origin["name"],
+                                "destination": end_point["name"], "completed": 1, "total": 3, "remaining": 2,
+                                "totalLy": 32.806, "remainingLy": 22.806, "targetStatus": "matched",
+                                "upcoming": [], "nextScoopClass": None}})
+    states = {
+        "Journal": ("Live observed", "good", "Current session qualified"),
+        "HUD bridge": ("Receiving", "good", "Advanced HUD recently confirmed state receipt; overlay rendering not verified"),
+        "Website reporting": ("Active", "good", "Qualified local writer; see receipts"),
+        "Raven Colonial": ("Armed", "good", "Local writer armed; server receipts separate"),
+        "Squadron feed": ("Available", "good", "Verified read-only snapshot"),
+        "Surveyor": ("Active", "good", "Persistent local exploration ledger"),
+        "Scout Link": ("Stored", "good", "Owner ship telemetry; status is last observed"),
+        "Navigation": ("Active", "good", next_point["name"]),
+    }
+    for s in data["services"]:
+        s["state"], s["tone"], s["detail"] = states[s["label"]]
+    return data
+
+
+def load(browser, path, size, data):
+    page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
+    errors = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.goto(path.resolve().as_uri())
+    page.evaluate("""() => {
+      window.testRequests=[];
+      window.pywebview={api:{ready:async()=>true,request:async x=>{window.testRequests.push(x);return true}}};
+      window.dispatchEvent(new Event("pywebviewready"));
+    }""")
+    page.evaluate("m=>window.renderScout(m)", data)
+    return page, errors
+
+
+def dimensions(page):
+    return page.evaluate("""() => {
+      const metrics=id=>{const r=document.querySelector(id).getBoundingClientRect();return {y:r.y,h:r.height,w:r.width}};
+      return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+        dashboardHeight:document.getElementById('dashboard').getBoundingClientRect().height,
+        services:metrics('#services'),flight:metrics('.instrument-panel'),map:metrics('.tactical')};
+    }""")
+
+
+def capture(page, out, label):
+    page.evaluate("window.scrollTo(0,0)")
+    page.screenshot(path=str(out / (label + ".png")), full_page=True, animations="disabled")
+    return dimensions(page)
+
+
+def render(page, value):
+    page.evaluate("m=>window.renderScout(m)", value)
+
+
+def verify_states(page, data):
+    fuel = page.locator('#telemetry [data-row-name="Fuel"]')
+    assert fuel.locator(".metric").inner_text() == "10.5 t"
+    assert fuel.locator(".dial strong").inner_text() == "63%"
+    assert "Main tank: 10.0 / 16.0 t" in fuel.inner_text()
+    assert "Reserve fuel: 0.5 t" in fuel.inner_text()
+    assert "MAIN TANK" in fuel.inner_text() and "TOTAL FUEL" in fuel.inner_text()
+    assert page.locator("#services .service-cell").count() == 8
+    assert not page.locator("#service-alerts").inner_text()
+    # Routine details are available on demand; unchanged heartbeats don't
+    # rebuild cards or lose focus or disclosure state.
+    page.locator("#service-details summary").click()
+    expect(page.locator("#service-details-grid .card")).to_have_count(8)
+    assert "overlay rendering not verified" in page.locator("#service-details-grid").inner_text()
+    page.evaluate("""() => {
+      window.oldFuel=document.querySelector('#telemetry .dial');
+      window.oldService=document.querySelector('#services .service-cell');
+      window.oldMass=document.querySelector('#telemetry [data-row-name="Current mass"]');
+      window.oldDetail=document.querySelector('#service-details-grid .card');
+    }""")
+    page.locator("#services .service-cell").first.focus()
+    render(page, data)
+    assert page.evaluate("""() => oldFuel===document.querySelector('#telemetry .dial') &&
+      oldMass===document.querySelector('#telemetry [data-row-name="Current mass"]') &&
+      oldService===document.querySelector('#services .service-cell') &&
+      oldDetail===document.querySelector('#service-details-grid .card') &&
+      document.activeElement===oldService && document.getElementById('service-details').open""")
+
+    # Exact-full vs near-full, unknown reserve, unknown capacity, known zero,
+    # capacity mismatch, and reserve-only remain explicitly distinguished.
+    for main, reserve, cap, total, pct, main_text, reserve_text in [
+        (15.99, .5, 16, "16.5 t", "99%", "Main tank: ≈ 16.0 / 16.0 t", "Reserve fuel: 0.5 t"),
+        (16, .5, 16, "16.5 t", "100%", "Main tank: 16.0 / 16.0 t", "Reserve fuel: 0.5 t"),
+        (10, None, 16, "—", "63%", "Main tank: 10.0 / 16.0 t", "Reserve fuel: —"),
+        (0, 0, 16, "0.0 t", "0%", "Main tank: 0.0 / 16.0 t", "Reserve fuel: 0.0 t"),
+        (10, 0, None, "10.0 t", "—", "Main tank: 10.0 t · capacity unknown", "Reserve fuel: 0.0 t"),
+        (17, .5, 16, "17.5 t", "—", "Main tank: 17.0 t · capacity conflict", "Reserve fuel: 0.5 t"),
+        (None, .5, 16, "—", "—", "Main tank: — / 16.0 t", "Reserve fuel: 0.5 t"),
+    ]:
+        value = copy.deepcopy(data)
+        value["telemetry"].update(fuelMain=main, fuelReserve=reserve, fuelCapacity=cap, cargo=135, cargoPartial=True)
+        render(page, value)
+        assert fuel.locator(".metric").inner_text() == total
+        assert fuel.locator(".dial strong").inner_text() == pct
+        assert main_text in fuel.inner_text() and reserve_text in fuel.inner_text()
+        cargo = page.locator('#telemetry [data-row-name="Cargo"]')
+        assert cargo.locator(".metric").inner_text() == "≥ 135 t" and cargo.locator(".dial strong").inner_text() == "—"
+        assert "Full hold unverified" in cargo.inner_text()
+        assert page.evaluate("oldFuel===document.querySelector('#telemetry .dial')")
+
+    # Warnings stay visible, cleared and reclassified immediately; navigation
+    # shortcuts are just the existing tabs, never back-end commands.
+    warn = copy.deepcopy(data)
+    for s in warn["services"]:
+        if s["label"] == "Raven Colonial":
+            s.update(state="Review", tone="warn", detail="Delivery needs review; no reports replayed")
+        if s["label"] == "HUD bridge":
+            s.update(state="Serving", tone="good", detail="Local state available; client receipt unverified")
+        if s["label"] == "Website reporting":
+            s.update(state="Read-only build", tone="muted", detail="Development channel cannot submit")
+        if s["label"] == "Surveyor":
+            s.update(state="Restoring", tone="muted", detail="Starting automatically when the current journal is qualified.")
+    render(page, warn)
+    assert page.locator('#services [data-service-state="HUD bridge"] .status').inner_text() == "Serving"
+    assert page.locator('#services [data-service-state="Website reporting"] .status').inner_text() == "Read-only build"
+    assert page.locator('#services [data-service-state="Surveyor"] .status').inner_text() == "Restoring"
+    assert page.locator("#service-alerts").inner_text() == "Raven Colonial: Review · Delivery needs review; no reports replayed"
+    assert "client receipt unverified" in page.locator("#service-details-grid").inner_text()
+    page.locator("#service-details summary").click()
+    assert not page.locator("#service-details").evaluate("(el)=>el.open")
+    assert "Delivery needs review" in page.locator("#service-alerts").inner_text()
+    for service, target in [("HUD bridge","Connections"),("Website reporting","Reporting"),("Surveyor","Exploration"),("Navigation","Navigation"),
+                            ("Raven Colonial","Connections"),("Journal","Connections"),("Scout Link","Reporting"),("Squadron feed","Connections")]:
+        page.locator(f'#services [data-service-state="{service}"]').press("Enter")
+        assert page.locator("#page-title").inner_text() == target
+        render(page, warn)
+        page.locator('#nav [aria-label="Dashboard"]').click()
+    assert page.evaluate("window.testRequests.length") == 0
+    assert page.evaluate("oldService===document.querySelector('#services .service-cell')")
+    render(page, data)
+    assert not page.locator("#service-alerts").inner_text()
+    # Model expiration: actual existing timer, including open detail + other
+    # tab focus; native qualification independently covers stale state.
+    page.locator("#service-details summary").click()
+    page.locator('#nav [aria-label="Reporting"]').click()
+    expect(page.locator("#services .status")).to_have_text(["—"] * 8, timeout=8500)
+    page.locator('#nav [aria-label="Dashboard"]').click()
+    assert page.locator("#services .status").all_inner_texts() == ["—"] * 8
+    assert "client receipt unverified" not in page.locator("#service-details-grid").inner_text()
+    assert fuel.locator(".metric").inner_text() == "—" and fuel.locator(".dial strong").inner_text() == "—"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
+    parser.add_argument("--baseline", type=Path)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    data = fixture()
+    results = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        for size in SIZES:
+            width = size[0]
+            item = {"width": width, "height": size[1]}
+            if args.baseline:
+                old, errors = load(browser, args.baseline, size, data)
+                item["before"] = capture(old, args.output, f"dashboard-before-{width}")
+                assert not errors, errors
+                old.close()
+            page, errors = load(browser, HTML, size, data)
+            item["after"] = capture(page, args.output, f"dashboard-after-{width}")
+            assert item["after"]["scrollWidth"] <= item["after"]["viewport"] + 2, item
+            assert page.locator("#services .service-cell").count() == 8
+            assert page.locator(".instrument-panel").bounding_box()["y"] < size[1], item
+            assert item["after"]["flight"]["y"] < item["after"]["services"]["y"], item
+            if args.baseline and item["before"]["services"]["y"] > item["before"]["flight"]["y"]:
+                assert item["after"]["services"]["h"] < item["before"]["services"]["h"], item
+            # Long real service states plus long identities and an active
+            # warning must remain contained at the minimum native size.
+            stress = copy.deepcopy(data)
+            stress.update(ship="Synthetic very long vessel designation " + "X"*55,
+                          health="ATTENTION REQUIRED", tone="warn")
+            stress["services"][5].update(state="Journal coverage unverified",tone="warn",detail="Current journal continuity needs review; existing observations remain, no automatic retry.")
+            stress["telemetry"].update(fuelMain=15.99, cargo=135, cargoPartial=True)
+            render(page, stress)
+            assert dimensions(page)["scrollWidth"] <= dimensions(page)["viewport"]+2
+            assert "continuity needs review" in page.locator("#service-alerts").inner_text()
+            if width in (880,1250):
+                item["warning"] = capture(page, args.output, f"dashboard-warning-{width}")
+            render(page, data)
+            if width == 1250:
+                verify_states(page, data)
+            assert not errors, errors
+            page.close()
+            results.append(item)
+        browser.close()
+    (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+    print(json.dumps(results,indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -6,6 +6,7 @@ on:
       - 'standalone/scout/hud_application.py'
       - 'standalone/scout/requirements-command-deck-preview.txt'
       - 'scripts/test_standalone_scout_command_deck.py'
+      - 'scripts/test_standalone_scout_dashboard_browser.py'
       - 'standalone/scout/expedition_journal.py'
       - 'scripts/test_standalone_scout_expedition_journal.py'
       - 'standalone/scout/mining_history.py'
@@ -40,4 +41,37 @@ jobs:
           $result = Get-Content deck-report.json -Raw | ConvertFrom-Json
           Get-Content deck-report.json
           if (-not $result.ok) { throw "Command Deck renderer did not render synthetic frame" }
-
+  dashboard-layout:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install independent Chromium layout test runtime
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+      - name: Compare Dashboard and verify instrument/readiness behavior
+        shell: pwsh
+        env:
+          BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ($env:BASE_REVISION -match '^[0-9a-f]{40}$') {
+            python -c "import subprocess,sys,pathlib; pathlib.Path('_dashboard_baseline.html').write_bytes(subprocess.check_output(['git','show',sys.argv[1]+':standalone/scout/command_deck.html']))" $env:BASE_REVISION
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python scripts/test_standalone_scout_dashboard_browser.py --baseline _dashboard_baseline.html
+          } else {
+            python scripts/test_standalone_scout_dashboard_browser.py
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scout-dashboard-layout
+          path: scout-dashboard-screenshots
+          if-no-files-found: warn
+          retention-days: 7
