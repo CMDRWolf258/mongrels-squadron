@@ -141,6 +141,17 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 #footWeapon{font-size:14px;overflow-wrap:anywhere}
 #footNotice:empty{display:none}
 #footNotice.danger{font-weight:700}
+/* AX reference is distinct from live scan evidence. No progress bars for
+   total hearts or swarm size: neither represents remaining units. */
+#targetLegal[hidden],#axDetails[hidden],#axReference[hidden],#axSpeedCell[hidden],#axSwarmCell[hidden]{display:none!important}
+#axDetails{border-top:1px solid var(--chrome-divider);margin-top:9px;padding-top:5px}
+#axDetails .row{padding:6px 0}
+#axReference{padding-top:9px}
+.ax-reference{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:5px 0 9px}
+.ax-reference .metric strong{font-size:17px;white-space:normal;overflow-wrap:normal}
+.ax-reference .metric .label{display:block;line-height:1.15}
+#axReferenceNote{font-size:10px;color:var(--muted);line-height:1.3}
+@media(max-width:300px){.ax-reference .metric strong{font-size:15px}}
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -168,10 +179,23 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   <div class="notice" id="footNotice"></div>
 </div></section>
 <section class="panel" aria-label="Target preview">
-<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // TACTICAL</div><h1>TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
-<div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
+<header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker" id="targetKicker">MONGREL // TACTICAL</div><h1 id="targetTitle">TARGET INTELLIGENCE</h1></div><span class="status" id="targetState">OFFLINE</span></header>
+<div class="name" id="targetName">—</div><div class="sub" id="targetShip">—</div><div class="legal" id="targetLegal"><div><div class="label">OBSERVED LEGAL STATUS</div><strong id="legalStatus">—</strong></div><div><div class="label">REPORTED BOUNTY</div><strong id="bounty">—</strong></div></div>
 <div class="target-alert" id="targetAlert" hidden aria-hidden="true"><div class="target-alert-bg"></div><span class="target-alert-word"></span></div>
-<div id="legalAmounts"></div><div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
+<div id="legalAmounts"></div>
+<div id="axDetails" hidden>
+  <div class="row"><span class="label">JOURNAL SCAN STAGE</span><strong id="axScan">—</strong></div>
+  <div id="axReference" hidden>
+    <div class="label">VARIANT REFERENCE</div>
+    <div class="ax-reference">
+      <div class="metric"><span class="label">TOTAL HEARTS</span><strong id="axHearts">—</strong></div>
+      <div class="metric" id="axSpeedCell"><span class="label">MAX SPEED</span><strong id="axSpeed">—</strong></div>
+      <div class="metric" id="axSwarmCell"><span class="label">SWARM SIZE</span><strong id="axSwarm">—</strong></div>
+    </div>
+    <div id="axReferenceNote">Reference specifications · not live encounter counts</div>
+  </div>
+</div>
+<div class="row"><span class="label">SELECTED SUBSYSTEM</span><strong id="subsystem">—</strong></div><div class="notice" id="targetNotice">No current target observation.</div></section>
 <section class="panel" aria-label="Bounties preview">
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-target-intel"/></svg><div><div class="kicker">MONGREL // COMBAT</div><h1>BOUNTIES</h1></div><span class="status" id="bountyState">OFFLINE</span></header>
 <div class="bounty-total-wrap"><div class="name" id="voucherTotal">—</div><div class="name bounty-countup" id="voucherCountup" hidden aria-hidden="true"></div></div>
@@ -490,23 +514,34 @@ function renderShipCombat(frame,deferTargetAlert=false){
   $("ownNotice").classList.toggle("caution",warnings.length>0);
   const t=live&&f.target?.verifiedTarget===true?f.target:null;
   put("targetState",!live?"OFFLINE":t?"OBSERVED":"NO TARGET");
-  put("targetName",label(t?.pilotName)!=="—"?label(t.pilotName):label(mongrelDisplayLabel("ship",t?.ship)));
-  put("targetShip",label(mongrelDisplayLabel("ship",t?.ship)));const legal=label(t?.legalStatus).toUpperCase();put("legalStatus",legal);
+  const ax=t?.ax&&typeof t.ax.type==="string"?t.ax:null, ref=ax?.reference;
+  put("targetKicker",ax?"MONGREL // ANTI-XENO":"MONGREL // TACTICAL");
+  put("targetTitle",ax?"AX TARGET INTEL":"TARGET INTELLIGENCE");
+  put("targetName",ax?label(t.ship):label(t?.pilotName)!=="—"?label(t.pilotName):label(mongrelDisplayLabel("ship",t?.ship)));
+  put("targetShip",ax?label(ax.type):label(mongrelDisplayLabel("ship",t?.ship)));
+  $("targetLegal").hidden=!!ax;$("legalAmounts").hidden=!!ax;$("axDetails").hidden=!ax;
+  $("axReference").hidden=!ref;$("axSpeedCell").hidden=!number(ref?.speedMps,0,10000);
+  $("axSwarmCell").hidden=!integer(ref?.swarmTotal);
+  put("axScan",ax&&[1,2,3].includes(t.scanStage)?String(t.scanStage)+" / 3":"—");
+  put("axHearts",integer(ref?.heartTotal)?String(ref.heartTotal):"—");
+  put("axSpeed",number(ref?.speedMps,0,10000)?measure(ref.speedMps,"m/s",0):"—");
+  put("axSwarm",integer(ref?.swarmTotal)?String(ref.swarmTotal):"—");
+  const legal=ax?"—":label(t?.legalStatus).toUpperCase();put("legalStatus",legal);
   $("legalStatus").classList.toggle("danger",legal==="WANTED");
   $("legalStatus").classList.toggle("caution",legal==="WARRANT"||legal==="BOUNTY");
   $("legalStatus").style.color=legal==="CLEAN"?"var(--green)":"";
-  put("bounty",measure(t?.bounty,"Cr",0));put("subsystem",label(t?.subsystem?.name));
+  put("bounty",measure(ax?null:t?.bounty,"Cr",0));put("subsystem",label(t?.subsystem?.name));
   $("legalAmounts").replaceChildren();
   for(const [prefix,caption] of [["Global","GLOBAL"],["LocalUnconfirmedFaction","UNCONF. FACTION"],["LocalUnconfirmedPower","UNCONF. POWER"]]){
     for(const field of ["Bounty","Fine"]){
-      const value=t?.legalAmounts?.[prefix+field];if(!integer(value)||value===0)continue;
+      const value=ax?null:t?.legalAmounts?.[prefix+field];if(!integer(value)||value===0)continue;
       const row=document.createElement("div");row.className="row";
       const key=document.createElement("span");key.className="label";key.textContent=caption+" "+field.toUpperCase();
       const val=document.createElement("strong");val.textContent=measure(value,"Cr",0);row.append(key,val);$("legalAmounts").append(row);
     }
   }
   put("targetNotice",!t?"No current target observation.":"");
-  prepareTargetAlert(t,legal);
+  prepareTargetAlert(ax?null:t,legal);
   if(!deferTargetAlert)presentTargetAlert();
 }
 window.renderShipCombat=renderShipCombat;
@@ -575,6 +610,7 @@ function updateBountyMotion(b){
 window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,telemetryMode:"OBSERVED",ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 window.onFootFixture={schema:1,connected:true,own:{verifiedOnFoot:true,telemetryMode:"ON FOOT",ship:{},status:{},
   foot:{location:"Planet surface",health:.84,oxygen:.42,temperatureKelvin:218.5,gravityG:.24,selectedWeapon:"TK Aphelion",breathableAtmosphere:false,lowOxygen:true,cold:true}}};
+window.axTargetFixture={schema:1,connected:true,target:{verifiedTarget:true,ship:"Thargoid Basilisk",scanStage:3,subsystem:{name:"Heart"},ax:{type:"Interceptor",reference:{heartTotal:5,speedMps:530,swarmTotal:64}}}};
 renderShipCombat(window.shipCombatFixture);
 renderBounties({schema:1,connected:true,bounties:{unclaimed:5321000,runEarned:3210000,runKills:12,last:186000,controllingFaction:{name:"Example faction",unclaimed:2810000,runEarned:1320000,partial:false}}});
 </script></body></html>

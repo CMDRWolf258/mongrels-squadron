@@ -97,26 +97,66 @@ def sanitize_own(value, connected):
             if type(status.get(key)) is bool: clean[key]=status[key]
     return {"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":clean}
 
+# Static variant reference from data/elite-knowledge-ax.json (reviewed
+# 2026-09-14, ax-interceptor-variants and ax-thargon-swarms). These
+# counts are starting specifications, never current encounter telemetry.
+AX_INTERCEPTORS={
+    "Cyclops":(4,450,32),"Basilisk":(5,530,64),
+    "Medusa":(6,450,96),"Hydra":(8,450,128),
+    "Orthrus":(0,None,None),
+}
+
+def ax_contact(ship):
+    """Recognize exact ship-type labels, never a pilot name or partial match.
+
+    The existing Scout bridge forwards a localized ship name when available.
+    Unrecognized internal IDs/localizations stay in the normal target view.
+    We do not infer a variant from heart names, scan stage, or hostile status.
+    """
+    ship=label(ship)
+    if not ship:return None
+    key=ship.casefold().strip()
+    for variant,(hearts,speed,swarm) in AX_INTERCEPTORS.items():
+        name=variant.casefold()
+        if key in (name,"thargoid "+name,"thargoid interceptor "+name):
+            reference={"heartTotal":hearts}
+            if speed is not None:reference["speedMps"]=speed
+            if swarm is not None:reference["swarmTotal"]=swarm
+            return "Thargoid "+variant,{"type":"Interceptor","reference":reference}
+    for name,kind in (("Thargoid","Variant not reported"),
+                      ("Thargoid Interceptor","Variant not reported"),
+                      ("Thargoid Scout","Scout"),
+                      ("Thargoid Glaive","Thargoid craft"),
+                      ("Thargoid Scythe","Thargoid craft")):
+        if key==name.casefold():return name,{"type":kind}
+    return None
+
 def sanitize_target(value, connected):
     value=mapping(value)
     if not connected or value.get("verifiedTarget") is not True:
         return None
     target={"verifiedTarget":True}
-    for key in ("pilotName","ship","legalStatus"):
-        v=ship_display(value.get(key)) if key=="ship" else label(value.get(key))
-        if v: target[key]=v
-    if not (target.get("pilotName") or target.get("ship")):
-        return None
+    # Derive contact information on both sides of the frame boundary, never
+    # trust supplied reference numbers or classify a player's name as AX.
+    ax=ax_contact(ship_display(value.get("ship")))
+    if ax:
+        target["ship"],target["ax"]=ax
+    else:
+        for key in ("pilotName","ship","legalStatus"):
+            v=ship_display(value.get(key)) if key=="ship" else label(value.get(key))
+            if v: target[key]=v
+        if not (target.get("pilotName") or target.get("ship")):
+            return None
+        bounty=integer(value.get("bounty"),0,MAX_SAFE)
+        if bounty is not None: target["bounty"]=bounty
+        raw=mapping(value.get("legalAmounts"))
+        amounts={}
+        for key in LEGAL_FIELDS:
+            amount=integer(raw.get(key),0,MAX_SAFE)
+            if amount is not None: amounts[key]=amount
+        if amounts: target["legalAmounts"]=amounts
     stage=integer(value.get("scanStage"),1,3)
     if stage is not None: target["scanStage"]=stage
-    bounty=integer(value.get("bounty"),0,MAX_SAFE)
-    if bounty is not None: target["bounty"]=bounty
-    raw=mapping(value.get("legalAmounts"))
-    amounts={}
-    for key in LEGAL_FIELDS:
-        amount=integer(raw.get(key),0,MAX_SAFE)
-        if amount is not None: amounts[key]=amount
-    if amounts: target["legalAmounts"]=amounts
     name=label(mapping(value.get("subsystem")).get("name"))
     if name: target["subsystem"]={"name":name}
     return target

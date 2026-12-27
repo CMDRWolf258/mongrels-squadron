@@ -120,6 +120,15 @@ class CombatPanel(MiningPanel):
             footNotice:document.getElementById('footNotice')?.textContent??null,
             alertPending:targetAlertPending(),
             legalStatus:document.getElementById('legalStatus')?.textContent??null,
+            targetTitle:document.getElementById('targetTitle')?.textContent??null,
+            targetShip:document.getElementById('targetShip')?.textContent??null,
+            targetLegalVisible:document.getElementById('targetLegal')?.hidden===false,
+            axVisible:document.getElementById('axDetails')?.hidden===false,
+            axReferenceVisible:document.getElementById('axReference')?.hidden===false,
+            axSpeedVisible:document.getElementById('axSpeedCell')?.hidden===false,
+            axSwarmVisible:document.getElementById('axSwarmCell')?.hidden===false,
+            axValues:['axScan','axHearts','axSpeed','axSwarm'].map(k=>document.getElementById(k)?.textContent??null),
+            subsystem:document.getElementById('subsystem')?.textContent??null,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1
         }})"""
@@ -156,6 +165,26 @@ class CombatPanel(MiningPanel):
                             or observed.get("footMeters")!=meters
                             or observed.get("footNotice")!=" · ".join(v for v in warnings if v)):
                         raise ValueError("on_foot_gauge_mismatch")
+                if self.kind=="target":
+                    row=data or {}
+                    ax=row.get("ax")
+                    ref=(ax or {}).get("reference",{})
+                    speed,swarm,hearts=(ref.get(k) for k in ("speedMps","swarmTotal","heartTotal"))
+                    scan=row.get("scanStage")
+                    values=[f"{scan} / 3" if ax and scan is not None else "—",
+                            str(hearts) if hearts is not None else "—",
+                            f"{speed} m/s" if speed is not None else "—",
+                            str(swarm) if swarm is not None else "—"]
+                    if (observed.get("targetTitle")!=("AX TARGET INTEL" if ax else "TARGET INTELLIGENCE")
+                            or observed.get("targetLegalVisible") is not (not bool(ax))
+                            or observed.get("axVisible") is not bool(ax)
+                            or observed.get("axReferenceVisible") is not bool(ref)
+                            or observed.get("axSpeedVisible") is not (speed is not None)
+                            or observed.get("axSwarmVisible") is not (swarm is not None)
+                            or observed.get("axValues")!=values
+                            or observed.get("subsystem")!=row.get("subsystem",{}).get("name","—")
+                            or ax and (observed.get("targetShip")!=ax["type"] or observed.get("alertPending") is not False)):
+                        raise ValueError("ax_target_mismatch")
                 if (observed.get("state")!=state or observed.get("name")!=name
                         or type(observed.get("fits")) is not bool
                         or type(observed.get("alertPending")) is not bool
@@ -176,7 +205,11 @@ class CombatPanel(MiningPanel):
             self.finish_presentation(self.kind,same,scope)
             vitals=({"healthPercent":observed["footMeters"][0][0],"oxygenPercent":observed["footMeters"][1][0]}
                     if self.kind=="own" and state=="ON FOOT" else {})
-            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost,**vitals)
+            target_fields=({"axTarget":observed["axVisible"],"targetTitle":observed["targetTitle"],
+                            "axShip":observed["name"] if observed["axVisible"] else None,
+                            "axValues":observed["axValues"]}
+                           if self.kind=="target" else {})
+            self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost,**vitals,**target_fields)
             if same:
                 self.present_alert()
         self.page.runJavaScript(script,0,done)
