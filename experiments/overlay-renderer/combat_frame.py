@@ -244,9 +244,49 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
 
 LOADOUT_GROUPS=("offense","defense","special")
 
+FOOT_SLOTS=("Primary 1","Primary 2","Secondary")
+
+def sanitize_foot_loadout(value,connected):
+    if not connected:return None
+    state=value.get("state")
+    if state=="WAITING":return {"mode":"FOOT","state":"WAITING","pilotName":"","ship":"","groups":{}}
+    if state!="FITTED":return None
+    def item(row,slot):
+        row=mapping(row);name=label(row.get("name"));grade=integer(row.get("grade"),1,5);mods=row.get("mods")
+        if row.get("slot")!=slot or not name or grade is None or "mods" not in row:return None
+        if mods is not None:
+            if not isinstance(mods,list) or len(mods)>grade-1 or any(not label(m) for m in mods):return None
+            mods=[label(m) for m in mods]
+            if len(set(mods))!=len(mods):return None
+        return {"slot":slot,"name":name,"grade":grade,"mods":mods}
+    name=label(value.get("pilotName"));at=observed_time(value.get("observedAt"))
+    suit=item(value.get("suit"),"Suit");weapons=value.get("weapons")
+    if not name or not at or not suit or not isinstance(weapons,list) or len(weapons)>len(FOOT_SLOTS):return None
+    fitted={}
+    for row in weapons:
+        slot=mapping(row).get("slot")
+        if slot not in FOOT_SLOTS or slot in fitted:return None
+        clean=item(row,slot)
+        if clean is None:return None
+        fitted[slot]=clean
+    return {"mode":"FOOT","state":"FITTED","pilotName":name,"ship":suit["name"],"groups":{},
+            "observedAt":value["observedAt"],"suit":suit,"weapons":[fitted[k] for k in FOOT_SLOTS if k in fitted]}
+
+def project_foot_equipment(snapshot,now=None):
+    now=now or datetime.now(timezone.utc)
+    supported=snapshot.get("supportedCapabilities")
+    if not isinstance(supported,list) or "footEquipment" not in supported or "footEquipment" in (snapshot.get("unsupportedCapabilities") or ()):
+        return None
+    if project_foot(snapshot,now) is None:return None
+    data=mapping(snapshot.get("footEquipment"));at=observed_time(data.get("observedAt"))
+    if at is None or at>now:return None
+    return sanitize_foot_loadout({"mode":"FOOT","state":"FITTED","pilotName":data.get("name"),
+        "observedAt":data.get("observedAt"),"suit":data.get("suit"),"weapons":data.get("weapons")},True)
+
 def sanitize_loadout(value,connected):
     """Only bounded, categorized OCR observations, never raw capture data."""
     value=mapping(value)
+    if value.get("mode")=="FOOT":return sanitize_foot_loadout(value,connected)
     state=value.get("state")
     ax=value.get("mode")=="AX"
     if ax and state=="WAITING":

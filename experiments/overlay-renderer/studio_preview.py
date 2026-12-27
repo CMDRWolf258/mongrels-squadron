@@ -49,11 +49,11 @@ def preview_html(root,key,panel,*,profile=None):
         marker="renderShipCombat(window.shipCombatFixture);"
         if html.count(marker)!=1:raise ValueError("missing target fixture")
         html=html.replace(marker,"renderShipCombat(window.axTargetFixture);")
-    if key=="targetLoadout" and profile=="ax":
+    if key=="targetLoadout" and profile in ("ax","onfoot"):
         marker="renderLoadout({connected:true"
         start=html.index(marker)
         end=html.index("</script>",start)
-        html=html[:start]+"renderLoadout(window.axEquipmentFixture);\n"+html[end:]
+        html=html[:start]+("renderLoadout(window.axEquipmentFixture);\n" if profile=="ax" else "renderLoadout(window.footEquipmentFixture);\n")+html[end:]
     if key=="dss":
         # Match the modern combined director projection: overview and active
         # sample progress have their own independent instruments. Retain the

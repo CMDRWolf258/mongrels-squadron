@@ -73,7 +73,7 @@ def candidates(frame,snapshot,modes,age,now=None):
     if session.get("status")=="ended": dim.add("miningSession")
     if idle_context and no_target:
         dim.update(("target","bounties"))
-        if mapping(frame.get("targetLoadout")).get("mode")!="AX":dim.add("targetLoadout")
+        if mapping(frame.get("targetLoadout")).get("mode") not in ("AX","FOOT"):dim.add("targetLoadout")
     if survey.get("historicalOnly") is True or (unrelated and not focused and not bio_work and not expedition.get("active") and not surface):
         dim.update(("survey","explorationSummary","discoveryLog"))
     if not bio_work and (survey.get("historicalOnly") is True or (unrelated and not focused and not surface and not expedition.get("active"))):

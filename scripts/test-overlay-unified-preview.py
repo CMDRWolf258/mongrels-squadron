@@ -79,6 +79,28 @@ captured_foot=capture_panels(app,None,selected=("own",))
 assert captured_foot["own"]["foot"]["health"]==.84 and captured_foot["own"]["foot"]["oxygen"]==.42
 assert captured_foot["presentationPanels"]==["own"] and captured_foot["own"]["ship"]=={}
 assert decode(encode(captured_foot,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==captured_foot
+foot_loadout={"name":"Settlement operations","observedAt":stamp,
+    "suit":{"slot":"Suit","name":"Dominator Suit","grade":3,"mods":["Improved radar"]},
+    "weapons":[{"slot":"Primary 1","name":"TK Aphelion","grade":3,"mods":None},
+               {"slot":"Secondary","name":"Karma P-15","grade":1,"mods":[]}]}
+foot_source={**app.snapshot.data,"supportedCapabilities":["footEquipment"],"footEquipment":foot_loadout,"target":None}
+app.snapshot.data=foot_source
+foot_packet=capture_panels(app,None,selected=("targetLoadout",),profile="onfoot")
+foot_equipment=foot_packet["targetLoadout"]
+assert foot_equipment["mode"]=="FOOT" and foot_equipment["state"]=="FITTED"
+assert foot_equipment["suit"]==foot_loadout["suit"] and foot_equipment["weapons"]==foot_loadout["weapons"]
+assert decode(encode(foot_packet,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==foot_packet
+for changed in ({"onFoot":False},{"flags":1<<26},{"timestamp":(now-timedelta(seconds=31)).isoformat()},{"systemAddress":"456"}):
+    app.snapshot.data={**foot_source,"status":{**foot_status,**changed}}
+    assert capture_panels(app,None,selected=("targetLoadout",),profile="onfoot")["targetLoadout"]["state"]=="WAITING"
+app.snapshot.data={**foot_source,"supportedCapabilities":[]}
+assert capture_panels(app,None,selected=("targetLoadout",),profile="onfoot")["targetLoadout"]["state"]=="WAITING"
+from combat_frame import sanitize_loadout
+for invalid in ({**foot_equipment,"suit":{**foot_equipment["suit"],"grade":True}},
+                {**foot_equipment,"weapons":[foot_equipment["weapons"][0]]*2},
+                {**foot_equipment,"suit":{**foot_equipment["suit"],"mods":["a","b","c"]}}):
+    assert sanitize_loadout(invalid,True) is None
+assert sanitize_loadout(foot_equipment,False) is None
 app.snapshot.data=state
 assert capture_panels(app,None,selected=("own",))["own"]==frame["own"]
 
@@ -886,6 +908,30 @@ with tempfile.TemporaryDirectory() as directory:
         wait("targetLoadout_frame",visible=True,mode="AX",hardpoints="")
         send({**packet,"targetLoadout":{"mode":"AX","state":"WAITING"}})
         wait("targetLoadout_frame",visible=True,mode="AX",state="WAITING",rows=[],hardpoints="")
+        send(OFFLINE)
+        wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
+        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
+
+    # Actual on-foot Equipment window: observed rows, unknown mods, clearing.
+    footcfg=defaults();footcfg["enabled"]=True
+    save(path,replace_panel(footcfg,"onfoot","targetLoadout",{"visible":True,"width":.43,"height":.8,"scale":1.0}))
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","onfoot"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    events=Queue();backlog=[]
+    Thread(target=read,daemon=True).start()
+    try:
+        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout"],"targetLoadout":foot_equipment}
+        send(packet)
+        wait("targetLoadout_frame",visible=True,mode="FOOT",title="ON-FOOT EQUIPMENT",state="FITTED",
+            footRows=[["Suit","Dominator Suit",3,["Improved radar"]],["Primary 1","TK Aphelion",3,None],["Secondary","Karma P-15",1,[]]],omitted=0)
+        send({**packet,"targetLoadout":{**foot_equipment,"weapons":[]}})
+        wait("targetLoadout_frame",visible=True,mode="FOOT",state="FITTED",footRows=[["Suit","Dominator Suit",3,["Improved radar"]]],omitted=0)
+        send({**packet,"targetLoadout":{"mode":"FOOT","state":"WAITING"}})
+        wait("targetLoadout_frame",visible=True,mode="FOOT",state="WAITING",footRows=[])
         send(OFFLINE)
         wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)

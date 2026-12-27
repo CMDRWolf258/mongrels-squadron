@@ -226,6 +226,43 @@ def mothership_display(snapshot,ship,cargo):
     return result
 
 
+def foot_equipment_view(snapshot,status):
+    from inventory import stamp
+    from datetime import datetime,timezone
+    selection=snapshot.get("activeFootLoadout")
+    hud=snapshot.get("hudObservation") or {}
+    if not isinstance(selection,dict) or not isinstance(status,dict) or status.get("onFoot") is not True:
+        return None
+    at=stamp(selection.get("observedAt"));loaded=stamp(hud.get("loadAt"))
+    if (snapshot.get("hudCompatibilityReady") is not True or snapshot.get("unread") is not False
+            or at is None or loaded is None or not loaded<=at<=datetime.now(timezone.utc)):
+        return None
+    # Only the bounded presentation contract reaches the compatibility API;
+    # never forward raw item or loadout identifiers, even if added upstream.
+    def clean_text(value):
+        return value.strip() if isinstance(value,str) and 0<len(value.strip())<=180 and all(ord(c)>=32 and ord(c)!=127 for c in value) else None
+    def clean_item(row,slot):
+        if not isinstance(row,dict) or row.get("slot")!=slot:return None
+        name=clean_text(row.get("name"));grade=row.get("grade");mods=row.get("mods")
+        if not name or type(grade) is not int or not 1<=grade<=5:return None
+        if mods is not None:
+            if not isinstance(mods,list) or len(mods)>grade-1 or not all(clean_text(m) for m in mods):return None
+            mods=[clean_text(m) for m in mods]
+            if len(set(mods))!=len(mods):return None
+        return {"slot":slot,"name":name,"grade":grade,"mods":mods}
+    suit=clean_item(selection.get("suit"),"Suit");name=clean_text(selection.get("name"))
+    weapons=selection.get("weapons")
+    if not suit or not name or not isinstance(weapons,list) or len(weapons)>3:return None
+    clean=[];slots=set()
+    for row in weapons:
+        if not isinstance(row,dict):return None
+        slot=row.get("slot")
+        if slot not in ("Primary 1","Primary 2","Secondary") or slot in slots:return None
+        item=clean_item(row,slot)
+        if item is None:return None
+        slots.add(slot);clean.append(item)
+    return {"name":name,"observedAt":selection["observedAt"],"suit":suit,"weapons":clean}
+
 def project_state(snapshot,session):
     if (not isinstance(snapshot,dict) or snapshot.get("status")!="observed"
             or snapshot.get("unread") is not False or snapshot.get("hudCompatibilityReady") is not True):
@@ -307,6 +344,7 @@ def project_state(snapshot,session):
             "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "target":project_target(hud.get("target"),system),
             "axEquipment":ax_equipment_view(snapshot,ship,status),
+            "footEquipment":foot_equipment_view(snapshot,status),
             "journalSystem":project_system(hud.get("journalSystem"),system),
             "journalFacilities":[row for row in hud.get("journalFacilities",[])[:24]
                 if row.get("address")==system.get("address") and row.get("system")==system.get("name")],
@@ -314,7 +352,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","footEquipment","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):
