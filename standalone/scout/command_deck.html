@@ -485,8 +485,8 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <button class="action hidden" id="eng-ship-clear" type="button">Show current ship</button>
     <button class="action hidden" id="eng-ship-import" type="button">Create wishlist</button>
    </div>
-   <label class="eng-ship-check"><input type="checkbox" id="eng-ship-compare"> <span id="eng-ship-compare-label">Compare against my currently observed ship (SLEF, same hull and exact module slots)</span></label>
-   <p class="muted">Copy a full EDSY or Coriolis build link, or one JSON export (prefer SLEF). Native share links plan from scratch; SLEF or exact loadout links can compare completed work. Expand short links in the browser first. Unsupported links need a JSON export.</p>
+   <label class="eng-ship-check"><input type="checkbox" id="eng-ship-compare"> <span id="eng-ship-compare-label">Compare against my currently observed ship (same hull, exact module slots)</span></label>
+   <p class="muted">Copy a full EDSY or Coriolis build link, or one JSON export (prefer SLEF). Mapped share links and exact loadout exports can compare completed work; unmapped links plan from scratch. Expand short links in the browser first.</p>
    <div class="eng-summary" id="eng-ship-summary"></div>
    <p class="muted" id="eng-ship-note" role="status"></p>
    <div class="eng-table-wrap"><table class="eng-table eng-ship-table"><thead><tr><th>Module / slot</th><th>Blueprint / effect</th><th>Engineering status</th></tr></thead><tbody id="eng-ship-rows"></tbody></table></div>
@@ -1889,7 +1889,7 @@ function drawEngineeringShip(view){
  $("eng-ship-preview").disabled=!!engPending;
  $("eng-ship-compare").disabled=!baseline||!!engPending;
  if(!baseline)$("eng-ship-compare").checked=false;
- text($("eng-ship-compare-label"),historical?"Compare against selected last observation (SLEF, review only)":"Compare against my currently observed ship (SLEF, same hull and exact module slots)");
+ text($("eng-ship-compare-label"),historical?"Compare against selected last observation (exact identities, review only)":"Compare against my currently observed ship (same hull, exact module slots)");
  $("eng-ship-save").classList.toggle("hidden",!p);
  $("eng-ship-save").disabled=!!engPending||!p||!!p.savedId||!!s.savedError||(s.savedBuilds||[]).length>=(s.savedLimit||16);
  text($("eng-ship-save"),p?.savedId?"Target saved":"Save target build");
@@ -1910,7 +1910,7 @@ function drawEngineeringShip(view){
  }
  text($("eng-ship-note"),p?(p.stale?"Comparison loadout changed. Recalculate the preview. ":
    p.review?"Unsupported engineering is excluded; review those rows before importing. ":
-   "")+(p.historical?"Historical estimate only. Wishlist creation is disabled; recalculate against the verified current ship or without comparison. ":p.comparison?"Compared with the explicitly selected current ship. Imported unfinished targets will automatically track verified engineering on this ship. ":"No observed-ship credit applied. ")+
+   "")+(p.source?.endsWith("(mapped)")?"Provider module and slot identities verified by the pinned crosswalk. ":!p.exact?"Exact slot matching unavailable; SLEF is the fallback. ":"")+(p.historical?"Historical estimate only. Wishlist creation is disabled; recalculate against the verified current ship or without comparison. ":p.comparison?"Compared with the explicitly selected current ship. Imported unfinished targets will automatically track verified engineering on this ship. ":"No observed-ship credit applied. ")+
    (p.wishlistCount>1?"More than 24 entries: imports as "+p.wishlistCount+" separate wishlists. ":"")+
    (p.wishlistCount>s.slotsAvailable?"Not enough free wishlist slots. ":"")+
    (p.savedId?"Target saved on this PC. ":"Save the target to reopen it later. ")+

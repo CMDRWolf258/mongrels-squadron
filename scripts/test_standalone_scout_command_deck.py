@@ -1681,7 +1681,7 @@ assert compare_build(n,current,False)["rows"][1]["state"]=="review"
 try:compare_build(n,current,True);raise AssertionError("Inexact native match credited")
 except ValueError:pass
 # Offline direct-link imports: EDMC/Inara interchange payloads retain exact
-# SLEF identity; provider-local native slots never qualify for current credit.
+# SLEF identity; native wire positions qualify only through pinned exact maps.
 import gzip, struct, zlib
 from urllib.parse import quote
 from ship_engineering import validated_target
@@ -1697,6 +1697,7 @@ for link in (
     "https://edsy.org/import?import="+quote(export(),safe=""),
     "https://coriolis.io/import?data="+packed(gzip.compress(slef_payload)),
     "https://coriolis.io/import?data="+quote(export(),safe=""),
+    "https://coriolis.io/import?bn=Named+build&data="+packed(gzip.compress(slef_payload)),
 ):
     decoded=validated_target(import_build(link))
     assert decoded["exact"] and decoded["source"].endswith("import link")
@@ -1708,8 +1709,10 @@ for link in (
 # recipes do not become fabricated wishlist entries.
 edsy_link="https://edsy.org/#/L=K-00000H4C0S00,,mpUEBG04EBG04EBG04EBG04,9p310ADJ14ASw04Ag-G45G_W0Au604BAE04BMk04Bfo14,,0D8140DI140Ba140Bk140AAH43G_W00AAH43G_W052g0408cH43G_W008cH43G_W0072142-u040nF04,Panther_0test"
 edsy_target=validated_target(import_build(edsy_link))
-assert edsy_target["name"]=="Panther test" and edsy_target["hull"]=="Panther Clipper Mk II"
-assert edsy_target["source"]=="EDSY share link" and not edsy_target["exact"]
+assert edsy_target["name"]=="Panther test" and edsy_target["hull"]=="panthermkii"
+assert edsy_target["source"]=="EDSY share link (mapped)" and edsy_target["exact"]
+assert edsy_target["rows"][0]["slot"]=="frameshiftdrive" and edsy_target["rows"][0]["item"]=="int_hyperdrive_overcharge_size7_class5"
+assert [r["slot"] for r in edsy_target["rows"][1:]]==["slot03_size6","slot04_size6","slot06_size5","slot07_size5"]
 edsy_preview=compare_build(edsy_target,current,False)
 assert len(edsy_preview["entries"])==1 and edsy_preview["entries"][0]["equipment"]=="frameShiftDrivesSCO"
 assert edsy_preview["entries"][0]["blueprint"]=="FSD_LongRange" and edsy_preview["entries"][0]["to"]==5
@@ -1728,22 +1731,100 @@ cor_body=(cor_record(1,[(-2,62),(-3,5),(-4,125)])+
           cor_record(8,[(-2,88),(-3,5),(-4,0)])+
           cor_record(17,[(1,24)])+b"\xff"+b"\x00"*4)
 cor_target=validated_target(import_build(cor_link(cor_body)))
-assert cor_target["name"]=="Krait refit" and not cor_target["exact"] and cor_target["source"]=="Coriolis share link"
+assert cor_target["name"]=="Krait refit" and cor_target["exact"] and cor_target["source"]=="Coriolis share link (mapped)"
+assert cor_target["hull"]=="krait_mkii"
+assert [r["slot"] for r in cor_target["rows"]]==["powerplant","frameshiftdrive","largehardpoint1","slot01_size6"]
 cor_preview=compare_build(cor_target,current,False)
 assert [(e["equipment"],e["blueprint"],e["mods"]) for e in cor_preview["entries"]]==[
     ("powerPlants","PowerPlant_Armoured",["special_powerplant_cooled"]),
     ("frameShiftDrives","FSD_LongRange",["special_fsd_heavy"]),
     ("multiCannons","MC_Overcharged",["special_auto_loader"])]
 assert cor_preview["rows"][-1]["state"]=="review"
-assert not validated_target(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))))["exact"]
+assert validated_target(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))))["exact"]
 pre=compare_build(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))),current,False)
 assert len(pre["rows"])==1 and pre["rows"][0]["state"]=="review" and not pre["entries"]
+for token in ("7X","7Y"):
+    cargo_target=validated_target(import_build(cor_link(b"\xff",cor_code.replace("4f",token))))
+    cargo_preview=compare_build(cargo_target,current,False)
+    assert len(cargo_preview["rows"])==1 and cargo_preview["rows"][0]["state"]=="review" and not cargo_preview["entries"]
+    assert cargo_target["exact"]
+# Matching exact live module identities can now subtract work and bind
+# progress, but a different class, slot, experimental or hull cannot.
+compared=compare_build(cor_target,current,True)
+by_slot={r["slot"]:r for r in compared["rows"]}
+assert by_slot["powerplant"]["from"]==0 # observed size5, target size7
+assert by_slot["frameshiftdrive"]["from"]==2
+assert by_slot["largehardpoint1"]["state"]=="complete"
+assert by_slot["slot01_size6"]["state"]=="review"
+assert compare_build(cor_target,{**current,"status":"historical"},True,historical=True)["historical"]
+try:compare_build(edsy_target,current,True);raise AssertionError("Wrong hull credited")
+except ValueError:pass
+panther=CurrentShipEngineering()
+panther.observe({"event":"LoadGame","timestamp":t,"Commander":"Wolf","ShipID":11},"Wolf")
+panther.observe({"event":"Loadout","timestamp":t,"ShipID":11,"Ship":"PantherMkII",
+                 "Modules":[fitted("FrameShiftDrive","int_hyperdrive_overcharge_size7_class5","FSD_LongRange",3,1)]},"Wolf")
+pcomparison=compare_build(edsy_target,panther.snapshot(),True)
+assert pcomparison["entries"][0]["from"]==3 and sum(r["state"]=="review" for r in pcomparison["rows"])==4
 for target in (edsy_target,cor_target):
-    try:compare_build(target,current,True);raise AssertionError("Share link granted current credit")
-    except ValueError:pass
     assert validated_target(target)==target
-    try:validated_target({**target,"exact":True});raise AssertionError("Saved native link promoted to exact")
-    except ValueError:pass
+    for bad_target in ({**target,"source":target["source"].replace(" (mapped)","")},
+                       {**target,"rows":[{**target["rows"][0],"slot":"not_a_journal_slot"}]},
+                       {**target,"rows":[{**target["rows"][0],"item":"not_a_provider_item"}]}):
+        try:validated_target(bad_target);raise AssertionError("Unqualified saved native mapping accepted")
+        except ValueError:pass
+# Disagreement between Coriolis and EDSY's Type-8 hardpoint orders blocks
+# current comparison rather than guessing an ordinal.
+type8_code="A0"+"pptkFflfduspf5"+"24"+"-"*9+"-"*10+"..."
+type8_link=cor_link(cor_record(8,[(-2,88),(-3,5),(-4,0)])+b"\xff",type8_code).replace("krait_mkii","type_8_transport")
+unknown=validated_target(import_build(type8_link))
+assert not unknown["exact"] and compare_build(unknown,current,False)["entries"][0]["from"]==0
+try:compare_build(unknown,{**current,"hull":"type8"},True);raise AssertionError("Conflicting slot numbering granted credit")
+except ValueError:pass
+try:validated_target({**unknown,"exact":True});raise AssertionError("Legacy native record promoted to exact")
+except ValueError:pass
+# EDSY's explicit Type-8 slot-name override and sparse gap encoding preserve
+# the fourth hardpoint's actual identity, not smallhardpoint3.
+from ship_build_links import _ALPHABET
+def digits(n,width):
+    return "".join(_ALPHABET[(n>>(6*i))&63] for i in reversed(range(width)))
+head=digits(37,1)+"0"+"000"+"000"+digits(49180,3)+"00"
+weapon=digits(72171,3)+"G0"+digits((5<<7)|(5<<4)|1,2)+digits(4000,2)+"0"
+type8_edsy="https://edsy.org/#/L=K"+",".join([head,digits(199903,3)+weapon,"","","",""])
+ty8=validated_target(import_build(type8_edsy))
+assert ty8["exact"] and ty8["rows"][0]["slot"]=="smallhardpoint4"
+wrong_slot=CurrentShipEngineering()
+wrong_slot.observe({"event":"LoadGame","timestamp":t,"Commander":"Wolf","ShipID":12},"Wolf")
+wrong_slot.observe({"event":"Loadout","timestamp":t,"ShipID":12,"Ship":"Type8","Modules":[
+    fitted("SmallHardpoint3","hpt_multicannon_gimbal_small","MC_Overcharged",5,1,"special_auto_loader")]}, "Wolf")
+assert compare_build(ty8,wrong_slot.snapshot(),True)["entries"][0]["from"]==0
+# A real older public Coriolis link omits the final PAS and appends
+# ship-settings data after the four ship fields. No network request needed.
+older_public="https://coriolis.io/outfit/krait_mkii?code=A0pstkFflidussf51515152g2g0c0204044f0504Ce03C02t6b6q.Iw18eQ%3D%3D.Aw18eQ%3D%3D.H4sIAAAAAAAAAz2OOwrCUBBFx8T4SQiPhBiClZ%2BnuAUrSxvdipWIRRrB0t7WBbgYC0sLF%2BAKJJnxTsA3xeHCPVymxSsiqn2gKoHeKyAy9iuSL0Ii8Th3%2FR4wZSWSpbXIQPtihGZ6MzB9Hjrz%2BDfTR5cou8cwz2gk4KWTTkD%2FySLhBUtjTRNNM01zTWJ47fQrEG3aGH5jONFU6LNWkyS8deYO8ApIHf0uij2i5AA0H9uP6kLN%2FQAmJ9DH%2FgAAAA%3D%3D.EweloBhBGaDoBsIAcoCmBDA5gGzSGCIkKUoA"
+old_target=validated_target(import_build(older_public))
+assert old_target["exact"] and [r["slot"] for r in old_target["rows"]]==[
+    "powerplant","mainengines","frameshiftdrive","powerdistributor","tinyhardpoint3","slot01_size6"]
+assert all(r["grade"]==3 for r in old_target["rows"])
+assert validated_target(import_build(older_public.replace("coriolis.io","coriolis.edcd.io")))==old_target
+# Caspian Explorer has six armour choices. The provider's A5 index is
+# valid for this particular hull only, and resolves to its verified item.
+caspian=cor_link(cor_record(0,[(-2,7),(-3,5)])+b"\xff","A5"+"-"*(7+13+15)+"...").replace("krait_mkii","explorer_nx")
+caspian_target=validated_target(import_build(caspian))
+assert caspian_target["exact"] and caspian_target["rows"][0]["item"]=="explorer_nx_armour_reactive"
+assert caspian_target["rows"][0]["issue"] and not compare_build(caspian_target,current,False)["entries"]
+try:import_build(caspian.replace("explorer_nx","krait_mkii"));raise AssertionError("Unsupported armour index accepted")
+except ValueError:pass
+legacy_target={"name":"Panther test","hull":"Panther Clipper Mk II","source":"EDSY share link","exact":False,
+               "rows":[{**edsy_target["rows"][0],"slot":"core4","item":"EDSY module 43711"}]}
+assert validated_target(legacy_target)==legacy_target
+# Every pinned ship layout must correspond to the reader's slot counts;
+# unknown/future ships and conflicting groups intentionally fall back.
+from ship_build_exact_ids import EDSY_JOURNAL_SHIPS,CORIOLIS_JOURNAL_SHIPS
+from ship_build_link_ids import EDSY_SHIPS,CORIOLIS_SHIPS
+for layouts,declared in ((EDSY_JOURNAL_SHIPS,EDSY_SHIPS),(CORIOLIS_JOURNAL_SHIPS,CORIOLIS_SHIPS)):
+    for ident,(hull,groups,armour) in layouts.items():
+        assert [len(group) for group in groups]==declared[ident][1]
+        slots=[slot for group in groups for slot in group if slot is not None]
+        assert len(slots)==len(set(slots)),(ident,slots)
 
 # No URL fetches, arbitrary hosts, shortener resolution, ambiguous query,
 # unbounded decompression, truncated native records, or unknown format fallback.
@@ -1774,13 +1855,26 @@ with TemporaryDirectory() as root:
     assert not link_request("ship_preview",3,read=lambda:edsy_link,compare=True)
     assert link_request("ship_preview",4,read=lambda:edsy_link,compare=False)
     preview=ws.view(owner,snap)["ship"]["preview"]
-    assert preview["remaining"]==1 and preview["complete"]==0 and not preview["exact"]
+    assert preview["remaining"]==1 and preview["complete"]==0 and preview["exact"]
     assert link_request("ship_save",5,preview=preview["id"])
-    assert ws.view(owner,snap)["ship"]["savedBuilds"][0]["source"]=="EDSY share link"
+    assert ws.view(owner,snap)["ship"]["savedBuilds"][0]["source"]=="EDSY share link (mapped)"
     assert not ws.store["plans"]
     assert link_request("ship_import",6,preview=preview["id"])
-    assert len(ws.store["plans"])==1
-print("Offline EDSY/Coriolis links, explicit intent and hostile input tests passed")
+    assert len(ws.store["plans"])==1 and not ws.store["plans"][0].get("tracking")
+    assert link_request("trip_mode",7,mode="ship")
+    assert link_request("ship_preview",8,read=lambda:cor_link(cor_body),compare=True)
+    preview=ws.view(owner,snap)["ship"]["preview"]
+    assert preview["exact"] and preview["tracks"] and preview["remaining"]==2 and preview["complete"]==1
+    assert link_request("ship_save",9,preview=preview["id"])
+    assert link_request("ship_import",10,preview=preview["id"])
+    tracked=ws.store["plans"][-1]
+    assert {b["slot"] for b in tracked["tracking"].values()}=={"powerplant","frameshiftdrive"}
+    assert all(b["shipId"]==7 for b in tracked["tracking"].values())
+    refreshed=deepcopy(current);refreshed["timestamp"]="2026-10-01T12:10:00Z"
+    fsd=next(r for r in refreshed["rows"] if r["slot"]=="frameshiftdrive");fsd.update(grade=5,quality=1)
+    ws.trip_hud_view(owner,{**snap,"shipEngineering":refreshed})
+    assert next(b for b in ws.store["plans"][-1]["tracking"].values() if b["slot"]=="frameshiftdrive")["credit"]==5
+print("Offline EDSY/Coriolis mapped link identities, actual legacy share link, conflicting layout fallback, tracking and hostile input tests passed")
 
 with TemporaryDirectory() as root:
     owner=(1,"Wolf");ws=EngineeringWorkspace(root);snap={**snapshot,"shipEngineering":current}
