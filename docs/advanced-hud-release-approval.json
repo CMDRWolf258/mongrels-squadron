@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "94e7a1e9dfa003193e4f4229143b9db49124da96",
-  "scopeSHA256": "2feff03eb71f47dfd337bb8cfaa456eb3e4e15b194d8940c835b0e4c1fc49e8c",
+  "reviewedRevision": "61c0755b2980f5d56ea33f853e8deb837463bd7d",
+  "scopeSHA256": "fbf30a4adc8b3a9424cded880fa0a8a4c539d7efdf27aa88caf33470015819c3",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-material-bar-layout.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-26-mining-surface-stability.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
