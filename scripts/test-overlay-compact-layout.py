@@ -261,6 +261,35 @@ def run(report_dir,report_only=False,source_root=ROOT):
         assert js("document.getElementById('targetTitle').textContent")=="TARGET INTELLIGENCE"
         assert js("document.getElementById('axDetails').hidden") is True
         assert js("document.getElementById('targetLegal').hidden") is False
+        # AX equipment preview at real compact widths with a long ship name.
+        html=preview_html(source_root,"targetLoadout",{**default_panel(),"motion":"off"},profile="ax")
+        finished=[];loop=QEventLoop()
+        def loaded_ax_equipment(ok):
+            finished.append(ok);loop.quit()
+        page.loadFinished.connect(loaded_ax_equipment)
+        timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(loop.quit);timer.start(15000)
+        view.setHtml(html)
+        if not finished:loop.exec()
+        timer.stop();page.loadFinished.disconnect(loaded_ax_equipment)
+        assert finished and finished[-1]
+        assert js("document.getElementById('loadoutTitle').textContent")=="AX EQUIPMENT"
+        assert js("document.getElementById('axLive').textContent")=="SHIP HARDPOINTS · DEPLOYED"
+        for stressed in (False,True):
+            if stressed:
+                js("(()=>{const f=structuredClone(window.axEquipmentFixture);f.targetLoadout.pilotName='Long Expedition Ship Name — AX Support and Rescue';delete f.targetLoadout.hardpointsDeployed;f.targetLoadout.groups.special.push({name:'Decontamination Limpet Controller',count:1});renderLoadout(f);return true;})()")
+                assert js("document.getElementById('axLive').hidden") is True
+            for width in (300,360,500):
+                resize(width)
+                result=js("("+CHECK+")()")
+                rows.append({"key":"ax-equipment","width":width,"stress":stressed,**result})
+                if width in (300,500):
+                    paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(
+                        str(report_dir/f"ax-equipment-{width}-{'stress' if stressed else 'normal'}.png"))
+        js("renderLoadout({connected:true,targetLoadout:{mode:'AX',state:'WAITING'}})")
+        assert js("document.getElementById('groups').children.length")==0
+        assert js("document.getElementById('state').textContent")=="WAITING"
     view.close()
     page.deleteLater();profile.deleteLater();view.deleteLater()
     app.processEvents()

@@ -248,13 +248,17 @@ def sanitize_loadout(value,connected):
     """Only bounded, categorized OCR observations, never raw capture data."""
     value=mapping(value)
     state=value.get("state")
+    ax=value.get("mode")=="AX"
+    if ax and state=="WAITING":
+        return {"mode":"AX","state":"WAITING","pilotName":"","ship":"","groups":{k:[] for k in LOADOUT_GROUPS}} if connected else None
     pilot,ship=label(value.get("pilotName")),ship_display(value.get("ship"))
-    if not connected or state not in ("READY","READING","OBSERVED","FAILED") or not pilot or not ship:
+    if not connected or state not in (("FITTED",) if ax else ("READY","READING","OBSERVED","FAILED")) or not pilot or not ship:
         return None
     groups={}
     raw=mapping(value.get("groups"))
+    if ax and set(raw)!=set(LOADOUT_GROUPS):return None
     for category in LOADOUT_GROUPS:
-        rows=raw.get(category,[]) if state in ("READING","OBSERVED") else []
+        rows=raw.get(category,[]) if state in ("READING","OBSERVED","FITTED") else []
         if not isinstance(rows,list) or len(rows)>64: return None
         clean=[]
         for row in rows:
@@ -263,4 +267,41 @@ def sanitize_loadout(value,connected):
             if not name or count is None: return None
             clean.append({"name":name,"count":count})
         groups[category]=clean
-    return {"state":state,"pilotName":pilot,"ship":ship,"groups":groups}
+    result={"state":state,"pilotName":pilot,"ship":ship,"groups":groups}
+    if ax:
+        at=observed_time(value.get("observedAt"))
+        if (at is None or sum(r["count"] for rows in groups.values() for r in rows)>96
+                or any(len({r["name"] for r in rows})!=len(rows) for rows in groups.values())):return None
+        result.update(mode="AX",observedAt=value["observedAt"])
+        if type(value.get("hardpointsDeployed")) is bool:result["hardpointsDeployed"]=value["hardpointsDeployed"]
+    return result
+
+def project_ax_equipment(snapshot,now=None):
+    """Never substitute a target scan, cached mothership or imported build."""
+    if snapshot.get("source")!="standalone-scout-hud-compatibility":return None
+    supported=snapshot.get("supportedCapabilities")
+    if (not isinstance(supported,list) or "axEquipment" not in supported
+            or "axEquipment" in (snapshot.get("unsupportedCapabilities") or ())):return None
+    data=mapping(snapshot.get("axEquipment"));ship=mapping(snapshot.get("ship"))
+    when=observed_time(data.get("observedAt"))
+    now=now or datetime.now(timezone.utc)
+    if (type(data.get("shipId")) is not int or data["shipId"]!=ship.get("shipId")
+            or when is None or when>now or mapping(snapshot.get("shipDisplay")).get("assumedMothership") is True
+            or mapping(snapshot.get("status")).get("onFoot") is True or mapping(snapshot.get("status")).get("inSrv") is True
+            or ship_display(data.get("shipType"))!=ship_display(ship.get("type"))):
+        return None
+    model={"mode":"AX","state":"FITTED","pilotName":data.get("shipName"),
+        "ship":data.get("shipType"),"observedAt":data.get("observedAt"),"groups":data.get("groups")}
+    status=mapping(snapshot.get("status"));system=mapping(snapshot.get("system"))
+    t=observed_time(status.get("timestamp"));flags=status.get("flags");flags2=status.get("flags2")
+    # The only live equipment state in this slice is the separately
+    # qualified ship-wide hardpoint flag, not per-module ammo/health.
+    if (status.get("association")=="current_journal_session" and address(system.get("address")) is not None
+            and address(status.get("systemAddress"))==address(system.get("address"))
+            and t is not None and 0<=(now-t).total_seconds()<=30
+            and type(flags) is int and 0<=flags<2**64 and flags&(1<<24) and not flags&((1<<25)|(1<<26))
+            and type(flags2) is int and 0<=flags2<2**64 and not flags2&((1<<0)|(1<<1)|(1<<2))
+            and type(status.get("hardpointsDeployed")) is bool
+            and status["hardpointsDeployed"]==bool(flags&(1<<6))):
+        model["hardpointsDeployed"]=status["hardpointsDeployed"]
+    return sanitize_loadout(model,True)

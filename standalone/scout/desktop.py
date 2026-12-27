@@ -251,7 +251,7 @@ class Desktop:
             published.pop("miningHistory",None)
             published.pop("flightBriefing",None)
             published.pop("navigationMap",None)
-            published.pop("shipEngineering",None)
+            ship_equipment=published.pop("shipEngineering",None)
             published.pop("personalEquipment",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
@@ -261,7 +261,7 @@ class Desktop:
                 authority=reporting.route_authority() if reporting is not None else None
                 self.hud_bridge.surveyor_enabled=bool(getattr(self,"surveyor_active",False))
                 mining_authority=reporting.mining_authority() if reporting is not None else None
-                self.hud_bridge.publish(published,route_authority=authority,mining_authority=mining_authority,
+                self.hud_bridge.publish({**published,"shipEngineering":ship_equipment},route_authority=authority,mining_authority=mining_authority,
                     surface_directory=self.directory)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:

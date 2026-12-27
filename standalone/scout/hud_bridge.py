@@ -31,6 +31,7 @@ from mission_observation import merged_requirements,cargo_priority_view
 from dev_bridge import LocalServer,project
 from inventory import stamp
 from mothership_continuity import MothershipContinuity
+from ax_equipment import view as ax_equipment_view
 from inventory_comparison import quantity,commodity_key
 from navigation_observation import label
 from hud_navigation import NavigationRuntime,route_observation_fresh,route_navigation_verified,unverified_navigation
@@ -305,6 +306,7 @@ def project_state(snapshot,session):
             "missionIntelligence":snapshot.get("missionIntelligence"),
             "miningSession":snapshot.get("miningSession") or {"status":"waiting"},
             "target":project_target(hud.get("target"),system),
+            "axEquipment":ax_equipment_view(snapshot,ship,status),
             "journalSystem":project_system(hud.get("journalSystem"),system),
             "journalFacilities":[row for row in hud.get("journalFacilities",[])[:24]
                 if row.get("address")==system.get("address") and row.get("system")==system.get("name")],
@@ -312,7 +314,7 @@ def project_state(snapshot,session):
             "supercruise":hud.get("supercruise"),
             "siteFeedStatus":{"ok":False,"error":"not_implemented"},
             "reportingEnabled":False,"compatibilityPartial":True,
-            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
+            "supportedCapabilities":["system","ship","cargo","station","events","dashboard","miningSession","combatTarget","axEquipment","journalSystem","hudStateReceipt","materialInventory","odysseyInventory","engineeringTrip"],
             "unsupportedCapabilities":["siteFeed","navigationControl","missionSync","raven","mining","explorationControl"]}
 
 class ExclusiveServer(ThreadingMixIn,LocalServer):

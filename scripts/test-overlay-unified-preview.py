@@ -50,6 +50,23 @@ frame=capture_panels(app,None,selected=keys)
 assert all(k in frame for k in keys[1:])
 assert not any(k in frame for k in ("carrier","mining","survey","miningSession","mission","trade"))
 assert decode(encode(frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==frame
+# AX window adapts only in the AX profile, independent of a target lock.
+ax_source={**state,"source":"standalone-scout-hud-compatibility","supportedCapabilities":["axEquipment","combatTarget"],
+    "ship":{"shipId":88,"name":"AX test ship","type":"Chieftain"},"target":None,
+    "axEquipment":{"shipId":88,"shipName":"AX test ship","shipType":"Chieftain","observedAt":stamp,
+        "groups":{"offense":[{"name":"Guardian Gauss Cannon","count":2}],"defense":[],"special":[]}}}
+original_state=app.snapshot.data;app.snapshot.data=ax_source
+ax_frame=capture_panels(app,None,selected=("targetLoadout",),profile="ax")
+assert ax_frame["targetLoadout"]["mode"]=="AX" and ax_frame["targetLoadout"]["state"]=="FITTED"
+assert ax_frame["targetLoadout"]["groups"]["offense"]==[{"name":"Guardian Gauss Cannon","count":2}]
+assert decode(encode(ax_frame,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==ax_frame
+assert "targetLoadout" not in capture_panels(app,None,selected=("targetLoadout",),profile="combat")
+app.snapshot.data={**ax_source,"axEquipment":None}
+waiting=capture_panels(app,None,selected=("targetLoadout",),profile="ax")
+assert waiting["targetLoadout"]["state"]=="WAITING" and waiting["targetLoadout"]["mode"]=="AX"
+assert decode(encode(waiting,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==waiting
+app.snapshot.data=original_state
+
 
 # Switch the actual HUD capture to the standalone on-foot observation.
 # The same selected own window and transport carry personal vitals without
@@ -839,6 +856,36 @@ with tempfile.TemporaryDirectory() as directory:
         wait("targetLoadout_frame",visible=True,state="OBSERVED",rows=[["offense","Rail Gun",2],["defense","Shield Booster",3]],omitted=0)
         send({**packet,"targetLoadout":{**load,"pilotName":"New contact","state":"READY","groups":{}}})
         wait("targetLoadout_frame",visible=True,state="READY",rows=[],omitted=0)
+        send(OFFLINE)
+        wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
+        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
+
+    # AX profile uses the same placement/permission key with own equipment.
+    axcfg=defaults();axcfg["enabled"]=True
+    save(path,replace_panel(axcfg,"ax","targetLoadout",{"visible":True,"width":.36,"height":.65,"scale":1.0}))
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","ax"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    events=Queue();backlog=[]
+    Thread(target=read,daemon=True).start()
+    try:
+        load={"mode":"AX","state":"FITTED","pilotName":"AX test ship","ship":"Chieftain","observedAt":stamp,
+            "hardpointsDeployed":True,"groups":{"offense":[{"name":"Guardian Gauss Cannon","count":2}],
+                "defense":[{"name":"Caustic Sink Launcher","count":1}],"special":[]}}
+        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout"],"targetLoadout":load}
+        send(packet)
+        wait("targetLoadout_frame",visible=True,mode="AX",title="AX EQUIPMENT",state="FITTED",
+            rows=[["offense","Guardian Gauss Cannon",2],["defense","Caustic Sink Launcher",1]],
+            hardpoints="SHIP HARDPOINTS · DEPLOYED",omitted=0)
+        send({**packet,"targetLoadout":{**load,"hardpointsDeployed":False}})
+        wait("targetLoadout_frame",visible=True,mode="AX",hardpoints="SHIP HARDPOINTS · RETRACTED")
+        send({**packet,"targetLoadout":{k:v for k,v in load.items() if k!="hardpointsDeployed"}})
+        wait("targetLoadout_frame",visible=True,mode="AX",hardpoints="")
+        send({**packet,"targetLoadout":{"mode":"AX","state":"WAITING"}})
+        wait("targetLoadout_frame",visible=True,mode="AX",state="WAITING",rows=[],hardpoints="")
         send(OFFLINE)
         wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
