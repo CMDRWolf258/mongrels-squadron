@@ -465,6 +465,123 @@ def verify_hud(page, data):
 
 
 
+def activity_fixture():
+    data = fixture()
+    names = ["Missions", "Trade", "Combat", "Exploration", "Colonization", "Mining", "Exobiology"]
+    totals = {key: {"count": 0, "qualifiedValue": 0} for key in names}
+    totals["Missions"]["count"] = 13
+    totals["Trade"].update(count=28, qualifiedValue=1234567890)
+    totals["Combat"]["qualifiedValue"] = None
+    totals["Exploration"]["qualifiedValue"] = 123450000
+    totals["Mining"]["qualifiedValue"] = 38
+    def row(category, event, time, value, unit, status="qualified"):
+        return {"time": time, "category": category, "event": event,
+                "system": "Synthetic origin", "station": "Synthetic port",
+                "status": status, "value": value, "unit": unit}
+    data["activity"] = [
+        {"session": "2026-12-26T22:00:00Z", "closed": False, "retained": 80,
+         "omitted": 6, "totals": totals, "rows": [
+             row("Trade", "MarketSell", "2026-12-27T00:02:01Z", -12500, "Cr"),
+             row("Mining", "MiningRefined", "2026-12-27T00:01:00+02:00", 1, "t"),
+             row("Trade", "MarketBuy", "2026-12-26T23:58:00Z", 0, "Cr"),
+             row("Combat", "Bounty", "2026-12-26T23:56:00Z", None, "Cr", "needs_review"),
+             row("Missions", "MissionAccepted", "Time unavailable", None, "—", "observed"),
+             row("Exploration", "Scan", "2026-12-26T23:35:00Z", 1234500, "Cr"),
+         ]},
+        {"session": "2026-12-25T17:00:00Z", "closed": True, "retained": 1,
+         "omitted": 0, "totals": totals, "rows": [
+             row("Trade", "MarketSell", "2026-12-25T17:05:00Z", 75, "Cr")
+         ]},
+    ]
+    return data
+
+
+def activity_capture(page, data, output, name, width):
+    page.locator('#nav [aria-label="Activity"]').click()
+    render(page, data)
+    page.evaluate("window.scrollTo(0,0)")
+    page.screenshot(path=str(output / f"activity-{name}-{width}.png"),
+                    full_page=True, animations="disabled")
+    metrics = page.evaluate("""() => {
+      const box=s=>document.querySelector(s).getBoundingClientRect();
+      return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+        height:document.documentElement.scrollHeight,totalsH:Math.round(box('#activity-totals').height),
+        rowY:Math.round(box('#timeline-list .timeline-row').top)};
+    }""")
+    # Record the actual baseline lifecycle behaviour as well as geometry.
+    # Future baselines can already contain the fix.
+    closed = copy.deepcopy(data)
+    closed["activity"][0]["closed"] = True
+    render(page, closed)
+    metrics["closedLabelUpdated"] = page.locator("#activity-session option").first.inner_text().endswith("Closed")
+    render(page, data)
+    return metrics
+
+
+def verify_activity(page, data):
+    host = page.locator("#timeline")
+    session = host.locator("#activity-session")
+    category = host.locator("#activity-category")
+    rows = host.locator(".timeline-row")
+    request_count = page.evaluate("window.testRequests.length")
+    assert session.locator("option").all_inner_texts() == [
+        "2026-12-26T22:00:00Z · Current", "2026-12-25T17:00:00Z · Closed"]
+    assert rows.count() == 6
+    assert rows.locator(".timeline-time").all_inner_texts() == [
+        "2026-12-27 00:02:01 UTC", "2026-12-26 22:01:00 UTC",
+        "2026-12-26 23:58:00 UTC", "2026-12-26 23:56:00 UTC",
+        "Time unavailable", "2026-12-26 23:35:00 UTC"]
+    assert rows.locator(".amount").all_inner_texts() == [
+        "-12,500 Cr", "1 t", "0 Cr", "—", "—", "1,234,500 Cr"]
+    assert "needs review" in rows.nth(3).inner_text()
+    assert host.locator("#activity-totals .metric").all_inner_texts() == [
+        "13", "1,234,567,890 Cr", "—", "123,450,000 Cr", "0 t", "38 t", "0 Cr"]
+    assert host.locator("#timeline-summary").inner_text() == "Showing 6 of 6 recent observations · 80 retained journal records · 6 older rows omitted"
+    category.select_option("Trade")
+    assert rows.count() == 2
+    assert host.locator("#timeline-summary").inner_text().startswith("Showing 2 of 6 recent observations")
+    assert host.locator('#activity-totals [data-row-name="Trade"] .metric').inner_text() == "1,234,567,890 Cr"
+    category.select_option("Exobiology")
+    assert rows.count() == 0 and "No matching observations" in host.locator("#timeline-list").inner_text()
+    assert host.locator("#timeline-summary").inner_text().startswith("Showing 0 of 6 recent observations")
+    category.select_option("All categories")
+    # The same identity can close in place, including while selected/focused.
+    session.focus()
+    page.evaluate("""() => {window.activityOriginal={option:document.querySelector('#activity-session option'),
+      card:document.querySelector('#activity-totals .card'),row:document.querySelector('#timeline-list .timeline-row')};}""")
+    closed = copy.deepcopy(data)
+    closed["activity"][0]["closed"] = True
+    render(page, closed)
+    assert session.locator("option").first.inner_text().endswith("Closed")
+    assert session.input_value() == data["activity"][0]["session"]
+    assert page.evaluate("""() => activityOriginal.option===document.querySelector('#activity-session option')&&
+       activityOriginal.card===document.querySelector('#activity-totals .card')&&
+       activityOriginal.row===document.querySelector('#timeline-list .timeline-row')&&
+       document.activeElement===document.querySelector('#activity-session')""")
+    # Switching sessions and filtering changes only the displayed observations.
+    session.select_option(data["activity"][1]["session"])
+    assert rows.count() == 1 and "75 Cr" in rows.first.inner_text()
+    category.select_option("Mining")
+    assert rows.count() == 0
+    render(page, closed)
+    assert session.input_value() == data["activity"][1]["session"] and category.input_value() == "Mining"
+    # Expiry/staleness clears previous private activity and disables empty filters.
+    render(page, frame(None, None, age=None))
+    assert session.locator("option").count() == 0 and session.is_disabled() and category.is_disabled()
+    assert not host.locator("#activity-summary-section").is_visible()
+    assert rows.count() == 0 and "No complete local journal session available" in host.locator("#timeline-summary").inner_text()
+    render(page, data)
+    assert session.is_enabled() and category.is_enabled()
+    assert session.input_value() == data["activity"][0]["session"] and category.input_value() == "Mining"
+    assert rows.count() == 1 and "MiningRefined" in rows.first.inner_text()
+    assert page.evaluate("window.testRequests.length") == request_count
+    # Native full history and statistics remain existing, explicit actions.
+    page.locator('#page-actions [data-action="activity"]').click()
+    expect(page.locator('#page-actions [data-action="statistics"]')).to_be_enabled()
+    page.locator('#page-actions [data-action="statistics"]').click()
+    assert page.evaluate("window.testRequests.slice(-2)") == ["activity", "statistics"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -474,6 +591,7 @@ def main():
     data = fixture()
     comms = comms_fixture()
     hud = hud_fixture()
+    activity = activity_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -485,6 +603,7 @@ def main():
                 item["before"] = capture(old, args.output, f"dashboard-before-{width}")
                 item["commsBefore"] = comms_capture(old, comms, args.output, "before", width)
                 item["hudBefore"] = hud_capture(old, hud, args.output, "before", width)
+                item["activityBefore"] = activity_capture(old, activity, args.output, "before", width)
                 assert not errors, errors
                 old.close()
             page, errors = load(browser, HTML, size, data)
@@ -524,9 +643,18 @@ def main():
             assert item["hudAfter"]["scrollWidth"] <= item["hudAfter"]["viewport"]+2, item
             assert item["hudAfter"]["launchY"] is None, item
             if args.baseline:
-                assert item["hudAfter"]["profileY"] < item["hudBefore"]["profileY"], item
+                # Later passes preserve the already-qualified compact HUD page.
+                assert item["hudAfter"]["profileY"] <= item["hudBefore"]["profileY"] + 1, item
             if width == 1250:
                 verify_hud(page, hud)
+            item["activityAfter"] = activity_capture(page, activity, args.output, "after", width)
+            assert item["activityAfter"]["scrollWidth"] <= item["activityAfter"]["viewport"]+2, item
+            assert item["activityAfter"]["closedLabelUpdated"], item
+            if args.baseline:
+                assert item["activityAfter"]["rowY"] <= item["activityBefore"]["rowY"] + 1, item
+                assert item["activityAfter"]["totalsH"] <= item["activityBefore"]["totalsH"] + 1, item
+            if width == 1250:
+                verify_activity(page, activity)
             assert not errors, errors
             page.close()
             results.append(item)

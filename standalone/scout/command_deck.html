@@ -99,6 +99,26 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   .tactical-info strong{max-width:100%;text-align:left}
 }
 
+/* Activity workspace: compact session instruments with explicit retained scope. */
+#other[data-page="Activity"] #page-note,#other[data-page="Activity"] #action-status:empty{display:none}
+#timeline{margin:10px 0}
+#timeline .timeline-toolbar{margin:0 0 10px;align-items:end}
+#timeline .timeline-toolbar label{display:grid;gap:4px;flex:1 1 210px;min-width:0;color:var(--muted);font-size:12px}
+#timeline .timeline-toolbar .select{width:100%;min-height:36px}
+.activity-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin:12px 0 7px}
+.activity-heading h3{margin:0;font-size:14px}
+.activity-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:6px}
+#activity-totals .card{padding:9px 10px;border-radius:7px;background:var(--panel);min-width:0}
+#activity-totals .eyebrow{letter-spacing:.5px;overflow-wrap:anywhere;font-size:10px}
+#activity-totals .metric{font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-top:4px}
+#timeline-summary{line-height:1.45;overflow-wrap:anywhere;margin:6px 0 0}
+#timeline .timeline-list{margin:6px 0 0}
+#timeline .timeline-row{grid-template-columns:minmax(102px,120px) minmax(0,1fr) minmax(0,auto);border-top-color:var(--line);border-radius:0;padding:10px 5px;gap:10px}
+#timeline .timeline-row .amount{white-space:normal;overflow-wrap:anywhere;max-width:180px}
+#timeline .timeline-time{font-variant-numeric:tabular-nums;font-size:11px}
+@media(max-width:850px){#timeline .timeline-row{grid-template-columns:minmax(94px,110px) minmax(0,1fr)}#timeline .timeline-row .amount{max-width:none}}
+@media(max-width:480px){#timeline .timeline-row{grid-template-columns:minmax(0,1fr)}}
+
 /* Expedition Journal: readable, category-led records at laptop sizes. */
 .journal-shell{display:grid;gap:14px;margin:14px 0;min-width:0}
 .journal-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;background:linear-gradient(120deg,#183750,#101d2c 72%)}
@@ -683,7 +703,11 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   </article>
  </div>
 </section>
-<article class="card timeline hidden" id="timeline"><div class="eyebrow">Local journal / Commander activity</div><div class="timeline-toolbar"><select id="activity-session" class="select" aria-label="Journal session"></select><select id="activity-category" class="select" aria-label="Activity category"></select></div><p class="muted" id="timeline-summary"></p><div class="grid" id="activity-totals"></div><div class="timeline-list" id="timeline-list"></div></article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
+<article class="card timeline hidden" id="timeline">
+ <div class="timeline-toolbar"><label>Journal session<select id="activity-session" class="select" aria-label="Journal session"></select></label><label>Activity category<select id="activity-category" class="select" aria-label="Activity category"></select></label></div>
+ <section id="activity-summary-section"><div class="activity-heading"><h3>Session totals</h3><span class="muted">Qualified journal values · Missions count observations</span></div><div class="activity-totals" id="activity-totals"></div></section>
+ <div class="activity-heading"><h3>Recent observations</h3></div><p class="muted" id="timeline-summary"></p><div class="timeline-list" id="timeline-list"></div>
+</article><article class="card hidden" id="update-panel"><div class="eyebrow">Scout updates</div><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="preferences hidden" id="preferences"><article class="card"><div class="eyebrow">Appearance / Command Deck</div><div id="appearance-rows"></div></article><article class="card"><div class="eyebrow">Windows / Background behavior</div><div id="windows-rows"></div></article><div class="action-status" id="preference-status" role="status"></div></div></section>
 <div class="notice">Manage connections here. Protected credential entry and first reporting handoff confirmations use native dialogs.</div></main>
 <script>
 "use strict";
@@ -859,19 +883,24 @@ function drawTimeline(){
  if(!keys.includes(selectedSession))selectedSession=keys[0]||"";
  if(signature!==lastSessions){
   lastSessions=signature;$("activity-session").replaceChildren();
-  for(const s of sessions){const o=node("option","",s.session+(s.closed?" · Closed":" · Current"));o.value=s.session;$("activity-session").append(o)}
+  for(const s of sessions){const o=node("option");o.value=s.session;$("activity-session").append(o)}
  }
- $("activity-session").value=selectedSession;
+ // Session identity can remain unchanged while the journal closes. Keep the
+ // control and selection, but update the observed lifecycle on every frame.
+ for(const [i,s] of sessions.entries())text($("activity-session").options[i],s.session+(s.closed?" · Closed":" · Current"));
+ if($("activity-session").value!==selectedSession)$("activity-session").value=selectedSession;
  const session=sessions.find(s=>s.session===selectedSession),category=$("activity-category").value;
- text($("timeline-summary"),session?session.retained+" retained journal records · showing up to "+session.rows.length+" recent observations"+(session.omitted?" · "+session.omitted+" older rows omitted":""):"No complete local journal session available.");
- const units={Trade:" Cr",Combat:" Cr",Exploration:" Cr",Colonization:" t",Mining:" t",Exobiology:" Cr",Missions:""};
- cards($("activity-totals"),session?activityCategories.slice(1).map(cat=>[cat,fmt(cat==="Missions"?session.totals[cat]?.count:session.totals[cat]?.qualifiedValue,units[cat]),"Observed journal total"]):[]);
+ $("activity-session").disabled=!sessions.length;$("activity-category").disabled=!session;
+ $("activity-summary-section").classList.toggle("hidden",!session);
  const rows=session?.rows.filter(row=>category==="All categories"||row.category===category)||[],list=$("timeline-list"),sig=JSON.stringify(rows);
+ text($("timeline-summary"),session?"Showing "+rows.length+" of "+session.rows.length+" recent observations · "+session.retained+" retained journal records"+(session.omitted?" · "+session.omitted+" older rows omitted":""):"No complete local journal session available.");
+ const units={Trade:" Cr",Combat:" Cr",Exploration:" Cr",Colonization:" t",Mining:" t",Exobiology:" Cr",Missions:""};
+ cards($("activity-totals"),session?activityCategories.slice(1).map(cat=>[cat,fmt(cat==="Missions"?session.totals[cat]?.count:session.totals[cat]?.qualifiedValue,units[cat])]):[]);
  if(list.dataset.signature===sig)return;list.dataset.signature=sig;list.replaceChildren();
  if(!rows.length)list.append(node("p","muted","No matching observations."));
  for(const row of rows){
   const line=node("div","timeline-row"),left=node("div"),copy=node("div");
-  left.append(node("div","category",row.category),node("div","muted",row.time.slice(11,19)+" UTC"));
+  left.append(node("div","category",row.category),node("div","muted timeline-time",mongrelDisplayTime(row.time)));
   copy.append(node("strong","",row.event),node("p","muted",row.system+" · "+row.station),node("p","muted",row.status.replaceAll("_"," ")));
   line.append(left,copy,node("div","amount",fmt(row.value,row.unit==="—"?"":" "+row.unit)));list.append(line);
  }
