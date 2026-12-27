@@ -5300,6 +5300,19 @@ class MongrelHudApp:
         with self.lock:
             return json.loads(json.dumps(self.snapshot.data))
 
+    def _scout_display_fields(self, *keys: str) -> dict[str, Any]:
+        """Detached, fresh read of only the requested Controller display fields.
+
+        Keep missing keys missing (especially surfaceDisplay). Never reuse a
+        Controller's observation for commands, mining selection or authority.
+        """
+        with self.lock:
+            data = self.snapshot.data
+            return json.loads(json.dumps({key: data[key] for key in keys if key in data}))
+
+    def _controller_mining_display_state(self) -> dict[str, Any]:
+        return self._scout_display_fields("system", "status", "surfaceDisplay")
+
     def _scout_poll_count(self, key):
         # Fixed keys, aggregate counters only. No journal, exception text,
         # commander identities or credentials in the controller diagnostics.
@@ -5517,8 +5530,8 @@ class MongrelHudApp:
         self._observe_carrier_journey_event(event)
         self.handle_voice_event(event)
 
-    def carrier_live_snapshot(self) -> dict[str, Any]:
-        owner = self.scout_state().get("ownerCarrier") or {}
+    def carrier_live_snapshot(self, state=None) -> dict[str, Any]:
+        owner = (self.scout_state() if state is None else state).get("ownerCarrier") or {}
         known_id = str(owner.get("carrierId") or "") if isinstance(owner, dict) else ""
         with self.store.lock:
             record = self.store.data.get("carrierLive")
@@ -9309,9 +9322,12 @@ class MongrelHudApp:
     def centers_for_current_body(self,state=None):
         return self._mining_current_rows(state if isinstance(state,dict) else self.scout_state(),"center")
 
-    def mining_locations_for_current_body(self) -> list[dict[str, Any]]:
-        deposits = self.sites_for_current_body()
-        centers = {int(row.get("signal") or 0): row for row in self.centers_for_current_body()}
+    def mining_locations_for_current_body(self, *, display_reader=None) -> list[dict[str, Any]]:
+        # The Controller may supply a narrow *fresh* display observation for
+        # each row lookup. The normal selection/navigation calls are unchanged.
+        deposits = self.sites_for_current_body(display_reader()) if display_reader else self.sites_for_current_body()
+        center_rows = self.centers_for_current_body(display_reader()) if display_reader else self.centers_for_current_body()
+        centers = {int(row.get("signal") or 0): row for row in center_rows}
         signals = sorted({int(row.get("signal") or 0) for row in deposits if int(row.get("signal") or 0) > 0} | set(centers))
         out = []
         for signal in signals:
@@ -10129,8 +10145,8 @@ class MongrelHudApp:
             "storage": "local_only", "message": "Saved on this PC; archive submission queued." if saved.get("archiveSyncState") else "Saved personally; not queued for squad sharing.",
         }
 
-    def mining_commodity_choices(self) -> tuple[list[str], list[str]]:
-        state = self.scout_state()
+    def mining_commodity_choices(self, *, display_reader=None) -> tuple[list[str], list[str]]:
+        state = display_reader() if display_reader else self.scout_state()
         if "surfaceDisplay" in state:
             state={**state,"status":state["surfaceDisplay"]}
         system = state.get("system") or {}
@@ -10160,9 +10176,11 @@ class MongrelHudApp:
                 if isinstance(row, dict) and str(row.get("commodity") or "").strip()
             }
         # Current-body local sites come from the same scoped row selector.
+        # Read again rather than hold the earlier body observation.
+        current_sites = self.sites_for_current_body(display_reader()) if display_reader else self.sites_for_current_body()
         local_body = {
             str(row.get("commodity") or "").strip()
-            for row in self.sites_for_current_body()
+            for row in current_sites
             if row.get("storage") == "local_only" and row.get("commodity")
         }
         all_choices = sorted(
@@ -10366,7 +10384,8 @@ class MongrelHudApp:
             state["journalSystem"] = hud_journal_system(state)
         with self.store.lock:
             profile = self.store.data.get("profile", "combat")
-        current_body_commodities, mining_commodities = self.mining_commodity_choices()
+        current_body_commodities, mining_commodities = self.mining_commodity_choices(
+            display_reader=self._controller_mining_display_state)
         capture=state.get("surfaceMining") if "surfaceMining" in state else state.get("status")
         try:
             scope=local_mining_point({**state,"status":capture})["scope"] if connected else None
@@ -10392,9 +10411,10 @@ class MongrelHudApp:
             "ownShipDisplay": self.controller_ship_display(state),
             "navigationArrival": self._arrival_for_controller(),
             "carrierJourney": self.carrier_journey_snapshot(),
-            "carrierLive": self.carrier_live_snapshot(),
-            "sites": self.sites_for_current_body(),
-            "miningLocations": self.mining_locations_for_current_body(),
+            "carrierLive": self.carrier_live_snapshot(self._scout_display_fields("ownerCarrier")),
+            "sites": self.sites_for_current_body(self._controller_mining_display_state()),
+            "miningLocations": self.mining_locations_for_current_body(
+                display_reader=self._controller_mining_display_state),
             "activeLocationSignal": self.active_location_signal(),
             "activeCenter": self.active_center(),
             "activeSite": self.active_site(),
@@ -10413,7 +10433,7 @@ class MongrelHudApp:
             ),
             "miningCommoditiesCurrentBody": current_body_commodities,
             "miningCommodities": mining_commodities,
-            "bounty": self.bounty_ledger(),
+            "bounty": self.bounty_ledger(self._scout_display_fields("commander", "system", "journalSystem")),
             "layout": self.layout_snapshot(),
             "notes": self.notes_text(),
             "missionSystem": self.mission_system_filter(),

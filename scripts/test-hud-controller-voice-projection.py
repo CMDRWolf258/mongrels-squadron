@@ -128,3 +128,135 @@ with TemporaryDirectory() as tmp:
     print(f"Controller PA projection passed: generic previous PA reads={generic_old}; "
           f"large registry previous PA reads={large_old}; new PA reads=0; "
           f"whole Controller generic/large reads={generic_total}/{large_total}.")
+
+# The remaining Controller display-only lookups may read only the fields they
+# use, at the original lookup points. Selection, pending navigation and other
+# command-capable helpers must still sample the ordinary complete observation.
+import json
+import time
+from statistics import median
+
+with TemporaryDirectory() as tmp:
+    store = hud.LocalStore(Path(tmp) / "state.json")
+    with patch.object(threading.Thread, "start"), patch.multiple(
+        hud.MongrelHudApp, _restore_scheduled_voice=lambda self: None,
+        _refresh_voice_pack_status=lambda self: None, _ensure_voice_worker=lambda self: None,
+    ):
+        app = hud.MongrelHudApp(store, "<html></html>")
+    body = {"bodyName": "Sol 3 a", "latitude": 0, "longitude": 0,
+            "planetRadius": 1000000, "heading": 0}
+    observation = {"sessionId": "fixture", "commander": "Fixture",
+                   "system": {"name": "Sol", "address": 42}, "status": body,
+                   "ownerCarrier": {"carrierId": "3700000001"},
+                   "journalSystem": {"system": "Sol", "address": 42,
+                                     "timestamp": "2026-01-01T00:00:00Z",
+                                     "controllingFaction": "Fixture faction"}}
+    scope = hud.local_mining_scope(observation)
+    deposit = {"id": 71, "scopeKey": scope["key"], "systemAddress": "42",
+               "systemName": "Sol", "body": "Sol 3 a", "signal": 1,
+               "latitude": 0.02, "longitude": 0.02, "commodity": "Gold",
+               "rigs": 2, "storage": "local_only"}
+    center = {**deposit, "id": 72, "latitude": 0.01, "longitude": 0.01}
+    store.data["localMiningDeposits"] = [deposit]
+    store.data["localMiningCenters"] = [center]
+    store.data["bounty"] = {"unclaimed": 500,
+                            "factions": {"commander": "fixture", "balances": {"fixture faction": 500}}}
+    store.data["carrierLive"] = {"carrierId": "3700000001", "destinationSystem": "Fixture destination"}
+    initial = deepcopy(store.data)
+
+    def response(state, data, *, full=False):
+        set_observation(app, state)
+        store.data = deepcopy(data)
+        # Fixed state and clock for exact response and store parity. Save is
+        # intercepted only on this temporary fixture; mutations are compared.
+        with patch.object(hud.time, "monotonic", return_value=10000), \
+             patch.object(app, "scout_state", wraps=app.scout_state) as reads, \
+             patch.object(store, "save") as saves, \
+             patch.object(app, "_scout_display_fields", **(
+                 {"side_effect": lambda *keys: app.scout_state()} if full
+                 else {"wraps": app._scout_display_fields})) as projected:
+            out = app.controller_state()
+            count, narrow, writes = reads.call_count, projected.call_count, saves.call_count
+        out.pop("controllerRevision")
+        assert app.scout_state() == state
+        return out, deepcopy(store.data), count, narrow, writes
+
+    center_only = {**initial, "miningBrowserPendingNavigation": {
+        "systemAddress": "42", "systemName": "Sol", "body": "Sol 3 a",
+        "signal": 1, "center": center, "status": "queued"}}
+    fixtures = [
+        ("absent surfaceDisplay", observation, initial),
+        ("explicit no surfaceDisplay", {**observation, "surfaceDisplay": None}, initial),
+        ("retained ship and current Rhino", {
+            **observation, "status": {"bodyName": "Sol 5"},
+            "surfaceDisplay": body}, initial),
+        ("mismatched system/body", {**observation, "system": {"name": "Other", "address": 43}}, initial),
+        ("missing system and status", {"sessionId": "fixture"}, initial),
+        ("queued center-only", observation, center_only),
+        ("queued center awaiting arrival", {**observation, "status": {"bodyName": "Sol 5"}}, center_only),
+        ("other owner", {**observation, "ownerCarrier": {"carrierId": "3700000002"}}, initial),
+    ]
+    for label, state, data in fixtures:
+        old, old_store, old_reads, old_narrow, old_writes = response(state, data, full=True)
+        new, new_store, new_reads, new_narrow, new_writes = response(state, data)
+        assert new == old, (label, "display response changed")
+        assert new_store == old_store and new_writes == old_writes, (label, "selection/write changed")
+        assert old_narrow == new_narrow == 7 and old_reads - new_reads == 7, (label, old_reads, new_reads)
+        if label == "queued center-only":
+            assert new["activeCenter"]["id"] == 72 and new["activeSite"] is None
+            assert new["miningBrowserNavigation"]["status"] == "active"
+        if label == "queued center awaiting arrival":
+            assert new["miningBrowserNavigation"]["status"] == "queued"
+        if label == "explicit no surfaceDisplay":
+            assert new["sites"] == [] and new["miningLocations"] == []
+        if label == "retained ship and current Rhino":
+            assert new["sites"][0]["id"] == 71 and new["activeSite"]["id"] == 71
+        if label == "other owner":
+            assert new["carrierLive"]["destinationSystem"] == ""
+        if label == "absent surfaceDisplay":
+            assert new["bounty"]["controllingFaction"]["unclaimed"] == 500
+
+    # Fresh per-call sampling, with no cache or borrowed references.
+    set_observation(app, observation)
+    first = app._controller_mining_display_state()
+    assert "surfaceDisplay" not in first
+    first["status"]["bodyName"] = "Changed"
+    assert app.scout_state()["status"]["bodyName"] == "Sol 3 a"
+    set_observation(app, {**observation, "surfaceDisplay": None})
+    assert app._controller_mining_display_state()["surfaceDisplay"] is None
+    print("Controller display projection passed (7 full copies eliminated; 8 state scenarios, exact response/store/save parity).")
+
+    # Optional repeatable timing exercise, deliberately synthetic. Not a CI
+    # timing gate. The full-copy control uses the same code and same fresh
+    # lookup points, but restores the old whole-snapshot copy cost.
+    if "--benchmark-display" in sys.argv:
+        def measure(state, full):
+            set_observation(app, state)
+            store.data = deepcopy(initial)
+            with patch.object(store, "save"), patch.object(
+                app, "_scout_display_fields", **(
+                    {"side_effect": lambda *keys: app.scout_state()} if full
+                    else {"wraps": app._scout_display_fields})):
+                for _ in range(8):
+                    app.controller_state()
+                samples = []
+                for _ in range(100):
+                    start = time.perf_counter_ns()
+                    app.controller_state()
+                    samples.append((time.perf_counter_ns()-start)/1000000)
+            return median(samples), sorted(samples)[94]
+        for label, state in [
+            ("small", observation),
+            ("larger synthetic site/exploration feed", {
+                **observation,
+                "siteFeed": {"carriers": [{"id": str(i), "marketId": str(3700001000+i),
+                                          "name": f"Fixture carrier {i}"} for i in range(100)]},
+                "exploration": {"bodies": [{"bodyName": f"Fixture {i}", "bioSignals": 3,
+                                             "materials": {"iron": 20, "nickel": 10}} for i in range(100)]},
+            }),
+        ]:
+            old = measure(state, True)
+            new = measure(state, False)
+            print(f"{label}: {len(json.dumps(state))} byte snapshot; "
+                  f"full median/p95={old[0]:.3f}/{old[1]:.3f} ms, "
+                  f"projected median/p95={new[0]:.3f}/{new[1]:.3f} ms")
