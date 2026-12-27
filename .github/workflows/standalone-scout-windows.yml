@@ -30,6 +30,7 @@ jobs:
       - run: python scripts/test_standalone_shadow_surveyor.py
       - run: python scripts/test_standalone_scout_report_rehearsal.py
       - run: python scripts/test_standalone_scout_report_cutover.py
+      - run: python scripts/test_standalone_scout_reporting_summary_cache.py
       - run: python scripts/test_standalone_scout_local_install.py
       - run: python scripts/test_standalone_scout_development_updater.py
       - run: python scripts/test_standalone_scout_tray.py
