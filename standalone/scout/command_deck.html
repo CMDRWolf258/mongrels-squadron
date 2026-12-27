@@ -172,6 +172,24 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 
 .flight-shell{display:grid;gap:12px;margin:14px 0;min-width:0}
 .flight-shell h2{font-size:16px}.flight-shell h3{font-size:13px;margin:0}
+/* Cockpit views keep the current evidence ahead of history/recovery. */
+#other[data-page="Mining"] #page-note,#other[data-page="Navigation"] #page-note,
+#other[data-page="Mining"] #page-actions:empty,#other[data-page="Navigation"] #page-actions:empty,
+#other[data-page="Mining"] #action-status:empty,#other[data-page="Navigation"] #action-status:empty,
+#other[data-page="Mining"] #page-cards:empty,#other[data-page="Navigation"] #page-cards:empty{display:none}
+#other[data-page="Navigation"]{display:flex;flex-direction:column}
+#other[data-page="Navigation"] #service-recovery{order:2}
+.cockpit-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 0}
+.cockpit-metrics .card,.mining-live-grid .card{padding:9px;min-width:0;align-self:stretch}
+.cockpit-metrics .metric,.mining-live-grid .metric{font-size:16px;line-height:1.3;margin-top:5px;overflow-wrap:anywhere}
+.cockpit-metrics .eyebrow,.mining-live-grid .eyebrow{letter-spacing:1px;overflow-wrap:anywhere}
+#nav-route-detail:not(:empty){margin-top:7px;overflow-wrap:anywhere}
+#nav-route-detail:empty,#flight-next:empty,#flight-more:empty{display:none}
+#flight-briefing .flight-destination{font-size:20px}
+#flight-briefing .flight-next{margin:9px 0}
+#flight-briefing .flight-metrics{margin:9px 0}
+#flight-target{margin-top:6px}
+@media(max-width:700px){.cockpit-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .flight-title{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
 .flight-destination{font-size:22px;overflow-wrap:anywhere;margin-top:8px}
 .flight-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
@@ -191,6 +209,22 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 @media(max-width:700px){.flight-next,.flight-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.flight-leg{grid-template-columns:38px minmax(0,1fr) auto}}
 @media(max-width:470px){.flight-next{grid-template-columns:1fr}}
 .mining-shell{display:grid;gap:12px;min-width:0;margin:14px 0}
+#mining-live-extra{margin-top:8px}
+#mining-live-source:not(.hidden){margin:8px 0}
+.mining-workspace-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mining-workspace-nav .action{min-width:0;white-space:normal;text-align:center;padding:10px}
+.mining-workspace-nav .action[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 -2px var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
+#mining-history-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;align-items:start}
+#mining-history-panel,#mining-detail{min-width:0}
+#mining-history-list{max-height:280px;overflow:auto;scroll-padding:5px;padding:2px}
+#mining-history-status:not(:empty),#mining-compare-status:not(:empty){margin:6px 0}
+#mining-history-panel .mining-history-row{grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr) minmax(0,.85fr);gap:8px;padding:9px}
+#mining-history-panel .mining-history-row .mining-rate{grid-column:auto}
+#mining-history-panel .operations-actions{gap:5px}
+#mining-history-panel .operations-actions .action{padding:8px 10px;min-height:36px}
+#mining-history-panel .operations-actions select,#mining-comparison .operations-actions select{max-width:100%;min-width:0}
+@media(min-width:1200px){#mining-history-workspace:not(:has(#mining-detail.hidden)){grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}}
+@media(max-width:700px){#mining-history-panel .mining-history-row{grid-template-columns:minmax(0,1fr) minmax(0,.65fr)}#mining-history-panel .mining-history-row .mining-rate{grid-column:1/-1}}
 .mining-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .mining-toolbar h2{margin:0}.mining-toolbar .operations-actions{margin:0}
 .mining-live-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
@@ -512,14 +546,19 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><article class="card hidden" id="update-panel"><h2>Scout updates</h2><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 <section id="flight-briefing" class="flight-shell hidden">
- <article class="card">
+ <article class="card" id="nav-mongrel-route">
+  <div class="flight-title"><h2>Mongrel route tracker</h2><span id="nav-mongrel-status" class="status" role="status"></span></div>
+  <div id="nav-mongrel-grid" class="cockpit-metrics"></div>
+  <p id="nav-route-detail" class="muted"></p>
+ </article>
+ <article class="card" id="flight-plot">
   <div class="flight-title"><h2>In-game plotted route</h2><span id="flight-status" class="status" role="status"></span></div>
   <div id="flight-content" class="hidden">
    <div id="flight-destination" class="flight-destination"></div><p id="flight-current" class="muted"></p>
-   <div id="flight-metrics" class="flight-metrics"></div>
-   <div id="flight-progress" class="flight-progress" role="progressbar" aria-label="Observed route completion" aria-valuemin="0" aria-valuemax="100"><span></span></div>
    <p id="flight-target" class="muted"></p>
    <div class="flight-next" id="flight-next"></div>
+   <div id="flight-metrics" class="flight-metrics"></div>
+   <div id="flight-progress" class="flight-progress" role="progressbar" aria-label="Observed route completion" aria-valuemin="0" aria-valuemax="100"><span></span></div>
    <h3 id="flight-legs-title">Upcoming waypoints</h3><div id="flight-legs" class="flight-route-list"></div>
    <p id="flight-more" class="muted"></p>
    <p id="flight-evidence" class="muted"></p>
@@ -527,8 +566,15 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  </article>
 </section>
 <section id="mining-intelligence" class="mining-shell hidden">
- <article class="card hidden" id="mining-live-extra"><h3>Live mining</h3><p id="mining-live-source" class="muted hidden"></p><div id="mining-live-grid" class="mining-live-grid"></div></article>
- <article class="card" id="mining-comparison">
+ <article class="card" id="mining-current">
+  <h2>Live mining</h2><div id="mining-current-grid" class="cockpit-metrics"></div>
+  <div class="hidden" id="mining-live-extra"><p id="mining-live-source" class="muted hidden"></p><div id="mining-live-grid" class="mining-live-grid"></div></div>
+ </article>
+ <div class="mining-workspace-nav" role="group" aria-label="Mining records">
+  <button class="action" id="mining-history-tab" type="button" aria-controls="mining-history-workspace" aria-pressed="true">Session history</button>
+  <button class="action" id="mining-comparison-tab" type="button" aria-controls="mining-comparison" aria-pressed="false">Location &amp; commodity comparison</button>
+ </div>
+ <article class="card hidden" id="mining-comparison">
   <div class="mining-toolbar"><h2>Location &amp; commodity intelligence</h2><div class="operations-actions">
    <select id="mining-compare-method" class="select" aria-label="Compare completed mining methods"><option value="all">All refinery sessions</option><option value="ship">Ship only</option><option value="surface">Surface only</option><option value="rhino">Confirmed Rhino only</option><option value="mixed">Mixed ship / surface</option></select>
    <select id="mining-compare-order" class="select" aria-label="Rank systems by"><option value="output">Most refined</option><option value="rate">Highest repeated rate</option></select>
@@ -543,7 +589,8 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    <p class="muted">Rates use elapsed session time, not active mining time. Ranked rates require at least two completed sessions of 60 seconds or longer. Locations are recorded systems, not confirmed deposits.</p>
   </div>
  </article>
- <article class="card">
+ <div id="mining-history-workspace">
+ <article class="card" id="mining-history-panel">
   <div class="mining-toolbar"><h2>Mining session history</h2><div class="operations-actions">
    <select id="mining-method" class="select" aria-label="Filter sessions on this page"><option value="all">All methods</option><option value="ship">Ship refinery</option><option value="surface">Surface refinery</option><option value="mixed">Mixed refinery</option><option value="collection">Collection only</option></select>
    <button type="button" id="mining-latest" class="action">Latest</button><button type="button" id="mining-newer" class="action">Newer</button><button type="button" id="mining-older" class="action">Older</button>
@@ -552,6 +599,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <div class="mining-history-list" id="mining-history-list"></div>
  </article>
  <article id="mining-detail" class="card mining-detail hidden"></article>
+ </div>
 </section>
 <section class="journal-shell hidden" id="expedition-journal">
  <article class="card journal-heading"><div><div class="eyebrow">Mongrel Surveyor</div><h2 id="journal-title">Expedition journal</h2><div class="muted" id="journal-dates">Local expedition records</div></div>
@@ -945,7 +993,7 @@ function drawTimeline(){
  }
 }
 
-let miningSelected="",miningRequested=null,miningScope="";
+let miningSelected="",miningRequested=null,miningScope="",miningPane="history";
 const miningMethod=r=>r.shipRefinedTons&&r.surfaceRefinedTons?"mixed":r.surfaceRefinedTons?"surface":r.shipRefinedTons?"ship":"collection";
 function miningMethodLabel(r){const method=miningMethod(r);return method==="mixed"?"Mixed ship / surface":method==="surface"?(r.rhinoRefinedTons===r.surfaceRefinedTons?"Rhino refinery":"Surface / SRV refinery"):method==="ship"?"Ship refinery":"Surface collection only"}
 function miningTime(seconds){if(!Number.isFinite(seconds)||seconds<0)return "—";const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=Math.floor(seconds%60);return (h?h+"h ":"")+(m?m+"m ":"")+(h||m?"":sec+"s")}
@@ -959,11 +1007,15 @@ async function requestMining(action){
 }
 function drawFlightBriefing(){
  const visible=current==="Navigation",host=$("flight-briefing");host.classList.toggle("hidden",!visible);if(!visible)return;
- const b=model?.flightBriefing||{},p=b.plan||null;
+ const m=model||{},route=serviceState("Navigation"),mstatus=$("nav-mongrel-status");
+ text(mstatus,route.state);mstatus.dataset.tone=route.tone;
+ cards($("nav-mongrel-grid"),["Destination","Next waypoint","Remaining targets","Completion receipt"].map((k,i)=>[k,m.navigation?.[i]]));
+ text($("nav-route-detail"),route.detail&&route.detail!==m.navigation?.[1]?route.detail:"");
+ const b=m.flightBriefing||{},p=b.plan||null;
  const messages={not_observed:"Plot a route in Elite to begin tracking.",awaiting_route:"Waiting for a matching game route file.",route_unverified:"Route origin could not be verified.",cleared:"In-game route cleared.",diverged:"Travel no longer matches the observed plot.",recovering:"Waiting for complete journal observations.",unavailable:"Waiting for verified game observations.",tracked:"Tracking observed plot",arrived:"Destination reached"};
  const status=$("flight-status");text(status,messages[b.status]||messages.unavailable);status.dataset.tone=b.status==="arrived"?"good":b.status==="tracked"?"good":b.status==="diverged"?"warn":"muted";
  const body=$("flight-content");body.classList.toggle("hidden",!p);
- const signature=JSON.stringify(p);
+ const signature=JSON.stringify([b.status,p]);
  if(body.dataset.signature===signature)return;body.dataset.signature=signature;
  for(const id of ["flight-metrics","flight-next","flight-legs"])$(id).replaceChildren();
  if(!p){for(const id of ["flight-destination","flight-current","flight-target","flight-more","flight-evidence"])text($(id),"");$("flight-progress").removeAttribute("aria-valuenow");$("flight-progress").firstElementChild.style.width="0%";return}
@@ -973,7 +1025,7 @@ function drawFlightBriefing(){
  const percent=Math.round(100*p.completed/p.total),progress=$("flight-progress");progress.setAttribute("aria-valuenow",String(percent));progress.firstElementChild.style.width=percent+"%";
  const targetLabels={matched:"Game target matches the next plotted waypoint.",different:"Game target differs from the next plotted waypoint.",count_differs:"Game target matches, but reported jump count differs.",unobserved:"Next game target not yet confirmed."};
  text($("flight-target"),b.status==="arrived"?"All consecutive plotted arrivals observed.":targetLabels[p.targetStatus]||targetLabels.unobserved);
- $("flight-target").style.color=["different","count_differs"].includes(p.targetStatus)?"var(--warn)":"var(--muted)";
+ $("flight-target").style.color=b.status!=="arrived"&&["different","count_differs"].includes(p.targetStatus)?"var(--warn)":"var(--muted)";
  const next=$("flight-next"),first=p.upcoming?.[0],candidate=p.nextScoopClass;
  if(first){
   miningValue(next,"Next plotted waypoint",first.name+" · "+fmt(first.legLy," ly"));
@@ -1016,7 +1068,15 @@ function drawMiningComparison(h,ready){
  list(systems,rate?group.fastest:group.systems,rate?"rate":"tons",true);
  list(commodities,group.commodities,"tons",false);
 }
+function drawMiningPane(){
+ const history=miningPane==="history";
+ $("mining-history-tab").setAttribute("aria-pressed",String(history));
+ $("mining-comparison-tab").setAttribute("aria-pressed",String(!history));
+ $("mining-history-workspace").classList.toggle("hidden",!history);
+ $("mining-comparison").classList.toggle("hidden",history);
+}
 function initMining(){
+ for(const pane of ["history","comparison"])$("mining-"+pane+"-tab").addEventListener("click",()=>{miningPane=pane;drawMiningPane()});
  $("mining-compare-method").addEventListener("change",()=>drawMining());
  $("mining-compare-order").addEventListener("change",()=>drawMining());
  $("mining-method").addEventListener("change",()=>{miningSelected="";drawMining()});
@@ -1027,7 +1087,9 @@ function initMining(){
 function drawMining(){
  const visible=current==="Mining";$("mining-intelligence").classList.toggle("hidden",!visible);if(!visible)return;
  const h=model?.miningHistory||{},live=model?.miningLive||null,scope=model?.commander||"";
- if(scope!==miningScope){miningSelected="";miningRequested=null;miningScope=scope;$("mining-method").value="all";$("mining-compare-method").value="all";$("mining-compare-order").value="output"}
+ if(scope!==miningScope){miningSelected="";miningRequested=null;miningScope=scope;miningPane="history";$("mining-method").value="all";$("mining-compare-method").value="all";$("mining-compare-order").value="output"}
+ drawMiningPane();
+ cards($("mining-current-grid"),["Session","Refined","Rate","Gross output estimate"].map((k,i)=>[k,model?.mining?.[i]]));
  const ready=["ready","storage_warning"].includes(h.status),page=h.page||0;
  if(miningRequested&&(page!==miningRequested.page||performance.now()>miningRequested.until||!ready))miningRequested=null;
  $("mining-latest").disabled=!ready||page===0||!!miningRequested;
@@ -1039,12 +1101,13 @@ function drawMining(){
  text($("mining-live-source"),live?.recoveredFromJournal?"Includes refinements recovered from the current game journal. Saved history records live-observed output only.":"");
  if(live){
   cards($("mining-live-grid"),[["Ship refined",fmt(live.shipRefinedTons," t")],["Surface refined",fmt(live.surfaceRefinedTons," t")],["Estimated time to fill",live.fillSeconds==null?"—":miningTime(live.fillSeconds),live.hold?fmt(live.hold.free," t")+" free · current ship hold":"Hold not verified"]]);
- }
+ }else cards($("mining-live-grid"),[]);
  drawMiningComparison(h,ready);
  const method=$("mining-method").value,rows=ready&&Array.isArray(h.rows)?h.rows.filter(r=>method==="all"||miningMethod(r)===method):[];
  text($("mining-history-status"),!ready?"Waiting for a complete named journal observation.":h.status==="storage_warning"?"Local mining history storage needs attention. Live mining is unaffected.":miningRequested?"Loading recorded sessions…":h.total?fmt(h.total)+" recorded sessions · Page "+(page+1)+" · Session rates include elapsed operating time":"New mining sessions will appear here after verified live refinery or surface collection events.");
  const host=$("mining-history-list");
- if(!rows.some(r=>r.id===miningSelected))miningSelected=rows[0]?.id||"";
+ const selectionReset=!rows.some(r=>r.id===miningSelected);
+ if(selectionReset)miningSelected=rows[0]?.id||"";
  const sig=JSON.stringify(rows);
  if(host.dataset.signature!==sig){
   host.dataset.signature=sig;host.replaceChildren();
@@ -1060,6 +1123,7 @@ function drawMining(){
    button.append(title,output,rate);button.addEventListener("click",()=>{miningSelected=r.id;drawMining()});host.append(button);
   }
  }
+ if(selectionReset&&host.scrollTop)host.scrollTop=0;
  for(const button of host.querySelectorAll("[data-session]"))button.setAttribute("aria-pressed",String(button.dataset.session===miningSelected));
  const detail=$("mining-detail"),selected=rows.find(r=>r.id===miningSelected);
  detail.classList.toggle("hidden",!selected);
@@ -1398,7 +1462,7 @@ function initOperations(){
   finally{surveyorPending=false;drawOperations()}
  });
 }
-const recoveryOpen={Connections:false,Reporting:false};
+const recoveryOpen={Connections:false,Reporting:false,Navigation:false};
 let recoveryPage=null;
 function drawRecovery(){
  const groups={Connections:["Journal","HUD bridge","Squadron feed","Website reporting","Scout Link","Raven Colonial","Surveyor"],Reporting:["Website reporting","Scout Link","Raven Colonial"],Exploration:["Surveyor"],Navigation:["Navigation"]};
@@ -1407,7 +1471,7 @@ function drawRecovery(){
  if(!labels){recoveryPage=null;return}
  if(recoveryPage!==current){
   recoveryPage=current;host.open=Object.hasOwn(recoveryOpen,current)?recoveryOpen[current]:true;
-  text(host.querySelector("summary"),current==="Reporting"?"Reporting details & recovery":current==="Connections"?"Connection details & recovery":"Recovery guidance");
+  text(host.querySelector("summary"),current==="Reporting"?"Reporting details & recovery":current==="Connections"?"Connection details & recovery":current==="Navigation"?"Navigation details & recovery":"Recovery guidance");
  }
  // Closed details do not build evidence cards or mutate the live controls.
  if(!host.open){if(list.childElementCount)list.replaceChildren();list.dataset.signature="";return}
@@ -2818,7 +2882,7 @@ function draw(){
  // Keep only the newest model; a hidden Dashboard does not rebuild its
  // cards. Render it immediately on return and clear it on loss of freshness.
  if(current==="Dashboard"||!model)drawDashboard(m);
- const rows=current==="Connections"||current==="Reporting"?[]:current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):current==="Mining"?["Session","Refined","Rate","Value"].map((k,i)=>[k,m.mining?.[i]]):current==="Navigation"?["Mongrel destination","Mongrel next waypoint","Mongrel remaining","Mongrel completion"].map((k,i)=>[k,m.navigation?.[i]]):current==="Activity"?[]:[];
+ const rows=current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):[];
  cards($("page-cards"),rows);
  text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
  syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();

@@ -96,3 +96,18 @@ occurrences, transfer exclusion, multiple sessions in a poll, interrupted
 restart, quote scope, storage failure/retry, paging, stale scope and
 bounded display tests; native WebView2 Mining page and packaged renderer.
 Actual game/laptop observation remains required for owner-specific use.
+
+## Cockpit layout
+
+The live session, refined output, rate and gross output estimate remain
+visible above two local views: **Session history** and **Location &
+commodity comparison**. The active vehicle refinery breakdown, recovered
+journal caveat and qualified fill estimate use the existing live projection.
+The bounded history list keeps the selected session detail alongside the
+list on wider windows and immediately below it on smaller windows.
+Changing the local view preserves the selected session and comparison
+filters without a native request; the original fixed pagination actions
+continue to require an observed history page. Owner changes reset the
+local view and selection; unavailable history and live observations clear
+their corresponding display rows. No archive, deposit-sharing, or reporting
+logic changes.

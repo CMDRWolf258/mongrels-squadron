@@ -46,3 +46,14 @@ Qualification includes exact address/coordinate matching, delayed
 sidecar association, target conflicts, divergence, cancellation, completed
 route, restart replay, invalid sources, stale/current frame scope, 512-point
 bound, journal gaps, bridge isolation, and the packaged WebView2 page.
+
+## Cockpit layout
+
+Navigation keeps the verified Mongrel route tracker in its own compact
+card, with the observed in-game plot directly below. The next plotted
+waypoint, standard scoop-class candidate and target mismatch are ahead
+of the full jump list. Navigation details and recovery stay available
+in a disclosure below the briefing; idle or unverified tracker state
+remains visible without opening it. Clearing or losing the in-game plot
+does not change the separate tracker. No command or route activation is
+added to this view; Route Director remains the explicit navigation path.
