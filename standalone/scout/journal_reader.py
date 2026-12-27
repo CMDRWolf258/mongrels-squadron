@@ -860,6 +860,12 @@ class JournalReader:
                 "dashboard": dashboard,
                 "hudObservation":self.hud.view() if status=="observed" else None,
                 "missionIntelligence":self.mission_intelligence.snapshot(datetime.now(timezone.utc).timestamp()) if status=="observed" else None,
+                "footMissions":self.mission_intelligence.foot_view(datetime.now(timezone.utc).timestamp(),self.observation.system,
+                    backpack=self.inventory.odyssey_tracker.backpack,load_at=self.hud.load_at.timestamp() if self.hud.load_at else None) if (
+                    status=="observed" and not unread and self.observation.commander
+                    and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)
+                    and self._clock_wait is None and live_version(self.observation.game_version)
+                    and self.observation.game_mode in ("Open","Solo","Group")) else None,
                 "cargoMissions":self.cargo_missions.view() if status=="observed" else None,
                 "navigationObservation": self.navigation.snapshot() if status == "observed" else None,
                 "routeRecovery": self.route.snapshot(recovering=unread) if status == "observed" else None,

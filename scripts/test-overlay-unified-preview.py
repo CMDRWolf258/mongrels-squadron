@@ -137,6 +137,26 @@ assert not backpack_projection(OFFLINE)["connected"]
 assert not backpack_projection({"connected":True,"cargo":frame["cargo"]})["connected"]
 empty_backpack={**backpack,"totals":[{**r,"count":0,"missionCount":0} for r in backpack["totals"]],"items":[]}
 assert sanitize_backpack(empty_backpack,True)==empty_backpack
+from foot_mission_frame import sanitize_foot_missions
+from qt_live_foot_missions import display_rows
+mission_source={"state":"OBSERVED","currentSystem":name,"observedAt":stamp,"fullBoard":True,"activeCount":2,"otherCount":1,"rowsOmitted":0,"backpackObservedAt":stamp,
+    "rows":[{"name":"Recover specimen","destinationSystem":name,"destinationSettlement":"Research Settlement","target":"Encoded records","expiry":(now+timedelta(minutes=90)).isoformat(),"taggedCarried":1},
+            {"name":"Restore power","destinationSystem":"Other","expiry":(now-timedelta(minutes=1)).isoformat(),"taggedCarried":0}]}
+mission_live={**backpack_live,"supportedCapabilities":[*backpack_live["supportedCapabilities"],"footMissions"],"footMissions":mission_source}
+app.snapshot.data=mission_live
+mission_packet=capture_panels(app,None,selected=("mission",),profile="onfoot")
+foot_missions=mission_packet["mission"]
+assert foot_missions["rows"][0]["local"] and foot_missions["rows"][0]["taggedCarried"]==1
+assert foot_missions["rows"][1]["deadlinePassed"] and not foot_missions["rows"][1]["local"]
+assert decode(encode(mission_packet,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==mission_packet
+app.mission_system_filter=lambda:"all"
+assert capture_panels(app,None,selected=("mission",),profile="combat").get("mission",{}).get("mode")!="FOOT"
+app.snapshot.data={**mission_live,"status":{**foot_status,"onFoot":False}}
+assert "taggedCarried" not in capture_panels(app,None,selected=("mission",),profile="onfoot")["mission"]["rows"][0]
+for bad in ({"currentSystem":"Other"},{"activeCount":9},{"observedAt":(now+timedelta(minutes=2)).isoformat()}):
+    app.snapshot.data={**mission_live,"footMissions":{**mission_source,**bad}}
+    assert capture_panels(app,None,selected=("mission",),profile="onfoot")["mission"]["state"]=="WAITING"
+assert sanitize_foot_missions(foot_missions,False) is None
 app.snapshot.data=state
 assert capture_panels(app,None,selected=("own",))["own"]==frame["own"]
 
@@ -956,29 +976,33 @@ with tempfile.TemporaryDirectory() as directory:
     footcfg=defaults();footcfg["enabled"]=True
     footcfg=replace_panel(footcfg,"onfoot","targetLoadout",{"visible":True,"width":.43,"height":.8,"scale":1.0})
     footcfg=replace_panel(footcfg,"onfoot","cargo",{"visible":True,"x":.05,"y":.08,"width":.43,"height":.8,"scale":1.0})
+    footcfg=replace_panel(footcfg,"onfoot","mission",{"visible":True,"x":.5,"y":.08,"width":.43,"height":.8,"scale":1.0})
     save(path,footcfg)
     proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","onfoot"],
         stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
     events=Queue();backlog=[]
     Thread(target=read,daemon=True).start()
     try:
-        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout","cargo"],"targetLoadout":foot_equipment,"cargo":backpack}
+        packet={"schema":1,"connected":True,"currentSystem":name,"presentationPanels":["targetLoadout","cargo","mission"],"targetLoadout":foot_equipment,"cargo":backpack,"mission":foot_missions}
         send(packet)
         wait("targetLoadout_frame",visible=True,mode="FOOT",title="ON-FOOT EQUIPMENT",state="FITTED",
             footRows=[["Suit","Dominator Suit",3,["Improved radar"]],["Primary 1","TK Aphelion",3,None],["Secondary","Karma P-15",1,[]]],omitted=0)
         wait("cargo_frame",visible=True,mode="FOOT",state="OBSERVED",total=10,missionTotal=1,
             totals=[["Assets",5,0],["Goods",2,1],["Data",0,0],["Consumables",3,0]],
             rows=[["Goods","Building Schematic",2,1],["Assets","Graphene",5,0],["Consumables","Energy Cell",3,0]],omitted=0)
+        wait("mission_frame",visible=True,mode="FOOT",state="OBSERVED",total=2,rows=display_rows(foot_missions["rows"]),omitted=0)
         send({**packet,"cargo":empty_backpack})
         wait("cargo_frame",visible=True,mode="FOOT",state="OBSERVED",total=0,missionTotal=0,rows=[],omitted=0)
         send({**packet,"targetLoadout":{**foot_equipment,"weapons":[]},"cargo":empty_backpack})
         wait("targetLoadout_frame",visible=True,mode="FOOT",state="FITTED",footRows=[["Suit","Dominator Suit",3,["Improved radar"]]],omitted=0)
-        send({**packet,"targetLoadout":{"mode":"FOOT","state":"WAITING"},"cargo":{"mode":"FOOT","state":"WAITING"}})
+        send({**packet,"targetLoadout":{"mode":"FOOT","state":"WAITING"},"cargo":{"mode":"FOOT","state":"WAITING"},"mission":{"mode":"FOOT","state":"WAITING"}})
         wait("targetLoadout_frame",visible=True,mode="FOOT",state="WAITING",footRows=[])
         wait("cargo_frame",visible=True,mode="FOOT",state="WAITING",total=None,rows=[],omitted=0)
+        wait("mission_frame",visible=True,mode="FOOT",state="WAITING",rows=[])
         send(OFFLINE)
         wait("targetLoadout_frame",visible=False,state="STANDBY",rows=[])
         wait("cargo_frame",visible=False,mode="FOOT",state="OFFLINE",total=None,rows=[])
+        wait("mission_frame",visible=False,mode="FOOT",state="OFFLINE",rows=[])
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:

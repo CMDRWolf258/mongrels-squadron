@@ -351,6 +351,32 @@ def run(report_dir,report_only=False,source_root=ROOT):
         assert js("document.getElementById('ready').hidden") is True
         assert js("document.querySelectorAll('.item').length")==0
         assert js("document.getElementById('state').textContent")=="WAITING"
+        html=preview_html(source_root,"mission",{**default_panel(),"motion":"off"},profile="onfoot")
+        finished=[];loop=QEventLoop()
+        def loaded_missions(ok):
+            finished.append(ok);loop.quit()
+        page.loadFinished.connect(loaded_missions)
+        timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(loop.quit);timer.start(15000)
+        view.setHtml(html)
+        if not finished:loop.exec()
+        timer.stop();page.loadFinished.disconnect(loaded_missions)
+        assert finished and finished[-1]
+        assert js("document.getElementById('title').textContent")=="ON-FOOT MISSIONS"
+        assert js("document.getElementById('total').textContent")=="3"
+        assert js("document.querySelectorAll('.mission-row').length")==3
+        for stressed in (False,True):
+            if stressed:
+                js("(()=>{const f=structuredClone(window.footMissionFixture);f.mission.rows[0].name='Unusually long settlement mission assignment needing a detailed display';f.mission.rows[0].destinationSettlement='Extended Research and Development Settlement Name';f.mission.rows[0].minutesRemaining=123456;f.mission.rows[0].taggedCarried=12345;renderFootMissions(f);return true;})()")
+            for width in (300,360,500):
+                resize(width);result=js("("+CHECK+")()")
+                rows.append({"key":"foot-missions","width":width,"stress":stressed,**result})
+                if width in (300,500):
+                    paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(str(report_dir/f"foot-missions-{width}-{'stress' if stressed else 'normal'}.png"))
+        js("renderFootMissions({connected:true,mission:{mode:'FOOT',state:'WAITING'}})")
+        assert js("document.querySelectorAll('.mission-row').length")==0
+        assert js("document.getElementById('state').textContent")=="WAITING"
     view.close()
     page.deleteLater();profile.deleteLater();view.deleteLater()
     app.processEvents()

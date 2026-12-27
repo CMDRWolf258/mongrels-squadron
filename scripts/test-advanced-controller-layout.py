@@ -102,6 +102,7 @@ with TemporaryDirectory() as tmp:
         assert next(p["label"] for g in get()["groups"] for p in g["panels"] if p["key"]=="targetLoadout")==("AX Equipment" if profile=="ax" else "On-foot Equipment")
         assert "targetLoadout" in library.WIDE_STARTERS[profile] and "targetLoadout" in library.COMPACT_STARTERS[profile]
         assert next(p["label"] for g in get()["groups"] for p in g["panels"] if p["key"]=="cargo")==("On-foot Backpack" if profile=="onfoot" else sl.TITLES["cargo"])
+        if profile=="onfoot":assert next(p["label"] for g in get()["groups"] for p in g["panels"] if p["key"]=="mission")=="On-foot Mission Intelligence"
         if profile=="onfoot":assert "cargo" in library.WIDE_STARTERS[profile] and "cargo" in library.COMPACT_STARTERS[profile]
         previous=library.current(path)
         change("notes",visible=True)
@@ -197,11 +198,11 @@ assert d["vitals"]["lowOxygen"] is True and "ammo" not in d["vitals"]
 assert "privateId" not in d["equipment"] and "locker" not in d["backpack"]
 for profile in ("combat","ax","navigation","surface","exploration"):
     assert "onFootDashboard" not in foot_dashboard(profile=profile)
-assert foot_dashboard(connected=False)["onFootDashboard"]=={"state":"OFFLINE","equipment":{"state":"OFFLINE"},"backpack":{"state":"OFFLINE"}}
+assert foot_dashboard(connected=False)["onFootDashboard"]=={"state":"OFFLINE","equipment":{"state":"OFFLINE"},"backpack":{"state":"OFFLINE"},"missions":{"state":"OFFLINE"}}
 for change in ({"association":"old_session"},{"systemAddress":124},{"timestamp":(now-timedelta(seconds=31)).isoformat()},
                {"timestamp":(now+timedelta(seconds=1)).isoformat()},{"onFoot":False},{"flags2":0},{"flags":1<<26}):
     bad=foot_dashboard({**foot_source,"status":{**foot_status,**change}})["onFootDashboard"]
-    assert bad=={"state":"WAITING","equipment":{"state":"WAITING"},"backpack":{"state":"WAITING"}},bad
+    assert bad=={"state":"WAITING","equipment":{"state":"WAITING"},"backpack":{"state":"WAITING"},"missions":{"mode":"FOOT","state":"UNSUPPORTED"}},bad
 for change in ({"latitude":91},{"longitude":float("nan")},{"flags":1<<22}):
     bad=foot_dashboard({**foot_source,"status":{**foot_status,**change}})["onFootDashboard"]
     assert bad["state"]=="OBSERVED" and "position" not in bad
@@ -217,3 +218,14 @@ empty={**foot_backpack,"totals":[{**r,"count":0,"missionCount":0} for r in foot_
 assert foot_dashboard({**foot_source,"footBackpack":empty})["onFootDashboard"]["backpack"]["state"]=="OBSERVED"
 assert foot_dashboard({**foot_source,"footBackpack":None})["onFootDashboard"]["backpack"]=={"state":"WAITING"}
 print("On-foot dashboard: shared projections, signed GPS, unknown/zero vitals, independently supported gear/backpack, empty/stale/ship/disconnect clearing and isolation passed")
+
+from foot_mission_frame import project_foot_missions
+mission_source={"state":"OBSERVED","currentSystem":"Fixture system","observedAt":stamp,"fullBoard":True,"activeCount":1,"otherCount":2,"rowsOmitted":0,"backpackObservedAt":stamp,"rows":[{"name":"Recover specimen","destinationSystem":"Fixture system","destinationSettlement":"Research Settlement","expiry":(now+timedelta(minutes=90)).isoformat(),"taggedCarried":1}]}
+with_mission={**foot_source,"supportedCapabilities":[*foot_source["supportedCapabilities"],"footMissions"],"footMissions":mission_source}
+m=foot_dashboard(with_mission)["onFootDashboard"]["missions"]
+assert m==project_foot_missions(with_mission,now) and m["rows"][0]["local"] and m["rows"][0]["minutesRemaining"]==90 and m["rows"][0]["taggedCarried"]==1
+ship=foot_dashboard({**with_mission,"status":{**foot_status,"onFoot":False}})["onFootDashboard"]
+assert ship["state"]=="WAITING" and ship["missions"]["state"]=="OBSERVED" and "taggedCarried" not in ship["missions"]["rows"][0]
+assert foot_dashboard({**with_mission,"footMissions":{**mission_source,"currentSystem":"Different"}})["onFootDashboard"]["missions"]["state"]=="WAITING"
+assert foot_dashboard({**with_mission,"footMissions":None})["onFootDashboard"]["missions"]["state"]=="WAITING"
+print("On-foot mission dashboard: shared projection, deadline, current-system, ship travel and scope fences passed")

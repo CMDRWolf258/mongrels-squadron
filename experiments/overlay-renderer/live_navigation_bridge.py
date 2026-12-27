@@ -21,6 +21,7 @@ from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
 from backpack_frame import project_foot_backpack
 from operations_frame import operations_frame
+from foot_mission_frame import project_foot_missions
 from scout_intel_frame import scout_intel_frame
 from alerts_frame import alerts_frame
 from utility_frame import mining_intel,route_itinerary,sanitize_notes
@@ -195,7 +196,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_logistics=panel_enabled(app,"colonization",studio_selected=unified) if want("logistics",logistics) else False
     show_mission=panel_enabled(app,"mission",studio_selected=unified) if want("mission",operations) else False
     show_trade=panel_enabled(app,"trade",studio_selected=unified) if want("trade",operations) else False
-    mission_filter=app.mission_system_filter() if show_mission else "all"
+    foot_mission=unified and profile=="onfoot" and show_mission
+    mission_filter=app.mission_system_filter() if show_mission and not foot_mission else "all"
     trade_selection=app.trade_route_selection() if show_trade else None
     show_cargo=panel_enabled(app,"cargo",studio_selected=unified) if want("cargo",inventory) else False
     show_session=panel_enabled(app,"miningsession",studio_selected=unified) if want("miningSession",inventory) else False
@@ -319,9 +321,11 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
             observed=operations_frame(app.snapshot.data,connected=app.snapshot.connected,age=age,
-                                      mission_filter=mission_filter,trade_selection=trade_selection)
+                                      mission_filter=mission_filter,trade_selection=trade_selection) if (show_trade or not foot_mission) else {}
             for key,enabled in (("mission",show_mission),("trade",show_trade)):
-                if enabled and key in observed: frame[key]=observed[key]
+                if key=="mission" and foot_mission:
+                    if frame["connected"]:frame[key]=project_foot_missions(app.snapshot.data)
+                elif enabled and key in observed: frame[key]=observed[key]
         if (show_board or show_nearby or show_local) and mapping(app.target_scan_status).get("phase")!="capturing":
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None

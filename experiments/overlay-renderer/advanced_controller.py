@@ -5,6 +5,7 @@ from activity_focus import STUDIO_DIMMABLE
 from datetime import datetime, timezone
 from combat_frame import project_ax_equipment, project_foot, project_foot_equipment
 from backpack_frame import project_foot_backpack
+from foot_mission_frame import project_foot_missions
 from frame_contract import mapping, label
 from mining_frame import number
 
@@ -64,6 +65,7 @@ def attach_foot_dashboard(state, *, now=None):
         else:
             model = (projection(scout, now=now) if foot is not None else None) or {"state": "WAITING"}
         dashboard[name] = model
+    dashboard["missions"]=project_foot_missions(scout,now=now) if live else {"state":"OFFLINE"}
     state["onFootDashboard"] = dashboard
     return state
 
@@ -104,7 +106,7 @@ def view(app,*,pending):
             rows=saved["layout"]["profiles"][profile]
             result.update(configured=saved["layout"]["enabled"],revision=library.revision(saved),
                 count=sum(p["visible"] for p in rows.values()),groups=[
-                    {"name":name,"panels":[{"key":key,"label":("AX Equipment" if profile=="ax" else "On-foot Equipment" if profile=="onfoot" else "Target Loadout") if key=="targetLoadout" else "On-foot Backpack" if key=="cargo" and profile=="onfoot" else layout.TITLES[key],
+                    {"name":name,"panels":[{"key":key,"label":("AX Equipment" if profile=="ax" else "On-foot Equipment" if profile=="onfoot" else "Target Loadout") if key=="targetLoadout" else "On-foot Backpack" if key=="cargo" and profile=="onfoot" else "On-foot Mission Intelligence" if key=="mission" and profile=="onfoot" else layout.TITLES[key],
                         "visible":rows[key]["visible"],"scale":rows[key]["scale"],
                         "mode":saved["activity"][profile][key],"activitySupported":key in STUDIO_DIMMABLE} for key in keys]}
                     for name,keys in GROUPS.items()])

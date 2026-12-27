@@ -67,6 +67,8 @@ class MissionIntelligence:
         if kind == "Missions":
             active = e.get("Active")
             if not isinstance(active,list) or any(not isinstance(row,dict) or not self.mid(row.get("MissionID")) for row in active):
+                # Membership remains useful but is no longer a verified full board.
+                self.full = False
                 return
             ids = {self.mid(row["MissionID"]) for row in active}
             self.rows = {k:v for k,v in self.rows.items() if k in ids}
@@ -90,6 +92,8 @@ class MissionIntelligence:
                 if mid not in self.outcomes and len(self.outcomes) >= 20:
                     self.outcomes.pop(next(iter(self.outcomes)))
                 self.outcomes[mid] = {"id":mid,"name":old.get("name") or self.text(e.get("Name")) or "Mission","outcome":kind,"observedAt":stamp}
+                if old.get("onFootMission") is True or self.on_foot(e):
+                    self.outcomes[mid]["onFootMission"] = True
                 if kind == "MissionCompleted" and self.number(e.get("Reward")) is not None:
                     self.outcomes[mid]["reportedReward"] = e["Reward"]
             elif mid not in self.outcomes:
@@ -109,12 +113,9 @@ class MissionIntelligence:
                     if station:
                         row["originStation"] = self.text(station)
                 elif kind == "MissionRedirected":
-                    for src,dst in (("NewDestinationSystem","destinationSystem"),("NewDestinationStation","destinationStation")):
-                        if src in e and isinstance(e[src],str):
-                            row[dst] = self.text(e[src])
-                    # A changed system with no new station must not retain an old station.
-                    if "NewDestinationSystem" in e and "NewDestinationStation" not in e:
-                        row.pop("destinationStation",None)
+                    self._redirect(row,e)
+                    if self.on_foot(e):
+                        row["onFootMission"] = True
                     row["redirectedAt"] = stamp
                 elif kind == "CargoDepot":
                     total,done = self.number(e.get("TotalItemsToDeliver")),self.number(e.get("ItemsDelivered"))
@@ -128,11 +129,39 @@ class MissionIntelligence:
                 row["observedAt"] = stamp
         self.updated,self.last_at = stamp,at
 
+    @classmethod
+    def on_foot(cls,e):
+        # Frontier's explicit DestinationSettlement is evidence of an on-foot
+        # mission. A machine token is also accepted if present, never a title
+        # substring, a current vehicle, or a station name inferred to be a settlement.
+        machine=cls.text(e.get("Name"),240).strip("$;")
+        return bool(cls.text(e.get("DestinationSettlement")) or cls.text(e.get("NewDestinationSettlement"))
+                    or re.fullmatch(r"Mission_(?:[A-Za-z0-9]+_)*(?:OnFoot|Odyssey)(?:_[A-Za-z0-9]+)*",machine,re.I))
+
+    def _redirect(self,row,e):
+        fields=(("NewDestinationSystem","destinationSystem"),("NewDestinationStation","destinationStation"),
+                ("NewDestinationSettlement","destinationSettlement"))
+        if any(src in e and isinstance(e[src],str) for src,_ in fields):
+            for src,dst in fields:
+                if src in e and isinstance(e[src],str):
+                    if value:=self.text(e[src],180):row[dst]=value
+                    else:row.pop(dst,None)
+            if "NewDestinationSystem" in e or "NewDestinationStation" in e or "NewDestinationSettlement" in e:
+                for src,dst in fields[1:]:
+                    if src not in e:row.pop(dst,None)
+
     def _details(self, row, e):
-        for src,dst in (("Name","name"),("LocalisedName","name"),("Faction","faction"),("DestinationSystem","destinationSystem"),("DestinationStation","destinationStation"),("Target","target"),("TargetType","targetType")):
+        if self.on_foot(e):row["onFootMission"]=True
+        localized=self.text(e.get("LocalisedName"),240)
+        if localized:
+            row["name"]=localized;row["_nameLocalized"]=True
+        elif not row.get("_nameLocalized") and self.text(e.get("Name"),240):
+            row["name"]=self.text(e["Name"],240)
+        for src,dst in (("Faction","faction"),("DestinationSystem","destinationSystem"),("DestinationStation","destinationStation"),("DestinationSettlement","destinationSettlement"),("Target","target"),("TargetType","targetType"),("TargetType_Localised","targetType")):
             value = self.text(e.get(src),240)
             if value:
                 row[dst] = value
+        self._redirect(row,e)
         expiry = e.get("Expiry")
         if seconds(expiry) is not None:
             row["expiry"] = expiry
@@ -153,7 +182,7 @@ class MissionIntelligence:
     def snapshot(self, now):
         rows = []
         for value in self.rows.values():
-            row = dict(value)
+            row = {k:v for k,v in value.items() if not k.startswith("_")}
             expiry = seconds(row.get("expiry"))
             row["expirySeconds"] = int(expiry-now) if expiry is not None else None
             total,done = row.get("required"),row.get("delivered")
@@ -162,6 +191,55 @@ class MissionIntelligence:
         rows.sort(key=lambda v:(v["expirySeconds"] is None,v["expirySeconds"] or 0,v["id"]))
         return {"status":"observed" if self.updated else "waiting","fullBoard":self.full and not self.truncated,"truncated":self.truncated,"boardAt":self.board_at,"updatedAt":self.updated,"active":rows,"recentOutcomes":list(reversed(list(self.outcomes.values())))}
 
+
+    def foot_view(self, now, system, *, backpack=None, load_at=None):
+        """Display-only mission subset. Match mission-tagged stock privately by
+        exact 64-bit ID, never export IDs or conflate held items with completion."""
+        if not self.updated or load_at is None or not load_at<=seconds(self.updated)<=now:
+            return {"state":"WAITING"}
+        coverage=self.full and not self.truncated
+        current=self.text(system,180)
+        if not current:return {"state":"WAITING"}
+        stock=None;backpack_at=None
+        if backpack is not None and backpack.status=="ready":
+            at=seconds(backpack.updated)
+            if at is not None and load_at<=at<=now and len(backpack.rows)<=384:
+                stock={}
+                for (_,_,mid),(qty,_) in backpack.rows.items():
+                    if mid:
+                        key=str(mid);stock[key]=stock.get(key,0)+qty
+                if any(type(n) is not int or not 0<=n<=10**9 for n in stock.values()):
+                    stock=None
+                else:backpack_at=backpack.updated
+        def clean(value):
+            text=self.text(value,180)
+            return text if text and all(ord(c)>=32 and ord(c)!=127 for c in text) else None
+        rows=[]
+        for mid,value in self.rows.items():
+            if value.get("onFootMission") is not True:continue
+            row={"name":clean(value.get("name")) or "On-foot mission"}
+            for key in ("faction","destinationSystem","destinationStation","destinationSettlement","target","targetType"):
+                if v:=clean(value.get(key)):row[key]=v
+            if (expiry:=seconds(value.get("expiry"))) is not None:
+                row["expiry"]=value["expiry"]
+            if type(value.get("targetCount")) is int and 0<=value["targetCount"]<=10**9:row["targetCount"]=value["targetCount"]
+            if (type(value.get("required")) is int and type(value.get("delivered")) is int
+                    and 0<=value["delivered"]<=value["required"]<=10**9 and value["required"]>0 and value.get("progressAt")):
+                row["delivery"]={"required":value["required"],"delivered":value["delivered"]}
+            if stock is not None:row["taggedCarried"]=stock.get(mid,0)
+            rows.append(row)
+        rows.sort(key=lambda r:(str(r.get("destinationSystem","")).casefold()!=current.casefold(),
+                                seconds(r.get("expiry")) is None,seconds(r.get("expiry")) or 0,r["name"].casefold()))
+        result={"state":"OBSERVED","observedAt":self.updated,"currentSystem":current,
+            "fullBoard":coverage,"activeCount":len(rows),"otherCount":len(self.rows)-len(rows),
+            "rows":rows[:6],"rowsOmitted":max(0,len(rows)-6)}
+        if backpack_at:result["backpackObservedAt"]=backpack_at
+        for outcome in reversed(list(self.outcomes.values())):
+            if outcome.get("onFootMission") is True:
+                result["latestOutcome"]={"name":clean(outcome.get("name")) or "On-foot mission",
+                    "outcome":outcome["outcome"],"observedAt":outcome["observedAt"]}
+                break
+        return result
 
 
 def sync_id(value):

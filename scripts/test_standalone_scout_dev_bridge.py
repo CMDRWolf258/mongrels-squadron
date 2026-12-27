@@ -622,6 +622,37 @@ assert all(r["missionId"]==1 for r in merged_requirements(m.view(),[other]))
 ledger=MissionIntelligence()
 ledger.observe("Synthetic",mission_event("MissionAccepted",MissionID=2**63+1,Name="Courier"),"Diaba","Port")
 assert ledger.snapshot(now.timestamp())["active"][0]["id"]==str(2**63+1)
+# On-foot mission identity uses explicit settlement or machine name evidence,
+# never a localized title, and exact tagged stock matches the full-width ID.
+from odyssey_inventory import OdysseyInventory
+foot_ledger=MissionIntelligence()
+mid=2**63+17
+foot_ledger.observe("Synthetic",mission_event("LoadGame"))
+foot_ledger.observe("Synthetic",mission_event("MissionAccepted",MissionID=mid,Name="Mission_OnFoot_Collect",LocalisedName="Recover specimen",
+    DestinationSystem="Diaba",DestinationSettlement="Fixture Research",Target="Specimen",KillCount=3,Expiry=(now-timedelta(minutes=1)).isoformat()))
+foot_ledger.observe("Synthetic",mission_event("MissionAccepted",MissionID=mid+1,Name="Mission_Delivery",LocalisedName="On foot delivery",DestinationStation="Settlement named station"))
+foot_ledger.observe("Synthetic",mission_event("Missions",Active=[{"MissionID":mid,"Name":"Mission_OnFoot_Collect"},{"MissionID":mid+1}]))
+stock=OdysseyInventory();stock.observe(mission_event("LoadGame"),"Synthetic")
+stock.observe(mission_event("Backpack",Components=[],Items=[{"Name":"buildingschematic","Count":2,"MissionID":mid},{"Name":"buildingschematic","Count":9,"MissionID":mid+1}],Data=[],Consumables=[]),"Synthetic")
+projected=foot_ledger.foot_view(now.timestamp(),"Diaba",backpack=stock.backpack,load_at=now.timestamp())
+assert projected["activeCount"]==1 and projected["otherCount"]==1 and projected["fullBoard"]
+assert projected["rows"][0]["name"]=="Recover specimen" and projected["rows"][0]["destinationSettlement"]=="Fixture Research"
+assert projected["rows"][0]["taggedCarried"]==2 and projected["rows"][0]["targetCount"]==3
+assert str(mid) not in json.dumps(projected) and str(mid+1) not in json.dumps(projected)
+assert foot_ledger.foot_view(now.timestamp(),"Diaba",load_at=now.timestamp())["rows"][0].get("taggedCarried") is None
+stock.backpack.review()
+assert "taggedCarried" not in foot_ledger.foot_view(now.timestamp(),"Diaba",backpack=stock.backpack,load_at=now.timestamp())["rows"][0]
+foot_ledger.observe("Synthetic",mission_event("MissionRedirected",MissionID=mid,NewDestinationSystem="Other"))
+row=foot_ledger.foot_view(now.timestamp(),"Diaba",load_at=now.timestamp())["rows"][0]
+assert row["destinationSystem"]=="Other" and "destinationSettlement" not in row
+foot_ledger.observe("Synthetic",mission_event("MissionCompleted",MissionID=mid))
+v=foot_ledger.foot_view(now.timestamp(),"Diaba",load_at=now.timestamp())
+assert v["activeCount"]==0 and v["latestOutcome"]["outcome"]=="MissionCompleted"
+foot_ledger.observe("Synthetic",mission_event("Missions",Active=[{"MissionID":None}]))
+assert not foot_ledger.foot_view(now.timestamp(),"Diaba",load_at=now.timestamp())["fullBoard"]
+foot_ledger.observe("Synthetic",mission_event("LoadGame"))
+assert foot_ledger.foot_view(now.timestamp(),"Diaba",load_at=now.timestamp())=={"state":"WAITING"}
+print("On-foot mission ledger: explicit identity, localized title, full-width private tagged stock, redirect, outcome, partial board and load reset passed")
 store=Mock()
 store.return_value.load.return_value=("mscout_"+"x"*43,"loaded")
 with patch("hud_website_feed._get",side_effect=[({"status":"ok"},{"ownerId":"owner","commander":"Synthetic"}),

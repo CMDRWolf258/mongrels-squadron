@@ -705,7 +705,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 #onfootPanel .foot-equipment{display:grid;gap:8px;margin-top:12px}
 #onfootPanel .foot-equipment:empty,#onfootPanel .foot-inventory:empty,#onfootPanel .foot-inventory-note:empty{display:none}
 #onfootPanel .foot-item{min-width:0;padding:10px;background:#091b24;border:1px solid #294654;border-radius:8px}
-#onfootPanel .foot-item-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#onfootPanel .foot-item-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 8px}
 #onfootPanel .foot-item-heading strong{min-width:0;overflow-wrap:anywhere}
 #onfootPanel .foot-grade{color:#9ee0ed;white-space:nowrap;font-weight:800}
 #onfootPanel .foot-item small{display:block;color:var(--muted);margin-top:4px}
@@ -1329,6 +1329,14 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <div class="foot-inventory" id="footBackpackCategories"></div>
         <div id="footBackpackRows"></div>
         <div class="muted foot-inventory-note" id="footBackpackOmitted"></div>
+      </div>
+      <div id="footMissionsCard" class="card profile-wide profile-primary">
+        <div class="top"><h2>ON-FOOT MISSION INTELLIGENCE</h2><button class="action compact-action" id="footMissionsOptions" type="button">OVERLAY OPTIONS</button></div>
+        <div class="big" id="footMissionsTotal">Waiting for missions</div>
+        <div class="status" id="footMissionsStatus">Awaiting local journal missions.</div>
+        <div class="foot-equipment" id="footMissionsRows"></div>
+        <div class="muted foot-inventory-note" id="footMissionsOmitted"></div>
+        <div class="muted foot-inventory-note" id="footMissionOutcome"></div>
       </div>
     </div>
   </section>
@@ -2931,7 +2939,7 @@ function dataMissionIntelligence(sc,connected){
     var progress=typeof m.required==="number"&&typeof m.delivered==="number"&&m.required>0&&m.delivered>=0&&m.delivered<=m.required?fmt(m.delivered)+" / "+fmt(m.required," t"):unknown;
     html+='<h5>'+dataText(m.name||"Mission details unavailable")+'</h5>'+dataRows([
       ["Mission ID",m.id],["Faction",m.faction||unknown],["Origin", [m.originSystem,m.originStation].filter(Boolean).join(" · ")||unknown],
-      ["Destination", [m.destinationSystem,m.destinationStation].filter(Boolean).join(" · ")||unknown],
+      ["Destination", [m.destinationSystem,m.destinationSettlement||m.destinationStation].filter(Boolean).join(" · ")||unknown],
       ["Expiry",m.expiry||unknown],["Deadline",expiry],["Advertised credits",fmt(m.reward," Cr")],
       ["Wing mission",typeof m.wing==="boolean"?(m.wing?"Yes":"No"):unknown],
       ["Commodity",mongrelDisplayLabel("commodity",m.commodity)],["Required cargo",typeof m.required==="number"?fmt(m.required," t"):null],
@@ -3828,6 +3836,25 @@ function renderFootDashboard(){
   markup("footBackpackCategories",totals.map(r=>'<div class="foot-stock"><span>'+names[r.category]+'</span><strong>'+r.count.toLocaleString()+'</strong>'+(r.missionCount?'<span class="foot-mission">'+r.missionCount.toLocaleString()+' mission</span>':'')+'</div>').join(""));
   markup("footBackpackRows",carried?(rows.length?rows.map(r=>'<div class="row foot-inventory-row"><span>'+escapeHtml(r.name)+'<small>'+names[r.category]+'</small></span><strong>'+r.count.toLocaleString()+(r.missionCount?'<small class="foot-mission">'+r.missionCount.toLocaleString()+' mission</small>':'')+'</strong></div>').join(""):'<span class="muted">Backpack confirmed empty.</span>'):"");
   setText(el("footBackpackOmitted"),carried&&backpack.itemsOmitted?backpack.itemsOmitted.toLocaleString()+" additional item types not shown. Totals include them.":"");
+  // The mission board is useful while travelling in the ship as well as on
+  // foot. Only carried-stock evidence requires a qualified current suit status.
+  var missions=online?dashboard.missions||{}:{},ready=missions.state==="OBSERVED";
+  el("footMissionsOptions").disabled=!canOpen;
+  setText(el("footMissionsTotal"),ready?missions.activeCount.toLocaleString()+" identified active":message(missions,"Waiting for missions"));
+  setText(el("footMissionsStatus"),ready?(missions.fullBoard?"Full observed journal board":"Partial journal coverage")+" · "+missions.otherCount.toLocaleString()+" other / unclassified active":missions.state==="UNSUPPORTED"?"Installed Scout does not advertise on-foot missions.":"Awaiting local journal missions.");
+  var missionRows=ready&&Array.isArray(missions.rows)?missions.rows:[];
+  markup("footMissionsRows",ready?(missionRows.length?missionRows.map(function(r){
+    var dest=[r.destinationSettlement||r.destinationStation,r.destinationSystem].filter(Boolean).join(" · ")||"Destination unverified";
+    var deadline=r.expiry?r.deadlinePassed?"Deadline passed · outcome unconfirmed":"Due in "+r.minutesRemaining.toLocaleString()+" min":"Deadline unknown";
+    var fields=[];if(r.target)fields.push("Target: "+r.target);if(r.targetType)fields.push("Type: "+r.targetType);
+    if(Number.isInteger(r.targetCount))fields.push("Targets required: "+r.targetCount.toLocaleString());
+    if(r.delivery)fields.push("Depot delivery: "+r.delivery.delivered.toLocaleString()+" / "+r.delivery.required.toLocaleString());
+    if(Number.isInteger(r.taggedCarried))fields.push(r.taggedCarried.toLocaleString()+" mission-tagged carried (not completion)");
+    return '<div class="foot-item"><div class="foot-item-heading"><strong>'+escapeHtml(r.name)+'</strong>'+(r.local?'<span class="foot-grade">CURRENT SYSTEM</span>':'')+'</div><small>'+escapeHtml(dest)+'</small><small>'+escapeHtml(deadline)+'</small>'+ (fields.length?fields:['Objective progress unverified']).map(t=>'<small>'+escapeHtml(t)+'</small>').join("")+'</div>';
+  }).join(""):'<span class="muted">No identified active on-foot missions.</span>'):"");
+  setText(el("footMissionsOmitted"),ready&&missions.rowsOmitted?missions.rowsOmitted.toLocaleString()+" additional identified missions not shown.":"");
+  var outcome=ready&&missions.latestOutcome,types={MissionCompleted:"Completed",MissionFailed:"Failed",MissionAbandoned:"Abandoned"};
+  setText(el("footMissionOutcome"),outcome?(types[outcome.outcome]||"Observed outcome")+": "+outcome.name:"");
 }
 function renderAdvancedLayout(){
   var cfg=advancedSnapshot(),card=el("advancedOverlayCard"),legacy=el("legacyOverlayOptions");
@@ -5629,6 +5656,7 @@ el("axOverlayOptions").onclick=function(){openAxOverlayOptions()};
 el("footStatusOptions").onclick=function(){openProfileOverlayOptions("onfoot","own")};
 el("footEquipmentOptions").onclick=function(){openProfileOverlayOptions("onfoot","targetLoadout")};
 el("footBackpackOptions").onclick=function(){openProfileOverlayOptions("onfoot","cargo")};
+el("footMissionsOptions").onclick=function(){openProfileOverlayOptions("onfoot","mission")};
 el("advancedSelected").onclick=function(){advancedShowAll=false;renderAdvancedLayout()};
 el("advancedAll").onclick=function(){advancedShowAll=true;renderAdvancedLayout()};
 el("advancedOpenStudio").onclick=function(){updateAdvancedLayout("studio")};

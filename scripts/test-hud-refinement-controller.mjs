@@ -236,14 +236,15 @@ assert.match(script,/state.profile==="ax"&&action==="start"\)return/);
 console.log("AX dashboard: fitted counts, escaped content, stable DOM, overlay shortcut, scanner/profile transition and disconnect clearing passed");
 
 // On-foot dashboard uses independently qualified server projections and the
-// exact three layout rows. Polls must not rebuild an unchanged inventory.
-const footIds=["footStatusCard","footEquipmentCard","footBackpackCard","footVitalsDetails","footHealth","footOxygen","footHealthTrack","footOxygenTrack","footHealthFill","footOxygenFill","footTemperature","footGravity","footAtmosphere","footSelectedWeapon","footWarnings","footLoadout","footEquipmentStatus","footEquipmentRows","footBackpackTotal","footBackpackStatus","footBackpackCategories","footBackpackRows","footBackpackOmitted","footStatusOptions","footEquipmentOptions","footBackpackOptions"];
+// exact four layout rows. Polls must not rebuild an unchanged inventory.
+const footIds=["footStatusCard","footEquipmentCard","footBackpackCard","footVitalsDetails","footHealth","footOxygen","footHealthTrack","footOxygenTrack","footHealthFill","footOxygenFill","footTemperature","footGravity","footAtmosphere","footSelectedWeapon","footWarnings","footLoadout","footEquipmentStatus","footEquipmentRows","footBackpackTotal","footBackpackStatus","footBackpackCategories","footBackpackRows","footBackpackOmitted","footStatusOptions","footEquipmentOptions","footBackpackOptions","footMissionsCard","footMissionsOptions","footMissionsTotal","footMissionsStatus","footMissionsRows","footMissionsOmitted","footMissionOutcome"];
 for(const id of footIds)assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
 const footNow=new Date().toISOString(),footModel={state:"OBSERVED",observedAt:footNow,system:"Fixture system",body:"Fixture body",position:{latitude:-1.25,longitude:2.5},danger:true,
   vitals:{location:"Planet surface",health:0,oxygen:.25,temperatureKelvin:280.5,gravityG:1.5,breathableAtmosphere:false,selectedWeapon:"Fixture",lowOxygen:true},
   equipment:{state:"FITTED",pilotName:"Fixture suit",observedAt:footNow,suit:{slot:"Suit",name:"Maverick <fixture>",grade:3,mods:["Extra <Capacity>"]},weapons:[{slot:"Primary 1",name:"Karma",grade:2,mods:null}]},
-  backpack:{state:"OBSERVED",observedAt:footNow,totals:[{category:"asset",count:4,missionCount:0},{category:"good",count:2,missionCount:1},{category:"data",count:0,missionCount:0},{category:"consumable",count:1,missionCount:0}],items:[{category:"good",name:"Mission <specimen>",count:2,missionCount:1}],itemsOmitted:3}};
-advScope.state={profile:"onfoot",connected:true,onFootDashboard:footModel,advancedLayout:{...advancedFixture,profile:"onfoot",groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship",visible:true,scale:1},{key:"targetLoadout",label:"On-foot Equipment",visible:false,scale:1},{key:"cargo",label:"On-foot Backpack",visible:false,scale:1}]}]}};
+  backpack:{state:"OBSERVED",observedAt:footNow,totals:[{category:"asset",count:4,missionCount:0},{category:"good",count:2,missionCount:1},{category:"data",count:0,missionCount:0},{category:"consumable",count:1,missionCount:0}],items:[{category:"good",name:"Mission <specimen>",count:2,missionCount:1}],itemsOmitted:3},
+  missions:{state:"OBSERVED",mode:"FOOT",activeCount:1,otherCount:2,fullBoard:true,rowsOmitted:0,rows:[{name:"Recover <specimen>",destinationSettlement:"Fixture settlement",destinationSystem:"Fixture system",local:true,expiry:footNow,deadlinePassed:true,minutesRemaining:0,taggedCarried:1}],latestOutcome:{name:"Earlier assignment",outcome:"MissionCompleted"}}};
+advScope.state={profile:"onfoot",connected:true,onFootDashboard:footModel,advancedLayout:{...advancedFixture,profile:"onfoot",groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship",visible:true,scale:1},{key:"targetLoadout",label:"On-foot Equipment",visible:false,scale:1},{key:"cargo",label:"On-foot Backpack",visible:false,scale:1},{key:"mission",label:"On-foot Mission Intelligence",visible:false,scale:1}]}]}};
 advScope.renderFootDashboard();
 assert.equal(hidden("footVitalsDetails"),false);
 assert.equal(advancedEl("footHealth").textContent,"0%");
@@ -258,6 +259,9 @@ assert.equal(advancedEl("footBackpackTotal").textContent,"7 carried");
 assert.match(advancedEl("footBackpackStatus").textContent,/1 mission-bound · Capacity unverified/);
 assert.match(advancedEl("footBackpackRows").innerHTML,/Mission &lt;specimen&gt;/);
 assert.match(advancedEl("footBackpackOmitted").textContent,/3 additional/);
+assert.equal(advancedEl("footMissionsTotal").textContent,"1 identified active");
+assert.match(advancedEl("footMissionsRows").innerHTML,/Recover &lt;specimen&gt;.*CURRENT SYSTEM.*Fixture settlement.*Deadline passed.*1 mission-tagged carried \(not completion\)/);
+assert.equal(advancedEl("footMissionOutcome").textContent,"Completed: Earlier assignment");
 const footWrites=advancedEl("footBackpackRows").writes;
 advScope.renderFootDashboard();assert.equal(advancedEl("footBackpackRows").writes,footWrites);
 assert.equal(advancedEl("footStatusOptions").disabled,false);
@@ -269,12 +273,15 @@ advScope.state.onFootDashboard={...footModel,vitals:{location:"On foot"},backpac
 advScope.renderFootDashboard();
 assert.equal(advancedEl("footHealth").textContent,"—");assert.equal(hidden("footHealthTrack"),true);
 assert.equal(advancedEl("footBackpackTotal").textContent,"0 carried");assert.match(advancedEl("footBackpackRows").innerHTML,/confirmed empty/);
-advScope.state.onFootDashboard={state:"WAITING",equipment:{state:"WAITING"},backpack:{state:"UNSUPPORTED"}};
+advScope.state.onFootDashboard={state:"WAITING",equipment:{state:"WAITING"},backpack:{state:"UNSUPPORTED"},missions:{...footModel.missions,rows:footModel.missions.rows.map(({taggedCarried,...r})=>r)}};
 advScope.renderFootDashboard();
 assert.equal(hidden("footVitalsDetails"),true);assert.equal(advancedEl("footEquipmentRows").innerHTML,"");
 assert.equal(advancedEl("footBackpackTotal").textContent,"Scout update required");assert.equal(advancedEl("footBackpackRows").innerHTML,"");
+assert.equal(advancedEl("footMissionsTotal").textContent,"1 identified active");
+assert.doesNotMatch(advancedEl("footMissionsRows").innerHTML,/mission-tagged/);
 advScope.state.onFootDashboard=footModel;advScope.advancedControllerReachable=false;advScope.renderFootDashboard();
 assert.equal(advancedEl("footLoadout").textContent,"Scout disconnected");assert.equal(advancedEl("footBackpackRows").innerHTML,"");assert.equal(advancedEl("footBackpackOptions").disabled,true);
+assert.equal(advancedEl("footMissionsTotal").textContent,"Scout disconnected");assert.equal(advancedEl("footMissionsRows").innerHTML,"");
 advScope.advancedControllerReachable=true;advScope.state.profile="combat";advScope.renderFootDashboard();
 assert.equal(advancedEl("footEquipmentRows").innerHTML,"");assert.equal(advancedEl("footBackpackCategories").innerHTML,"");
 console.log("On-foot dashboard: measured zero/unknown vitals, warnings, escaped gear and inventory, stable DOM, omission/empty states, layout shortcut and offline/profile clearing passed");
