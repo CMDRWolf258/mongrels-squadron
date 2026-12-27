@@ -2,7 +2,12 @@
 import studio_layout as layout
 import studio_library as library
 from activity_focus import STUDIO_DIMMABLE
-from combat_frame import project_ax_equipment
+from datetime import datetime, timezone
+from combat_frame import project_ax_equipment, project_foot, project_foot_equipment
+from backpack_frame import project_foot_backpack
+from frame_contract import mapping, label
+from mining_frame import number
+
 
 def attach_ax_equipment(state, *, now=None):
     """Derive the AX card from the same detached snapshot as /api/state.
@@ -20,6 +25,50 @@ def attach_ax_equipment(state, *, now=None):
         model = project_ax_equipment(scout, now=now) or {"state":"WAITING"}
     state["axEquipmentView"] = model
     return state
+
+
+def attach_foot_dashboard(state, *, now=None):
+    """One read-only dashboard from the same detached controller snapshot.
+
+    Do not make a second Scout request, cache old observations, or infer
+    missing suit or inventory data. No additional saved layout authority.
+    """
+    if state.get("profile") != "onfoot":
+        return state
+    now = now or datetime.now(timezone.utc)
+    scout = mapping(state.get("scout"))
+    live = state.get("connected") is True
+    foot = project_foot(scout, now) if live else None
+    dashboard = {"state": "OBSERVED" if foot is not None else "WAITING" if live else "OFFLINE"}
+    if foot is not None:
+        status = mapping(scout.get("status"))
+        dashboard.update(vitals=foot, observedAt=status["timestamp"],
+                         system=label(mapping(scout.get("system")).get("name")),
+                         body=label(status.get("bodyName")),
+                         danger=bool(status["flags"] & (1 << 22)))
+        # Same current-session Status observation; do not borrow ship/Rhino GPS.
+        lat = number(status.get("latitude"), -90, 90)
+        lon = number(status.get("longitude"), -180, 180)
+        if status["flags"] & (1 << 21) and lat is not None and lon is not None:
+            dashboard["position"] = {"latitude": lat, "longitude": lon}
+    caps = scout.get("supportedCapabilities")
+    excluded = scout.get("unsupportedCapabilities")
+    for name, capability, projection in (
+            ("equipment", "footEquipment", project_foot_equipment),
+            ("backpack", "footBackpack", project_foot_backpack)):
+        if not live:
+            model = {"state": "OFFLINE"}
+        elif not isinstance(caps, list) or capability not in caps or (
+                isinstance(excluded, list) and capability in excluded):
+            model = {"state": "UNSUPPORTED"}
+        else:
+            model = (projection(scout, now=now) if foot is not None else None) or {"state": "WAITING"}
+        dashboard[name] = model
+    state["onFootDashboard"] = dashboard
+    return state
+
+def attach_profile_dashboard(state, *, now=None):
+    return attach_foot_dashboard(attach_ax_equipment(state, now=now), now=now)
 
 
 # Stable explicit categorization; every Studio key is represented once.
