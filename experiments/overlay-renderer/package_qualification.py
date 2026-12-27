@@ -198,19 +198,39 @@ def main():
                         const off={schema:1,connected:false};
                         window.matchMedia=()=>({matches:true});root.dataset.motion='on';
                         renderShipCombat(off);f.own.telemetryMode='OBSERVED';renderShipCombat(f);
-                        const baseline=!$('shieldValue').getAnimations().length&&!$('fuelPercent').getAnimations().length;
+                        const sweep=$('fuelFullSweep');
+                        const baseline=!$('shieldValue').getAnimations().length&&!$('fuelPercent').getAnimations().length&&!sweep.getAnimations().length&&
+                           $('fuelTank').textContent==='10.0/16.0 t'&&$('fuel').textContent==='10.5 t'&&$('fuelReserve').textContent==='0.5 t';
                         status.fuelMain=4;status.lowFuel=true;ship.shieldsUp=false;status.pips=[4,2,0];renderShipCombat(f);
                         const warn=$('fuelArc').dataset.low==='true'&&$('fuelPercent').textContent==='25%'&&!!$('fuelPercent').getAnimations()[0];
                         const first=$('shieldValue').getAnimations()[0],shield=!!first&&$('shieldValue').textContent==='DOWN';
                         const pips=$('pip0').querySelector('strong').textContent==='4.0'&&
                            getComputedStyle($('pip0').querySelector('.pip-bar b')).transitionProperty==='width';
                         renderShipCombat(f);const repeat=$('shieldValue').getAnimations()[0]===first;
-                        f.own.telemetryMode='LAST OBSERVED';renderShipCombat(f);const stale=!$('shieldValue').getAnimations().length&&$('fuelArc').dataset.low==='false'&&getComputedStyle($('fuelArc')).transitionProperty==='none';
-                        f.own.telemetryMode='OBSERVED';renderShipCombat(f);ship.name='Different ship';ship.shieldsUp=true;renderShipCombat(f);
-                        const changed=!$('shieldValue').getAnimations().length;
+                        status.lowFuel=false;status.fuelMain=15.99;renderShipCombat(f);
+                        const near=$('fuelPercent').textContent==='99%'&&$('fuelTank').textContent==='≈16.0/16.0 t'&&!sweep.getAnimations().length;
+                        status.fuelMain=16;renderShipCombat(f);const filled=sweep.getAnimations()[0];
+                        const full=!!filled&&filled.effect.getTiming().duration===1400&&$('fuelPercent').textContent==='100%'&&$('fuel').textContent==='16.5 t';
+                        renderShipCombat(f);const fullRepeat=sweep.getAnimations()[0]===filled;
+                        status.fuelMain=15.99;renderShipCombat(f);status.fuelMain=16;renderShipCombat(f);
+                        const noJitter=!sweep.getAnimations().length;
+                        status.fuelMain=12;renderShipCombat(f);status.fuelMain=16;renderShipCombat(f);
+                        const rearmed=!!sweep.getAnimations()[0];
+                        f.own.telemetryMode='LAST OBSERVED';renderShipCombat(f);const stale=!$('shieldValue').getAnimations().length&&!sweep.getAnimations().length&&$('fuelArc').dataset.low==='false'&&getComputedStyle($('fuelArc')).transitionProperty==='none';
+                        f.own.telemetryMode='OBSERVED';renderShipCombat(f);const noReplay=!sweep.getAnimations().length;
+                        delete status.fuelReserve;renderShipCombat(f);const missingReserve=$('fuel').textContent==='—'&&$('fuelReserve').textContent==='—'&&$('fuelTank').textContent==='16.0/16.0 t';
+                        status.fuelMain=10;status.fuelReserve=0;delete ship.fuelCapacity;renderShipCombat(f);
+                        const missingCap=$('fuelPercent').textContent==='—'&&$('fuelTank').textContent==='10.0 t'&&$('fuel').textContent==='10.0 t'&&$('fuelReserve').textContent==='0.0 t';
+                        ship.fuelCapacity=16;delete status.fuelMain;renderShipCombat(f);
+                        const missingMain=$('fuelTank').textContent==='—/16.0 t'&&$('fuel').textContent==='—'&&$('fuelReserve').textContent==='0.0 t';
+                        status.fuelMain=16;renderShipCombat(f);const noUnknownReplay=!sweep.getAnimations().length;
+                        status.fuelMain=8;renderShipCombat(f);ship.name='Different ship';ship.shieldsUp=true;status.fuelMain=16;renderShipCombat(f);
+                        const changed=!$('shieldValue').getAnimations().length&&!sweep.getAnimations().length;
                         root.dataset.motion='system';ship.shieldsUp=false;renderShipCombat(f);const system=!$('shieldValue').getAnimations().length&&getComputedStyle($('fuelArc')).transitionProperty==='none';
-                        root.dataset.motion='off';ship.shieldsUp=true;renderShipCombat(f);const disabled=!$('shieldValue').getAnimations().length;
-                        return JSON.stringify({baseline,warn,shield,pips,repeat,stale,changed,system,disabled});
+                        root.dataset.motion='off';ship.shieldsUp=true;status.fuelMain=8;renderShipCombat(f);status.fuelMain=16;renderShipCombat(f);
+                        const disabled=!$('shieldValue').getAnimations().length&&!sweep.getAnimations().length;
+                        root.dataset.motion='on';renderShipCombat(f);const noDeferred=!sweep.getAnimations().length;
+                        return JSON.stringify({baseline,warn,shield,pips,repeat,near,full,fullRepeat,noJitter,rearmed,stale,noReplay,missingReserve,missingCap,missingMain,noUnknownReplay,changed,system,disabled,noDeferred});
                     })()""",
                     "navigation": """(() => {
                         const f={schema:1,connected:true,currentSystem:'Alpha',navigation:{active:true,completed:false,routeType:'galaxy_exact_jumps',

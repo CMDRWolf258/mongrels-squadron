@@ -766,13 +766,32 @@ with tempfile.TemporaryDirectory() as directory:
         wait("frame",visible=True)
         for k in keys[1:]:
             wait(k+"_frame",visible=True,**observed_fields(k,True))
+        # Native ack exercises the three different fuel quantities, exact
+        # full vs rounded near-full and missing capacity/reserve observations.
+        for patch_ship,patch_status,expected_fuel in (
+            ({"fuelCapacity":16},{"fuelMain":10,"fuelReserve":.5},
+             {"fuelPercent":"63%","fuelTank":"10.0/16.0 t","fuelTotal":"10.5 t","fuelReserve":"0.5 t"}),
+            ({"fuelCapacity":16},{"fuelMain":15.99,"fuelReserve":0},
+             {"fuelPercent":"99%","fuelTank":"≈16.0/16.0 t","fuelTotal":"16.0 t","fuelReserve":"0.0 t"}),
+            ({"fuelCapacity":16},{"fuelMain":16,"fuelReserve":None},
+             {"fuelPercent":"100%","fuelTank":"16.0/16.0 t","fuelTotal":"—","fuelReserve":"—"}),
+            ({"fuelCapacity":None},{"fuelMain":10,"fuelReserve":0},
+             {"fuelPercent":"—","fuelTank":"10.0 t","fuelTotal":"10.0 t","fuelReserve":"0.0 t"}),
+            ({"fuelCapacity":16},{"fuelMain":None,"fuelReserve":.5},
+             {"fuelPercent":"—","fuelTank":"—/16.0 t","fuelTotal":"—","fuelReserve":"0.5 t"}),
+        ):
+            case_own=payload["own"]
+            case_ship={k:v for k,v in {**case_own["ship"],**patch_ship}.items() if v is not None}
+            case_status={k:v for k,v in {**case_own["status"],**patch_status}.items() if v is not None}
+            send({**payload,"own":{**case_own,"ship":case_ship,"status":case_status}})
+            wait("own_frame",visible=True,state="OBSERVED",ghost=False,**expected_fuel)
         # Same native Own Status instrument renders the parked, assumed
         # mothership after a direct Rhino login, including last-known fuel.
         saved_ship={**payload,"own":{"verifiedShip":True,"telemetryMode":"MOTHERSHIP","assumedMothership":True,
              "ship":{"name":"Test mothership","type":"Anaconda Mk II","fuelCapacity":64,"shieldsUp":True},
              "status":{"fuelMain":61,"fuelReserve":.4,"cargo":151,"pips":[2,4,0]}}}
         send(saved_ship)
-        wait("own_frame",visible=True,state="MOTHERSHIP",ghost=False,fuelPercent="95%",assumedMothership=True)
+        wait("own_frame",visible=True,state="MOTHERSHIP",ghost=False,fuelPercent="95%",fuelTank="61.0/64.0 t",fuelTotal="61.4 t",fuelReserve="0.4 t",assumedMothership=True)
         send(payload)
         wait("own_frame",visible=True,state="OBSERVED",ghost=False)
         # The own-status window changes visual domains in the actual native

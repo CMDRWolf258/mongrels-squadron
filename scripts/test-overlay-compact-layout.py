@@ -47,7 +47,7 @@ STRESS=r"""(key)=>{
   }
  }};
  walk(f);
- if(key==="own"&&f.own?.ship)f.own.ship.name=ship;
+ if(key==="own"&&f.own?.ship){f.own.ship.name=ship;f.own.status.fuelMain=15.99;f.own.status.fuelReserve=0;}
  if(key==="target"&&f.target){f.target.pilotName=commander;f.target.bounty=9876543210;f.target.legalAmounts={GlobalBounty:9876543210};}
  if(key==="exobiology"){f.survey.biology.roster[0].species="Stratum Tectonicas";f.survey.expedition.exobiology.estimatedBase=199999999;f.survey.expedition.exobiology.potentialFirstLoggedBonus=799999996;}
  if(key==="bodyIntelligence"){f.survey.bodyIntel.name=body;f.survey.bodyIntel.mappingGainMin=12500000;f.survey.bodyIntel.mappingGainMax=22999999;}
@@ -189,6 +189,15 @@ def run(report_dir,report_only=False,source_root=ROOT):
                         assert chrome["assistiveOnly"],(key,width,chrome)
                     elif chrome["emphasis"]!="source" or key in excluded or width>380:
                         assert not chrome["assistiveOnly"],(key,width,chrome)
+                if key=="own" and not report_only:
+                    # The existing three metric rows now carry six values; the
+                    # near-full rounded tank reading must stay on one line.
+                    fuel=js(r"""(()=>{const e=document.getElementById('fuelTank'),r=document.createRange();
+                      r.selectNodeContents(e);return {tank:e.textContent,pct:document.getElementById('fuelPercent').textContent,
+                      lines:[...r.getClientRects()].filter(x=>x.width>0).length,
+                      metrics:[...document.querySelectorAll('#shipFlight .metric')].length};})()""")
+                    assert fuel=={"tank":"≈16.0/16.0 t" if stressed else "10.0/16.0 t",
+                                  "pct":"99%" if stressed else "63%","lines":1,"metrics":6},(width,fuel)
                 if key=="trade" and not report_only:
                     # Directional endpoints must remain legible without relying
                     # on an arrow that disappears at compact widths.
