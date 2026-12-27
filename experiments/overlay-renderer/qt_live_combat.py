@@ -315,7 +315,7 @@ class TargetLoadoutPanel(MiningPanel):
         if not self.loaded:return
         projected=project(frame,self.kind)
         data=projected.get(self.kind)
-        scope=(frame.get("currentSystem"),data.get("mode"),data["pilotName"],data["ship"]) if data else None
+        scope=(frame.get("currentSystem"),data.get("mode"),data["pilotName"],data["ship"],data.get("observedAt") if data.get("mode")=="FOOT" else None) if data else None
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=True)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown(self.kind+"_render_timeout",True)
@@ -332,11 +332,18 @@ class TargetLoadoutPanel(MiningPanel):
                 observed=json.loads(raw)
                 expected_rows=[[k,r["name"],r["count"]] for k,rows in (data or {}).get("groups",{}).items() for r in rows]
                 totals=[[k,sum(r["count"] for r in rows)] for k,rows in (data or {}).get("groups",{}).items() if rows]
+                mode=(data or {}).get("mode")
+                expected_mode=mode if mode in ("AX","FOOT") else "TARGET"
+                expected_title={"AX":"AX EQUIPMENT","FOOT":"ON-FOOT EQUIPMENT","TARGET":"TARGET LOADOUT"}[expected_mode]
+                foot_rows=[[r["slot"],r["name"],r["grade"],r["mods"]] for r in
+                    ([data["suit"],*data["weapons"]] if mode=="FOOT" and data.get("state")=="FITTED" else [])]
                 omitted=observed["omitted"]
-                if (type(omitted) is not int or not 0<=omitted<=len(expected_rows)
-                        or observed["rows"]!=expected_rows[:len(expected_rows)-omitted] or observed["totals"]!=totals
-                        or observed["mode"]!=("AX" if (data or {}).get("mode")=="AX" else "TARGET")
-                        or observed["title"]!=("AX EQUIPMENT" if (data or {}).get("mode")=="AX" else "TARGET LOADOUT")
+                maximum=len(foot_rows)-1 if foot_rows else len(expected_rows)
+                if (type(omitted) is not int or not 0<=omitted<=maximum
+                        or observed["rows"]!=(expected_rows[:len(expected_rows)-omitted] if expected_rows else []) or observed["totals"]!=totals
+                        or observed["footRows"]!=(foot_rows[:len(foot_rows)-omitted] if foot_rows else [])
+                        or observed["mode"]!=expected_mode
+                        or observed["title"]!=expected_title
                         or observed["hardpoints"]!=("SHIP HARDPOINTS · "+("DEPLOYED" if data["hardpointsDeployed"] else "RETRACTED")
                             if (data or {}).get("mode")=="AX" and type(data.get("hardpointsDeployed")) is bool else "")
                         or observed["state"]!=((data or {}).get("state") or "STANDBY")
@@ -354,5 +361,5 @@ class TargetLoadoutPanel(MiningPanel):
                 return
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
-            self.report(event=self.kind+"_frame",state=observed["state"],mode=observed["mode"],title=observed["title"],hardpoints=observed["hardpoints"],visible=self.widget.isVisible(),rows=observed["rows"],omitted=omitted)
+            self.report(event=self.kind+"_frame",state=observed["state"],mode=observed["mode"],title=observed["title"],hardpoints=observed["hardpoints"],visible=self.widget.isVisible(),rows=observed["rows"],footRows=observed["footRows"],omitted=omitted)
         self.page.runJavaScript("renderLoadout(JSON.parse("+json.dumps(raw)+"))",0,done)

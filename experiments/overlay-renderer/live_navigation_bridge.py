@@ -15,7 +15,7 @@ from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
 from surface_observation import SurfaceObservation
 from mining_frame import target_projection, mining_activity
 from survey_frame import survey_frame, DiscoveryAlertQueue
-from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout,project_ax_equipment
+from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout,project_ax_equipment,project_foot_equipment
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
 from cargo_mining_frame import cargo_mining_frame
@@ -288,6 +288,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             # not gated by a target lock or a manual screenshot scan.
             if show_loadout and profile=="ax":
                 frame["targetLoadout"]=project_ax_equipment(app.snapshot.data) or sanitize_loadout({"mode":"AX","state":"WAITING"},True)
+            elif show_loadout and profile=="onfoot":
+                frame["targetLoadout"]=project_foot_equipment(app.snapshot.data) or sanitize_loadout({"mode":"FOOT","state":"WAITING"},True)
             elif show_loadout and observed.get("target") and callable(getattr(app,"target_loadout_observation",None)):
                 loadout=sanitize_loadout(app.target_loadout_observation(),True)
                 if loadout is not None: frame["targetLoadout"]=loadout

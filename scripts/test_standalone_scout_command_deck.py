@@ -2978,12 +2978,14 @@ local_app=Desktop.__new__(Desktop)
 local_app.dev_bridge=Mock();local_app.hud_bridge=Mock()
 local_app.directory=None;local_app.labels={};local_app.copy_route_system=Mock()
 local_app.refresh_command_shell=Mock()
-local_snapshot={**snapshot,"personalEquipment":{"status":"ready","rows":rows}}
+local_snapshot={**snapshot,"personalEquipment":{"status":"ready","rows":rows},"activeFootLoadout":{"name":"Private active fitting"}}
 local_app.render(local_snapshot)
 assert local_app.last_snapshot["personalEquipment"]==local_snapshot["personalEquipment"]
 assert "personalEquipment" not in local_app.dev_bridge.publish.call_args.args[0]
 assert "personalEquipment" not in local_app.hud_bridge.publish.call_args.args[0]
-print("Private gear remains in Scout; HUD and development bridge receive no item observations")
+assert "activeFootLoadout" not in local_app.dev_bridge.publish.call_args.args[0]
+assert local_app.hud_bridge.publish.call_args.args[0]["activeFootLoadout"]==local_snapshot["activeFootLoadout"]
+print("Private owned gear remains in Scout; only selected loadout presentation reaches the HUD")
 
 # Historical on-foot equipment recovery remains isolated from live progress.
 from personal_equipment_history import scan as scan_gear, GearArchive, path_for as gear_path, LIMIT as GEAR_LIMIT

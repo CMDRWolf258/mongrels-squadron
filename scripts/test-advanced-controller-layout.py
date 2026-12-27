@@ -99,6 +99,8 @@ with TemporaryDirectory() as tmp:
     for profile in ("ax","onfoot"):
         app.store.data["profile"]=profile
         assert get()["count"]==0 and get()["profile"]==profile
+        assert next(p["label"] for g in get()["groups"] for p in g["panels"] if p["key"]=="targetLoadout")==("AX Equipment" if profile=="ax" else "On-foot Equipment")
+        assert "targetLoadout" in library.WIDE_STARTERS[profile] and "targetLoadout" in library.COMPACT_STARTERS[profile]
         previous=library.current(path)
         change("notes",visible=True)
         changed=library.current(path)

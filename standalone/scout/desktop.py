@@ -253,6 +253,7 @@ class Desktop:
             published.pop("navigationMap",None)
             ship_equipment=published.pop("shipEngineering",None)
             published.pop("personalEquipment",None)
+            foot_equipment=published.pop("activeFootLoadout",None)
             if getattr(self,"expedition",None) is not None:
                 published['expeditionDevelopment'] = self.expedition.view(snapshot,self.directory)
                 published['expeditionCredits'] = self.expedition_credits.ingest(snapshot,self.directory)
@@ -261,7 +262,7 @@ class Desktop:
                 authority=reporting.route_authority() if reporting is not None else None
                 self.hud_bridge.surveyor_enabled=bool(getattr(self,"surveyor_active",False))
                 mining_authority=reporting.mining_authority() if reporting is not None else None
-                self.hud_bridge.publish({**published,"shipEngineering":ship_equipment},route_authority=authority,mining_authority=mining_authority,
+                self.hud_bridge.publish({**published,"shipEngineering":ship_equipment,"activeFootLoadout":foot_equipment},route_authority=authority,mining_authority=mining_authority,
                     surface_directory=self.directory)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
@@ -873,7 +874,7 @@ class Desktop:
                     # Optional cache work never interferes with journal capture.
                     pass
             if reporting is not None:
-                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip","shipEngineering","personalEquipment")})
+                reporting.after_poll(reader,{k:v for k,v in snapshot.items() if k not in ("miningHistory","flightBriefing","navigationMap","materialInventory","odysseyInventory","engineerProgress","engineeringTrip","shipEngineering","personalEquipment","activeFootLoadout")})
                 if reporting.capture is not None:
                     snapshot["reportingRuntime"]=reporting.summary()
                 else:

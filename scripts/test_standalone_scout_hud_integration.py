@@ -535,9 +535,72 @@ with TemporaryDirectory() as temp:
     assert local_foot["status"]["onFootStatus"]==foot
     assert ship_payload(current,"Pilot",now) is None
     assert "onFootStatus" not in json.dumps(project(current))
+    # Selected membership is independent of the saved/owned collection.
+    from personal_equipment import PersonalEquipment
+    gear=PersonalEquipment();suit_id=2**53+19;loadout_id=2**53+23;weapon_id=2**53+21
+    def gear_event(offset,kind,**fields):
+        gear.observe({"timestamp":(now-timedelta(seconds=60-offset)).isoformat(),"event":kind,**fields},"Wolf")
+    gear_event(0,"LoadGame",Commander="Wolf")
+    weapon={"SuitModuleID":weapon_id,"ModuleName":"wpn_s_pistol_kinetic_sauto","Class":2,"WeaponMods":["weapon_handling"],"SlotName":"SecondaryWeapon"}
+    selected={"SuitID":suit_id,"LoadoutID":loadout_id,"LoadoutName":"Settlement operations",
+              "SuitName":"utilitysuit_class3","SuitMods":["suit_improvedradar"],"Modules":[weapon]}
+    gear_event(1,"SwitchSuitLoadout",**selected)
+    fitted=gear.active_loadout()
+    assert fitted["suit"]["grade"]==3 and fitted["weapons"][0]["slot"]=="Secondary"
+    assert fitted["suit"]["mods"] and fitted["weapons"][0]["mods"]
+    assert all(str(i) not in json.dumps(fitted) for i in (suit_id,loadout_id,weapon_id))
+    gear_event(2,"CreateSuitLoadout",**{**selected,"LoadoutID":loadout_id+1,"LoadoutName":"Other"})
+    assert gear.active_loadout()["name"]=="Settlement operations"
+    gear_event(3,"RenameSuitLoadout",LoadoutID=loadout_id,SuitID=suit_id,LoadoutName="Mining")
+    assert gear.active_loadout()["name"]=="Mining"
+    gear_event(4,"LoadoutRemoveModule",LoadoutID=loadout_id+1,SuitID=suit_id,**weapon)
+    assert gear.active_loadout()["weapons"]
+    gear_event(5,"LoadoutRemoveModule",LoadoutID=loadout_id,SuitID=suit_id,**weapon)
+    assert gear.active_loadout()["weapons"]==[]
+    gear_event(6,"LoadoutEquipModule",LoadoutID=loadout_id,SuitID=suit_id,
+               **{**weapon,"SuitModuleID":weapon_id+1,"WeaponMods":None})
+    assert gear.active_loadout()["weapons"][0]["mods"] is None
+    current["activeFootLoadout"]={**gear.active_loadout(),"privateId":suit_id}
+    assert project_state(current,"foot-parity")["footEquipment"]==gear.active_loadout()
+    assert "footEquipment" not in json.dumps(project(current)) and "activeFootLoadout" not in json.dumps(project(current))
+    for invalid in ("2000-01-01T00:00:00Z",(now+timedelta(minutes=1)).isoformat()):
+        assert project_state({**current,"activeFootLoadout":{**gear.active_loadout(),"observedAt":invalid}},"foot-parity")["footEquipment"] is None
+    gear_event(7,"SellWeapon",SuitModuleID=weapon_id+1)
+    assert gear.active_loadout() is None
+    gear_event(8,"SuitLoadout",**selected);assert gear.active_loadout()
+    gear_event(9,"LoadoutEquipModule",**weapon);assert gear.active_loadout() is None
+    gear_event(10,"SuitLoadout",**{**selected,"Modules":[weapon,weapon]});assert gear.active_loadout() is None
+    gear_event(11,"SuitLoadout",**selected);assert gear.active_loadout()
+    gear_event(12,"Died");assert gear.active_loadout() is None
+    gear_event(13,"SuitLoadout",**selected);assert gear.active_loadout()
+    gear.invalidate_continuity();assert gear.active_loadout() is None
+    gear_event(14,"SuitLoadout",**selected);assert gear.active_loadout()
+    gear_event(15,"LoadGame",Commander="Wolf");assert gear.active_loadout() is None
+    gear_event(16,"SuitLoadout",**selected);assert gear.active_loadout()
+    gear_event(17,"DeleteSuitLoadout",LoadoutID=loadout_id,SuitID=suit_id);assert gear.active_loadout() is None
+    # Exercise the actual journal reader, including replay and shutdown.
+    from journal_reader import JournalReader
+    with TemporaryDirectory() as journal_tmp:
+        journal_root=Path(journal_tmp)
+        epoch=now-timedelta(seconds=20)
+        journal=journal_root/("Journal."+epoch.strftime("%Y-%m-%dT%H%M%S")+".01.log")
+        def append_foot(sec,kind,**fields):
+            with journal.open("a",encoding="utf-8") as stream:
+                stream.write(json.dumps({"timestamp":(epoch+timedelta(seconds=sec)).isoformat(),"event":kind,**fields})+"\n")
+        append_foot(0,"Fileheader",gameversion="4.5.0.2",part=1)
+        append_foot(1,"LoadGame",Commander="Wolf",GameMode="Solo",Ship="Type8",ShipID=42)
+        append_foot(2,"Location",StarSystem="Diaba",SystemAddress=12,StarPos=[0,0,0])
+        append_foot(3,"SuitLoadout",**selected)
+        reader=JournalReader(journal_root)
+        replay=reader.poll()["activeFootLoadout"]
+        assert replay["name"]=="Settlement operations" and replay["weapons"][0]["slot"]=="Secondary"
+        assert JournalReader(journal_root).poll()["activeFootLoadout"]==replay
+        append_foot(4,"Shutdown")
+        assert reader.poll()["activeFootLoadout"] is None
     current["dashboard"]["Flags2"]=0
     current["dashboard"]["Flags"]=1<<24
     assert "onFootStatus" not in project_state(current,"foot-parity")["status"]
+    assert project_state(current,"foot-parity")["footEquipment"] is None
 print("On-foot observed health, oxygen, temperature, gravity and weapon; malformed readings, unknown values and context/age fences passed")
 
 
