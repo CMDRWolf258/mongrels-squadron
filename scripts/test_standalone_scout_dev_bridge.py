@@ -2302,6 +2302,127 @@ with TemporaryDirectory() as tmp:
     finally:
         hud.close()
 
+# Drive at repeated fast-poll cadence with partial Status writes and
+# a slow journal publication interleaved. The same snapshot drives the
+# controller's surface position, both compasses, and mining intelligence.
+with TemporaryDirectory() as tmp:
+    from hud_bridge import SURFACE_DISPLAY_GRACE
+    folder=Path(tmp)
+    path=folder/"Status.json"
+    now=datetime.now(timezone.utc)
+    loaded=(now-timedelta(seconds=30)).isoformat()
+    fake_clock=[200.]
+    raw={"event":"Status","timestamp":(now-timedelta(seconds=1)).isoformat(),
+         "Flags":(1<<26)|(1<<21),"BodyName":"Diaba A 1",
+         "Latitude":-22.0,"Longitude":-41.0,"Heading":20,"PlanetRadius":1000000}
+    def put(raw):
+        path.write_text(json.dumps(raw),encoding="utf-8")
+    def omit(raw,*keys):
+        return {k:v for k,v in raw.items() if k not in keys}
+    put(raw)
+    snap={**surface_snapshot,"dashboard":{"status":"changing"},
+          "hudObservation":{"loadAt":loaded,"dashboardInvalidatedAt":loaded,
+                            "surfaceInvalidatedAt":loaded,"epoch":"moving-srv","latest":0}}
+    hud=HudBridge(port=0,clock=lambda:fake_clock[0])
+    url=hud.start()
+    try:
+        # Startup during a slow-reader rewrite no longer waits for another
+        # journal tick before the fast direct read acquires the exact body.
+        hud.publish(snap,surface_directory=folder)
+        state=hud_request()[1]
+        assert state["surfaceDisplay"]["heading"]==20 and state["surfaceMining"]["heading"]==20
+        expected=None
+        for i in range(24):
+            fake_clock[0]+=.1
+            live={**raw,"Latitude":-22.0+i*.004,"Heading":20+i}
+            put(live)
+            hud.publish({**snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+            state=hud_request()[1]
+            assert state["surfaceDisplay"]["latitude"]==live["Latitude"]
+            assert state["surfaceMining"]["latitude"]==live["Latitude"]
+            expected=state["surfaceDisplay"]
+            # Alternate truncated data, valid incomplete JSON, missing
+            # BodyName, and transient loss of HasLatLong while still in SRV.
+            for mode in range(4):
+                fake_clock[0]+=.1
+                if mode==0:path.write_text("{",encoding="utf-8")
+                elif mode==1:put(omit(live,"Latitude","Longitude"))
+                elif mode==2:put(omit(live,"BodyName"))
+                else:put({**live,"Flags":1<<26})
+                if i%2==0:
+                    hud.publish({**snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+                state=hud_request()[1]
+                assert state["surfaceMining"] is None and state["surfaceRead"]["state"]=="brief_surface_gap",(i,mode,state["surfaceRead"])
+                assert state["surfaceDisplay"]==expected
+                frame=target_projection(state,selection,connected=True,age=0,browser=True)
+                assert all(frame["mining"][k]["nav"]["relative"] is not None for k in ("center","deposit"))
+            # Valid new coordinates must not wait for the debounce interval;
+            # a missing optional reading is held only for display.
+            fake_clock[0]+=.1
+            new_heading=live["Heading"]
+            put(omit({**live,"Latitude":live["Latitude"]+.001},"Heading","PlanetRadius"))
+            state=hud_request()[1]
+            assert state["surfaceDisplay"]["latitude"]==live["Latitude"]+.001
+            assert state["surfaceDisplay"]["heading"]==new_heading
+            assert "Heading" not in state["surfaceMining"] and "heading" not in state["surfaceMining"]
+            assert set(state["surfaceRead"]["retainedFields"])=={"heading","planetRadius"}
+        # Missing heading/radius cannot acquire a rolling lease simply
+        # because lat/long remain valid and keep updating.
+        fake_clock[0]+=SURFACE_DISPLAY_GRACE+.01
+        put(omit(raw,"Heading","PlanetRadius"))
+        state=hud_request()[1]
+        assert state["surfaceDisplay"] is not None and state["surfaceMining"] is not None
+        assert "heading" not in state["surfaceDisplay"] and "planetRadius" not in state["surfaceDisplay"]
+        # Neither repeated partial updates nor a parked file can extend
+        # an incomplete-display lease. A true stationary full sample works.
+        put(omit(raw,"BodyName","Latitude","Longitude"))
+        fake_clock[0]+=SURFACE_DISPLAY_GRACE+.01
+        state=hud_request()[1]
+        assert state["surfaceDisplay"] is None and state["surfaceMining"] is None
+        put(raw)
+        state=hud_request()[1];assert state["surfaceMining"] is not None
+        # Mild positive Elite/Windows clock skew affects the display only;
+        # a future timestamp cannot authorize an actual capture.
+        fixed_utc=datetime.now(timezone.utc)
+        with patch("hud_bridge.datetime",wraps=datetime) as bridge_time:
+            bridge_time.now.return_value=fixed_utc
+            future={**raw,"timestamp":(fixed_utc+timedelta(seconds=1)).isoformat()}
+            put(future)
+            hud.publish({**snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+            state=hud_request()[1]
+            assert state["surfaceDisplay"] is not None and state["surfaceMining"] is None
+            assert state["surfaceRead"]["state"]=="clock_lead_display_only"
+            put({**raw,"timestamp":(fixed_utc+timedelta(seconds=20)).isoformat()})
+            state=hud_request()[1];assert state["surfaceDisplay"] is None and state["surfaceMining"] is None
+        # Explicit mode transitions or contradictory body identity never hold
+        # an earlier pointer, even within the grace interval.
+        for changed in ({**raw,"Flags":(1<<26)|(1<<21)|(1<<4)},
+                        {**raw,"BodyName":"Diaba A 2"},
+                        {**raw,"Flags":1<<24}):
+            put(raw)
+            hud.publish({**snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+            assert hud_request()[1]["surfaceDisplay"] is not None
+            put(changed)
+            state=hud_request()[1]
+            assert state["surfaceDisplay"] is None and state["surfaceMining"] is None
+        # Even a clearing + re-acquisition of the identical journal tuple
+        # while a fast file read is in progress cannot publish its old fix.
+        put(raw)
+        hud.publish({**snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+        assert hud_request()[1]["surfaceDisplay"] is not None
+        def leave_and_return(directory):
+            old=status_snapshot(directory)
+            hud.publish({**snap,"hudCompatibilityReady":False},surface_directory=folder)
+            hud.publish({**snap,"dashboard":old},surface_directory=folder)
+            return old
+        with patch("hud_bridge.status_snapshot",side_effect=leave_and_return):
+            state=hud_request()[1]
+            assert state["surfaceDisplay"] is None and state["surfaceMining"] is None
+        assert hud_request()[1]["surfaceMining"] is not None
+    finally:
+        hud.close()
+print("Moving SRV: repeated complete/partial reads, slow publisher, optional fields, bounded clock lead, no stale capture and generation fence passed")
+
 # Actual Rhino journal shape: no Ship Cargo event after ship swap, two
 # transfers of 67 and 68 and SRV-only Cargo events. Replaying those entries
 # reconstructs the observed 135t without pretending the earlier hold was empty.

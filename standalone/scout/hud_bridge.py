@@ -41,10 +41,24 @@ PORT=43857
 MAX_AGE=5
 MAX_BODY=3*1024*1024
 SURFACE_FIELDS=("latitude","longitude","heading","altitude","planetRadius")
-SURFACE_GRACE=.65
+SURFACE_GRACE=.65  # Existing compatibility flight-status lease; do not widen.
+SURFACE_DISPLAY_GRACE=2.0
+SURFACE_CLOCK_LEAD=2.0  # Presentation only; never authorizes a save.
+SURFACE_READ_GAPS=("changing","invalid","unavailable","missing")
+SURFACE_UNSAFE_FLAGS=(1<<0)|(1<<4)|(1<<30)
+SURFACE_SRV_FLAG=1<<26
+
+
+def surface_time(source,boundary,now,*,display=False):
+    when=stamp(source.get("timestamp"))
+    if when is None or when<boundary:
+        return False
+    lead=SURFACE_CLOCK_LEAD if display and source.get("Flags",0)&SURFACE_SRV_FLAG else 0
+    return (when-now).total_seconds()<=lead
+
 
 def surface_scope(snapshot,state,directory,previous=None):
-    """Qualify a surface scope, retaining identity across partial file writes only."""
+    """Establish an exact journal/session fence, independent of file rewrites."""
     if directory is None or not state:
         return None
     system=state["system"]
@@ -54,40 +68,51 @@ def surface_scope(snapshot,state,directory,previous=None):
     loaded=stamp(hud.get("loadAt"))
     invalidated=stamp(hud.get("dashboardInvalidatedAt"))
     surface_boundary=stamp(hud.get("surfaceInvalidatedAt")) or loaded
-    when=stamp(dashboard.get("timestamp"))
     if not loaded or not invalidated or not system.get("address") or not system.get("name"):
         return None
     boundary=max(loaded,invalidated,surface_boundary)
     prefix=(Path(directory),state["sessionId"],state["commander"],hud.get("epoch"),system["address"])
     suffix=(state["ship"].get("shipId"),boundary)
-    if dashboard.get("status") in ("changing","invalid","unavailable","missing"):
-        # The read-side grace is bounded independently. A transient journal-poll
-        # file read should not drop identity while the fast reader still has a
-        # qualified fix. A new epoch, system, ship or boundary never inherits it.
-        if (previous and previous[:5]==prefix and previous[6:]==suffix
-                and previous[5].startswith((system["name"]+" ").casefold())):
-            return previous
+    previous_body=(previous[5] if previous and previous[:5]==prefix and previous[6:]==suffix
+                   and isinstance(previous[5],str) and previous[5].startswith((system["name"]+" ").casefold()) else None)
+    if dashboard.get("status") in SURFACE_READ_GAPS:
+        # Keep the known body, or allow the fast local Status read to acquire
+        # the first full body in this freshly qualified journal context.
+        return (*prefix,previous_body,*suffix)
+    if (dashboard.get("status")!="observed" or not surface_time(dashboard,boundary,datetime.now(timezone.utc),display=True)
+            or dashboard.get("Flags",0)&SURFACE_UNSAFE_FLAGS):
         return None
-    if (dashboard.get("status")!="observed" or not when or when<boundary or when>datetime.now(timezone.utc)
-            or not isinstance(body,str) or not body.casefold().startswith((system["name"]+" ").casefold())):
-        return None
-    return (*prefix,body.casefold(),*suffix)
+    if isinstance(body,str) and body.casefold().startswith((system["name"]+" ").casefold()):
+        return (*prefix,body.casefold(),*suffix)
+    if not body and dashboard.get("Flags",0)&SURFACE_SRV_FLAG:
+        # A live SRV frame can temporarily omit the body/position fields.
+        # No new body is inferred; the fast reader must prove the full name.
+        return (*prefix,previous_body,*suffix)
+    return None
 
 
-def surface_display(source,scope,now):
-    """Status may not change while parked; only an in-scope observed fix is retained.
-    
-    The journal session must remain qualified, and this field is never a write
-    or route authority. Explicit loss of body/coordinates clears it immediately.
-    """
-    when=stamp(source.get("timestamp"))
-    if (source.get("status")!="observed" or when is None or not scope[-1]<=when<=now
-            or str(source.get("bodyName","")).casefold()!=scope[5]
+def surface_display(source,scope,now,*,allow_clock_lead=False):
+    """A full scoped fix. A small SRV clock lead is display-only."""
+    if (source.get("status")!="observed" or not surface_time(source,scope[-1],now,display=allow_clock_lead)
+            or not scope[5] or str(source.get("bodyName","")).casefold()!=scope[5]
+            or source.get("Flags",0)&SURFACE_UNSAFE_FLAGS
             or not source.get("Flags",0)&(1<<21)
             or "latitude" not in source or "longitude" not in source):
         return None
     return {"bodyName":source["bodyName"],"systemAddress":scope[4],"hasLatLong":True,
             "surfaceObservedAt":source["timestamp"],**{key:source[key] for key in SURFACE_FIELDS if key in source}}
+
+
+def surface_gap(source,scope,now):
+    """Only short file-read failures or incomplete *same-SRV* samples hold a display."""
+    if source.get("status") in SURFACE_READ_GAPS:
+        return True
+    if (source.get("status")!="observed" or not source.get("Flags",0)&SURFACE_SRV_FLAG
+            or source.get("Flags",0)&SURFACE_UNSAFE_FLAGS
+            or not surface_time(source,scope[-1],now,display=True)):
+        return False
+    body=source.get("bodyName")
+    return not body or (isinstance(body,str) and body.casefold()==scope[5])
 
 
 def surface_status(base,source,scope,now):
@@ -318,6 +343,8 @@ class HudBridge:
         self.surface_scope=None
         self.surface_lock=threading.Lock()
         self.surface_sample=None
+        self.surface_optional={}
+        self.surface_generation=0
         self.server=None
         self.thread=None
         self.reader_epoch=None
@@ -550,7 +577,14 @@ class HudBridge:
                     (state.get("sessionId"),state.get("commander")) !=
                     (self.state.get("sessionId"),self.state.get("commander"))):
                 self.hud_receipt=None
-            self.surface_scope=surface_scope(snapshot,state,surface_directory,self.surface_scope)
+            scope=surface_scope(snapshot,state,surface_directory,self.surface_scope)
+            if scope!=self.surface_scope:
+                # A gap/change followed by a return to the same tuple must
+                # not resurrect an earlier sample or in-flight file read.
+                self.surface_generation+=1
+                self.surface_sample=None
+                self.surface_optional={}
+            self.surface_scope=scope
             self.state=state
             self.material_view=(snapshot.get("materialInventory") if state is not None else None)
             self.odyssey_view=(snapshot.get("odysseyInventory") if state is not None else None)
@@ -637,47 +671,110 @@ class HudBridge:
 
     def read_state(self):
         # /state is read by the HUD every 200 ms. Read the tiny Status.json
-        # here, independently of the 1 s GUI/journal/reporting poll. Separate
-        # lock serializes display reads; no disk I/O inside the authority lock.
+        # independently of the slower GUI/journal/reporting poll. Disk I/O is
+        # outside the authority lock. Only display data can use the short hold.
         with self.surface_lock:
             with self.lock:
                 scope=self.surface_scope
+                generation=self.surface_generation
                 base=self.state
                 age=self.clock()-self.published if self.published is not None else None
-            if scope is not None and base is not None and age is not None and 0<=age<=MAX_AGE:
-                source=status_snapshot(scope[0])
-                direct=source.get("status")=="observed"
-                observed=self.clock()
-                if source.get("status")=="observed":
-                    self.surface_sample=(scope,observed,source)
-                elif (source.get("status") in ("changing","invalid","unavailable","missing")
-                        and self.surface_sample is not None and self.surface_sample[0]==scope
-                        and 0<=observed-self.surface_sample[1]<=SURFACE_GRACE):
-                    # A partial game file rewrite must not rewind the pointer.
-                    source=self.surface_sample[2]
-                else:
-                    self.surface_sample=None
-                with self.lock:
-                    # A new session, body, invalidated dashboard or folder
-                    # supersedes an in-flight file read immediately.
-                    base=self.state
-                    age=self.clock()-self.published if self.published is not None else None
-                    if (scope==self.surface_scope and base is not None and age is not None
-                            and 0<=age<=MAX_AGE):
-                        now=datetime.now(timezone.utc)
-                        display=surface_display(source,scope,now)
-                        # Mining is an explicit current-file capture, not a
-                        # refreshed flight status. Never authorize a write
-                        # from a retained display sample or a jump/dock state.
-                        mining=display if direct and not source.get("Flags",0)&((1<<0)|(1<<4)|(1<<30)) else None
-                        base={**base,"surfaceDisplay":display,"surfaceMining":mining,
-                              "status":surface_status(base["status"],source,scope,now) if base.get("status") else None}
+            source=status_snapshot(scope[0]) if scope is not None and base is not None and age is not None and 0<=age<=MAX_AGE else None
+            with self.lock:
+                base=self.state
+                age=self.clock()-self.published if self.published is not None else None
+                display=mining=None
+                reason="scope_unavailable"
+                retained_fields=[]
+                detail="journal_scope_unavailable"
+                if (source is not None and scope==self.surface_scope and generation==self.surface_generation
+                        and base is not None and age is not None and 0<=age<=MAX_AGE):
+                    now=datetime.now(timezone.utc)
+                    observed=self.clock()
+                    # When a slower poll encountered a partial write before
+                    # the first fix, the direct reader can establish the body
+                    # using the same exact current system + journal boundary.
+                    if scope[5] is None and source.get("status")=="observed":
+                        body=source.get("bodyName")
+                        name=base["system"]["name"]
+                        if isinstance(body,str) and body.casefold().startswith((name+" ").casefold()):
+                            candidate=(*scope[:5],body.casefold(),*scope[6:])
+                            if surface_display(source,candidate,now,allow_clock_lead=True) is not None:
+                                scope=self.surface_scope=candidate
+                    prior=self.surface_sample
+                    if prior is not None and prior[0]!=scope:
+                        prior=self.surface_sample=None
+                        self.surface_optional={}
+                    direct=surface_display(source,scope,now,allow_clock_lead=True)
+                    file_status=source.get("status")
+                    if file_status!="observed":
+                        detail="status_read_gap"
+                    elif source.get("Flags",0)&SURFACE_UNSAFE_FLAGS:
+                        detail="surface_mode_changed"
+                    elif source.get("bodyName") and str(source["bodyName"]).casefold()!=scope[5]:
+                        detail="body_not_current"
+                    elif not surface_time(source,scope[-1],now,display=True):
+                        detail="surface_timestamp_unqualified"
+                    elif direct is None:
+                        detail="surface_fields_missing"
                     else:
+                        detail="qualified"
+                    # Older timestamps cannot rewind a moving compass or
+                    # authorize a save after a newer accepted observation.
+                    if direct is not None and prior is not None:
+                        when=stamp(source.get("timestamp"))
+                        prior_when=stamp(prior[2].get("timestamp"))
+                        if prior_when is not None and when<prior_when:
+                            direct=None
+                            detail="older_surface_sample"
+                    legacy_source=source
+                    hold=SURFACE_DISPLAY_GRACE if prior is not None and prior[2].get("Flags",0)&SURFACE_SRV_FLAG else SURFACE_GRACE
+                    if direct is not None:
+                        self.surface_sample=(scope,observed,source)
+                        display=dict(direct)
+                        mining=surface_display(source,scope,now)
+                        reason="live" if mining is not None else "clock_lead_display_only"
+                        if mining is None:detail="small_clock_lead"
+                        # Heading/altitude/radius occasionally disappear
+                        # independently of a valid lat/long. Keep only
+                        # unexpired same-body values, not invented zeros.
+                        for key in ("heading","altitude","planetRadius"):
+                            if key in direct:
+                                self.surface_optional[key]=(observed,direct[key])
+                            elif key in self.surface_optional:
+                                at,value=self.surface_optional[key]
+                                if 0<=observed-at<=SURFACE_DISPLAY_GRACE:
+                                    display[key]=value
+                                    retained_fields.append(key)
+                                else:
+                                    self.surface_optional.pop(key,None)
+                    elif (prior is not None and surface_gap(source,scope,now)
+                            and 0<=observed-prior[1]<=hold):
+                        display=surface_display(prior[2],scope,now,allow_clock_lead=True)
+                        if display is not None:
+                            for key,(at,value) in self.surface_optional.items():
+                                if key not in display and 0<=observed-at<=SURFACE_DISPLAY_GRACE:
+                                    display[key]=value
+                            reason="brief_surface_gap"
+                        # Keep the existing legacy flight-status lease for
+                        # parse/read gaps only. Do not renew it from display.
+                        if source.get("status") in SURFACE_READ_GAPS and observed-prior[1]<=SURFACE_GRACE:
+                            legacy_source=prior[2]
+                    else:
+                        # Explicit loss, contradictory body, transition,
+                        # unqualified clock or expired hold discards the fix.
                         self.surface_sample=None
-            else:
-                self.surface_sample=None
-            if base is not None and "surfaceDisplay" not in base:
-                base={**base,"surfaceDisplay":None,"surfaceMining":None}
+                        self.surface_optional={}
+                        reason="surface_unavailable"
+                    # Separate surface capture authority from the display.
+                    # This changes neither journal freshness nor flight state.
+                    base={**base,"surfaceDisplay":display,"surfaceMining":mining,
+                          "surfaceRead":{"state":reason,"reason":detail,"retainedFields":retained_fields,"fileStatus":file_status},
+                          "status":surface_status(base["status"],legacy_source,scope,now) if base.get("status") else None}
+                elif base is not None:
+                    # A scope changed during the read; no old frame survives.
+                    base={**base,"surfaceDisplay":None,"surfaceMining":None,
+                          "surfaceRead":{"state":reason,"reason":detail,"retainedFields":[]}}
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
             return base,age
@@ -1384,4 +1481,7 @@ class HudBridge:
             self.odyssey_view=None
             self.engineering_trip_view=None
             self.surface_scope=None
+            self.surface_generation+=1
+            self.surface_sample=None
+            self.surface_optional={}
             self.hud_receipt=None
