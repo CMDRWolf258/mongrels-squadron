@@ -1,0 +1,22 @@
+# Advanced HUD distribution review — AX Equipment (2026-12-27)
+
+Reviewed official feature merge `4fdb338d9fd41200cec235ce3cd1d2c77ddcbdd1` (PR #732). All nine applicable PR workflows passed on head `a19a4aa95681d19222d7c0312785254587c818a6`:
+- Site smoke tests: [52125585801](undefined)
+- Standalone Scout Windows checks: [52125585793](undefined)
+- HUD Refinement Regression: [52125585944](undefined)
+- Overlay Lab WebView2 host: [52125585761](undefined)
+- Overlay compact readability: [52125585799](undefined)
+- Build standalone Scout reporting candidate Windows: [52125585741](undefined)
+- Build standalone Scout development Windows: [52125585772](undefined)
+- Overlay Lab Qt candidate: [52125585774](undefined)
+- Build isolated advanced HUD candidate: [52125585738](undefined)
+
+The Advanced candidate qualification used exact PR merge `8d23fa1040ac307dec932d6c3211355f30122eea`. Head, qualified PR merge and official feature merge independently verified to have identical Git tree SHA `df109e04add087494c328fcff9ec0c1d9685cdc1`. Downloaded qualification inventory artifact 17982502476 and independently verified ZIP SHA-256 `b38d97f734a8493fc18a3ac265a47c7404488bd0bb8be9d8bd6544eb2c42947c`. Canonical scope digest independently recomputed `c9c78d6c46d9c323f1c6c834011a9a5d7530e69a99f856ca0bec9b006f30ce7c`, matching the artifact scope field.
+
+Compared against previous approved ship/hold continuity qualification artifact 17962307337: ZIP SHA-256 `ad4b2fb37b503c28670532e34b7736c46ebccb216498633363326cc9ced44567`, scope `4acfd5c309d5039af8c1814d58cc1a08f07355e09bc9fd5c5e6c58f8403b2677`. All 92 HUD notices, both frozen native fingerprints, 2,565 of 2,570 HUD runtime entries and 2,115 of 2,116 renderer entries unchanged. Six changed scope entries: target-loadout.html (SHA-256 `e25a2d590430116bbad2b288f13ef3fac5a6dea607a05f579f4cbe3e1229913f`, independently matched to the reviewed source Windows CRLF bytes), and activity_focus.pyc, advanced_controller.pyc, combat_frame.pyc, live_navigation_bridge.pyc and studio_layout.pyc (first-party modules compiled from exact reviewed source with the unchanged pinned noarchive build). The first-party binaries rebuilt; both frozen executable native asset inventories byte-identical. Raw wheel RECORD changes confined to non-shipped generated Scripts launchers f2py.exe, numpy-config.exe, onnxruntime_test.exe, rapidocr_onnxruntime.exe and tqdm.exe. No dependency, notice, source offer, runtime terms or replacement instruction changes. Publisher evidence NotSigned with null signer and thumbprint for all three executables; consistent with previously authorized verified unsigned channel.
+
+Actual archive install, rollback, native windows, frozen HUD controls, QtCore/GEOS loading, long path, shortcut, separate runtime acceptance and versioned updater qualifications passed. User-managed native runtime proof synthetic and byte-identical; arbitrary rebuilt binary compatibility remains unverified. Native Qt actual AX Equipment window passed fitted module counts, deployed/retracted hardpoints, absent live field, missing loadout and disconnect; normal OCR target loadout behavior remained qualified. Compact readability artifact 17982447136 independently verified SHA-256 `9ceb0c69d859d9ed8561df67437b5f1c843b48c3fd0081345a8886e0ffee4fff`; six AX equipment observations at 300/360/500 px with normal and stress data passed containment, no numeric wrapping, zero document overflow. Independently inspected 300 px normal and long-ship-name/missing-hardpoint stress screenshots. Scout development/reporting frozen packages, Windows desktop, WebView2 host, HUD refinement and site smoke passed. Eleven local regression scripts, actual local HTTP projection, extracted JavaScript syntax and synthetic tracker checks passed.
+
+The display uses only locally qualified current fitted ship evidence and exact known repository module IDs. Forces neither game input nor network reporting; preserves the existing AX Target Loadout window key and other profiles' target OCR behavior. Fitted observations are not live ammo or individual module condition; only fresh qualified main-ship Status supplies deployed/retracted hardpoint state. Actual Elite AX gameplay and identifier coverage outside exact local catalogs remain unverified. See docs/ax-equipment-2026-12-27.md.
+
+Review applies only to the exact approved scope and immediately preceding feature merge. Official-main release must freshly rebuild, independently qualify and satisfy existing scope, authority and trust guards; no PR binary is reused.

@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "a4d53b50e371bad13f5631e43794f87f5ec88229",
-  "scopeSHA256": "4acfd5c309d5039af8c1814d58cc1a08f07355e09bc9fd5c5e6c58f8403b2677",
+  "reviewedRevision": "4fdb338d9fd41200cec235ce3cd1d2c77ddcbdd1",
+  "scopeSHA256": "c9c78d6c46d9c323f1c6c834011a9a5d7530e69a99f856ca0bec9b006f30ce7c",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; same verified unsigned channel previously authorized 2026-12-18",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-27-ship-hold-continuity.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-27-ax-equipment.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
