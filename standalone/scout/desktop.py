@@ -605,7 +605,7 @@ class Desktop:
             except tk.TclError as exc:raise ValueError("clipboard unavailable") from exc
         def read_build_clipboard():
             try:return self.root.clipboard_get()
-            except tk.TclError as exc:raise ValueError("Copy one exported ship JSON build first") from exc
+            except tk.TclError as exc:raise ValueError("Copy one ship build link or JSON export first") from exc
         return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next,read_build_clipboard)
 
     def engineering_view(self):

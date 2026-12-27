@@ -476,14 +476,14 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    </div>
    <p class="muted hidden" id="eng-ship-library-error" role="status"></p>
    <div class="eng-actions">
-    <button class="action" id="eng-ship-preview" type="button">Paste exported build &amp; preview</button>
+    <button class="action" id="eng-ship-preview" type="button">Paste build link / JSON &amp; preview</button>
     <button class="action hidden" id="eng-ship-save" type="button">Save target build</button>
     <button class="action hidden" id="eng-ship-refresh" type="button">Recalculate preview</button>
     <button class="action hidden" id="eng-ship-clear" type="button">Show current ship</button>
     <button class="action hidden" id="eng-ship-import" type="button">Create wishlist</button>
    </div>
    <label class="eng-ship-check"><input type="checkbox" id="eng-ship-compare"> <span id="eng-ship-compare-label">Compare against my currently observed ship (SLEF, same hull and exact module slots)</span></label>
-   <p class="muted">Copy one JSON export from EDSY or Coriolis (prefer SLEF). Detailed Coriolis JSON can import explicit recipes without current-ship credit. Build links are not supported.</p>
+   <p class="muted">Copy a full EDSY or Coriolis build link, or one JSON export (prefer SLEF). Native share links plan from scratch; SLEF or exact loadout links can compare completed work. Expand short links in the browser first. Unsupported links need a JSON export.</p>
    <div class="eng-summary" id="eng-ship-summary"></div>
    <p class="muted" id="eng-ship-note" role="status"></p>
    <div class="eng-table-wrap"><table class="eng-table eng-ship-table"><thead><tr><th>Module / slot</th><th>Blueprint / effect</th><th>Engineering status</th></tr></thead><tbody id="eng-ship-rows"></tbody></table></div>
@@ -1583,7 +1583,7 @@ async function engSend(kind,extra={}){
  const api=window.pywebview?.api,view=engModel(),navigation=kind==="open"||kind==="close";
  if(!api?.engineering_request||(!navigation&&(!engReady()||engPending)))return;
  const sequence=++engSeq,request={kind,sequence,...extra};
- if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),kind==="route"?"Planning itinerary…":kind==="ship_preview"?"Reading exported build…":"Saving request…");}
+ if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),kind==="route"?"Planning itinerary…":kind==="ship_preview"?"Reading build…":"Saving request…");}
  try{
   const accepted=await api.engineering_request(request);
   if(!accepted&&!navigation&&engPending?.sequence===sequence){engPending=null;text($("eng-feedback"),"Request not accepted. Review and try again.")}

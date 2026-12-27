@@ -203,14 +203,38 @@ changes, engineering events, ship changes, journal gaps and logout
 invalidate the observation until a fresh qualified Loadout is received.
 An imported build never becomes observed current-ship evidence.
 
-To import a planned build, export its JSON in EDSY or Coriolis, preferably
-using SLEF (Ship Loadout Exchange Format), copy the single build JSON, then
-click **Paste exported build & preview**. This explicitly reads the PC
-clipboard, does not fetch URLs, and is local-only. Native Coriolis detailed
-JSON is also accepted where explicit Frontier blueprint IDs and grades
-are present; modified stats without a declared recipe and unsupported
-variants are flagged for review. Native exports cannot be matched to exact
-journal slot/item identities, so current-ship credit requires SLEF.
+To import a planned build, copy its full EDSY or Coriolis address, or
+export and copy a single JSON build (prefer SLEF, Ship Loadout Exchange
+Format). Choose **Paste build link / JSON & preview**. Scout explicitly
+reads the PC clipboard; no URL is opened, requested, redirected, uploaded,
+or stored. Supported inputs:
+
+- EDSY current v20 (`#/L=K…`) native share hashes.
+- Coriolis A-format `/outfit/<ship>?code=…` share links with structured
+  gzip engineering records (or no engineering records).
+- Data-bearing EDSY `#/I=…` or `/import?import=…` and Coriolis
+  `/import?data=…` links, including EDMC's gzip/base64 loadout interchange
+  and percent-encoded JSON (EDSY additionally supports zlib/base64).
+- Single SLEF, journal-style Loadout JSON, and detailed Coriolis JSON.
+
+Native share codes use planner-local module/slot IDs, not exact journal
+identities. They can create a from-scratch engineering wishlist using
+explicit recognized recipes only; uncheck **Compare** for these links.
+Data-bearing links containing exact SLEF/Loadout modules retain exact
+comparison eligibility. Native Coriolis detailed JSON is also inexact.
+Unsupported variants, unknown recipe IDs, custom/pre-engineered EDSY
+modifiers, and Coriolis provider-only/unverified modules are flagged for
+review and excluded from material estimates. This is an engineering
+intent import, not a full outfitting or stat simulator. Older or future
+wire formats, unsupported ship layouts, legacy Coriolis modifiers and
+short URLs are not guessed. Expand short links in the browser, or use
+SLEF JSON if a full link is unsupported.
+
+The decoder bounds the raw clipboard, compressed and decompressed sizes;
+requires an official HTTPS provider host and recognized path, rejects
+ambiguous query fields, malformed/truncated records, concatenated streams
+and invalid slots, and does not execute any imported text. No external
+code, provider API calls or provider libraries are used at runtime.
 
 Select **Compare against my currently observed ship** before previewing to
 subtract work only when the hull, exact per-slot module symbol, and
@@ -246,9 +270,30 @@ and its explicit export fields, and EDCD/FDevIDs
 (blob SHA 4222e51879b99418b54cf9ca74e3f719ec373f72). The embedded lookup
 maps exact ordinary module symbols and supported variant identities to
 the existing recipe families; unrecognized named special modules are
-not guessed. No EDSY/Coriolis share-link decoding, cross-ship current
-loadout matching or automatic material/engineer unlock planning is
-included.
+not guessed. Native share-link reader references (wire-format facts and
+minimal identifier/family indexes only; no planner code, artwork, UI,
+ship stats, or complete provider database copied):
+
+- [EDSY](https://github.com/taleden/EDSY) `edsy.js` blob
+  `dc47b094129cb9baed4fcf07b5166d88ba20e4d4` and `eddb.js` blob
+  `24799da1e6263ca12385e149cd49f9129117abee` (v20, Dec 2026).
+  EDSY is attributed to taleden, CC BY-NC 4.0; Frontier game data remains
+  Frontier's property.
+- [Coriolis](https://github.com/EDCD/coriolis) A-format `Ship.js` blob
+  `15e82afbb1380d6332392f509015b9726717a699`; factual IDs and slot counts
+  from [coriolis-data](https://github.com/EDCD/coriolis-data) tree
+  `0db9234b5b9ce8c939ea84133d7ce336eea88e27`. Coriolis code MIT;
+  Frontier game data remains Frontier's property.
+- [EDMC](https://github.com/EDCD/EDMarketConnector) plugin link formats
+  (`plugins/edsy.py`, `plugins/coriolis.py`, `shipyard_url_common`).
+
+Provider IDs are matched to the existing Scout catalogue by recognized
+module families and explicit blueprint/effect identifiers; the multicannon
+provider `Weapon_Overcharged` alias maps to Scout's `MC_Overcharged`
+recipe (identical grade material costs). The indexes are pinned, not
+fetched on demand. A provider format or catalogue update needs repeat
+qualification. Cross-ship current loadout matching and automatic
+material/engineer unlock planning are not included.
 
 ### Saved planned builds and recalculation
 
@@ -262,7 +307,7 @@ the selected comparison against the latest qualified current-ship Loadout
 without another clipboard read, including when the old comparison is
 marked stale. If the ship or evidence is unavailable/incompatible, the old
 preview cannot grant stale credit; wait for a fresh Loadout or uncheck
-comparison to plan from scratch. Native Coriolis rows remain inexact.
+comparison to plan from scratch. Native planner share-link and detailed Coriolis rows remain inexact.
 
 Save is explicit and identical normalized targets are deduplicated.
 **Remove saved build** deletes only that target, never a generated wishlist

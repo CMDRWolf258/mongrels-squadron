@@ -1680,6 +1680,108 @@ assert compare_build(n,current,False)["entries"][0]["equipment"]=="powerPlants"
 assert compare_build(n,current,False)["rows"][1]["state"]=="review"
 try:compare_build(n,current,True);raise AssertionError("Inexact native match credited")
 except ValueError:pass
+# Offline direct-link imports: EDMC/Inara interchange payloads retain exact
+# SLEF identity; provider-local native slots never qualify for current credit.
+import gzip, struct, zlib
+from urllib.parse import quote
+from ship_engineering import validated_target
+
+def packed(payload):
+    return quote(base64.urlsafe_b64encode(payload).decode(),safe="")
+
+slef_payload=export().encode()
+for link in (
+    "https://edsy.org/#/I="+packed(gzip.compress(slef_payload)),
+    "https://edsy.org/beta/#/I="+packed(gzip.compress(slef_payload)),
+    "https://edsy.org/import?import="+packed(zlib.compress(slef_payload)),
+    "https://edsy.org/import?import="+quote(export(),safe=""),
+    "https://coriolis.io/import?data="+packed(gzip.compress(slef_payload)),
+    "https://coriolis.io/import?data="+quote(export(),safe=""),
+):
+    decoded=validated_target(import_build(link))
+    assert decoded["exact"] and decoded["source"].endswith("import link")
+    assert decoded["rows"]==import_build(export())["rows"]
+    assert compare_build(decoded,current,True)["entries"]==compare_build(import_build(export()),current,True)["entries"]
+
+# Real v20 public Panther Clipper hash (Dec 2026); name replaced for fixture.
+# Verify a known ordinary SCO blueprint and that unsupported expanded cargo
+# recipes do not become fabricated wishlist entries.
+edsy_link="https://edsy.org/#/L=K-00000H4C0S00,,mpUEBG04EBG04EBG04EBG04,9p310ADJ14ASw04Ag-G45G_W0Au604BAE04BMk04Bfo14,,0D8140DI140Ba140Bk140AAH43G_W00AAH43G_W052g0408cH43G_W008cH43G_W0072142-u040nF04,Panther_0test"
+edsy_target=validated_target(import_build(edsy_link))
+assert edsy_target["name"]=="Panther test" and edsy_target["hull"]=="Panther Clipper Mk II"
+assert edsy_target["source"]=="EDSY share link" and not edsy_target["exact"]
+edsy_preview=compare_build(edsy_target,current,False)
+assert len(edsy_preview["entries"])==1 and edsy_preview["entries"][0]["equipment"]=="frameShiftDrivesSCO"
+assert edsy_preview["entries"][0]["blueprint"]=="FSD_LongRange" and edsy_preview["entries"][0]["to"]==5
+assert sum(row["state"]=="review" for row in edsy_preview["rows"])==4
+
+# Coriolis A-format binary records use explicit blueprint, grade and effect
+# IDs. This independently constructed Krait fixture exercises real provider
+# module IDs, including an auto-loader whose experimental ID is zero.
+cor_code="A0"+"pptkFflfduspf5"+"7l"+"-"*8+"4f"+"-"*9+"..."
+def cor_record(slot,fields):
+    return struct.pack("b",slot)+b"".join(struct.pack("<bi",tag,val) for tag,val in fields)+b"\xff"
+def cor_link(data,code=cor_code):
+    return "https://coriolis.io/outfit/krait_mkii?code="+quote(code+base64.b64encode(gzip.compress(data)).decode(),safe="")+"&bn=Krait%20refit"
+cor_body=(cor_record(1,[(-2,62),(-3,5),(-4,125)])+
+          cor_record(3,[(-2,26),(-3,5),(-4,120)])+
+          cor_record(8,[(-2,88),(-3,5),(-4,0)])+
+          cor_record(17,[(1,24)])+b"\xff"+b"\x00"*4)
+cor_target=validated_target(import_build(cor_link(cor_body)))
+assert cor_target["name"]=="Krait refit" and not cor_target["exact"] and cor_target["source"]=="Coriolis share link"
+cor_preview=compare_build(cor_target,current,False)
+assert [(e["equipment"],e["blueprint"],e["mods"]) for e in cor_preview["entries"]]==[
+    ("powerPlants","PowerPlant_Armoured",["special_powerplant_cooled"]),
+    ("frameShiftDrives","FSD_LongRange",["special_fsd_heavy"]),
+    ("multiCannons","MC_Overcharged",["special_auto_loader"])]
+assert cor_preview["rows"][-1]["state"]=="review"
+assert not validated_target(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))))["exact"]
+pre=compare_build(import_build(cor_link(b"\xff",cor_code.replace("Ff","5O"))),current,False)
+assert len(pre["rows"])==1 and pre["rows"][0]["state"]=="review" and not pre["entries"]
+for target in (edsy_target,cor_target):
+    try:compare_build(target,current,True);raise AssertionError("Share link granted current credit")
+    except ValueError:pass
+    assert validated_target(target)==target
+    try:validated_target({**target,"exact":True});raise AssertionError("Saved native link promoted to exact")
+    except ValueError:pass
+
+# No URL fetches, arbitrary hosts, shortener resolution, ambiguous query,
+# unbounded decompression, truncated native records, or unknown format fallback.
+for bad_link in (
+    "https://s.orbis.zone/example", "https://edsy.org.evil.test/#/I="+packed(gzip.compress(slef_payload)),
+    "https://edsy.org@evil.test/#/I=abc", "https://user@edsy.org/#/I=abc",
+    "http://coriolis.io/import?data=abc", "file:///C:/build.json", "https://edsy.org:443/#/I=abc",
+    "https://coriolis.io/import?data=foo&data=bar", "https://coriolis.io/import?data=%ZZ",
+    "https://edsy.org/#/I="+packed(gzip.compress(b"x"*300000)),
+    "https://edsy.org/#/I="+packed(gzip.compress(slef_payload)+gzip.compress(b"{}")),
+    "https://edsy.org/#/I="+packed(gzip.compress(slef_payload)[:-4]),
+    edsy_link.replace("L=K","L=J"), edsy_link.replace("Ag-G45G_W0","Ag-G45G_W"),
+    cor_link(cor_body[:-6]), cor_link(cor_record(1,[(-2,62),(-2,62),(-3,5)])+b"\xff"),
+    cor_link(cor_record(9,[(-2,62),(-3,5)])+b"\xff"),
+    cor_link(cor_record(1,[(-2,62),(-3,5)])+b"\xffgarbage"),
+    cor_link(cor_body,cor_code.replace("A0","B0")), cor_link(cor_body,cor_code+"."),
+):
+    try:import_build(bad_link);raise AssertionError("Invalid build link accepted")
+    except ValueError:pass
+
+with TemporaryDirectory() as root:
+    owner=(1,"Wolf");ws=EngineeringWorkspace(root);snap={**snapshot,"shipEngineering":current}
+    ws.request({"kind":"open","sequence":1},owner)
+    def link_request(kind,seq,read=None,**extra):
+        v=ws.view(owner,snap)
+        return ws.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap,read_build=read)
+    assert link_request("trip_mode",2,mode="ship")
+    assert not link_request("ship_preview",3,read=lambda:edsy_link,compare=True)
+    assert link_request("ship_preview",4,read=lambda:edsy_link,compare=False)
+    preview=ws.view(owner,snap)["ship"]["preview"]
+    assert preview["remaining"]==1 and preview["complete"]==0 and not preview["exact"]
+    assert link_request("ship_save",5,preview=preview["id"])
+    assert ws.view(owner,snap)["ship"]["savedBuilds"][0]["source"]=="EDSY share link"
+    assert not ws.store["plans"]
+    assert link_request("ship_import",6,preview=preview["id"])
+    assert len(ws.store["plans"])==1
+print("Offline EDSY/Coriolis links, explicit intent and hostile input tests passed")
+
 with TemporaryDirectory() as root:
     owner=(1,"Wolf");ws=EngineeringWorkspace(root);snap={**snapshot,"shipEngineering":current}
     ws.request({"kind":"open","sequence":1},owner)

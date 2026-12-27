@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from engineer_progress import instant, account
 from engineering_catalogue import DATA
 from ship_engineering_symbols import ITEM_GROUP, DISPLAY_GROUP
+from ship_build_links import read_link
 
 MAX_IMPORT = 256 * 1024
 MAX_MODULES = 96
@@ -183,13 +184,34 @@ def native_build(value):
 def import_build(text):
     if not isinstance(text,str) or len(text)>MAX_IMPORT or len(text.encode("utf-8"))>MAX_IMPORT:
         raise ValueError("Build export exceeds 256 KB")
-    try:raw=json.loads(text.lstrip("\ufeff"),object_pairs_hook=unique_object,parse_constant=reject_nonfinite)
-    except (ValueError,RecursionError,TypeError) as exc:raise ValueError("Clipboard must contain exported build JSON, not a link") from exc
+    text=text.lstrip("\ufeff").strip()
+    link_source=None
+    if re.match(r"[A-Za-z][A-Za-z0-9+.-]*://",text):
+        link_source,payload,native=read_link(text)
+        if native:
+            name,hull,records=payload
+            rows=[]
+            for slot,item,group,raw,issue in records:
+                # Provider share codes use a generic overcharged weapon ID;
+                # Scout's multicannon recipe has the same material costs.
+                if group=="multiCannons" and raw.get("BlueprintName")=="weapon_overcharged":
+                    raw={**raw,"BlueprintName":"MC_Overcharged"}
+                eng=engineering_fields(raw,group)
+                if issue:eng["issue"]=issue
+                rows.append({"slot":slot,"item":item,"group":group,**eng})
+            return {"name":label(name,hull[:70],70),"hull":label(hull,"Unknown hull"),
+                    "rows":rows,"source":link_source,"exact":False}
+        text=payload.lstrip("\ufeff")
+    try:raw=json.loads(text,object_pairs_hook=unique_object,parse_constant=reject_nonfinite)
+    except (ValueError,RecursionError,TypeError) as exc:raise ValueError("Clipboard must contain one supported build link or exported build JSON") from exc
     if isinstance(raw,list):
         if len(raw)!=1:raise ValueError("Export one build at a time")
         raw=raw[0]
     if not isinstance(raw,dict):raise ValueError("Invalid build JSON")
-    if isinstance(raw.get("components"),dict):return native_build(raw)
+    if isinstance(raw.get("components"),dict):
+        result=native_build(raw)
+        if link_source:result["source"]=link_source
+        return result
     source="Loadout JSON"
     if "data" in raw and "header" in raw:
         header=raw.get("header")
@@ -197,7 +219,7 @@ def import_build(text):
         source=label(header.get("appName"),"SLEF",40)+" SLEF"
         raw=raw["data"]
     result=loadout(raw)
-    return {**result,"source":source,"exact":True}
+    return {**result,"source":link_source or source,"exact":True}
 
 def fingerprint(current):
     if not isinstance(current,dict) or current.get("status")!="ready":return None
@@ -211,7 +233,9 @@ def compare_build(target,current,use_current,*,historical=False):
     # Historical comparisons are explicitly labeled estimates; the caller must
     # prevent them from creating a credit-bearing wishlist.
     basis=(historical_fingerprint(current) if historical else fingerprint(current)) if use_current else None
-    if use_current and (not target["exact"] or not basis or current.get("hull")!=target["hull"]):
+    if use_current and not target["exact"]:
+        raise ValueError("This build lacks exact journal slots; uncheck Compare to plan from scratch, or import SLEF JSON.")
+    if use_current and (not basis or current.get("hull")!=target["hull"]):
         raise ValueError("Compare requires SLEF and an observed ship of the same hull")
     observed={m["slot"]:m for m in current["rows"]} if use_current else {}
     items=[];reviews=[]
@@ -265,8 +289,11 @@ def validated_target(value):
         return text
     name=checked_text(value["name"],70);source=checked_text(value["source"],45)
     hull=checked_text(value["hull"],110 if exact else 80)
+    if exact and source in ("EDSY share link","Coriolis share link","Coriolis JSON"):
+        raise ValueError("Native share codes lack exact journal identity")
     if exact and symbol(hull)!=hull:raise ValueError("Invalid ship hull")
-    if not exact and source!="Coriolis JSON":raise ValueError("Invalid native source")
+    if not exact and source not in ("Coriolis JSON","EDSY share link","Coriolis share link","EDSY import link","Coriolis import link"):
+        raise ValueError("Invalid native source")
     rows=value["rows"]
     if not isinstance(rows,list) or len(rows)>MAX_MODULES or (exact and not rows):
         raise ValueError("Invalid saved modules")
