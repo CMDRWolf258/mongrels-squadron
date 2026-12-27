@@ -5,6 +5,7 @@ requires release qualification and a separate explicit operator handoff.
 """
 from datetime import datetime,timezone
 from contextlib import closing
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -12,6 +13,7 @@ import http.client
 import json
 import ssl
 import sqlite3
+import time
 
 from lifecycle import InstanceLock
 from report_cutover import CutoverCapture
@@ -27,6 +29,8 @@ ENDPOINTS={"activity":"/api/operations/scout-activity",
            "snapshot":"/api/operations/scout-ingest",
            "mission_sync":"/api/operations/scout-mission-sync"}
 MIN_SEND_INTERVAL=35
+# A periodic full display read is a safety backstop, not a stale-data TTL.
+SUMMARY_RECHECK_SECONDS=10
 
 
 class ConnectionNotSent(OSError):
@@ -311,15 +315,26 @@ class DeliveryCapture(CutoverCapture):
             return self._record_delivery(claim,now,Decision("review","transport_outcome_unknown"))
         return "sending"
 
-    def summary(self):
-        result=super().summary()
+    def _read_summary_counts(self):
+        # Presentation only. The superclass current-run count was immediately
+        # overwritten by this scope count; no delivery code uses these totals.
+        count=0
         states={}
         if self.connection is not None and self.run is not None:
             predicate,params=self._claim_scope()
             states=dict(self.connection.execute("SELECT r.state,COUNT(*) FROM reports p JOIN receipts r ON p.id=r.report_id WHERE ("+predicate+") GROUP BY r.state",params))
-            result["newReports"]=self.connection.execute("SELECT COUNT(*) FROM reports p WHERE ("+predicate+")",params).fetchone()[0]
-        result.update(deliveryMode="offline_fixture_only",deliveryPaused=self.send_blocked,
-                      receipts=states,awaitingReceipt=result["newReports"]-sum(states.values()))
+            count=self.connection.execute("SELECT COUNT(*) FROM reports p WHERE ("+predicate+")",params).fetchone()[0]
+        return {"newReports":count,"receipts":states,"awaitingReceipt":count-sum(states.values())}
+
+    def _summary_counts(self):
+        # Fixture captures do not memoize anything.
+        return self._read_summary_counts()
+
+    def summary(self):
+        result={"status":self.reason,"reportingEnabled":False,"uploadEligible":False,
+                "websiteOwnershipVerified":False,"deliveryMode":"offline_fixture_only",
+                "deliveryPaused":self.send_blocked}
+        result.update(self._summary_counts())
         return result
 
     def close(self):
@@ -339,6 +354,28 @@ class DeliveryCapture(CutoverCapture):
                     super().close()
                 finally:
                     self.transport=None
+
+
+def _summary_revision(db):
+    """An autocommit-only token, on this exact SQLite connection.
+
+    total_changes covers own DML (also conservatively invalidates on rollback);
+    data_version detects commits by other connections; schema_version covers
+    local DDL, which need not increment total_changes. Do not cache a
+    transaction snapshot: rollback can keep the same total_changes.
+    Metadata failure means bypass the cache and perform the original SQL.
+    """
+    try:
+        if db.in_transaction:
+            return None
+        schema=db.execute("PRAGMA main.schema_version").fetchone()
+        external=db.execute("PRAGMA main.data_version").fetchone()
+        if (db.in_transaction or schema is None or external is None
+                or type(schema[0]) is not int or type(external[0]) is not int):
+            return None
+        return db.total_changes,schema[0],external[0]
+    except sqlite3.Error:
+        return None
 
 
 def outbox_counts(db):
@@ -392,6 +429,7 @@ class LiveDeliveryCapture(DeliveryCapture):
         self.session_pending=False
         self.session_waiting_location=False
         self.session_version=None
+        self._summary_cache=None
 
     def arm(self,reader,snapshot):
         if not LIVE_RELEASE_ENABLED:
@@ -513,17 +551,63 @@ class LiveDeliveryCapture(DeliveryCapture):
                 and not self.session_pending and not self.session_waiting_location
                 and (self.active or self.reason=="session_ended"))
 
+    def _read_summary_counts(self):
+        counts=super()._read_summary_counts()
+        if self.connection is not None:
+            counts["outboxStates"]=outbox_counts(self.connection)
+        return counts
+
+    def _summary_context(self):
+        return (self.run,getattr(self,"scope",None),self.resume_pending,
+                getattr(self.transport,"owner_key",None),self._claim_scope())
+
+    def _summary_counts(self):
+        # Only cache detached, display-only aggregates. All access stays on
+        # the existing journal owner thread. No status, gate, lease, raw
+        # payload, receipt decision or report timestamp is retained.
+        db=self.connection
+        if db is None or self.run is None:
+            self._summary_cache=None
+            return self._read_summary_counts()
+        try:
+            context=self._summary_context()
+            revision=_summary_revision(db)
+            now=time.monotonic()
+            cached=getattr(self,"_summary_cache",None)
+            if (revision is not None and cached is not None and cached[0] is db
+                    and cached[1]==context and cached[2]==revision
+                    and 0<=now-cached[3]<SUMMARY_RECHECK_SECONDS):
+                return deepcopy(cached[4])
+            # Discard before any SQL that can fail. A racing external commit
+            # gets one fresh retry; if still unstable, use only the direct
+            # read as before (no memoization or new transaction/writer lock).
+            self._summary_cache=None
+            counts=self._read_summary_counts()
+            if (revision is not None and self.connection is db
+                    and self._summary_context()==context):
+                after=_summary_revision(db)
+                if after is not None and after!=revision:
+                    revision=after
+                    counts=self._read_summary_counts()
+                    after=(_summary_revision(db) if self.connection is db
+                           and self._summary_context()==context else None)
+                if after==revision:
+                    self._summary_cache=(db,context,revision,now,deepcopy(counts))
+            return counts
+        except BaseException:
+            self._summary_cache=None
+            raise
+
     def summary(self):
         result=super().summary()
         result.update(deliveryMode="live_release_gated",
             reportingEnabled=self._delivery_allowed() and not self.send_blocked,
             uploadEligible=self._delivery_allowed() and not self.send_blocked,
             websiteOwnershipVerified=False)
-        if self.connection is not None:
-            result["outboxStates"]=outbox_counts(self.connection)
         return result
 
     def close(self):
+        self._summary_cache=None
         transport=self.transport
         try:
             super().close()
