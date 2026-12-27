@@ -416,11 +416,14 @@ def verify_hud(page, data):
     render(page, ready)
     assert button("check_update").is_disabled() and button("profile_onfoot").is_disabled()
     assert button("install_update").is_enabled() and button("install_update").inner_text()=="Restart to apply update"
-    render(page, data)
+    previous = copy.deepcopy(data)
+    previous["hudManagement"]["message"] = "Request accepted by Advanced HUD."
+    render(page, previous)
     n = page.evaluate("window.testRequests.length")
     button("profile_ax").click()
     assert page.evaluate("window.testRequests.slice(-1)") == ["hud_desktop_profile_ax"]
     assert button("profile_onfoot").is_disabled()
+    assert "Waiting for Advanced HUD confirmation" in host.locator(".hud-feedback").inner_text()
     # UI must not mark a requested profile active before observed confirmation.
     assert button("profile_combat").get_attribute("aria-pressed") == "true"
     observed = copy.deepcopy(data)

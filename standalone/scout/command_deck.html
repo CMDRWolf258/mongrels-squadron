@@ -1157,7 +1157,7 @@ function drawHudManagement(){
  const waiting=state.pending===true||performance.now()<hudRequestUntil;
  if(!hudView||hudView.available!==available)hudView=makeHudView(host,available);
  const r=hudView;
- text(r.feedback,hudLocalFeedback||state.message||(waiting?"Waiting for Advanced HUD confirmation…":""));
+ text(r.feedback,hudLocalFeedback||(waiting?"Waiting for Advanced HUD confirmation…":state.message||""));
  if(!available){
   text(r.unavailable,channel==="advanced"?(launchMessage||"Ready to launch / reuse Advanced HUD.")+" · Desktop management not connected.":channel==="stable"?"Stable HUD detected. Advanced desktop management is unavailable.":"Install or launch Advanced HUD to enable desktop management.");
   return;
