@@ -354,7 +354,9 @@ async function drain(h, expected) {
   assert.match(h.node('siteFeedStatus').textContent, /Retained site feed.*upstream HTTP 503.*Cloudflare 1102/);
   assert.match(h.node('miningDbStatus').textContent, /Scout HTTP 502.*upstream HTTP 500.*Cloudflare 1102/);
   assert.match(h.node('miningDbStatus').textContent, /centers from outage cache/);
-  assert.match(h.node('connection').textContent, /Panel errors: mission \(ValueError\)/);
+  assert.equal(h.node('connection').textContent, 'Scout connected · Display issue');
+  assert.equal(h.node('connectionControl').getAttribute('data-tone'),'attention');
+  assert.match(h.node('flightLinkDetail').textContent, /Panel errors: mission \(ValueError\)/);
   assert.doesNotMatch(h.node('miningDbStatus').textContent, /private/);
   const failure = h.controller.api('/api/site-center', { siteNumber: 10 }).catch(error => error);
   h.requests[0].resolve({ ok: false, status: 502, json: async () => ({ ok: false, error: 'http_500', detail: 'private raw response', diagnostics }) });
@@ -367,6 +369,17 @@ async function drain(h, expected) {
   h.controller.setState({ ...clone(h.backend), connected: true, siteFeedStatus: { ok: true }, miningStatus: { ok: true, centersSource: 'central' } });
   h.controller.render();
   assert.equal(h.node('connection').textContent, 'Scout connected');
+  assert.equal(h.node('flightLinkDetail').textContent, 'Scout connected');
+  assert.equal(h.node('connectionControl').getAttribute('data-tone'),'live');
+  h.controller.setState({...h.controller.getState(),scoutEventStatus:'Event history incomplete; missing events not reconstructed'});
+  h.controller.render();
+  assert.equal(h.node('connection').textContent,'Scout connected · Activity history incomplete');
+  assert.match(h.node('flightLinkDetail').textContent,/missing events not reconstructed/);
+  h.controller.setState({...h.controller.getState(),connected:false,scoutEventStatus:'Scout disconnected; event recovery pending'});
+  h.controller.render();
+  assert.equal(h.node('connection').textContent,'Scout waiting · retained data · Activity sync attention');
+  assert.equal(h.node('connectionControl').getAttribute('data-tone'),'attention');
+  assert.match(h.node('flightLinkDetail').textContent,/event recovery pending/);
   assert.match(h.node('miningDbStatus').textContent, /centers from central database/);
   assert.doesNotMatch(h.node('miningDbStatus').textContent, /outage cache|HTTP 500/);
 }
@@ -390,8 +403,23 @@ async function drain(h, expected) {
   h.respond(h.requests[0]);
   await nav;
   assert.equal(h.backend.profile,'navigation');
+  assert.equal(h.node('profileNotice').textContent,'Navigation profile active');
+  assert.equal(h.node('profileNotice').getAttribute('data-tone'),'confirmed');
   const assignment=h.backend.layout.panels.own.profiles;
   assert.deepEqual(assignment,['combat'],'Navigation profile must not rewrite Combat');
+}
+
+{
+  const h=harness();
+  const failed=h.node('surfaceButton').onclick();
+  assert.equal(h.node('profileNotice').textContent,'Switching to Surface mining…');
+  await tick();
+  h.respond(h.requests[0],'fixture_profile_error');
+  await failed;
+  assert.equal(h.backend.profile,'combat');
+  assert.match(h.node('profileNotice').textContent,/Profile switch failed/);
+  assert.equal(h.node('profileNotice').getAttribute('data-tone'),'attention');
+  assert.equal(h.node('overlayOptions').open,undefined);
 }
 
 {
