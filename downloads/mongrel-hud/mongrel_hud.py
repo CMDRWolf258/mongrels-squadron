@@ -10233,6 +10233,8 @@ class MongrelHudApp:
 
     def mining_commodity_choices(self) -> tuple[list[str], list[str]]:
         state = self.scout_state()
+        if "surfaceDisplay" in state:
+            state={**state,"status":state["surfaceDisplay"]}
         system = state.get("system") or {}
         system_name = str(system.get("name") or "").strip().casefold()
         body = short_body_name(state).casefold()
@@ -10443,6 +10445,14 @@ class MongrelHudApp:
         with self.store.lock:
             profile = self.store.data.get("profile", "combat")
         current_body_commodities, mining_commodities = self.mining_commodity_choices()
+        capture=state.get("surfaceMining") if "surfaceMining" in state else state.get("status")
+        try:
+            scope=local_mining_point({**state,"status":capture})["scope"] if connected else None
+            if "surfaceMining" in state and (not isinstance(capture,dict) or capture.get("hasLatLong") is not True
+                    or str(capture.get("systemAddress") or "")!=str((scope or {}).get("systemAddress") or "")):
+                scope=None
+        except ValueError:
+            scope=None
         return {
             "ok": True,
             "version": APP_VERSION,
@@ -10475,9 +10485,9 @@ class MongrelHudApp:
             "personalMiningSync": self.personal_mining_sync_status() if hasattr(self.store,"personal_mining_status") else None,
             "miningBrowserNavigation": self.mining_browser_navigation_status(),
             "miningStorage": (
-                "shared_10_16" if self._in_ten16(state)
-                else "local_only" if local_mining_scope(state)
-                else "surface_identity_unavailable"
+                "surface_identity_unavailable" if scope is None
+                else "shared_10_16" if self._in_ten16(state)
+                else "local_only"
             ),
             "miningCommoditiesCurrentBody": current_body_commodities,
             "miningCommodities": mining_commodities,
@@ -10776,6 +10786,8 @@ class MongrelHudApp:
 
     def surface_lines(self) -> list[str]:
         state = self.scout_state()
+        if "surfaceDisplay" in state:
+            state={**state,"status":state["surfaceDisplay"]}
         status = state.get("status") or {}
         system = state.get("system") or {}
         lines = ["SURFACE MINING", str(system.get("name") or "—"), str(status.get("bodyName") or "—")]
@@ -11146,6 +11158,8 @@ class MongrelHudApp:
             with self.lock:
                 source = self.snapshot
         state = self.scout_state()
+        if "surfaceDisplay" in state:
+            state={**state,"status":state["surfaceDisplay"]}
         status = state.get("status") or {}
         system = state.get("system") or {}
         width = round(720 * scale)
@@ -11293,6 +11307,8 @@ class MongrelHudApp:
 
     def _render_miningintel_canvas(self, canvas: tk.Canvas, scale: float) -> tuple[int, int]:
         state = self.scout_state()
+        if "surfaceDisplay" in state:
+            state={**state,"status":state["surfaceDisplay"]}
         status = state.get("status") or {}
         width = round(470 * scale)
         y = self._draw_title(canvas, "MINING INTEL", scale, width)

@@ -4920,7 +4920,7 @@ function render(){
   else if(miningStatus.centersSource==="unavailable")miningStatusText+=" · shared centers unavailable";
   if(miningStatus.centersCacheUnverified===true)miningStatusText+=" · saved center has no central ID";
   if(state.miningStorage==="local_only")miningStatusText="NEW DEPOSITS · SAVED LOCALLY + AUTOMATIC ARCHIVE SUBMISSION";
-  else if(state.miningStorage==="surface_identity_unavailable")miningStatusText="SURFACE IDENTITY UNAVAILABLE · NO DEPOSIT SAVES";
+  else if(state.miningStorage==="surface_identity_unavailable")miningStatusText="WAITING FOR VERIFIED SURFACE FIX · DEPOSIT SAVES REQUIRE CURRENT LOCATION";
   var publish=state.miningPublish||{},latestPublish=publish.latest||{};
   if(publish.queued||publish.sending)miningStatusText+=" · "+(Number(publish.queued||0)+Number(publish.sending||0))+" awaiting archive";
   if(publish.queued&&!(scout.supportedCapabilities||[]).includes("miningAutoPublishV1"))miningStatusText+=" · waiting for compatible Scout and verified website connection";
