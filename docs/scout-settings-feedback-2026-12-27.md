@@ -1,0 +1,15 @@
+# Scout Settings workspace and bounded confirmation recovery — 2026-12-27
+
+## Reproduced gap
+
+The Command Deck refresh timer used to draw only on the transition from a fresh model to an expired model. Its update-check and preference requests have independent ten- and seven-second confirmation deadlines. When a request began while the last fresh model was already a few seconds old, the model expired before either deadline; after that transition the timer stopped drawing and both requests could remain pending indefinitely without another frame or page change. Exact source isolated execution reproduced the stale pending feedback for both existing request types.
+
+The existing one-second timer now services expired local confirmation deadlines even when the model is absent; there is no extra timer and no extra idle full-model redraw. Fresh frames still reconcile the original owner revision/result evidence. A late rejected promise from an old request is ignored unless that same request is still pending, so it cannot cancel a newer retry. Controls remain disabled on unknown model/owner state and existing native permission checks are unchanged; neither a timeout nor request acceptance implies a completed update or saved preference.
+
+## Presentation only
+
+Scout updates are the first Settings panel, retaining real observed status, progress bar and explicit update/restart controls. Remove the generic page note and empty feedback space on Settings only. Preserve native recovery, diagnostics, exit, existing eight preferences and all gates including the ability to disable stored HUD auto-launch when the HUD is unavailable. Compact appearance and Windows/background groups at desktop widths. Explicit observed On/Off, unavailable, saving or unknown state next to each checkbox-style control; unavailable theme has no selected value rather than implying an observed one. The visual theme itself is retained when observations expire. No change to updater backend, installer trust, action authority, storage, startup registration, mining, reporting, navigation, telemetry, or saved HUD layouts.
+
+## Qualification
+
+Verified exact source blob identity and JS/Python syntax. Deterministic isolated execution of actual functions and timer reproduced baseline indefinite feedback, verified fixed timeouts, stale unknown display, recovery and old-response isolation. Local Chromium executable unavailable; no local visual claim. Actual Windows Chromium tests capture before/after Settings at 880/1024/1250/1600 widths (no overflow, updater no later), use the real page with Playwright virtual clock to record old/new request timeout behavior, verify unknown and retained appearance, existing availability gates, late rejected promise isolation, owner confirmation, update progress and ready/install action. Existing browser/dashboard/HUD/Activity regressions, native WebView2, Windows Scout tests, frozen install/rollback and official exact release checks remain required. No actual owner installation or gameplay result.

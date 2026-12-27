@@ -61,8 +61,10 @@ def fixture():
     return data
 
 
-def load(browser, path, size, data):
+def load(browser, path, size, data, clock=False):
     page = browser.new_page(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
+    if clock:
+        page.clock.install()
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.goto(path.resolve().as_uri())
@@ -582,6 +584,117 @@ def verify_activity(page, data):
     assert page.evaluate("window.testRequests.slice(-2)") == ["activity", "statistics"]
 
 
+def settings_fixture():
+    data = fixture()
+    data["settings"] = {
+        "primaryDeck": True, "theme": "imperial", "animations": True, "compact": False,
+        "closeToTray": True, "trayAvailable": True, "launchMinimized": False,
+        "startWithWindows": False, "startupAvailable": False,
+        "launchAdvancedHud": True, "hudStartupAvailable": False,
+        "result": {"sequence": 12, "key": "theme", "ok": True, "message": "Preference updated"},
+    }
+    data["updates"] = {"phase": "current", "message": "Scout Build 376 · Up to date",
+                       "revision": 20, "canCheck": True, "canInstall": False}
+    return data
+
+
+def settings_capture(page, data, output, name, width):
+    page.locator('#nav [aria-label="Settings"]').click()
+    render(page, data)
+    page.evaluate("window.scrollTo(0,0)")
+    page.screenshot(path=str(output / f"settings-{name}-{width}.png"),
+                    full_page=True, animations="disabled")
+    return page.evaluate("""() => {
+      const y=s=>Math.round(document.querySelector(s).getBoundingClientRect().top);
+      return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+        height:document.documentElement.scrollHeight,updateY:y('#update-check'),preferencesY:y('#pref-primaryDeck')};
+    }""")
+
+
+def settings_request_setup(page, data):
+    page.locator('#nav [aria-label="Settings"]').click()
+    render(page, data)
+    # Promise acceptance is deliberately held; it is not the observed
+    # owner result. Both deadlines must expire after frames cease.
+    page.evaluate("""() => {window.settingsRequests=[];
+      window.pywebview.api.request=action=>new Promise((resolve,reject)=>{
+        window.testRequests.push(action);window.settingsRequests.push({action,resolve,reject});
+      });}""")
+    page.clock.run_for(2500)
+    page.locator("#update-check").click()
+    page.locator("#pref-theme").select_option("arctic")
+    assert page.evaluate("window.testRequests") == ["updates", "theme_arctic"]
+    assert "waiting for Scout" in page.locator("#update-feedback").inner_text()
+    assert "Saving preference" in page.locator("#preference-status").inner_text()
+    # The engine model expires before either request deadline.
+    page.clock.run_for(4600)
+    assert "Waiting for Scout update status" in page.locator("#update-message").inner_text()
+    assert page.locator("#update-check").is_disabled() and page.locator("#pref-theme").is_disabled()
+    assert "waiting for Scout" in page.locator("#update-feedback").inner_text()
+    assert "Saving preference" in page.locator("#preference-status").inner_text()
+    page.clock.run_for(6000)
+    return {
+        "updateTimeout": "No confirmation received" in page.locator("#update-feedback").inner_text(),
+        "preferenceTimeout": "No confirmation received" in page.locator("#preference-status").inner_text(),
+    }
+
+
+def verify_settings(page, data):
+    page.locator('#nav [aria-label="Settings"]').click()
+    render(page, data)
+    assert page.locator("#pref-animations").get_attribute("aria-checked") == "true"
+    assert page.locator("#pref-state-animations").inner_text() == "On"
+    assert page.locator("#pref-state-compact").inner_text() == "Off"
+    assert page.locator("#pref-state-startWithWindows").inner_text() == "Off · unavailable"
+    assert page.locator("#pref-startWithWindows").is_disabled()
+    # Preserve the existing permission to disable a stored HUD launch
+    # preference if the HUD is no longer available.
+    assert page.locator("#pref-launchAdvancedHud").is_enabled()
+    result = settings_request_setup(page, data)
+    assert result == {"updateTimeout": True, "preferenceTimeout": True}, result
+    assert page.locator("#pref-state-animations").inner_text() == "Unknown"
+    assert page.locator("#pref-animations").get_attribute("data-known") == "false"
+    assert page.locator("#pref-animations").is_disabled()
+    assert page.locator("#pref-theme").input_value() == ""
+    assert "Waiting for current Scout preferences" in page.locator("#preferences-observation").inner_text()
+    assert page.locator("html").get_attribute("data-theme") == "imperial"
+    # Reconnection permits a retry. Old rejected promises must not clear
+    # the newer local request or overwrite its feedback.
+    render(page, data)
+    assert page.locator("#pref-state-animations").inner_text() == "On"
+    assert page.locator("#update-check").is_enabled() and page.locator("#pref-theme").is_enabled()
+    page.locator("#update-check").click()
+    page.locator("#pref-theme").select_option("arctic")
+    assert page.evaluate("window.testRequests") == ["updates","theme_arctic","updates","theme_arctic"]
+    page.evaluate("""async () => {settingsRequests[0].resolve(false);settingsRequests[1].reject(Error("late"));await Promise.resolve();}""")
+    assert page.locator("#update-check").is_disabled() and page.locator("#pref-theme").is_disabled()
+    assert "waiting for Scout" in page.locator("#update-feedback").inner_text()
+    assert "Saving preference" in page.locator("#preference-status").inner_text()
+    # Only observed owner status completes the requests.
+    observed = copy.deepcopy(data)
+    observed["updates"].update(revision=21, message="Scout Build 376 · Checked")
+    observed["settings"].update(theme="arctic",result={"sequence":13,"key":"theme","ok":True,"message":"Theme updated"})
+    render(page, observed)
+    assert page.locator("#update-check").is_enabled() and page.locator("#pref-theme").is_enabled()
+    assert page.locator("#update-feedback").inner_text() == ""
+    assert page.locator("#preference-status").inner_text() == "Theme updated"
+    assert page.locator("#pref-theme").input_value() == "arctic"
+    page.evaluate("() => {settingsRequests[2].resolve(true);settingsRequests[3].resolve(true)}")
+    # Continue using the existing observed progress and update permissions.
+    observed["updates"].update(phase="downloading",revision=22,downloadPercent=62,canCheck=False)
+    render(page, observed)
+    assert page.locator("#scout-update-progress").is_visible()
+    assert page.locator("#scout-update-progress").evaluate("(e)=>e.value") == 62
+    assert page.locator("#update-check").is_disabled()
+    observed["updates"].update(phase="ready",canInstall=True,installLabel="Install and restart")
+    render(page, observed)
+    assert not page.locator("#scout-update-progress").is_visible()
+    assert page.locator("#update-install").is_enabled()
+    assert page.locator("#update-install").inner_text() == "Install and restart"
+    assert page.evaluate("window.testRequests.length") == 4
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -592,6 +705,7 @@ def main():
     comms = comms_fixture()
     hud = hud_fixture()
     activity = activity_fixture()
+    settings = settings_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -604,8 +718,14 @@ def main():
                 item["commsBefore"] = comms_capture(old, comms, args.output, "before", width)
                 item["hudBefore"] = hud_capture(old, hud, args.output, "before", width)
                 item["activityBefore"] = activity_capture(old, activity, args.output, "before", width)
+                item["settingsBefore"] = settings_capture(old, settings, args.output, "before", width)
                 assert not errors, errors
                 old.close()
+                if width == 1250:
+                    clock_page, clock_errors = load(browser, args.baseline, size, data, clock=True)
+                    item["settingsTimeoutBefore"] = settings_request_setup(clock_page, settings)
+                    assert not clock_errors, clock_errors
+                    clock_page.close()
             page, errors = load(browser, HTML, size, data)
             item["after"] = capture(page, args.output, f"dashboard-after-{width}")
             assert item["after"]["scrollWidth"] <= item["after"]["viewport"] + 2, item
@@ -655,6 +775,15 @@ def main():
                 assert item["activityAfter"]["totalsH"] <= item["activityBefore"]["totalsH"] + 1, item
             if width == 1250:
                 verify_activity(page, activity)
+            item["settingsAfter"] = settings_capture(page, settings, args.output, "after", width)
+            assert item["settingsAfter"]["scrollWidth"] <= item["settingsAfter"]["viewport"]+2, item
+            if args.baseline:
+                assert item["settingsAfter"]["updateY"] <= item["settingsBefore"]["updateY"]+1, item
+            if width == 1250:
+                clock_page, clock_errors = load(browser, HTML, size, data, clock=True)
+                item["settingsTimeoutAfter"] = verify_settings(clock_page, settings)
+                assert not clock_errors, clock_errors
+                clock_page.close()
             assert not errors, errors
             page.close()
             results.append(item)
