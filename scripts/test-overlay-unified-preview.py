@@ -909,10 +909,15 @@ with tempfile.TemporaryDirectory() as directory:
     # needed for the remaining nine instruments to qualify.
     from renderer_health import HealthLease,read_health
     from takeover_evidence import proof_for
+    sustained_report = (Path(sys.argv[sys.argv.index("--sustained-resource-report")+1]).resolve()
+                        if "--sustained-resource-report" in sys.argv else None)
+    if sustained_report is not None:
+        from overlay_sustained_probe import RecordingLease,run_sustained_probe
     for active_keys in (keys,keys[1:]):
         if "navigation" not in active_keys:
             save(path,replace_panel(config,"combat","navigation",{"visible":False}))
-        lease=HealthLease(active_keys)
+        sustained = sustained_report is not None and active_keys == keys
+        lease=RecordingLease(active_keys) if sustained else HealthLease(active_keys)
         proc=subprocess.Popen(command+["--health","--unified","--studio-layout",str(path),
             "--studio-profile","combat"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
         Thread(target=read_health,args=(proc.stdout,lease),daemon=True).start()
@@ -929,6 +934,8 @@ with tempfile.TemporaryDirectory() as directory:
                 time.sleep(.2)
             else: raise AssertionError(("configured-window health incomplete",lease.snapshot()))
             print(json.dumps({"event":"unified_verified_health","windows":len(rows),"navigation":("navigation" in active_keys)}),flush=True)
+            if sustained:
+                run_sustained_probe(proc,send,payload,active_keys,lease,sustained_report)
             proc.stdin.close()
             assert proc.wait(timeout=10)==0
         finally:
