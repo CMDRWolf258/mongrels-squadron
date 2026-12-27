@@ -2557,3 +2557,66 @@ with TemporaryDirectory() as tmp:
             assert state["surfaceDisplay"] is not None and state["surfaceMining"] is None
     finally:hud.close()
 print("Flying main-ship surface continuity following Rhino dock, bounded display-only hold and transition/clock guards passed")
+
+# Real bridge + desktop reader: a short incomplete ore-collection append
+# must not become a visible disconnect if the complete record settles in
+# this poll. This synthetic fixture uses no private journal or live services.
+with TemporaryDirectory() as tmp:
+    directory=Path(tmp)
+    journal=directory/"Journal.2026-12-13T100000.01.log"
+    def ore_row(kind,**fields):
+        return (json.dumps({"event":kind,"timestamp":datetime.now(timezone.utc).isoformat(),**fields})+"\n").encode()
+    def ore_append(raw):
+        with journal.open("ab") as stream:stream.write(raw)
+    ore_append(ore_row("Fileheader",gameversion="4.5.0.2",part=1)+
+        ore_row("LoadGame",Commander="Synthetic",GameMode="Solo",Ship="sidewinder",ShipID=42)+
+        ore_row("Location",StarSystem="Example",SystemAddress=123)+
+        ore_row("Loadout",Ship="sidewinder",ShipID=42,CargoCapacity=20)+
+        ore_row("LaunchSRV",SRVType="mev_rhino",PlayerControlled=True))
+    reader=JournalReader(directory,shadow_surveyor=Shadow())
+    reader.poll()
+    ore_append(ore_row("Cargo",Vessel="SRV",Count=0,Inventory=[]))
+    _,sample=desktop.Desktop.read(reader,directory)
+    assert sample["hudCompatibilityReady"]
+    hud=HudBridge(port=0)
+    url=hud.start()
+    try:
+        hud.publish(sample)
+        initial=hud_request()[1]
+        assert initial["sessionId"]
+        for count in range(1,5):
+            row=ore_row("MiningRefined",Type="$monazite_name;",Type_Localised="Monazite")
+            ore_append(row[:-5])
+            with patch("journal_reader.sleep",side_effect=lambda _:ore_append(row[-5:]),create=True) as settle:
+                _,sample=desktop.Desktop.read(reader,directory)
+            hud.publish(sample)
+            code,state=hud_request()
+            assert code==200 and state["sessionId"]==initial["sessionId"], "Short live ore append disconnected the HUD"
+            settle.assert_called_once()
+            assert sample["miningSession"]["refinedTons"]==count
+            assert reader.mining.snapshot(None,datetime.now(timezone.utc).timestamp())["refinedTons"]==count
+        # A record that does not settle must still invalidate the bridge,
+        # even when the preceding state was good. No fake freshness.
+        row=ore_row("MiningRefined",Type="monazite")
+        ore_append(row[:-5])
+        with patch("journal_reader.sleep",create=True) as settle:
+            _,sample=desktop.Desktop.read(reader,directory)
+        assert settle.call_count<=3 and sample["liveAppendCatchup"] and sample["unread"]
+        assert not sample["hudCompatibilityReady"]
+        hud.publish(sample)
+        assert hud_request()[0]==503
+        ore_append(row[-5:])
+        _,sample=desktop.Desktop.read(reader,directory)
+        hud.publish(sample)
+        assert hud_request()[0]==200 and sample["miningSession"]["refinedTons"]==5
+        # A short-settled journal record can also be a real shutdown.
+        # Never retain the previous frame as a substitute for reading it.
+        row=ore_row("Shutdown")
+        ore_append(row[:-5])
+        with patch("journal_reader.sleep",side_effect=lambda _:ore_append(row[-5:]),create=True):
+            _,sample=desktop.Desktop.read(reader,directory)
+        hud.publish(sample)
+        assert sample["observation"]["shutdown_observed"] and hud_request()[0]==503
+    finally:
+        hud.close()
+print("Short live ore append settles with real HUD HTTP continuity; incomplete tails and shutdown fail closed")
