@@ -12,7 +12,8 @@ import studio_layout as sl
 import studio_opacity as so
 import studio_activity as sa
 import studio_library as library
-from advanced_controller import view,apply
+from advanced_controller import view,apply,attach_ax_equipment
+from datetime import datetime, timezone, timedelta
 from studio_supervisor import StudioSupervisor
 
 def reject(fn,match=None):
@@ -130,3 +131,32 @@ with TemporaryDirectory() as tmp:
     assert len(library.history(path))==library.HISTORY_LIMIT
     assert library.read(library.history(path)[0])==before and named.exists()
 print("Advanced controller: 26 keys, independent profiles/legacy, revision and Studio race guards, renderer actions, cap, backup-before-write, named/copy/preset/portable layouts and bounded history passed")
+
+# The card and renderer share the same qualified ship-loadout projection.
+now=datetime(2026,12,27,12,tzinfo=timezone.utc)
+stamp=now.isoformat()
+source={"source":"standalone-scout-hud-compatibility","supportedCapabilities":["axEquipment"],
+    "ship":{"shipId":7,"type":"Chieftain"},"system":{"address":123},"target":{"pilotName":"Other pilot"},
+    "axEquipment":{"shipId":7,"shipName":"Fixture AX","shipType":"Chieftain","observedAt":stamp,
+        "groups":{"offense":[{"name":"Guardian Gauss Cannon","count":2}],"defense":[{"name":"Caustic Sink Launcher","count":1}],"special":[]}},
+    "status":{"association":"current_journal_session","timestamp":stamp,"systemAddress":123,
+              "flags":(1<<24)|(1<<6),"flags2":0,"hardpointsDeployed":True}}
+def project(snapshot=source, profile="ax", connected=True):
+    return attach_ax_equipment({"profile":profile,"connected":connected,"scout":snapshot},now=now)
+fitted=project()["axEquipmentView"]
+assert fitted["state"]=="FITTED" and fitted["pilotName"]=="Fixture AX"
+assert fitted["groups"]["offense"][0]["count"]==2 and fitted["hardpointsDeployed"] is True
+assert "shipId" not in fitted and "target" not in fitted
+assert "axEquipmentView" not in project(profile="combat")
+assert "axEquipmentView" not in project(profile="surface")
+assert project(connected=False)["axEquipmentView"]=={"state":"OFFLINE"}
+assert project({**source,"supportedCapabilities":[]})["axEquipmentView"]=={"state":"UNSUPPORTED"}
+assert project({**source,"ship":{"shipId":8,"type":"Chieftain"}})["axEquipmentView"]=={"state":"WAITING"}
+assert project({**source,"shipDisplay":{"assumedMothership":True}})["axEquipmentView"]=={"state":"WAITING"}
+for field in ("onFoot","inSrv"):
+    assert project({**source,"status":{**source["status"],field:True}})["axEquipmentView"]=={"state":"WAITING"}
+assert project({**source,"axEquipment":None})["axEquipmentView"]=={"state":"WAITING"}
+assert "hardpointsDeployed" not in project({**source,"status":{**source["status"],"timestamp":(now-timedelta(seconds=31)).isoformat()}})["axEquipmentView"]
+assert "hardpointsDeployed" not in project({**source,"status":{**source["status"],"systemAddress":124}})["axEquipmentView"]
+assert project({**source,"axEquipment":{**source["axEquipment"],"groups":{"offense":[],"defense":[],"special":[]}}})["axEquipmentView"]["state"]=="FITTED"
+print("AX dashboard: qualified current ship, no target dependency, offline/unsupported/waiting, verified hardpoints and profile isolation passed")

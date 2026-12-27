@@ -24,7 +24,7 @@ import mongrel_hud as hud
 from hud_candidate_controls import (CandidateControls,CandidateSupervisor,desktop_card,desktop_button,desktop_label,
     DESKTOP_BG,DESKTOP_CARD,DESKTOP_MUTED,DESKTOP_ACCENT)
 from studio_layout import defaults,replace_panel,save
-from advanced_controller import view as advanced_controller_view,apply as advanced_controller_apply
+from advanced_controller import view as advanced_controller_view,apply as advanced_controller_apply,attach_ax_equipment
 from legacy_takeover import gate_window
 
 def stable_voice_root(store):
@@ -221,7 +221,7 @@ class CandidateHud(hud.MongrelHudApp):
         state=super().controller_state()
         if getattr(self,"candidate_controls",None) is not None:
             state["advancedLayout"]=advanced_controller_view(self,pending=self._controller_studio_requested)
-        return state
+        return attach_ax_equipment(state)
 
     def advanced_overlay_action(self,body):
         if getattr(self,"candidate_controls",None) is None:
