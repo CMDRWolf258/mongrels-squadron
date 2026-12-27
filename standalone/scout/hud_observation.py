@@ -30,6 +30,7 @@ EVENT_AGE=120
 NON_CARRIER_MARKETS={"coriolis","orbis","ocellus","outpost","craterport","crateroutpost",
                      "asteroidbase","onfootsettlement","settlement","megaship"}
 DASHBOARD_AGE=30
+SRV_HULLS=frozenset(("mev_rhino","testbuggy","combat_srv","srv"))
 
 def mapping(value):
     return value if isinstance(value,dict) else {}
@@ -41,6 +42,23 @@ FOOT_VALUES=(("Oxygen","oxygen",0,1),("Health","health",0,1),
              ("Temperature","temperatureKelvin",0,100000),("Gravity","gravityG",0,10000))
 FOOT_FLAGS={"aimDownSight":5,"lowOxygen":6,"lowHealth":7,"cold":8,"hot":9,
             "veryCold":10,"veryHot":11,"breathableAtmosphere":16}
+
+def off_ship_status_context(source,hud,now,*,strictly_after=False):
+    """Only mode evidence; never grants current ship or reporting authority."""
+    source=mapping(source);hud=mapping(hud)
+    when,loaded,invalidated=(stamp(v) for v in (source.get("timestamp"),hud.get("loadAt"),hud.get("dashboardInvalidatedAt")))
+    if (source.get("status")!="observed" or None in (when,loaded,invalidated)
+            or not max(loaded,invalidated)<=when<=now
+            or strictly_after and when==max(loaded,invalidated)):
+        return None
+    flags,flags2=source.get("Flags"),source.get("Flags2",0)
+    if type(flags2) is int and 0<=flags2<2**64:
+        if flags2&1:return "on_foot"
+        if flags2&6:return "other_vehicle"
+    if type(flags) is int and 0<=flags<2**64:
+        if flags&(1<<26):return "srv"
+        if flags&(1<<25):return "other_vehicle"
+    return None
 
 def on_foot_status(values,flags,flags2,*,normalized=False):
     """Allowlisted optional readings; missing values are never defaulted to zero.
@@ -104,6 +122,71 @@ class HudObservation:
         self.load_at=None
         self.last_dashboard_invalidation=None
         self.last_surface_invalidation=None
+        self.ship_link_context=None
+        self.ship_link_srv_id=None
+        self.ship_link_commander=None
+        self.ship_link_status_fallback=True
+
+    def observe_ship_link_context(self,event,commander):
+        """Journal fences for owner ship sharing only, not surface/hold state.
+
+        A map, Status refresh, Location or incidental Loadout cannot clear an
+        observed SRV launch or disembark. Only a corresponding vehicle return
+        or a new qualified game session may do so.
+        """
+        if commander!=self.ship_link_commander:
+            self.ship_link_context=self.ship_link_srv_id=None
+            self.ship_link_commander=commander
+            self.ship_link_status_fallback=True
+        if not commander:return
+        kind=event.get("event")
+        if kind=="LoadGame":
+            self.ship_link_context=self.ship_link_srv_id=None
+            self.ship_link_status_fallback=True
+            hull=str(event.get("Ship") or "").casefold()
+            if event.get("OnFoot") is True:
+                self.ship_link_context="on_foot"
+            elif event.get("Taxi") is True or event.get("Multicrew") is True:
+                self.ship_link_context="other_vehicle"
+            elif hull in SRV_HULLS:
+                self.ship_link_context="srv"
+                self.ship_link_srv_id=count(event.get("ShipID"))
+        elif kind=="LaunchSRV" and event.get("PlayerControlled") is not False:
+            self.ship_link_status_fallback=False
+            self.ship_link_context="srv"
+            self.ship_link_srv_id=count(event.get("ID"))
+        elif kind=="Disembark":
+            self.ship_link_status_fallback=False
+            self.ship_link_context="on_foot"
+            self.ship_link_srv_id=None
+        elif kind=="Embark":
+            self.ship_link_status_fallback=False
+            if event.get("Taxi") is True or event.get("Multicrew") is True:
+                self.ship_link_context="other_vehicle"
+                self.ship_link_srv_id=None
+            elif event.get("SRV") is True:
+                self.ship_link_context="srv"
+                self.ship_link_srv_id=count(event.get("ID"))
+            elif event.get("SRV") is False:
+                self.ship_link_context=self.ship_link_srv_id=None
+        elif (kind=="DockSRV" and self.ship_link_context=="srv"
+                and event.get("PlayerControlled") is not False
+                and (self.ship_link_srv_id is None or count(event.get("ID"))==self.ship_link_srv_id)):
+            self.ship_link_context=self.ship_link_srv_id=None
+            self.ship_link_status_fallback=False
+        elif kind=="Died":
+            self.ship_link_context=self.ship_link_srv_id=None
+            self.ship_link_status_fallback=False
+
+    def observe_ship_link_status(self,dashboard,now=None):
+        # On a direct off-ship login where LoadGame does not name the mode,
+        # remember a strictly post-load Status. Never re-latch a stale vehicle
+        # from Status after a journal-confirmed return.
+        if self.ship_link_status_fallback and self.ship_link_context is None:
+            fence={"loadAt":self.load_at.isoformat() if self.load_at else None,
+                "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None}
+            context=off_ship_status_context(dashboard,fence,now or datetime.now(timezone.utc),strictly_after=True)
+            if context in ("srv","on_foot"):self.ship_link_context=context
 
     def observe(self,event,obs,nav,*,live_append=False,now=None):
         kind=event.get("event")
@@ -111,6 +194,7 @@ class HudObservation:
         now=now or datetime.now(timezone.utc)
         if when is None or when>now:
             return
+        self.observe_ship_link_context(event,obs.commander)
         if kind in ("LoadGame","Died") or not obs.commander:
             self.journal_system=None
             self.journal_facilities.clear()
@@ -264,6 +348,7 @@ class HudObservation:
                 "journalFacilities":list(self.journal_facilities.values()),
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
                 "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None,
+                "shipLinkContext":self.ship_link_context,
                 "surfaceInvalidatedAt":self.last_surface_invalidation.isoformat() if self.last_surface_invalidation else None}
 
 def dashboard_projection(snapshot,ship,cargo,now=None):

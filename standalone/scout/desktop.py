@@ -408,7 +408,9 @@ class Desktop:
                 if self.reporting.telemetry is not None:
                     self.reporting.telemetry.stop.set()
                 if self.hud_bridge is not None:
-                    self.hud_bridge.invalidate_route_authority()
+                    # Optional ship telemetry can stop without revoking the
+                    # already qualified squadron mining/reporting writer.
+                    self.hud_bridge.invalidate_route_authority(include_mining=False)
             self.reporting_action=("telemetry",self.executor.submit(self.reporting.set_ship_telemetry,enabled))
             return True
         if action in ("reporting_start","reporting_start_share"):

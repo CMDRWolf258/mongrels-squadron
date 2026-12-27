@@ -5144,6 +5144,18 @@ function showProfileNotice(message,tone){
   notice.setAttribute("data-tone",tone);
   setText(notice,message);
 }
+function miningDepositPublishMessage(phase,share,autoShare){
+  if(phase==="acknowledged"){
+    if(share==="approved")return {message:"SQUAD SHARED · PERSONAL COPY RETAINED",success:true};
+    if(share==="existing")return {message:"ALREADY SQUAD SHARED · PERSONAL COPY RETAINED",success:true};
+    if(share==="duplicate_review")return {message:"SUBMITTED TO SQUAD ARCHIVE · DUPLICATE REVIEW",success:false};
+    if(share==="pending")return {message:"SUBMITTED TO SQUAD ARCHIVE · AWAITING REVIEW",success:false};
+    return {message:"ARCHIVE RESPONSE NEEDS REVIEW · PERSONAL COPY RETAINED",success:false};
+  }
+  if(phase==="uncertain")return {message:"SAVED PERSONALLY · VERIFY ARCHIVE BEFORE RETRY",success:false};
+  if(phase==="sending")return {message:"SAVED PERSONALLY · SUBMITTING TO SQUAD ARCHIVE",success:false};
+  return {message:autoShare?"SAVED PERSONALLY · SQUAD SHARE QUEUED":"SAVED PERSONALLY · SQUAD SHARING PAUSED",success:false};
+}
 function render(){
   if(!state)return;
   if(controllerTab==="intel")refreshIntelligence();
@@ -5276,19 +5288,19 @@ function render(){
   var autoShare=state.miningAutoShare!==false;
   if(!el("miningAutoShare").disabled)el("miningAutoShare").checked=autoShare;
   el("reportDeposit").textContent=autoShare?"SAVE & SHARE DEPOSIT":"SAVE DEPOSIT";
-  if(state.miningStorage==="local_only")miningStatusText=autoShare?"NEW DEPOSITS · SAVED PERSONALLY + SQUAD SHARING QUEUED":"NEW DEPOSITS · SAVED PERSONALLY · AUTOMATIC SHARING OFF";
+  if(state.miningStorage==="local_only")miningStatusText=autoShare?"NEW DEPOSITS · PERSONAL COPY + SQUAD SHARING":"NEW DEPOSITS · SAVED PERSONALLY · AUTOMATIC SHARING OFF";
   else if(state.miningStorage==="surface_identity_unavailable")miningStatusText="WAITING FOR VERIFIED SURFACE FIX · DEPOSIT SAVES REQUIRE CURRENT LOCATION";
   var publish=state.miningPublish||{},latestPublish=publish.latest||{};
-  if(publish.queued||publish.sending)miningStatusText+=" · "+(Number(publish.queued||0)+Number(publish.sending||0))+(autoShare?" awaiting archive":" pending shares · paused");
+  if(publish.queued||publish.sending)miningStatusText+=" · "+(Number(publish.queued||0)+Number(publish.sending||0))+(autoShare?" awaiting squad archive":" pending shares · paused");
   if(publish.queued&&!(scout.supportedCapabilities||[]).includes("miningAutoPublishV1"))miningStatusText+=" · waiting for compatible Scout and verified website connection";
   if(publish.uncertain)miningStatusText+=" · "+publish.uncertain+" need archive review";
   el("miningDbStatus").textContent=miningStatusText;
   renderMiningRecovery();
   if(lastSavedMiningDeposit&&String(latestPublish.id)===String(lastSavedMiningDeposit.id)){
     var phase=latestPublish.state,share=latestPublish.sharedStatus,notice=el("depositNotice");
-    var message=phase==="acknowledged"?(share==="approved"||share==="existing"?"ARCHIVE CONFIRMED · LOCAL COPY RETAINED":"ARCHIVE ACCEPTED · "+(share==="duplicate_review"?"DUPLICATE REVIEW":"AWAITING REVIEW")):phase==="uncertain"?"SAVED LOCALLY · VERIFY ARCHIVE BEFORE RETRY":phase==="sending"?"SAVED LOCALLY · SUBMITTING TO ARCHIVE":"SAVED LOCALLY · ARCHIVE QUEUED";
-    notice.className="notice "+(phase==="acknowledged"&&(share==="approved"||share==="existing")?"success":"review");
-    notice.textContent=message+" · "+lastSavedMiningDeposit.label;
+    var receipt=miningDepositPublishMessage(phase,share,autoShare);
+    notice.className="notice "+(receipt.success?"success":"review");
+    notice.textContent=receipt.message+" · "+lastSavedMiningDeposit.label;
   }
   var commoditySelect=el("depositCommodity"),commodityOther=el("depositCommodityOther"),commodityChoices=Array.isArray(state.miningCommodities)?state.miningCommodities:[],bodyCommodityChoices=Array.isArray(state.miningCommoditiesCurrentBody)?state.miningCommoditiesCurrentBody:[];
   var currentCommodity=commoditySelect.value,bodySet=new Set(bodyCommodityChoices),allOther=commodityChoices.filter(function(name){return !bodySet.has(name)});
@@ -5486,7 +5498,7 @@ async function shareMiningSearchResult(kind,id,button){
   try{
     var result=await api("/api/mining-browser/share",{kind:kind,id:String(id)});
     notice.className="notice "+(result.shared?"success":"review");
-    notice.textContent=result.shared?"ARCHIVE CONFIRMED · "+kind+" now shared. Local copy retained.":"ARCHIVE ACCEPTED · "+String(result.status||"pending").replaceAll("_"," ")+" · local copy retained.";
+    notice.textContent=result.shared?(result.status==="existing"?"ALREADY SQUAD SHARED · ":"SQUAD SHARED · ")+kind+" · personal copy retained.":"ARCHIVE ACCEPTED · "+String(result.status||"pending").replaceAll("_"," ")+" · local copy retained.";
     await browseSelectedMiningSystem(miningBrowser.selected);
   }catch(e){notice.className="notice review";notice.textContent="NOT SYNCED · "+e.message+" · Your local record is unchanged."}
   finally{button.disabled=false}
@@ -6216,7 +6228,7 @@ if(status==="duplicate_review_local"&&r.deposit.site&&r.deposit.site.id){
   flaggedDepositToReview={id:r.deposit.site.id,systemAddress:String(r.deposit.site.systemAddress||sys.address||""),commodity:String(r.deposit.site.commodity||commodity)};
   reviewButton.classList.remove("hidden");
 }
-notice.className="notice "+(["approved","existing","saved"].includes(status)?"success":"review");notice.textContent=status==="archive_queued"?("SAVED LOCALLY · ARCHIVE QUEUED · "+(lastSavedMiningDeposit?lastSavedMiningDeposit.label:commodity)):status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="pending"?("ARCHIVE ACCEPTED · AWAITING REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=miningSaveMessage(e)}finally{button.disabled=false}};
+notice.className="notice "+(["approved","existing","saved"].includes(status)?"success":"review");notice.textContent=status==="archive_queued"?("SAVED PERSONALLY · SQUAD SHARE QUEUED · "+(lastSavedMiningDeposit?lastSavedMiningDeposit.label:commodity)):status==="duplicate_review_local"?("POSSIBLE DUPLICATE · SAVED LOCALLY · TAP REVIEW FLAGGED DEPOSIT BELOW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="saved_local"?("SAVED ON THIS PC ONLY · NOT SQUAD SYNCED · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="duplicate_review"?("POSSIBLE DUPLICATE — QUEUED FOR REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="pending"?("ARCHIVE ACCEPTED · AWAITING REVIEW · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):status==="existing"?("ALREADY RECORDED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal):("SAVED ✓ · "+commodity+" · "+rigLabel+" rigs · Signal #"+signal);el("depositCommodity").value="";el("depositCommodityOther").value="";el("depositCommodityOther").classList.add("hidden");el("rigs").value="1";el("notes").value="";await load()}catch(e){notice.className="notice";notice.textContent=miningSaveMessage(e)}finally{button.disabled=false}};
 el("miningRecoveryRestore").onclick=restoreMiningRecovery;
 el("personalMiningEnable").onclick=function(){controlPersonalMining("enable")};
 el("personalMiningDisable").onclick=function(){controlPersonalMining("disable")};

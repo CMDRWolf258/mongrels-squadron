@@ -190,6 +190,7 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "Waiting for the current journal; no action needed." if sv=="Restoring" else
         "Enable the local ledger from Exploration if you previously paused it.")
     hints["Scout Link"]=(
+        "No reconnection needed; ship sharing resumes automatically when fresh main-ship telemetry is available." if rows["Scout Link"]["state"] in ("SRV standby","On-foot standby","Vehicle standby","Awaiting ship update") else
         "Owner ship snapshot was stored; freshness and route authority are checked separately." if rows["Scout Link"]["tone"]=="good" else
         "Optional owner feature: check the reporting handoff, ship-sharing opt-in and current loadout, fuel and cargo.")
     hints["Navigation"]="Use Route Director in HUD for explicit route actions; never assume an idle route is a connection failure."
@@ -326,8 +327,23 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     telemetry=mapping(runtime.get("shipTelemetry"))
     from ship_link import WAIT_REASONS
     reason=telemetry.get("waitingReason")
-    detail=(WAIT_REASONS.get(reason) if isinstance(reason,str) and telemetry.get("status")=="waiting_for_current_ship" else None)
-    ts=service("Scout Link",human(telemetry.get("status"),"Disabled"),"good" if telemetry.get("status")=="stored" and current else "muted",detail or "Owner ship telemetry; status is last observed")
+    status=telemetry.get("status")
+    detail=(WAIT_REASONS.get(reason) if isinstance(reason,str) and status=="waiting_for_current_ship" else None)
+    ts=service("Scout Link",human(status,"Disabled"),"good" if status=="stored" and current else "muted",detail or "Owner ship telemetry; status is last observed")
+    # Sharing permission, vehicle mode and the outcome of the last actual
+    # website transmission are separate facts. Standby does not assert a
+    # fresh remote ship snapshot or an available navigation solution.
+    context=telemetry.get("vehicleContext")
+    context_labels={"srv":"SRV standby","on_foot":"On-foot standby","other_vehicle":"Vehicle standby"}
+    if telemetry.get("enabled") is True and telemetry.get("active") is False:
+        ts=service("Scout Link","Paused","muted","Ship sharing is enabled but the current reporting owner is not active.")
+    elif current and telemetry.get("enabled") is True and telemetry.get("active") is True:
+        suffix=" Last ship upload needs review." if status in ("telemetry_unavailable","invalid_receipt","invalid_snapshot") else ""
+        if isinstance(context,str) and context in context_labels:
+            ts=service("Scout Link",context_labels[context],"muted",WAIT_REASONS[context]+" Resumes automatically."+suffix)
+        elif telemetry.get("resumePending") is True or status=="waiting_for_current_ship":
+            ts=service("Scout Link","Awaiting ship update","muted",
+                       (detail or "Sharing enabled; waiting for fresh main-ship readings.")+suffix)
     if snap.get("scoutLinkRestorePending") is True and not telemetry:
         ts=service("Scout Link","Restoring","muted","Remembered owner ship sharing; waiting for reporting.")
     from hud_navigation import route_navigation_verified
@@ -339,6 +355,8 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     ns=service("Navigation","Active" if nav.get("active") else "Complete" if nav.get("completed") else "Unverified" if unverified else "Idle","good" if nav.get("active") else "muted",name(nav.get("nextSystem"),"Saved plan; no verified next waypoint" if unverified else "No verified next waypoint"))
     services=[journal,hud,website,rs,fs,ss,ts,ns]
     recovery_rows(services,fresh=fresh,current=current,bridge_open=bridge_open,feed=feed,raven=raven,review=review,observed=obs,restore_pending=restore_pending)
+    if telemetry.get("enabled") is True:
+        ts["evidence"]=timestamp(telemetry.get("lastStoredAt")) or "—"
     if not fresh:
         health=("WAITING FOR JOURNAL","muted")
     elif (review is not None and review>0) or any(s["tone"]=="warn" for s in (website,rs,ss)):

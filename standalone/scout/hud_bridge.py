@@ -1034,7 +1034,7 @@ class HudBridge:
             return fail("mining_request_busy")
         try:
             with self.lock:
-                context=self._route_context()
+                context=self._mining_context()
                 authority=self.mining_authority
                 if self.mining_closed or context is None or not authority:
                     return fail("mining_reporting_handoff_required")
@@ -1052,8 +1052,8 @@ class HudBridge:
             # Scope the request to the active commander, not their current body.
             def guard():
                 with self.lock:
-                    current=self._route_context()
-                    return bool(not self.mining_closed and current and current[:2]==context[:2]
+                    current=self._mining_context()
+                    return bool(not self.mining_closed and current and current==context
                                 and self.mining_authority==authority)
             return self.mining_writer(self.preferences_root,path,body,context[1],authority,guard=guard)
         finally:
@@ -1067,13 +1067,13 @@ class HudBridge:
             return fail("mining_request_busy")
         try:
             with self.lock:
-                context=self._route_context()
+                context=self._mining_context()
                 if self.mining_closed or context is None:
                     return fail("mining_sync_context_changed")
             def guard():
                 with self.lock:
-                    current=self._route_context()
-                    return bool(not self.mining_closed and current and current[:2]==context[:2])
+                    current=self._mining_context()
+                    return bool(not self.mining_closed and current and current==context)
             return self.personal_mining_sync(self.preferences_root,body,context[1],guard=guard)
         finally:
             self.mining_lock.release()
@@ -1154,20 +1154,26 @@ class HudBridge:
         else:
             state["navigation"]=None
 
-    def invalidate_route_authority(self):
+    def invalidate_route_authority(self,*,include_mining=True):
         with self.lock:
             self.route_authority=None
-            self.mining_authority=None
+            if include_mining:self.mining_authority=None
             self.route_ship_ready=False
             if self.route_pending is not None:
                 self.route_pending[1].cancel()
                 self.route_pending=None
 
-    def _route_context(self):
+    def _mining_context(self):
+        """Current journal/commander scope, independent of ship or Scout Link."""
         if (self.state is None or self.published is None
                 or not 0<=self.clock()-self.published<=MAX_AGE):
             return None
-        return (self.session,self.state["commander"],(self.state.get("ship") or {}).get("shipId"),
+        return self.session,self.state["commander"]
+
+    def _route_context(self):
+        scope=self._mining_context()
+        if scope is None:return None
+        return (*scope,(self.state.get("ship") or {}).get("shipId"),
                 (self.state.get("system") or {}).get("name"))
 
     def route_command(self,body):
