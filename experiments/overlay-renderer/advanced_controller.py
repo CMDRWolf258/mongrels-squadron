@@ -2,6 +2,25 @@
 import studio_layout as layout
 import studio_library as library
 from activity_focus import STUDIO_DIMMABLE
+from combat_frame import project_ax_equipment
+
+def attach_ax_equipment(state, *, now=None):
+    """Derive the AX card from the same detached snapshot as /api/state.
+
+    No extra Scout calls, targets, cached motherships or planned builds.
+    """
+    if state.get("profile") != "ax":
+        return state
+    scout = state.get("scout")
+    if state.get("connected") is not True:
+        model = {"state":"OFFLINE"}
+    elif not isinstance(scout, dict) or "axEquipment" not in (scout.get("supportedCapabilities") if isinstance(scout.get("supportedCapabilities"), list) else []):
+        model = {"state":"UNSUPPORTED"}
+    else:
+        model = project_ax_equipment(scout, now=now) or {"state":"WAITING"}
+    state["axEquipmentView"] = model
+    return state
+
 
 # Stable explicit categorization; every Studio key is represented once.
 GROUPS={

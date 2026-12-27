@@ -685,9 +685,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 .profile-dashboard .card .row>strong{text-align:right;font-variant-numeric:tabular-nums}
 .profile-dashboard .big{font-size:clamp(1.25rem,3.8vw,1.72rem);line-height:1.2}
 .profile-dashboard .alert-ack{min-height:44px}
-#combatLoadoutIntelCard .modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:start}
-#combatLoadoutIntelCard .module-group{margin:0;border:1px solid #294654;border-radius:8px;padding:10px;background:#091b24;min-width:0}
-#combatLoadoutIntelCard .module-row{display:flex;min-width:0}
+#combatLoadoutIntelCard .modules,#axEquipmentCard .modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;align-items:start}
+#combatLoadoutIntelCard .module-group,#axEquipmentCard .module-group{margin:0;border:1px solid #294654;border-radius:8px;padding:10px;background:#091b24;min-width:0}
+#combatLoadoutIntelCard .module-row,#axEquipmentCard .module-row{display:flex;min-width:0}
+#axEquipmentCard .module-row{justify-content:space-between;align-items:baseline}
+#axEquipmentCard .module-row span{min-width:0;overflow-wrap:anywhere}
+#axEquipmentCard .module-row strong{flex:none;font-variant-numeric:tabular-nums}
 #combatCargoCard h3,#surveyorBioCard h3{font-size:.78rem;letter-spacing:.065em;color:#aacbd5;margin:16px 0 7px}
 
 .profile-dashboard .profile-fold{border-top:1px solid #2a4855;margin-top:8px;padding:0 0 8px}
@@ -1280,18 +1283,27 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     </div>
   </section>
   <section id="combatPanel" class="profile-dashboard">
-    <nav class="profile-jumps" aria-label="Jump to section"><button type="button" data-profile-jump="combatEngagement" aria-controls="combatEngagement">Targets & bounties</button><button type="button" data-profile-jump="combatShip" aria-controls="combatShip">Ship & cargo</button><button type="button" data-profile-jump="combatLogistics" aria-controls="combatLogistics">Logistics</button><button type="button" data-profile-jump="combatSquadron" aria-controls="combatSquadron">Squadron</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button></nav>
+    <nav class="profile-jumps" aria-label="Jump to section"><button type="button" id="combatEngagementJump" data-profile-jump="combatEngagement" aria-controls="combatEngagement">Targets & bounties</button><button type="button" data-profile-jump="combatShip" aria-controls="combatShip">Ship & cargo</button><button type="button" data-profile-jump="combatLogistics" aria-controls="combatLogistics">Logistics</button><button type="button" data-profile-jump="combatSquadron" aria-controls="combatSquadron">Squadron</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button></nav>
     <section class="profile-group" id="combatEngagement" aria-label="Combat intelligence" tabindex="-1">
-      <div class="profile-group-title" aria-hidden="true">Combat intelligence</div>
+      <div class="profile-group-title" id="combatEngagementHeading" aria-hidden="true">Combat intelligence</div>
       <div class="profile-group-grid">
+        <div id="axEquipmentCard" class="card profile-wide profile-primary hidden">
+      <div class="top"><h2>AX EQUIPMENT</h2><button class="action compact-action" id="axOverlayOptions" type="button">OVERLAY OPTIONS</button></div>
+      <div class="big" id="axEquipmentShip">Waiting for Scout</div>
+      <div class="status" id="axEquipmentStatus">Awaiting verified ship fittings.</div>
+      <div id="axEquipmentDetails" class="hidden">
+        <div class="row"><span>Hardpoints</span><strong id="axHardpoints">—</strong></div>
+        <div class="modules" id="axEquipmentGroups"></div>
+      </div>
+    </div>
         <div id="combatLoadoutCard" class="card profile-wide profile-primary">
-      <div class="top"><h2>TARGET LOADOUT SCANNER</h2><button class="action compact-action" id="scanTargetLoadout" type="button">SCAN LOADOUT</button></div>
+      <div class="top"><h2 id="targetScanHeading">TARGET LOADOUT SCANNER</h2><button class="action compact-action" id="scanTargetLoadout" type="button">SCAN LOADOUT</button></div>
       <div class="status" id="targetScanStatus">Scanner starting…</div>
       <div class="scan-track"><span id="targetScanProgress"></span></div>
       <div id="recentTargetIntel"><span class="muted">No captured targets this session.</span></div>
     </div>
         <div id="combatLoadoutIntelCard" class="card profile-wide"><h2>TARGET LOADOUT INTEL</h2><div class="modules" id="modules"><span class="muted">No modules observed yet.</span></div></div>
-        <div id="combatCurrentTargetCard" class="card profile-tactical"><h2>CURRENT TARGET</h2><div class="big" id="targetName">NO TARGET</div><div class="row"><span>Status / bounty</span><strong id="targetBounty">—</strong></div><div class="row"><span>Current subsystem</span><strong id="targetSubsystem">—</strong></div><div class="row"><span>Scan snapshot</span><strong id="targetSnapshot">—</strong></div></div>
+        <div id="combatCurrentTargetCard" class="card profile-tactical"><h2>CURRENT TARGET</h2><div class="big" id="targetName">NO TARGET</div><div class="row"><span>Status / bounty</span><strong id="targetBounty">—</strong></div><div class="row"><span>Current subsystem</span><strong id="targetSubsystem">—</strong></div><div class="row" id="targetSnapshotRow"><span>Scan snapshot</span><strong id="targetSnapshot">—</strong></div></div>
         <div id="combatBountyCard" class="card profile-tactical"><h2>BOUNTIES</h2><div class="row"><span>Tracked unclaimed</span><strong id="unclaimedBounties">0 CR</strong></div><div class="row"><span>This run</span><strong id="runBounties">0 CR</strong></div><div class="row"><span>Kills / last</span><strong id="runKills">0 · 0 CR</strong></div><button class="action" id="clearUnclaimedBounties" type="button">CLEAR TRACKED UNCLAIMED BOUNTIES</button><div class="layout-hint">Corrects this PC's HUD estimate only. Frontier vouchers and BGS work are untouched.</div><div class="notice" id="clearBountyNotice"></div></div>
       </div>
     </section>
@@ -3677,6 +3689,43 @@ function holdRefresh(ms){interactionUntil=Math.max(interactionUntil,Date.now()+(
 function setText(node,value){if(node&&node.textContent!==value)node.textContent=value}
 var advancedShowAll=false,advancedBusy=false,advancedControllerReachable=true,advancedCapability=null,advancedRowsSignature=null;
 function advancedSnapshot(){return state&&state.advancedLayout||null}
+function renderAxDashboard(){
+  var ax=Boolean(state&&state.profile==="ax"),scan=state&&state.targetScan||{},active=scan.active===true;
+  el("axEquipmentCard").classList.toggle("hidden",!ax);
+  el("combatLoadoutCard").classList.toggle("hidden",ax&&!active);
+  el("combatLoadoutIntelCard").classList.toggle("hidden",ax);
+  el("targetSnapshotRow").classList.toggle("hidden",ax);
+  el("recentTargetIntel").classList.toggle("hidden",ax);
+  setText(el("combatEngagementJump"),ax?"AX equipment & target":"Targets & bounties");
+  setText(el("combatEngagementHeading"),ax?"AX intelligence":"Combat intelligence");
+  setText(el("targetScanHeading"),ax?"PREVIOUS TARGET SCAN":"TARGET LOADOUT SCANNER");
+  var cfg=advancedSnapshot();
+  el("axOverlayOptions").disabled=!ax||!advancedControllerReachable||!cfg||cfg.profile!=="ax";
+  var model=ax&&state.connected===true&&advancedControllerReachable?state.axEquipmentView||{}:{};
+  var fitted=model.state==="FITTED",groups=fitted?model.groups||{}:{};
+  var label=!state||state.connected!==true||!advancedControllerReachable?"Scout disconnected":
+    model.state==="UNSUPPORTED"?"Scout update required":model.state==="OFFLINE"?"Scout disconnected":"Waiting for ship fittings";
+  setText(el("axEquipmentShip"),fitted?model.pilotName+" · "+model.ship:label);
+  setText(el("axEquipmentStatus"),fitted?"Fittings observed "+age(model.observedAt)+" ago":
+    model.state==="UNSUPPORTED"?"Installed Scout does not advertise AX equipment.":label==="Scout disconnected"?"Equipment updates resume when Scout reconnects.":"Awaiting verified current-ship loadout.");
+  el("axEquipmentDetails").classList.toggle("hidden",!fitted);
+  setText(el("axHardpoints"),fitted&&typeof model.hardpointsDeployed==="boolean"?(model.hardpointsDeployed?"Deployed":"Retracted"):"Not observed");
+  var html=fitted?[["offense","AX weapons"],["defense","Defensive modules"],["special","Support equipment"]].map(function(group){
+    var rows=Array.isArray(groups[group[0]])?groups[group[0]]:[],count=rows.reduce((n,r)=>n+r.count,0);
+    return '<div class="module-group"><h3>'+group[1]+' · '+count+'</h3>'+
+      (rows.length?rows.map(r=>'<div class="module-row"><span>'+escapeHtml(r.name)+'</span><strong>×'+r.count+'</strong></div>').join(""):'<span class="muted">None fitted</span>')+'</div>';
+  }).join(""):"";
+  if(el("axEquipmentGroups").innerHTML!==html)el("axEquipmentGroups").innerHTML=html;
+}
+function openAxOverlayOptions(){
+  var cfg=advancedSnapshot();
+  if(!state||state.profile!=="ax"||!cfg||cfg.profile!=="ax"||!advancedControllerReachable)return;
+  el("overlayOptions").open=true;
+  advancedShowAll=true;renderAdvancedLayout();
+  var target=el("advancedPanelRows").querySelector('[data-advanced-visible="targetLoadout"]')||el("advancedOverlayCard");
+  target.scrollIntoView({block:"center",behavior:"auto"});
+  if(!target.disabled&&target.focus)target.focus({preventScroll:true});
+}
 function renderAdvancedLayout(){
   var cfg=advancedSnapshot(),card=el("advancedOverlayCard"),legacy=el("legacyOverlayOptions");
   card.hidden=!cfg;
@@ -4882,7 +4931,8 @@ function render(){
   setText(el("footContext"),foot.context);setText(el("footSystem"),foot.system);setText(el("footBody"),foot.body);
   setText(el("footPosition"),foot.position);setText(el("footDanger"),foot.danger);setText(el("footAge"),foot.age);
   var scan=state.targetScan||{},recent=Array.isArray(state.recentTargets)?state.recentTargets:[];
-  var scanButton=el("scanTargetLoadout");scanButton.disabled=scan.active?scan.phase!=="capturing":target.locked!==true||!target.pilotName||!target.ship;
+  renderAxDashboard();
+  var scanButton=el("scanTargetLoadout");scanButton.disabled=scan.active?scan.phase!=="capturing":profile==="ax"||target.locked!==true||!target.pilotName||!target.ship;
   scanButton.textContent=scan.active?(scan.phase==="capturing"?"FINISH SCAN":"READING LOADOUT…"):"SCAN LOADOUT";
   var ocr=scan.ocr||{};el("targetScanStatus").textContent=scan.active?(scan.message||"SCANNING — SCROLL / PAUSE"):scan.phase==="error"?("Scan failed · "+String(scan.error||"unknown error").replaceAll("_"," ")):ocr.ready===false&&ocr.error?("Scanner "+String(ocr.error).replaceAll("_"," ")):(scan.message||"Open Target → Sub-Targets, tap Scan, scroll and pause. Finish early if done.");
   el("targetScanProgress").style.width=Math.max(0,Math.min(100,Number(scan.progress)||0))+"%";
@@ -5324,7 +5374,7 @@ async function load(force,pairing){
     stateAcceptedSeq=seq;
     if(state){
       state.connected=false;invalidateRouteDisplay();
-      advancedControllerReachable=false;renderAdvancedLayout();renderMiningRecovery();
+      advancedControllerReachable=false;renderAdvancedLayout();renderAxDashboard();renderMiningRecovery();
       renderRouteControls();
       renderDataDisplay();
     }
@@ -5357,7 +5407,7 @@ document.querySelectorAll("[data-profile-jump]").forEach(function(b){b.onclick=f
   target.scrollIntoView({block:"start",behavior:"auto"});
   if(target.focus)target.focus({preventScroll:true});
 }});
-document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){var profile=b.getAttribute("data-profile");try{var r=await mutate("/api/profile",{profile:profile});state=state||{};state.profile=r.profile||profile;if(r.layout)state.layout=r.layout;render();showLayoutStatus((profile==="combat"?"Combat":profile==="navigation"?"Navigation":profile==="exploration"?"Exploration":"Surface Mining")+" profile active",false)}catch(e){showLayoutStatus("Profile switch failed · "+e.message,true)}}});
+document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){var profile=b.getAttribute("data-profile");try{var r=await mutate("/api/profile",{profile:profile});state=state||{};if(state.profile!==(r.profile||profile))delete state.axEquipmentView;state.profile=r.profile||profile;if(r.layout)state.layout=r.layout;render();showLayoutStatus(profileLabel(state.profile)+" profile active",false)}catch(e){showLayoutStatus("Profile switch failed · "+e.message,true)}}});
 el("hudTabButton").onclick=function(){showControllerTab("hud")};
 el("carrierTabButton").onclick=function(){showControllerTab("carrier")};
 el("deckTabButton").onclick=function(){showControllerTab("deck")};
@@ -5474,6 +5524,7 @@ el("surveyorLogLimit").onchange=async function(){
     renderSurveyorControls();
   }
 };
+el("axOverlayOptions").onclick=openAxOverlayOptions;
 el("advancedSelected").onclick=function(){advancedShowAll=false;renderAdvancedLayout()};
 el("advancedAll").onclick=function(){advancedShowAll=true;renderAdvancedLayout()};
 el("advancedOpenStudio").onclick=function(){updateAdvancedLayout("studio")};
@@ -5506,7 +5557,7 @@ document.querySelectorAll("[data-panel-profile]").forEach(select=>{select.innerH
 document.querySelectorAll("[data-panel-profile]").forEach(function(select){select.onchange=async function(){holdRefresh(1200);try{var value=select.value,profiles=profileSelections.find(s=>profileSelectionKey(s)===value);if(!profiles)throw Error("Choose at least one profile");var r=await mutate("/api/panel",{panel:select.getAttribute("data-panel-profile"),profiles:profiles});applyLayoutResult(r,"Panel profile updated")}catch(e){showLayoutStatus("Panel profile failed · "+e.message,true)}}});
 el("hudNotes").addEventListener("input",function(){notesDirty=true;el("notesNotice").textContent="Unsaved changes"});
 el("saveHudNotes").onclick=async function(){try{var r=await api("/api/notes",{notes:el("hudNotes").value});notesDirty=false;el("notesNotice").textContent="Saved";state.notes=r.notes;await load()}catch(e){el("notesNotice").textContent=e.message}};
-el("scanTargetLoadout").onclick=async function(){try{var action=(state&&state.targetScan&&state.targetScan.phase==="capturing")?"finish":"start";this.disabled=true;var r=await api("/api/target-scan",{action:action});state=state||{};if(r.scan)state.targetScan=r.scan;render();await load(true)}catch(e){el("targetScanStatus").textContent="Scan failed · "+e.message;this.disabled=false}};
+el("scanTargetLoadout").onclick=async function(){try{var action=(state&&state.targetScan&&state.targetScan.phase==="capturing")?"finish":"start";if(state&&state.profile==="ax"&&action==="start")return;this.disabled=true;var r=await api("/api/target-scan",{action:action});state=state||{};if(r.scan)state.targetScan=r.scan;render();await load(true)}catch(e){el("targetScanStatus").textContent="Scan failed · "+e.message;this.disabled=false}};
 el("routeCopyNext").onclick=async function(){
   expireRouteDisplay();
   if(routeControlBusy||!state||state.connected!==true||!routeLeaseCurrent()||!displayedCopyContext||el("routeCopyNext").disabled)return;

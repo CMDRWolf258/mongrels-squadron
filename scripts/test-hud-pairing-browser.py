@@ -329,7 +329,7 @@ with tempfile.TemporaryDirectory() as tmp:
         sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
         import studio_layout as sl
         import studio_library as library
-        from advanced_controller import view,apply
+        from advanced_controller import view,apply,attach_ax_equipment
         from threading import Lock,RLock,Event
         config=Path(tmp)/"studio.json"
         selected=sl.replace_panel(sl.defaults(),"combat","targetLoadout",{"visible":True})
@@ -340,7 +340,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.candidate_controls=types.SimpleNamespace(lock=Lock(),editor_worker=None,studio=None,editor_status="")
         pending=Event()
         stable_state=app.controller_state
-        app.controller_state=lambda:{**stable_state(),"advancedLayout":view(app,pending=pending)}
+        app.controller_state=lambda:attach_ax_equipment({**stable_state(),"advancedLayout":view(app,pending=pending)})
         app.advanced_overlay_action=lambda body:apply(app,body,pending=pending)
         app.set_profile("combat")
         legacy_before=app.layout_snapshot()
@@ -381,6 +381,39 @@ with tempfile.TemporaryDirectory() as tmp:
         wait("return document.getElementById('advancedCount').textContent==='0 / 10' && document.getElementById('advancedProfileName').textContent==='Navigation'")
         assert sl.load(config)["profiles"]["combat"]["own"]["visible"]
         print("Paired Advanced controller: all 26 instruments, actual save/scale, separate legacy, Studio guard, profile switch, unpaired rejection and responsive layout passed")
+        # AX reuses the saved targetLoadout window but replaces PvP controls.
+        from datetime import datetime, timezone
+        stamp=datetime.now(timezone.utc).isoformat()
+        ax_snapshot={**snapshot,"source":"standalone-scout-hud-compatibility","supportedCapabilities":["axEquipment"],
+            "ship":{"shipId":7,"name":"AX Fixture","type":"Chieftain"},
+            "axEquipment":{"shipId":7,"shipName":"AX Fixture","shipType":"Chieftain","observedAt":stamp,
+                "groups":{"offense":[{"name":"Guardian Gauss Cannon","count":2}],"defense":[],"special":[]}},
+            "status":{"association":"current_journal_session","timestamp":stamp,"systemAddress":10477373803,
+                      "flags":(1<<24)|(1<<6),"flags2":0,"hardpointsDeployed":True}}
+        poll_once(ax_snapshot)
+        execute("document.getElementById('axButton').click()")
+        wait("return !document.getElementById('axEquipmentCard').classList.contains('hidden') && document.getElementById('axEquipmentGroups').textContent.includes('Guardian Gauss Cannon')")
+        assert execute("return document.getElementById('combatLoadoutCard').classList.contains('hidden') && document.getElementById('combatLoadoutIntelCard').classList.contains('hidden')")
+        assert execute("return document.getElementById('axHardpoints').textContent")=="Deployed"
+        for width in (390,768,1024):
+            call(prefix+"/window/rect",{"width":width,"height":850})
+            wait("return window.innerWidth <= "+str(width+2))
+            assert execute("return document.documentElement.scrollWidth<=innerWidth+1")
+        execute("document.getElementById('overlayOptions').open=false")
+        execute("document.getElementById('axOverlayOptions').click()")
+        wait("return document.getElementById('overlayOptions').open && document.querySelector('[data-advanced-visible=targetLoadout]').getAttribute('aria-label').includes('AX Equipment')")
+        execute("document.querySelector('[data-advanced-visible=targetLoadout]').click()")
+        wait("return document.querySelector('[data-advanced-visible=targetLoadout]').getAttribute('aria-pressed')==='true'")
+        assert sl.load(config)["profiles"]["ax"]["targetLoadout"]["visible"]
+        assert sl.load(config)["profiles"]["combat"]["targetLoadout"]["visible"]
+        poll_once({**ax_snapshot,"ship":{"shipId":8,"type":"Chieftain"}})
+        wait("return document.getElementById('axEquipmentShip').textContent==='Waiting for ship fittings' && document.getElementById('axEquipmentGroups').textContent===''")
+        with app.lock:app.snapshot.connected=False
+        wait("return document.getElementById('axEquipmentShip').textContent==='Scout disconnected'")
+        poll_once(snapshot)
+        execute("document.getElementById('combatButton').click()")
+        wait("return document.getElementById('axEquipmentCard').classList.contains('hidden') && !document.getElementById('combatLoadoutCard').classList.contains('hidden')")
+        print("Paired AX dashboard: fittings, hardpoints, responsive geometry, actual AX layout edit, identity change, disconnect and Combat scanner restoration passed")
         # Recovery uses production storage, paired state, and real browser controls.
         # Seed a personal deposit, then simulate a replaced live state.
         with store.lock:

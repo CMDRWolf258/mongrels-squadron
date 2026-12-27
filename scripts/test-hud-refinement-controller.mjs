@@ -147,7 +147,7 @@ function advancedEl(id){
     let content="",writes=0;
     advancedNodes[id]={hidden:false,disabled:false,open:false,textContent:"",
       get innerHTML(){return content},set innerHTML(value){content=value;writes++},
-      get writes(){return writes},classList:{toggle(){}},setAttribute(){}};
+      get writes(){return writes},classList:{values:new Set(),toggle(k,v){if(v)this.values.add(k);else this.values.delete(k)},contains(k){return this.values.has(k)}},setAttribute(){},querySelector(){return advancedEl("axOverlayRow")},scrollIntoView(){this.scrolled=true},focus(){this.focused=true}};
   }return advancedNodes[id];
 }
 const advancedFixture={available:true,profile:"combat",count:10,limit:10,revision:"a".repeat(64),configured:true,
@@ -155,7 +155,7 @@ const advancedFixture={available:true,profile:"combat",count:10,limit:10,revisio
   groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship <safe>",visible:true,scale:1,mode:"intelligent"},{key:"targetLoadout",label:"Target Loadout",visible:false,scale:1.125,activitySupported:true,mode:"always"}]}]};
 let calls=[];
 const advScope={state:{profile:"combat",layout:{masterVisible:true}},el:advancedEl,
-  setText:(node,v)=>node.textContent=v,escapeHtml,escapeAttr:escapeHtml,
+  setText:(node,v)=>node.textContent=v,escapeHtml,escapeAttr:escapeHtml,age:()=>"2m",
   mutate:async(path,body)=>{calls.push([path,body]);return {advancedLayout:{...advancedFixture,revision:"b".repeat(64),count:9}}},load:async()=>{}};
 vm.createContext(advScope);
 const advStart=script.indexOf("var advancedShowAll="),advEnd=script.indexOf("function renderLayoutControls(",advStart);
@@ -194,3 +194,43 @@ assert.equal(advancedEl("advancedOpenStudio").disabled,true);
 assert.match(advancedEl("advancedRendererState").textContent,/close Studio/);
 console.log("Advanced controller model: independent selection, revision and profile guard, limit, stable DOM and Studio ownership passed");
 assert.match(advancedEl("advancedPanelRows").innerHTML,/data-advanced-mode="targetLoadout"[^>]+disabled/);
+
+// AX dashboard deliberately shares the Advanced targetLoadout settings, not
+// a separate saved state. A previous capture remains finishable, but no new
+// scan is offered in AX. Lost connectivity clears all cached fittings.
+const axIds=["axEquipmentCard","axEquipmentShip","axEquipmentStatus","axEquipmentDetails","axHardpoints","axEquipmentGroups","axOverlayOptions","targetSnapshotRow","targetScanHeading","combatEngagementHeading","combatEngagementJump"];
+for(const id of axIds)assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+const fitted={mode:"AX",state:"FITTED",pilotName:"Fixture",ship:"Chieftain",observedAt:"2026-12-27T12:00:00Z",hardpointsDeployed:false,
+  groups:{offense:[{name:"Guardian <Gauss>",count:2}],defense:[],special:[{name:"Xeno Scanner",count:1}]}};
+advScope.state={profile:"ax",connected:true,axEquipmentView:fitted,advancedLayout:{...advancedFixture,profile:"ax",studioBusy:false,groups:[{name:"Ship & combat",panels:[{key:"targetLoadout",label:"AX Equipment",visible:false,scale:1}]}]}};
+const hidden=id=>advancedEl(id).classList.contains("hidden");
+advScope.renderAxDashboard();
+assert.equal(hidden("axEquipmentCard"),false);assert.equal(hidden("combatLoadoutCard"),true);assert.equal(hidden("combatLoadoutIntelCard"),true);
+assert.equal(hidden("targetSnapshotRow"),true);assert.equal(hidden("axEquipmentDetails"),false);
+assert.equal(advancedEl("axHardpoints").textContent,"Retracted");
+assert.match(advancedEl("axEquipmentGroups").innerHTML,/AX weapons · 2/);
+assert.match(advancedEl("axEquipmentGroups").innerHTML,/Guardian &lt;Gauss&gt;/);
+assert.match(advancedEl("axEquipmentGroups").innerHTML,/None fitted/);
+const groupWrites=advancedEl("axEquipmentGroups").writes;
+advScope.renderAxDashboard();assert.equal(advancedEl("axEquipmentGroups").writes,groupWrites);
+advScope.openAxOverlayOptions();assert.equal(advancedEl("overlayOptions").open,true);
+assert.equal(advancedEl("axOverlayRow").scrolled,true);assert.equal(advancedEl("axOverlayRow").focused,true);
+assert.match(advancedEl("advancedPanelRows").innerHTML,/AX Equipment/);assert.equal(calls.length,2);
+advScope.state.targetScan={active:true,phase:"capturing"};advScope.renderAxDashboard();
+assert.equal(hidden("combatLoadoutCard"),false);assert.equal(hidden("recentTargetIntel"),true);
+assert.equal(advancedEl("targetScanHeading").textContent,"PREVIOUS TARGET SCAN");
+advScope.state.targetScan={active:false};advScope.state.connected=false;advScope.renderAxDashboard();
+assert.equal(hidden("axEquipmentDetails"),true);assert.equal(advancedEl("axEquipmentGroups").innerHTML,"");
+assert.equal(advancedEl("axEquipmentShip").textContent,"Scout disconnected");
+advScope.state.connected=true;advScope.state.axEquipmentView={state:"UNSUPPORTED"};advScope.renderAxDashboard();
+assert.equal(advancedEl("axEquipmentShip").textContent,"Scout update required");
+advScope.state.axEquipmentView={state:"WAITING"};advScope.renderAxDashboard();
+assert.equal(advancedEl("axEquipmentShip").textContent,"Waiting for ship fittings");
+advScope.state.axEquipmentView=fitted;advScope.advancedControllerReachable=false;advScope.renderAxDashboard();
+assert.equal(advancedEl("axEquipmentGroups").innerHTML,"");assert.equal(advancedEl("axOverlayOptions").disabled,true);
+advScope.advancedControllerReachable=true;advScope.state.profile="combat";advScope.renderAxDashboard();
+assert.equal(hidden("axEquipmentCard"),true);assert.equal(hidden("combatLoadoutCard"),false);
+assert.equal(hidden("combatLoadoutIntelCard"),false);assert.equal(hidden("targetSnapshotRow"),false);
+assert.equal(hidden("recentTargetIntel"),false);assert.equal(advancedEl("targetScanHeading").textContent,"TARGET LOADOUT SCANNER");
+assert.match(script,/state.profile==="ax"&&action==="start"\)return/);
+console.log("AX dashboard: fitted counts, escaped content, stable DOM, overlay shortcut, scanner/profile transition and disconnect clearing passed");
