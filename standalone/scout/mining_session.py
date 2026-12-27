@@ -137,6 +137,13 @@ class MiningSession:
             s["previousRefinery"]=(at,in_srv)
         s["last"], s["lastAt"] = at, entry["timestamp"]
 
+    def adopt_mothership(self,srv_id,ship_id):
+        """Bridge an explicitly matched Rhino dock into its actual mothership."""
+        s=self.session
+        if s and s["active"] and s["ship"]==str(srv_id):
+            s["ship"]=str(ship_id)
+            s["previousRefinery"]=None
+
     def archive(self, interrupted=None):
         s=self.session
         if not s:return None
@@ -183,7 +190,7 @@ class MiningSession:
         total = sum(v["count"] for v in rows)
         elapsed = max(0, int((max(s["last"],now) if s["active"] else s["ended"]) - s["start"]))
         rate = round(total * 3600 / elapsed, 1) if total and elapsed >= 60 else None
-        result = {"status":"active" if s["active"] else "ended","startedAt":s["startedAt"],"lastAt":s["lastAt"],"endReason":s["reason"],"system":s["system"],"elapsedSeconds":elapsed,"refined":rows,"surfacePickups":surface,"refinedTons":total,"shipRefinedTons":s["shipRefinedTons"],"surfaceRefinedTons":s["surfaceRefinedTons"],"refinedPerHour":rate,"hold":None,"fillSeconds":None,"holdValue":None,"outputValue":None,"revenuePerHour":None,"priceSource":None}
+        result = {"status":"active" if s["active"] else "ended","startedAt":s["startedAt"],"lastAt":s["lastAt"],"endReason":s["reason"],"system":s["system"],"elapsedSeconds":elapsed,"refined":rows,"surfacePickups":surface,"refinedTons":total,"shipRefinedTons":s["shipRefinedTons"],"surfaceRefinedTons":s["surfaceRefinedTons"],"rhinoRefinedTons":s["rhinoRefinedTons"],"refinedPerHour":rate,"hold":None,"fillSeconds":None,"holdValue":None,"outputValue":None,"revenuePerHour":None,"priceSource":None}
         # Current ship inventory is not the session's mined output.
         cargo_at = self.stamp(cargo.get("updatedAt")) if isinstance(cargo, Mapping) else None
         if cargo_at is not None and s["last"] <= cargo_at <= now and s["active"] and cargo.get("vessel") == "Ship":

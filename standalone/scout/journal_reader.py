@@ -223,12 +223,24 @@ class JournalReader:
         self.mining=MiningSession(self.mining_history.stage if self.mining_history else None)
         self.mining_vehicle=None
         self.mining_srv_type=None
+        self.mining_provisional=None
+        self.mining_dock_at=None
+        self.mining_display=MiningSession()
+        self.mining_display_qualified=False
+        self.mining_display_recovered=None
+        self.mining_display_at=None
 
     def _discard_mining(self,reason):
         self.mining.retire(reason)
         self.mining=MiningSession(self.mining_history.stage if self.mining_history else None)
         self.mining_vehicle=None
         self.mining_srv_type=None
+        self.mining_provisional=None
+        self.mining_dock_at=None
+        self.mining_display=MiningSession()
+        self.mining_display_qualified=False
+        self.mining_display_recovered=None
+        self.mining_display_at=None
 
     def _reset(self, path=None, identity=None, *, preserve_surveyor=False):
         self.raven_shutdown=self.raven_restart=None
@@ -627,27 +639,83 @@ class JournalReader:
                                 self.observation.system,station)
                             self.cargo_missions.observe(event)
                             kind=event.get("event")
-                            # Historical records may seed vehicle context, not output.
-                            if kind in ("LoadGame","Loadout","DockSRV") and self.inventory.ship_id is not None:
+                            # Current-game journal replay is display-only.
+                            # The separate live tracker remains the sole writer
+                            # of durable mining checkpoints and never backfills.
+                            if kind=="LoadGame":
+                                self.mining_display=MiningSession()
+                                self.mining_display_qualified=(journal_key(newest)[1]==1
+                                    and live_version(self.observation.game_version)
+                                    and self.observation.game_mode in ("Open","Solo","Group")
+                                    and bool(self.observation.commander) and when is not None
+                                    and when<=datetime.now(timezone.utc))
+                                self.mining_display_at=when
+                                self.mining_display_recovered=None
+                                # Elite can load directly into a Rhino: ShipID
+                                # belongs to the SRV, not its mothership.
+                                rhino=str(event.get("Ship","")).casefold()=="mev_rhino"
+                                self.mining_vehicle=True if rhino else False if self.inventory.ship_id is not None else None
+                                self.mining_srv_type="mev_rhino" if rhino else None
+                                self.mining_provisional=self.inventory.ship_id if rhino else None
+                                self.mining_dock_at=None
+                            elif kind=="DockSRV":
+                                if (self.mining_provisional is not None and type(event.get("ID")) is int
+                                        and event["ID"]==self.mining_provisional
+                                        and str(event.get("SRVType","")).casefold()=="mev_rhino"):
+                                    self.mining_dock_at=when
                                 self.mining_vehicle=False
                                 self.mining_srv_type=None
-                            elif kind=="LaunchSRV":
+                            elif kind=="Loadout":
+                                if self.inventory.ship_id is not None:
+                                    if (self.mining_provisional is not None and self.mining_dock_at is not None
+                                            and when is not None and 0<=(when-self.mining_dock_at).total_seconds()<=5
+                                            and self.inventory.ship_id!=self.mining_provisional
+                                            and str(event.get("Ship","")).casefold()!="mev_rhino"):
+                                        # Explicit matching SRV dock and immediate
+                                        # mothership loadout identify one operation,
+                                        # not a change of mining ship.
+                                        for tracker in (self.mining,self.mining_display):
+                                            tracker.adopt_mothership(self.mining_provisional,self.inventory.ship_id)
+                                    self.mining_provisional=None
+                                    self.mining_dock_at=None
+                                    self.mining_vehicle=False
+                                    self.mining_srv_type=None
+                                else:self.mining_vehicle=None
+                            elif kind=="LaunchSRV" and event.get("PlayerControlled") is not False:
                                 self.mining_vehicle=True
-                                self.mining_srv_type="mev_rhino" if event.get("SRVType")=="mev_rhino" and event.get("PlayerControlled") is True else None
-                            elif kind in ("Disembark","Died","Shutdown","ShipyardSwap"):
+                                self.mining_srv_type="mev_rhino" if str(event.get("SRVType","")).casefold()=="mev_rhino" and event.get("PlayerControlled") is True else None
+                            elif kind in ("Disembark","Died","Shutdown","ShipyardSwap","ShipyardBuy","ShipyardNew"):
                                 self.mining_vehicle=None
                                 self.mining_srv_type=None
+                                if kind!="Disembark":
+                                    self.mining_provisional=None
+                                    self.mining_dock_at=None
                             elif kind=="Embark":
                                 self.mining_vehicle=True if event.get("SRV") is True else False if event.get("SRV") is False else None
-                                if self.mining_vehicle is not True: self.mining_srv_type=None
-                            if appending and newest==latest and (self._fresh_append or kind=="Shutdown") and not (self.activity and self.activity.gap):
-                                nav=self.navigation.system or {}
-                                if kind not in ("MiningRefined","CollectCargo") or self.mining_vehicle is not None:
-                                    self.mining.observe(self.observation.commander,event,
-                                        nav.get("name",""),nav.get("address",""),self.inventory.ship_id,
-                                        self.mining_vehicle is True,station,self.mining_srv_type,
-                                        sha256((newest.name+":"+str(start)+":").encode("utf-8")+line).hexdigest()
-                                        if kind in ("MiningRefined","CollectCargo") else None)
+                                if self.mining_vehicle is not True:self.mining_srv_type=None
+                            # MiningRefined and SRV cargo collection require a
+                            # qualified vehicle; cargo totals never imply output.
+                            nav=self.navigation.system or {}
+                            production=kind in ("MiningRefined","CollectCargo")
+                            valid_vehicle=not production or self.mining_vehicle is not None
+                            if production:
+                                source_id=sha256((newest.name+":"+str(start)+":").encode("utf-8")+line).hexdigest()
+                            else:source_id=None
+                            args=(self.observation.commander,event,nav.get("name",""),nav.get("address",""),
+                                  self.inventory.ship_id,self.mining_vehicle is True,station,self.mining_srv_type,source_id)
+                            if appending and newest==latest and (self._fresh_append or kind=="Shutdown") and not (self.activity and self.activity.gap) and valid_vehicle:
+                                self.mining.observe(*args)
+                            if self.mining_display_qualified:
+                                if (when is None or when>datetime.now(timezone.utc)
+                                        or self.mining_display_at is not None and when<self.mining_display_at
+                                        or self.observation.shutdown_observed):
+                                    self.mining_display_qualified=False
+                                else:
+                                    self.mining_display_at=when
+                                    if valid_vehicle:
+                                        self.mining_display.observe(*args)
+                                        if production and not appending and self.mining_display.session:
+                                            self.mining_display_recovered=self.mining_display.session["id"]
                             self.shadow.observe(self.observation.commander, event)
                             if self.local_intelligence is not None and appending and newest==latest:
                                 # Only newly appended records are live collector inputs.
@@ -827,7 +895,15 @@ class JournalReader:
             now=datetime.now(timezone.utc).timestamp()
             if self.snapshot_preview is not None and not self.activity.gap:
                 self.mining.market_snapshot(self.snapshot_preview.latest.get("market"),now)
-            result["miningSession"]=self.mining.snapshot(hold_from_inventory(self.inventory.snapshot()),now)
+            hold=hold_from_inventory(self.inventory.snapshot())
+            if self.mining_display_qualified and self._caught_up and not (self.activity and self.activity.gap):
+                if self.snapshot_preview is not None and not self.activity.gap:
+                    self.mining_display.market_snapshot(self.snapshot_preview.latest.get("market"),now)
+                result["miningSession"]=self.mining_display.snapshot(hold,now)
+                if (self.mining_display.session and self.mining_display.session["id"]==self.mining_display_recovered):
+                    result["miningSession"]["recoveredFromJournal"]=True
+            else:
+                result["miningSession"]=self.mining.snapshot(hold,now)
         return result
 
 

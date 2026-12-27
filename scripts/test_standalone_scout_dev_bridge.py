@@ -2497,3 +2497,63 @@ with TemporaryDirectory() as tmp:
     finally:
         restarted.close()
 print("Private mothership reading cache survives restart without restoring authority")
+
+# Same-body cockpit flight following an SRV dock uses the same bounded
+# display stability as the Rhino, not the shorter legacy flight lease.
+with TemporaryDirectory() as tmp:
+    folder=Path(tmp);path=folder/"Status.json"
+    now=datetime.now(timezone.utc);loaded=(now-timedelta(seconds=40)).isoformat()
+    docked=(now-timedelta(seconds=2)).isoformat()
+    raw={"event":"Status","timestamp":(now-timedelta(seconds=1)).isoformat(),
+         "Flags":(1<<24)|(1<<21),"BodyName":"Diaba A 1","Latitude":-22.0,"Longitude":-41.0,"Heading":70,"PlanetRadius":1000000}
+    fake_clock=[500.]
+    def put(value):path.write_text(json.dumps(value),encoding="utf-8")
+    put({**raw,"Flags":(1<<26)|(1<<21),"timestamp":loaded,"Heading":20})
+    snap={**surface_snapshot,"hudObservation":{"loadAt":loaded,"dashboardInvalidatedAt":loaded,
+          "surfaceInvalidatedAt":loaded,"epoch":"ship-return","latest":0}}
+    hud=HudBridge(port=0,clock=lambda:fake_clock[0]);url=hud.start()
+    try:
+        hud.publish({**snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+        assert hud_request()[1]["surfaceDisplay"]["heading"]==20
+        # Journal dock invalidates the SRV fix, even if the slow Status
+        # sample is from before docking. The fast reader may reacquire.
+        ship_snap={**snap,"hudObservation":{**snap["hudObservation"],"dashboardInvalidatedAt":docked}}
+        hud.publish({**ship_snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+        assert hud_request()[1]["surfaceDisplay"] is None
+        put(raw)
+        state=hud_request()[1];assert state["surfaceDisplay"]["heading"]==70 and state["surfaceMining"]["heading"]==70
+        for i in range(12):
+            fake_clock[0]+=.1
+            current={**raw,"Heading":70+i,"Latitude":-22.0+i*.01}
+            put(current);hud.publish({**ship_snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+            live=hud_request()[1];assert live["surfaceDisplay"]["heading"]==70+i
+            for gap in ({k:v for k,v in current.items() if k not in ("BodyName","Latitude","Longitude")},
+                        {**current,"Flags":1<<24},None):
+                fake_clock[0]+=.3
+                if gap is None:path.write_text("{")
+                else:put(gap)
+                hud.publish({**ship_snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+                state=hud_request()[1]
+                assert state["surfaceDisplay"]==live["surfaceDisplay"] and state["surfaceMining"] is None,state["surfaceRead"]
+                assert target_projection(state,selection,connected=True,age=0,browser=True)["mining"]["deposit"]["nav"]["relative"] is not None
+        fake_clock[0]+=SURFACE_DISPLAY_GRACE+.01
+        assert hud_request()[1]["surfaceDisplay"] is None
+        put(raw);hud.publish({**ship_snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+        assert hud_request()[1]["surfaceMining"] is not None
+        # Transition into SRV without coordinates cannot reuse ship pose;
+        # explicit departure and contradictory body remain hard clears.
+        for changed in ({**raw,"Flags":1<<26},{**raw,"Flags":(1<<24)|(1<<4)},
+                        {**raw,"BodyName":"Diaba A 2"}):
+            put(raw);hud.publish({**ship_snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+            assert hud_request()[1]["surfaceDisplay"] is not None
+            put(changed);state=hud_request()[1]
+            assert state["surfaceDisplay"] is None and state["surfaceMining"] is None
+        put(raw);hud.publish({**ship_snap,"dashboard":status_snapshot(folder)},surface_directory=folder)
+        fixed=datetime.now(timezone.utc)
+        with patch("hud_bridge.datetime",wraps=datetime) as clock:
+            clock.now.return_value=fixed
+            put({**raw,"timestamp":(fixed+timedelta(seconds=1)).isoformat()})
+            state=hud_request()[1]
+            assert state["surfaceDisplay"] is not None and state["surfaceMining"] is None
+    finally:hud.close()
+print("Flying main-ship surface continuity following Rhino dock, bounded display-only hold and transition/clock guards passed")

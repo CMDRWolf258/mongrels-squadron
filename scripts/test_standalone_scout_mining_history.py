@@ -32,7 +32,7 @@ with TemporaryDirectory() as directory:
         event("LaunchSRV",0,SRVType="mev_rhino",PlayerControlled=True),
         event("MiningRefined",1,Type="monazite",Count=50)))
     reader,first=Desktop.read(None,journal,mining_history_root=prefs)
-    assert first["miningSession"]["status"]=="waiting"
+    assert first["miningSession"]["refinedTons"]==50 and first["miningSession"]["recoveredFromJournal"]
     assert first["miningHistory"]["total"]==0
     assert not (prefs/"mining-history-v1.sqlite3").exists()
     def append(*events,page=0):
@@ -52,7 +52,7 @@ with TemporaryDirectory() as directory:
     assert a["surfaceRefinedTons"]==a["rhinoRefinedTons"]==12 and a["shipRefinedTons"]==0
     assert a["surfacePickupCount"]==4 and a["productionSeconds"]==20 and a["elapsedSeconds"]==30
     assert a["refinedPerHour"] is None
-    assert out["miningSession"]["refinedTons"]==12 and reader.poll()["miningHistory"]==h
+    assert out["miningSession"]["refinedTons"]==62 and reader.poll()["miningHistory"]==h
     # Closing and starting another session within the same journal poll must
     # preserve BOTH checkpoints. A market quote qualifies only at the endpoint.
     out=append(event("Market",40,StationName="Port",MarketID=1,Items=[{"Name":"monazite","SellPrice":4000,"Demand":100}]),
@@ -66,11 +66,11 @@ with TemporaryDirectory() as directory:
     assert rhino["elapsedSeconds"]==63 and rhino["refinedPerHour"]==round(12*3600/63,1)
     assert ship["shipRefinedTons"]==5 and ship["surfaceRefinedTons"]==0 and ship["productionSeconds"]==0
     assert ship["outputValue"] is None and ship["status"]=="active"
-    # Restart does not reconstruct output or add another copy. Prior active
-    # checkpoint recedes to interrupted without claiming an observed end.
+    # Restart reconstructs the read-only display without adding another
+    # archive copy. The prior durable checkpoint still becomes interrupted.
     reopened=JournalReader(journal,mining_history_root=prefs)
     snap=reopened.poll()
-    assert snap["miningSession"]["status"]=="waiting"
+    assert snap["miningSession"]["refinedTons"]==5 and snap["miningSession"]["recoveredFromJournal"]
     assert snap["miningHistory"]["total"]==2
     interrupted=snap["miningHistory"]["rows"][0]
     assert interrupted["id"]==ship["id"] and interrupted["status"]=="interrupted" and interrupted["endedAt"] is None
@@ -78,7 +78,7 @@ with TemporaryDirectory() as directory:
     # Fresh current frame only, no user identifiers from the local database.
     snap["hudCompatibilityReady"]=True
     deck=frame(snap,None,age=1)
-    assert deck["miningHistory"]["total"]==2 and deck["miningLive"] is None
+    assert deck["miningHistory"]["total"]==2 and deck["miningLive"]["shipRefinedTons"]==5
     assert deck["miningHistory"]["insights"]["groups"]["rhino"]["tons"]==12
     assert deck["miningHistory"]["insights"]["groups"]["ship"]["sessions"]==0
     assert b"mining-history-v1.sqlite3" not in encode(deck)
@@ -94,6 +94,7 @@ with TemporaryDirectory() as directory:
     out=append(event("MiningRefined",75,Type="platinum",Count=3))
     assert out["miningHistory"]["total"]==3
     assert out["miningHistory"]["rows"][0]["refinedTons"]==3
+    assert out["miningSession"]["refinedTons"]==8
     assert out["miningHistory"]["rows"][1]["status"]=="interrupted"
     # Gap retirement must checkpoint even though the resulting frame is not
     # eligible for live mining or a complete journal identity.

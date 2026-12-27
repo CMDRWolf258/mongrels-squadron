@@ -364,4 +364,5 @@ def project_live(value):
         else:hold={"used":used,"capacity":capacity,"free":free}
     else:hold=None
     if not hold or surface or value.get("surfacePickups"):fill=None
-    return {"shipRefinedTons":ship,"surfaceRefinedTons":surface,"fillSeconds":fill,"hold":hold}
+    return {"shipRefinedTons":ship,"surfaceRefinedTons":surface,"fillSeconds":fill,"hold":hold,
+            **({"recoveredFromJournal":True} if value.get("recoveredFromJournal") is True else {})}
