@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sys
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "standalone" / "scout"))
@@ -105,7 +105,7 @@ def verify_states(page, data):
     # Routine details are available on demand; unchanged heartbeats don't
     # rebuild cards or lose focus or disclosure state.
     page.locator("#service-details summary").click()
-    assert page.locator("#service-details-grid .card").count() == 8
+    expect(page.locator("#service-details-grid .card")).to_have_count(8)
     assert "overlay rendering not verified" in page.locator("#service-details-grid").inner_text()
     page.evaluate("""() => {
       window.oldFuel=document.querySelector('#telemetry .dial');
@@ -208,6 +208,7 @@ def main():
             assert item["after"]["scrollWidth"] <= item["after"]["viewport"] + 2, item
             assert page.locator("#services .service-cell").count() == 8
             assert page.locator(".instrument-panel").bounding_box()["y"] < size[1], item
+            assert item["after"]["flight"]["y"] < item["after"]["services"]["y"], item
             if args.baseline and item["before"]["services"]["y"] > item["before"]["flight"]["y"]:
                 assert item["after"]["services"]["h"] < item["before"]["services"]["h"], item
             # Long real service states plus long identities and an active

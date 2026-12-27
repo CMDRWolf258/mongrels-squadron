@@ -354,7 +354,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .service-cell .status{font-size:13px;line-height:1.2;overflow-wrap:anywhere}
 .service-cell .status:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:2px}
 .service-cell[data-tone=warn]{border-color:var(--warn)}
-#service-alerts{display:grid;gap:4px;margin-top:7px}
+#service-alerts{display:grid;gap:4px;margin:8px 0 12px;padding:8px 12px;border:1px solid var(--warn);border-radius:6px;background:var(--panel)}
 #service-alerts:empty{display:none}
 .service-alert{font-size:12px;color:var(--warn);line-height:1.35;overflow-wrap:anywhere}
 #service-details{margin-top:8px;font-size:12px;color:var(--muted)}
@@ -374,11 +374,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
 <section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong></div></div></div>
 <div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div>
-<section class="readiness" aria-labelledby="readiness-title">
-  <div class="readiness-head"><h2 id="readiness-title">Operations readiness</h2></div>
-  <div id="services" aria-label="Service states"></div><div id="service-alerts" role="status"></div>
-  <details id="service-details"><summary>Service details</summary><div id="service-details-grid"></div></details>
-</section>
+<div id="service-alerts" role="status"></div>
 <div class="command-layout"><article class="instrument-panel"><div class="eyebrow">Flight instruments</div><div class="grid" id="telemetry"></div></article>
 <article class="tactical"><div class="eyebrow">Local navigation</div>
 <div class="tactical-toolbar"><div class="tactical-tools" aria-label="Map view"><button type="button" id="navmap-auto" aria-pressed="true">Auto</button><button type="button" id="navmap-local" aria-pressed="false">Local</button><button type="button" id="navmap-route" aria-pressed="false">Route</button><button type="button" id="navmap-overview" aria-pressed="false">Overview</button></div>
@@ -396,6 +392,11 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <div class="map-detail" id="navmap-overview-summary" hidden><div><span class="muted">Destination</span><strong id="navmap-destination">—</strong></div><div><strong id="navmap-overview-left" class="map-distance">—</strong><div class="muted" id="navmap-overview-total">—</div></div></div>
 <div class="map-metrics" id="navmap-metrics" hidden><div><strong id="navmap-next-distance">—</strong><span>Next plotted leg</span></div><div><strong id="navmap-remaining-distance">—</strong><span>Remaining distance</span></div><div><strong id="navmap-progress">—</strong><span>Jumps completed</span><div class="map-progress" role="progressbar" id="navmap-progress-bar" aria-label="Route completion" aria-valuemin="0" aria-valuemax="100"><i></i></div></div></div>
 <div class="tactical-info"><div><span class="muted">Observed system</span><strong id="tactical-system">—</strong></div><div><span class="muted">Galactic XYZ (LY)</span><strong id="tactical-coords">—</strong></div><div><span class="muted">In-game FSD target</span><strong id="tactical-target">—</strong></div><div><span class="muted">Target star class</span><strong id="tactical-class">—</strong></div><div><span class="muted">Remaining game jumps</span><strong id="tactical-jumps">—</strong></div></div></article></div>
+<section class="readiness" aria-labelledby="readiness-title">
+  <div class="readiness-head"><h2 id="readiness-title">Operations readiness</h2></div>
+  <div id="services" aria-label="Service states"></div>
+  <details id="service-details"><summary>Service details</summary><div id="service-details-grid"></div></details>
+</section>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><div class="eyebrow">Squadron operations / Read-only</div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 <section id="flight-briefing" class="flight-shell hidden">
