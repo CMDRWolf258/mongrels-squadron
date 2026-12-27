@@ -53,6 +53,9 @@ with TemporaryDirectory() as directory:
     assert view["system"] == "Diaba" and view["cargo"] == "5 / 395 t"
     assert "unverified" in view["status"]
     assert display_snapshot({**snap,"unread":True})["status"].startswith("Recovering")
+    assert display_snapshot({**snap,"unread":True,"liveAppendCatchup":True})["status"]=="Finishing live journal append…"
+    assert display_snapshot({**snap,"unread":True,"journalClock":"waiting"})["status"]=="Waiting for journal clock to catch up…"
+    assert display_snapshot({**snap,"unread":True,"journalClock":"ahead"})["status"]=="Journal ahead of Windows clock"
     with journal.open("a",encoding="utf-8") as stream:
         stream.write(event("Shutdown"))
     same, snap = Desktop.read(reader,root)

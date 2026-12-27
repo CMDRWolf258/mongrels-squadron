@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
-from time import monotonic
+from time import monotonic, sleep
 from datetime import datetime, timezone
 from inventory import ShipInventory
 from shadow_intelligence import ShadowIntelligence
@@ -31,6 +31,8 @@ MAX_REPLAY_PARTS = 16
 MAX_PRIOR_BYTES = 64 * 1024 * 1024
 MAX_CLI_POLLS = 64
 MAX_CLOCK_WAIT = 30
+LIVE_APPEND_SETTLE_SECONDS = .4
+LIVE_APPEND_SETTLE_DELAYS = (.05, .10, .20)
 MAX_RESTART_HEADER_WAIT = 120
 CLEAN_HEADER_PENDING = object()
 JOURNAL_NAME = re.compile(r"Journal\.\d{4}-\d{2}-\d{2}T\d{6}\.\d+\.log\Z", re.I)
@@ -400,8 +402,25 @@ class JournalReader:
             return self.path
         return parts[parts.index(self.path) + 1]
 
-    def poll(self, mining_page=0) -> dict:
+    def poll(self, mining_page=0, *, settle_live_append=False) -> dict:
         result=self._poll()
+        if settle_live_append:
+            # A live writer may still be finishing the exact same journal
+            # tail (or its timestamp may be fractionally ahead). Give the
+            # normal reader a short, bounded chance to finish before the GUI
+            # publishes an unqualified snapshot. Never skip bytes, accept
+            # future timestamps, renew stale state or relax reporting gates.
+            # Only the existing, qualified live-append path can retry. Real
+            # replacement, replay, shutdown, clock block or gaps still stop.
+            deadline=monotonic()+LIVE_APPEND_SETTLE_SECONDS
+            for delay in LIVE_APPEND_SETTLE_DELAYS:
+                if result.get("liveAppendCatchup") is not True:
+                    break
+                remaining=deadline-monotonic()
+                if remaining<=0:
+                    break
+                sleep(min(delay,remaining))
+                result=self._poll()
         if self.mining_history is not None:
             self.mining.retire()
             current=self.mining.session or {}

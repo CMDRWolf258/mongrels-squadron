@@ -506,6 +506,20 @@ with TemporaryDirectory() as directory:
         surveyor.ledger.apply.assert_called_once()
         assert cap.offset==reader.offset
         reader.poll();surveyor.ledger.apply.assert_called_once()
+        # Desktop settling may wait briefly for a future-dated tail; the
+        # capture consumes it only after the original timestamp qualifies.
+        ahead=row("Cargo",when=wall[0]+timedelta(milliseconds=80),Vessel="Ship",Count=0,Inventory=[])
+        append(ahead)
+        prior=reader.offset
+        def clock_settle(delay):
+            assert reader.offset==prior==cap.offset
+            assert reader._clock_wait is not None
+            wall[0]+=timedelta(milliseconds=120)
+        with patch("journal_reader.sleep",side_effect=clock_settle) as slept:
+            result=reader.poll(settle_live_append=True)
+        slept.assert_called_once()
+        assert result["journalClock"] is None and reader.reporting_evidence(result,now=wall[0])
+        assert cap.active and cap.offset==reader.offset==prior+len(ahead)
         # Large clock violations remain a blocker; no future bounty is sent,
         # and no legitimate writer learns authority from the clock adjustment.
         append(row("Bounty",when=wall[0]+timedelta(seconds=90),TotalReward=999))

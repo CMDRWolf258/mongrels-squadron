@@ -41,7 +41,10 @@ def display_snapshot(snapshot):
     ship = inv.get("ship") or {}
     cargo = inv.get("cargo")
     pending = snapshot.get("unread")
-    state = ("Recovering historical journal…" if pending else
+    state = ("Journal ahead of Windows clock" if snapshot.get("journalClock")=="ahead" else
+             "Waiting for journal clock to catch up…" if snapshot.get("journalClock")=="waiting" else
+             "Finishing live journal append…" if pending and snapshot.get("liveAppendCatchup") is True else
+             "Recovering historical journal…" if pending else
              "Shutdown recorded · historical" if obs.get("shutdown_observed") else
              "Journal read · live game unverified")
     ship_name = ship.get("ShipName") or display_game_label("ship",ship.get("type") or obs.get("ship")) or "Unknown"
@@ -810,7 +813,7 @@ class Desktop:
                             and capture.transport.owner_key==mission_restore.get("ownerKey")):
                         reader.cargo_missions.restore(mission_restore.get("missions",[]))
             reader.local_intelligence=intelligence
-            snapshot = reader.poll(mining_page) if mining_history_root is not None else reader.poll()
+            snapshot = reader.poll(mining_page if mining_history_root is not None else 0,settle_live_append=True)
             if surveyor_command is not None:
                 context,action,value,response=surveyor_command
                 if response.set_running_or_notify_cancel():
