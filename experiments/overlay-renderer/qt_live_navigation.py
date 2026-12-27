@@ -190,6 +190,9 @@ def main():
         logistics=LogisticsPanel(root,profile,area,box,report,shutdown,slots=2,slot=1,placement=placement("logistics"))
     if inventory_enabled:
         from qt_live_cargo_mining import CargoPanel,MiningSessionPanel
+        if unified and studio_profile=="onfoot":
+            from qt_live_backpack import BackpackPanel
+            CargoPanel=BackpackPanel
         inventory=[cls(root,profile,area,box,report,shutdown,slots=3,slot=i,placement=placement(key))
                    for i,(key,cls) in enumerate((("cargo",CargoPanel),("miningSession",MiningSessionPanel)),1) if enabled(key)]
     if operations_enabled:

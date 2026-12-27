@@ -47,6 +47,7 @@ def instrument_html(root,kind):
 
 def projection(frame,kind):
     d=frame.get(kind)
+    if kind=="cargo" and isinstance(d,dict) and d.get("mode")=="FOOT":d=None
     return {"schema":1,"connected":True,kind:d} if frame.get("connected") is True and isinstance(d,dict) else {"schema":1,"connected":False}
 
 def qty(value,suffix=""):

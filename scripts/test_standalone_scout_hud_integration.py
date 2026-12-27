@@ -595,12 +595,65 @@ with TemporaryDirectory() as temp:
         replay=reader.poll()["activeFootLoadout"]
         assert replay["name"]=="Settlement operations" and replay["weapons"][0]["slot"]=="Secondary"
         assert JournalReader(journal_root).poll()["activeFootLoadout"]==replay
-        append_foot(4,"Shutdown")
-        assert reader.poll()["activeFootLoadout"] is None
+        # Current backpack is independently verified; locker-only quantities
+        # and mission IDs never cross the regular compatibility projection.
+        empty={"Components":[],"Items":[],"Data":[],"Consumables":[]}
+        append_foot(4,"ShipLocker",**{**empty,"Components":[{"Name":"graphene","Count":345},
+             {"Name":"lockerprivate","Name_Localised":"Private locker row","Count":99}]})
+        append_foot(5,"Backpack",**{**empty,"Components":[{"Name":"graphene","Count":2}],
+             "Items":[{"Name":"buildingschematic","Count":1,"MissionID":987654321234}],
+             "Data":[{"Name":"accidentlogs","Count":3}],"Consumables":[{"Name":"energycell","Count":4}]})
+        inventory=reader.poll()["odysseyInventory"]
+        assert inventory["backpack"]["status"]=="ready"
+        current["odysseyInventory"]=inventory
+        backpack=project_state(current,"foot-parity")["footBackpack"]
+        assert backpack["totals"]==[
+            {"category":"asset","count":2,"missionCount":0},{"category":"good","count":1,"missionCount":1},
+            {"category":"data","count":3,"missionCount":0},{"category":"consumable","count":4,"missionCount":0}]
+        assert backpack["items"][0]["name"]=="Building Schematic"
+        assert all(not token in json.dumps(backpack) for token in ("Private locker row","987654321234","locker","MissionID"))
+        assert "footBackpack" not in json.dumps(project(current)) and "odysseyInventory" not in json.dumps(project(current))
+        assert "odysseyInventory" not in project_state(current,"foot-parity")
+        from hud_bridge import HudBridge
+        from urllib.request import urlopen
+        backpack_bridge=HudBridge(port=0);url=backpack_bridge.start()
+        try:
+            backpack_bridge.publish(current)
+            with urlopen(url+"/v1/state",timeout=2) as reply:compatibility=json.load(reply)
+            assert compatibility["footBackpack"]==backpack and "odysseyInventory" not in compatibility
+            assert "Private locker row" not in json.dumps(compatibility)
+        finally:backpack_bridge.close()
+        append_foot(6,"BackpackChange",Added=[{"Name":"graphene","Count":2,"Category":"Component"}],Removed=[{"Name":"energycell","Count":1,"Category":"Consumable"}])
+        delta=reader.poll()["odysseyInventory"];current["odysseyInventory"]=delta
+        changed=project_state(current,"foot-parity")["footBackpack"]
+        assert changed["totals"][0]["count"]==4 and changed["totals"][3]["count"]==3
+        assert JournalReader(journal_root).poll()["odysseyInventory"]==delta
+        # Untrusted metadata and totals are unavailable, never zero.
+        for bad in ({**delta,"backpack":{**delta["backpack"],"status":"review"}},
+                    {**delta,"backpack":{**delta["backpack"],"updatedAt":"2000-01-01T00:00:00Z"}},
+                    {**delta,"backpack":{**delta["backpack"],"updatedAt":(now+timedelta(seconds=5)).isoformat()}},
+                    {**delta,"rows":[{**delta["rows"][0],"backpack":True}]},
+                    {**delta,"rows":[delta["rows"][0],delta["rows"][0]]}):
+            assert project_state({**current,"odysseyInventory":bad},"foot-parity")["footBackpack"] is None
+        # Oversized display list remains bounded; totals still represent every entry.
+        many=[{"key":"asset_"+str(i),"category":"asset","name":"Asset "+str(i),"backpack":i+1,"backpackMission":0} for i in range(20)]
+        bounded=project_state({**current,"odysseyInventory":{**delta,"rows":many}},"foot-parity")["footBackpack"]
+        assert bounded["totals"][0]["count"]==210 and len(bounded["items"])==12 and bounded["itemsOmitted"]==8
+        append_foot(7,"Died")
+        current["odysseyInventory"]=reader.poll()["odysseyInventory"]
+        assert project_state(current,"foot-parity")["footBackpack"] is None
+        append_foot(8,"Backpack",**empty)
+        current["odysseyInventory"]=reader.poll()["odysseyInventory"]
+        confirmed_empty=project_state(current,"foot-parity")["footBackpack"]
+        assert confirmed_empty["items"]==[] and all(r["count"]==0 for r in confirmed_empty["totals"])
+        append_foot(9,"Shutdown")
+        assert reader.poll()["activeFootLoadout"] is None and reader.poll()["odysseyInventory"] is None
     current["dashboard"]["Flags2"]=0
     current["dashboard"]["Flags"]=1<<24
     assert "onFootStatus" not in project_state(current,"foot-parity")["status"]
     assert project_state(current,"foot-parity")["footEquipment"] is None
+    assert project_state(current,"foot-parity")["footBackpack"] is None
+print("On-foot backpack: actual inventory replay, mission counts, independent locker privacy, bounded totals, unknown/empty distinction, death and shutdown passed")
 print("On-foot observed health, oxygen, temperature, gravity and weapon; malformed readings, unknown values and context/age fences passed")
 
 

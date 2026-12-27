@@ -24,9 +24,7 @@ The 196 factual resource IDs/names are pinned to EDCD FDevIDs revision
 No capacity per item or engineering recipe is inferred.
 
 Read-only loopback `/v1/odyssey-materials` and paired HUD
-`/api/odyssey-inventory` are session-scoped. No inventory is added to
-regular state, squad reporting, development bridge, provider requests,
-or overlay frames. Hidden modules do not request the inventory. Mission IDs
+`/api/odyssey-inventory` are session-scoped. The full inventory is not added to regular state, squad reporting, development bridge, provider requests or overlay frames. The Advanced On-foot Backpack overlay has a separate bounded, current-session, backpack-only display projection (see [On-foot Backpack](on-foot-backpack-2026-12-27.md)); the Ship Locker remains private to the existing local inventory endpoint. Hidden Data Display modules do not request the full inventory. The new overlay uses the existing local snapshot, without extra requests. Mission IDs
 are not included in the view. Quantities shown while awaiting refresh are
 last confirmed and must not be used as current engineering availability.
 

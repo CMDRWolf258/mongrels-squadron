@@ -5,6 +5,7 @@ from logistics_frame import display_label
 from commodity_labels import commodity_display
 from survey_frame import observed_time
 from mining_frame import number
+from backpack_frame import sanitize_backpack
 
 MAX_ROWS=12
 MAX_COUNT=10**9
@@ -41,6 +42,7 @@ def clean_hold(value):
 
 def sanitize_cargo(value,connected):
     row=mapping(value)
+    if row.get("mode")=="FOOT":return sanitize_backpack(row,connected)
     if connected is not True or row.get("verifiedShipHold") is not True: return None
     hold=clean_hold(row)
     if hold is None: return None
@@ -126,7 +128,7 @@ def cargo_mining_frame(snapshot,*,connected,age,now=None):
             and retained.get("lastObserved") is True and retained.get("used")==cargo.get("used")):
         cargo=retained
     stamp=observed_time(cargo.get("updatedAt"))
-    if cargo.get("vessel")=="Ship" and stamp is not None and stamp<=now:
+    if cargo.get("vessel")=="Ship" and cargo.get("mode")!="FOOT" and stamp is not None and stamp<=now:
         clean=sanitize_cargo({**cargo,"verifiedShipHold":True},True)
         if clean is not None: frame["cargo"]=clean
     session=mapping(snapshot.get("miningSession"))
