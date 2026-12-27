@@ -276,7 +276,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .eng-pager{margin-top:12px}
 .eng-combined-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px;margin:12px 0}
 #engineering-page .eng-combined-choice{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:4px;padding:9px;min-width:0;color:var(--text);cursor:pointer}
-.eng-combined-choice input{flex:none}.eng-combined-choice span{min-width:0;overflow-wrap:anywhere}.eng-combined-choice small{display:block;color:var(--muted);margin-top:3px}
+.eng-combined-route{margin-top:20px;border-top:1px solid var(--line);padding-top:15px}.eng-combined-route-stops{max-height:340px;overflow:auto}.eng-combined-choice input{flex:none}.eng-combined-choice span{min-width:0;overflow-wrap:anywhere}.eng-combined-choice small{display:block;color:var(--muted);margin-top:3px}
 @media(max-width:890px){.eng-columns{grid-template-columns:1fr}.eng-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .eng-assignments{margin-top:12px;min-width:0}
 .eng-route{margin-top:12px;min-width:0}
@@ -472,6 +472,18 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
     <div class="eng-summary" id="eng-combined-summary"></div><p class="muted" id="eng-combined-stock"></p>
     <div class="eng-table-wrap"><table class="eng-table"><thead><tr><th>Material</th><th>Required</th><th>Owned</th><th>Missing</th></tr></thead><tbody id="eng-combined-materials"></tbody></table></div>
     <div class="eng-pager"><span id="eng-combined-page" class="muted"></span><div class="eng-actions"><button class="action" id="eng-combined-prev" type="button">Previous</button><button class="action" id="eng-combined-next" type="button">Next</button></div></div>
+    <section class="eng-combined-route">
+     <div class="eng-route-head"><h2>Combined engineer itinerary</h2><div class="eng-actions"><button class="action" id="eng-combined-route-preview" type="button">Preview itinerary</button><button class="action" id="eng-combined-route-activate" type="button" disabled>Activate itinerary</button></div></div>
+     <label>Travel preference<select class="select" id="eng-combined-route-preference"><option value="local">Prefer nearby region</option><option value="all">Consider all regions</option></select></label>
+     <p class="muted" id="eng-combined-route-status" role="status"></p>
+     <p class="muted">Workshop order only. Ship and module transport, refitting and ship changes are not included. Confirm each target is available before visiting.</p>
+     <div id="eng-combined-route-detail" class="hidden">
+      <div class="eng-summary" id="eng-combined-route-summary"></div>
+      <div class="eng-combined-route-stops" id="eng-combined-route-stops"></div>
+      <h3>Workshop tasks &amp; other work</h3><div id="eng-combined-route-jobs"></div>
+      <div class="eng-pager"><span id="eng-combined-route-page" class="muted"></span><div class="eng-actions"><button class="action" id="eng-combined-route-prev" type="button">Previous tasks</button><button class="action" id="eng-combined-route-next" type="button">Next tasks</button></div></div>
+     </div>
+    </section>
    </div>
   </article>
   <article class="card eng-trip hidden" id="eng-ship">
@@ -1601,7 +1613,7 @@ async function engSend(kind,extra={}){
  const api=window.pywebview?.api,view=engModel(),navigation=kind==="open"||kind==="close";
  if(!api?.engineering_request||(!navigation&&(!engReady()||engPending)))return;
  const sequence=++engSeq,request={kind,sequence,...extra};
- if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),kind==="route"?"Planning itinerary…":kind==="ship_preview"?"Reading build…":"Saving request…");}
+ if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),(kind==="route"||kind==="combined_route")?"Planning itinerary…":kind==="ship_preview"?"Reading build…":"Saving request…");}
  try{
   const accepted=await api.engineering_request(request);
   if(!accepted&&!navigation&&engPending?.sequence===sequence){engPending=null;text($("eng-feedback"),"Request not accepted. Review and try again.")}
@@ -1795,6 +1807,11 @@ function tripReason(reason){return reason?reason.split(" · ").map(x=>engTripRea
 function tripSend(kind,extra={}){
  const t=engModel()?.trip;if(t?.id)engSend(kind,{trip:t.id,tripRevision:t.revision,...extra});
 }
+function engSourceLabel(j){
+ if(!j.source)return "";
+ const ship=j.shipState==="manual"?"Ship identity unbound":j.shipState==="other"?"Ship #"+j.ship+" · switch ship / transfer module":j.shipState==="unverified"?"Ship #"+j.ship+" · current ship unverified":j.shipState==="current"?"Ship #"+j.ship+" · currently observed ship":"";
+ return j.source+(ship?" · "+ship:"");
+}
 function drawEngineeringTrip(view){
  const t=view.trip,host=$("eng-trip"),active=!!t&&t.status!=="none";
  host.classList.toggle("hidden",!active);
@@ -1810,6 +1827,7 @@ function drawEngineeringTrip(view){
  for(const el of [summary,next,stops,jobs,materials])el.replaceChildren();
  text($("eng-trip-title"),t.name||"Engineering itinerary");
  text($("eng-trip-status"),t.status==="storage_error"?"Saved itinerary could not be read. No progress has been overwritten.":t.trackingReview?"Previously credited engineering changed. Return to the wishlist and re-preview the itinerary before continuing.":t.status==="complete"?"All planned units confirmed complete.":t.status==="remaining"?"No additional scheduled stops. Review unfinished, skipped or vendor work.":"Itinerary saved locally. Workshop order remains fixed as you travel.");
+ if(t.sourceCount)text($("eng-trip-status"),$("eng-trip-status").textContent+" · "+t.sourceCount+" selected wishlists. Workshop order excludes ship and module transport.");
  if(t.trackingLastVerified)text($("eng-trip-status"),$("eng-trip-status").textContent+" · "+t.trackingLastVerified+" tracked items using last verified ship observations.");
  if(!valid){text($("eng-trip-page"),"");return}
  for(const [name,value,cls] of [["Upgrades confirmed",t.unitsDone+" / "+t.unitsTotal,""],["Workshops complete",t.stopsDone+" / "+t.stopsTotal,""],["Visits observed",t.visitsDone,""],["Material shortages",t.shortageCount,t.shortageCount?"eng-short":""]]){
@@ -1818,7 +1836,10 @@ function drawEngineeringTrip(view){
  if(n){const box=node("section","eng-route-stop"),detail=node("div","");
   detail.append(node("h3","",n.engineer),node("p","eng-route-system",n.system+" · "+n.station),
      node("p",n.docked?"eng-covered":"muted",n.docked?"Docked at workshop":n.distanceLy===null?"Distance unverified":n.distanceLy.toLocaleString(undefined,{maximumFractionDigits:2})+" ly straight-line"));
-  for(const j of n.jobs)detail.append(node("p","",j.item+" — "+j.work+" · "+(j.quantity-j.completed)+" remaining"));
+  for(const j of n.jobs){
+   detail.append(node("p","",j.item+" — "+j.work+" · "+(j.quantity-j.completed)+" remaining"));
+   if(j.source)detail.append(node("p",j.shipState==="other"||j.shipState==="unverified"?"eng-short":"muted",engSourceLabel(j)))
+  }
   if(n.jobCount>n.jobs.length)detail.append(node("p","muted","+"+(n.jobCount-n.jobs.length)+" additional tasks"));
   box.append(node("span","eng-route-number",n.index+1),detail);next.append(box)
  }
@@ -1827,6 +1848,7 @@ function drawEngineeringTrip(view){
   if(stop.skipped){const b=node("button","action","Restore");b.type="button";b.onclick=()=>tripSend("trip_restore",{stop:stop.index});line.append(b)}stops.append(line)}
  for(const j of t.jobs){const line=node("div","eng-trip-job"),detail=node("div",""),buttons=node("div","eng-trip-progress");
   detail.append(node("strong","",j.item+" — "+j.work),node("p","muted",j.stop===null?(tripReason(j.reason)||"Unassigned"):"Visit "+(j.stop+1)+(j.reason?" · "+tripReason(j.reason):"")));
+  if(j.source)detail.append(node("p",j.shipState==="other"||j.shipState==="unverified"?"eng-short":"muted",engSourceLabel(j)));
   buttons.append(node("span",j.completed===j.quantity?"eng-covered":"",j.completed+" / "+j.quantity));
   if(j.tracking)detail.append(node("p",j.completed===j.quantity&&j.tracking==="live"?"eng-covered":"muted",(j.tracking==="live"?"Journal verified":"Last verified ship observation")+(j.verifiedGrade===undefined?"":" · Completed G"+j.verifiedGrade)));
   if(!j.tracking)for(const [label,done] of [["Undo",Math.max(0,j.completed-1)],["+1",Math.min(j.quantity,j.completed+1)],["Complete",j.quantity]]){
@@ -1948,8 +1970,60 @@ function drawEngineeringShip(view){
  text($("eng-ship-page"),s.total?((s.page*16+1)+"–"+Math.min(s.total,(s.page+1)*16)+" / "+s.total):"No module rows");
 }
 let engCombinedDraft=null,engCombinedApplied="",engCombinedChoicesSig="",engCombinedResultsSig="";
+let engCombinedRouteSig="",engCombinedRouteToken=null;
+function clearCombinedRoute(){
+ engCombinedRouteSig="";engCombinedRouteToken=null;engSet("eng-combined-route-preference","local");
+ for(const id of ["eng-combined-route-summary","eng-combined-route-stops","eng-combined-route-jobs"])$(id).replaceChildren();
+ for(const id of ["eng-combined-route-status","eng-combined-route-page"])text($(id),"");
+ $("eng-combined-route-detail").classList.add("hidden");
+}
+function drawCombinedRoute(view,show){
+ const c=view.combined,r=c.itinerary,button=$("eng-combined-route-preview"),activate=$("eng-combined-route-activate"),pref=$("eng-combined-route-preference");
+ if(!show){clearCombinedRoute();button.disabled=activate.disabled=true;return}
+ if(r?.previewId&&engCombinedRouteToken!==r.previewId){engCombinedRouteToken=r.previewId;pref.value=r.preference}
+ if(!r)engCombinedRouteToken=null;
+ const changed=!!r&&pref.value!==r.preference;
+ button.disabled=!c.remaining||!!engPending;pref.disabled=!!engPending;
+ text(button,r?"Recalculate itinerary":"Preview itinerary");
+ text(activate,view.trip?.id?"Replace itinerary":"Activate itinerary");
+ activate.disabled=!r?.previewId||r.stale||changed||!["preview","no_visits"].includes(r.status)||!!engPending||view.trip?.status==="storage_error"||!c.remaining;
+ $("eng-combined-route-detail").classList.toggle("hidden",!r);
+ const status=$("eng-combined-route-status");
+ if(!r)text(status,c.remaining?"Preview the selected remaining work from your current system. Existing manual engineer choices are retained.":"No remaining upgrades to route.");
+ else if(r.stale||changed)text(status,"Preview out of date — selection, work, location, access or travel preference changed. Recalculate before activating.");
+ else if(r.status==="no_position")text(status,"Waiting for observed system coordinates. Recalculate after Scout receives a valid location.");
+ else if(r.status==="no_visits")text(status,"No engineer visits available. Review vendor work and deferred tasks.");
+ else text(status,"From "+r.origin+" · "+(r.preference==="local"&&r.nearby?"Nearby region preferred: "+r.nearby+". ":"All regions considered. ")+(r.coverExact?"Minimum workshop count for eligible choices.":"Bounded workshop search.")+" "+(r.orderExact?"Shortest open order for selected workshops.":"Heuristic or dependency-resolving order.")+" Straight-line LY, not a jump plot.");
+ status.classList.toggle("eng-short",!!r&&(r.stale||changed||r.status==="no_position"));
+ $("eng-combined-route-prev").disabled=!r||r.page===0||!!engPending;$("eng-combined-route-next").disabled=!r||!r.more||!!engPending;
+ text($("eng-combined-route-page"),r?.total?((r.page*12+1)+"–"+Math.min(r.total,(r.page+1)*12)+" / "+r.total):"No tasks");
+ const sig=JSON.stringify([view.scope,r]);if(sig===engCombinedRouteSig)return;engCombinedRouteSig=sig;
+ const summary=$("eng-combined-route-summary"),stops=$("eng-combined-route-stops"),jobs=$("eng-combined-route-jobs");
+ for(const el of [summary,stops,jobs])el.replaceChildren();
+ if(!r)return;
+ for(const [name,value,cls] of [["Workshops",r.workshops,""],["Visits",r.stops.length,""],["Estimated distance",r.distanceLy===null?"—":r.distanceLy.toLocaleString(undefined,{maximumFractionDigits:2})+" ly",""],["Review tasks",r.review,r.review?"eng-short":"eng-covered"]]){
+  const box=node("div","eng-metric");box.append(node("span","muted",name),node("strong",cls,value));summary.append(box)
+ }
+ const directory=engCatalogue?.engineers||{};
+ for(const s of r.stops){
+  const e=directory[String(s.engineer)];if(!e)continue;
+  const line=node("section","eng-route-stop"),detail=node("div","");
+  line.append(node("span","eng-route-number",s.index+1),detail);
+  detail.append(node("h3","",e.name),node("p","eng-route-system",e.system+" · "+e.station),
+    node("p","muted",s.count+" tasks · "+s.legLy.toLocaleString(undefined,{maximumFractionDigits:2})+" ly from previous location"));stops.append(line)
+ }
+ if(r.vendors||r.deferred)stops.append(node("p","muted",r.vendors+" vendor tasks · "+r.deferred+" deferred tasks"));
+ for(const j of r.jobs){
+  const line=node("div","eng-trip-job"),detail=node("div","");
+  const workshop=j.stop===null?(j.reason==="vendor"?"Pioneer Supplies":j.reason==="no_position"?"Waiting for starting position":engRouteReasons[j.reason]||"Review required"):"Visit "+(j.stop+1)+" · "+(directory[String(r.stops[j.stop]?.engineer)]?.name||"Workshop");
+  detail.append(node("strong","",j.item+" — "+j.work+" · ×"+j.quantity),node("p","muted",workshop),node("p",j.shipState==="other"||j.shipState==="unverified"?"eng-short":"muted",engSourceLabel(j)));
+  if(j.flags.length)detail.append(node("p","eng-short",j.flags.map(f=>engRouteFlags[f]||"Review required").join(" · ")));
+  line.append(detail);jobs.append(line)
+ }
+}
+
 function clearEngineeringCombined(){
- engCombinedDraft=null;engCombinedApplied=engCombinedChoicesSig=engCombinedResultsSig="";
+ clearCombinedRoute();engCombinedDraft=null;engCombinedApplied=engCombinedChoicesSig=engCombinedResultsSig="";
  for(const id of ["eng-combined-choices","eng-combined-conflicts","eng-combined-summary","eng-combined-materials"])$(id).replaceChildren();
  for(const id of ["eng-combined-state","eng-combined-stock","eng-combined-page"])text($(id),"");
  $("eng-combined-results").classList.add("hidden");$("eng-combined").classList.add("hidden");
@@ -2002,6 +2076,7 @@ function drawEngineeringCombined(view){
  text($("eng-combined-stock"),show?"Qualified ship inventory and unbound Ship Locker + Backpack stock. — means unknown. "+(c.merc?"Merc Coins needed: "+c.merc.toLocaleString()+" (balance not compared).":""):"");
  text($("eng-combined-page"),show?(c.total?((c.page*40+1)+"–"+Math.min(c.total,(c.page+1)*40)+" / "+c.total):"No remaining material requirements"):"");
  $("eng-combined-prev").disabled=!show||c.page===0||!!engPending;$("eng-combined-next").disabled=!show||!c.more||!!engPending;
+ drawCombinedRoute(view,show);
 }
 function engClear(){
  if(engScope!==null){clearEngineeringCombined();engScope=null;engPlan=null;engPending=null;engListSig=engRowsSig=engPlansSig=engAssignSig=engDirSig=engRouteSig=engTripSig=engShipSig=engSavedShipSig=engFleetSig="";$("eng-ship-fleet").replaceChildren();text($("eng-ship-fleet-count"),"");text($("eng-ship-fleet-status"),"");text($("eng-ship-fleet-recovery"),"");$("eng-ship-saved").replaceChildren();text($("eng-ship-library-count"),"");text($("eng-ship-library-error"),"");$("eng-ship").classList.add("hidden");$("eng-ship-summary").replaceChildren();$("eng-ship-rows").replaceChildren();$("eng-ship-compare").checked=false;for(const id of ["eng-ship-current","eng-ship-note","eng-ship-page"])text($(id),"");text($("eng-ship-title"),"Current ship & build import");$("eng-trip").classList.add("hidden");for(const id of ["eng-trip-summary","eng-trip-next","eng-trip-stop-list","eng-trip-jobs","eng-trip-materials"])$(id).replaceChildren();for(const id of ["eng-trip-title","eng-trip-status","eng-trip-page"])text($(id),"");for(const id of ["eng-route-summary","eng-route-stops","eng-route-vendors","eng-route-deferred"])$(id).replaceChildren();text($("eng-route-status"),"");engSet("eng-route-preference","local");$("eng-assignment-rows").replaceChildren();$("eng-assignment-summary").replaceChildren();$("eng-directory-rows").replaceChildren();engSet("eng-dir-query","");engSet("eng-dir-filter","all");for(const id of ["eng-access-note","eng-dir-count"])text($(id),"");$("eng-items").replaceChildren();$("eng-materials").replaceChildren();$("eng-summary").replaceChildren();$("eng-plans").replaceChildren();engSet("eng-name","");for(const id of ["eng-feedback","eng-list-title","eng-list-count","eng-stock-note","eng-page-count"])text($(id),"");engResetEditor();}
@@ -2068,6 +2143,16 @@ $("eng-combined-none").onclick=()=>{engCombinedDraft=new Set();drawEngineeringCo
 $("eng-combined-apply").onclick=()=>{const v=engModel();if(v?.combined&&engCombinedDraft)engSend("combined_select",{plans:v.combined.plans.filter(p=>engCombinedDraft.has(p.id)).map(p=>p.id)})};
 $("eng-combined-prev").onclick=()=>engSend("combined_page",{page:engModel().combined.page-1});
 $("eng-combined-next").onclick=()=>engSend("combined_page",{page:engModel().combined.page+1});
+$("eng-combined-route-preference").onchange=()=>drawEngineeringCombined(engModel());
+$("eng-combined-route-preview").onclick=()=>engSend("combined_route",{preference:$("eng-combined-route-preference").value});
+$("eng-combined-route-prev").onclick=()=>engSend("combined_route_page",{page:engModel().combined.itinerary.page-1});
+$("eng-combined-route-next").onclick=()=>engSend("combined_route_page",{page:engModel().combined.itinerary.page+1});
+$("eng-combined-route-activate").onclick=()=>{const v=engModel(),r=v?.combined?.itinerary,t=v?.trip;
+ if(!engReady()||$("eng-combined-route-activate").disabled||!r?.previewId||r.stale)return;
+ if(window.confirm((t?.id?"Replace the active engineering itinerary and its progress?":"Activate the combined engineering itinerary?")+" Workshop order does not account for ship or module transport. No in-game route will be changed."))
+  engSend("combined_activate",{preview:r.previewId,trip:t?.id||null,tripRevision:t?.revision||0})
+};
+
 $("eng-ship-mode").onclick=()=>engSend("trip_mode",{mode:"ship"});
 $("eng-ship-preview").onclick=()=>engSend("ship_preview",{compare:$("eng-ship-compare").checked});
 $("eng-ship-fleet").onchange=()=>{const ship=$("eng-ship-fleet").value;engSend("ship_fleet_select",{ship:ship?Number(ship):null})};

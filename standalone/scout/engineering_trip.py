@@ -15,14 +15,27 @@ from engineering_catalogue import DATA
 from inventory import stamp
 from ship_wishlist_progress import (validate_bindings,reconcile,effective_entry,review_needed,status as tracking_status)
 
-MAX_FILE=256*1024
+MAX_FILE=1024*1024
 PAGE=12
+MAX_SOURCE_PLANS=12
+MAX_SOURCE_ENTRIES=24
+MAX_TRIP_ENTRIES=MAX_SOURCE_PLANS*MAX_SOURCE_ENTRIES
+MAX_TRIP_TASKS=MAX_TRIP_ENTRIES*5
+MAX_TRIP_PAGE=(MAX_TRIP_TASKS-1)//PAGE
 ID=re.compile(r"[a-f0-9]{32}\Z")
 REASONS={"manual_invited","manual_known","manual_barred","manual_locked","unlock_required","no_provider","blueprint_first"}
 
 def ident(value):return isinstance(value,str) and ID.fullmatch(value) is not None
 
 def integer(value,lo,hi):return type(value) is int and lo<=value<=hi
+
+def combined_entry_id(plan_id,entry_id):
+    # Domain-separated namespace: independently persisted wishlists can
+    # contain the same entry ID. Preserve the original pair separately.
+    return sha256(("combined-entry:"+plan_id+":"+entry_id).encode("ascii")).hexdigest()[:32]
+
+def combined_plan_id(plan_ids):
+    return sha256(("combined-plan:"+":".join(sorted(plan_ids))).encode("ascii")).hexdigest()[:32]
 
 def path_for(root,owner):
     return Path(root)/("engineering-trip-"+sha256(owner.strip().casefold().encode("utf-8")).hexdigest()+".json")
@@ -34,19 +47,35 @@ def validate(value):
         raise ValueError("trip schema")
     trip=value["trip"]
     if trip is None:return value
-    if not isinstance(trip,dict) or not {"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped"}<=set(trip)<={"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped","tracking"}:
+    if not isinstance(trip,dict) or not {"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped"}<=set(trip)<={"id","revision","name","plan","createdAt","entries","stops","vendors","deferred","progress","visited","skipped","tracking","sourcePlans","sourceEntries"}:
         raise ValueError("trip fields")
     if not ident(trip["id"]) or not ident(trip["plan"]) or not integer(trip["revision"],1,2**53-1) or stamp(trip["createdAt"]) is None:
         raise ValueError("trip identity")
     clean(trip["name"])
     entries=trip["entries"]
-    if not isinstance(entries,list) or not 1<=len(entries)<=24:raise ValueError("trip entries")
+    combined="sourcePlans" in trip or "sourceEntries" in trip
+    if not isinstance(entries,list) or not 1<=len(entries)<=(MAX_TRIP_ENTRIES if combined else MAX_SOURCE_ENTRIES):raise ValueError("trip entries")
     seen=set()
     for e in entries:
         if not isinstance(e,dict) or not ident(e.get("id")) or e["id"] in seen:raise ValueError("entry id")
         seen.add(e["id"]);validate_entry({k:v for k,v in e.items() if k!="id"})
+    if combined:
+        source_plans=trip.get("sourcePlans");source_entries=trip.get("sourceEntries")
+        if (not isinstance(source_plans,dict) or not 1<=len(source_plans)<=MAX_SOURCE_PLANS
+                or any(not ident(k) for k in source_plans) or not isinstance(source_entries,dict)
+                or set(source_entries)!=seen or trip["plan"]!=combined_plan_id(source_plans)):
+            raise ValueError("combined trip sources")
+        for name in source_plans.values():clean(name)
+        counts=defaultdict(int)
+        for key,pair in source_entries.items():
+            if (not isinstance(pair,list) or len(pair)!=2 or any(not ident(x) for x in pair)
+                    or pair[0] not in source_plans or combined_entry_id(*pair)!=key):
+                raise ValueError("combined trip source entry")
+            counts[pair[0]]+=1
+        if any(n>MAX_SOURCE_ENTRIES for n in counts.values()):raise ValueError("combined trip source limit")
     bindings=validate_bindings(trip.get("tracking",{}),entries)
     work=tasks(entries);qty={e["id"]:e["quantity"] for e in entries}
+    if len(work)>MAX_TRIP_TASKS:raise ValueError("trip tasks")
     assigned=set()
     def accept(i):
         if not integer(i,0,len(work)-1) or i in assigned:raise ValueError("duplicate/invalid trip task")
@@ -110,6 +139,20 @@ def work_label(task,entry):
 
 def item_label(entry):
     return entry["label"] or (DATA["groups"] if entry["kind"]=="ship" else DATA["equipment"])[entry["equipment"]]["name"]
+
+def source_detail(plan,entry,current):
+    """Only local Scout view: originating wishlist and observed ship context."""
+    sources=plan.get("sourceEntries",{})
+    pair=sources.get(entry["id"])
+    if pair is None:return {}
+    detail={"source":plan["sourcePlans"][pair[0]]}
+    b=plan.get("tracking",{}).get(entry["id"])
+    if b:
+        ready=isinstance(current,dict) and current.get("status")=="ready"
+        state=("unverified" if not ready else "current" if current.get("shipId")==b["shipId"] and current.get("hull")==b["hull"] else "other")
+        detail.update(ship=b["shipId"],shipState=state)
+    elif entry["kind"]=="ship":detail["shipState"]="manual"
+    return detail
 
 def remaining_requirements(entries,work,progress,tracking=None):
     """Manual whole units and verified absolute grade/effect state."""
@@ -178,6 +221,8 @@ class ActiveTrip:
             "stops":[{"engineer":s["engineer"],"jobs":[j[0] for j in s["jobs"]]} for s in route["stops"]],
             "vendors":list(route["vendors"]),"deferred":deepcopy(route["deferred"]),"progress":[0]*len(work),"visited":[],"skipped":[]}
         if plan.get("tracking"):candidate["tracking"]=deepcopy(plan["tracking"])
+        for field in ("sourcePlans","sourceEntries"):
+            if field in plan:candidate[field]=deepcopy(plan[field])
         self.save(candidate);self.page=0
     def reconcile_progress(self,snapshot):
         if not self.trip or self.error or not self.trip.get("tracking"):return
@@ -257,6 +302,16 @@ class ActiveTrip:
                 status=" · ".join(flags) or None
             result={"task":j,"item":item_label(entry),"work":work_label(task,entry),"quantity":qty[j],"completed":progress[j],
                     "stop":s,"reason":status if s is not None else deferred.get(j,"vendor")}
+            detail=source_detail(t,entry,(snapshot or {}).get("shipEngineering"))
+            if not hud:result.update(detail)
+            elif detail:
+                # Existing HUD contract: retain the bounded item/work fields,
+                # not private plan/item IDs or raw ship records.
+                prefix=detail["source"][:28]
+                if detail.get("shipState")=="other":prefix+=" · other ship"
+                elif detail.get("shipState")=="unverified":prefix+=" · ship unverified"
+                elif detail.get("shipState")=="manual":prefix+=" · ship unbound"
+                result["item"]=prefix+" · "+result["item"]
             if not hud and task["item"] in bindings:
                 b=bindings[task["item"]];result["tracking"]=tracking_status(b,(snapshot or {}).get("shipEngineering"))
                 if task["work"]=="grade":result["verifiedGrade"]=b["credit"]
@@ -294,6 +349,6 @@ class ActiveTrip:
         # Compact page keeps a full wishlist plus active trip inside the Deck frame cap.
         ordered=sorted(range(len(work)),key=lambda j:(current is None or stop_for.get(j)!=current,progress[j]==qty[j],j))
         self.page=min(self.page,max(0,(len(ordered)-1)//PAGE))
-        return {**out,"id":t["id"],"revision":t["revision"],"trackingCount":len(bindings),"trackingReview":review,
+        return {**out,"id":t["id"],"revision":t["revision"],"sourceCount":len(t.get("sourcePlans",{})),"trackingCount":len(bindings),"trackingReview":review,
                 "trackingLastVerified":sum(tracking_status(b,(snapshot or {}).get("shipEngineering"))!="live" for b in bindings.values()),"stops":[{k:v for k,v in s.items() if k not in ("station","system","engineer")} | {"engineer":s["engineer"]} for s in stops],
                 "jobs":[row(j) for j in ordered[self.page*PAGE:(self.page+1)*PAGE]],"page":self.page,"total":len(ordered),"more":(self.page+1)*PAGE<len(ordered)}

@@ -16,7 +16,8 @@ from time import monotonic
 from engineering_catalogue import DATA,NOTICE
 from engineer_assignment import static_directory,tasks,task_id,engineer_id,assignment_view,MAX_ASSIGNMENTS
 from engineer_route import preview as route_preview,context_key as route_context
-from engineering_trip import ActiveTrip
+from engineering_trip import (ActiveTrip,combined_entry_id,combined_plan_id,item_label,work_label,source_detail,
+                              MAX_SOURCE_PLANS,MAX_SOURCE_ENTRIES,MAX_TRIP_TASKS,MAX_TRIP_PAGE,PAGE as TRIP_PAGE)
 from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHIP_PAGE,
                               validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
                               FleetArchive,historical_fingerprint)
@@ -28,8 +29,8 @@ from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
 MAX_WIRE=4096
 MAX_FILE=512*1024
-MAX_PLANS=12
-MAX_ENTRIES=24
+MAX_PLANS=MAX_SOURCE_PLANS
+MAX_ENTRIES=MAX_SOURCE_ENTRIES
 PAGE_SIZE=40
 ID=re.compile(r"[a-f0-9]{32}\Z")
 MAX_REVISION=2**53-1
@@ -138,6 +139,60 @@ def coverage_needed(needed,coins,ship,odyssey):
     rows.sort(key=lambda r:(r["missing"] is not None, -(r["missing"] or 0),r["name"].casefold(),r["domain"]))
     return rows,coins
 
+def combined_conflicts(plans,selected):
+    slots=defaultdict(list)
+    for p in plans:
+        if p["id"] not in selected:continue
+        for b in p.get("tracking",{}).values():slots[b["shipId"],b["slot"]].append(p["id"])
+    return [{"ship":ship_id,"slot":slot,"plans":ids} for (ship_id,slot),ids in slots.items() if len(ids)>1]
+
+def combined_plan(plans,selected):
+    """Freeze the selected remaining work, preserving per-wishlist identity."""
+    if not selected or set(selected)-{p["id"] for p in plans} or combined_conflicts(plans,selected):
+        raise ValueError("Combined selection unavailable or overlapping")
+    names={p["id"]:p["name"] for p in plans if p["id"] in selected}
+    out={"id":combined_plan_id(names),"name":"Combined itinerary ("+str(len(names))+" wishlists)",
+         "entries":[],"assignments":{},"tracking":{},"sourcePlans":names,"sourceEntries":{}}
+    for p in plans:
+        if p["id"] not in names:continue
+        effective=effective_plan(p)
+        for e in effective["entries"]:
+            eid=combined_entry_id(p["id"],e["id"])
+            if eid in out["sourceEntries"]:raise ValueError("Combined entry identity collision")
+            out["sourceEntries"][eid]=[p["id"],e["id"]]
+            out["entries"].append({**e,"id":eid})
+            if e["id"] in effective["tracking"]:out["tracking"][eid]=effective["tracking"][e["id"]]
+            for t in tasks([e]):
+                old=task_id(t)
+                if old in p.get("assignments",{}):
+                    out["assignments"][eid+":"+t["work"]]=p["assignments"][old]
+    if not out["entries"]:raise ValueError("No remaining work")
+    return out
+
+def combined_route_view(plan,route,token,stale,page,snapshot):
+    """Keep a fleet-wide route within the bounded local display frame."""
+    work=tasks(plan["entries"]);entries={e["id"]:e for e in plan["entries"]}
+    stops=[];ordered=[]
+    for index,s in enumerate(route["stops"]):
+        stops.append({"index":index,"engineer":s["engineer"],"legLy":s["legLy"],"count":len(s["jobs"])})
+        ordered.extend((j,index,flags,None) for j,flags in s["jobs"])
+    ordered.extend((j,None,[],"vendor") for j in route["vendors"])
+    ordered.extend((j,None,[],reason) for j,reason in route["deferred"])
+    included={x[0] for x in ordered}
+    # No qualified starting position: retain unscheduled tasks for review,
+    # but disallow activation until a complete plan can be generated.
+    ordered.extend((j,None,[],"no_position") for j in range(len(work)) if j not in included)
+    page=min(page,max(0,(len(ordered)-1)//TRIP_PAGE))
+    jobs=[]
+    for j,stop,flags,reason in ordered[page*TRIP_PAGE:(page+1)*TRIP_PAGE]:
+        t=work[j];e=entries[t["item"]]
+        jobs.append({"item":item_label(e),"work":work_label(t,e),"quantity":e["quantity"],"stop":stop,
+                     "flags":flags,"reason":reason,**source_detail(plan,e,(snapshot or {}).get("shipEngineering"))})
+    return {**{k:route[k] for k in ("status","origin","workshops","distanceLy","coverExact","orderExact","preference","nearby")},
+            "previewId":token,"stale":stale,"stops":stops,"jobs":jobs,"page":page,"total":len(ordered),
+            "more":(page+1)*TRIP_PAGE<len(ordered),"vendors":len(route["vendors"]),"deferred":len(route["deferred"]),
+            "review":sum(bool(flags) or reason not in (None,"vendor") for _,_,flags,reason in ordered)}
+
 def combined_requirements(plans,selected,ship,odyssey):
     """Sum outstanding work once against the commander's single inventory.
 
@@ -145,15 +200,13 @@ def combined_requirements(plans,selected,ship,odyssey):
     not two modules. Do not produce misleading totals until the user resolves
     the overlap. Manual entries without verified identities stay independent.
     """
-    summaries=[];entries=[];slots=defaultdict(list)
+    summaries=[];entries=[]
     for p in plans:
         effective=effective_plan(p)["entries"]
         summaries.append({"id":p["id"],"name":p["name"],"count":len(p["entries"]),"remaining":len(effective)})
         if p["id"] not in selected:continue
         entries.extend(effective)
-        for b in p.get("tracking",{}).values():
-            slots[b["shipId"],b["slot"]].append(p["id"])
-    conflicts=[{"ship":ship_id,"slot":slot,"plans":ids} for (ship_id,slot),ids in slots.items() if len(ids)>1]
+    conflicts=combined_conflicts(plans,selected)
     rows,coins=coverage(entries,ship,odyssey) if not conflicts else ([],None)
     return summaries,rows,coins,len(conflicts),conflicts[:5]
 
@@ -163,9 +216,9 @@ def validate_request(v):
     if kind in ("open","close"):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
-    trip_kinds=("trip_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
+    trip_kinds=("trip_activate","combined_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
     ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
-    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page")+trip_kinds+ship_kinds:raise ValueError("kind")
+    if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
            "add":{"plan","entry"},"edit":{"plan","item","entry"},"remove":{"plan","item"},"page":{"page"},"assign":{"plan","task","engineer"},"route":{"plan","preference"},
@@ -174,7 +227,7 @@ def validate_request(v):
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
            "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
            "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
-           "ship_fleet_recover":set(),"ship_fleet_cancel":set(),"combined_select":{"plans"},"combined_page":{"page"},
+           "ship_fleet_recover":set(),"ship_fleet_cancel":set(),"combined_select":{"plans"},"combined_page":{"page"},"combined_route":{"preference"},"combined_route_page":{"page"},"combined_activate":{"preview","trip","tripRevision"},
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
@@ -184,7 +237,7 @@ def validate_request(v):
             r[k]=v[k]
     if "name" in extra:r["name"]=clean(v["name"])
     if "entry" in extra:r["entry"]=validate_entry(v["entry"])
-    if "page" in extra:r["page"]=number(v["page"],0,100)
+    if "page" in extra:r["page"]=number(v["page"],0,MAX_TRIP_PAGE if kind in ("trip_page","combined_route_page") else 100)
     if kind=="trip_mode":
         if v["mode"] not in ("planner","trip","ship","combined"):raise ValueError("trip view mode")
         r["mode"]=v["mode"]
@@ -210,15 +263,15 @@ def validate_request(v):
         r["fingerprint"]=v["fingerprint"]
     if kind in trip_kinds:
         if v["trip"] is None:
-            if kind!="trip_activate":raise ValueError("trip identity")
+            if kind not in ("trip_activate","combined_activate"):raise ValueError("trip identity")
         elif not identifier(v["trip"]):raise ValueError("trip identity")
         r["trip"]=v["trip"];r["tripRevision"]=number(v["tripRevision"],0,MAX_REVISION)
-        if kind=="trip_activate":
+        if kind in ("trip_activate","combined_activate"):
             if not identifier(v["preview"]):raise ValueError("preview identity")
             r["preview"]=v["preview"]
         for k in ("task","stop","completed"):
-            if k in extra:r[k]=number(v[k],0,119 if k!="completed" else 20)
-    if kind=="route":
+            if k in extra:r[k]=number(v[k],0,MAX_TRIP_TASKS-1 if k=="task" else 119 if k=="stop" else 20)
+    if kind in ("route","combined_route"):
         if v["preference"] not in ("local","all"):raise ValueError("route preference")
         r["preference"]=v["preference"]
     if kind=="assign":
@@ -300,6 +353,7 @@ class EngineeringWorkspace:
         self.store=None;self.error=False;self.page=0;self.result=None
         self._cached=None;self._cache_inputs=None
         self._combined_selected=[];self._combined_page=0;self._combined_cache=self._combined_inputs=None
+        self._clear_combined_route()
         self._assignment_cache=None;self._assignment_inputs=None
         self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip=ActiveTrip(self.root);self.fleet=FleetArchive(self.root);self.mode="planner"
@@ -313,6 +367,7 @@ class EngineeringWorkspace:
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
         self._combined_selected=[];self._combined_page=0;self._combined_cache=self._combined_inputs=None
+        self._clear_combined_route()
         self._assignment_cache=self._assignment_inputs=None
         self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip.sync(None);self.fleet.sync(None);self.mode="planner"
@@ -349,6 +404,11 @@ class EngineeringWorkspace:
         if self._fleet_scan is not None:
             return {"status":"scanning",**self._fleet_scan.progress}
         return self._fleet_recovery
+    def _clear_combined_route(self):
+        self._combined_route=self._combined_route_plan=self._combined_route_token=None
+        self._combined_route_basis=None;self._combined_route_page=0
+    def _combined_basis(self,snapshot):
+        return (self.store["revision"],tuple(self._combined_selected),route_context(snapshot))
     def _clear_ship_preview(self):
         self._ship_preview=self._ship_target=self._ship_saved_id=self._ship_token=None;self._ship_page=0
     def _baseline(self,current):
@@ -525,9 +585,27 @@ class EngineeringWorkspace:
                     known={p["id"] for p in self.store["plans"]}
                     if not wanted<=known:raise ValueError("Wishlist unavailable")
                     self._combined_selected=[p["id"] for p in self.store["plans"] if p["id"] in wanted]
-                    self._combined_page=0
+                    self._combined_page=0;self._clear_combined_route()
                     message="Combined material requirements updated"
-                else:self._combined_page=r["page"];message="Page loaded"
+                elif kind=="combined_page":self._combined_page=r["page"];message="Page loaded"
+                elif kind=="combined_route_page":
+                    if self._combined_route is None:raise ValueError("Route unavailable")
+                    self._combined_route_page=r["page"];message="Itinerary page loaded"
+                elif kind=="combined_route":
+                    plan=combined_plan(self.store["plans"],self._combined_selected)
+                    result=route_preview(plan["entries"],assignment_view(plan["entries"],plan["assignments"],snapshot),snapshot,r["preference"])
+                    self._combined_route=result;self._combined_route_plan=plan
+                    self._combined_route_basis=self._combined_basis(snapshot);self._combined_route_token=secrets.token_hex(16);self._combined_route_page=0
+                    message="Combined engineer itinerary preview ready"
+                elif kind=="combined_activate":
+                    if (self._combined_route is None or self._combined_route_token!=r["preview"]
+                            or self._combined_route_basis!=self._combined_basis(snapshot)):
+                        raise ValueError("Combined itinerary preview changed")
+                    # Refresh timestamp-only tracking information without
+                    # changing the exact effective work in the approved route.
+                    plan=combined_plan(self.store["plans"],self._combined_selected)
+                    self.trip.activate(plan,self._combined_route,r["trip"],r["tripRevision"])
+                    self.mode="trip";self._clear_combined_route();message="Combined engineering itinerary activated"
             elif kind=="trip_activate":
                 p=next((p for p in self.store["plans"] if p["id"]==self.store["active"]),None)
                 if (p is None or p["id"]!=r["plan"] or not self._route or self._route_token!=r["preview"]
@@ -616,7 +694,7 @@ class EngineeringWorkspace:
             # silently be replaced by the newly active wishlist.
             known={p["id"] for p in data["plans"]}
             selected=[p for p in self._combined_selected if p in known]
-            if selected!=self._combined_selected:self._combined_selected=selected;self._combined_page=0
+            if selected!=self._combined_selected:self._combined_selected=selected;self._combined_page=0;self._clear_combined_route()
             ship=snap.get("materialInventory");ody=snap.get("odysseyInventory")
             inputs=(data["revision"],tuple(selected),ship,ody)
             if self._combined_cache is None or self._combined_inputs!=inputs:
@@ -629,7 +707,12 @@ class EngineeringWorkspace:
                               for p in data["plans"] if p["id"] in selected for b in p.get("tracking",{}).values())
             trip=self.trip.project(snap)
             summary={k:trip[k] for k in ("status","id","revision","name","unitsDone","unitsTotal") if k in trip}
-            combined={"plans":plans,"selected":selected,"conflictCount":conflict_count,"conflicts":conflicts,
+            itinerary=None
+            if self._combined_route is not None:
+                itinerary=combined_route_view(self._combined_route_plan,self._combined_route,self._combined_route_token,
+                    self._combined_route_basis!=self._combined_basis(snapshot),self._combined_route_page,snap)
+                self._combined_route_page=itinerary["page"]
+            combined={"plans":plans,"selected":selected,"conflictCount":conflict_count,"conflicts":conflicts,"itinerary":itinerary,
                       "remaining":sum(p["remaining"] for p in chosen),"complete":sum(p["count"]-p["remaining"] for p in chosen),
                       "lastVerified":last_verified,"rows":rows[page*PAGE_SIZE:(page+1)*PAGE_SIZE],
                       "page":page,"total":len(rows),"more":(page+1)*PAGE_SIZE<len(rows),"merc":coins,

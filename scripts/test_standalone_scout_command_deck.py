@@ -2553,3 +2553,168 @@ for invalid in ({**req,"plans":[ident(1)]*2},{**req,"plans":[ident(n) for n in r
     try:enc_eng(invalid);raise AssertionError("Invalid combined request accepted")
     except ValueError:pass
 print("Combined fleet planning: shared stock, Odyssey/Merc, overlap refusal, live completion and reopening, stale scope, non-destructive selection, max capacity and page bounds passed")
+
+# Fleet itinerary: same entry IDs in separate plans must not merge work.
+# Explicit per-plan engineer choices and grade-before-effect dependencies
+# survive namespacing; the route is a preview until confirmed.
+from engineering_planner import combined_plan,combined_route_view
+from engineering_trip import MAX_TRIP_TASKS,MAX_TRIP_PAGE,MAX_TRIP_ENTRIES,combined_entry_id,read as read_active_trip
+with TemporaryDirectory() as root:
+    owner=(1,"Combined route");one=ident(1);two=ident(2);three=ident(3)
+    shared=e1["id"]
+    plans=[{"id":one,"name":"Albatross","entries":[e1],"assignments":{shared+":grade":300090,shared+":experimental":300290}},
+           {"id":two,"name":"Triad","entries":[e1],"assignments":{shared+":grade":300290,shared+":experimental":300090}},
+           {"id":three,"name":"Maverick","entries":[e2]}]
+    file=owner_path(root,owner[1]);write_store(file,{"schema":1,"revision":1,"active":one,"plans":plans})
+    original=file.read_bytes();w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner);copied=[]
+    def multi(kind,seq,snap=route_snap,**extra):
+        v=w.view(owner,snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap,copied.append)
+    assert not multi("combined_route",2,preference="local")
+    assert multi("trip_mode",3,mode="combined") and multi("combined_select",4,plans=[one,two,three])
+    assert multi("combined_route",5,snap=snapshot_eng,preference="local")
+    no_pos=w.view(owner,snapshot_eng)["combined"]["itinerary"]
+    assert no_pos["status"]=="no_position" and no_pos["total"]==6 and len(no_pos["jobs"])==6
+    assert not multi("combined_activate",6,snap=snapshot_eng,preview=no_pos["previewId"],trip=None,tripRevision=0)
+    assert multi("combined_route",7,preference="local")
+    view=w.view(owner,route_snap);r=view["combined"]["itinerary"]
+    assert r["status"]=="preview" and r["total"]==6 and r["vendors"]==1 and r["deferred"]==0
+    assert r["workshops"]==3 and len(r["stops"])==4 and not r["orderExact"]
+    jobs=r["jobs"];assert {j["source"] for j in jobs}=={"Albatross","Triad","Maverick"}
+    for name,grade_provider,effect_provider in (("Albatross",300090,300290),("Triad",300290,300090)):
+        matching=[j for j in jobs if j["source"]==name];assert len(matching)==2
+        g,eff=matching;assert g["stop"]<eff["stop"]
+        assert r["stops"][g["stop"]]["engineer"]==grade_provider and r["stops"][eff["stop"]]["engineer"]==effect_provider
+    assert file.read_bytes()==original and not path_for(root,owner[1]).exists() and not copied
+    assert w.view(owner,route_snap)["combined"]["itinerary"]==r
+    assert w.view(owner,jumped)["combined"]["itinerary"]["stale"]
+    act={"preview":r["previewId"],"trip":None,"tripRevision":0}
+    assert not multi("combined_activate",8,snap=jumped,**act)
+    assert not multi("combined_activate",9,**{**act,"preview":ident(999)})
+    # A different source wishlist revision invalidates the frozen preview.
+    assert multi("trip_mode",10,mode="planner") and multi("rename",11,plan=one,name="Albatross refit")
+    assert multi("trip_mode",12,mode="combined") and w.view(owner,route_snap)["combined"]["itinerary"]["stale"]
+    assert not multi("combined_activate",13,**act)
+    assert multi("combined_route",14,preference="all");r=w.view(owner,route_snap)["combined"]["itinerary"]
+    assert r["preference"]=="all";act["preview"]=r["previewId"]
+    original=file.read_bytes()
+    assert multi("combined_activate",15,**act)
+    t=w.trip.trip;frozen=deepcopy(t);assert len(t["entries"])==3 and len(t["sourceEntries"])==3
+    assert t["sourceEntries"][combined_entry_id(one,shared)]==[one,shared]
+    assert t["sourceEntries"][combined_entry_id(two,shared)]==[two,shared]
+    assert file.read_bytes()==original and not copied
+    assert remaining_requirements(t["entries"],tasks(t["entries"]),t["progress"])==requirements([e1,e1,e2])
+    v=w.view(owner,route_snap)["trip"];assert v["sourceCount"]==3 and {j["source"] for j in v["jobs"]}=={"Albatross refit","Triad","Maverick"}
+    h=w.trip_hud_view(owner,route_snap);assert h["next"] and "sourceEntries" not in h and "sourcePlans" not in h
+    assert all("task" not in j and "source" not in j and " · " in j["item"] for j in h["next"]["jobs"])
+    assert multi("trip_copy",16,trip=t["id"],tripRevision=t["revision"]) and copied==[h["next"]["system"]]
+    # Complete exactly one task in the second source. Neither the first
+    # source nor any manual wishlist is modified.
+    task_index=next(i for i,j in enumerate(tasks(t["entries"])) if j["item"]==combined_entry_id(two,shared))
+    assert multi("trip_progress",17,trip=t["id"],tripRevision=t["revision"],task=task_index,completed=1)
+    assert w.trip.trip["progress"][task_index]==1 and sum(w.trip.trip["progress"])==1 and file.read_bytes()==original
+    t=w.trip.trip;assert multi("trip_mode",18,mode="combined")
+    assert w.view(owner,route_snap)["combined"]["itinerary"] is None
+    assert multi("combined_route",19,preference="local");r=w.view(owner,route_snap)["combined"]["itinerary"]
+    assert not multi("combined_activate",20,preview=r["previewId"],trip=None,tripRevision=0)
+    assert w.trip.trip["id"]==t["id"] and w.trip.trip["progress"]==t["progress"]
+    assert multi("combined_select",21,plans=[one]);assert w.view(owner,route_snap)["combined"]["itinerary"] is None
+    assert not multi("combined_activate",22,preview=r["previewId"],trip=t["id"],tripRevision=t["revision"])
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":23},owner)
+    v=w.view(owner,route_snap);assert v["mode"]=="trip" and v["trip"]["unitsDone"]==1
+    assert w.trip.trip["sourceEntries"]==frozen["sourceEntries"] and w.trip.trip["sourcePlans"]==frozen["sourcePlans"]
+    assert w.trip_hud_view((2,"Different commander"),route_snap)=={"status":"none"}
+    for change in ("missing","mismatch","unknown","badPlan"):
+        bad=deepcopy(frozen);eid=next(iter(bad["sourceEntries"]))
+        if change=="missing":bad["sourceEntries"].pop(eid)
+        elif change=="mismatch":bad["sourceEntries"][eid]=[two,shared]
+        elif change=="unknown":bad["sourceEntries"][eid]=[ident(999),shared]
+        else:bad["plan"]=ident(999)
+        try:validate_trip({"schema":1,"trip":bad});raise AssertionError("Invalid source mapping accepted")
+        except ValueError:pass
+
+# Verified progress belongs to a physical ship/slot, not the identical
+# item/recipe in another source. Overlapping alternatives cannot route.
+with TemporaryDirectory() as root:
+    owner=(1,"Tracked fleet route");one=ident(1);two=ident(2);alt=ident(3)
+    module={**ship_entry,"id":ident(101),"quantity":1,"to":1,"rolls":[1,0,0,0,0],"mods":[]}
+    binding={"shipId":42,"hull":"type8","slot":"powerplant","item":"int_powerplant_size5_class5","effect":None,
+             "at":"2026-10-10T12:00:00Z","credit":0,"effectDone":False,"matched":True}
+    plans=[{"id":one,"name":"Ship 42","entries":[module],"tracking":{module["id"]:binding}},
+           {"id":two,"name":"Ship 43","entries":[module],"tracking":{module["id"]:{**binding,"shipId":43}}},
+           {"id":alt,"name":"Alternative 42","entries":[module],"tracking":{module["id"]:binding}}]
+    write_store(owner_path(root,owner[1]),{"schema":1,"revision":1,"active":one,"plans":plans})
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    def at(ship_id,when,quality):
+        power={"Slot":"PowerPlant","Item":"Int_Powerplant_Size5_Class5","Engineering":{"BlueprintName":"PowerPlant_Armoured","Level":1,"Quality":quality}}
+        return {**route_snap,"shipEngineering":{**combined_loadout({"Ship":"Type8","Modules":[power]}),
+                "status":"ready","shipId":ship_id,"timestamp":when}}
+    current_snap=at(42,"2026-10-10T12:01:00Z",0.8)
+    def tracked_multi(kind,seq,snap=current_snap,**extra):
+        v=w.view(owner,snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,snap)
+    assert tracked_multi("trip_mode",2,mode="combined") and tracked_multi("combined_select",3,plans=[one,alt])
+    assert not tracked_multi("combined_route",4,preference="local")
+    assert tracked_multi("combined_select",5,plans=[one,two])
+    assert tracked_multi("combined_route",6,preference="local");r=w.view(owner,current_snap)["combined"]["itinerary"]
+    assert r["workshops"]==1 and len(r["stops"])==1 and r["total"]==2
+    bysource={j["source"]:j for j in r["jobs"]};assert bysource["Ship 42"]["shipState"]=="current" and bysource["Ship 43"]["shipState"]=="other"
+    assert tracked_multi("combined_activate",7,preview=r["previewId"],trip=None,tripRevision=0)
+    t=w.trip.trip;assert not tracked_multi("trip_progress",8,trip=t["id"],tripRevision=t["revision"],task=0,completed=1)
+    a=at(42,"2026-10-10T12:02:00Z",1);v=w.view(owner,a)["trip"];assert v["unitsDone"]==1
+    assert v["next"]["jobs"][0]["source"]=="Ship 43" and v["next"]["jobs"][0]["shipState"]=="other"
+    assert "other ship" in w.trip_hud_view(owner,a)["next"]["jobs"][0]["item"]
+    b=at(43,"2026-10-10T12:03:00Z",1);v=w.view(owner,b)["trip"];assert v["status"]=="complete" and v["unitsDone"]==2
+    assert all(not effective_plan(p)["entries"] for p in w.store["plans"])
+    again=at(42,"2026-10-10T12:04:00Z",.9);v=w.view(owner,again)["trip"];assert v["unitsDone"]==1
+    assert v["next"]["jobs"][0]["source"]=="Ship 42"
+
+# Full supported capacity: 12 x 24 items with 5 tasks each, including long
+# names, page 119, source-colliding entry IDs, and the existing HUD wire cap.
+with TemporaryDirectory() as root:
+    owner=(1,"Max route");plans=[]
+    sample={**suit_entry,"label":"🚀"*70,"quantity":20,"to":5,
+        "mods":["suit_increasedmeleedamage","suit_adsmovementspeed","suit_improvedarmourrating","suit_improvedradar"]}
+    for i in range(MAX_PLANS):
+        es=[{"id":ident(100+j),**validate_entry(sample)} for j in range(MAX_ENTRIES)]
+        plans.append({"id":ident(i+1),"name":"🚀"*69+str(i%10),"entries":es})
+    write_store(owner_path(root,owner[1]),{"schema":1,"revision":1,"active":plans[0]["id"],"plans":plans})
+    w=EngineeringWorkspace(root);w.request({"kind":"open","sequence":1},owner)
+    def maxroute(kind,seq,**extra):
+        v=w.view(owner,route_snap)
+        return w.request({"kind":kind,"scope":v["scope"],"revision":v["revision"],"sequence":seq,**extra},owner,route_snap)
+    assert maxroute("trip_mode",2,mode="combined") and maxroute("combined_select",3,plans=[p["id"] for p in plans])
+    assert maxroute("combined_route",4,preference="local")
+    v=w.view(owner,route_snap);r=v["combined"]["itinerary"]
+    assert r["total"]==MAX_TRIP_TASKS and v["combined"]["remaining"]==MAX_TRIP_ENTRIES and r["more"]
+    for page in (0,60,MAX_TRIP_PAGE):
+        assert maxroute("combined_route_page",5+page,page=page)
+        v=w.view(owner,route_snap);r=v["combined"]["itinerary"];assert r["page"]==page
+        wire=frame(snapshot,bridge,age=1,engineering=v)
+        assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    assert not r["more"] and len(r["jobs"])==12
+    assert maxroute("combined_activate",200,preview=r["previewId"],trip=None,tripRevision=0)
+    t=w.trip.trip;assert len(t["entries"])==MAX_TRIP_ENTRIES and len(t["progress"])==MAX_TRIP_TASKS
+    assert len(set(e["id"] for e in t["entries"]))==MAX_TRIP_ENTRIES
+    assert read_active_trip(path_for(root,owner[1]))==t
+    for page in (0,60,MAX_TRIP_PAGE):
+        assert maxroute("trip_page",201+page,trip=t["id"],tripRevision=t["revision"],page=page)
+        v=w.view(owner,route_snap);assert v["trip"]["page"]==page
+        wire=frame(snapshot,bridge,age=1,engineering=v)
+        assert wire["engineering"]["status"]=="ready" and len(encode(wire))<=MAX_FRAME+1
+    assert not v["trip"]["more"]
+    h=w.trip_hud_view(owner,route_snap);assert len(json.dumps(h,ensure_ascii=True).encode("ascii"))<32*1024
+    assert maxroute("trip_progress",400,trip=t["id"],tripRevision=t["revision"],task=MAX_TRIP_TASKS-1,completed=1)
+    assert w.trip.trip["progress"][-1]==1 and w.view(owner,route_snap)["trip"]["unitsDone"]==1
+base_req={"scope":"a"*32,"revision":1,"sequence":1}
+for good in ({**base_req,"kind":"combined_route","preference":"all"},
+             {**base_req,"kind":"combined_activate","preview":"b"*32,"trip":None,"tripRevision":0},
+             {**base_req,"kind":"trip_page","trip":"b"*32,"tripRevision":1,"page":MAX_TRIP_PAGE},
+             {**base_req,"kind":"trip_progress","trip":"b"*32,"tripRevision":1,"task":MAX_TRIP_TASKS-1,"completed":20}):
+    assert dec_eng(enc_eng(good))==good
+for bad in ({**base_req,"kind":"combined_route","preference":"remote"},{**base_req,"kind":"combined_route_page","page":MAX_TRIP_PAGE+1},
+            {**base_req,"kind":"combined_activate","preview":"../","trip":None,"tripRevision":0},
+            {**base_req,"kind":"trip_progress","trip":"b"*32,"tripRevision":1,"task":MAX_TRIP_TASKS,"completed":1}):
+    try:enc_eng(bad);raise AssertionError("Invalid fleet route request accepted")
+    except ValueError:pass
+print("Combined itinerary: scoped source identities, preserved manual choices, dependencies, stale preview, explicit activation/replacement, independent tracked ships, persistence, 1440 tasks, bounded frames and HUD payload passed")
