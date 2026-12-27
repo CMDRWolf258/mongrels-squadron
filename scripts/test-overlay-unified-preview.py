@@ -675,6 +675,26 @@ with tempfile.TemporaryDirectory() as directory:
         send(payload)
         wait("own_frame",visible=True,state="OBSERVED",ghost=False)
         assert proc.poll() is None
+        # The existing target instrument adapts to an observed AX contact,
+        # distinguishes known static references from generic contacts, and
+        # returns to normal legal status without restarting the child.
+        ax_packet={**payload,"target":{"verifiedTarget":True,"ship":"Thargoid Basilisk",
+            "scanStage":3,"subsystem":{"name":"Heart"},"legalStatus":"Wanted","bounty":186000}}
+        send(ax_packet)
+        wait("target_frame",visible=True,state="OBSERVED",ghost=False,axTarget=True,
+             targetTitle="AX TARGET INTEL",axShip="Thargoid Basilisk",axValues=["3 / 3","5","530 m/s","64"])
+        send({**ax_packet,"target":{"verifiedTarget":True,"ship":"Thargoid Orthrus"}})
+        wait("target_frame",visible=True,state="OBSERVED",ghost=False,axTarget=True,
+             axShip="Thargoid Orthrus",axValues=["—","0","—","—"])
+        send({**ax_packet,"target":{"verifiedTarget":True,"ship":"Thargoid Interceptor","scanStage":1}})
+        wait("target_frame",visible=True,state="OBSERVED",ghost=False,axTarget=True,
+             axShip="Thargoid Interceptor",axValues=["1 / 3","—","—","—"])
+        send({k:v for k,v in ax_packet.items() if k!="target"})
+        wait("target_frame",visible=False,state="OFFLINE",axTarget=False,axValues=["—"]*4)
+        send(payload)
+        wait("target_frame",visible=True,state="OBSERVED",ghost=False,axTarget=False,
+             targetTitle="TARGET INTELLIGENCE",axValues=["—"]*4)
+        assert proc.poll() is None
         # These live transfer records must receive the exact DOM acknowledgement
         # without terminating the shared ten-window renderer. Return to a fully
         # observed manifest to exercise all three transitions.

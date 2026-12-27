@@ -126,3 +126,43 @@ root=Path(__file__).resolve().parents[1]
 assert "renderShipCombat(window.onFootFixture);" in preview_html(root,"own",default_panel(),profile="onfoot")
 assert "renderShipCombat(window.shipCombatFixture);" in preview_html(root,"own",default_panel(),profile="ax")
 print("On-foot starter configuration and synthetic Studio preview remain profile-isolated")
+
+# AX uses only the current qualified ship-type label and the reviewed
+# static guide. Do not interpret the pilot name as a Thargoid or the
+# reference as a live encounter state.
+from combat_frame import sanitize_target
+ref_rows={"Cyclops":(4,450,32),"Basilisk":(5,530,64),"Medusa":(6,450,96),"Hydra":(8,450,128)}
+for variant,(hearts,speed,swarm) in ref_rows.items():
+    for model in (variant,"Thargoid "+variant,"Thargoid Interceptor "+variant):
+        packet={**qualified,"target":{**qualified["target"],"ship":model,"scanStage":3,
+            "ax":{"type":"spoofed","reference":{"heartTotal":999}},"subsystem":{"name":"Heart","health":0},
+            "pilotName":"Unknown","heartsDestroyed":9}}
+        v=project(packet)["target"]
+        assert v=={"verifiedTarget":True,"ship":"Thargoid "+variant,
+                   "ax":{"type":"Interceptor","reference":{"heartTotal":hearts,"speedMps":speed,"swarmTotal":swarm}},
+                   "scanStage":3,"subsystem":{"name":"Heart"}},v
+        assert decode(encode({**nav,"target":v}))["target"]==v
+        assert "target" not in project({**packet,"target":{**packet["target"],"locked":False}})
+        assert "target" not in project({**packet,"target":{**packet["target"],"timestamp":stamp(121)}})
+        assert "target" not in project({**packet,"target":{**packet["target"],"systemAddress":"456"}})
+        assert "target" not in project({**packet,"supportedCapabilities":[]})
+orth=project({**qualified,"target":{**qualified["target"],"ship":"Thargoid Orthrus"}})["target"]
+assert orth["ax"]=={"type":"Interceptor","reference":{"heartTotal":0}}
+assert decode(encode({**nav,"target":orth}))["target"]==orth
+for model in ("Thargoid","Thargoid Interceptor","Thargoid Scout","Thargoid Glaive","Thargoid Scythe"):
+    v=project({**qualified,"target":{**qualified["target"],"ship":model}})["target"]
+    assert "ax" in v and "reference" not in v["ax"] and "legalStatus" not in v
+    assert decode(encode({**nav,"target":v}))["target"]==v
+for model in ("Diamondback Scout","Unknown","Hydra Transporter","Thargoid Research Vessel","Interceptor"):
+    v=project({**qualified,"target":{**qualified["target"],"ship":model,"pilotName":"Thargoid Cyclops",
+                                      "ax":{"type":"Interceptor"}}})["target"]
+    assert "ax" not in v and v["legalStatus"]=="Wanted" and v["pilotName"]=="Thargoid Cyclops"
+    assert decode(encode({**nav,"target":v}))["target"]==v
+raw=project({**qualified,"target":{**qualified["target"],"ship":"Thargoid_Basilisk"}})["target"]
+assert raw["ship"]=="Thargoid Basilisk" and raw["ax"]["reference"]["heartTotal"]==5
+assert decode(encode({**nav,"target":raw}))["target"]==raw
+assert "target" not in decode(encode({**nav,"connected":False,"target":raw}))
+assert "ax" not in sanitize_target({"verifiedTarget":True,"pilotName":"Thargoid Hydra","ax":raw["ax"]},True)
+assert "renderShipCombat(window.axTargetFixture);" in preview_html(root,"target",default_panel(),profile="ax")
+assert "renderShipCombat(window.shipCombatFixture);" in preview_html(root,"target",default_panel(),profile="combat")
+print("AX target projection: exact labels, reference-only values, qualified source expiry, transport, unlock, spoof rejection and profile preview passed")

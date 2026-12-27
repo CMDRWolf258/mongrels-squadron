@@ -45,6 +45,10 @@ def preview_html(root,key,panel,*,profile=None):
         marker="renderShipCombat(window.shipCombatFixture);"
         if html.count(marker)!=1:raise ValueError("missing own-status fixture")
         html=html.replace(marker,"renderShipCombat(window.onFootFixture);")
+    if key=="target" and profile=="ax":
+        marker="renderShipCombat(window.shipCombatFixture);"
+        if html.count(marker)!=1:raise ValueError("missing target fixture")
+        html=html.replace(marker,"renderShipCombat(window.axTargetFixture);")
     if key=="dss":
         # Match the modern combined director projection: overview and active
         # sample progress have their own independent instruments. Retain the

@@ -229,6 +229,38 @@ def run(report_dir,report_only=False,source_root=ROOT):
         js("(()=>{renderShipCombat(window.shipCombatFixture);return true;})()")
         assert js("document.getElementById('ownTitle').textContent")=="SHIP STATUS"
         assert js("document.getElementById('footVitals').hidden") is True
+    if not report_only:
+        html=preview_html(source_root,"target",{**default_panel(),"motion":"off"},profile="ax")
+        finished=[];loop=QEventLoop()
+        def loaded_ax(ok):
+            finished.append(ok);loop.quit()
+        page.loadFinished.connect(loaded_ax)
+        timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(loop.quit);timer.start(15000)
+        view.setHtml(html)
+        if not finished:loop.exec()
+        timer.stop();page.loadFinished.disconnect(loaded_ax)
+        assert finished and finished[-1]
+        assert js("document.getElementById('targetTitle').textContent")=="AX TARGET INTEL"
+        assert js("document.getElementById('axHearts').textContent")=="5"
+        assert js("document.getElementById('axSpeed').textContent")=="530 m/s"
+        assert js("document.getElementById('targetLegal').hidden") is True
+        for stressed in (False,True):
+            if stressed:
+                js("(()=>{const f=structuredClone(window.axTargetFixture);f.target.subsystem.name='Long selected subsystem label for a stress test';delete f.target.scanStage;renderShipCombat(f);return true;})()")
+                assert js("document.getElementById('axScan').textContent")=="—"
+            for width in (300,360,500):
+                resize(width)
+                result=js("("+CHECK+")()")
+                rows.append({"key":"target-ax","width":width,"stress":stressed,**result})
+                if width in (300,500):
+                    paint=QEventLoop();QTimer.singleShot(300,paint.quit);paint.exec()
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(
+                        str(report_dir/f"target-ax-{width}-{'stress' if stressed else 'normal'}.png"))
+        js("(()=>{renderShipCombat(window.shipCombatFixture);return true;})()")
+        assert js("document.getElementById('targetTitle').textContent")=="TARGET INTELLIGENCE"
+        assert js("document.getElementById('axDetails').hidden") is True
+        assert js("document.getElementById('targetLegal').hidden") is False
     view.close()
     page.deleteLater();profile.deleteLater();view.deleteLater()
     app.processEvents()
