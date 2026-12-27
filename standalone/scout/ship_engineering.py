@@ -464,6 +464,24 @@ class FleetArchive:
         data["ships"]=[s for s in data["ships"] if s["shipId"]!=value["shipId"]]+[value]
         try:self._write(data)
         except ValueError:pass
+    def recover(self,values):
+        """Merge explicit historical observations, never replacing equal/newer
+        live evidence or evicting archived ships. One guarded atomic write."""
+        if self.error or self.data is None:raise ValueError("Fleet archive unavailable")
+        data=deepcopy(self.data);ships={s["shipId"]:s for s in data["ships"]}
+        counts={"added":0,"updated":0,"unchanged":0,"capacitySkipped":0}
+        for value in sorted((validated_fleet_entry(v) for v in values),
+                            key=lambda v:(instant(v["timestamp"]),v["shipId"]),reverse=True):
+            prior=ships.get(value["shipId"])
+            if prior is not None and instant(prior["timestamp"])>=instant(value["timestamp"]):
+                counts["unchanged"]+=1;continue
+            if prior is None and len(ships)>=MAX_FLEET:
+                counts["capacitySkipped"]+=1;continue
+            ships[value["shipId"]]=value
+            counts["updated" if prior is not None else "added"]+=1
+        if counts["added"] or counts["updated"]:
+            self._write({"schema":1,"ships":list(ships.values())})
+        return counts
     def get(self,ship):
         if self.error or self.data is None:return None
         value=next((s for s in self.data["ships"] if s["shipId"]==ship),None)

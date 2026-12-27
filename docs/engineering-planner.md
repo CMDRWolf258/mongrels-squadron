@@ -409,8 +409,25 @@ after confirmation; the currently observed ship is protected, and a
 future qualified poll may record a forgotten ship again. The archive
 does not silently evict ships at capacity. A full archive requires
 removing an inactive record before another ship ID can be recorded.
-Only loadouts that Scout actually observes through its qualified poll
-are retained; there is no retrospective scan of older journal files
-or Frontier fleet-roster synchronization. The Engineering page still
-requires a qualified Live commander session. The archive and its selected
-loadout are local-only, never added to website reports or HUD projections.
+**Recover from journals** explicitly scans the configured journal folder in
+the background, newest sessions first. The scan reads older, complete Live
+sessions (Open, Solo or Group) for the currently scoped commander, with
+contiguous numbered journal parts, stable files, valid chronological records,
+and a terminal Shutdown. It excludes the current and newer filename sessions,
+Legacy, training, another commander, incomplete or unverifiable sessions.
+It retains exact fitted loadouts and qualified engineering craft observations,
+not inferred refits or an ownership roster. Recovery is limited to 2,048 files,
+512 MiB, 20,000 directory entries, 64 parts per session and a 120-second scan
+budget; the UI reports progress, skipped sessions, limits and merge counts.
+A session rejected by those checks may still contain earlier observations,
+but they are intentionally not recovered. The newest 64 distinct observations
+are considered; an existing newer/equal record always wins, and a full archive
+is never silently evicted. Cancel, close Engineering, or change commander/folder
+to discard the detached results before they are applied. The worker cannot
+write journals, progress, or archive files. Only the still-scoped desktop
+merges verified results in a single guarded atomic archive write. A repeat
+scan can recover a previously forgotten ship. Recovery is local-only and
+never updates wishlist credit, active itineraries, reports, or the HUD.
+Current-session validation is still required for an exact comparison to
+create a tracked wishlist. No Frontier current-fleet roster synchronization
+is included.
