@@ -17,7 +17,8 @@ from engineering_catalogue import DATA,NOTICE
 from engineer_assignment import static_directory,tasks,task_id,engineer_id,assignment_view,MAX_ASSIGNMENTS
 from engineer_route import preview as route_preview,context_key as route_context
 from engineering_trip import ActiveTrip
-from ship_engineering import import_build,compare_build,fingerprint,PAGE as SHIP_PAGE
+from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHIP_PAGE,
+                              validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS)
 from material_catalogue import CATALOGUE as SHIP_MATERIALS
 from odyssey_catalogue import CATALOGUE as ODYSSEY_MATERIALS
 
@@ -140,7 +141,7 @@ def validate_request(v):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
-    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page")
+    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh")
     if kind not in ("create","select","rename","delete","add","edit","remove","page","assign","route","trip_mode")+trip_kinds+ship_kinds:raise ValueError("kind")
     base={"kind","scope","revision","sequence"}
     extra={"create":{"name"},"select":{"plan"},"rename":{"plan","name"},"delete":{"plan"},
@@ -148,6 +149,7 @@ def validate_request(v):
            "trip_activate":{"plan","preview","trip","tripRevision"},"trip_progress":{"trip","tripRevision","task","completed"},
            "trip_skip":{"trip","tripRevision","stop"},"trip_restore":{"trip","tripRevision","stop"},
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
+           "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
@@ -161,12 +163,15 @@ def validate_request(v):
     if kind=="trip_mode":
         if v["mode"] not in ("planner","trip","ship"):raise ValueError("trip view mode")
         r["mode"]=v["mode"]
-    if kind=="ship_preview":
+    if "compare" in extra:
         if type(v["compare"]) is not bool:raise ValueError("compare")
         r["compare"]=v["compare"]
-    if kind=="ship_import":
+    if kind in ("ship_import","ship_save","ship_refresh"):
         if not identifier(v["preview"]):raise ValueError("preview identity")
         r["preview"]=v["preview"]
+    if "build" in extra:
+        if not identifier(v["build"]):raise ValueError("saved build identity")
+        r["build"]=v["build"]
     if kind in trip_kinds:
         if v["trip"] is None:
             if kind!="trip_activate":raise ValueError("trip identity")
@@ -261,6 +266,7 @@ class EngineeringWorkspace:
         self._route=None;self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip=ActiveTrip(self.root);self.mode="planner"
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
+        self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
     def invalidate(self):
         self.identity=self.token=self.store=self.result=None;self.error=False;self.page=0
         self._cached=self._cache_inputs=None
@@ -268,6 +274,7 @@ class EngineeringWorkspace:
         self._route=self._route_context=None;self._route_requested=False;self._route_preference="local";self._route_token=None
         self.trip.sync(None);self.mode="planner"
         self._ship_preview=None;self._ship_token=None;self._ship_page=0
+        self._ship_target=None;self._ship_saved_id=None;self._ship_library=None;self._ship_library_error=False
     def synchronize(self,identity):
         if identity==self.identity:return
         self.invalidate()
@@ -276,6 +283,23 @@ class EngineeringWorkspace:
         if self.trip.trip is not None or self.trip.error:self.mode="trip"
         try:self.store=read_store(owner_path(self.root,identity[1]))
         except (OSError,ValueError,TypeError,RecursionError,UnicodeError):self.error=True
+        try:self._ship_library=read_library(library_path(self.root,identity[1]))
+        except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):self._ship_library_error=True
+    def _clear_ship_preview(self):
+        self._ship_preview=self._ship_target=self._ship_saved_id=self._ship_token=None;self._ship_page=0
+    def _preview_ship(self,target,current,compare,saved_id=None):
+        target=validated_target(target)
+        preview=compare_build(target,current,compare)
+        preview["entries"]=[validate_entry(e) for e in preview["entries"]]
+        self._ship_target=target;self._ship_preview=preview;self._ship_token=secrets.token_hex(16)
+        self._ship_saved_id=saved_id;self._ship_page=0
+    def _write_ship_library(self,value):
+        if self._ship_library_error or self._ship_library is None:
+            raise ValueError("Saved builds unavailable")
+        try:self._ship_library=write_library(library_path(self.root,self.identity[1]),value,self._ship_library)
+        except (OSError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):
+            self._ship_library_error=True
+            raise ValueError("Saved builds could not be changed; reopen Engineering")
     def request(self,v,identity,snapshot=None,clipboard=None,read_build=None):
         r=validate_request(v);kind=r["kind"]
         if kind=="close":self.visible=False;self.invalidate();return True
@@ -291,19 +315,49 @@ class EngineeringWorkspace:
             if kind.startswith("ship_"):
                 if self.mode!="ship":raise ValueError("Open Ship builds first")
                 current=(snapshot or {}).get("shipEngineering")
-                if kind=="ship_preview":
-                    self._ship_preview=self._ship_token=None;self._ship_page=0
-                    if read_build is None:raise ValueError("Clipboard unavailable")
+                if kind in ("ship_preview","ship_saved_open","ship_refresh"):
+                    if kind=="ship_preview":
+                        self._clear_ship_preview()
+                        if read_build is None:raise ValueError("Clipboard unavailable")
                     try:
-                        target=import_build(read_build())
-                        preview=compare_build(target,current,r["compare"])
-                        preview["entries"]=[validate_entry(e) for e in preview["entries"]]
+                        saved_id=None
+                        if kind=="ship_preview":target=import_build(read_build())
+                        elif kind=="ship_saved_open":
+                            if self._ship_library_error or self._ship_library is None:raise ValueError("Saved builds unavailable")
+                            build=next((b for b in self._ship_library["builds"] if b["id"]==r["build"]),None)
+                            if not build:raise ValueError("Saved build unavailable")
+                            target=build["target"];saved_id=build["id"]
+                        else:
+                            if not self._ship_target or self._ship_token!=r["preview"]:raise ValueError("Build preview changed")
+                            target=self._ship_target;saved_id=self._ship_saved_id
+                        # Opening or refreshing keeps the preceding preview
+                        # intact on failure; a different clipboard import does not.
+                        self._preview_ship(target,current,r["compare"],saved_id)
                     except (ValueError,TypeError,RecursionError,UnicodeError,OverflowError) as exc:
                         self.result={"sequence":r["sequence"],"ok":False,"message":clean(str(exc) or "Invalid build export",150)};return False
-                    self._ship_preview=preview;self._ship_token=secrets.token_hex(16)
                     message="Build preview ready; no wishlist has been changed"
+                elif kind=="ship_save":
+                    if not self._ship_target or self._ship_token!=r["preview"]:raise ValueError("Build preview changed")
+                    if self._ship_library_error or self._ship_library is None:raise ValueError("Saved builds unavailable")
+                    target=self._ship_target
+                    existing=next((b for b in self._ship_library["builds"] if b["target"]==target),None)
+                    if existing:self._ship_saved_id=existing["id"];message="This build is already saved"
+                    else:
+                        if len(self._ship_library["builds"])>=MAX_SAVED_BUILDS:raise ValueError("Saved build limit reached")
+                        saved_id=secrets.token_hex(16);data=deepcopy(self._ship_library)
+                        data["builds"].append({"id":saved_id,"target":target})
+                        self._write_ship_library(data);self._ship_saved_id=saved_id
+                        message="Build target saved; no engineering progress or wishlist changed"
+                elif kind=="ship_saved_delete":
+                    if self._ship_library_error or self._ship_library is None:raise ValueError("Saved builds unavailable")
+                    data=deepcopy(self._ship_library);before=len(data["builds"])
+                    data["builds"]=[b for b in data["builds"] if b["id"]!=r["build"]]
+                    if len(data["builds"])==before:raise ValueError("Saved build unavailable")
+                    self._write_ship_library(data)
+                    if self._ship_saved_id==r["build"]:self._ship_saved_id=None
+                    message="Saved target removed; existing wishlists are unchanged"
                 elif kind=="ship_clear":
-                    self._ship_preview=self._ship_token=None;self._ship_page=0;message="Returned to observed ship"
+                    self._clear_ship_preview();message="Returned to observed ship"
                 elif kind=="ship_page":
                     self._ship_page=r["page"];message="Page loaded"
                 else:
@@ -326,7 +380,7 @@ class EngineeringWorkspace:
                     data["active"]=created[0];data["revision"]+=1
                     write_store(owner_path(self.root,identity[1]),data)
                     self.store=data;self.mode="planner";self.page=0;self._cached=None
-                    self._ship_preview=self._ship_token=None;self._ship_page=0
+                    self._clear_ship_preview()
                     self._route=self._route_context=self._route_token=None;self._route_requested=False;self._route_preference="local"
                     message="Created "+str(count)+" wishlist"+("s" if count!=1 else "")+" from remaining engineering"
             elif kind=="trip_activate":
@@ -338,7 +392,7 @@ class EngineeringWorkspace:
             elif kind=="trip_mode":
                 if r["mode"]=="trip" and self.trip.trip is None and not self.trip.error:raise ValueError("No active itinerary")
                 self.mode=r["mode"];message="Engineering view selected"
-                if self.mode!="ship":self._ship_preview=self._ship_token=None;self._ship_page=0
+                if self.mode!="ship":self._clear_ship_preview()
             elif kind.startswith("trip_"):
                 message=self.trip.change(kind,r,clipboard)
                 if kind=="trip_end":self.mode="planner"
@@ -409,11 +463,16 @@ class EngineeringWorkspace:
             ship={"status":snap.get("status","waiting") if isinstance(snap,dict) else "waiting",
                   "current":{k:current[k] for k in ("hull","name","timestamp","shipId")} if current else None,
                   "rows":rows[page*SHIP_PAGE:(page+1)*SHIP_PAGE],"page":page,"total":len(rows),"more":(page+1)*SHIP_PAGE<len(rows),
-                  "preview":None,"slotsAvailable":MAX_PLANS-len(data["plans"])}
+                  "preview":None,"slotsAvailable":MAX_PLANS-len(data["plans"]),
+                  "savedBuilds":[{"id":b["id"],"name":b["target"]["name"],"hull":b["target"]["hull"],
+                                  "source":b["target"]["source"],"exact":b["target"]["exact"]}
+                                 for b in (self._ship_library or {}).get("builds",[])],
+                  "savedLimit":MAX_SAVED_BUILDS,"savedError":self._ship_library_error}
             if preview:
                 count=len(preview["entries"])
                 ship["preview"]={k:preview[k] for k in ("name","hull","source","comparison","ignored")}
                 ship["preview"].update(id=self._ship_token,remaining=count,
+                    savedId=self._ship_saved_id,exact=self._ship_target["exact"],
                     complete=sum(r["state"]=="complete" for r in rows),
                     review=sum(r["state"]=="review" for r in rows),
                     wishlistCount=(count+MAX_ENTRIES-1)//MAX_ENTRIES,

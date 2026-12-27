@@ -6,13 +6,19 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 import math
+import os
+from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
 from engineer_progress import instant, account
 from engineering_catalogue import DATA
 from ship_engineering_symbols import ITEM_GROUP, DISPLAY_GROUP
 
 MAX_IMPORT = 256 * 1024
 MAX_MODULES = 96
+MAX_SAVED_BUILDS = 16
+MAX_LIBRARY_BYTES = 1024 * 1024
+BUILD_ID = re.compile(r"[a-f0-9]{32}\Z")
 PAGE = 16
 BP = {k.casefold(): k for k in DATA["blueprints"]}
 EX = {k.casefold(): k for k in DATA["experimentals"]}
@@ -68,7 +74,7 @@ def loadout(data):
         group=ITEM_GROUP.get(item)
         eng=engineering_fields(module.get("Engineering"),group)
         rows.append({"slot":slot,"item":item,"group":group,**eng})
-    return {"hull":hull,"name":label(data.get("ShipName"),hull,70),"rows":rows}
+    return {"hull":hull,"name":label(data.get("ShipName"),hull[:70],70),"rows":rows}
 
 class CurrentShipEngineering:
     def __init__(self):
@@ -142,7 +148,7 @@ def native_build(value):
         else:raw={}
         eng=engineering_fields(raw,group)
         if not bp:eng["issue"]="Modified stats have no explicit blueprint"
-        rows.append({"slot":slot,"item":label(module.get("name"),label(module.get("group"),slot),70),
+        rows.append({"slot":slot,"item":label(module.get("name"),label(module.get("group"),slot,70),70),
                      "group":group,**eng})
     for key,group in core.items():
         module=comp["standard"].get(key)
@@ -231,3 +237,91 @@ def compare_build(target,current,use_current):
     return {"name":target["name"],"hull":target["hull"],"source":target["source"],"comparison":use_current,
             "basis":fingerprint(current) if use_current else None,"rows":reviews,"entries":items,
             "ignored":len(target["rows"])-len(reviews)}
+
+
+def validated_target(value):
+    """Revalidate the normalized target before use or persistence.
+
+    Saved targets are intent, never qualified journal evidence. Recheck
+    catalogue compatibility and preserve already-excluded rows conservatively.
+    """
+    if not isinstance(value,dict) or set(value)!={"name","hull","source","exact","rows"}:
+        raise ValueError("Invalid saved build")
+    exact=value["exact"]
+    if type(exact) is not bool:raise ValueError("Invalid saved build type")
+    def checked_text(text,limit):
+        if not isinstance(text,str) or not text or label(text,limit=limit)!=text:
+            raise ValueError("Invalid saved build text")
+        return text
+    name=checked_text(value["name"],70);source=checked_text(value["source"],45)
+    hull=checked_text(value["hull"],110 if exact else 80)
+    if exact and symbol(hull)!=hull:raise ValueError("Invalid ship hull")
+    if not exact and source!="Coriolis JSON":raise ValueError("Invalid native source")
+    rows=value["rows"]
+    if not isinstance(rows,list) or len(rows)>MAX_MODULES or (exact and not rows):
+        raise ValueError("Invalid saved modules")
+    result=[];seen=set()
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={"slot","item","group","blueprint","grade","quality","experimental","issue"}:
+            raise ValueError("Invalid saved module")
+        slot=checked_text(row["slot"],110);item=checked_text(row["item"],110 if exact else 70)
+        if slot in seen or (exact and (symbol(slot)!=slot or symbol(item)!=item)) or (not exact and not re.fullmatch(r"[A-Za-z0-9]+",slot)):
+            raise ValueError("Invalid saved module identity")
+        seen.add(slot)
+        group=row["group"]
+        if group is not None and (not isinstance(group,str) or not symbol(group)):
+            raise ValueError("Invalid saved module group")
+        # Exact journal symbols are authoritative for group identity. Native
+        # exports retain only the previously recognized family.
+        group=ITEM_GROUP.get(item) if exact else group if group in DATA["groups"] else None
+        grade=row["grade"];quality=row["quality"];bp=row["blueprint"];effect=row["experimental"];issue=row["issue"]
+        if grade is not None and (type(grade) is not int or not 0<=grade<=5):raise ValueError("Invalid saved grade")
+        if quality is not None and (type(quality) not in (int,float) or not 0<=quality<=1 or not math.isfinite(quality)):
+            raise ValueError("Invalid saved quality")
+        for token in (bp,effect):
+            if token is not None and not symbol(token):raise ValueError("Invalid saved recipe")
+        if issue is not None:checked_text(issue,100)
+        if grade==0 and not issue:
+            if bp is not None or effect is not None or quality is not None:raise ValueError("Invalid unengineered module")
+            fields=engineering_fields(None,group)
+        else:
+            fields=engineering_fields({"BlueprintName":bp,"Level":grade,"Quality":quality,"ExperimentalEffect":effect},group)
+            if issue:fields["issue"]=issue
+        result.append({"slot":slot,"item":item,"group":group,**fields})
+    return {"name":name,"hull":hull,"source":source,"exact":exact,"rows":result}
+
+def library_path(root,owner):
+    return Path(root)/("engineering-builds-"+sha256(owner.strip().casefold().encode("utf-8")).hexdigest()+".json")
+
+def validated_library(value):
+    if not isinstance(value,dict) or set(value)!={"schema","builds"} or type(value["schema"]) is not int or value["schema"]!=1:
+        raise ValueError("Invalid saved build library")
+    builds=value["builds"]
+    if not isinstance(builds,list) or len(builds)>MAX_SAVED_BUILDS:raise ValueError("Saved build limit")
+    seen=set();result=[]
+    for build in builds:
+        if not isinstance(build,dict) or set(build)!={"id","target"} or not isinstance(build["id"],str) or not BUILD_ID.fullmatch(build["id"]) or build["id"] in seen:
+            raise ValueError("Invalid saved build identity")
+        seen.add(build["id"]);result.append({"id":build["id"],"target":validated_target(build["target"])})
+    return {"schema":1,"builds":result}
+
+def read_library(path):
+    try:
+        with path.open("rb") as stream:raw=stream.read(MAX_LIBRARY_BYTES+1)
+    except FileNotFoundError:return {"schema":1,"builds":[]}
+    if len(raw)>MAX_LIBRARY_BYTES:raise ValueError("Saved build library size")
+    return validated_library(json.loads(raw,object_pairs_hook=unique_object,parse_constant=reject_nonfinite))
+
+def write_library(path,value,expected):
+    checked=validated_library(value)
+    raw=json.dumps(checked,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+    if len(raw)>MAX_LIBRARY_BYTES:raise ValueError("Saved build library size")
+    path.parent.mkdir(parents=True,exist_ok=True);temp=None
+    try:
+        with NamedTemporaryFile(dir=path.parent,prefix=path.name+".",delete=False) as stream:
+            temp=Path(stream.name);stream.write(raw);stream.flush();os.fsync(stream.fileno())
+        if read_library(path)!=expected:raise ValueError("Saved build library changed; reopen Engineering")
+        os.replace(temp,path)
+    finally:
+        if temp is not None and temp.exists():temp.unlink()
+    return checked

@@ -534,8 +534,11 @@ def main(argv=None):
                     review=compare_build(target,ship_fixture,True)
                     ship_view={"status":"ready","current":{k:ship_fixture[k] for k in ("hull","name","timestamp","shipId")},
                                "rows":review["rows"],"page":0,"total":1,"more":False,"slotsAvailable":11,
+                               "savedBuilds":[{"id":"b"*32,"name":"Saved <refit>","hull":"type8","source":"EDSY SLEF","exact":True},
+                                              {"id":"d"*32,"name":"Native target","hull":"Type-8","source":"Coriolis JSON","exact":False}],
+                               "savedLimit":16,"savedError":False,
                                "preview":{"id":"a"*32,"source":"EDSY SLEF","name":"Test refit","hull":"type8","comparison":True,
-                                          "remaining":1,"complete":0,"review":0,"ignored":0,"wishlistCount":1,"stale":False}}
+                                          "remaining":1,"complete":0,"review":0,"ignored":0,"wishlistCount":1,"stale":False,"savedId":None,"exact":True}}
                     window.run_js("window.__testShipBuild="+json.dumps(ship_view,ensure_ascii=True))
                     data["engineering"]={"status":"ready","scope":"c"*32,"revision":1,"owner":"Synthetic <test>",
                         "plans":[{"id":"a"*32,"name":"Test wishlist","count":1}],"active":"a"*32,"entries":[entry],
@@ -578,14 +581,23 @@ def main(argv=None):
                       const shipVisible=!id('eng-ship').classList.contains('hidden')&&id('eng-active').classList.contains('hidden')&&id('eng-trip').classList.contains('hidden')&&
                         id('eng-ship-title').textContent.includes('EDSY SLEF')&&id('eng-ship-rows').textContent.includes('G3 → G5')&&
                         id('eng-ship-current').textContent.includes('Synthetic <ship>')&&!id('eng-ship-import').disabled;
+                      const select=id('eng-ship-saved'),savedOption=select.options[1];
+                      const libraryVisible=select.options.length===3&&savedOption.textContent.includes('Saved <refit>')&&
+                        select.options[2].textContent.includes('no slot comparison')&&!id('eng-ship-save').disabled&&!id('eng-ship-refresh').disabled&&id('eng-ship-open-saved').disabled;
+                      select.value='b'.repeat(32);select.dispatchEvent(new Event('change'));
+                      const selectable=!id('eng-ship-open-saved').disabled&&!id('eng-ship-delete-saved').disabled;
                       const shipRow=id('eng-ship-rows').firstElementChild;window.renderScout(shipModel);
-                      const shipStable=id('eng-ship-rows').firstElementChild===shipRow;
-                      window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,preview:{...shipModel.engineering.ship.preview,stale:true}}}});
-                      const shipStale=id('eng-ship-import').disabled&&id('eng-ship-note').textContent.includes('changed');
+                      const shipStable=id('eng-ship-rows').firstElementChild===shipRow&&select.options[1]===savedOption&&select.value==='b'.repeat(32);
+                      window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,preview:{...shipModel.engineering.ship.preview,stale:true,savedId:'b'.repeat(32)}}}});
+                      const shipStale=id('eng-ship-import').disabled&&id('eng-ship-note').textContent.includes('changed')&&
+                        !id('eng-ship-refresh').disabled&&id('eng-ship-save').disabled&&id('eng-ship-save').textContent.includes('saved');
+                      window.renderScout({...shipModel,engineering:{...shipModel.engineering,ship:{...shipModel.engineering.ship,savedError:true}}});
+                      const libraryError=id('eng-ship-open-saved').disabled&&id('eng-ship-delete-saved').disabled&&
+                        id('eng-ship-library-error').textContent.includes('preserved');
                       window.renderScout({...model,engineering:{status:'waiting'}});
-                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent;
+                      const cleared=id('eng-content').classList.contains('hidden')&&!id('eng-items').textContent&&!id('eng-label').value&&!id('eng-assignment-rows').textContent&&!id('eng-directory-rows').textContent&&!id('eng-route-stops').textContent&&!id('eng-route-summary').textContent&&!id('eng-trip-jobs').textContent&&!id('eng-trip-next').textContent&&!id('eng-ship-rows').textContent&&!id('eng-ship-current').textContent&&!id('eng-ship-saved').options.length&&!id('eng-ship-library-count').textContent;
                       window.renderScout(saved);
-                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&shipVisible&&shipStable&&shipStale&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
+                      if(initial&&directory&&searched&&suit&&stable&&itinerary&&stale&&tripVisible&&tripStable&&shipVisible&&libraryVisible&&selectable&&shipStable&&shipStale&&libraryError&&cleared&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2)window.pywebview.api.ack('engineering_verified');
                     })()""")
                     if not engineering_verified.wait(5):seventh=False
                     data.pop("engineering",None)

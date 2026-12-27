@@ -248,3 +248,28 @@ the existing recipe families; unrecognized named special modules are
 not guessed. No EDSY/Coriolis share-link decoding, cross-ship current
 loadout matching or automatic material/engineer unlock planning is
 included.
+
+### Saved planned builds and recalculation
+
+After previewing an export, **Save target build** keeps the normalized target
+in a separate, commander-local library (up to 16 builds). It never saves
+the raw external JSON, the current observed ship, comparison credit, a
+wishlist, or itinerary progress. Select a saved target and choose **Open
+build** to preview it again, optionally checking **Compare against my
+currently observed ship** before opening. **Recalculate preview** reruns
+the selected comparison against the latest qualified current-ship Loadout
+without another clipboard read, including when the old comparison is
+marked stale. If the ship or evidence is unavailable/incompatible, the old
+preview cannot grant stale credit; wait for a fresh Loadout or uncheck
+comparison to plan from scratch. Native Coriolis rows remain inexact.
+
+Save is explicit and identical normalized targets are deduplicated.
+**Remove saved build** deletes only that target, never a generated wishlist
+or active itinerary. Saved targets persist across Scout restarts and are
+isolated by commander, with bounded validated storage; unreadable files
+are preserved without disabling ordinary wishlist planning or clipboard
+preview. All comparison and recipe validation runs again when opening
+a saved target. Each generated wishlist remains a separate snapshot;
+refreshing a target does not rewrite existing wishlists or automatically
+confirm workshop tasks. No stored fleet-wide engineering observations
+or direct planner-link imports have been added.
