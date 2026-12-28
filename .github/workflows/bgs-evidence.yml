@@ -41,3 +41,5 @@ jobs:
         run: |
           node --experimental-default-type=module scripts/test-bgs-evidence-source-bridge.mjs --runtime
           node --experimental-default-type=module scripts/test-bgs-evidence-retention-preview.mjs
+      - name: Activity archive verification and historical outcome preview
+        run: node --experimental-default-type=module scripts/test-bgs-evidence-outcomes.mjs --runtime

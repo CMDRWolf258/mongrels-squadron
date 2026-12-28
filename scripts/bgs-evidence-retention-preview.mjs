@@ -58,7 +58,7 @@ function activitySummary(db,from,to){
     undatedRowsInSource:db.prepare('SELECT count(*) n FROM ledger_event WHERE time_ms IS NULL').get().n,
     days:sorted([...days.values()]),groups:sorted([...groups.values()].map(g=>({...g,sum:g.knownAmounts?g.sum.toString():null})))};
 }
-function currentIssues(db,report,capture,address){
+export function currentIssues(db,report,capture,address){
   const q=(sql,...p)=>!!db.prepare(sql).get(...p);
   const issues=[];
   if(!q('SELECT 1 FROM evidence_admission WHERE report_id=?',report.report_id))issues.push('not-live-admitted');
@@ -133,7 +133,7 @@ export async function buildRetentionPreview({activityDb,historyDb,from,to,now=Da
     destructiveChangesAuthorized:false,verifiedArchiveRequired:true,lateCorrectionPolicy:'archive-review-required-after-floor'};
   return {...preview,previewHash:await digest(preview)};
 }
-function readOnly(path,max){
+export function readOnly(path,max){
   if(existsSync(path+'-wal')||existsSync(path+'-shm'))fail('live-sidecar-present');
   const f=statSync(path);if(!f.isFile()||!natural(f.size)||f.size<1||f.size>max)fail('invalid-input-size');
   const db=new DatabaseSync(path,{readOnly:true});
