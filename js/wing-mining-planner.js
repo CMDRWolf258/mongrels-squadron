@@ -141,7 +141,12 @@
             snapshot:mode.value==='scout'?'Selected Scout mission snapshot':'Manual distinct mission inputs',
             note:'Acquisition only. Net of '+fmt(w.held)+' t entered uncommitted cargo, counted once. Confirm current missions, stock and permitted acquisition methods.'});
         });
-        card.append(heading,locations,metrics,fields,consent,sourceNote,link,crewButton);results.append(card);
+        card.append(heading,locations,metrics,fields,consent,sourceNote,link,crewButton);
+        if(globalThis.MongrelMultiCommodityOperation&&g.destinations.length===1&&!g.unknownDestination&&g.rows.every(r=>r.destinationSystem&&r.destinationStation)){
+          const operationButton=el('button','btn btn-ghost','Add requirement to operation');operationButton.type='button';operationButton.dataset.operationImport='wing';
+          operationButton.addEventListener('click',()=>globalThis.MongrelMultiCommodityOperation.prepareDemand({kind:'wing',commodity:g.name,target:g.remaining,destination:g.destinations[0],snapshot:mode.value==='scout'?'Selected Scout mission snapshot, confirm live missions':'Distinct manual mission inputs, confirm live missions'}));card.append(operationButton);
+        }
+        results.append(card);
         const view={g,p,metrics,link,sourceNote,crewButton};groupViews.push(view);
         stock.field.addEventListener('input',()=>{if(p.stock!==stock.field.value)globalThis.MongrelCrewPlanner?.invalidate('wing');p.stock=stock.field.value;updateView(view);});
         system.field.addEventListener('input',()=>{p.system=system.field.value;updateView(view);});
