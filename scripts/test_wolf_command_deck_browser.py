@@ -1,0 +1,267 @@
+"""Real Chromium preview of Wolf's command deck, entirely synthetic/read-only.
+The explicit existing reconcile action is intercepted, never sent to a real API.
+"""
+from collections import Counter
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlparse
+import argparse
+import json
+import subprocess
+
+from playwright.sync_api import sync_playwright, expect
+
+ROOT=Path(__file__).resolve().parents[1]
+MONGREL="Regiment of Imperial Mongrels"
+SIZES=[(1440,900),(1180,820),(820,1180),(390,844)]
+PANE_IDS={
+    "command":["daily-bgs-briefing","faction-alerts"],
+    "systems":["bgs-control-deck","bgs-sampled-archive"],
+    "orders":["publish-queue","cycle-reports","daily-order-history"],
+    "logistics":["scout-jobs-admin","colonization-jobs","colony-architects","colonization-history"],
+    "rewards":["verification-review","reward-engine","reward-settings"],
+    "network":["scout-network-admin","discord-integration","control-room-health"],
+    "strategy":["system-defaults","global-automation-defaults","automation-rules","mandalore-lab"],
+}
+BASE_FILES={"/wolf-bgs/":"wolf-bgs/index.html","/js/wolf-bgs-briefing.js":"js/wolf-bgs-briefing.js"}
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self,*_args):pass
+
+@contextmanager
+def server():
+    with ThreadingHTTPServer(("127.0.0.1",0),partial(QuietHandler,directory=str(ROOT))) as http:
+        thread=Thread(target=http.serve_forever,daemon=True);thread.start()
+        try:yield f"http://127.0.0.1:{http.server_port}"
+        finally:http.shutdown();thread.join()
+
+def fixture():
+    now="2026-12-27T20:00:00Z"
+    def system(name,influence,state,stale=False):
+        return {"name":name,"influence":influence,"state":state,"activeStates":[state],
+            "pendingStates":[],"recoveringStates":[],"control":MONGREL,"controlled":True,
+            "boardComplete":True,"boardMixedAge":False,"activeSnapshotSource":"external",
+            "activeSnapshotTime":now,"dataCondition":"stale" if stale else "current",
+            "freshnessCycle":{"cycleStartedAt":now},"population":8000000,
+            "security":"Medium","securitySource":"Synthetic external","securitySourceUpdated":now,
+            "settings":{"priority":"high" if stale else "normal","favorite":False,"queueSelected":False,
+                "allowDailyOrders":False,"autoGenerateOrders":False,"targetMin":20,"targetMax":60,
+                "desiredStates":[],"avoidStates":[],"controlPolicy":"maintain-existing"},
+            "factions":[{"name":MONGREL,"influence":influence,"state":state,"pending":"","recovering":"","source":"Synthetic external"},
+                        {"name":"Synthetic partner faction","influence":100-influence,"state":"None","pending":"","recovering":"","source":"Synthetic external"}]}
+    systems=[system("Synthetic Diaba",52,"Boom"),system("Synthetic Watch",14,"Bust",True),system("Synthetic Port",34,"None")]
+    viewer={"access":"site_admin","displayName":"Synthetic Admiral","accessLabel":"Site Admin"}
+    return {"ok":True,"viewer":viewer,"systems":systems,
+        "meta":{"presenceCount":3,"controlledCount":3,"attentionCount":1,"staleCount":1,
+            "queueSelectorCount":0,"source":"Synthetic external","generatedAt":now,"sourceBoardNote":"Synthetic testing only."},
+        "defaults":{"maxDailySystems":6,"defaultTick":"19:00"},
+        "systemDefaults":{"targetMin":20,"targetMax":60,"priority":"normal"},
+        "alerts":[{"system":"Synthetic Watch","family":"bust","phase":"active","detail":"Bust","firstSeenAt":now}],
+        "alertMeta":{"listedCount":1,"unreviewedCount":1}}
+
+class Scenario:
+    def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False):
+        self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce",
+            has_touch=touch,is_mobile=touch,locale="en-US")
+        self.page=self.context.new_page();self.calls=Counter();self.writes=[];self.errors=[];self.touch=touch
+        self.page.on("pageerror",lambda e:self.errors.append(str(e)))
+        origin=urlparse(url).netloc
+        data=fixture()
+        def route_handler(route):
+            req=route.request;parsed=urlparse(req.url);path=parsed.path
+            if parsed.netloc!=origin:route.abort();return
+            if baseline and path in baseline:
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/wolf-bgs/" else "text/javascript; charset=utf-8");return
+            if path=="/data/bgs-archived-history.json":
+                self.calls[path]+=1
+                route.fulfill(json={"schemaVersion":1,"metadata":{"archiveOnly":True,"endAt":"2026-11-27T00:00:00Z"},"systems":[]});return
+            if not path.startswith("/api/"):route.continue_();return
+            self.calls[path]+=1
+            if req.method!="GET":
+                self.writes.append((req.method,path))
+                if path=="/api/rewards/reconcile" and access=="site_admin" and req.method=="POST":
+                    route.fulfill(json={"ok":True,"created":0});return
+                route.fulfill(status=405,json={"ok":False,"error":"fixture_read_only"});return
+            if path=="/api/auth/session":
+                route.fulfill(json={"authenticated":access!="public","access":access,"displayName":"Synthetic Admiral","accessLabel":access});return
+            if path=="/api/assistant":route.fulfill(json={"ok":True});return
+            if access!="site_admin":
+                route.fulfill(status=401 if access=="public" else 403,json={"ok":False,"error":"fixture_access_denied"});return
+            if path=="/api/operations/wolf-bgs":
+                route.fulfill(json=data);return
+            if path=="/api/operations/order-reports":
+                route.fulfill(json={"ok":True,"canManageReports":True,"reports":[],"cycleId":"synthetic-cycle"});return
+            if path=="/api/operations/orders":
+                route.fulfill(json={"ok":True,"configured":True,"cycleId":"synthetic-cycle","orders":[],"viewer":data["viewer"]});return
+            if path=="/api/operations/order-change-review":
+                route.fulfill(json={"ok":True,"reviews":{}});return
+            if path=="/api/operations/scout-jobs":
+                route.fulfill(json={"ok":True,"jobs":[],"settings":{"systems":{}},"summary":{"systems":3},"defaultRewardMillions":2});return
+            if path=="/api/operations/scout-tokens":
+                route.fulfill(json={"ok":True,"tokens":[],"owners":[]});return
+            if path=="/api/operations/discord-test":
+                route.fulfill(json={"ok":True,"configured":False});return
+            if path=="/api/rewards/admin":
+                route.fulfill(json={"ok":True,"summary":{"totalOwedCredits":1234000,"totalPaidCredits":0,"memberCount":0},"members":[],"entries":[],"owedEntries":[]});return
+            if path=="/api/rewards/dry-run":
+                route.fulfill(json={"ok":True,"summary":{},"sources":[],"obligations":[],"ready":[],"blocked":[],"cycleId":"synthetic-cycle"});return
+            if path=="/api/rewards/verification":
+                route.fulfill(json={"ok":True,"summary":{},"members":[],"matches":[],"cycleId":"synthetic-cycle"});return
+            # Remaining original modules have empty/synthetic defaults. None
+            # of these responses contain live member data or real credentials.
+            route.fulfill(json={"ok":True,"items":[],"records":[],"jobs":[],"members":[],"claims":[],
+                "architects":[],"events":[],"diagnostics":[],"summary":{}})
+        self.page.route("**/*",route_handler)
+        self.page.goto(url+"/wolf-bgs/"+suffix,wait_until="domcontentloaded")
+        self.baseline=bool(baseline)
+    def ready(self):
+        p=self.page
+        expect(p.locator("[data-wolf-private]")).to_be_visible(timeout=10000)
+        expect(p.locator("[data-summary-presence]")).to_have_text("3")
+        expect(p.locator(".wolf-briefing-row").first).to_be_attached()
+        expect(p.locator("[data-system-list] > [data-system]")).to_have_count(3)
+        if not self.baseline:expect(p.locator("[data-wolf-deck-pane]")).to_have_count(21,timeout=10000)
+    def act(self,selector):
+        locator=self.page.locator(selector)
+        if self.touch:locator.tap()
+        else:locator.click()
+    def pane(self,pane):
+        expect(self.page.locator(f'[data-wolf-deck-pane="{pane}"]')).to_be_visible()
+        group=next(k for k,panes in PANE_IDS.items() if pane in panes)
+        want=set(PANE_IDS["command"]) if group=="command" else {pane}
+        found=set(self.page.locator("[data-wolf-deck-pane]:visible").evaluate_all("(nodes)=>nodes.map(node=>node.dataset.wolfDeckPane)"))
+        assert found==want,(pane,want,found)
+        expect(self.page.locator(f'[data-deck-group="{group}"]')).to_have_attribute("aria-current","page")
+    def go(self,group,pane):
+        self.act(f'[data-deck-group="{group}"]')
+        self.act(f'[data-deck-subnav="{group}"] a[href="#{pane}"]')
+        self.pane(pane)
+    def verify(self,writes=()):
+        assert self.errors==[],self.errors
+        assert self.writes==list(writes),self.writes
+    def close(self):self.context.close()
+
+def geometry(page):
+    page.evaluate("window.scrollTo(0,0)")
+    return page.evaluate("""() => {
+      const box=selector=>{const e=document.querySelector(selector);if(!e||!e.getClientRects().length)return null;
+        const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}};
+      return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+        bodyHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,
+        board:box('#bgs-control-deck'),firstSystem:box('[data-system-list] > [data-system]'),
+        briefing:box('#daily-bgs-briefing'),alerts:box('#faction-alerts'),stations:box('[data-wolf-deck-stations]'),
+        navMinimum:Math.min(...Array.from(document.querySelectorAll('.wolf-deck-primary>a')).map(e=>e.getBoundingClientRect().height)),
+        favorite:box('[data-system-list] [data-favorite-toggle]')};
+    }""")
+
+def capture(s,out,label,full=False):
+    g=geometry(s.page)
+    s.page.screenshot(path=str(out/f"{label}.png"),animations="disabled",full_page=full)
+    assert g["scrollWidth"]<=g["width"]+2,(label,g)
+    return g
+
+def verify_routes(browser,url,out):
+    s=Scenario(browser,url,SIZES[2],touch=True);p=s.page;s.ready();s.pane("daily-bgs-briefing")
+    assert not s.calls["/api/rewards/reconcile"],s.calls
+    # Use the existing alert view and filter, not a replacement query.
+    s.act('[data-view-faction-alert]');s.pane("bgs-control-deck")
+    expect(p.locator('[data-active-board-view-label]')).to_contain_text("BUST")
+    s.act('[data-clear-active-board-view]')
+    s.act('[data-deck-filter="stale"]');s.pane("bgs-control-deck")
+    expect(p.locator('[data-system-filter]')).to_have_value("stale")
+    expect(p.locator('[data-system-list] > [data-system]')).to_have_count(1)
+    s.act('[data-deck-filter="all"]')
+    expect(p.locator('[data-system-list] > [data-system]')).to_have_count(3)
+    s.act('[data-deck-group="command"]');s.pane("daily-bgs-briefing")
+    row=p.locator(".wolf-briefing-row").filter(has_text="Synthetic Watch").first
+    row.locator("summary").tap()
+    row.locator('[data-deck-open-system]').tap();s.pane("bgs-control-deck")
+    card=p.locator('[data-system-list] > [data-system="Synthetic Watch"]')
+    expect(card).to_have_attribute("open","")
+    expect(card.locator('[data-submit-status]')).to_be_visible(timeout=10000)
+    p.screenshot(path=str(out/"ipad-expanded-system.png"),animations="disabled")
+    # Opening Strategy does not save configuration or unload the system.
+    s.go("strategy","system-defaults")
+    field=p.locator('[data-system-default="targetMin"]');field.fill("27")
+    s.go("network","control-room-health")
+    s.go("strategy","system-defaults");expect(field).to_have_value("27")
+    s.go("systems","bgs-control-deck");expect(card).to_have_attribute("open","")
+    # All workspaces, including dynamically inserted modules, must be reachable.
+    for group,panes in PANE_IDS.items():
+        for pane in panes:
+            s.go(group,pane)
+            if pane=="reward-engine":
+                expect(p.locator('[data-reward-ledger-admin]')).not_to_have_attribute("open","")
+                expect(p.locator('[data-reward-ledger-admin] > summary')).to_be_visible()
+                assert not s.calls["/api/rewards/reconcile"]
+            else:
+                section=p.locator(f'[data-wolf-deck-pane="{pane}"]')
+                auto=section.locator(':scope > .container > details.wolf-deck-auto-panel')
+                if auto.count():
+                    expect(auto).to_have_attribute("open","")
+                    expect(auto.locator(':scope > summary')).not_to_be_visible()
+            if pane=="cycle-reports":
+                expect(p.locator('[data-report-count]')).to_have_text("0 REPORTS")
+            if pane=="bgs-sampled-archive":
+                expect(p.locator('[data-bgs-archive]')).to_have_attribute("open","")
+    # The safe default and a direct reward link must never open/execute ledger.
+    s.go("rewards","reward-engine")
+    p.screenshot(path=str(out/"ipad-reward-action.png"),animations="disabled")
+    s.verify()
+    s.act('[data-reward-ledger-admin] > summary')
+    expect(p.locator('[data-reward-ledger-admin]')).to_have_attribute("open","")
+    expect(p.locator('[data-reward-total-owed]')).to_contain_text("1,234,000")
+    assert s.writes==[("POST","/api/rewards/reconcile")],s.writes
+    s.go("orders","publish-queue")
+    expect(p.locator('[data-reward-ledger-admin]')).not_to_have_attribute("open","")
+    p.go_back();s.pane("reward-engine")
+    expect(p.locator('[data-reward-ledger-admin]')).not_to_have_attribute("open","")
+    p.go_forward();s.pane("publish-queue")
+    s.verify([("POST","/api/rewards/reconcile")]);s.close()
+    for suffix,key in [("#reward-engine","reward-engine"),("#colonization-jobs","colonization-jobs"),("#automation-rules","automation-rules")]:
+        s=Scenario(browser,url,SIZES[1],suffix=suffix,touch=True);s.ready();s.pane(key);s.verify();s.close()
+    for access in ["public","member","officer"]:
+        s=Scenario(browser,url,SIZES[2],access=access,suffix="#reward-engine",touch=True)
+        expect(s.page.locator("[data-wolf-gate]")).to_be_visible()
+        expect(s.page.locator("[data-wolf-login]")).to_be_visible(timeout=10000)
+        expect(s.page.locator("[data-wolf-private]")).not_to_be_visible()
+        expect(s.page.locator("[data-wolf-deck-stations]")).not_to_be_visible()
+        assert not s.calls["/api/rewards/reconcile"]
+        s.verify();s.close()
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--base-revision",default="")
+    parser.add_argument("--output",type=Path,default=ROOT/"wolf-command-deck-preview")
+    args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    baseline={url:subprocess.check_output(["git","show",f"{args.base_revision}:{path}"],cwd=ROOT)
+              for url,path in BASE_FILES.items()} if args.base_revision else {}
+    results=[]
+    with server() as url,sync_playwright() as pw:
+        browser=pw.chromium.launch()
+        verify_routes(browser,url,args.output)
+        for size in SIZES:
+            item={"size":size}
+            touch=size[0]<1300
+            if baseline:
+                s=Scenario(browser,url,size,baseline=baseline,touch=touch);s.ready()
+                item["before"]=geometry(s.page)
+                s.page.screenshot(path=str(args.output/f"before-{size[0]}.png"),animations="disabled")
+                s.verify();s.close()
+            s=Scenario(browser,url,size,touch=touch);s.ready();s.pane("daily-bgs-briefing")
+            item["command"]=capture(s,args.output,f"command-{size[0]}")
+            assert item["command"]["navMinimum"]>=44,item
+            s.go("systems","bgs-control-deck")
+            item["systems"]=capture(s,args.output,f"systems-{size[0]}")
+            assert item["systems"]["favorite"]["width"]>=44 and item["systems"]["favorite"]["height"]>=44,item
+            if baseline:assert item["systems"]["board"]["y"]<item["before"]["board"]["y"],item
+            if size[0]>=820:assert item["systems"]["firstSystem"]["y"]<size[1],item
+            s.verify();s.close();results.append(item)
+        browser.close()
+    (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+    print(json.dumps(results,indent=2))
+    print("Wolf command deck qualification passed: all 21 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts.")
+if __name__=="__main__":main()

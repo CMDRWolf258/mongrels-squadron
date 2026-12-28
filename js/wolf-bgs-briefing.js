@@ -190,7 +190,7 @@
       + (row.comparison ? '<p class="wolf-briefing-comparison"><b>Same-session comparison:</b> '
           + safe(row.comparison.label) + ' · ' + safe(row.comparison.detail) + '</p>'
         : '<p>Historical change not established from this page load. The separate archived viewer contains only sparse sampled reports.</p>')
-      + '</div></details>';
+      + '<button type="button" class="btn btn-secondary btn-compact wolf-briefing-open-system" data-deck-open-system="'+safe(row.name)+'">Open system control</button></div></details>';
   };
   function render(detail) {
     if (detail?.viewer?.access !== 'site_admin') return;
