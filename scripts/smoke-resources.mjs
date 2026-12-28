@@ -40,10 +40,10 @@ console.log('✓ Mongrel Toolbox data, approved resources, filters, and UI wirin
 const site = readFileSync('js/site.js', 'utf8');
 for (const pattern of [
   /Start Here/,
-  /navGroup\('Activities'/,
-  /navGroup\('Command'/,
-  /navGroup\('Resources'/,
-  /navGroup\('Community'/,
+  /group\('Activities'/,
+  /group\('Command'/,
+  /group\('Resources'/,
+  /group\('Community'/,
   /Join Us/,
   /Learn & Look Up/,
   /Build & Tools/,
