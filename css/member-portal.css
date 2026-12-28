@@ -122,3 +122,28 @@
 .page-member-portal .wmm-body .btn{min-height:42px;font-size:.78rem;white-space:normal}
 @media(max-width:860px){.page-member-portal .wmm-groups{grid-template-columns:1fr}}
 @media(max-width:620px){.page-member-portal .wmm-manual-form{grid-template-columns:repeat(2,minmax(0,1fr))}.page-member-portal .wmm-body,.page-member-portal .wmm-workspace>summary{padding:12px}.page-member-portal .wmm-metrics{gap:5px}}
+
+/* The crew planner works entirely with one stage and entered availability. */
+.page-member-portal .crew-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;min-width:0}
+.page-member-portal .crew-source{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.page-member-portal .crew-source p{margin:0;flex:1 1 220px;overflow-wrap:anywhere}
+.page-member-portal .crew-source-warning{color:#fbbf24}
+.page-member-portal .crew-form{padding:12px;border:1px solid var(--line);border-radius:8px;background:rgba(34,211,238,.025)}
+.page-member-portal .crew-form [data-crew-form-status]{grid-column:1/-1}
+.page-member-portal .crew-roster,.page-member-portal .crew-results{display:grid;gap:8px;min-width:0}
+.page-member-portal .crew-roster-item,.page-member-portal .crew-allocation{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:rgba(3,12,17,.65);min-width:0}
+.page-member-portal .crew-roster-item,.page-member-portal .crew-allocation-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.page-member-portal .crew-roster-item>div:first-child,.page-member-portal .crew-allocation-head>div{min-width:0;overflow-wrap:anywhere}
+.page-member-portal .crew-roster-item small,.page-member-portal .crew-allocation-head small{display:block}
+.page-member-portal .crew-roster-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.page-member-portal .crew-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.page-member-portal .crew-metric{padding:8px;border:1px solid var(--line);border-radius:7px;min-width:0}
+.page-member-portal .crew-metric span{display:block;color:var(--muted);font-size:.72rem}
+.page-member-portal .crew-metric strong,.page-member-portal .crew-allocation-tons{color:#a5f3fc;font-size:1rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.page-member-portal .crew-metric-warning strong{color:#fbbf24}
+.page-member-portal .crew-load-track{height:5px;background:rgba(148,163,184,.14);border-radius:4px;overflow:hidden;margin:8px 0}
+.page-member-portal .crew-load-track i{display:block;height:100%;background:#22d3ee;border-radius:4px}
+.page-member-portal .crew-allocation p{margin:0}
+.page-member-portal .logistics-opportunity [data-crew-use-source]{white-space:normal;min-height:38px}
+@media(max-width:720px){.page-member-portal .crew-fields,.page-member-portal .crew-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.page-member-portal .crew-fields{grid-template-columns:1fr}}

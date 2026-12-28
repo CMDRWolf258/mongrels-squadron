@@ -6,6 +6,7 @@ on:
       - 'js/member-dashboard.js'
       - 'js/logistics-command-center.js'
       - 'js/wing-mining-planner.js'
+      - 'js/crew-workload-planner.js'
       - 'functions/api/member/wing-mining-missions.js'
       - 'js/trade-market.js'
       - 'trading/index.html'

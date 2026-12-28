@@ -7,7 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/member-portal.css?v=3"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
+  <link rel="stylesheet" href="../css/member-portal.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -109,6 +109,7 @@
         <a href="#member-operations">Operations</a>
         <a href="#logistics-command-center">Logistics</a>
         <a href="#wing-mining-planner">Wing mining</a>
+        <a href="#crew-workload-planner">Crew planning</a>
         <a href="#member-personal">Personal &amp; community</a>
         <a href="#member-connections">Connections</a>
         <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
@@ -272,6 +273,37 @@
             <p class="wmm-muted">Plans stay in this page until you close or reload it. No cargo is reserved, missions shared, rewards credited or purchases made by this planner.</p>
           </div>
         </details>
+        <details class="wmm-workspace" id="crew-workload-planner">
+          <summary><span><strong>Crew workload planner</strong><small>Divide a single cargo stage among available commanders.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
+          <div class="wmm-body">
+            <p>Choose a workload from a board or wing mining plan, or enter one manually. Use confirmed free cargo space and a maximum number of loads for each commander.</p>
+            <div class="crew-source"><p class="wmm-muted" data-crew-source-status role="status"></p><button class="btn btn-ghost" type="button" data-crew-source-reset hidden>Switch to manual target</button></div>
+            <div class="crew-fields">
+              <label class="wmm-field"><span>Operation</span><input data-crew-operation maxlength="160" placeholder="e.g. Steel delivery"></label>
+              <label class="wmm-field"><span>Cargo stage</span><select data-crew-stage><option value="other">Other hauling stage</option><option value="acquisition">Commodity acquisition</option><option value="construction_delivery">Construction delivery</option><option value="carrier_loading">Carrier loading</option><option value="carrier_unloading">Carrier unloading</option><option value="carrier_refuel">Carrier tritium transfer</option><option value="carrier_cargo">Carrier cargo movement</option></select></label>
+              <label class="wmm-field"><span>Remaining target (t)</span><input data-crew-target type="number" min="1" max="128000000" step="1" inputmode="numeric" placeholder="Enter tonnage"></label>
+              <label class="wmm-field"><span>Location / destination (optional)</span><input data-crew-place maxlength="320"></label>
+              <label class="wmm-field"><span>Planning priority</span><select data-crew-strategy><option value="rounds">Fewest planning rounds</option><option value="loads">Fewest total loads</option></select></label>
+            </div>
+            <h3>Available crew</h3>
+            <form class="crew-fields crew-form" data-crew-form>
+              <label class="wmm-field"><span>Commander</span><input name="name" required maxlength="80" placeholder="CMDR name"></label>
+              <label class="wmm-field"><span>Ship (optional)</span><input name="ship" maxlength="100"></label>
+              <label class="wmm-field"><span>Available cargo per load (t)</span><input name="capacity" type="number" min="1" max="100000" step="1" required></label>
+              <label class="wmm-field"><span>Maximum available loads</span><input name="maxLoads" type="number" min="1" max="10000" step="1" value="1" required></label>
+              <button class="btn btn-ghost" type="button" data-crew-use-capacity>Use my hauling capacity</button>
+              <div class="crew-roster-actions"><button class="btn btn-primary" type="submit" data-crew-save>Add commander</button><button class="btn btn-ghost" type="button" data-crew-cancel hidden>Cancel</button></div>
+              <small class="wmm-muted" data-crew-form-status role="status"></small>
+            </form>
+            <div class="crew-roster" data-crew-roster></div>
+            <div class="wmm-plan-head"><h3>Proposed workload</h3><button class="btn btn-ghost" type="button" data-crew-copy hidden>Copy crew proposal</button></div>
+            <div class="crew-metrics" data-crew-metrics></div>
+            <p class="wmm-muted" data-crew-result-status role="status"></p>
+            <div class="crew-results" data-crew-results></div>
+            <small class="wmm-muted" data-crew-copy-status role="status"></small>
+            <p class="wmm-muted">A planning round assumes at most one load per participating ship; it is not a travel-time estimate. Plan acquisition, carrier loading, unloading and final delivery separately. Confirm cargo, access and availability in game. This local proposal does not reserve cargo, assign commanders, record deliveries or award credits.</p>
+          </div>
+        </details>
       </section>
 
       <section class="member-workspace member-personal" id="member-personal" aria-labelledby="member-personal-title">
@@ -362,9 +394,10 @@
 <script src="../js/site.js?v=73"></script>
 <script src="../js/auth-ui.js?v=69"></script>
 <script src="../js/hauling-planner.js?v=1"></script>
-<script src="../js/logistics-command-center.js?v=1"></script>
-<script src="../js/wing-mining-planner.js?v=1"></script>
-<script src="../js/member-dashboard.js?v=95"></script>
+<script src="../js/logistics-command-center.js?v=2"></script>
+<script src="../js/wing-mining-planner.js?v=2"></script>
+<script src="../js/crew-workload-planner.js?v=1"></script>
+<script src="../js/member-dashboard.js?v=96"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>
