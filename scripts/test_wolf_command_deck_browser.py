@@ -398,9 +398,11 @@ def main():
             touch=size[0]<1300
             if baseline:
                 s=Scenario(browser,url,size,baseline=baseline,touch=touch);s.ready()
-                item["before"]=geometry(s.page)
-                s.page.screenshot(path=str(args.output/f"before-{size[0]}.png"),animations="disabled")
-                s.go("systems","bgs-control-deck");old_card=open_card(s)
+                s.pane("daily-bgs-briefing")
+                s.page.screenshot(path=str(args.output/f"before-command-{size[0]}.png"),animations="disabled")
+                s.go("systems","bgs-control-deck")
+                item["before"]=capture(s,args.output,f"before-{size[0]}")
+                old_card=open_card(s)
                 item["beforeExpanded"]=system_capture(s.page,old_card,args.output,f"before-expanded-{size[0]}")
                 s.verify();s.close()
             s=Scenario(browser,url,size,touch=touch);s.ready();s.pane("daily-bgs-briefing")
