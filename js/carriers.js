@@ -505,8 +505,8 @@
     const ready=state==='ready';
     show('[data-coord-board]',ready);
     show('[data-coord-signed-out]',state==='restricted');
-    show('[data-coord-status]',state==='loading'||state==='error');
-    write('[data-coord-status]',state==='loading'?'Loading member coordination…':'Coordination service unavailable. Refresh the page to retry.');
+    show('[data-coord-feed-status]',state==='loading'||state==='error');
+    write('[data-coord-feed-status]',state==='loading'?'Loading member coordination…':'Coordination service unavailable. Refresh the page to retry.');
     const eligible=ready&&(!workspace||workspace.dataset.carrierRegistryState==='ready')&&eligibleCarriers().length>0;
     show('[data-coord-create]',eligible);
     show('[data-coord-create-note]',ready&&!eligible);
