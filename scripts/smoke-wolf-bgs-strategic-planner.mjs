@@ -196,7 +196,9 @@ try{
   assert.equal(data.publishable,false);assert.equal(data.savedPolicyEvidence.atomicRevision,false);
   assert.equal(data.summary.evaluated,43);
   const last=data.systems.find(r=>r.system==='Fixture 42');
-  assert.equal(last.status,'reference',JSON.stringify(last.blockedReasons));
+  assert.equal(last.status,'review',JSON.stringify(last.blockedReasons));
+  assert.ok(last.reviewReasons.some(r=>r.code==='controller-observation-unqualified'));
+  assert.equal(last.observation.controllerObservedAt,null,'generic systemReportedAt is not a controller observation');
   assert.equal(last.referenceTasks[0].amount,33);
   assert.equal(last.policy.queueSelected,true);assert.deepEqual(documents,before);
   assert.equal(reads.length,5);assert.equal(new Set(reads).size,5);
