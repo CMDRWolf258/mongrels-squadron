@@ -1154,6 +1154,12 @@ def verify_trade_workspaces(browser,url,size,out):
     loopadv.locator('summary').click()
     p.locator('[data-loop-priority]').select_option("high")
     p.locator('[data-loop-age]').select_option("90")
+    p.locator('[data-loop-threshold]').fill("95")
+    loopadv.locator('summary').click()
+    p.locator('[data-trade-loop-form] button[type="submit"]').click()
+    expect(loopadv).to_have_attribute("open","")
+    assert s.calls["/api/trade-loops/search"]==0
+    p.locator('[data-loop-threshold]').fill("25")
     loopadv.locator('summary').click()
     expect(loopadv.locator('summary')).to_contain_text("90 minutes")
     trade_nav(p,"market")
@@ -1332,6 +1338,7 @@ def main():
     with server() as url,sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=args.chromium_executable)
         legacy=bool(baseline and b"loadDashboardFeed" not in baseline["/js/member-dashboard.js"])
+        focused_baseline=bool(baseline and b"data-portal-view" in baseline["/member/"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
         verify_command_navigation(browser,url,args.output)
@@ -1363,7 +1370,12 @@ def main():
             if legacy:assert after["dailyOrders"]["y"]<item["before"]["dailyOrders"]["y"],item
             elif baseline:
                 assert after["dailyOrders"]["y"]<=item["before"]["dailyOrders"]["y"]+96,item
-                assert after["bodyHeight"]<=item["before"]["bodyHeight"]*.65,item
+                if focused_baseline:
+                    # Already-modernized baseline: preserve Stage 2A's height; a
+                    # subsequent unrelated UX checkpoint need not reduce it again.
+                    assert after["bodyHeight"]<=item["before"]["bodyHeight"]+32,item
+                else:
+                    assert after["bodyHeight"]<=item["before"]["bodyHeight"]*.65,item
             s.valid();s.close();results.append(item)
         browser.close()
     (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
