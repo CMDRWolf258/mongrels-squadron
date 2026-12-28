@@ -65,6 +65,7 @@
   const watchSubmit=document.querySelector('[data-trade-watch-submit]');
   const STORAGE_KEY='mongrels-trade-market-search-v1';
   const PAGE_SIZE=10;
+  const sourcing=globalThis.MongrelCommoditySourcing?.connect($('[data-sourcing-planner]'));
 
   let activated=false;
   let searching=false;
@@ -656,6 +657,8 @@
 
   function loadQuery(query,{preparedWing=false}={}){
     if(!query||typeof query!=='object')return;
+    sourcing?.clear();
+    sourcing?.prepareWing(preparedWing?query:null);
     commodity.value=query.commodity||'';
     direction.value=query.direction==='buy'?'buy':'sell';
     system.value=query.referenceSystem||'';
@@ -798,6 +801,7 @@
     if(!validateCommoditySelection())return;
     const query=queryFromForm();
     if(!query.referenceSystem){status.textContent='Enter a reference system.';system.focus();return;}
+    sourcing?.clear();
     searching=true;
     const button=form.querySelector('button[type="submit"]');
     if(button)button.disabled=true;
@@ -817,6 +821,7 @@
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.error||'Market search failed.');
       renderResults(payload);
+      if(JSON.stringify(queryFromForm())===JSON.stringify(query))sourcing?.set(payload);
       const hasVisibleRareSource=Array.isArray(payload.results)&&payload.results.some(item=>item?.qualifies===false);
       status.textContent=hasVisibleRareSource
         ?'Known rare source shown — the current observation does not meet the selected stock/price filters.'
@@ -848,7 +853,9 @@
     const volume=Number(params.get('minVolume')||1),minimum=params.get('minPad')||'0';
     if(!name||name.length>100||!near||near.length>140||!Number.isSafeInteger(volume)||volume<1||volume>100000||
        !['0','2','3'].includes(minimum))return null;
-    return {commodity:name,direction:'buy',referenceSystem:near,radiusLy:100,minVolume:volume,minPad:Number(minimum),carrierMode:'exclude',sort:'price'};
+    const parseBounded=(key,max)=>{const raw=params.get(key);if(!raw||!/^\d+$/.test(raw))return null;const value=Number(raw);return Number.isSafeInteger(value)&&value>=1&&value<=max?value:null;};
+    return {commodity:name,direction:'buy',referenceSystem:near,radiusLy:100,minVolume:volume,minPad:Number(minimum),carrierMode:'exclude',sort:'price',
+      target:parseBounded('targetTons',128000000),cargoCapacity:parseBounded('cargoCapacity',100000)};
   }
 
   function activate(viewer={}){
@@ -912,6 +919,8 @@
     currentPage+=1;
     renderCurrentPage({scroll:true});
   });
+  form.addEventListener('input',()=>sourcing?.clear());
+  form.addEventListener('change',()=>sourcing?.clear());
   form.addEventListener('submit',submit);
 
   window.MongrelTradeMarket={activate,loadQuery,editWatch};
