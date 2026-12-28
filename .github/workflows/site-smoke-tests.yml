@@ -66,6 +66,7 @@ jobs:
           node --experimental-default-type=module scripts/smoke-crew-workload-planner.mjs
           node --experimental-default-type=module scripts/smoke-commodity-sourcing.mjs
           node --experimental-default-type=module scripts/smoke-carrier-staging.mjs
+          node --experimental-default-type=module scripts/smoke-logistics-route-planner.mjs
           node --experimental-default-type=module scripts/smoke-colonization-jobs.mjs
           node --experimental-default-type=module scripts/smoke-colonization-discord.mjs
           node --experimental-default-type=module scripts/smoke-colonization-rewards.mjs
