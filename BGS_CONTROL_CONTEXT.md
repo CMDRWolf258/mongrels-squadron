@@ -6,6 +6,10 @@ Read `PROJECT_CONTEXT.md` first. Repository code is authoritative if this file, 
 
 ## Purpose and authority
 
+### Stage A1 headless reference evaluator — Dec 27
+
+[Stage A1](docs/bgs-strategic-planner-stage-a1.md) is now merged via [#764](https://github.com/CMDRWolf258/mongrels-squadron/pull/764). New owner-only GET `/api/operations/wolf-bgs-strategic-plan` is an on-demand diagnostic: no DOM, pagination or draft authority, no write/scheduler, no order/notification/reward integration. The native preview stays authoritative for the current manual workflow. All diagnostic output has `publishable:false` and non-transactional saved-policy evidence; conflict work, long-term evidence, prioritization, authorization and publication still gated. Read-only UI review (Stage A2) next; do not claim deployment/owner acceptance without verification. No saved live policy or game orders changed. See `PROJECT_CONTEXT.md` for exact-head qualification and continuation.
+
 ### Automation research checkpoint — 2026-12-27
 
 Wolf's new target is full policy-governed automation with authoritative manual overrides. The [BGS research and automation master plan](docs/bgs-automation-master-plan-2026-12-27.md) records the current evidence, source audit, uncertainty and explicit stages A–F. The manual publication model below describes current deployed behavior, and remains in force. No live objectives, saved overrides, orders, state, rewards, configuration or permissions changed by the research. Begin with a read-only typed full-footprint evaluator from saved authority, preserve native manual preview and publication, and do not enable scheduled publication until the evidence, transaction/revision, owner override, shadow/pilot and owner opt-in gates are satisfied. Keep Mandalore synthetic isolation. Observe/Shadow/Review/Auto-approved are proposed modes, not currently enabled features. Stay on Sol Extra High for Stage A architecture and initial qualification. See the main project handoff for the newest release status.

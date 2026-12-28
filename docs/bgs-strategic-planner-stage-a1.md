@@ -1,6 +1,6 @@
 # BGS Automation Stage A1 — independent saved-policy reference evaluator
 
-**Status:** implementation and qualification candidate. Main baseline `b0c1bca8fe5d8f746b7eb4961c98d20b3b9d7290`. See [master plan](bgs-automation-master-plan-2026-12-27.md).
+**Status:** qualified and merged via [#764](https://github.com/CMDRWolf258/mongrels-squadron/pull/764) at `d78cbb571d6234f10595015619045b7ea5b51817`. [Exact-head site smoke](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/52220371912) passed, as did [main site smoke](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/52220510014); merged tree matches tested tree `40919cac5cf684bf594b6536e3250ca746a2bd9a`. Public deployment and owner-signed-in test not independently verified. Main baseline `b0c1bca8fe5d8f746b7eb4961c98d20b3b9d7290`. See [master plan](bgs-automation-master-plan-2026-12-27.md).
 
 ## Scope
 
