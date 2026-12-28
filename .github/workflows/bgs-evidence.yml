@@ -5,6 +5,8 @@ on:
       - 'workers/bgs-evidence/**'
       - 'workers/bgs-evidence-recovery/**'
       - 'workers/bgs-activity-ledger/**'
+      - 'workers/bgs-activity-source-bridge/**'
+      - 'workers/activity-store/index.js'
       - 'lib/frontier.js'
       - 'lib/bgs-evidence*.js'
       - 'functions/api/internal/bgs-evidence-capture.js'
@@ -35,3 +37,7 @@ jobs:
         run: node --experimental-default-type=module scripts/test-bgs-evidence-recovery.mjs --runtime
       - name: Compact durable activity ledger, outbox, and storage volume
         run: node --experimental-default-type=module scripts/test-bgs-evidence-activity-ledger.mjs --runtime
+      - name: Atomic source activity bridge and retention preview
+        run: |
+          node --experimental-default-type=module scripts/test-bgs-evidence-source-bridge.mjs --runtime
+          node --experimental-default-type=module scripts/test-bgs-evidence-retention-preview.mjs
