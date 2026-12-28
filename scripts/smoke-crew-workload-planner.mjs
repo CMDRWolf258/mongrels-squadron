@@ -19,6 +19,8 @@ assert.equal(commander({...crew[0],capacity:-1}),null);
 assert.equal(allocate(128000001,crew),null);
 assert.equal(allocate(128000000,[{name:'Test',capacity:100000,maxLoads:10000}]).loads,1280);
 assert.equal(normalizeSource({kind:'wing',stage:'carrier_loading',target:2,title:'Invalid'}),null);
+assert.equal(normalizeSource({kind:'staging',stage:'destination_delivery',target:500,title:'Final delivery'}).target,500);
+assert.equal(normalizeSource({kind:'staging',stage:'carrier_refuel',target:500,title:'Invalid stage'}),null);
 assert.equal(normalizeSource({kind:'trades',stage:'acquisition',target:3000,title:'Invalid'}),null);
 assert.equal(normalizeSource({kind:'carriers',stage:'carrier_loading',target:3000,title:'Carrier loading'}).target,3000);
 assert.equal(normalizeSource({kind:'wing',stage:'acquisition',target:0,title:'Invalid'}),null);
