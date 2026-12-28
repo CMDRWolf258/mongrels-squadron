@@ -7,8 +7,15 @@
   const grid = $('[data-carrier-grid]');
   if (!grid) return;
   const planner=window.MongrelHaulingPlanner?.connect($('[data-coord-board]'));
+  const workspace=$('[data-carrier-workspaces]');
+  const write=(selector,value)=>{const node=$(selector);if(node)node.textContent=value;};
+  const show=(selector,visible)=>{const node=$(selector);if(node)node.hidden=!visible;};
+  const splitRoles=value=>String(value||'').split(',').map(role=>role.trim()).filter(Boolean);
+  const freshLabel=value=>({fresh:'Fresh',aging:'Aging',stale:'Stale'}[value]||'Unknown age');
+  const sourceLabel=value=>value==='member'?'Member reported':value==='eddata'?'EDDN / EDData':label(value||'Reported');
 
   let session = null;
+  let accessKnown = false;
   let carriers = [];
   let posts = [];
   let coordFilter = 'active';
@@ -37,13 +44,32 @@
     const hrs=Math.round(mins/60); if(hrs<48) return `${hrs}h ago`;
     return `${Math.round(hrs/24)}d ago`;
   }
-  function formatDateTime(value){if(!value)return 'TBA'; const m=String(value).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); if(!m)return String(value); const d=new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00`); const date=Number.isNaN(d.getTime())?`${m[1]}-${m[2]}-${m[3]}`:d.toLocaleDateString([], {month:'short',day:'numeric'}); return `${date} · ${m[4]}:${m[5]} UTC`;}
+  // Posted departure/ETA fields are explicitly UTC. Interpret timezone-less
+  // stored values as UTC, and do not shift them to the browser's local zone.
+  function utcTimestamp(value){
+    if(!value)return NaN;
+    const raw=String(value).trim();
+    const naive=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw);
+    return new Date(naive?raw+'Z':raw).getTime();
+  }
+  function toUtcInput(value){
+    if(!value)return '';
+    const stamp=utcTimestamp(value);
+    return Number.isFinite(stamp)?new Date(stamp).toISOString().slice(0,16):String(value).slice(0,16);
+  }
+  function formatDateTime(value){
+    if(!value)return 'TBA';
+    const stamp=utcTimestamp(value);
+    if(!Number.isFinite(stamp))return String(value);
+    const date=new Date(stamp);
+    return date.toLocaleDateString([],{month:'short',day:'numeric',timeZone:'UTC'})+' · '+date.toISOString().slice(11,16)+' UTC';
+  }
   function copyText(text,button){navigator.clipboard?.writeText(text).then(()=>{const old=button.textContent;button.textContent='Copied';setTimeout(()=>button.textContent=old,1100);}).catch(()=>{});}
 
   function locationMarkup(c){
     if(!c.currentSystem) return `<span class="carrier-location-empty">Not reported${c.telemetryCheckedAt?` · checked ${safe(timeAgo(c.telemetryCheckedAt))}`:''}</span>`;
-    const source=c.locationSource==='member'?'Member reported':c.locationSource==='eddata'?'EDDN / EDData':label(c.locationSource||'Reported');
-    const freshness=c.locationFreshness==='fresh'?'Fresh':c.locationFreshness==='aging'?'Aging':'Stale';
+    const source=sourceLabel(c.locationSource);
+    const freshness=freshLabel(c.locationFreshness);
     return `<div class="carrier-location-line"><span>${safe(c.currentSystem)}</span><button type="button" class="copy-system-btn" data-copy-system="${safe(c.currentSystem)}" aria-label="Copy system name">⧉</button></div><small><span class="carrier-freshness carrier-freshness-${safe(c.locationFreshness||'unknown')}">${safe(freshness)}</span> · ${safe(source)} · ${safe(timeAgo(c.locationUpdatedAt))}</small>`;
   }
 
@@ -68,10 +94,12 @@
     const q=($('[data-carrier-search]')?.value||'').trim().toLowerCase();
     const role=$('[data-carrier-role]')?.value||'all';
     const status=$('[data-carrier-status]')?.value||'all';
+    const owner=session?($('[data-carrier-owner-filter]')?.value||'all'):'all';
+    if(workspace&&workspace.dataset.carrierRegistryState!=='ready')return;
     renderSquadCarrier();
     const filtered=carriers.filter(c=>c.ownershipType!=='squad').filter(c=>{
       const hay=[c.name,c.callsign,c.commanderName,c.currentSystem,c.role,c.status,(c.services||[]).join(' ')].join(' ').toLowerCase();
-      return (!q||hay.includes(q))&&(role==='all'||c.role===role)&&(status==='all'||c.status===status);
+      return (!q||hay.includes(q))&&(role==='all'||splitRoles(c.role).includes(role))&&(status==='all'||c.status===status)&&(owner==='all'||(owner==='mine'?c.isMine===true:c.canEdit===true));
     });
     grid.replaceChildren();
     filtered.forEach(c=>{
@@ -83,6 +111,14 @@
       grid.appendChild(card);
     });
     $('[data-carrier-empty]').hidden=filtered.length>0;
+    write('[data-carrier-directory-status]',`${fmtQty(filtered.length)} member carrier${filtered.length===1?'':'s'} shown`);
+    const flagship=carriers.find(row=>row.ownershipType==='squad');
+    show('[data-carrier-flagship-preview]',Boolean(flagship));
+    $$('[data-carrier-squad-jump]').forEach(link=>link.hidden=!flagship);
+    if(flagship){
+      write('[data-carrier-flagship-name]',`${flagship.name} · ${flagship.callsign}`);
+      write('[data-carrier-flagship-location]',flagship.currentSystem?`${flagship.currentSystem} · ${freshLabel(flagship.locationFreshness)} · ${sourceLabel(flagship.locationSource)} · ${timeAgo(flagship.locationUpdatedAt)}`:'Location not reported');
+    }
     $('[data-carrier-count]').textContent=carriers.length;
     $('[data-carrier-located]').textContent=carriers.filter(c=>c.currentSystem).length;
     $('[data-carrier-mine]').textContent=session?carriers.filter(c=>c.ownershipType!=='squad'&&c.isMine).length:'—';
@@ -91,7 +127,7 @@
   function hydrateRoleFilter(){
     const select=$('[data-carrier-role]'); if(!select)return;
     const prior=select.value; select.innerHTML='<option value="all">All roles</option>';
-    [...new Set(carriers.map(c=>c.role).filter(Boolean))].sort().forEach(role=>{const o=document.createElement('option');o.value=role;o.textContent=role;select.appendChild(o);});
+    [...new Set(carriers.flatMap(c=>splitRoles(c.role)))].sort().forEach(role=>{const o=document.createElement('option');o.value=role;o.textContent=role;select.appendChild(o);});
     select.value=[...select.options].some(o=>o.value===prior)?prior:'all';
   }
 
@@ -106,7 +142,8 @@
       return true;
     }).sort((a,b)=>{
       if(a.priority!==b.priority)return a.priority==='urgent'?-1:1;
-      const ad=a.departure?new Date(a.departure).getTime():Infinity, bd=b.departure?new Date(b.departure).getTime():Infinity;
+      const at=utcTimestamp(a.departure),bt=utcTimestamp(b.departure);
+      const ad=Number.isFinite(at)?at:Infinity,bd=Number.isFinite(bt)?bt:Infinity;
       if(ad!==bd)return ad-bd;
       return new Date(b.updatedAt)-new Date(a.updatedAt);
     });
@@ -115,13 +152,20 @@
   function renderCoordination(){
     const target=$('[data-coord-grid]'); if(!target)return;
     const list=filteredPosts(); target.replaceChildren(); $('[data-coord-empty]').hidden=list.length>0;
-    $('[data-carrier-coordination]').textContent=session?posts.filter(p=>p.status!=='complete').length:'—';
+    const active=posts.filter(p=>p.status!=='complete');
+    $('[data-carrier-coordination]').textContent=session?active.length:'—';
+    const urgent=active.filter(p=>p.priority==='urgent').length;
+    const cargoJobs=active.filter(p=>['loading','unloading','refuel_tritium'].includes(p.activityType)||Boolean(p.commodity)).length;
+    write('[data-carrier-coord-preview]',`${fmtQty(urgent)} urgent · ${fmtQty(cargoJobs)} cargo-related`);
+    $('[data-carrier-coord-summary]')?.setAttribute('data-carrier-urgent',urgent>0?'true':'false');
+    $$('[data-coord-filter]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.coordFilter===coordFilter)));
+    write('[data-carrier-coord-count]',`${fmtQty(list.length)} post${list.length===1?'':'s'} shown`);
     list.forEach(p=>{
       const card=document.createElement('article'); card.className=`carrier-coord-card${p.priority==='urgent'?' carrier-coord-urgent':''}${p.official?' carrier-coord-official':''}`;
-      const cargo=p.commodity||p.targetQuantity||p.remainingQuantity?`<div class="carrier-cargo-block"><span>Cargo Request</span><strong>${safe(p.commodity||'Cargo')}</strong><small>${p.targetQuantity?`Target ${fmtQty(p.targetQuantity)}`:''}${p.targetQuantity&&p.remainingQuantity?' · ':''}${p.remainingQuantity?`${fmtQty(p.remainingQuantity)} remaining`:''}</small></div>`:'';
-      const current=p.currentSystem?`<div><span>Current</span><strong class="coord-system">${safe(p.currentSystem)} <button type="button" class="copy-system-btn" data-copy-current="${safe(p.currentSystem)}">⧉</button></strong><small>${safe(timeAgo(p.locationUpdatedAt))}</small></div>`:'';
+      const cargo=p.commodity||p.targetQuantity||p.remainingQuantity?`<div class="carrier-cargo-block"><span>Cargo Request</span><strong>${safe(p.commodity||'Cargo')}</strong><small>${p.targetQuantity?`Target ${fmtQty(p.targetQuantity)} t · `:''}${p.remainingQuantity>0?`${fmtQty(p.remainingQuantity)} t remaining`:'Remaining not confirmed'}</small></div>`:'';
+      const current=p.currentSystem?`<div><span>Current</span><strong class="coord-system">${safe(p.currentSystem)} <button type="button" class="copy-system-btn" data-copy-current="${safe(p.currentSystem)}">⧉</button></strong><small>${safe(sourceLabel(p.locationSource))} · ${safe(timeAgo(p.locationUpdatedAt))}</small></div>`:'';
       const dest=p.destination?`<div><span>Destination</span><strong class="coord-system">${safe(p.destination)} <button type="button" class="copy-system-btn" data-copy-dest="${safe(p.destination)}">⧉</button></strong></div>`:'';
-      card.innerHTML=`<div class="carrier-coord-head"><div><div class="project-badges"><span class="project-type ${p.official?'official':''}">${p.official?'Squad Movement':'Member Coordination'}</span>${p.priority==='urgent'?'<span class="coord-priority">Urgent</span>':''}<span class="project-status">${safe(label(p.status))}</span></div><p class="carrier-kicker">${safe(p.carrierCallsign)} · ${safe(p.carrierName)}</p><h3>${safe(label(p.activityType))}</h3></div>${p.canEdit?'<button class="btn btn-secondary coord-edit-btn" type="button">Edit</button>':''}</div><p class="carrier-coord-purpose">${safe(p.purpose)}</p><div class="carrier-coord-meta">${current}${dest}<div><span>Departure</span><strong>${safe(formatDateTime(p.departure))}</strong></div><div><span>ETA</span><strong>${safe(formatDateTime(p.eta))}</strong></div></div>${cargo}${p.notes?`<p class="carrier-notes">${safe(p.notes)}</p>`:''}<small class="carrier-updated">Posted by ${safe(p.ownerName)} · updated ${safe(timeAgo(p.updatedAt))}</small>`;
+      card.innerHTML=`<div class="carrier-coord-head"><div><div class="project-badges"><span class="project-type ${p.official?'official':''}">${p.official?'Squad Movement':'Member Coordination'}</span>${p.priority==='urgent'?'<span class="coord-priority">Urgent</span>':''}<span class="project-status">${safe(label(p.status))}</span></div><p class="carrier-kicker">${safe(p.carrierCallsign)} · ${safe(p.carrierName)}</p><h3>${safe(label(p.activityType))}</h3></div>${p.canEdit?'<button class="btn btn-secondary coord-edit-btn" type="button">Edit</button>':''}</div><p class="carrier-coord-purpose">${safe(p.purpose)}</p>${cargo}<div class="carrier-coord-meta">${current}${dest}<div><span>Departure</span><strong>${safe(formatDateTime(p.departure))}</strong></div><div><span>ETA</span><strong>${safe(formatDateTime(p.eta))}</strong></div></div>${p.notes?`<p class="carrier-notes">${safe(p.notes)}</p>`:''}<small class="carrier-updated">Posted by ${safe(p.ownerName)} · updated ${safe(timeAgo(p.updatedAt))}</small>`;
       planner?.append(card,window.MongrelHaulingPlanner.carrier(p),card.querySelector('.carrier-updated'));
       card.querySelector('[data-copy-current]')?.addEventListener('click',e=>copyText(p.currentSystem,e.currentTarget));
       card.querySelector('[data-copy-dest]')?.addEventListener('click',e=>copyText(p.destination,e.currentTarget));
@@ -149,10 +193,9 @@
   function openCoordEditor(p=null){
     const eligible=eligibleCarriers(); if(!p&&!eligible.length){alert('Register your carrier first before creating a coordination post.');return;}
     editingPost=p;coordDirty=false;$('[data-coord-editor-shell]').hidden=false;document.body.classList.add('project-editor-open');$('[data-coord-form-title]').textContent=p?'Edit Coordination Post':'New Coordination Post'; $('[data-coord-id]').value=p?.id||'';fillCoordCarrierSelect(p?.carrierCallsign||'');$('[data-coord-carrier]').disabled=Boolean(p);
-    $('[data-coord-activity]').value=p?.activityType||'relocation';$('[data-coord-status]').value=p?.status||'planned';$('[data-coord-priority]').value=p?.priority||'normal';$('[data-coord-destination]').value=p?.destination||'';$('[data-coord-departure]').value=toLocalInput(p?.departure);$('[data-coord-eta]').value=toLocalInput(p?.eta);$('[data-coord-commodity]').value=p?.commodity||'';$('[data-coord-target]').value=p?.targetQuantity||'';$('[data-coord-remaining]').value=p?.remainingQuantity||'';$('[data-coord-purpose]').value=p?.purpose||'';$('[data-coord-notes]').value=p?.notes||'';$('[data-coord-official-wrap]').hidden=!manager();$('[data-coord-official]').value=p?.official?'true':'false';$('[data-coord-delete]').hidden=!p;$('[data-coord-form-status]').textContent='';
+    $('[data-coord-activity]').value=p?.activityType||'relocation';$('[data-coord-status]').value=p?.status||'planned';$('[data-coord-priority]').value=p?.priority||'normal';$('[data-coord-destination]').value=p?.destination||'';$('[data-coord-departure]').value=toUtcInput(p?.departure);$('[data-coord-eta]').value=toUtcInput(p?.eta);$('[data-coord-commodity]').value=p?.commodity||'';$('[data-coord-target]').value=p?.targetQuantity||'';$('[data-coord-remaining]').value=p?.remainingQuantity||'';$('[data-coord-purpose]').value=p?.purpose||'';$('[data-coord-notes]').value=p?.notes||'';$('[data-coord-official-wrap]').hidden=!manager();$('[data-coord-official]').value=p?.official?'true':'false';$('[data-coord-delete]').hidden=!p;$('[data-coord-form-status]').textContent='';
   }
   function closeCoordEditor(){if(coordDirty&&!confirm('Discard unsaved coordination changes?'))return;$('[data-coord-editor-shell]').hidden=true;document.body.classList.remove('project-editor-open');editingPost=null;coordDirty=false;}
-  function toLocalInput(v){if(!v)return'';const d=new Date(v);if(Number.isNaN(d.getTime()))return v.slice(0,16);const pad=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;}
   async function saveCoord(e){e.preventDefault();const status=$('[data-coord-form-status]');status.textContent='Saving…';const body={resource:'coordination',id:$('[data-coord-id]').value||undefined,carrierCallsign:$('[data-coord-carrier]').value,activityType:$('[data-coord-activity]').value,status:$('[data-coord-status]').value,priority:$('[data-coord-priority]').value,destination:$('[data-coord-destination]').value,departure:$('[data-coord-departure]').value,eta:$('[data-coord-eta]').value,commodity:$('[data-coord-commodity]').value,targetQuantity:Number($('[data-coord-target]').value)||0,remainingQuantity:Number($('[data-coord-remaining]').value)||0,purpose:$('[data-coord-purpose]').value,notes:$('[data-coord-notes]').value,official:$('[data-coord-official]').value==='true'};const {response,payload}=await apiFetch('/api/carriers',{method:editingPost?'PUT':'POST',headers:{'Content-Type':'application/json','X-Mongrels-Request':'carrier-coordination'},body:JSON.stringify(body)});if(!response.ok){status.textContent=errorMessage(payload.error);return;}coordDirty=false;closeCoordEditor();await loadCoordination();}
   async function deleteCoord(){if(!editingPost||!confirm('Delete this coordination post?'))return;const {response,payload}=await apiFetch(`/api/carriers?resource=coordination&id=${encodeURIComponent(editingPost.id)}`,{method:'DELETE',headers:{'X-Mongrels-Request':'carrier-coordination'}});if(!response.ok){$('[data-coord-form-status]').textContent=errorMessage(payload.error);return;}coordDirty=false;closeCoordEditor();await loadCoordination();}
 
@@ -435,10 +478,77 @@
     section.insertBefore(banner, head);
   }
 
-  async function loadRegistry(){const memberQuery=memberParam?`&member=${encodeURIComponent(memberParam)}`:'';const {response,payload}=await apiFetch(`/api/carriers?resource=registry${memberQuery}`);if(!response.ok){$('[data-carrier-empty]').hidden=false;$('[data-carrier-empty] strong').textContent='Carrier registry unavailable.';return;}session=payload.viewer||session;carriers=Array.isArray(payload.carriers)?payload.carriers:[];memberFilter=payload.memberFilter||null;renderMemberFilter();hydrateRoleFilter();renderRegistry();$('[data-carrier-register]').hidden=!session;$('[data-dialogue-manage]').hidden=!dialogueAvailable();if(memberParam&&memberFilter&&!window.__memberCarrierAnchorHandled){window.__memberCarrierAnchorHandled=true;requestAnimationFrame(()=>document.getElementById('carrier-directory')?.scrollIntoView({block:'start'}));}}
-  async function loadCoordination(){planner?.setAvailable(false);if(!session){$('[data-coord-signed-out]').hidden=false;$('[data-coord-board]').hidden=true;return;}const {response,payload}=await apiFetch('/api/carriers?resource=coordination');if(!response.ok||!Array.isArray(payload.posts)){$('[data-coord-signed-out]').hidden=false;$('[data-coord-board]').hidden=true;return;}posts=Array.isArray(payload.posts)?payload.posts:[];$('[data-coord-signed-out]').hidden=true;$('[data-coord-board]').hidden=false;$('[data-coord-create]').hidden=false;planner?.setAvailable(true);renderCoordination();}
+  function registryPresentation(state){
+    if(workspace)workspace.dataset.carrierRegistryState=state;
+    const ready=state==='ready',approved=ready&&Boolean(session);
+    write('[data-carrier-registry-status]',ready?'Registry loaded · location ages vary':state==='loading'?'Loading carrier registry…':'Registry unavailable');
+    if(!ready){
+      write('[data-carrier-count]','—');write('[data-carrier-located]','—');write('[data-carrier-mine]','—');
+      write('[data-carrier-directory-status]',state==='loading'?'Loading registry…':'Carrier registry unavailable. Refresh the page to retry.');
+      show('[data-squad-carrier-section]',false);show('[data-carrier-flagship-preview]',false);
+      $$('[data-carrier-squad-jump]').forEach(link=>link.hidden=true);
+      show('[data-carrier-empty]',false);
+    }
+    show('[data-carrier-register]',approved);
+    show('[data-carrier-owner-wrap]',approved);
+    show('[data-dialogue-manage]',approved&&dialogueAvailable());
+    show('[data-carrier-dialogue-note]',approved&&!dialogueAvailable());
+    show('[data-carrier-management-tools]',approved);
+    show('[data-carrier-management-gate]',ready&&!approved);
+    show('[data-carrier-management-status]',!ready);
+    write('[data-carrier-management-status]',state==='loading'?'Checking carrier access…':'Registry unavailable. Carrier ownership cannot be confirmed. Refresh to retry.');
+    write('[data-carrier-manage-preview]',state==='error'?'Registry unavailable; ownership cannot be confirmed.':!ready?'Checking carrier access…':approved?'Registration, owner controls and HUD voice profiles.':'Available to approved squadron members.');
+    write('[data-carrier-scope]',memberParam&&session?'Carriers in filtered registry':'Registered carriers');
+  }
+  function coordinationPresentation(state){
+    if(workspace)workspace.dataset.carrierCoordState=state;
+    const ready=state==='ready';
+    show('[data-coord-board]',ready);
+    show('[data-coord-signed-out]',state==='restricted');
+    show('[data-coord-status]',state==='loading'||state==='error');
+    write('[data-coord-status]',state==='loading'?'Loading member coordination…':'Coordination service unavailable. Refresh the page to retry.');
+    const eligible=ready&&(!workspace||workspace.dataset.carrierRegistryState==='ready')&&eligibleCarriers().length>0;
+    show('[data-coord-create]',eligible);
+    show('[data-coord-create-note]',ready&&!eligible);
+    if(ready&&!eligible)write('[data-coord-create-note-text]',workspace?.dataset.carrierRegistryState==='error'?'Registry unavailable; ownership cannot be confirmed.':'No eligible carriers in this registry. Register or review your carriers.');
+    if(!ready){
+      write('[data-carrier-coordination]','—');
+      write('[data-carrier-coord-preview]',state==='restricted'?'Private member board.':state==='error'?'Coordination unavailable.':'Checking member coordination…');
+      $('[data-carrier-coord-summary]')?.removeAttribute('data-carrier-urgent');
+    }
+    planner?.setAvailable(ready);
+  }
+  async function loadRegistry(){
+    registryPresentation('loading');
+    try{
+      const memberQuery=memberParam?`&member=${encodeURIComponent(memberParam)}`:'';
+      const {response,payload}=await apiFetch(`/api/carriers?resource=registry${memberQuery}`);
+      if(!response.ok||!Array.isArray(payload.carriers)){registryPresentation('error');return;}
+      if(Object.hasOwn(payload,'viewer')){session=payload.viewer;accessKnown=true;}
+      carriers=payload.carriers;memberFilter=payload.memberFilter||null;
+      const ownerField=$('[data-carrier-owner-filter]');
+      const requestedOwner=new URLSearchParams(location.search).get('ownership');
+      if(ownerField&&!window.__carrierOwnerFilterHandled){
+        window.__carrierOwnerFilterHandled=true;
+        if(session&&!memberParam&&['mine','editable'].includes(requestedOwner))ownerField.value=requestedOwner;
+      }
+      registryPresentation('ready');
+      renderMemberFilter();hydrateRoleFilter();renderRegistry();
+      if(memberParam&&memberFilter&&!window.__memberCarrierAnchorHandled){window.__memberCarrierAnchorHandled=true;requestAnimationFrame(()=>document.getElementById('carrier-directory')?.scrollIntoView({block:'start'}));}
+    }catch(error){console.error('Carrier registry failed to load',error);registryPresentation('error');}
+  }
+  async function loadCoordination(){
+    coordinationPresentation('loading');
+    if(!session){coordinationPresentation(accessKnown?'restricted':'error');return;}
+    try{
+      const {response,payload}=await apiFetch('/api/carriers?resource=coordination');
+      if(response.status===401||response.status===403){coordinationPresentation('restricted');return;}
+      if(!response.ok||!Array.isArray(payload.posts)){coordinationPresentation('error');return;}
+      posts=payload.posts;coordinationPresentation('ready');renderCoordination();
+    }catch(error){console.error('Carrier coordination failed to load',error);coordinationPresentation('error');}
+  }
 
-  $('[data-carrier-search]')?.addEventListener('input',renderRegistry);$('[data-carrier-role]')?.addEventListener('change',renderRegistry);$('[data-carrier-status]')?.addEventListener('change',renderRegistry);
+  $('[data-carrier-search]')?.addEventListener('input',renderRegistry);$('[data-carrier-role]')?.addEventListener('change',renderRegistry);$('[data-carrier-status]')?.addEventListener('change',renderRegistry);$('[data-carrier-owner-filter]')?.addEventListener('change',renderRegistry);
   $('[data-carrier-register]')?.addEventListener('click',()=>openCarrierEditor());$$('[data-carrier-cancel]').forEach(x=>x.addEventListener('click',closeCarrierEditor));$('[data-carrier-form]')?.addEventListener('submit',saveCarrier);$('[data-carrier-form]')?.addEventListener('input',()=>carrierDirty=true);$('[data-carrier-delete]')?.addEventListener('click',deleteCarrier);
   $('[data-coord-create]')?.addEventListener('click',()=>openCoordEditor());$$('[data-coord-cancel]').forEach(x=>x.addEventListener('click',closeCoordEditor));$('[data-coord-form]')?.addEventListener('submit',saveCoord);$('[data-coord-form]')?.addEventListener('input',()=>coordDirty=true);$('[data-coord-delete]')?.addEventListener('click',deleteCoord);
   $('[data-dialogue-manage]')?.addEventListener('click',openDialogueManager);
@@ -447,5 +557,5 @@
   $$('[data-coord-filter]').forEach(btn=>btn.addEventListener('click',()=>{$$('[data-coord-filter]').forEach(x=>x.classList.remove('active'));btn.classList.add('active');coordFilter=btn.dataset.coordFilter;renderCoordination();}));
   window.addEventListener('beforeunload',e=>{if(carrierDirty||coordDirty){e.preventDefault();e.returnValue='';}});
 
-  (async()=>{try{const auth=await apiFetch('/api/auth/session');if(auth.response.ok&&auth.payload.authenticated&&['member','officer','site_admin'].includes(auth.payload.access))session=auth.payload;await loadRegistry();await loadCoordination();}catch(e){console.error('Carrier board failed to load',e);}})();
+  (async()=>{try{const auth=await apiFetch('/api/auth/session');if(auth.response.ok&&typeof auth.payload.authenticated==='boolean'){accessKnown=true;if(auth.payload.authenticated&&['member','officer','site_admin'].includes(auth.payload.access))session=auth.payload;}}catch(e){console.error('Carrier session check unavailable',e);}await loadRegistry();await loadCoordination();})();
 })();
