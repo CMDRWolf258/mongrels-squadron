@@ -89,10 +89,10 @@ def base_files(ref):
 
 class Scenario:
     def __init__(self,browser,url,size,*,access="member",baseline=None,modes=None,callback=False,onboarding=False,clock=False):
-        self.page=browser.new_page(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce")
+        self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce")
+        self.page=self.context.new_page()
         self.calls=Counter();self.methods=[];self.held={};self.errors=[];self.access=access
         self.modes=dict(modes or {});self.data=fixtures(access,onboarding);self.callback=callback
-        self.context=self.page.context
         self.page.on("pageerror",lambda error:self.errors.append(str(error)))
         self.context.on("page",lambda page:page.on("pageerror",lambda error:self.errors.append(str(error))))
         if clock:self.page.clock.install()
