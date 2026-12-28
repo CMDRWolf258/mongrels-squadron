@@ -848,7 +848,7 @@ def verify_roles(browser,url):
             settled(s)
             assert not visible(p,".member-hero")
             assert visible(p,"#member-officer-tools")== (access in ("officer","site_admin"))
-            assert visible(p,'[href="../wolf-bgs/"]')==(access=="site_admin")
+            assert visible(p,'.member-admin-shortcut a[href="../wolf-bgs/"]')==(access=="site_admin")
             if access=="member":
                 expect(p.locator("[data-new-member-onboarding]")).to_be_visible()
                 assert p.locator("[data-onboarding-profile]").is_checked()
@@ -858,6 +858,107 @@ def verify_roles(browser,url):
     settled(s)
     assert s.calls[FEEDS["orders"]]==1 and s.calls["/api/auth/session"]>=3,s.calls
     s.valid();s.close()
+
+def verify_command_navigation(browser,url,output):
+    """Shared menu/finder renders actual destinations with role-aware discovery only."""
+    from html.parser import HTMLParser
+    import re
+    class Ids(HTMLParser):
+        def __init__(self):super().__init__();self.ids=set()
+        def handle_starttag(self,tag,attrs):
+            self.ids.update(v for k,v in attrs if k=="id")
+    registry=(ROOT/"js/site.js").read_text(encoding="utf-8")
+    entries=re.findall(r"\badd\('([^']+)','[^']+','([^']+)'",registry)
+    assert len(entries)>=45 and len({key for key,_ in entries})==len(entries),entries
+    for key,path in entries:
+        if path.startswith("https://"):continue
+        name,_,anchor=path.partition("#")
+        file=ROOT/name/"index.html"
+        assert file.is_file(),(key,path)
+        if anchor:
+            html=Ids();html.feed(file.read_text(encoding="utf-8"))
+            assert anchor in html.ids,(key,path)
+    def finder(p,query):
+        p.get_by_role("button",name="Find a page or tool").click()
+        box=p.locator(".command-finder")
+        expect(box).to_be_visible()
+        box.get_by_role("searchbox").fill(query)
+        return box
+    cases=[
+        ("public",(390,844)),("no_access",(390,844)),("member",(320,740)),
+        ("member",(390,844)),("member",(820,1180)),("officer",(1061,768)),
+        ("site_admin",(1366,900)),("site_admin",(2560,1440))
+    ]
+    for access,size in cases:
+        s=Scenario(browser,url,size,access=access)
+        p=s.page;p.goto(url+"/",wait_until="domcontentloaded")
+        expect(p.locator(".site-header-command")).to_be_visible()
+        p.locator('link[data-navigation-v2]').evaluate("e=>e.sheet || new Promise(r=>e.addEventListener('load',r,{once:true}))")
+        approved=access in ("member","officer","site_admin")
+        expect(p.locator(".command-portal-link")).to_have_attribute("aria-label","Member Portal" if approved else "Member Login")
+        if access!="public":expect(p.locator(".member-access-menu")).to_be_visible()
+        # Header and actual homepage directory must fit, even at phone and ultrawide sizes.
+        dims=p.evaluate("""() => {let h=document.querySelector('.nav-wrap-v2');return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,header:h.scrollWidth,available:h.clientWidth};}""")
+        assert dims["scroll"]<=dims["w"]+2 and dims["header"]<=dims["available"]+2,(access,size,dims)
+        if size[0]<=1060:
+            p.locator("[data-menu-toggle]").click()
+            p.locator('[data-nav-key="activities"] > summary').click()
+            expect(p.locator('[data-nav-key="activities"]')).to_have_attribute("open","")
+            expect(p.locator('[data-nav-destination="activities"]')).to_be_visible()
+            p.locator('[data-nav-key="activities"] [data-nav-back]').click()
+            expect(p.locator('[data-nav-key="command"] > summary')).to_be_visible()
+            p.locator("[data-menu-toggle]").click()
+        else:
+            p.locator('[data-nav-key="activities"] > summary').hover()
+            expect(p.locator('[data-nav-destination="activities"]')).to_be_visible()
+            p.keyboard.press("Escape")
+        before=s.calls.copy()
+        box=finder(p,"wing mining")
+        assert box.locator('[data-nav-destination="wing"]').count()==int(approved)
+        box.get_by_role("searchbox").fill("Wolf BGS")
+        assert box.locator('[data-nav-destination="wolf"]').count()==int(access=="site_admin")
+        box.get_by_role("searchbox").fill("saved watches")
+        assert box.locator('[data-nav-destination="watches"]').count()==int(access in ("officer","site_admin"))
+        box.get_by_role("searchbox").fill("Rhino")
+        expect(box.locator('[data-nav-destination="rhino"]')).to_be_visible()
+        box.get_by_role("searchbox").fill("not_a_real_destination_739")
+        expect(box.locator("[role=status]")).to_contain_text("No matching destinations")
+        box.get_by_role("searchbox").fill("Platinum")
+        expect(box.locator('[data-nav-destination="mining"]')).to_be_visible()
+        assert box.locator('[data-nav-destination="commodity"]').count()==int(approved)
+        assert s.calls==before,(before,s.calls)
+        p.keyboard.press("Escape")
+        expect(box).not_to_be_visible()
+        expect(p.get_by_role("button",name="Find a page or tool")).to_be_focused()
+        if approved and size[0] in (390,1366):
+            p.screenshot(path=str(output/f"command-home-{size[0]}.png"))
+            p.keyboard.press("Control+k")
+            expect(box).to_be_visible()
+            box.get_by_role("searchbox").fill("wing mining")
+            p.screenshot(path=str(output/f"command-finder-{size[0]}.png"))
+            p.keyboard.press("ArrowDown")
+            expect(box.locator('[data-nav-destination="wing"]')).to_be_focused()
+            p.keyboard.press("Enter")
+            expect(p).to_have_url(re.compile(r"/member/#wing-mining-planner$"))
+            expect(p.locator("#wing-mining-planner")).to_have_attribute("open","")
+            expect(p.locator("[data-auth-profile]")).to_be_visible()
+            expect(p.locator(".command-portal-link")).to_have_attribute("aria-current","page")
+            # Navigate within the current document without remounting planners.
+            p.locator("#wing-mining-planner").evaluate("(e)=>{e.dataset.navTestRetain='yes'}")
+            box=finder(p,"carrier staging")
+            box.locator('[data-nav-destination="staging"]').click()
+            expect(p.locator("#carrier-staging")).to_have_attribute("open","")
+            expect(p.locator("#wing-mining-planner")).to_have_attribute("data-nav-test-retain","yes")
+        s.valid();s.close()
+    s=Scenario(browser,url,SIZES[0],access="member")
+    p=s.page
+    p.goto(url+"/trading/#trade-loops",wait_until="domcontentloaded")
+    expect(p.locator("#trade-loops")).to_be_visible()
+    p.wait_for_function("() => {const r=document.getElementById('trade-loops').getBoundingClientRect();return r.top>=0&&r.top<innerHeight/2}")
+    assert s.calls["/api/trade-market/search"]==0,s.calls
+    s.valid();s.close()
+    print(f"Command navigation: {len(entries)} registered destinations; eight role/viewport combinations, mobile back, finder keyboard, direct and same-document planner links passed.")
+
 
 def main():
     parser=argparse.ArgumentParser()
@@ -872,6 +973,7 @@ def main():
         legacy=bool(baseline and b"loadDashboardFeed" not in baseline["/js/member-dashboard.js"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
+        verify_command_navigation(browser,url,args.output)
         for size in (SIZES[0],SIZES[-1]):
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
