@@ -118,6 +118,40 @@ class BoardObservationTests(unittest.TestCase):
             self.assertIsNone(row["systemAddress"])
             self.assertIsNone(row["factionsObservedAt"])
 
+    def test_exact_same_query_identity_without_observation(self):
+        from copy import deepcopy
+        import enrich_bgs_boards as e
+        original = deepcopy(self.connection)
+        for n in original["nodes"]:
+            n["system"].pop("factionsObservedAt")
+        with patch.object(e, "BOARD_METADATA_MODE", "identity"), patch.object(e, "gql", return_value={"b0": original}) as call:
+            board=e.fetch_board_batch([self.item])["fixture"]
+            self.assertEqual(call.call_count,1)
+            self.assertIn("system { id name systemAddress }",call.call_args.args[0])
+            self.assertNotIn("factionsObservedAt",call.call_args.args[0])
+            self.assertEqual(board["observationEvidence"]["reason"],"observation-clock-unqualified")
+            self.assertEqual(board["observationEvidence"]["status"],"held")
+            self.assertIsNone(board["systemAddress"])
+            self.assertIsNone(board["factionsObservedAt"])
+            self.assertEqual(board["identityEvidence"], {"contract":"vault-board-identity-v1","status":"verified",
+                "systemId":self.item["systemId"],"name":"Fixture","systemAddress":self.meta["systemAddress"],"nodeCount":2})
+        for mutation in [
+            lambda c:c.update(totalCount=3),
+            lambda c:c["pageInfo"].update(hasNextPage=True),
+            lambda c:c["nodes"][1]["system"].update(id="wrong"),
+            lambda c:c["nodes"][1]["system"].update(name="wrong"),
+            lambda c:c["nodes"][1]["system"].update(systemAddress="1"),
+            lambda c:[n["system"].update(systemAddress=18446744073709551615) for n in c["nodes"]],
+            lambda c:c["nodes"][1]["faction"].update(name="Faction 0"),
+        ]:
+            conn=deepcopy(original)
+            mutation(conn)
+            with patch.object(e,"BOARD_METADATA_MODE","identity"),patch.object(e,"gql",return_value={"b0":conn}):
+                board=e.fetch_board_batch([self.item])["fixture"]
+                self.assertNotIn("identityEvidence",board)
+                self.assertIsNone(board["factionsObservedAt"])
+                self.assertEqual(board["observationEvidence"]["status"],"held")
+
     def test_single_schema_fallback_and_no_auth_fallback(self):
         import enrich_bgs_boards as e
         with patch.object(e, "BOARD_METADATA_MODE", "probe"), patch.object(e, "gql", side_effect=[
@@ -172,10 +206,11 @@ class SchemaHintTests(unittest.TestCase):
         self.assertEqual(full["mode"],"enhanced")
         self.assertTrue(all(full["available"].values()))
         partial=board_metadata_capabilities(self.schema(["factionsObservedAt"]))
-        self.assertEqual(partial["mode"],"connection")
+        self.assertEqual(partial["mode"],"identity")
         self.assertFalse(partial["available"]["system.factionsObservedAt"])
         self.assertEqual(board_metadata_capabilities(self.schema(["hasNextPage"]))["mode"],"legacy")
         self.assertEqual(board_metadata_capabilities(self.schema(["system"]))["mode"],"connection")
+        self.assertEqual(board_metadata_capabilities(self.schema(["systemAddress"]))["mode"],"connection")
 
     def test_capability_hint_bound_to_same_presence_generation(self):
         import tempfile,os
@@ -185,7 +220,7 @@ class SchemaHintTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{"BGS_VAULT_CAPABILITY_FILE":str(Path(d)/"hint.json")}):
             generation="2026-12-27T18:00:00Z"
             write_board_schema_hint(self.schema(["factionsObservedAt"]),generation)
-            self.assertEqual(schema_hint_mode({"generatedAt":generation,"syncOk":True}),"connection")
+            self.assertEqual(schema_hint_mode({"generatedAt":generation,"syncOk":True}),"identity")
             self.assertEqual(schema_hint_mode({"generatedAt":generation,"syncOk":False}),"probe")
             self.assertEqual(schema_hint_mode({"generatedAt":"2026-12-27T19:00:00Z","syncOk":True}),"probe")
             item={"name":"Fixture","systemId":"00000000-0000-4000-8000-000000000001"}
@@ -193,6 +228,10 @@ class SchemaHintTests(unittest.TestCase):
             self.assertIn("totalCount pageInfo",query)
             self.assertNotIn("factionsObservedAt",query)
             self.assertNotIn("systemAddress",query)
+            identity_query,_=build_board_query([item],"identity")
+            self.assertIn("system { id name systemAddress }",identity_query)
+            self.assertIn("totalCount pageInfo",identity_query)
+            self.assertNotIn("factionsObservedAt",identity_query)
 
     def test_connection_only_retains_coverage_without_qualifying_clock(self):
         import enrich_bgs_boards as e
