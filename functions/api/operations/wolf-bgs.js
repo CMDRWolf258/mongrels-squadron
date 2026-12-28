@@ -1,7 +1,9 @@
 import { json, readSession } from '../../../lib/auth.js';
 import { configuredTicksElapsed, nextConfiguredTickAfter, resolveSystemWorkCycle } from '../../../lib/daily-order-cycle.js';
 import { validatedConflictRows } from '../../../lib/bgs-conflict-validation.js';
-import { evidenceClock, vaultBoardObservation } from '../../../lib/bgs-evidence.js';
+import { inspectLegacyBoard, ESTIMATE_RULES } from '../../../lib/wolf-bgs-estimation.js';
+import { validatePair } from '../../../lib/bgs-snapshot-store.js';
+import { EVIDENCE_SOURCE, evidenceClock, vaultBoardObservation } from '../../../lib/bgs-evidence.js';
 import { systemSecurityDisplay } from '../../../lib/system-security.js';
 
 const CONTROL_KV_KEY = 'wolf-bgs-control-v1';
@@ -253,7 +255,7 @@ async function readScoutSnapshots(env, strict = false) {
   }
 }
 
-async function fetchLive(request, strict = false) {
+async function fetchLive(request, strict = false, withSource = false) {
   try {
     const url = new URL('/data/live-bgs.json', request.url);
     const response = await fetch(url.toString(), { headers: { Accept: 'application/json' }, cf: { cacheTtl: 0 } });
@@ -261,7 +263,7 @@ async function fetchLive(request, strict = false) {
     const value = await response.json();
     if (strict && (!value || !Array.isArray(value.systems) || value.systems.some(row=>!row || typeof row.name!=='string' || !row.name.trim()))) throw new Error('Malformed BGS source');
     if (strict && new Set(value.systems.map(row=>norm(row.name))).size!==value.systems.length) throw new Error('Duplicate presence rows');
-    return value;
+    return withSource?{value,source:response.headers.get('X-BGS-Snapshot-Source')}:value;
   } catch (error) {
     if (strict) throw error;
     console.error('Wolf BGS Control could not read live BGS snapshot', error);
@@ -269,7 +271,7 @@ async function fetchLive(request, strict = false) {
   }
 }
 
-async function fetchBoards(request, strict = false) {
+async function fetchBoards(request, strict = false, withSource = false) {
   try {
     const url = new URL('/data/live-bgs-boards.json', request.url);
     const response = await fetch(url.toString(), { headers: { Accept: 'application/json' }, cf: { cacheTtl: 0 } });
@@ -278,7 +280,7 @@ async function fetchBoards(request, strict = false) {
     if (strict && (!value || !value.systems || typeof value.systems!=='object' || Array.isArray(value.systems))) throw new Error('Malformed BGS source');
     if (strict && Object.entries(value.systems).some(([k,v])=>!v||typeof v!=='object'||Array.isArray(v)||!norm(v.name||k))) throw new Error('Invalid full-board row');
     if (strict && new Set(Object.entries(value.systems).map(([k,v])=>norm(v.name||k))).size!==Object.keys(value.systems).length) throw new Error('Duplicate full-board rows');
-    return value;
+    return withSource?{value,source:response.headers.get('X-BGS-Snapshot-Source')}:value;
   } catch (error) {
     if (strict) throw error;
     console.error('Wolf BGS Control could not read full BGS boards', error);
@@ -358,10 +360,12 @@ async function readControl(env, strict = false) {
 // Read-only sibling for headless evaluation; never call onRequestGet from a planner.
 export async function readWolfBgsPlanningBoard(request, env, session, now) {
   if (!env?.DAILY_ORDERS || typeof env.DAILY_ORDERS.get !== 'function') throw new Error('BGS storage unavailable');
-  const [live, boards, control, scoutState] = await Promise.all([
-    fetchLive(request, true), fetchBoards(request, true), readControl(env, true), readScoutSnapshots(env, true),
+  const [presenceResponse, boardResponse, control, scoutState] = await Promise.all([
+    fetchLive(request, true, true), fetchBoards(request, true, true), readControl(env, true), readScoutSnapshots(env, true),
   ]);
+  const live=presenceResponse.value,boards=boardResponse.value;
   const payload = buildPayload(live, boards, control, session, scoutState, now);
+  const presenceByName = boardMap(live.systems);
   const externalByName = boardMap(boards.systems);
   const scoutByName = boardMap(scoutState.systems);
   const compareStates=(f,listKey,textKey)=>[...new Set([
@@ -375,6 +379,14 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
   })).sort((a,b)=>a.name.localeCompare(b.name)));
   const pClock=evidenceClock(live.generatedAt), bClock=evidenceClock(boards.generatedAt);
   const boardPairCoherent=!!pClock?.utc&&!!bClock?.utc&&pClock.key===evidenceClock(boards.sourcePresenceGeneratedAt)?.key&&bClock.utc>=pClock.utc;
+  let estimatePairUsable=false;
+  try{
+    validatePair({presence:live,boards});
+    estimatePairUsable=boardPairCoherent&&presenceResponse.source==='cloudflare-kv'&&boardResponse.source==='cloudflare-kv'&&
+      live.source===EVIDENCE_SOURCE&&boards.source===EVIDENCE_SOURCE&&pClock.ms<=bClock.ms&&bClock.ms<=now.getTime()&&
+      now.getTime()-pClock.ms<=ESTIMATE_RULES.maxRetrievalHours*3600000&&
+      Object.entries(boards.systems).every(([k,v])=>norm(k)===norm(v?.name));
+  }catch{/* Keep strict reference evaluation independent from the fallback. */}
   const counts=new Map();
   for(const row of externalByName.values()){
     const proof=vaultBoardObservation(row);
@@ -406,7 +418,14 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
     const observationAt=source==='external'?externalClock?.utc||null:source==='scout'?directClock?.utc||null:null;
     const newerOtherSource=!!externalClock&&!!directClock&&
       (source==='scout'&&externalClock.utc>directClock.utc||source==='external'&&directClock.utc>externalClock.utc);
-    system.planningEvidence={sameTimeDisagreement:!!sameTimeDisagreement,controllerObservedAt,rowCountConsistent,
+    const estimateBoard=source==='external'&&!externalClock?inspectLegacyBoard({
+      presence:presenceByName.get(key),board:external,systemName:system.name,
+      uniqueProviderId:counts.get('id:'+String(external?.systemId).toLowerCase())===1,
+      pairUsable:estimatePairUsable,retrievedAt:boards.generatedAt,nowMs:now.getTime(),
+      independentDisagreement:!!directClock&&now.getTime()-directClock.ms<=ESTIMATE_RULES.maxRevisionSignalHours*3600000&&
+        signature(externalRows)!==signature(scoutRows),
+    }):null;
+    system.planningEvidence={estimateBoard,sameTimeDisagreement:!!sameTimeDisagreement,controllerObservedAt,rowCountConsistent,
       observationAt,clockBasis:source==='external'?(externalClock?'vault-faction-observation':'legacy-materialized-revision'):
         source==='scout'&&directClock?'direct-observation':null,revisionAt:source==='external'?external?.updatedAt||null:null,newerOtherSource};
   }

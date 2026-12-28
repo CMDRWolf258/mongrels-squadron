@@ -30,6 +30,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      BGS_VAULT_CAPABILITY_FILE: ${{ runner.temp }}/mongrel-vault-board-capability.json
     steps:
       - name: Check out site
         uses: actions/checkout@v4
