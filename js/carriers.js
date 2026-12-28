@@ -6,6 +6,7 @@
   const fmtQty = value => Number(value || 0).toLocaleString();
   const grid = $('[data-carrier-grid]');
   if (!grid) return;
+  const planner=window.MongrelHaulingPlanner?.connect($('[data-coord-board]'));
 
   let session = null;
   let carriers = [];
@@ -121,6 +122,7 @@
       const current=p.currentSystem?`<div><span>Current</span><strong class="coord-system">${safe(p.currentSystem)} <button type="button" class="copy-system-btn" data-copy-current="${safe(p.currentSystem)}">⧉</button></strong><small>${safe(timeAgo(p.locationUpdatedAt))}</small></div>`:'';
       const dest=p.destination?`<div><span>Destination</span><strong class="coord-system">${safe(p.destination)} <button type="button" class="copy-system-btn" data-copy-dest="${safe(p.destination)}">⧉</button></strong></div>`:'';
       card.innerHTML=`<div class="carrier-coord-head"><div><div class="project-badges"><span class="project-type ${p.official?'official':''}">${p.official?'Squad Movement':'Member Coordination'}</span>${p.priority==='urgent'?'<span class="coord-priority">Urgent</span>':''}<span class="project-status">${safe(label(p.status))}</span></div><p class="carrier-kicker">${safe(p.carrierCallsign)} · ${safe(p.carrierName)}</p><h3>${safe(label(p.activityType))}</h3></div>${p.canEdit?'<button class="btn btn-secondary coord-edit-btn" type="button">Edit</button>':''}</div><p class="carrier-coord-purpose">${safe(p.purpose)}</p><div class="carrier-coord-meta">${current}${dest}<div><span>Departure</span><strong>${safe(formatDateTime(p.departure))}</strong></div><div><span>ETA</span><strong>${safe(formatDateTime(p.eta))}</strong></div></div>${cargo}${p.notes?`<p class="carrier-notes">${safe(p.notes)}</p>`:''}<small class="carrier-updated">Posted by ${safe(p.ownerName)} · updated ${safe(timeAgo(p.updatedAt))}</small>`;
+      planner?.append(card,window.MongrelHaulingPlanner.carrier(p),card.querySelector('.carrier-updated'));
       card.querySelector('[data-copy-current]')?.addEventListener('click',e=>copyText(p.currentSystem,e.currentTarget));
       card.querySelector('[data-copy-dest]')?.addEventListener('click',e=>copyText(p.destination,e.currentTarget));
       card.querySelector('.coord-edit-btn')?.addEventListener('click',()=>openCoordEditor(p));
@@ -434,7 +436,7 @@
   }
 
   async function loadRegistry(){const memberQuery=memberParam?`&member=${encodeURIComponent(memberParam)}`:'';const {response,payload}=await apiFetch(`/api/carriers?resource=registry${memberQuery}`);if(!response.ok){$('[data-carrier-empty]').hidden=false;$('[data-carrier-empty] strong').textContent='Carrier registry unavailable.';return;}session=payload.viewer||session;carriers=Array.isArray(payload.carriers)?payload.carriers:[];memberFilter=payload.memberFilter||null;renderMemberFilter();hydrateRoleFilter();renderRegistry();$('[data-carrier-register]').hidden=!session;$('[data-dialogue-manage]').hidden=!dialogueAvailable();if(memberParam&&memberFilter&&!window.__memberCarrierAnchorHandled){window.__memberCarrierAnchorHandled=true;requestAnimationFrame(()=>document.getElementById('carrier-directory')?.scrollIntoView({block:'start'}));}}
-  async function loadCoordination(){if(!session){$('[data-coord-signed-out]').hidden=false;$('[data-coord-board]').hidden=true;return;}const {response,payload}=await apiFetch('/api/carriers?resource=coordination');if(!response.ok){$('[data-coord-signed-out]').hidden=false;$('[data-coord-board]').hidden=true;return;}posts=Array.isArray(payload.posts)?payload.posts:[];$('[data-coord-signed-out]').hidden=true;$('[data-coord-board]').hidden=false;$('[data-coord-create]').hidden=false;renderCoordination();}
+  async function loadCoordination(){planner?.setAvailable(false);if(!session){$('[data-coord-signed-out]').hidden=false;$('[data-coord-board]').hidden=true;return;}const {response,payload}=await apiFetch('/api/carriers?resource=coordination');if(!response.ok||!Array.isArray(payload.posts)){$('[data-coord-signed-out]').hidden=false;$('[data-coord-board]').hidden=true;return;}posts=Array.isArray(payload.posts)?payload.posts:[];$('[data-coord-signed-out]').hidden=true;$('[data-coord-board]').hidden=false;$('[data-coord-create]').hidden=false;planner?.setAvailable(true);renderCoordination();}
 
   $('[data-carrier-search]')?.addEventListener('input',renderRegistry);$('[data-carrier-role]')?.addEventListener('change',renderRegistry);$('[data-carrier-status]')?.addEventListener('change',renderRegistry);
   $('[data-carrier-register]')?.addEventListener('click',()=>openCarrierEditor());$$('[data-carrier-cancel]').forEach(x=>x.addEventListener('click',closeCarrierEditor));$('[data-carrier-form]')?.addEventListener('submit',saveCarrier);$('[data-carrier-form]')?.addEventListener('input',()=>carrierDirty=true);$('[data-carrier-delete]')?.addEventListener('click',deleteCarrier);
