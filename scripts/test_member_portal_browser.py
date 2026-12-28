@@ -301,6 +301,7 @@ def verify_wing_mining(browser,url,size,out):
     expect(wing.locator("[data-wmm-manual-error]")).to_contain_text("already in this plan")
     group=wing.locator(".wmm-group")
     expect(group).to_have_count(1);expect(group).to_contain_text("3,000 t")
+    expect(group.locator("[data-operation-import=wing]")).to_have_count(0)
     expect(group).to_contain_text("Unknown")
     expect(group.locator("a")).to_be_hidden()
     group.locator('input[type="number"]').fill("500")
@@ -660,6 +661,114 @@ def verify_carrier_staging(browser,url,size,out):
     s.valid();s.close()
     print(f"Carrier staging passed at {size[0]}px: board context, custody accounting, bounded lift, readiness, crew handoff/invalidation, no extra board reads.")
 
+def verify_multi_operation(browser,url,size,out):
+    s=Scenario(browser,url,size);p=s.page;settled(s)
+    portal=p.locator("#logistics-command-center")
+    op=p.locator("#multi-commodity-operation")
+    ctx=op.locator("[data-operation-context]")
+    form=op.locator("[data-operation-row-form]")
+    crew=p.locator("#crew-workload-planner")
+    portal.locator("[data-hauling-capacity]").fill("1000")
+    before=s.calls.copy()
+    colony=p.locator("#logistics-colonization")
+    s.data[FEEDS["colonization"]]["jobs"].insert(0,{"status":"active","title":"Linked steel depot","system":"Synthetic Destination","buildName":"Synthetic Build","commodity":"Steel","scope":"market","marketId":"12345","targetTons":2500,"squadTons":500,"updatedAt":"2026-12-28T11:00:00Z"})
+    colony.locator('[data-feed-retry="colonization"]').click();state(p,"colonization","ready")
+    expect(colony.locator("[data-operation-import=construction]")).to_have_count(1)
+    colony.locator("[data-operation-import=construction]").click()
+    expect(op).to_have_attribute("open","")
+    expect(form.locator('[name="commodity"]')).to_have_value("Steel")
+    expect(form.locator('[name="target"]')).to_have_value("2000")
+    expect(ctx.locator('[name="destination"]')).to_have_value("Synthetic Destination / Synthetic Build")
+    for k in ("origin","aboard","staged","delivered"):expect(form.locator(f'[name="{k}"]')).to_have_value("")
+    def fill_context(key,value):
+        ctx.locator(f'[name="{key}"]').fill(str(value))
+    def select(key,value):
+        ctx.locator(f'[name="{key}"]').select_option(value)
+    def check(key):
+        ctx.locator(f'[name="{key}"]').check()
+    def custody(origin,aboard,staged,delivered,priority="normal",allowed=True):
+        for k,v in {"origin":origin,"aboard":aboard,"staged":staged,"delivered":delivered}.items():form.locator(f'[name="{k}"]').fill(str(v))
+        form.locator('[name="priority"]').select_option(priority)
+        if allowed:form.locator('[name="marketAllowed"]').check()
+        form.locator("[data-operation-save]").click()
+    select("mode","carrier")
+    for key,value in {"title":"Synthetic operation","origin":"Synthetic Source / Depot","carrier":"Test carrier","free":"1000","near":"Diaba"}.items():fill_context(key,value)
+    select("phase","origin");select("pad","3")
+    custody(600,200,100,100,"high")
+    expect(op.locator("[data-operation-rows] .operation-card")).to_have_count(1)
+    wing=p.locator("#wing-mining-planner")
+    p.locator('.member-workspace-nav a[href="#wing-mining-planner"]').click()
+    wing.locator("[data-wmm-mode]").select_option("manual")
+    wf=wing.locator("[data-wmm-manual-form]")
+    for key,value in {"reference":"Wing Titanium","commodity":"Titanium","count":"1500","delivered":"0","destinationSystem":"Synthetic Destination","destinationStation":"Synthetic Build"}.items():
+        wf.locator(f'[name="{key}"]').fill(value)
+    wf.locator('button[type="submit"]').click()
+    wing.locator("[data-operation-import=wing]").click()
+    expect(form.locator('[name="commodity"]')).to_have_value("Titanium")
+    expect(form.locator('[name="target"]')).to_have_value("1500")
+    expect(form.locator('[name="origin"]')).to_have_value("")
+    custody(900,100,0,0)
+    form.locator('[name="commodity"]').fill("Aluminium");form.locator('[name="target"]').fill("500")
+    custody(300,0,0,0,"low",False)
+    def metric(name,value):
+        expect(op.locator("[data-operation-metrics] .crew-metric").filter(has_text=name).locator("strong")).to_have_text(value)
+    metric("Target","4,000 t");metric("Awaiting acquisition","1,700 t");metric("Current lift","Unknown")
+    expect(op.locator("[data-operation-crew]")).to_be_hidden()
+    check("confirmed");check("transferAccess");select("stage","loading")
+    metric("Current lift","1,300 t");metric("Later lifts","2,500 t")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s) vs. 2 separate-commodity load(s)")
+    expect(op.locator("[data-operation-batches]")).to_contain_text("Steel 600 t")
+    expect(op.locator("[data-operation-batches]")).to_contain_text("Titanium 400 t")
+    op.locator("[data-operation-crew]").click()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_loading")
+    expect(crew.locator("[data-crew-target]")).to_have_value("1000")
+    fill_context("free",500)
+    expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
+    fill_context("free",1000)
+    select("strategy","priority")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("600 t")
+    select("strategy","ready")
+    select("mode","direct")
+    expect(op.locator("[data-operation-status]")).to_contain_text("Direct delivery cannot include cargo aboard")
+    select("mode","carrier")
+    fill_context("destination","Different location")
+    expect(op.locator("[data-operation-status]")).to_contain_text("different destination")
+    fill_context("destination","Synthetic Destination / Synthetic Build")
+    check("confirmed");check("transferAccess");select("stage","loading")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s) vs. 2 separate-commodity load(s)")
+    assert op.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    op.screenshot(path=str(out/f"multi-operation-{size[0]}.png"),animations="disabled")
+    steel=op.locator("[data-operation-cargo] .operation-card").filter(has_text="Steel")
+    link=steel.locator("[data-operation-search]")
+    expect(link).to_have_attribute("target","_blank")
+    expect(link).to_have_attribute("href",__import__("re").compile(r"operation=1.*commodity=Steel.*minVolume=1.*minPad=3.*targetTons=1000.*cargoCapacity=1000"))
+    href=link.get_attribute("href")
+    assert s.calls[FEEDS["colonization"]]==before[FEEDS["colonization"]]+1
+    assert all(s.calls[path]==before[path] for path in FEEDS.values() if path!=FEEDS["colonization"]),s.calls
+    assert s.calls["/api/trade-market/search"]==0
+    # Navigate only after the local manifest checks; production link opens a new tab.
+    p.goto(url+href,wait_until="domcontentloaded")
+    expect(p.locator("[data-market-status]")).to_contain_text("Operation buy search prepared")
+    expect(p.locator("[data-market-commodity]")).to_have_value("Steel")
+    expect(p.locator("[data-market-pad]")).to_have_value("3")
+    assert s.calls["/api/trade-market/search"]==0
+    now=datetime.now(timezone.utc)
+    query={"commodity":"Steel","direction":"buy","referenceSystem":"Diaba","radiusLy":100,"radiusLimited":True,"rareCommodity":False,"rareSourceSearch":False,
+           "minPad":3,"minVolume":1,"price":0,"maxAgeMinutes":60,"priority":"standard","sort":"price","limit":100,"carrierMode":"exclude"}
+    row={"commodity":"Steel","marketId":"op-market","stationName":"Operation supplier","systemName":"Supply System","stationType":"Orbis Starport",
+         "carrier":False,"qualifies":True,"maxLandingPadSize":3,"supply":2000,"buyPrice":100,"distanceLy":10,"distanceFromSystem":"Diaba",
+         "observedAt":(now-timedelta(minutes=5)).isoformat(),"source":"Synthetic","freshness":"fresh","ageMinutes":5}
+    s.data["/api/trade-market/search"]={"ok":True,"query":query,"fetchedAt":now.isoformat(),"source":"Synthetic","results":[row],"qualifyingMatchCount":1,"sourceResultCount":1}
+    p.locator('[data-trade-market-form] button[type="submit"]').click()
+    sourcing=p.locator("[data-sourcing-planner]")
+    expect(sourcing.locator("[data-sourcing-target]")).to_have_value("1000")
+    expect(sourcing.locator("[data-sourcing-hold]")).to_have_value("1000")
+    expect(sourcing.locator("[data-sourcing-scope]")).to_contain_text("Operation acquisition target")
+    assert s.calls["/api/trade-market/search"]==1,s.calls
+    s.valid();s.close()
+    print(f"Multi-commodity operation passed at {size[0]}px: explicit imports, custody, shared lift/hold, stages, crew invalidation and prepared buy search.")
+
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
     p=s.page;state(p,"orders","ready");state(p,"frontier","error")
@@ -715,6 +824,7 @@ def main():
             verify_wing_mining(browser,url,size,args.output)
             verify_crew(browser,url,size,args.output)
             verify_carrier_staging(browser,url,size,args.output)
+            verify_multi_operation(browser,url,size,args.output)
         for size in SIZES:
             item={"size":size}
             if baseline:
