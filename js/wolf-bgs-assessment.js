@@ -26,6 +26,8 @@
     'conflict-specific-planner-required':'Conflict-specific planner required',
     'duplicate-or-invalid-faction':'Duplicate or invalid faction',
     'duplicate-system-identity':'Duplicate system identity',
+    'provider-observation-unqualified':'Provider observation clock not qualified',
+    'newer-source-review-required':'Newer trusted source requires review',
     'external-board-refresh-unverified':'External board refresh unverified',
     'faction-report-time-unqualified':'Faction report time unqualified',
     'footprint-source-not-qualified':'Presence feed not qualified',
@@ -174,7 +176,7 @@
     if(!r){inspector.innerHTML='<p>Choose a system to inspect its reported concerns and reference workload.</p>';return;}
     const o=r.observation;
     inspector.innerHTML=badge(r)+'<p>'+esc(meanings[r.status])+'</p>'+facts([
-      ['Observation',stamp(o.reportedAt)],['Age at assessment',age(o.reportedAt,report.asOf)],['Source',sourceName(o.source)],
+      ['Observation (not a confirmed tick)',stamp(o.reportedAt)],['Clock basis',o.clockBasis==='vault-faction-observation'?'Provider faction observation':o.clockBasis==='direct-observation'?'Direct Scout observation':'Unqualified'],['Materialized revision (raw)',o.revisionAt||'Not supplied'],['Age at assessment',age(o.reportedAt,report.asOf)],['Source',sourceName(o.source)],
       ['Controller',o.controller||'Unknown'],['Controller observation',stamp(o.controllerObservedAt)],['Configured tick estimate (not confirmed)',stamp(o.estimatedTickAt)],
       ['Work-cycle phase',o.cyclePhase||'Unknown'],['Saved priority / selector',(r.priority||'Unknown')+' · '+(r.queueSelected?'Selected':'Not selected')],
       ['Reference workload count',r.referenceTaskCount],

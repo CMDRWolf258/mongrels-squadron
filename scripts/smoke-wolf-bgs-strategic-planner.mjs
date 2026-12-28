@@ -71,13 +71,13 @@ console.log('Independent browser/reference parity fixtures:',parity);
 const stamp='2026-12-27T18:00:00.000Z',asOf='2026-12-27T19:00:00.000Z';
 const policy={queueSelected:true,allowDailyOrders:true,autoGenerateOrders:true,priority:'normal',controlPolicy:'none',targetMin:40,targetMax:50,protectRetreat:true,reactRetreat:true,reactConflict:true,reactExpansion:true,reactInfluence:true,reactStates:true,desiredStates:[],avoidStates:[]};
 const system=(name='Fixture')=>({
-  name,control:MONGREL,activeSnapshotSource:'external',activeSnapshotTime:stamp,activeSnapshotNewestTime:stamp,
+  name,control:MONGREL,activeSnapshotSource:'scout',activeSnapshotTime:stamp,activeSnapshotNewestTime:stamp,
   boardComplete:true,boardMixedAge:false,boardAgeSpreadHours:0,externalBoardOk:true,dataCondition:'current',
-  planningEvidence:{sameTimeDisagreement:false,controllerObservedAt:stamp,rowCountConsistent:true},
+  planningEvidence:{sameTimeDisagreement:false,controllerObservedAt:stamp,rowCountConsistent:true,observationAt:stamp,clockBasis:'direct-observation',newerOtherSource:false},
   freshnessCycle:{cycleId:'cycle',cycleStartedAt:'2026-12-27T02:30:00Z',cycleEndsAt:'2026-12-28T02:30:00Z',phase:'pre_tick'},
   settings:{...policy},factions:[{name:MONGREL,influence:30,state:'None',updatedAt:stamp},{name:'Other',influence:70,state:'None',updatedAt:stamp}],
 });
-const authority={rules,strategies:{},sliders:{},calibrations:{}},sourceStatus={presenceSyncOk:true,boardSyncOk:true};
+const authority={rules,strategies:{},sliders:{},calibrations:{}},sourceStatus={presenceSyncOk:true,boardSyncOk:true,boardPairCoherent:true};
 const evaluate=(systems,overrides={})=>evaluateWolfBgsFootprint({systems,authority,sourceStatus,asOf,...overrides});
 const first=evaluate([system()]);
 assert.equal(first.mode,'read-only-reference');assert.equal(first.publishable,false);
@@ -102,9 +102,11 @@ blocked(s=>s.boardComplete=false,'incomplete-board');
 blocked(s=>s.planningEvidence.rowCountConsistent=false,'incomplete-board');
 blocked(s=>s.boardMixedAge=true,'mixed-or-unqualified-board-age');
 blocked(s=>s.planningEvidence.sameTimeDisagreement=true,'same-time-disagreement-or-unknown');
-blocked(s=>s.externalBoardOk=false,'external-board-refresh-unverified');
+blocked(s=>{s.activeSnapshotSource='external';s.externalBoardOk=false;},'external-board-refresh-unverified');
+blocked(s=>{s.activeSnapshotSource='external';s.planningEvidence.clockBasis='legacy-materialized-revision';},'provider-observation-unqualified');
+blocked(s=>s.planningEvidence.newerOtherSource=true,'newer-source-review-required');
 blocked(s=>s.dataCondition='stale','stale-or-outside-work-cycle');
-blocked(s=>s.activeSnapshotTime='2026-12-27T20:00:00Z','future-report');
+blocked(s=>{s.activeSnapshotTime=s.activeSnapshotNewestTime=s.planningEvidence.observationAt='2026-12-27T20:00:00Z';},'future-report');
 blocked(s=>s.factions[0].updatedAt=null,'faction-report-time-unqualified');
 blocked(s=>s.factions[0].influence=null,'invalid-influence');
 blocked(s=>s.factions[0].influence=20,'influence-total-not-normalized');
@@ -130,6 +132,18 @@ review(s=>s.factions[0].pendingStates=['Retreat'],'retreat-phase-review');
 review(()=>{},'asset-ownership-or-service-unverified',{authority:{...authority,sliders:{Fixture:[{faction:'Other',economyObjective:'raise'}]}}});
 const denied=review(()=>{},'positive-work-conflicts-with-faction-intent',{authority:{...authority,strategies:{Fixture:[{faction:MONGREL,intent:'avoid-interaction'}]}}});
 assert.ok(!denied.referenceTasks.some(t=>t.faction===MONGREL));
+// Materialized revisions can differ by days without invalidating a verified
+// full-board observation; missing/old actual observations still hold.
+const external=system();
+external.activeSnapshotSource='external';
+external.planningEvidence.clockBasis='vault-faction-observation';
+external.planningEvidence.revisionAt='2026-12-01T18:00:00';
+external.factions[0].updatedAt='2026-12-01T18:00:00';
+external.boardMixedAge=true;external.boardAgeSpreadHours=400;external.dataCondition='stale';
+assert.equal(evaluate([external]).systems[0].status,'reference');
+assert.equal(evaluate([external]).systems[0].observation.reportedAt,stamp);
+external.planningEvidence.observationAt='2026-12-25T18:00:00Z';
+assert.ok(evaluate([external]).systems[0].blockedReasons.some(r=>r.code==='stale-or-outside-work-cycle'));
 const untouched=system();untouched.settings.targetMin=20;assert.equal(evaluate([untouched]).systems[0].status,'no-work');
 console.log('Pure evaluator: 269 unique systems deterministically evaluated; qualification, policy and conflict gates passed.');
 
@@ -140,10 +154,10 @@ let reads=[],writes=0,fetches=[],failKey=null,failFeed=false;
 const wall=new Date();
 const cycle=resolveSystemWorkCycle('Fixture',{defaults:{transitionMinutes:0}},{now:wall});
 const reportTime=new Date(Math.max(Date.parse(cycle.cycleStartedAt),wall.getTime()-3000)).toISOString();
-const liveRows=Array.from({length:43},(_,i)=>({name:'Fixture '+i,control:MONGREL,influence:30,present:true,sourceUpdated:reportTime}));
+const liveRows=Array.from({length:43},(_,i)=>({name:'Fixture '+i,control:MONGREL,influence:30,present:true,sourceUpdated:reportTime,systemReportedAt:reportTime}));
 const factions=[{name:MONGREL,influence:30,state:'None',activeStates:[],updatedAt:reportTime},{name:'Other',influence:70,state:'None',activeStates:[],updatedAt:reportTime}];
 const live={systems:liveRows,syncOk:true,generatedAt:reportTime};
-const boards={systems:Object.fromEntries(liveRows.map(r=>[r.name,{name:r.name,ok:true,updatedAt:reportTime,factions:clone(factions)}])),syncOk:true,generatedAt:reportTime};
+const boards={systems:Object.fromEntries(liveRows.map((r,i)=>[r.name,{name:r.name,systemId:'00000000-0000-4000-8000-'+String(i).padStart(12,'0'),systemAddress:String(1000+i),factionsObservedAt:reportTime,observationEvidence:{contract:'vault-board-v1',status:'qualified',connectionComplete:true,nodeCount:2,totalCount:2},ok:true,stale:false,factionCount:2,updatedAt:reportTime,factions:clone(factions)}])),syncOk:true,generatedAt:reportTime,sourcePresenceGeneratedAt:reportTime};
 const documents={
   'wolf-bgs-control-v1':{defaults:{transitionMinutes:0},systemDefaults:{targetMin:40,targetMax:50,controlPolicy:'none'},systemSettings:{'Fixture 42':{queueSelected:true}}},
   'wolf-bgs-rules-v1':{rules:{workload:{missionInfPerCmdr:33}},systemFactionStrategies:{}},
@@ -191,6 +205,13 @@ try{
   assert.equal(compact.view,'summary');assert.equal(compact.summary.evaluated,43);assert.deepEqual(compact.summary,data.summary);
   assert.equal(compact.systems.find(r=>r.system==='Fixture 42').referenceTaskCount,1);
   assert.ok(!Object.hasOwn(compact.systems[0],'board')&&!Object.hasOwn(compact.systems[0],'referenceTasks'));
+  // Even if revision time looks recent, missing proof cannot qualify.
+  const native=boards.systems['Fixture 42'];
+  const savedProof=native.observationEvidence;delete native.observationEvidence;
+  const unqualified=(await (await onRequest({request:req(owner),env})).json()).systems.find(r=>r.system==='Fixture 42');
+  assert.ok(unqualified.blockedReasons.some(r=>r.code==='provider-observation-unqualified'));
+  assert.equal(unqualified.observation.reportedAt,null);assert.equal(unqualified.referenceTaskCount,0);
+  native.observationEvidence=savedProof;
   // Same-time, cross-source disagreement cannot become qualified work.
   documents['wolf-bgs-scout-snapshots-v1'].systems['Fixture 42']={system:'Fixture 42',systemFaction:{name:MONGREL},updatedAt:reportTime,factions:[{name:MONGREL,influence:35,state:'None'},{name:'Other',influence:65,state:'None'}]};
   const conflicting=await (await onRequest({request:req(owner),env})).json();

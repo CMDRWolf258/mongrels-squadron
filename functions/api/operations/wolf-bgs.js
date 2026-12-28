@@ -1,6 +1,7 @@
 import { json, readSession } from '../../../lib/auth.js';
 import { configuredTicksElapsed, nextConfiguredTickAfter, resolveSystemWorkCycle } from '../../../lib/daily-order-cycle.js';
 import { validatedConflictRows } from '../../../lib/bgs-conflict-validation.js';
+import { evidenceClock, vaultBoardObservation } from '../../../lib/bgs-evidence.js';
 import { systemSecurityDisplay } from '../../../lib/system-security.js';
 
 const CONTROL_KV_KEY = 'wolf-bgs-control-v1';
@@ -373,27 +374,46 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
     pending:compareStates(f,'pendingStates','pending'),
     recovering:compareStates(f,'recoveringStates','recovering'),
   })).sort((a,b)=>a.name.localeCompare(b.name)));
+  const pClock=evidenceClock(live.generatedAt), bClock=evidenceClock(boards.generatedAt);
+  const boardPairCoherent=!!pClock?.utc&&!!bClock?.utc&&pClock.key===evidenceClock(boards.sourcePresenceGeneratedAt)?.key&&bClock.utc>=pClock.utc;
+  const counts=new Map();
+  for(const row of externalByName.values()){
+    const proof=vaultBoardObservation(row);
+    for(const identity of [row.systemId&&'id:'+String(row.systemId).toLowerCase(),proof.systemAddress&&'address:'+proof.systemAddress])
+      if(identity)counts.set(identity,(counts.get(identity)||0)+1);
+  }
   for (const system of payload.systems) {
     const key=norm(system.name), presence=presenceByName.get(key), external=externalByName.get(key), scout=scoutByName.get(key);
     const externalRows=normalizeExternalFactions(external?.factions);
-    const scoutTime=normalizeSourceTime(scout?.updatedAt);
+    const proof=vaultBoardObservation(external);
+    const uniqueIdentity=proof.qualified&&counts.get('id:'+String(external.systemId).toLowerCase())===1&&counts.get('address:'+proof.systemAddress)===1;
+    const externalClock=boardPairCoherent&&uniqueIdentity&&boards.syncOk===true&&proof.clock.utc<=bClock.utc?proof.clock:null;
+    const scoutClock=evidenceClock(scout?.updatedAt);
+    const scoutTime=scoutClock?.utc||null;
     const scoutRows=normalizeScoutFactions(scout?.factions,scoutTime);
-    const sameTimeBoards=Boolean(scoutTime && externalRows.length && scoutRows.length &&
-      externalRows.every(f=>f.updatedAt===scoutTime));
-    const sameTimeDisagreement=sameTimeBoards && signature(externalRows)!==signature(scoutRows);
+    const directClock=scoutRows.length&&scoutTime?scoutClock:null;
+    const sameTimeBoards=Boolean(directClock&&externalClock&&externalClock.key===directClock.key&&externalRows.length);
+    const sameTimeDisagreement=sameTimeBoards&&signature(externalRows)!==signature(scoutRows);
     const source=system.activeSnapshotSource;
-    // A controller from a fallback source is not authoritative for this planning board.
-    const controllerObservedAt=source==='scout' && scout?.systemFaction?.name
-      ? scoutTime : (source==='external' && presence?.control ? normalizeSourceTime(presence.sourceUpdated) : null);
-    const sameTimeControllerDisagreement=Boolean(scoutTime && scout?.systemFaction?.name && presence?.control &&
-      scoutTime===normalizeSourceTime(presence.sourceUpdated) && norm(scout.systemFaction.name)!==norm(presence.control));
+    // Membership-board observations are not controller observations. Never
+    // substitute the presence processing revision or infer it from influence.
+    const externalControllerClock=boardPairCoherent&&presence?.control?evidenceClock(presence.systemReportedAt):null;
+    const controllerObservedAt=source==='scout'&&scout?.systemFaction?.name?scoutTime:
+      source==='external'?externalControllerClock?.utc||null:null;
+    const sameTimeControllerDisagreement=Boolean(directClock&&externalControllerClock?.utc&&scout?.systemFaction?.name&&presence?.control&&
+      directClock.key===externalControllerClock.key&&norm(scout.systemFaction.name)!==norm(presence.control));
     const rawFactions=source==='scout'?scout?.factions:source==='external'?external?.factions:null;
     const declaredCount=source==='external'?external?.factionCount:null;
-    const rowCountConsistent=Array.isArray(rawFactions) && rawFactions.length===system.factions.length &&
-      (declaredCount==null || Number(declaredCount)===rawFactions.length);
-    system.planningEvidence={sameTimeDisagreement:sameTimeDisagreement||sameTimeControllerDisagreement,controllerObservedAt,rowCountConsistent};
+    const rowCountConsistent=Array.isArray(rawFactions)&&rawFactions.length===system.factions.length&&
+      (source!=='external'||declaredCount===rawFactions.length&&uniqueIdentity);
+    const observationAt=source==='external'?externalClock?.utc||null:source==='scout'?directClock?.utc||null:null;
+    const newerOtherSource=!!externalClock&&!!directClock&&
+      (source==='scout'&&externalClock.utc>directClock.utc||source==='external'&&directClock.utc>externalClock.utc);
+    system.planningEvidence={sameTimeDisagreement:!!(sameTimeDisagreement||sameTimeControllerDisagreement),controllerObservedAt,rowCountConsistent,
+      observationAt,clockBasis:source==='external'?(externalClock?'vault-faction-observation':'legacy-materialized-revision'):
+        source==='scout'&&directClock?'direct-observation':null,revisionAt:source==='external'?external?.updatedAt||null:null,newerOtherSource};
   }
-  return {...payload,planningSource:{presenceSyncOk:live.syncOk===true,boardSyncOk:boards.syncOk===true,
+  return {...payload,planningSource:{presenceSyncOk:live.syncOk===true,boardSyncOk:boards.syncOk===true,boardPairCoherent,
     presenceGeneratedAt:live.generatedAt||null,boardGeneratedAt:boards.generatedAt||null}};
 }
 

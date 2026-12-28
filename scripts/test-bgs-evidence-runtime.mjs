@@ -4,6 +4,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {build} from 'esbuild';
 import {Miniflare} from 'miniflare';
+import {createHmac} from 'node:crypto';
+import {capturePublishedEvidence} from '../lib/bgs-evidence-capture.js';
 import {syntheticPair,ID} from './bgs-evidence-fixture.mjs';
 const dir=await mkdtemp(join(tmpdir(),'mongrel-bgs-evidence-'));
 const bundle=await build({entryPoints:['workers/bgs-evidence/index.js'],bundle:true,format:'esm',platform:'browser',write:false});
@@ -53,5 +55,43 @@ try{
   assert.equal((await call('capture',{mode:'live',pair:first})).body.unchanged,true);
   assert.equal((await call('history',{systemId:ID(268)})).body.observations.length,3);
   assert.equal((await call('captures',{})).body.captures.length,3);
+  // Test the actual adapter against another private object in this runtime.
+  // The Pages KV read is a mock; namespace SQL and transactions are real.
+  const namespace=await mf.getDurableObjectNamespace('EVIDENCE');
+  const secret='local-only-evidence-qualification-credential';
+  let published=first,clonedFallback=false,gets=0,calls=0;
+  const env={BGS_PUBLISH_TOKEN:secret,DAILY_ORDERS:{async get(){gets++;return clonedFallback?null:JSON.stringify(published)}},
+    ASSETS:{async fetch(url){return Response.json(new URL(url).pathname.endsWith('live-bgs.json')?published.presence:published.boards)}},
+    BGS_EVIDENCE:{idFromName(name){assert.equal(name,'mongrel-bgs-evidence-v1');return namespace.idFromName(name)},
+      get(id){calls++;return namespace.get(id)}}};
+  async function send(pair=published,domain='mongrel-bgs-evidence-capture-v1\n',signingKey=secret){
+    const raw=JSON.stringify(pair);
+    const sign='v1='+createHmac('sha256',signingKey).update(domain+raw).digest('hex');
+    const response=await capturePublishedEvidence({request:new Request('https://test.invalid/api/internal/bgs-evidence-capture',{method:'POST',headers:{'X-BGS-Signature':sign},body:raw}),env});
+    return {status:response.status,body:await response.json()};
+  }
+  assert.equal((await capturePublishedEvidence({request:new Request('https://test.invalid/capture'),env})).status,405);
+  assert.equal((await send()).body.error,'evidence-capture-disabled');
+  assert.equal((await send(first,'mongrel-bgs-publish-v1\n')).status,401);
+  assert.equal((await send(first,undefined,'wrong-secret')).status,401);
+  assert.equal(gets,0);assert.equal(calls,0);
+  env.BGS_EVIDENCE_MODE='capture';
+  const configured=env.BGS_EVIDENCE;delete env.BGS_EVIDENCE;
+  assert.equal((await send()).body.error,'evidence-storage-unconfigured');assert.equal(gets,0);
+  env.BGS_EVIDENCE=configured;
+  assert.equal((await send(second)).status,409);
+  clonedFallback=true;assert.equal((await send(first)).status,409);clonedFallback=false;
+  assert.equal(calls,0);
+  const ack=await send(first);assert.equal(ack.status,200,JSON.stringify(ack.body));assert.equal(ack.body.totals.admitted,269);
+  const retryAck=await send(first);assert.equal(retryAck.body.unchanged,true);assert.equal(retryAck.body.captureId,ack.body.captureId);
+  const repeated=syntheticPair({captureAt:now-300000,reportAt:now-480000,systems:269});
+  published=repeated;const repeatedAck=await send();assert.equal(repeatedAck.status,200,JSON.stringify(repeatedAck.body));
+  assert.equal(repeatedAck.body.totals.repeatedReports,269);assert.equal(repeatedAck.body.totals.admitted,0);
+  // A successful HTTP response is not a valid commit receipt by itself.
+  env.BGS_EVIDENCE={idFromName:()=>1,get:()=>({fetch:async()=>Response.json({ok:true})})};
+  assert.equal((await send()).body.error,'evidence-receipt-invalid');
+  env.BGS_EVIDENCE={idFromName:()=>1,get:()=>({fetch:async()=>{throw Error('storage unavailable')}})};
+  assert.equal((await send()).body.error,'evidence-storage-unconfirmed');
+  console.log('✓ signed adapter: disabled and wrong-domain no calls, wrong pair/fallback rejected, live capture, duplicate receipt, repeated reports, invalid receipt and outage');
   console.log('✓ real local SQLite Durable Object: namespace only, 269 systems, concurrent duplicate capture, conflicting generation, pagination and restart');
 }finally{if(mf)await mf.dispose();await rm(dir,{recursive:true,force:true});}

@@ -4,6 +4,7 @@ on:
     paths:
       - 'workers/bgs-evidence/**'
       - 'lib/bgs-evidence*.js'
+      - 'functions/api/internal/bgs-evidence-capture.js'
       - 'lib/bgs-snapshot-store.js'
       - 'scripts/*bgs-evidence*.mjs'
       - '.github/workflows/bgs-evidence.yml'

@@ -44,6 +44,13 @@ jobs:
       - name: Load last published snapshots (wait for Cloudflare deployment if necessary)
         run: python scripts/publish_bgs_cloudflare.py seed
 
+      - name: Reconcile previous published evidence receipt (opt-in)
+        if: vars.BGS_EVIDENCE_CAPTURE_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          BGS_PUBLISH_TOKEN: ${{ secrets.SCOUT_DISCORD_CRON_TOKEN }}
+        run: python scripts/publish_bgs_cloudflare.py evidence
+
       - name: Refresh EliteHub Vault presence snapshot
         env:
           ELITEHUB_VAULT_API_KEY: ${{ secrets.ELITEHUB_VAULT_API_KEY }}
@@ -61,3 +68,10 @@ jobs:
         env:
           BGS_PUBLISH_TOKEN: ${{ secrets.SCOUT_DISCORD_CRON_TOKEN }}
         run: python scripts/publish_bgs_cloudflare.py publish
+
+      - name: Capture verified published evidence (opt-in)
+        if: vars.BGS_EVIDENCE_CAPTURE_ENABLED == 'true'
+        continue-on-error: true
+        env:
+          BGS_PUBLISH_TOKEN: ${{ secrets.SCOUT_DISCORD_CRON_TOKEN }}
+        run: python scripts/publish_bgs_cloudflare.py evidence
