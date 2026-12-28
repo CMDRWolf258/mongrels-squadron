@@ -1099,7 +1099,7 @@ def verify_expedition(page, data):
     render(page,data)
     page.locator('#nav [aria-label="Exploration"]').click()
     assert page.locator("#surveyor-service-state").inner_text() == "Active"
-    assert page.locator("#page-cards").inner_text().find("Lifetime confirmed sales") >= 0
+    assert page.locator('#page-cards [data-row-name="Lifetime confirmed sales"]').count() == 1
     assert not page.locator("#service-recovery").evaluate("e=>e.open")
     page.locator("#service-recovery summary").click()
     assert "Surveyor · Active" in page.locator("#recovery-list").inner_text()
