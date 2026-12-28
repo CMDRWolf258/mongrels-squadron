@@ -291,6 +291,7 @@
   dialog.addEventListener('close',()=>{const target=finderReturn?.isConnected&&finderReturn.getClientRects().length?finderReturn:finderButton;target.focus({preventScroll:true});});
   input.addEventListener('input',renderFinder);
   dialog.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();dialog.close();return;}
     const links=[...results.querySelectorAll('a')];
     const index=links.indexOf(document.activeElement);
     if(event.key==='Enter' && document.activeElement===input && links.length){event.preventDefault();links[0].click();}
