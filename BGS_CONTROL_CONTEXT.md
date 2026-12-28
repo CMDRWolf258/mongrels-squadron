@@ -1,10 +1,14 @@
 # Wolf BGS Control — Architecture Context
 
-_Last updated: 2026-09-18_
+_Research checkpoint added: 2026-12-27. Historical architecture below retains its original 2026-09-18 baseline and subsequent work notes._
 
 Read `PROJECT_CONTEXT.md` first. Repository code is authoritative if this file, memory, old chats, or screenshots disagree.
 
 ## Purpose and authority
+
+### Automation research checkpoint — 2026-12-27
+
+Wolf's new target is full policy-governed automation with authoritative manual overrides. The [BGS research and automation master plan](docs/bgs-automation-master-plan-2026-12-27.md) records the current evidence, source audit, uncertainty and explicit stages A–F. The manual publication model below describes current deployed behavior, and remains in force. No live objectives, saved overrides, orders, state, rewards, configuration or permissions changed by the research. Begin with a read-only typed full-footprint evaluator from saved authority, preserve native manual preview and publication, and do not enable scheduled publication until the evidence, transaction/revision, owner override, shadow/pilot and owner opt-in gates are satisfied. Keep Mandalore synthetic isolation. Observe/Shadow/Review/Auto-approved are proposed modes, not currently enabled features. Stay on Sol Extra High for Stage A architecture and initial qualification. See the main project handoff for the newest release status.
 
 Wolf BGS Control is a site-admin-only command deck for CMDR Wolf258. It is intentionally separate from member-facing Mission Control.
 
