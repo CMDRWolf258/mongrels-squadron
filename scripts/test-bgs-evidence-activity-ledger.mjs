@@ -87,7 +87,7 @@ try{
     avgPricePaid:500,costBasis:5000,profit:5000,profitKnown:true,tradeSource:'station_market',
     tradeSourceVerified:true,bgsTradeEligible:true,blackMarket:false,stolenGoods:false,saleOrdinal:1};
   const toProjection=async event=>(await projectActivityLedgerDelta({...scope,previous:null,events:[event]})).projection;
-  const a=await toProjection({...trade,provisional:true,ingestSource:'scout-realtime'}),b=await toProjection({...trade,commodityCode:'gold'});
+  const a=await toProjection({...trade,count:'10',total:'10000',sellPrice:'1000',provisional:true,ingestSource:'scout-realtime'}),b=await toProjection({...trade,commodityCode:'gold'});
   assert.notEqual(a.rows[0].eventKey,b.rows[0].eventKey);assert.deepEqual(a.rows[0].trade.group,b.rows[0].trade.group);
   assert.equal(a.rows[0].trade.proof,b.rows[0].trade.proof);assert(!JSON.stringify(a).includes(trade.commodity));assert(!JSON.stringify(a).includes(trade.station));
   await send(a);await send(b);await send(a);
@@ -103,6 +103,17 @@ try{
   trades=allHistory(ledger).filter(r=>r.type==='market_sell');
   assert.equal(trades.filter(r=>r.state==='trade-identity-review').length,3);
   assert.equal(trades.filter(r=>r.components[0].status==='reported').length,1);
+  // A code enrichment that preserves the exact canonical ID, proof and
+  // economic payload should not create a same-grade conflict. A later
+  // display-only repeat must not discard the proved code.
+  const codeDb=new DatabaseSync(':memory:'),codeStore=new BgsActivityLedger(nativeStorage(codeDb),{now:()=>now});
+  const beforeCode=await toProjection({...trade,commodity:'Gold',saleOrdinal:4});
+  const afterCode=await toProjection({...trade,commodity:'Gold',commodityCode:'gold',saleOrdinal:4});
+  assert.equal(beforeCode.rows[0].eventKey,afterCode.rows[0].eventKey);
+  await codeStore.record(await makeLedgerBatch(beforeCode,1));
+  assert.equal((await codeStore.record(await makeLedgerBatch(afterCode,2))).totals.updated,1);
+  assert.equal((await codeStore.record(await makeLedgerBatch(beforeCode,3))).totals.duplicates,1);
+  assert.equal(codeStore.history(window).rows[0].components[0].status,'reported');codeDb.close();
   // Source delta is bounded before ordinary 1,000 event retention.
   const many=Array.from({length:1005},(_,i)=>mission(1000+i,{timestamp:iso(now-500000+i*300)}));
   const projected=await projectActivityLedgerDelta({...scope,previous:null,events:many});
