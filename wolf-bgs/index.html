@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="../css/wolf-bgs-dry-run.css?v=4">
   <link rel="stylesheet" href="../css/scout-jobs.css?v=6">
   <link rel="stylesheet" href="../css/wolf-command-deck.css?v=3">
+  <link rel="stylesheet" href="../css/wolf-bgs-assessment.css?v=1">
 <style>
 .wolf-bgs-archive-controls{display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;margin:1rem 0}
 .wolf-bgs-archive-controls label{flex:1 1 260px;display:grid;gap:.35rem;color:#b7c8d2;font-size:.85rem}
@@ -92,7 +93,7 @@
       </nav>
       <nav class="wolf-deck-secondary" aria-label="Workspace tools">
         <div data-deck-subnav="command" hidden>
-          <a href="#daily-bgs-briefing" data-deck-tab>Intelligence briefing</a><a href="#faction-alerts" data-deck-tab>Faction alerts</a>
+          <a href="#daily-bgs-briefing" data-deck-tab>Intelligence briefing</a><a href="#faction-alerts" data-deck-tab>Faction alerts</a><a href="#strategic-assessment" data-deck-tab>Strategic assessment</a>
         </div>
         <div data-deck-subnav="systems" hidden>
           <a href="#bgs-control-deck" data-deck-tab>System board</a><a href="#bgs-sampled-archive" data-deck-tab>Influence archive</a>
@@ -131,6 +132,46 @@
           </details>
           <p class="wolf-briefing-disclaimer" data-bgs-briefing-evidence>Report timestamps and current-cycle classifications are distinct from fetch times and BGS tick times.</p>
           <div class="wolf-briefing-actions"><a href="#faction-alerts">Review existing Faction Alerts</a><a href="#bgs-control-deck">Open System Control Deck</a><a href="#bgs-sampled-archive">Inspect sampled archive</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-sm" id="strategic-assessment" aria-labelledby="wolf-assessment-title">
+      <div class="container">
+        <div class="wolf-assessment" data-wolf-assessment>
+          <header class="wa-head">
+            <div><h2 id="wolf-assessment-title">Strategic Assessment</h2><p>Evaluate the entire managed territory against saved strategy, not unsaved edits or the current system page.</p></div>
+            <button type="button" class="btn btn-primary wa-run" data-wa-run disabled>Run assessment</button>
+          </header>
+          <p class="wa-status" role="status" aria-live="polite" data-wa-status>Ready when secure access is confirmed. No assessment runs automatically.</p>
+          <div data-wa-result hidden>
+            <div class="wa-evidence" data-wa-evidence></div>
+            <div class="wa-stats" aria-label="Assessment status filters" data-wa-stats></div>
+            <div class="wa-layout">
+              <div class="wa-watch">
+                <div class="wa-watch-heading"><h3>Territory watchlist</h3><span data-wa-count role="status"></span></div>
+                <div class="wa-filters">
+                  <label class="wa-search"><span>Find system</span><input type="search" data-wa-search placeholder="System name" autocomplete="off"></label>
+                  <label><span>Priority</span><select data-wa-priority><option value="all">All priorities</option><option value="critical">Critical</option><option value="high">High</option><option value="normal">Normal</option><option value="low">Low</option></select></label>
+                  <label><span>Sort</span><select data-wa-sort><option value="attention">Reported concerns first</option><option value="priority">Saved priority</option><option value="name">System name</option><option value="age">Oldest / unknown report</option></select></label>
+                </div>
+                <div class="wa-rows" data-wa-rows></div>
+                <nav class="wa-pages" aria-label="Assessment pages"><button type="button" class="btn btn-secondary" data-wa-prev>Previous</button><span data-wa-page></span><button type="button" class="btn btn-secondary" data-wa-next>Next</button></nav>
+              </div>
+              <aside class="wa-inspector" aria-label="Selected system assessment">
+                <h3 tabindex="-1" data-wa-detail-heading>System assessment</h3>
+                <div data-wa-inspector><p>Choose a system to inspect its reported concerns and reference workload.</p></div>
+                <div data-wa-detail-actions hidden class="wa-detail-actions">
+                  <button type="button" class="btn btn-secondary" data-wa-detail>Load reference details</button>
+                  <button type="button" class="btn btn-secondary" data-wa-open>Open manual system</button>
+                  <button type="button" class="btn btn-secondary" data-wa-compare hidden>Read displayed manual preview</button>
+                </div>
+                <div data-wa-full hidden></div>
+                <div data-wa-comparison role="status" hidden></div>
+              </aside>
+            </div>
+          </div>
+          <p class="wa-foot">Advisory only. Reference workloads are existing per-commander heuristics, not confirmed optimal strategies or approved orders. No assessment writes settings or publishes work.</p>
         </div>
       </div>
     </section>
@@ -738,6 +779,7 @@
 <script src="../js/wolf-bgs-goals.js?v=1"></script>
 <script src="../js/wolf-bgs-history-intel.js?v=1"></script>
 <script src="../js/wolf-bgs-briefing.js?v=3"></script>
+<script src="../js/wolf-bgs-assessment.js?v=1"></script>
 <script src="../js/wolf-bgs.js?v=33"></script>
 <script src="../js/wolf-bgs-discord.js?v=14"></script>
 <script src="../js/wolf-bgs-scout.js?v=4"></script>
@@ -759,6 +801,6 @@
 <script src="../js/wolf-bgs-rewards.js?v=17"></script>
 <script src="../js/wolf-bgs-frontier-diagnostics.js?v=3"></script>
 <script src="../js/mongrel-assistant.js?v=66"></script>
-<script src="../js/wolf-command-deck.js?v=1"></script>
+<script src="../js/wolf-command-deck.js?v=2"></script>
 </body>
 </html>
