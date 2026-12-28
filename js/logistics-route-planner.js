@@ -104,7 +104,7 @@
       ((a.carrierLy??Infinity)-(b.carrierLy??Infinity)||0)||a.hub.name.localeCompare(b.hub.name));
     return{choices,destination:destination.point,total,hold,priority};
   }
-  function connect(root){
+  function connect(root,onSettingsChange=()=>{}){
     if(!root)return null;
     const $=s=>root.querySelector(s),el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
     const priority=$('[data-route-priority]'),status=$('[data-route-status]'),candidates=$('[data-route-candidates]'),details=$('[data-route-details]'),
@@ -142,8 +142,8 @@
       copy.hidden=false;
     }
     const selectFields=root.querySelectorAll('[data-route-input]');
-    for(const field of selectFields)field.addEventListener('input',()=>{selectedId='';render();});
-    priority.addEventListener('change',()=>{selectedId='';render();});
+    for(const field of selectFields)field.addEventListener('input',()=>{selectedId='';render();onSettingsChange();});
+    priority.addEventListener('change',()=>{selectedId='';render();onSettingsChange();});
     copy.addEventListener('click',async()=>{
       if(!selection||!result?.hold)return;
       const s=selection,lines=['Logistics geometry proposal — '+s.hub.name,fmt(s.chosen.tons)+' t · '+fmt(s.chosen.loads)+' loads · '+ly(s.chosen.distance)+' ly direct-distance proxy.',
@@ -152,7 +152,13 @@
       lines.push('Not a plotted jump route. Verify cargo, access, fuel, system locations and navigation separately.');
       try{await navigator.clipboard.writeText(lines.join('\n'));copyStatus.textContent='Geometry proposal copied.';}catch{copyStatus.textContent='Clipboard unavailable. Select and copy the displayed proposal.';}
     });
-    return {clear,set(next){plan=next;render();},suggestion(){if(!selection)return null;return{hub:selection.hub.name,haulLy:selection.chosen.distance,loads:selection.chosen.loads,
+    return {clear,set(next){plan=next;render();},
+      settings(){return {priority:priority.value,destination:read('destination'),hub:read('hub')};},
+      adopt(settings,id){
+        priority.value=settings.priority;
+        for(const prefix of ['destination','hub'])for(const k of ['name','x','y','z'])$('[data-route-'+prefix+'-'+k+']').value=String(settings[prefix]?.[k]??'');
+        selectedId=id;
+      },suggestion(){if(!selection)return null;return{hub:selection.hub.name,haulLy:selection.chosen.distance,loads:selection.chosen.loads,
       method:selection.chosen.method,carrierLy:selection.carrierLy,destination:result.destination?.name||'',plannedTons:selection.chosen.tons};}};
   }
   globalThis.MongrelLogisticsRoutes=Object.freeze({observationGeometry,systemGeometry,endpoint,circuits,compare,connect});
