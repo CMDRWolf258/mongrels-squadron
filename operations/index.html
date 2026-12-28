@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="../css/mission-control-orders-v2.css?v=21">
   <link rel="stylesheet" href="../css/rewards.css?v=1">
   <link rel="stylesheet" href="../css/scout-jobs.css?v=6">
+  <link rel="stylesheet" href="../css/mission-workspaces.css?v=1">
 </head>
 <body class="visual-page page-command">
 <header class="site-header">
@@ -27,13 +28,13 @@
   </div>
 </header>
 
-<main>
+<main data-mc-workspaces>
   <section class="page-hero operational-hero operations-hero hero-flare operations-flare">
     <div class="container page-hero-grid">
       <div>
         <p class="eyebrow">Squadron Command</p>
         <h1>Mission Control</h1>
-        <p>Private operational coordination for the Regiment of Imperial Mongrels. Current priorities, faction-management targets, daily tasking, and the full Mongrel BGS footprint are available to authenticated squadron members.</p>
+        <p>Secure squadron tasking, strategic priorities and the Mongrel BGS footprint.</p>
       </div>
       <img class="page-mark" src="../assets/images/branding/mongrels-logo.png" alt="">
     </div>
@@ -60,31 +61,46 @@
   </section>
 
   <div data-mission-control-private hidden>
-    <div class="section-jump-wrap operations-jump-wrap" aria-label="Mission Control page sections">
+    <div class="section-jump-wrap operations-jump-wrap" data-mc-navigation>
       <div class="container">
-        <nav class="section-jump-nav">
-          <a href="#overview">Overview</a>
-          <a href="#daily-orders">Daily Orders</a>
-          <a href="../scout-jobs/">Scout Jobs</a>
-          <a href="#playbook">Member Playbook</a>
-          <a href="#priority">Priority Systems</a>
-          <a href="#watch">Watch List</a>
-          <a href="#all-systems">All Systems</a>
-          <a href="#resources">Resources</a>
+        <nav class="section-jump-nav" aria-label="Mission Control workspaces">
+          <a href="#overview" data-mc-link="overview">Overview</a>
+          <a href="#daily-orders" data-mc-link="orders">Daily Orders</a>
+          <a href="#priority" data-mc-link="priority">Priority Systems</a>
+          <a href="#watch" data-mc-link="watch">Watch List</a>
+          <a href="#all-systems" data-mc-link="systems">All Systems</a>
+          <a href="#scout-jobs" data-mc-link="overview" data-mc-scout-link>Scout Jobs</a>
+          <a href="#playbook" data-mc-link="playbook">Playbook</a>
+          <a href="#resources" data-mc-link="resources">Resources</a>
         </nav>
       </div>
     </div>
 
-    <section id="overview" class="section-sm operations-overview-section">
+    <section id="overview" class="section-sm operations-overview-section" data-mc-view="overview">
       <div class="container">
-        <div class="member-ops-banner"><span>Authenticated Mission Control</span><strong data-mc-viewer>Squadron Member</strong><small>Current BGS focus and strategy are not published to the public site.</small></div>
-        <div class="bgs-summary-grid" aria-label="BGS summary">
-          <article class="bgs-summary-card"><span>Mongrel Presence</span><strong id="summaryPresence">—</strong><small>Active systems discovered automatically</small></article>
-          <article class="bgs-summary-card"><span>Controlled</span><strong id="summaryControlled">—</strong><small>Systems controlled by Mongrels</small></article>
-          <article class="bgs-summary-card"><span>Priority</span><strong id="summaryPriority">—</strong><small>Current strategic focus</small></article>
-          <article class="bgs-summary-card"><span>Needs Attention</span><strong id="summaryAttention">—</strong><small>Targets, states, risks, or stale data</small></article>
-          <article class="bgs-summary-card"><span>Active Orders</span><strong id="summaryActiveOrders">—</strong><small>Current secure tasking</small></article>
-          <article class="bgs-summary-card"><span>Data Updated</span><strong id="summaryUpdated">Pending</strong><small>Latest EDDN or Live Scout snapshot</small></article>
+        <div class="member-ops-banner"><span>Secure command overview</span><strong data-mc-viewer>Squadron Member</strong><span data-mc-snapshot-status class="live-feed-pill waiting">Loading secure snapshot</span></div>
+        <div class="mc-priority-heading"><h2>Operational priorities</h2><div class="mc-officer-links" aria-label="Officer shortcuts"><a href="#orders-manager" data-mc-officer-link="orders" hidden>Manage orders</a><a href="#strategy-manager" data-mc-officer-link="priority" hidden>Manage strategy</a></div></div>
+        <div class="mc-action-grid" aria-label="Operational priorities">
+          <a class="mc-action-card mc-action-orders" href="#daily-orders">
+            <span class="mc-action-label">Daily Orders</span>
+            <strong id="summaryActiveOrders">—</strong><small>Active orders</small>
+            <p data-mc-orders-preview>Checking secure tasking…</p><span class="mc-action-link">View daily orders →</span>
+          </a>
+          <a class="mc-action-card mc-action-watch" href="#watch">
+            <span class="mc-action-label">Watch List</span>
+            <strong id="summaryAttention">—</strong><small>Systems needing attention</small>
+            <p>Target exceptions, conflicts, risks and leadership flags.</p><span class="mc-action-link">Review watch list →</span>
+          </a>
+          <a class="mc-action-card mc-action-priority" href="#priority">
+            <span class="mc-action-label">Priority Systems</span>
+            <strong id="summaryPriority">—</strong><small>Strategic focus systems</small>
+            <p>Leadership objectives, influence bands and desired states.</p><span class="mc-action-link">Review priorities →</span>
+          </a>
+        </div>
+        <div class="mc-footprint" aria-label="Faction footprint">
+          <a href="#all-systems" class="mc-footprint-link"><span>Mongrel presence</span><strong id="summaryPresence">—</strong><small>Explore all systems →</small></a>
+          <div><span>Controlled systems</span><strong id="summaryControlled">—</strong></div>
+          <div><span>Latest snapshot</span><strong id="summaryUpdated">Pending</strong><small data-mc-snapshot-source>EliteHub Vault / EDDN</small></div>
         </div>
         <aside class="mc-reward-preview" data-mc-reward-preview>
           <div class="mc-reward-preview-main">
@@ -100,7 +116,32 @@
       </div>
     </section>
 
-    <section class="section private-orders-section" data-daily-orders="" id="daily-orders">
+    <section id="scout-jobs" class="section-sm" data-mc-view="overview">
+      <div class="container">
+        <div class="scout-jobs-panel scout-jobs-launcher" data-scout-jobs-board data-scout-jobs-summary-only>
+          <div class="scout-jobs-head">
+            <div>
+              <p class="eyebrow">Live Scout · Paid Operational Work</p>
+              <h2>Scout Jobs</h2>
+              <p>See what needs a fresh faction board, priority bonuses, active reservations, and completed scouting for the current BGS cycle.</p>
+            </div>
+            <a class="btn btn-primary" href="../scout-jobs/">Open Scout Board →</a>
+          </div>
+          <div class="scout-jobs-summary">
+            <div><span>Available</span><strong data-scout-summary="available">—</strong></div>
+            <div><span>Priority</span><strong data-scout-summary="priority">—</strong></div>
+            <div><span>Claimed</span><strong data-scout-summary="claimed">—</strong></div>
+            <div><span>Fresh This Cycle</span><strong data-scout-summary="fresh">—</strong></div>
+          </div>
+          <div class="scout-jobs-launcher-foot">
+            <span class="wolf-status-message" data-scout-jobs-status>Loading Scout status…</span>
+            <span>Default cycle reward: <strong data-scout-default-reward>—</strong></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section private-orders-section" data-daily-orders="" id="daily-orders" data-mc-view="orders">
 <div class="container">
 <div class="private-orders-panel" data-orders-locked="">
 <div aria-hidden="true" class="private-orders-lock">⌁</div>
@@ -138,7 +179,7 @@
 <span>Leadership Note</span>
 <p data-orders-officer-note-text=""></p>
 </aside>
-<div class="orders-manager" data-orders-manager="" hidden="">
+<div id="orders-manager" class="orders-manager" data-orders-manager="" hidden="">
 <div class="orders-manager-heading">
 <div>
 <p class="eyebrow">Officer Controls</p>
@@ -180,38 +221,13 @@
 </div>
 </section>
 
-    <section id="scout-jobs" class="section-sm">
-      <div class="container">
-        <div class="scout-jobs-panel scout-jobs-launcher" data-scout-jobs-board data-scout-jobs-summary-only>
-          <div class="scout-jobs-head">
-            <div>
-              <p class="eyebrow">Live Scout · Paid Operational Work</p>
-              <h2>Scout Jobs</h2>
-              <p>See what needs a fresh faction board, priority bonuses, active reservations, and completed scouting for the current BGS cycle.</p>
-            </div>
-            <a class="btn btn-primary" href="../scout-jobs/">Open Scout Board →</a>
-          </div>
-          <div class="scout-jobs-summary">
-            <div><span>Available</span><strong data-scout-summary="available">—</strong></div>
-            <div><span>Priority</span><strong data-scout-summary="priority">—</strong></div>
-            <div><span>Claimed</span><strong data-scout-summary="claimed">—</strong></div>
-            <div><span>Fresh This Cycle</span><strong data-scout-summary="fresh">—</strong></div>
-          </div>
-          <div class="scout-jobs-launcher-foot">
-            <span class="wolf-status-message" data-scout-jobs-status>Loading Scout status…</span>
-            <span>Default cycle reward: <strong data-scout-default-reward>—</strong></span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="playbook" class="section member-playbook-section">
+    <section id="playbook" class="section member-playbook-section" data-mc-view="playbook">
       <div class="container">
         <div class="section-heading">
           <div><p class="eyebrow">Members Only · Quick Reference</p><h2>BGS Operational Playbook</h2></div>
           <p>The public Field Manual explains the mechanics. This private section answers the squad-level question: <strong>“What should I actually do today?”</strong></p>
         </div>
-        <p class="member-playbook-hint">Keep the playbook out of the way until you need it. Open <strong>Choose Your Task</strong>, then select only the operation you are running.</p>
+        <p class="member-playbook-hint">Choose the operation you are running for specific benchmarks and steps.</p>
         <details class="member-playbook-disclosure member-playbook-master">
           <summary><span><strong>Choose Your Task</strong><small>Daily levers, influence movement, conflicts, expansion and retreat</small></span><b aria-hidden="true">+</b></summary>
           <div class="member-playbook-disclosure-body member-playbook-master-body">
@@ -235,14 +251,14 @@
       </div>
     </section>
 
-    <section id="priority" class="section operations-priority-section">
+    <section id="priority" class="section operations-priority-section" data-mc-view="priority">
       <div class="container">
         <div class="section-heading">
           <div><p class="eyebrow">Private Strategy</p><h2>Priority Systems</h2></div>
-          <p>Leadership-defined target bands and objectives are merged with the latest live faction-presence data. These strategy fields are no longer stored in a public JSON file.</p>
+          <p>Leadership targets and objectives alongside the latest faction-presence snapshots.</p>
         </div>
         <div id="prioritySystems" class="priority-system-grid" aria-live="polite"><div class="data-empty-state"><span class="data-empty-icon">◇</span><div><strong>Loading priority systems…</strong></div></div></div>
-        <div class="strategy-manager" data-strategy-manager hidden>
+        <div id="strategy-manager" class="strategy-manager" data-strategy-manager hidden>
           <div class="strategy-manager-head">
             <div><p class="eyebrow">Officer Controls</p><h3>Manage Private Strategy</h3><p>Priority flags, target bands, desired states, objectives, and watch notes are stored in secure KV rather than the public repository.</p></div>
             <button class="btn btn-secondary" type="button" data-strategy-toggle>Edit Strategy</button>
@@ -267,17 +283,18 @@
       </div>
     </section>
 
-    <section id="watch" class="section-sm">
+    <section id="watch" class="section-sm" data-mc-view="watch">
       <div class="container">
         <div class="section-heading compact-heading">
           <div><p class="eyebrow">Operational Awareness</p><h2>Watch List</h2></div>
           <p>Target-band exceptions, conflicts, expansion/retreat risk, and leadership watch flags surface here for authenticated members.</p>
         </div>
+        <p class="mc-watch-limit" data-mc-watch-limit hidden>Showing the first 30 watch-list systems. Find the complete attention list under <a href="#all-systems">All Systems</a> using the Watch / attention filter.</p>
         <div id="watchList" class="bgs-watch-grid" aria-live="polite"><div class="data-empty-state slim-empty"><span class="data-empty-icon">△</span><div><strong>Loading watch list…</strong></div></div></div>
       </div>
     </section>
 
-    <section id="all-systems" class="section all-systems-section" data-all-systems-top>
+    <section id="all-systems" class="section all-systems-section" data-all-systems-top data-mc-view="systems">
       <div class="container">
         <div class="section-heading">
           <div><p class="eyebrow">Live Faction Footprint</p><h2>All Systems</h2></div>
@@ -318,9 +335,9 @@
           </div>
         </div>
         <div class="systems-table-wrap">
-          <table class="systems-table bgs-systems-table mc-systems-table">
-            <thead><tr><th>System</th><th>Mongrel INF</th><th>Control</th><th>State</th><th>Ops Status</th><th>Freshness</th></tr></thead>
-            <tbody id="systemsTableBody"><tr class="systems-empty-row"><td colspan="6">Loading live faction footprint…</td></tr></tbody>
+          <table class="systems-table bgs-systems-table mc-systems-table" aria-label="Faction footprint by system" role="table">
+            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">System</th><th scope="col" role="columnheader">Mongrel INF</th><th scope="col" role="columnheader">Control</th><th scope="col" role="columnheader">State</th><th scope="col" role="columnheader">Ops Status</th><th scope="col" role="columnheader">Freshness</th></tr></thead>
+            <tbody id="systemsTableBody" role="rowgroup"><tr class="systems-empty-row"><td colspan="6">Loading live faction footprint…</td></tr></tbody>
           </table>
         </div>
         <div class="bgs-live-footnote">
@@ -330,7 +347,7 @@
       </div>
     </section>
 
-    <section id="resources" class="section operations-resources-section">
+    <section id="resources" class="section operations-resources-section" data-mc-view="resources">
       <div class="container">
         <div class="section-heading"><div><p class="eyebrow">Mission Control Resources</p><h2>Tools Around the Mission</h2></div><p>Move from the operational picture to the squad tools needed to execute it.</p></div>
         <div class="operations-resource-grid">
@@ -354,5 +371,6 @@
 <script src="../js/daily-orders-v2.js?v=20"></script>
 <script src="../js/scout-jobs.js?v=6"></script>
 <script src="../js/mongrel-assistant.js?v=66"></script>
+<script src="../js/mission-workspaces.js?v=1"></script>
 </body>
 </html>
