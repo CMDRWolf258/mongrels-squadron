@@ -126,10 +126,11 @@
  .page-trading .trade-workspaces-ready .trade-market-summary-copy{display:none}
  .page-trading .trade-workspaces-ready :is(.trade-market-disclosure-body,.trade-loop-body){padding:0 9px 9px}
  .page-trading .trade-workspaces-ready .trade-market-form{padding:10px}
- .page-trading .trade-essential-fields .trade-commodity-field,.page-trading .trade-essential-fields label:has([data-market-system], [data-loop-start]),.page-trading .trade-essential-fields .trade-loop-toggle-field,.page-trading .trade-rare-source-mode{grid-column:1/-1}
+ .page-trading .trade-essential-fields .trade-commodity-field,.page-trading .trade-essential-fields label:has([data-market-system], [data-market-direction], [data-market-pad], [data-loop-start]),.page-trading .trade-essential-fields .trade-loop-toggle-field,.page-trading .trade-rare-source-mode{grid-column:1/-1}
  .page-trading .trade-market-result-main{grid-template-columns:repeat(2,minmax(0,1fr))}
  .page-trading .trade-market-result-main>div:first-child{grid-column:1/-1}
- .page-trading .trade-market-result-head,.page-trading .trade-market-result-foot{flex-direction:row;align-items:start}
+ .page-trading .trade-market-result-head{flex-direction:row;align-items:start}
+ .page-trading .trade-market-result-foot{flex-direction:column;align-items:start;gap:8px}
  .page-trading .trade-market-result-foot button{width:auto;flex:0 0 auto;padding-inline:8px}
  .page-trading .trade-market-result-foot small{min-width:0;overflow-wrap:anywhere}
  .page-trading .trade-market-bgs{grid-template-columns:repeat(2,minmax(0,1fr))}
