@@ -359,6 +359,7 @@ def verify_sourcing(s,size,out):
            "priority":"standard","sort":"price","limit":100,"carrierMode":"exclude"}
     def row(i,name,supply,price,distance,minutes=5,**overrides):
         return dict({"commodity":"Gold","marketId":str(i),"stationName":name,"systemName":"Synthetic "+str(i),
+                     "systemCoordsSource":"spansh","systemAddress":str(10000+i),"systemX":float(i*10),"systemY":0,"systemZ":0,
                      "stationType":"Orbis Starport","carrier":False,"qualifies":True,"maxLandingPadSize":3,
                      "supply":supply,"buyPrice":price,"distanceLy":distance,"distanceFromSystem":"Diaba","distanceToArrivalLs":500,
                      "observedAt":(now-timedelta(minutes=minutes)).isoformat(),"source":"Synthetic observation",
@@ -379,12 +380,32 @@ def verify_sourcing(s,size,out):
     def metric(label,value):
         expect(planner.locator(".sourcing-metric").filter(has_text=label).locator("strong")).to_have_text(value)
     metric("Proposed","2,500 t");metric("Purchase cost","274,000 Cr");metric("Source markets","3");metric("Unallocated","0 t")
-    expect(planner.locator(".sourcing-purchase").first).to_contain_text("Budget source")
+    expect(planner.locator("[data-sourcing-purchases] .sourcing-purchase").first).to_contain_text("Budget source")
     expect(planner.locator("[data-sourcing-comparison]")).to_contain_text("300,000 Cr")
     assert s.calls[path]==1,s.calls
+    route=planner.locator("[data-route-planner]")
+    expect(route).to_be_visible()
+    route.locator("summary").click()
+    expect(route.locator("[data-route-candidates] button")).to_have_count(3)
+    expect(route.locator("[data-route-status]")).to_contain_text("Recommended for selected priority")
+    expect(route.locator("[data-route-selected]")).to_contain_text("Combined:")
+    route.locator("[data-route-priority]").select_option("loads")
+    route.locator("[data-route-destination-name]").fill("Test destination")
+    expect(route.locator("[data-route-status]")).to_contain_text("enter all three known coordinates")
+    for axis,value in {"x":"40","y":"0","z":"0"}.items():
+        route.locator(f"[data-route-destination-{axis}]").fill(value)
+    route.locator("[data-route-priority]").select_option("carrier")
+    expect(route.locator("[data-route-status]")).to_contain_text("Recommended for selected priority: Test destination")
+    expect(route.locator("[aria-pressed=true]")).to_contain_text("0 ly carrier direct distance")
+    route.locator("[data-route-select='synthetic 2']").click()
+    expect(route.locator("[data-route-selected]")).to_contain_text("Selected staging: Synthetic 2")
+    assert route.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    route.screenshot(path=str(out/f"logistics-route-{size[0]}.png"),animations="disabled")
+    assert s.calls[path]==1,s.calls
+    route.locator("summary").click()
     planner.locator("[data-sourcing-strategy]").select_option("markets")
     metric("Source markets","1");metric("Purchase cost","300,000 Cr")
-    expect(planner.locator(".sourcing-purchase")).to_contain_text("Bulk source")
+    expect(planner.locator("[data-sourcing-purchases] .sourcing-purchase")).to_contain_text("Bulk source")
     planner.locator(".sourcing-selection summary").click()
     expect(planner.locator("[data-sourcing-markets]")).to_contain_text("3 eligible market(s)")
     expect(planner.locator("[data-sourcing-markets]")).to_contain_text("outside observation age limit")
@@ -416,6 +437,9 @@ def verify_sourcing(s,size,out):
     expect(stage.locator('[name="commodity"]')).to_have_value("Gold")
     expect(stage.locator('[name="target"]')).to_have_value("")
     expect(stage.locator('[name="originStock"]')).to_have_value("")
+    expect(stage.locator("[data-stage-route-info]")).to_contain_text("Geometry suggestion: Synthetic 2")
+    stage.locator("[data-stage-use-hub]").click()
+    expect(stage.locator('[name="originSystem"]')).to_have_value("Synthetic 2")
     stage.locator("[data-stage-use-target]").click()
     expect(stage.locator('[name="target"]')).to_have_value("2500")
     for name,value in {"carrier":"Test carrier","originSystem":"Diaba","destinationSystem":"Test destination","originStock":"0","aboard":"0","destinationStock":"0","delivered":"0"}.items():
