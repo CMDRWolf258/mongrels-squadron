@@ -50,7 +50,7 @@
           meta:compact([p.priority==='urgent'?'Urgent':null,p.official?'Squad carrier post':null,title(p.status),clean(p.commodity)]),
           place:[clean(p.currentSystem),clean(p.destination)].filter(Boolean).join(' → '),
           lines:[line('Request',clean(p.purpose)),line('Carrier',clean(p.carrierCallsign)),line('Departure',departure===null?'Not posted':new Date(departure).toISOString().slice(0,16).replace('T',' ')+' UTC'),line('ETA',eta===null?null:new Date(eta).toISOString().slice(0,16).replace('T',' ')+' UTC')],
-          updatedAt:p.updatedAt,plan:cargo?PLANNER().carrier(p):null,crewCommodity:clean(p.commodity),crewStage:p.activityType==='loading'?'carrier_loading':p.activityType==='unloading'?'carrier_unloading':p.activityType==='refuel_tritium'?'carrier_refuel':'carrier_cargo',cargo,urgent:p.priority==='urgent',departure,
+          updatedAt:p.updatedAt,plan:cargo?PLANNER().carrier(p):null,staging:['loading','unloading'].includes(p.activityType)&&clean(p.commodity)&&(clean(p.carrierName)||clean(p.carrierCallsign))?{carrier:compact([clean(p.carrierName),clean(p.carrierCallsign)]),commodity:clean(p.commodity),activity:p.activityType,current:clean(p.currentSystem),destination:clean(p.destination),remaining:p.remainingQuantity,updated:clean(p.updatedAt)}:null,crewCommodity:clean(p.commodity),crewStage:p.activityType==='loading'?'carrier_loading':p.activityType==='unloading'?'carrier_unloading':p.activityType==='refuel_tritium'?'carrier_refuel':'carrier_cargo',cargo,urgent:p.priority==='urgent',departure,
           search:[p.carrierCallsign,p.carrierCommander,p.ownerName,p.destination,p.currentSystem,p.commodity,p.purpose]};
       }).sort((a,b)=>Number(b.cargo)-Number(a.cargo)||Number(b.urgent)-Number(a.urgent)||
         (a.departure??Infinity)-(b.departure??Infinity)||dateOrder(a,b));
@@ -116,6 +116,10 @@
           }));
           card.append(button);
         }
+        if(row.staging&&globalThis.MongrelCarrierStaging){
+          const button=element('button','btn btn-ghost','Open staging planner');button.type='button';button.dataset.carrierStaging='';
+          button.addEventListener('click',()=>globalThis.MongrelCarrierStaging.useBoard(row.staging));card.append(button);
+        }
         list.append(card);
       });
       more.hidden=limit>=rows.length;more.textContent='Show '+Math.min(4,Math.max(0,rows.length-limit))+' more';
@@ -136,6 +140,7 @@
       clear(key){
         if(!KEYS.includes(key))return;
         globalThis.MongrelCrewPlanner?.invalidate(key);
+        if(key==='carriers')globalThis.MongrelCarrierStaging?.invalidateBoard();
         datasets.delete(key);limits.delete(key);
         const list=pick(key,'[data-logistics-list]'),more=pick(key,'[data-logistics-more]'),stamp=pick(key,'[data-logistics-checked]');
         list.replaceChildren();more.hidden=true;stamp.textContent='Board not confirmed';stamp.removeAttribute('title');

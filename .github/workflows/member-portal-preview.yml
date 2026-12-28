@@ -7,6 +7,7 @@ on:
       - 'js/logistics-command-center.js'
       - 'js/wing-mining-planner.js'
       - 'js/crew-workload-planner.js'
+      - 'js/carrier-staging.js'
       - 'functions/api/member/wing-mining-missions.js'
       - 'js/trade-market.js'
       - 'js/commodity-sourcing.js'

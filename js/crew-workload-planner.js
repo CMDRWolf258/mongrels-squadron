@@ -4,7 +4,7 @@
   const STAGES=Object.freeze({
     acquisition:'Commodity acquisition',construction_delivery:'Construction delivery',
     carrier_loading:'Carrier loading',carrier_unloading:'Carrier unloading',
-    carrier_refuel:'Carrier tritium transfer',carrier_cargo:'Carrier cargo movement',other:'Other hauling stage',
+    carrier_refuel:'Carrier tritium transfer',carrier_cargo:'Carrier cargo movement',destination_delivery:'Final destination delivery',other:'Other hauling stage',
   });
   const clean=(value,max=160)=>typeof value==='string'?value.trim().slice(0,max):'';
   const nameKey=value=>clean(value,80).replace(/\s+/g,' ').toLowerCase();
@@ -61,7 +61,7 @@
 
   function normalizeSource(value){
     const target=integer(value?.target,1,MAX_TARGET),kind=value?.kind,stage=value?.stage;
-    const allowedStages={colonization:['construction_delivery'],carriers:['carrier_loading','carrier_unloading','carrier_refuel','carrier_cargo'],wing:['acquisition']};
+    const allowedStages={colonization:['construction_delivery'],carriers:['carrier_loading','carrier_unloading','carrier_refuel','carrier_cargo'],wing:['acquisition'],staging:['acquisition','carrier_loading','carrier_unloading','destination_delivery']};
     if(target===null||!Object.hasOwn(allowedStages,kind)||!allowedStages[kind].includes(stage)||!clean(value.title))return null;
     return {kind,stage,target,title:clean(value.title),place:clean(value.place,320),note:clean(value.note,500),snapshot:clean(value.snapshot,200)};
   }
