@@ -675,7 +675,7 @@
     if(!preparedWing)remember(queryFromForm());
     else {const disclosure=section.querySelector("details.trade-market-disclosure");if(disclosure)disclosure.open=true;}
     section.scrollIntoView({behavior:'smooth',block:'start'});
-    status.textContent=preparedWing?'Wing mining buy search prepared. Confirm the commodity, pad, supply, age and filters, then Search Markets.':'Saved watch loaded. Review the filters, then Search Markets.';
+    status.textContent=preparedWing?(query.sourceKind==='operation'?'Operation buy search prepared. Confirm the commodity, pad, supply, age and filters, then Search Markets.':'Wing mining buy search prepared. Confirm the commodity, pad, supply, age and filters, then Search Markets.'):'Saved watch loaded. Review the filters, then Search Markets.';
   }
 
   function sortedResults(){
@@ -848,14 +848,16 @@
 
   function preparedWingQuery(){
     const params=new URLSearchParams(location.search);
-    if(params.get('wmm')!=='1')return null;
+    const isWing=params.get('wmm')==='1',isOperation=params.get('operation')==='1';
+    if(isWing===isOperation)return null;
     const name=(params.get('commodity')||'').trim(),near=(params.get('referenceSystem')||'').trim();
     const volume=Number(params.get('minVolume')||1),minimum=params.get('minPad')||'0';
     if(!name||name.length>100||!near||near.length>140||!Number.isSafeInteger(volume)||volume<1||volume>100000||
-       !['0','2','3'].includes(minimum))return null;
+       !(isOperation?['1','2','3']:['0','2','3']).includes(minimum))return null;
     const parseBounded=(key,max)=>{const raw=params.get(key);if(!raw||!/^\d+$/.test(raw))return null;const value=Number(raw);return Number.isSafeInteger(value)&&value>=1&&value<=max?value:null;};
+    const target=parseBounded('targetTons',128000000);if(isOperation&&target===null)return null;
     return {commodity:name,direction:'buy',referenceSystem:near,radiusLy:100,minVolume:volume,minPad:Number(minimum),carrierMode:'exclude',sort:'price',
-      target:parseBounded('targetTons',128000000),cargoCapacity:parseBounded('cargoCapacity',100000)};
+      target,cargoCapacity:parseBounded('cargoCapacity',100000),sourceKind:isOperation?'operation':'wing'};
   }
 
   function activate(viewer={}){
