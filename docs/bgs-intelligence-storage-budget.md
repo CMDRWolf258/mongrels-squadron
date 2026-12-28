@@ -4,6 +4,8 @@ Dec 28 owner direction: continue historical/actual-work intelligence and explici
 
 ## Cost measurements and proposal
 
+**Later checkpoint:** see [Dec 28 cost verification](bgs-storage-cost-verification.md) for the verified #781 benchmark, revised 653 MiB total, current official rates, actual-account sign-in gate, recovery-copy cost and proposed scope. The 656 MiB figures below are the earlier prototype budget, not the latest plan.
+
 Cloudflare published Durable Objects [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) (Dec 23 2026) and [limits](https://developers.cloudflare.com/durable-objects/platform/limits/) (Dec 22 2026): free SQLite allowance 5 GB/account (1 GB/object, 5 million rows read/day and 100,000 rows written/day); paid includes 5 GB-month, excess $0.20/GB-month, 25 billion rows read/month and 50 million rows written/month included with separate compute/requests/overage rates. Paid account allowances and all other workload are shared; a spending limit does not include ongoing stored-data charges. Cloudflare uses decimal GB. No account subscription, headroom or actual billed usage verified; paid subscription charge, other services, requests/compute/operations, backups and maintenance not included in storage-only arithmetic. Before activating verify actual plan and entire account usage, review read/write and request spend, owner-set alerts/caps and emergency pause, and get scoped approval.
 
 Measured local Node SQLite candidate (real indexes, not compressed or a production invoice):
