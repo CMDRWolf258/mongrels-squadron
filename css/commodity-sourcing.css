@@ -1,0 +1,39 @@
+.trade-market-section .sourcing-workspace{margin:16px 0;border:1px solid rgba(34,211,238,.25);border-radius:10px;background:rgba(9,22,30,.72);min-width:0}
+.trade-market-section .sourcing-workspace[hidden]{display:none}
+.trade-market-section .sourcing-workspace>summary{cursor:pointer;list-style:none;padding:15px 17px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.trade-market-section .sourcing-workspace>summary::-webkit-details-marker{display:none}
+.trade-market-section .sourcing-workspace>summary::after{content:"⌄";color:var(--accent);font-size:1.2rem}
+.trade-market-section .sourcing-workspace[open]>summary::after{transform:rotate(180deg)}
+.trade-market-section .sourcing-workspace>summary strong,.trade-market-section .sourcing-workspace>summary small{display:block}
+.trade-market-section .sourcing-workspace>summary strong{font-size:1.06rem;color:#e9fbff}
+.trade-market-section .sourcing-workspace>summary small{font-size:.78rem;color:var(--muted);margin-top:3px}
+.trade-market-section .sourcing-body{border-top:1px solid var(--line);padding:16px;display:grid;gap:12px;min-width:0}
+.trade-market-section .sourcing-body p{margin:0;line-height:1.5}
+.trade-market-section .sourcing-muted{font-size:.78rem;color:var(--muted);overflow-wrap:anywhere}
+.trade-market-section .sourcing-fields,.trade-market-section .sourcing-comparison{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;min-width:0}
+.trade-market-section .sourcing-fields label{display:grid;gap:5px;min-width:0;font-size:.78rem;color:var(--muted)}
+.trade-market-section .sourcing-fields input,.trade-market-section .sourcing-fields select{min-width:0;width:100%;padding:9px 10px;border:1px solid var(--line);background:#0b1b24;color:#e9fbff;border-radius:7px;min-height:42px}
+.trade-market-section .sourcing-selection{border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-width:0}
+.trade-market-section .sourcing-selection summary{cursor:pointer;font-size:.83rem;color:#bad8e4}
+.trade-market-section .sourcing-markets{display:grid;gap:7px;max-height:390px;overflow:auto;margin-top:8px}
+.trade-market-section .sourcing-choice{display:flex;align-items:center;gap:9px;padding:8px;background:rgba(3,12,17,.65);border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere;min-width:0;cursor:pointer}
+.trade-market-section .sourcing-choice input{flex:none;width:18px;height:18px;margin:0}
+.trade-market-section .sourcing-choice strong,.trade-market-section .sourcing-choice small{display:block}
+.trade-market-section .sourcing-choice strong{font-size:.84rem;color:#e9fbff}
+.trade-market-section .sourcing-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.trade-market-section .sourcing-actions h3{font-size:.98rem;margin:0}
+.trade-market-section .sourcing-actions .btn{white-space:normal;min-height:40px}
+.trade-market-section .sourcing-alternative{display:grid;gap:4px;text-align:left;border:1px solid var(--line);background:rgba(3,12,17,.65);padding:10px;border-radius:8px;min-width:0;color:#e9fbff;cursor:pointer;overflow-wrap:anywhere}
+.trade-market-section .sourcing-alternative.is-selected{border-color:#22d3ee;background:rgba(34,211,238,.08)}
+.trade-market-section .sourcing-alternative span{font-size:.85rem;color:#a5f3fc}
+.trade-market-section .sourcing-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.trade-market-section .sourcing-metric{border:1px solid var(--line);border-radius:7px;background:rgba(3,12,17,.65);padding:9px;min-width:0}
+.trade-market-section .sourcing-metric span{display:block;font-size:.72rem;color:var(--muted)}
+.trade-market-section .sourcing-metric strong,.trade-market-section .sourcing-tonnage{color:#a5f3fc;font-size:1rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.trade-market-section .sourcing-warning strong{color:#fbbf24}
+.trade-market-section .sourcing-purchases{display:grid;gap:8px}
+.trade-market-section .sourcing-purchase{display:grid;gap:5px;border:1px solid var(--line);border-radius:8px;background:rgba(3,12,17,.65);padding:10px 12px;min-width:0}
+.trade-market-section .sourcing-purchase-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;overflow-wrap:anywhere}
+.trade-market-section .sourcing-purchase-head small{display:block}
+@media(max-width:950px){.trade-market-section .sourcing-fields,.trade-market-section .sourcing-comparison{grid-template-columns:repeat(2,minmax(0,1fr))}.trade-market-section .sourcing-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.trade-market-section .sourcing-body{padding:10px}.trade-market-section .sourcing-fields,.trade-market-section .sourcing-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
