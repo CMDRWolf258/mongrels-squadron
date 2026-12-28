@@ -79,7 +79,8 @@ for(const pattern of [/Newsroom/,/The Morning Walk/,/data-newsroom-list/,/data-n
 for(const pattern of [/textContent/,/safe\(/,/mongrels-newsroom/,/\?story=/,/saveStory/,/publish/,/articleMarkup/,/articleBodyMarkup/,/uploadImage/,/mongrels-newsroom-image/,/previewStory/,/loadGalnet/,/renderGalnet/,/\/api\/galnet/,/rel=\"noopener noreferrer\"/]) assert.match(client,pattern);
 for(const pattern of [/Save Draft/,/Publish/,/Plain text is intentional in v1/]) assert.match(page,pattern);
 for(const pattern of [/newsroom-masthead/,/newsroom-lead/,/newsroom-story-card/,/newsroom-editor/,/newsroom-press-photo/,/grayscale\(1\)/,/float:left/,/float:right/,/@media\(max-width:720px\)/,/newsroom-preview-shell/,/newsroom-galnet/,/galnet-wire-lead-card/,/galnet-wire-grid/]) assert.match(css,pattern);
-assert.match(site,/root\('newsroom\/'\)/,'Community navigation must expose the Newsroom');
+assert.match(site,/add\('newsroom','Newsroom','newsroom\/'/,'Newsroom destination must be registered');
+assert.match(site,/\['The Pack',\[[^\]]*'newsroom'/,'Community navigation must expose the Newsroom');
 assert.match(site,/about\|members\|gallery\|announcements\|newsroom/,'Newsroom must resolve to the Community navigation group');
 
 console.log('✓ Newsroom shell, Morning Walk publishing, and cached GalNet Wire integration are structurally sound');
