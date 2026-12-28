@@ -174,3 +174,89 @@
 .page-member-portal #logistics-cargo-capacity{scroll-margin-top:100px}
 @media(max-width:860px){.page-member-portal .logistics-workflow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:360px){.page-member-portal .logistics-workflow{grid-template-columns:1fr}}
+
+/* Stage 2 · authenticated operational workspaces.
+   Selection changes display only; never remount a planner or a private feed. */
+.page-member-portal [data-portal-inactive]{display:none!important}
+.page-member-portal .member-dashboard-head{gap:12px;margin-bottom:14px}
+.page-member-portal .member-dashboard-head .eyebrow{font-size:.72rem;letter-spacing:.09em;margin:0 0 5px}
+.page-member-portal .member-dashboard-head h1{font-size:clamp(1.5rem,2.9vw,2.35rem)}
+.page-member-portal .member-admin-shortcut{margin-top:8px}
+.page-member-portal .member-admin-shortcut .btn{min-height:36px;padding:6px 11px;font-size:.72rem}
+.page-member-portal .member-dashboard-identity{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:none;padding:10px 12px;border-color:var(--command-border,#30424e);background:var(--command-surface,#111d26)}
+.page-member-portal .member-dashboard-identity>span{font-size:.68rem}
+.page-member-portal .member-dashboard-identity>strong{font-size:.83rem}
+.page-member-portal .member-dashboard-identity>a{margin:0 0 0 auto;font-size:.76rem}
+.page-member-portal .member-account-context{margin:0 0 12px;color:var(--muted);font-size:.84rem;line-height:1.5}
+.page-member-portal .member-workspaces-ready .member-workspace-nav{position:sticky;top:var(--portal-header-height,79px);z-index:20;gap:6px;margin-bottom:16px;padding:6px;background:#0e1821;border-color:#304751;box-shadow:0 5px 18px #0004}
+.page-member-portal .member-workspace-nav a{justify-content:center;min-height:44px;padding:7px 17px;background:#15232d;border-color:#2b414b;color:#d8e7ed;border-radius:6px}
+.page-member-portal .member-workspace-nav a[aria-current=location]{color:#e9fcff;background:linear-gradient(140deg,#1d4b5b,#15333f);border-color:#50c0d1;box-shadow:inset 0 -2px 0 #50c0d1}
+.page-member-portal .member-workspace-nav a:focus-visible,.page-member-portal .member-tool-link:focus-visible,.page-member-portal .logistics-workflow a:focus-visible{outline:2px solid #78e6f5;outline-offset:2px}
+.page-member-portal .member-workspaces-ready :where([data-portal-view], [data-portal-view] [id], [data-workspace-notice]){scroll-margin-top:var(--portal-scroll-offset,160px)}
+.page-member-portal .member-workspaces-ready .wmm-workspace,.page-member-portal .member-workspaces-ready #logistics-cargo-capacity,.page-member-portal .member-workspaces-ready #member-resources,.page-member-portal .member-workspaces-ready .logistics-lane,.page-member-portal .member-workspaces-ready .member-workspace,.page-member-portal .member-workspaces-ready .member-scout-panel{scroll-margin-top:var(--portal-scroll-offset,160px)}
+.page-member-portal .member-workspace-notice{margin:0 0 12px;padding:11px 13px;border:1px solid #916d40;background:#2a2118;color:#ffd39b;border-radius:7px;font-size:.86rem}
+.page-member-portal .member-workspace>h2{font-size:1.23rem;letter-spacing:.015em;text-transform:none;padding:2px 0 7px 10px;margin:0 0 13px}
+.page-member-portal .member-overview-priority{align-items:start!important;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)!important;gap:12px!important}
+.page-member-portal .member-operations #daily-orders{grid-column:auto;border-color:#3d7887;background:linear-gradient(145deg,#183843,#101e27 56%);border-top:3px solid var(--command-primary,#56d7e9)}
+.page-member-portal .member-operations #member-rewards{background:linear-gradient(145deg,#162b36,#101c25 62%);border-color:#375664}
+.page-member-portal .member-overview-priority #member-rewards [data-dashboard-rewards-badge]{font-size:clamp(1rem,1.8vw,1.45rem);line-height:1.2;font-variant-numeric:tabular-nums;border:0;background:none;padding:0;white-space:normal;color:#9ce6f0;letter-spacing:0}
+.page-member-portal .member-overview-priority #member-rewards[data-feed-state=error] [data-dashboard-rewards-badge]{color:#ffd39b}
+.page-member-portal .member-overview-priority .member-command-card>.btn,.page-member-portal .member-overview-priority .member-scout-actions{margin-top:5px}
+.page-member-portal .member-overview-priority .member-order-preview-row{background:#0b151dc4;border-left:2px solid #458294;padding:8px 10px}
+.page-member-portal .member-tool-dock{margin:14px 0 22px;padding:14px;border:1px solid #344a57;border-radius:11px;background:#101b24}
+.page-member-portal .member-tool-dock-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.page-member-portal .member-tool-dock-head h3,.page-member-portal .member-secondary-title,.page-member-portal .logistics-pane-title{font-size:1.02rem;color:#e3f4f8;margin:0;font-weight:760;letter-spacing:.01em}
+.page-member-portal .member-tool-dock-head>a{font-size:.78rem;color:#8eefff;text-decoration:underline;text-underline-offset:3px}
+.page-member-portal .member-tool-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.page-member-portal .member-tool-link{display:flex;align-items:center;gap:9px;min-width:0;min-height:61px;border:1px solid #324b58;border-radius:8px;padding:9px 10px;background:linear-gradient(150deg,#182e3b,#14232e);text-decoration:none;color:#edf8fb}
+.page-member-portal .member-tool-link:hover{border-color:#64d8e8;background:#1b3b48}
+.page-member-portal .member-tool-symbol{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border:1px solid #416575;border-radius:7px;background:#132a35;color:#70d9e8;font-size:1.04rem;font-weight:750;line-height:1}
+.page-member-portal .member-tool-link strong,.page-member-portal .member-tool-link small{display:block;line-height:1.3;overflow-wrap:anywhere}
+.page-member-portal .member-tool-link strong{font-size:.83rem;font-weight:760}
+.page-member-portal .member-tool-link small{color:#b3c4cc;font-size:.71rem;margin-top:3px}
+.page-member-portal .member-tool-connection[data-connection-state=connected] small{color:#8ee8b1}
+.page-member-portal .member-tool-connection[data-connection-state=attention] small{color:#ffd17c}
+.page-member-portal .member-tool-connection[data-connection-state=unknown] small{color:#ffd17c}
+.page-member-portal .member-secondary-title{margin:0 0 10px;padding-top:5px}
+.page-member-portal .member-overview-activity .member-command-card{background:#101e27;border-color:#324756}
+.page-member-portal .member-overview-activity .member-command-card .btn{margin-top:7px}
+.page-member-portal .member-logistics .logistics-workflow{grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.page-member-portal .member-logistics .logistics-workflow-step{background:#14252f;border:1px solid #354c59;padding:10px}
+.page-member-portal .member-logistics .logistics-workflow-step h3{font-size:.83rem;color:#c4d8df}
+.page-member-portal .member-logistics .logistics-workflow-step a{background:#0e1b24;border-color:#32444f;min-height:42px}
+.page-member-portal .member-logistics .logistics-workflow-step a[aria-current=location]{background:#1f4a5b;border-color:#64c9d6;color:#e7fbff;font-weight:760}
+.page-member-portal .member-logistics-boards .logistics-pane-title{margin:14px 0 9px}
+.page-member-portal .member-logistics .hauling-planner{margin-bottom:14px}
+.page-member-portal .member-logistics .wmm-workspace{background:#111f29;border-color:#355665;margin-top:12px}
+.page-member-portal .member-logistics .wmm-workspace>summary{background:linear-gradient(135deg,#1d3a47,#152832);border-radius:9px 9px 0 0}
+.page-member-portal .member-logistics .wmm-workspace>summary strong{font-size:1.13rem}
+.page-member-portal .member-logistics .wmm-workspace>summary:focus-visible{outline:2px solid #78e6f5;outline-offset:2px}
+.page-member-portal [data-portal-view=personal] #member-resources{display:block}
+.page-member-portal [data-portal-view=officer] #member-officer-tools{max-width:900px}
+@media(max-width:1050px){.page-member-portal .member-tool-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:800px){
+  .page-member-portal .member-dashboard-head{display:grid;gap:8px;margin-bottom:10px}
+  .page-member-portal .member-dashboard-identity{width:100%;padding:7px 10px}
+  .page-member-portal .member-workspaces-ready .member-workspace-nav{margin-bottom:14px}
+  .page-member-portal .member-workspace-nav a{padding-inline:11px}
+  .page-member-portal .member-logistics .logistics-workflow{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:620px){
+  .page-member-portal .member-dashboard-section{padding-top:16px}
+  .page-member-portal .member-dashboard-head h1{font-size:1.55rem}
+  .page-member-portal .member-dashboard-head .eyebrow{font-size:.66rem;letter-spacing:.07em}
+  .page-member-portal .member-admin-shortcut{margin-top:6px}
+  .page-member-portal .member-workspaces-ready .member-workspace-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px;gap:5px}
+  .page-member-portal .member-workspace-nav a{min-height:42px;padding:5px;font-size:.77rem;text-align:center;line-height:1.2;white-space:normal}
+  .page-member-portal .member-overview-priority{grid-template-columns:1fr!important}
+  .page-member-portal .member-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .page-member-portal .member-tool-dock{padding:10px}
+  .page-member-portal .member-tool-link{padding:8px;gap:6px;min-height:62px}
+  .page-member-portal .member-tool-symbol{flex-basis:26px;width:26px;height:26px;font-size:.9rem}
+  .page-member-portal .member-tool-link strong{font-size:.78rem}
+  .page-member-portal .member-tool-link small{font-size:.68rem}
+  .page-member-portal .member-logistics .logistics-workflow-step{padding:8px}
+  .page-member-portal .member-logistics .logistics-workflow-step a{font-size:.76rem}
+}
+@media(max-width:350px){.page-member-portal .member-tool-grid{grid-template-columns:1fr}}
+@media(max-height:500px){.page-member-portal .member-workspaces-ready .member-workspace-nav{position:static}}

@@ -119,7 +119,7 @@
     const hold=document.querySelector('#logistics-command-center [data-hauling-capacity]');
     let manifest=[],editing=null,draft=null,plan=null,packed=null;
     const read=set=>Object.fromEntries(Object.entries(set).map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]));
-    const reveal=()=>{root.open=true;requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));};
+    const reveal=()=>{root.open=true;if(!globalThis.MongrelMemberWorkspace?.reveal(root.id))requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));};
     const invalidate=()=>globalThis.MongrelCrewPlanner?.invalidate('operation');
     const dirty=()=>Boolean(editing||draft||rf.marketAllowed.checked||rf.priority.value!=='normal'||rf.commodity.value.trim()||rf.target.value.trim()||[rf.origin,rf.aboard,rf.staged,rf.delivered].some(x=>x.value.trim()));
     function resetDraft(){form.reset();editing=null;draft=null;draftStatus.textContent='';save.textContent='Add commodity';cancel.hidden=true;formStatus.textContent='';}

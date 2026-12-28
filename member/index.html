@@ -7,7 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/member-portal.css?v=6"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/multi-commodity-operation.css?v=1">
+  <link rel="stylesheet" href="../css/member-portal.css?v=7"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/multi-commodity-operation.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -94,24 +94,25 @@
           <p class="eyebrow">Member Portal · Squadron Command Center</p>
           <h1>Welcome back, <span data-member-name>Mongrel</span></h1>
           <div class="member-onboarding-actions member-admin-shortcut" data-dashboard-site-admin hidden>
-            <a class="btn btn-primary" href="../wolf-bgs/">Open Wolf BGS Control</a>
+            <a class="btn btn-ghost" href="../wolf-bgs/">Wolf BGS Control</a>
           </div>
         </div>
         <div class="member-dashboard-identity">
           <span>Access</span>
           <strong data-member-level>Member</strong>
-          <small data-member-session-detail>Secure session active.</small>
           <a href="/api/auth/logout?return=%2Fmember%2F">Sign out</a>
         </div>
       </div>
 
       <nav class="member-workspace-nav" aria-label="Member Portal sections">
-        <a href="#member-operations">Operations</a>
-        <a href="#logistics-command-center">Logistics</a>
-        <a href="#member-personal">Personal &amp; community</a>
-        <a href="#member-connections">Connections</a>
-        <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
+        <a href="#member-operations" data-portal-nav="overview">Overview</a>
+        <a href="#logistics-command-center" data-portal-nav="logistics">Logistics</a>
+        <a href="#member-personal" data-portal-nav="personal">Personal</a>
+        <a href="#member-connections" data-portal-nav="connections">Connections</a>
+        <a href="#member-officer-tools" data-portal-nav="officer" data-dashboard-officer-link hidden>Officer tools</a>
       </nav>
+      <p class="member-workspace-notice" data-workspace-notice role="status" hidden></p>
+      <div data-portal-view="overview">
       <div class="member-feed-notice" data-onboarding-unavailable hidden>
         <p role="status" data-onboarding-status>New member checklist unavailable.</p>
         <button class="btn btn-ghost" type="button" data-feed-retry="onboarding">Retry checklist</button>
@@ -149,8 +150,8 @@
       </article>
 
       <section class="member-workspace member-operations" id="member-operations" aria-labelledby="member-operations-title">
-        <h2 id="member-operations-title">Squadron operations</h2>
-        <div class="member-command-grid">
+        <h2 id="member-operations-title">Squadron overview</h2>
+        <div class="member-command-grid member-overview-priority">
         <article class="member-command-card member-command-primary" id="daily-orders" data-dashboard-feed="orders" aria-busy="true" data-dashboard-orders>
           <div class="member-command-card-head">
             <div><p class="eyebrow">Today</p><h3>Daily Orders</h3></div>
@@ -174,6 +175,21 @@
           <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="rewards" hidden>Retry rewards</button>
         </article>
 
+        </div>
+        <section class="member-tool-dock" aria-labelledby="member-tool-title">
+          <div class="member-tool-dock-head"><h3 id="member-tool-title">Operational tools</h3><a data-portal-resume hidden href="#logistics-command-center">Return to logistics</a></div>
+          <div class="member-tool-grid">
+            <a href="#logistics-command-center" class="member-tool-link"><span class="member-tool-symbol" aria-hidden="true">⇄</span><span><strong>Logistics</strong><small>Jobs &amp; hauling</small></span></a>
+            <a href="#wing-mining-planner" class="member-tool-link"><span class="member-tool-symbol" aria-hidden="true">◇</span><span><strong>Wing mining</strong><small>Mission cargo</small></span></a>
+            <a href="#multi-commodity-operation" class="member-tool-link"><span class="member-tool-symbol" aria-hidden="true">▦</span><span><strong>Mixed cargo</strong><small>Manifest &amp; packing</small></span></a>
+            <a href="#carrier-staging" class="member-tool-link"><span class="member-tool-symbol" aria-hidden="true">⬡</span><span><strong>Carrier staging</strong><small>Transport &amp; custody</small></span></a>
+            <a href="#crew-workload-planner" class="member-tool-link"><span class="member-tool-symbol" aria-hidden="true">≋</span><span><strong>Crew planner</strong><small>Allocate shiploads</small></span></a>
+            <a href="../trading/#commodity-search" target="_blank" rel="noopener" class="member-tool-link"><span class="member-tool-symbol" aria-hidden="true">⌕</span><span><strong>Commodity search</strong><small>Market lookup · new tab</small></span></a>
+            <a href="#member-connections" class="member-tool-link member-tool-connection" data-overview-connection data-connection-state="checking"><span class="member-tool-symbol" aria-hidden="true">◉</span><span><strong>Elite account</strong><small data-overview-connection-status>Checking…</small></span></a>
+          </div>
+        </section>
+        <h3 class="member-secondary-title">Squadron activity</h3>
+        <div class="member-command-grid member-overview-activity">
         <article class="member-command-card" id="projects-events" data-dashboard-feed="projects" aria-busy="true">
           <div class="member-command-card-head"><div><p class="eyebrow">Campaigns</p><h3>Projects & Events</h3></div><span class="member-command-badge" data-dashboard-projects-count>Checking…</span></div>
           <p data-dashboard-projects-summary role="status">Track active squad initiatives, colonization help requests, expeditions, campaigns, and scheduled events.</p>
@@ -200,39 +216,43 @@
         </article>
         </div>
       </section>
+      </div>
 
-      <section class="member-workspace member-logistics" id="logistics-command-center" aria-labelledby="logistics-title">
+      <section class="member-workspace member-logistics" data-portal-view="logistics" id="logistics-command-center" aria-labelledby="logistics-title">
         <h2 id="logistics-title">Logistics Command Center</h2>
         <nav class="logistics-workflow" aria-label="Logistics tools" data-logistics-workflow>
           <div class="logistics-workflow-step">
             <h3>Find work</h3>
+            <a href="#logistics-boards" data-logistics-nav="boards">Job boards</a>
             <a href="#logistics-colonization">Construction jobs</a>
             <a href="#carrier-coordination">Carrier posts</a>
             <a href="#traders-outpost">Trade opportunities</a>
           </div>
           <div class="logistics-workflow-step">
             <h3>Source cargo</h3>
-            <a href="#wing-mining-planner">Wing Mining Missions</a>
+            <a href="#wing-mining-planner" data-logistics-nav="wing">Wing mining missions</a>
             <a href="../trading/#commodity-search" target="_blank" rel="noopener">Commodity search (new tab)</a>
           </div>
           <div class="logistics-workflow-step">
             <h3>Plan transport</h3>
-            <a href="#multi-commodity-operation">Multi-commodity manifest</a>
-            <a href="#carrier-staging">Single-commodity carrier staging</a>
+            <a href="#multi-commodity-operation" data-logistics-nav="mixed">Multi-commodity manifest</a>
+            <a href="#carrier-staging" data-logistics-nav="staging">Carrier staging</a>
           </div>
           <div class="logistics-workflow-step">
             <h3>Coordinate crew</h3>
-            <a href="#crew-workload-planner">Crew workload planner</a>
+            <a href="#crew-workload-planner" data-logistics-nav="crew">Crew workload planner</a>
           </div>
         </nav>
         <p class="logistics-session-note">Use the same portal tab for your plans. Board and market lookups open in new tabs; unsaved plans are lost if you reload or close this tab.</p>
-        <div class="logistics-controls">
-          <label class="logistics-search"><span>Find a logistics opportunity</span><input type="search" data-logistics-search placeholder="System, commodity, carrier or request"></label>
-          <label class="logistics-credit"><input type="checkbox" data-logistics-credit> Include personal trade</label>
-        </div>
         <div class="hauling-planner" aria-label="Hauling planner">
           <div><h3>Hauling planner</h3><p>Estimate shiploads from posted cargo targets. Confirm depot needs, prices and docking access on the original boards.</p><small data-hauling-capacity-status role="status">Enter available cargo to estimate shiploads.</small></div>
           <label><span>Available cargo (t)</span><input type="number" min="1" max="100000" step="1" inputmode="numeric" id="logistics-cargo-capacity" data-hauling-capacity placeholder="e.g. 400"></label>
+        </div>
+        <section class="member-logistics-boards" id="logistics-boards" data-logistics-pane="boards" aria-labelledby="logistics-boards-title">
+          <h3 id="logistics-boards-title" class="logistics-pane-title">Job boards</h3>
+        <div class="logistics-controls">
+          <label class="logistics-search"><span>Find a logistics opportunity</span><input type="search" data-logistics-search placeholder="System, commodity, carrier or request"></label>
+          <label class="logistics-credit"><input type="checkbox" data-logistics-credit> Include personal trade</label>
         </div>
         <div class="member-command-grid logistics-grid">
           <article class="member-command-card logistics-lane" id="logistics-colonization" data-dashboard-feed="colonization" aria-busy="false" data-feed-state="idle">
@@ -260,7 +280,8 @@
             <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/" target="_blank" rel="noopener">Open Trader’s Outpost</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="trades" disabled>Refresh</button></div>
           </article>
         </div>
-        <details class="wmm-workspace" id="wing-mining-planner">
+        </section>
+        <details class="wmm-workspace" id="wing-mining-planner" data-logistics-pane="wing">
           <summary><span><strong>Wing Mining Mission planner</strong><small>Organize distinct missions, allocate available cargo once and prepare commodity sourcing.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
             <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a></div>
@@ -295,7 +316,7 @@
             <p class="wmm-muted">Plans stay in this page until you close or reload it. No cargo is reserved, missions shared, rewards credited or purchases made by this planner.</p>
           </div>
         </details>
-        <details class="wmm-workspace" id="crew-workload-planner">
+        <details class="wmm-workspace" id="crew-workload-planner" data-logistics-pane="crew">
           <summary><span><strong>Crew workload planner</strong><small>Divide a single cargo stage among available commanders.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
             <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a></div>
@@ -327,7 +348,7 @@
             <p class="wmm-muted">A planning round assumes at most one load per participating ship; it is not a travel-time estimate. Plan acquisition, carrier loading, unloading and final delivery separately. Confirm cargo, access and availability in game. This local proposal does not reserve cargo, assign commanders, record deliveries or award credits.</p>
           </div>
         </details>
-        <details class="wmm-workspace" id="multi-commodity-operation">
+        <details class="wmm-workspace" id="multi-commodity-operation" data-logistics-pane="mixed">
           <summary><span><strong>Multi-commodity operation planner</strong><small>Build one cargo manifest, share capacity and plan each transport stage.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body operation-body">
             <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a> <a href="#logistics-cargo-capacity">Set ship cargo capacity</a></div>
@@ -391,7 +412,7 @@
             <p class="wmm-muted">Uses available cargo in the shared hauling planner above. Mixed load packing is not an inter-station route. Each stage is separate; edit actual custody only after verified movement. The manifest stays in this tab until reload or close; open buy searches in new tabs to retain it.</p>
           </div>
         </details>
-        <details class="wmm-workspace" id="carrier-staging">
+        <details class="wmm-workspace" id="carrier-staging" data-logistics-pane="staging">
           <summary><span><strong>Fleet Carrier staging planner</strong><small>Coordinate a single commodity from acquisition through final delivery.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
             <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a></div>
@@ -439,6 +460,7 @@
         </details>
       </section>
 
+      <div data-portal-view="personal">
       <section class="member-workspace member-personal" id="member-personal" aria-labelledby="member-personal-title">
         <h2 id="member-personal-title">Personal &amp; community</h2>
         <div class="member-command-grid">
@@ -468,8 +490,23 @@
         </div>
       </section>
 
+      <div class="member-dashboard-columns" id="member-resources">
+        <section class="member-resource-panel">
+          <div class="member-panel-heading"><div><p class="eyebrow">Quick Access</p><h3>Quick Links</h3></div></div>
+          <div class="member-resource-links">
+            <a href="../profile/"><strong>My Profile</strong><span>Manage your commander identity, specialties and showcase.</span></a>
+            <a href="../about/#squad-rules"><strong>Rules & ROE</strong><span>Open Play, BGS conduct, combat logging, and squad standards.</span></a>
+            <a href="../ships/"><strong>Ship Catalogue</strong><span>Published Mongrel builds, roles, engineering level, and EDSY links.</span></a>
+            <a href="../operations/"><strong>Mission Control</strong><span>Daily Orders, priority systems, watch list, live BGS data, and strategic context.</span></a>
+          </div>
+        </section>
+
+      </div>
+      </div>
+      <div data-portal-view="connections">
       <section class="member-workspace member-connections" id="member-connections" aria-labelledby="member-connections-title">
         <h2 id="member-connections-title">Desktop &amp; account connections</h2>
+        <p class="member-account-context" data-member-session-detail>Secure session active.</p>
         <div class="member-command-grid">
         <article class="member-command-card" id="mongrel-scout" data-dashboard-feed="frontier" aria-busy="true">
           <div class="member-command-card-head"><div><p class="eyebrow">Elite Uplink</p><h3>Elite Connection</h3></div><span class="member-command-badge" data-frontier-card-badge>Checking…</span></div>
@@ -493,17 +530,8 @@
         <div class="member-scout-actions" id="live-scout-setup"><a class="btn btn-primary" href="/api/frontier/login">Connect Elite Account</a><a class="btn btn-ghost" href="/mongrel-tools/#quick-start">Mongrel Tools Setup</a></div>
       </section>
 
-      <div class="member-dashboard-columns" id="member-resources">
-        <section class="member-resource-panel">
-          <div class="member-panel-heading"><div><p class="eyebrow">Quick Access</p><h3>Quick Links</h3></div></div>
-          <div class="member-resource-links">
-            <a href="../profile/"><strong>My Profile</strong><span>Manage your commander identity, specialties and showcase.</span></a>
-            <a href="../about/#squad-rules"><strong>Rules & ROE</strong><span>Open Play, BGS conduct, combat logging, and squad standards.</span></a>
-            <a href="../ships/"><strong>Ship Catalogue</strong><span>Published Mongrel builds, roles, engineering level, and EDSY links.</span></a>
-            <a href="../operations/"><strong>Mission Control</strong><span>Daily Orders, priority systems, watch list, live BGS data, and strategic context.</span></a>
-          </div>
-        </section>
-
+      </div>
+      <div data-portal-view="officer">
         <section class="member-resource-panel member-officer-panel" id="member-officer-tools" data-dashboard-officer hidden>
           <div class="member-panel-heading"><div><p class="eyebrow">Leadership</p><h3>Officer Tools</h3></div><span>Officer+</span></div>
           <p>Manage authorized squadron operations and membership.</p>
@@ -529,10 +557,11 @@
 <script src="../js/hauling-planner.js?v=1"></script>
 <script src="../js/logistics-command-center.js?v=4"></script>
 <script src="../js/wing-mining-planner.js?v=5"></script>
-<script src="../js/crew-workload-planner.js?v=3"></script>
-<script src="../js/carrier-staging.js?v=2"></script>
-<script src="../js/multi-commodity-operation.js?v=2"></script>
-<script src="../js/member-dashboard.js?v=98"></script>
+<script src="../js/crew-workload-planner.js?v=4"></script>
+<script src="../js/carrier-staging.js?v=3"></script>
+<script src="../js/multi-commodity-operation.js?v=3"></script>
+<script src="../js/member-workspaces.js?v=1"></script>
+<script src="../js/member-dashboard.js?v=99"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>

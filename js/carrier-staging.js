@@ -81,7 +81,7 @@
     let board=null,boardStale=false,sourcing=null,plan=null,importError=false;
     const read=()=>Object.fromEntries(Object.entries(fields).map(([k,x])=>[k,x.type==='checkbox'?x.checked:x.value]));
     const invalidateCrew=()=>globalThis.MongrelCrewPlanner?.invalidate('staging');
-    const reveal=()=>{root.open=true;requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));};
+    const reveal=()=>{root.open=true;if(!globalThis.MongrelMemberWorkspace?.reveal(root.id))requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));};
     function resetChecks(){fields.access.checked=false;fields.departure.checked=false;fields.finalAccess.checked=false;}
     function renderSources(){
       boardClear.hidden=!board;

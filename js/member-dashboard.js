@@ -183,6 +183,11 @@
     } finally {clearTimeout(timer);}
   }
 
+  function updateOverviewConnection(label,state){
+    const card=$('[data-overview-connection]'),text=$('[data-overview-connection-status]');
+    if(card)card.dataset.connectionState=state;
+    if(text)text.textContent=label;
+  }
   function setFeedState(key,state,reason='') {
     const feed=feeds[key],card=$(`[data-dashboard-feed="${key}"]`);
     const retries=document.querySelectorAll(`[data-feed-retry="${key}"]`);
@@ -210,6 +215,7 @@
       const badge=$('[data-frontier-card-badge]'),detail=$('[data-frontier-card-status]');
       const panelBadge=$('[data-frontier-badge]'),result=$('[data-frontier-result]');
       const label=state==='loading'?'Checking…':'Unavailable';
+      updateOverviewConnection(label,state==='loading'?'checking':'unknown');
       if(badge)badge.textContent=label;
       if(panelBadge){panelBadge.textContent=label;panelBadge.dataset.feedState=state;}
       if(detail)detail.textContent=state==='loading'?'Checking Elite account connection…':reason;
@@ -279,7 +285,12 @@
       document.querySelectorAll('[data-feed-retry]').forEach(button=>{
         button.addEventListener('click',()=>loadDashboardFeed(button.dataset.feedRetry));
       });
-      restoreMemberDeepLink();
+      const workspaceReady=window.MongrelMemberWorkspace?.connect(dashboard,{canOfficer:isOfficer});
+      if(!workspaceReady){
+        restoreMemberDeepLink();
+        window.addEventListener('pageshow',restoreMemberDeepLink);
+        window.addEventListener('hashchange',restoreMemberDeepLink);
+      }
       // Dispatch all eligible feeds without awaiting the slowest one.
       await Promise.all(Object.keys(feeds).filter(key=>!feeds[key].manual).map(loadDashboardFeed));
     }catch(error){console.error('Could not initialize member dashboard',error);}
@@ -295,6 +306,7 @@
     requestAnimationFrame(()=>requestAnimationFrame(()=>target.scrollIntoView({block:'start',behavior:'auto'})));
   }
   function restoreMemberDeepLink(){
+    if(window.MongrelMemberWorkspace?.restore())return;
     const requested=new URLSearchParams(location.search).get('section');
     if(requested==='live-scout-setup'&&location.hash!=='#live-scout-setup')history.replaceState(history.state,'',location.pathname+location.search+'#live-scout-setup');
     if(!location.hash)return;
@@ -302,8 +314,6 @@
     window.setTimeout(honorMemberDeepLink,80);
     window.setTimeout(honorMemberDeepLink,260);
   }
-  window.addEventListener('pageshow',restoreMemberDeepLink);
-  window.addEventListener('hashchange',restoreMemberDeepLink);
 
   function installFrontierScoutUi() {
     const card = document.querySelector('#mongrel-scout');
@@ -382,7 +392,6 @@
         <div class="frontier-scout-events" data-frontier-diagnostic-events></div>
       </details>
     `;
-    restoreMemberDeepLink();
     return panel;
   }
 
@@ -498,6 +507,7 @@
     const setCard=(label,message)=>{
       if(cardBadge)cardBadge.textContent=label;
       if(cardStatus)cardStatus.textContent=message;
+      updateOverviewConnection(label,label==='Connected'?'connected':'attention');
     };
     if(showActivity)showActivity.hidden=!payload.connected;
 
