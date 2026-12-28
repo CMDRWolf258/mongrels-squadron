@@ -406,6 +406,23 @@ def verify_sourcing(s,size,out):
     expect(p.locator("[data-market-status]")).to_contain_text("fixture_unavailable")
     expect(planner).to_be_hidden()
     assert s.calls[path]==2,s.calls
+    s.modes.pop(path);p.locator("[data-market-volume]").fill("1")
+    p.locator('[data-trade-market-form] button[type="submit"]').click()
+    expect(planner.locator("[data-sourcing-stage]")).to_be_visible()
+    planner.locator("[data-sourcing-stage]").click()
+    stage=p.locator("#carrier-staging")
+    expect(stage).to_have_attribute("open","")
+    expect(stage.locator("[data-stage-market-status]")).to_contain_text("Proposed purchases are NOT counted as acquired cargo")
+    expect(stage.locator('[name="commodity"]')).to_have_value("Gold")
+    expect(stage.locator('[name="target"]')).to_have_value("")
+    expect(stage.locator('[name="originStock"]')).to_have_value("")
+    stage.locator("[data-stage-use-target]").click()
+    expect(stage.locator('[name="target"]')).to_have_value("2500")
+    for name,value in {"carrier":"Test carrier","originSystem":"Diaba","destinationSystem":"Test destination","originStock":"0","aboard":"0","destinationStock":"0","delivered":"0"}.items():
+        stage.locator(f'[name="{name}"]').fill(value)
+    expect(stage.locator(".crew-metric").filter(has_text="Awaiting acquisition").locator("strong")).to_have_text("2,500 t")
+    assert s.calls[path]==3,s.calls
+    assert p.evaluate("location.hash")== "#carrier-staging"
     print(f"Commodity sourcing passed at {size[0]}px: partial stock, priority comparison, explicit station selection, cache warning, filter/failure clearing and no extra market search.")
 
 def verify_crew(browser,url,size,out):
@@ -497,6 +514,76 @@ def verify_crew(browser,url,size,out):
     s.valid();s.close()
     print(f"Crew workload planner passed at {size[0]}px: bounded crew, strategy, shared capacity, source stage and invalidation, no new reads or writes.")
 
+def verify_carrier_staging(browser,url,size,out):
+    s=Scenario(browser,url,size);p=s.page;settled(s)
+    board=p.locator("#carrier-coordination");stage=p.locator("#carrier-staging");crew=p.locator("#crew-workload-planner")
+    expect(board.locator("[data-carrier-staging]")).to_have_count(1)
+    before=s.calls.copy();board.locator("[data-carrier-staging]").click()
+    expect(stage).to_have_attribute("open","")
+    expect(stage.locator("[data-stage-board]")).to_contain_text("3,000 t posted remaining for this activity")
+    expect(stage.locator('[name="target"]')).to_have_value("")
+    expect(stage.locator('[name="aboard"]')).to_have_value("")
+    expect(stage.locator('[name="phase"]')).to_have_value("unknown")
+    def setfield(name,value):
+        stage.locator(f'[name="{name}"]').fill(str(value))
+    def metric(name,value):
+        expect(stage.locator(".crew-metric").filter(has_text=name).locator("strong")).to_have_text(value)
+    def card(title):
+        return stage.locator(".stage-card").filter(has_text=title)
+    for key,value in {"originSystem":"Synthetic Source","target":10000,"originStock":4000,"aboard":1000,"destinationStock":500,"delivered":1500,"free":3000}.items():
+        setfield(key,value)
+    stage.locator('[name="phase"]').select_option("origin")
+    metric("Awaiting acquisition","3,000 t");metric("Current lift","4,000 t");metric("Needs later lift(s)","4,000 t")
+    expect(card("Load current lift")).to_contain_text("3,000 t still to load")
+    expect(stage.locator('[data-stage-crew="carrier_loading"]')).to_have_count(0)
+    stage.locator('[name="access"]').check()
+    stage.locator('[data-stage-crew="carrier_loading"]').click()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_loading")
+    expect(crew.locator("[data-crew-target]")).to_have_value("3000")
+    setfield("originStock",1000);setfield("aboard",4000);setfield("free",0)
+    expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
+    expect(crew.locator("[data-crew-metrics]")).to_be_empty()
+    expect(card("Carrier transfer")).not_to_contain_text("Ready for owner review")
+    stage.locator('[name="departure"]').check()
+    expect(card("Carrier transfer")).to_contain_text("Ready for owner review")
+    stage.locator('[name="phase"]').select_option("transit")
+    expect(stage.locator('[name="access"]')).not_to_be_checked()
+    expect(stage.locator('[data-stage-crew="carrier_unloading"]')).to_have_count(0)
+    stage.locator('[name="phase"]').select_option("destination")
+    expect(stage.locator('[data-stage-crew="carrier_unloading"]')).to_have_count(0)
+    stage.locator('[name="access"]').check()
+    stage.locator('[data-stage-crew="carrier_unloading"]').click()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_unloading")
+    expect(crew.locator("[data-crew-target]")).to_have_value("4000")
+    setfield("aboard",0);setfield("destinationStock",4500)
+    stage.locator('[name="finalAccess"]').check()
+    stage.locator('[data-stage-crew="destination_delivery"]').click()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("destination_delivery")
+    expect(crew.locator("[data-crew-target]")).to_have_value("4500")
+    metric("Awaiting acquisition","3,000 t")
+    setfield("delivered",9999)
+    expect(stage.locator("[data-stage-status]")).to_contain_text("exceed the operation target")
+    expect(stage.locator("[data-stage-copy]")).to_be_hidden()
+    setfield("delivered",1500)
+    assert all(s.calls[path]==before[path] for path in FEEDS.values()),s.calls
+    assert stage.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    stage.screenshot(path=str(out/f"carrier-staging-{size[0]}.png"),animations="disabled")
+    s.modes[FEEDS["carriers"]]="http"
+    board.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","error")
+    expect(stage.locator("[data-stage-board]")).to_contain_text("Board changed")
+    expect(stage.locator("[data-stage-metrics]")).to_be_empty()
+    s.modes.pop(FEEDS["carriers"]);board.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","ready")
+    board.locator("[data-carrier-staging]").click();metric("Delivered","1,500 t")
+    expect(stage.locator('[name="finalAccess"]')).not_to_be_checked()
+    stage.locator("[data-stage-board-clear]").click()
+    expect(stage.locator("[data-stage-board]")).to_contain_text("Manual carrier context")
+    stage.locator("[data-stage-reset]").click()
+    expect(stage.locator('[name="target"]')).to_have_value("")
+    expect(stage.locator("[data-stage-metrics]")).to_be_empty()
+    s.valid();s.close()
+    print(f"Carrier staging passed at {size[0]}px: board context, custody accounting, bounded lift, readiness, crew handoff/invalidation, no extra board reads.")
+
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
     p=s.page;state(p,"orders","ready");state(p,"frontier","error")
@@ -551,6 +638,7 @@ def main():
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
             verify_crew(browser,url,size,args.output)
+            verify_carrier_staging(browser,url,size,args.output)
         for size in SIZES:
             item={"size":size}
             if baseline:
