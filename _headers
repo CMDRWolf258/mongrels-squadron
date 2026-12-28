@@ -13,6 +13,9 @@
 /trading/*
   Cache-Control: no-cache, no-store, must-revalidate
 
+/js/trade-workspaces.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /js/trade-market.js
   Cache-Control: no-cache, no-store, must-revalidate
 
@@ -26,6 +29,9 @@
   Cache-Control: no-cache, no-store, must-revalidate
 
 /js/trading-colonization.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/css/trade-workspaces.css
   Cache-Control: no-cache, no-store, must-revalidate
 
 /css/trade-market.css

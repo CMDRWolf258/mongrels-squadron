@@ -674,7 +674,9 @@
     updateLabels();
     if(!preparedWing)remember(queryFromForm());
     else {const disclosure=section.querySelector("details.trade-market-disclosure");if(disclosure)disclosure.open=true;}
-    section.scrollIntoView({behavior:'smooth',block:'start'});
+    if(window.MongrelTradeWorkspaces)window.MongrelTradeWorkspaces.openMarket();
+    else section.scrollIntoView({behavior:'smooth',block:'start'});
+    window.MongrelTradeWorkspaces?.refreshFilters();
     status.textContent=preparedWing?(query.sourceKind==='operation'?'Operation buy search prepared. Confirm the commodity, pad, supply, age and filters, then Search Markets.':'Wing mining buy search prepared. Confirm the commodity, pad, supply, age and filters, then Search Markets.'):'Saved watch loaded. Review the filters, then Search Markets.';
   }
 
