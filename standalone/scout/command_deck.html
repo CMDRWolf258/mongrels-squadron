@@ -140,16 +140,31 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 @media(max-width:480px){#timeline .timeline-row{grid-template-columns:minmax(0,1fr)}}
 
 /* Expedition Journal: readable, category-led records at laptop sizes. */
-.journal-shell{display:grid;gap:14px;margin:14px 0;min-width:0}
+.journal-shell{display:grid;gap:8px;margin:10px 0;min-width:0}
+#journal-content{display:grid;gap:9px;min-width:0}
+#journal-content.hidden,#journal-content .hidden{display:none!important}
+#journal-status:empty{display:none}
+.journal-pane-switch{display:flex;flex-wrap:wrap;gap:6px}
+.journal-pane-switch button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--panel)}
+#journal-timeline-pane{display:grid;gap:8px;min-width:0}
+#journal-timeline-pane p{margin:0}
+#other[data-page="Exploration"] #page-note,#other[data-page="Expedition Journal"] #page-note,#other[data-page="Exploration"] #action-status:empty,#other[data-page="Expedition Journal"] #action-status:empty,#other[data-page="Expedition Journal"] #page-actions:empty,#other[data-page="Expedition Journal"] #page-cards:empty{display:none}
+#other[data-page="Exploration"]{display:flex;flex-direction:column}
+#other[data-page="Exploration"] #service-recovery{order:2}
+#other[data-page="Exploration"] #page-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0}
+#other[data-page="Exploration"] #page-cards .card{padding:10px;min-width:0}
+#other[data-page="Exploration"] #page-cards .metric{font-size:18px;overflow-wrap:anywhere}
+#other[data-page="Exploration"] #page-cards .eyebrow{letter-spacing:1px;overflow-wrap:anywhere}
+@media(max-width:700px){#other[data-page="Exploration"] #page-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .journal-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;background:linear-gradient(120deg,#183750,#101d2c 72%)}
-.journal-heading h2{font-size:26px;margin:4px 0 8px;overflow-wrap:anywhere}
+.journal-heading h2{font-size:20px;margin:0 0 4px;overflow-wrap:anywhere}
 .journal-cursor{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
 .journal-cursor button,.journal-filters button{padding:8px 12px}
 .journal-filters{display:flex;gap:6px;flex-wrap:wrap}
 .journal-filters button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--panel)}
 .journal-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.journal-summary .card{min-width:0;padding:12px}
-.journal-summary .metric{font-size:20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.journal-summary .card{min-width:0;padding:9px}
+.journal-summary .metric{font-size:18px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .journal-summary .muted{font-size:12px}
 .journal-value-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .journal-values{display:grid;gap:8px}
@@ -167,7 +182,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .journal-entry .journal-amount{text-align:right;color:var(--entry);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .journal-amount small{display:block;color:var(--muted);margin-top:3px}
 .journal-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-@media(max-width:1050px){.journal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.journal-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.journal-value-grid{grid-template-columns:1fr}.journal-entry{grid-template-columns:minmax(90px,105px) minmax(0,1fr);gap:8px}.journal-entry .journal-amount{grid-column:2;text-align:left}.journal-summary .metric{font-size:18px}}
 
 .flight-shell{display:grid;gap:12px;margin:14px 0;min-width:0}
@@ -602,20 +617,22 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  </div>
 </section>
 <section class="journal-shell hidden" id="expedition-journal">
- <article class="card journal-heading"><div><div class="eyebrow">Mongrel Surveyor</div><h2 id="journal-title">Expedition journal</h2><div class="muted" id="journal-dates">Local expedition records</div></div>
+ <article class="card journal-heading"><div><h2 id="journal-title">Expedition journal</h2><div class="muted" id="journal-dates">Local expedition records</div></div>
  <div class="journal-cursor"><button id="journal-newer" type="button" class="action">Newer expedition</button><button id="journal-older" type="button" class="action">Older expedition</button><button id="journal-refresh" type="button" class="action">Load / refresh</button></div></article>
  <p id="journal-status" class="muted" role="status"></p>
  <div id="journal-content" class="hidden">
  <div class="journal-summary" id="journal-summary"></div>
- <div class="journal-value-grid" style="margin:12px 0">
+ <div class="journal-pane-switch" role="group" aria-label="Expedition journal views"><button type="button" class="action" id="journal-timeline-tab" aria-pressed="true" aria-controls="journal-timeline-pane">Discovery timeline</button><button type="button" class="action" id="journal-values-tab" aria-pressed="false" aria-controls="journal-values-pane">Values &amp; payouts</button></div>
+ <div id="journal-timeline-pane">
+ <div class="journal-filters" id="journal-filters" aria-label="Journal category"></div>
+ <p id="journal-coverage" class="muted"></p>
+ <div class="journal-footer"><p class="muted" id="journal-page"></p><div class="journal-cursor"><button type="button" class="action" id="journal-prev">Previous page</button><button type="button" class="action" id="journal-next">Next page</button></div></div>
+ <div class="journal-rows" id="journal-rows"></div>
+ </div>
+ <div class="journal-value-grid hidden" id="journal-values-pane">
   <article class="card"><h3>Estimated data collected</h3><div id="journal-estimates" class="journal-values"></div><p id="journal-unpriced" class="muted"></p></article>
   <article class="card"><h3>Recorded payouts during expedition</h3><div id="journal-payouts" class="journal-values"></div><p class="muted">Sales may include data collected before this expedition.</p></article>
  </div>
- <div class="section"><h2>Discovery timeline</h2></div>
- <div class="journal-filters" id="journal-filters" aria-label="Journal category"></div>
- <p id="journal-coverage" class="muted"></p>
- <div class="journal-rows" id="journal-rows"></div>
- <div class="journal-footer"><p class="muted" id="journal-page"></p><div class="journal-cursor"><button type="button" class="action" id="journal-prev">Previous page</button><button type="button" class="action" id="journal-next">Next page</button></div></div>
  </div>
 </section><section id="engineering-page" class="hidden">
  <article class="card eng-header"><p class="muted" id="eng-status" role="status">Waiting for Scout…</p><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
@@ -1148,14 +1165,24 @@ const journalKinds={
  codex:["Codex discovery","codex"],carto_sale:["Cartographics payout","payout"],bio_sale:["Vista Genomics payout","payout"]
 };
 const journalFilters=[["highlights","Highlights"],["all","All records"],["cartography","Cartography"],["biology","Biology"],["codex","Codex / phenomena"],["payouts","Payouts"]];
-let journalRequest=null,journalNotice="";
+let journalRequest=null,journalNotice="",journalPane="timeline",journalOwner=null,journalRevision=null;
+function journalUtc(value){const date=new Date(value);return Number.isFinite(date.getTime())?date.toISOString():null}
+function drawJournalPane(){
+ for(const pane of ["timeline","values"]){
+  const selected=journalPane===pane;
+  $("journal-"+pane+"-tab").setAttribute("aria-pressed",String(selected));
+  $("journal-"+pane+"-pane").classList.toggle("hidden",!selected);
+ }
+}
 async function requestJournal(action){
- if(journalRequest||!window.pywebview?.api?.request)return;
- const revision=model?.expeditionJournal?.revision||0;journalRequest={revision,until:performance.now()+5000};journalNotice="";drawJournal();
- try{if(!await window.pywebview.api.request(action)){journalRequest=null;journalNotice="Scout is busy. Try again.";drawJournal()}}
- catch{journalRequest=null;journalNotice="Local journal controls unavailable.";drawJournal()}
+ if(current!=="Expedition Journal"||journalRequest||model?.expeditionJournal?.status==="loading"||!window.pywebview?.api?.request)return;
+ const request={revision:model?.expeditionJournal?.revision??journalRevision,owner:model?.commander??journalOwner,until:performance.now()+5000};
+ journalRequest=request;journalNotice="";drawJournal();
+ try{const accepted=await window.pywebview.api.request(action);if(journalRequest===request&&!accepted){journalRequest=null;journalNotice="Scout is busy. Try again.";drawJournal()}}
+ catch{if(journalRequest===request){journalRequest=null;journalNotice="Local journal controls unavailable.";drawJournal()}}
 }
 function initJournal(){
+ for(const pane of ["timeline","values"]){$("journal-"+pane+"-tab").addEventListener("click",()=>{journalPane=pane;drawJournalPane()})}
  for(const [key,label] of journalFilters){const b=node("button","action",label);b.type="button";b.dataset.filter=key;b.addEventListener("click",()=>requestJournal("journal_filter_"+key));$("journal-filters").append(b)}
  for(const key of ["newer","older","refresh","prev","next"]){$("journal-"+key).addEventListener("click",()=>requestJournal("journal_"+key))}
 }
@@ -1166,12 +1193,33 @@ function journalValues(host,rows,paid){
 function drawJournal(){
  const host=$("expedition-journal"),visible=current==="Expedition Journal";host.classList.toggle("hidden",!visible);
  const data=model?.expeditionJournal||{},status=data.status||"idle",ready=status==="ready";
- if(!ready){for(const id of ["journal-summary","journal-estimates","journal-payouts","journal-rows"]){$(id).replaceChildren();delete $(id).dataset.signature}text($("journal-coverage"),"");text($("journal-dates"),"Local expedition records");text($("journal-unpriced"),"")}
- if(!visible)return;
- if(journalRequest&&(data.revision!==undefined&&data.revision!==journalRequest.revision||performance.now()>=journalRequest.until)){
-  if(performance.now()>=journalRequest.until&&data.revision===journalRequest.revision)journalNotice="No journal response yet. Try Load / refresh.";
-  journalRequest=null;
+ const owner=model?.commander??null,revision=data.revision??null;
+ if(owner!==null&&journalOwner!==null&&owner!==journalOwner){
+  journalPane="timeline";journalNotice="";journalRevision=null;
+  if(journalRequest?.owner!==null&&journalRequest?.owner!==owner)journalRequest=null;
  }
+ if(owner!==null)journalOwner=owner;
+ if(!model||status==="idle"||status==="identity_unverified")journalPane="timeline";
+ if(revision!==null&&revision!==journalRevision){
+  journalRevision=revision;journalNotice="";
+ }
+ if(journalRequest){
+  // A missing frame is not native acknowledgement. A late rejection of an
+  // earlier request cannot modify a newer request (checked by object identity).
+  const observed=revision!==null&&revision!==journalRequest.revision&&
+    (journalRequest.revision!==null||status==="loading"||status==="ready"||revision>0);
+  if(observed){journalRequest=null;journalNotice=""}
+  else if(performance.now()>=journalRequest.until){journalRequest=null;journalNotice="No journal response yet. Try Load / refresh."}
+ }
+ $("journal-content").classList.toggle("hidden",!ready);
+ if(!ready){
+  for(const id of ["journal-summary","journal-estimates","journal-payouts","journal-rows"]){const el=$(id);if(el.childElementCount)el.replaceChildren();delete el.dataset.signature}
+  for(const id of ["journal-coverage","journal-unpriced","journal-page"])text($(id),"");
+  text($("journal-title"),"Expedition journal");text($("journal-dates"),"Local expedition records");
+  for(const button of $("journal-filters").children){button.disabled=true;button.setAttribute("aria-pressed","false")}
+ }
+ if(!visible)return;
+ drawJournalPane();
  const busy=!!journalRequest||status==="loading",api=!!window.pywebview?.api?.request;
  $("journal-refresh").disabled=!api||busy;
  $("journal-newer").disabled=!api||busy||!ready||data.index===0;
@@ -1180,9 +1228,9 @@ function drawJournal(){
  $("journal-next").disabled=!api||busy||!ready||(data.page+1)*8>=data.total;
  $("journal-content").classList.toggle("hidden",!ready);
  text($("journal-title"),ready?("Expedition "+(data.index===0?"· Most recent":"· Archive "+(data.index+1))):"Expedition journal");
- text($("journal-dates"),ready?(data.startedAt.slice(0,10)+" · "+(data.endedAt?"Completed "+data.endedAt.slice(0,10):"Active")+" · "+(data.index+1)+" of "+data.expeditionCount):"Local expedition records");
+ text($("journal-dates"),ready?((journalUtc(data.startedAt)||data.startedAt).slice(0,10)+" · "+(data.endedAt?"Completed "+(journalUtc(data.endedAt)||data.endedAt).slice(0,10):"Active")+" · "+(data.index+1)+" of "+data.expeditionCount):"Local expedition records");
  text($("journal-status"),busy?"Reading local expedition records…":journalNotice||({idle:"Load an expedition to review its observations.",identity_unverified:"Waiting for a complete named commander journal.",no_ledger:"Enable persistent Surveyor to create a local expedition ledger.",no_expeditions:"Start an expedition using your existing HUD exploration controls.",unavailable:"Journal records are temporarily unavailable. Try refreshing."}[status]||""));
- if(!ready){$("journal-rows").replaceChildren();$("journal-rows").dataset.signature="";return}
+ if(!ready)return;
  const totals=data.summary||{};
  cards($("journal-summary"),[["Recorded systems",fmt(totals.systems),""],["Body scans",fmt(totals.scans),""],["Mapped bodies",fmt(totals.maps),""],["Completed specimens",fmt(totals.specimens),""]]);
  journalValues($("journal-estimates"),[["Cartography",totals.cartoEstimate],["Biology · recorded base",totals.bioBase]],false);
@@ -1198,10 +1246,10 @@ function drawJournal(){
  let day="";
  for(const row of rows){
   const type=journalKinds[row.kind];if(!type)continue;
-  const date=row.time.slice(0,10);if(date!==day){day=date;list.append(node("div","journal-day",date))}
+  const utc=journalUtc(row.time),date=utc?utc.slice(0,10):row.time.slice(0,10);if(date!==day){day=date;list.append(node("div","journal-day",date))}
   const line=node("div","journal-entry");line.dataset.tone=type[1];
   const meta=node("div"),copy=node("div"),value=node("div","journal-amount");
-  meta.append(node("div","journal-type",type[0]),node("div","muted",row.time.slice(11,19)+" UTC"));
+  meta.append(node("div","journal-type",type[0]),node("div","muted",utc?utc.slice(11,19)+" UTC":row.time));
   const place=row.body||row.system||"Recorded sale";
   copy.append(node("strong","",place));if(row.body&&row.system&&row.system!==row.body)copy.append(node("div","muted",row.system));
   if(row.detail)copy.append(node("div","muted",row.detail));
@@ -1462,7 +1510,7 @@ function initOperations(){
   finally{surveyorPending=false;drawOperations()}
  });
 }
-const recoveryOpen={Connections:false,Reporting:false,Navigation:false};
+const recoveryOpen={Connections:false,Reporting:false,Navigation:false,Exploration:false};
 let recoveryPage=null;
 function drawRecovery(){
  const groups={Connections:["Journal","HUD bridge","Squadron feed","Website reporting","Scout Link","Raven Colonial","Surveyor"],Reporting:["Website reporting","Scout Link","Raven Colonial"],Exploration:["Surveyor"],Navigation:["Navigation"]};
@@ -1471,7 +1519,7 @@ function drawRecovery(){
  if(!labels){recoveryPage=null;return}
  if(recoveryPage!==current){
   recoveryPage=current;host.open=Object.hasOwn(recoveryOpen,current)?recoveryOpen[current]:true;
-  text(host.querySelector("summary"),current==="Reporting"?"Reporting details & recovery":current==="Connections"?"Connection details & recovery":current==="Navigation"?"Navigation details & recovery":"Recovery guidance");
+  text(host.querySelector("summary"),current==="Reporting"?"Reporting details & recovery":current==="Connections"?"Connection details & recovery":current==="Navigation"?"Navigation details & recovery":"Surveyor details & recovery");
  }
  // Closed details do not build evidence cards or mutate the live controls.
  if(!host.open){if(list.childElementCount)list.replaceChildren();list.dataset.signature="";return}
@@ -2882,7 +2930,7 @@ function draw(){
  // Keep only the newest model; a hidden Dashboard does not rebuild its
  // cards. Render it immediately on return and clear it on loss of freshness.
  if(current==="Dashboard"||!model)drawDashboard(m);
- const rows=current==="Exploration"?["Ledger","Known bodies","Mapped bodies","Confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):[];
+ const rows=current==="Exploration"?["Ledger","Known bodies","Personally mapped","Lifetime confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):[];
  cards($("page-cards"),rows);
  text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
  syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();
@@ -2898,6 +2946,7 @@ setInterval(()=>{
  else{
   if(pendingUpdate&&now>pendingUpdate.until)drawUpdates();
   if(pendingPreference&&now>pendingPreference.until)syncPreferences();
+  if(journalRequest&&now>=journalRequest.until)drawJournal();
  }
 },1000);
 initPreferences();initTimeline();initFeed();initOperations();initJournal();initMining();draw();drawActions();
