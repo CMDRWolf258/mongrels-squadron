@@ -362,7 +362,6 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
     fetchLive(request, true), fetchBoards(request, true), readControl(env, true), readScoutSnapshots(env, true),
   ]);
   const payload = buildPayload(live, boards, control, session, scoutState, now);
-  const presenceByName = boardMap(live.systems);
   const externalByName = boardMap(boards.systems);
   const scoutByName = boardMap(scoutState.systems);
   const compareStates=(f,listKey,textKey)=>[...new Set([
@@ -383,7 +382,7 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
       if(identity)counts.set(identity,(counts.get(identity)||0)+1);
   }
   for (const system of payload.systems) {
-    const key=norm(system.name), presence=presenceByName.get(key), external=externalByName.get(key), scout=scoutByName.get(key);
+    const key=norm(system.name), external=externalByName.get(key), scout=scoutByName.get(key);
     const externalRows=normalizeExternalFactions(external?.factions);
     const proof=vaultBoardObservation(external);
     const uniqueIdentity=proof.qualified&&counts.get('id:'+String(external.systemId).toLowerCase())===1&&counts.get('address:'+proof.systemAddress)===1;
@@ -395,13 +394,11 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
     const sameTimeBoards=Boolean(directClock&&externalClock&&externalClock.key===directClock.key&&externalRows.length);
     const sameTimeDisagreement=sameTimeBoards&&signature(externalRows)!==signature(scoutRows);
     const source=system.activeSnapshotSource;
-    // Membership-board observations are not controller observations. Never
-    // substitute the presence processing revision or infer it from influence.
-    const externalControllerClock=boardPairCoherent&&presence?.control?evidenceClock(presence.systemReportedAt):null;
-    const controllerObservedAt=source==='scout'&&scout?.systemFaction?.name?scoutTime:
-      source==='external'?externalControllerClock?.utc||null:null;
-    const sameTimeControllerDisagreement=Boolean(directClock&&externalControllerClock?.utc&&scout?.systemFaction?.name&&presence?.control&&
-      directClock.key===externalControllerClock.key&&norm(scout.systemFaction.name)!==norm(presence.control));
+    // The existing presence producer discovers a generic updated/timestamp/
+    // date field as systemReportedAt. Even a zoned value does not establish
+    // controller observation time. External controller names remain reported
+    // claims; no controller time or same-time comparison is qualified yet.
+    const controllerObservedAt=source==='scout'&&scout?.systemFaction?.name?scoutTime:null;
     const rawFactions=source==='scout'?scout?.factions:source==='external'?external?.factions:null;
     const declaredCount=source==='external'?external?.factionCount:null;
     const rowCountConsistent=Array.isArray(rawFactions)&&rawFactions.length===system.factions.length&&
@@ -409,7 +406,7 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
     const observationAt=source==='external'?externalClock?.utc||null:source==='scout'?directClock?.utc||null:null;
     const newerOtherSource=!!externalClock&&!!directClock&&
       (source==='scout'&&externalClock.utc>directClock.utc||source==='external'&&directClock.utc>externalClock.utc);
-    system.planningEvidence={sameTimeDisagreement:!!(sameTimeDisagreement||sameTimeControllerDisagreement),controllerObservedAt,rowCountConsistent,
+    system.planningEvidence={sameTimeDisagreement:!!sameTimeDisagreement,controllerObservedAt,rowCountConsistent,
       observationAt,clockBasis:source==='external'?(externalClock?'vault-faction-observation':'legacy-materialized-revision'):
         source==='scout'&&directClock?'direct-observation':null,revisionAt:source==='external'?external?.updatedAt||null:null,newerOtherSource};
   }
