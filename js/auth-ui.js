@@ -4,6 +4,8 @@
   const login = document.querySelector('[data-discord-login]');
   const profile = document.querySelector('[data-auth-profile]');
   const signedOut = document.querySelector('[data-auth-signed-out]');
+  const memberPortal = Boolean(profile && document.body.classList.contains('page-member-portal'));
+  const permittedMember = session => session?.authenticated && ['member','officer','site_admin'].includes(session.access);
   const params = new URLSearchParams(window.location.search);
   const loginResult = params.get('login');
 
@@ -35,6 +37,7 @@
   const renderSignedOut = () => {
     if (signedOut) signedOut.hidden = false;
     if (profile) profile.hidden = true;
+    if (memberPortal) document.body.classList.remove('member-portal-authenticated');
     if (status) status.textContent = 'Ready for Discord authentication';
     if (detail) detail.textContent = resultMessages[loginResult] || 'Sign in with Discord to verify your Mongrels website access level.';
     if (login) {
@@ -57,7 +60,8 @@
   };
 
   const renderSession = session => {
-    if (!session || !session.authenticated) return false;
+    if (!session || !session.authenticated || (memberPortal && !permittedMember(session))) return false;
+    if (memberPortal) document.body.classList.add('member-portal-authenticated');
     if (signedOut) signedOut.hidden = true;
     if (profile) {
       profile.hidden = false;
@@ -97,16 +101,22 @@
       try {
         const session = await fetchSession();
         lastSession = session;
-        if (renderSession(session)) return;
+        if (renderSession(session)) return session;
+        if (memberPortal && session?.authenticated && !permittedMember(session)) {
+          renderSignedOut();
+          if (detail) detail.textContent = 'Discord identity verified, but this account does not have an approved Mongrels website role.';
+          return null;
+        }
       } catch (error) {
         if (delay === delays[delays.length - 1]) throw error;
       }
     }
 
     if (lastSession && !lastSession.authenticated) renderSignedOut();
+    return null;
   };
 
-  finishLogin().catch(() => {
+  const sessionReady = finishLogin().catch(() => {
     if (status) status.textContent = 'Authentication service unavailable';
     if (detail) detail.textContent = 'The public site is available, but the secure member service could not be reached.';
     if (login) {
@@ -114,5 +124,9 @@
       login.classList.remove('is-disabled');
       login.href = '/api/auth/login?return=%2Fmember%2F';
     }
+    return null;
   });
+  // Only this document's portal loader consumes the completed sign-in result.
+  // Each private endpoint still authenticates the request on the server.
+  if (memberPortal) window.MongrelsMemberSession = sessionReady;
 })();

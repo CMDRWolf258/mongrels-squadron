@@ -7,6 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
+  <link rel="stylesheet" href="../css/member-portal.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -77,7 +78,7 @@
         <h2>Discord proves identity. The website controls authority.</h2>
         <p>A Discord role can establish membership or officer status, but it does not grant ownership of the website.</p>
         <div class="member-role-grid">
-          <article><span>01</span><h3>Public</h3><p>Recruitment, history, rules, public builds, BGS status, gallery, and open squad resources.</p></article>
+          <article><span>01</span><h3>Public</h3><p>Recruitment, history, rules, public builds, BGS guides, gallery, and open squad resources.</p></article>
           <article><span>02</span><h3>Member</h3><p>Daily Orders, internal projects, coordination resources, and member-only tools.</p></article>
           <article><span>03</span><h3>Officer</h3><p>Member access plus approved management tools such as publishing operational tasking.</p></article>
           <article class="member-role-admin"><span>04</span><h3>Site Admin</h3><p>Website access rules, security configuration, and administrative controls. This level remains Wolf only.</p></article>
@@ -90,9 +91,8 @@
     <div class="container">
       <div class="member-dashboard-head">
         <div>
-          <p class="eyebrow">Authenticated Squadron Access</p>
-          <h2>Welcome back, <span data-member-name>Mongrel</span></h2>
-          <p>Start with today's tasking, then move into whichever squad activity you need.</p>
+          <p class="eyebrow">Member Portal · Squadron Command Center</p>
+          <h1>Welcome back, <span data-member-name>Mongrel</span></h1>
           <div class="member-onboarding-actions member-admin-shortcut" data-dashboard-site-admin hidden>
             <a class="btn btn-primary" href="../wolf-bgs/">Open Wolf BGS Control</a>
           </div>
@@ -105,6 +105,16 @@
         </div>
       </div>
 
+      <nav class="member-workspace-nav" aria-label="Member Portal sections">
+        <a href="#member-operations">Operations</a>
+        <a href="#member-personal">Personal &amp; community</a>
+        <a href="#member-connections">Connections</a>
+        <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
+      </nav>
+      <div class="member-feed-notice" data-onboarding-unavailable hidden>
+        <p role="status" data-onboarding-status>New member checklist unavailable.</p>
+        <button class="btn btn-ghost" type="button" data-feed-retry="onboarding">Retry checklist</button>
+      </div>
       <article class="member-command-card member-command-primary member-onboarding-card" data-new-member-onboarding hidden>
         <div class="member-command-card-head">
           <div><p class="eyebrow">Welcome Aboard</p><h3>New Member Checklist</h3></div>
@@ -137,13 +147,84 @@
         </div>
       </article>
 
-      <div class="member-command-grid">
+      <section class="member-workspace member-operations" id="member-operations" aria-labelledby="member-operations-title">
+        <h2 id="member-operations-title">Squadron operations</h2>
+        <div class="member-command-grid">
+        <article class="member-command-card member-command-primary" id="daily-orders" data-dashboard-feed="orders" aria-busy="true" data-dashboard-orders>
+          <div class="member-command-card-head">
+            <div><p class="eyebrow">Today</p><h3>Daily Orders</h3></div>
+            <span class="member-command-badge" data-dashboard-orders-count>Checking…</span>
+          </div>
+          <p data-dashboard-orders-summary role="status">Loading current squadron tasking.</p>
+          <div class="member-order-preview" data-dashboard-orders-preview></div>
+          <a class="btn btn-primary" href="../operations/#daily-orders">Open Daily Orders</a>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="orders" hidden>Retry orders</button>
+        </article>
+
+        <article class="member-command-card member-command-primary" id="member-rewards" data-dashboard-feed="rewards" aria-busy="true" data-dashboard-rewards>
+          <div class="member-command-card-head">
+            <div><p class="eyebrow">Squad Rewards</p><h3>Rewards & Credits Owed</h3></div>
+            <span class="member-command-badge" data-dashboard-rewards-badge>Checking…</span>
+          </div>
+          <p data-dashboard-rewards-summary role="status">Loading your Mongrel reward ledger.</p>
+          <div class="member-order-preview" data-dashboard-rewards-preview></div>
+          <div class="member-scout-actions"><a class="btn btn-primary" href="../rewards/#outstanding-rewards">View Rewards Owed</a></div>
+          <small class="member-scout-note">In-game credits only. Settlement is managed on the Rewards page.</small>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="rewards" hidden>Retry rewards</button>
+        </article>
+
+        <article class="member-command-card" id="projects-events" data-dashboard-feed="projects" aria-busy="true">
+          <div class="member-command-card-head"><div><p class="eyebrow">Campaigns</p><h3>Projects & Events</h3></div><span class="member-command-badge" data-dashboard-projects-count>Checking…</span></div>
+          <p data-dashboard-projects-summary role="status">Track active squad initiatives, colonization help requests, expeditions, campaigns, and scheduled events.</p>
+          <div class="member-project-preview" data-dashboard-projects-preview></div>
+          <a class="btn btn-ghost" href="../projects/#project-list">Open Projects & Events</a>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="projects" hidden>Retry projects</button>
+        </article>
+
+        <article class="member-command-card" id="carrier-coordination" data-dashboard-feed="carriers" aria-busy="true" data-dashboard-carriers>
+          <div class="member-command-card-head"><div><p class="eyebrow">Logistics</p><h3>Carrier Coordination</h3></div><span class="member-command-badge" data-dashboard-carriers-count>Checking…</span></div>
+          <p data-dashboard-carriers-summary role="status">Find squad carriers, current locations, planned jumps, and active loading or support requests.</p>
+          <div class="member-project-preview" data-dashboard-carriers-preview></div>
+          <a class="btn btn-ghost" href="../carriers/#carrier-coordination">Open Carrier Board</a>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="carriers" hidden>Retry carriers</button>
+        </article>
+
+        <article class="member-command-card" id="traders-outpost" data-dashboard-feed="trades" aria-busy="true" data-dashboard-trades>
+          <div class="member-command-card-head"><div><p class="eyebrow">Trade Desk</p><h3>Trader's Outpost</h3></div><span class="member-command-badge" data-dashboard-trades-count>Checking…</span></div>
+          <p data-dashboard-trades-summary role="status">See strategic hauling and the strongest current member-posted profit opportunities.</p>
+          <div class="member-project-preview" data-dashboard-trades-preview></div>
+          <a class="btn btn-ghost" href="../trading/">Open Trader's Outpost</a>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="trades" hidden>Retry routes</button>
+        </article>
+
+        <article class="member-command-card member-command-primary" id="combat-escort-network">
+          <div class="member-command-card-head">
+            <div><p class="eyebrow">Live Support</p><h3>Combat Escort Network</h3></div>
+            <span class="member-command-badge">Escort Requests</span>
+          </div>
+          <p>Request combat protection or respond to another Mongrel's call for support.</p>
+          <a class="btn btn-primary" href="../escort/">Open Escort Network</a>
+        </article>
+
+        <article class="member-command-card" id="pvp-tools" data-dashboard-feed="bounties" aria-busy="true">
+          <div class="member-command-card-head"><div><p class="eyebrow">Combat</p><h3>PvP Tools</h3></div><span class="member-command-badge" data-dashboard-bounty-count>Checking…</span></div>
+          <p data-dashboard-bounty-summary role="status">Open the private in-game bounty board, PvP training resources, and organized combat tools.</p>
+          <div class="member-project-preview" data-dashboard-bounty-preview></div>
+          <a class="btn btn-ghost" href="../pvp/#bounty-board">Open PvP Hub</a>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="bounties" hidden>Retry bounties</button>
+        </article>
+        </div>
+      </section>
+
+      <section class="member-workspace member-personal" id="member-personal" aria-labelledby="member-personal-title">
+        <h2 id="member-personal-title">Personal &amp; community</h2>
+        <div class="member-command-grid">
         <article class="member-command-card member-command-primary" id="my-pathway">
           <div class="member-command-card-head">
             <div><p class="eyebrow">Personal</p><h3>My Pathway</h3></div>
             <span class="member-command-badge">Personalized</span>
           </div>
-          <p>Choose the activities you care about, what you want to improve, and your current experience. My Pathway turns that into focused next steps without hiding the rest of Elite.</p>
+          <p>Personal goals, training assignments and progress at your experience level.</p>
           <a class="btn btn-primary" href="../pathway/">Open My Pathway</a>
         </article>
 
@@ -152,78 +233,26 @@
             <div><p class="eyebrow">Interests</p><h3>Mongrel Pursuits</h3></div>
             <span class="member-command-badge">Your Activities</span>
           </div>
-          <p>Choose the Elite activities you enjoy, specialize in, or want to join other Mongrels for. Pursuits sync with your member profile and Discord.</p>
+          <p>Choose your preferred activities and specialties. Sync them with your profile and Discord.</p>
           <a class="btn btn-primary" href="../pursuits/">Choose My Pursuits</a>
-        </article>
-
-        <article class="member-command-card member-command-primary" id="daily-orders" data-dashboard-orders>
-          <div class="member-command-card-head">
-            <div><p class="eyebrow">Today</p><h3>Daily Orders</h3></div>
-            <span class="member-command-badge" data-dashboard-orders-count>Checking…</span>
-          </div>
-          <p data-dashboard-orders-summary>Loading current squadron tasking.</p>
-          <div class="member-order-preview" data-dashboard-orders-preview></div>
-          <a class="btn btn-primary" href="../operations/#daily-orders">Open Daily Orders</a>
-        </article>
-
-        <article class="member-command-card" id="projects-events">
-          <div class="member-command-card-head"><div><p class="eyebrow">Campaigns</p><h3>Projects & Events</h3></div><span class="member-command-badge" data-dashboard-projects-count>Projects</span></div>
-          <p data-dashboard-projects-summary>Track active squad initiatives, colonization help requests, expeditions, campaigns, and scheduled events.</p>
-          <div class="member-project-preview" data-dashboard-projects-preview></div>
-          <a class="btn btn-ghost" href="../projects/#project-list">Open Projects & Events</a>
-        </article>
-
-        <article class="member-command-card" id="carrier-coordination" data-dashboard-carriers>
-          <div class="member-command-card-head"><div><p class="eyebrow">Logistics</p><h3>Carrier Coordination</h3></div><span class="member-command-badge" data-dashboard-carriers-count>Fleet</span></div>
-          <p data-dashboard-carriers-summary>Find squad carriers, current locations, planned jumps, and active loading or support requests.</p>
-          <div class="member-project-preview" data-dashboard-carriers-preview></div>
-          <a class="btn btn-ghost" href="../carriers/#carrier-coordination">Open Carrier Board</a>
-        </article>
-
-        <article class="member-command-card" id="traders-outpost" data-dashboard-trades>
-          <div class="member-command-card-head"><div><p class="eyebrow">Trade Desk</p><h3>Trader's Outpost</h3></div><span class="member-command-badge" data-dashboard-trades-count>Trade</span></div>
-          <p data-dashboard-trades-summary>See strategic hauling and the strongest current member-posted profit opportunities.</p>
-          <div class="member-project-preview" data-dashboard-trades-preview></div>
-          <a class="btn btn-ghost" href="../trading/">Open Trader's Outpost</a>
         </article>
 
         <article class="member-command-card" id="squadron-roster">
           <div class="member-command-card-head"><div><p class="eyebrow">People</p><h3>Squadron Roster</h3></div><span class="member-command-badge">Members</span></div>
-          <p>Find Mongrels by specialty, preferred activity, carrier ownership, or squad role. Create and maintain your own member profile.</p>
+          <p>Find other Mongrels by specialty, availability and role; manage your member profile.</p>
           <a class="btn btn-ghost" href="../members/">Open Squadron Roster</a>
         </article>
+        </div>
+      </section>
 
-        <article class="member-command-card member-command-primary" id="combat-escort-network">
-          <div class="member-command-card-head">
-            <div><p class="eyebrow">Live Support</p><h3>Combat Escort Network</h3></div>
-            <span class="member-command-badge">Escort Requests</span>
-          </div>
-          <p>Request combat protection or answer another Mongrel's call for support. Website and Discord responders stay synchronized on the same live request.</p>
-          <a class="btn btn-primary" href="../escort/">Open Escort Network</a>
-        </article>
-
-        <article class="member-command-card" id="pvp-tools">
-          <div class="member-command-card-head"><div><p class="eyebrow">Combat</p><h3>PvP Tools</h3></div><span class="member-command-badge" data-dashboard-bounty-count>Combat</span></div>
-          <p data-dashboard-bounty-summary>Open the private in-game bounty board, PvP training resources, and organized combat tools.</p>
-          <div class="member-project-preview" data-dashboard-bounty-preview></div>
-          <a class="btn btn-ghost" href="../pvp/#bounty-board">Open PvP Hub</a>
-        </article>
-
-        <article class="member-command-card member-command-primary" id="member-rewards" data-dashboard-rewards>
-          <div class="member-command-card-head">
-            <div><p class="eyebrow">Squad Rewards</p><h3>Rewards & Credits Owed</h3></div>
-            <span class="member-command-badge" data-dashboard-rewards-badge>Checking…</span>
-          </div>
-          <p data-dashboard-rewards-summary>Loading your Mongrel reward ledger.</p>
-          <div class="member-order-preview" data-dashboard-rewards-preview></div>
-          <div class="member-scout-actions"><a class="btn btn-primary" href="../rewards/#outstanding-rewards">View Rewards Owed</a></div>
-          <small class="member-scout-note">This is an in-game payout ledger, not website currency. Verified reward obligations and settlement status are managed on your Rewards page.</small>
-        </article>
-
-        <article class="member-command-card" id="mongrel-scout">
-          <div class="member-command-card-head"><div><p class="eyebrow">Elite Uplink</p><h3>Elite Connection</h3></div><span class="member-command-badge">Frontier</span></div>
-          <p>Connect your Frontier account for reward verification and manage verified account activity.</p>
-          <div class="member-scout-actions"><a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Account & Activity</a></div>
+      <section class="member-workspace member-connections" id="member-connections" aria-labelledby="member-connections-title">
+        <h2 id="member-connections-title">Desktop &amp; account connections</h2>
+        <div class="member-command-grid">
+        <article class="member-command-card" id="mongrel-scout" data-dashboard-feed="frontier" aria-busy="true">
+          <div class="member-command-card-head"><div><p class="eyebrow">Elite Uplink</p><h3>Elite Connection</h3></div><span class="member-command-badge" data-frontier-card-badge>Checking…</span></div>
+          <p data-frontier-card-status role="status">Checking Elite account connection…</p>
+          <div class="member-scout-actions"><a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect hidden>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Account & Activity</a></div>
+          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="frontier" hidden>Retry connection</button>
         </article>
 
         <article class="member-command-card" id="mongrel-tools">
@@ -232,7 +261,8 @@
           <div class="member-scout-actions"><a class="btn btn-primary" href="/mongrel-tools/">Open Mongrel Tools</a><a class="btn btn-ghost" href="http://mongrel-hud.local:43858/" target="_blank" rel="noopener">Open HUD Controller</a></div>
           <p>If your controller shortcut does not load, use the recovery QR under <strong>Connect / Reconnect Controller</strong> in Advanced HUD. <a href="/mongrel-tools/#controller">Connection help</a>.</p>
         </article>
-      </div>
+        </div>
+      </section>
 
       <section class="member-resource-panel member-scout-panel" id="mongrel-scout-setup">
         <div class="member-panel-heading"><div><p class="eyebrow">Elite Account</p><h3>Connection &amp; Verified Activity</h3></div></div>
@@ -240,34 +270,26 @@
         <div class="member-scout-actions" id="live-scout-setup"><a class="btn btn-primary" href="/api/frontier/login">Connect Elite Account</a><a class="btn btn-ghost" href="/mongrel-tools/#quick-start">Mongrel Tools Setup</a></div>
       </section>
 
-      <div class="member-dashboard-columns">
+      <div class="member-dashboard-columns" id="member-resources">
         <section class="member-resource-panel">
           <div class="member-panel-heading"><div><p class="eyebrow">Quick Access</p><h3>Quick Links</h3></div></div>
           <div class="member-resource-links">
-            <a href="../pathway/"><strong>My Pathway</strong><span>Private interests, experience levels, personal goals, and recommended next steps.</span></a>
+            <a href="../profile/"><strong>My Profile</strong><span>Manage your commander identity, specialties and showcase.</span></a>
             <a href="../about/#squad-rules"><strong>Rules & ROE</strong><span>Open Play, BGS conduct, combat logging, and squad standards.</span></a>
             <a href="../ships/"><strong>Ship Catalogue</strong><span>Published Mongrel builds, roles, engineering level, and EDSY links.</span></a>
-            <a href="../trading/"><strong>Trader's Outpost</strong><span>Strategic hauling and member-profit trade opportunities.</span></a>
-            <a href="../escort/"><strong>Combat Escort Network</strong><span>Post or answer live requests for combat protection and support.</span></a>
             <a href="../operations/"><strong>Mission Control</strong><span>Daily Orders, priority systems, watch list, live BGS data, and strategic context.</span></a>
-            <a href="../members/"><strong>Squadron Roster</strong><span>Member profiles, specialties, activity preferences, carriers, and ship showcases.</span></a>
-            <a href="/mongrel-tools/"><strong>Mongrel Tools</strong><span>Scout, Advanced HUD, setup and trusted downloads.</span></a>
           </div>
         </section>
 
-        <section class="member-resource-panel member-officer-panel" data-dashboard-officer hidden>
+        <section class="member-resource-panel member-officer-panel" id="member-officer-tools" data-dashboard-officer hidden>
           <div class="member-panel-heading"><div><p class="eyebrow">Leadership</p><h3>Officer Tools</h3></div><span>Officer+</span></div>
-          <p>Your account can manage approved squad tools. Daily Orders publishing is currently online; additional management controls will appear here as they are built.</p>
+          <p>Manage authorized squadron operations and membership.</p>
           <div class="member-officer-actions">
             <a class="btn btn-primary" href="../operations/#daily-orders">Manage Daily Orders</a>
             <a class="btn btn-ghost" href="../applications/">Recruitment Applications</a><a class="btn btn-ghost" href="../projects/#project-list">Projects & Events</a><a class="btn btn-ghost" href="../carriers/#carrier-coordination">Carrier Coordination</a><a class="btn btn-ghost" href="../members/">Member Roster</a><a class="btn btn-ghost" href="../discord-onboarding/" data-dashboard-site-admin hidden>Site Admin Lab</a><a class="btn btn-ghost" href="../assistant-gaps/" data-dashboard-site-admin hidden>Assistant Knowledge Gaps</a><a class="btn btn-ghost" href="../knowledge-workshop/" data-dashboard-site-admin hidden>Knowledge Workshop</a>
           </div>
         </section>
 
-        <section class="member-resource-panel" data-dashboard-member-note>
-          <div class="member-panel-heading"><div><p class="eyebrow">Member Network</p><h3>More Tools Coming</h3></div></div>
-          <p>This dashboard is designed to grow with PvP integration, additional member tools, and the Mongrel AI assistant without requiring another portal redesign.</p>
-        </section>
       </div>
     </div>
   </section>
@@ -280,8 +302,8 @@
   </div>
 </footer>
 <script src="../js/site.js?v=73"></script>
-<script src="../js/auth-ui.js?v=68"></script>
-<script src="../js/member-dashboard.js?v=92"></script>
+<script src="../js/auth-ui.js?v=69"></script>
+<script src="../js/member-dashboard.js?v=93"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>

@@ -1,0 +1,250 @@
+"""Real Chromium member portal qualification using synthetic, local-only API data."""
+from collections import Counter
+from contextlib import contextmanager
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+from urllib.parse import urlparse
+import argparse
+import json
+import subprocess
+
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+SIZES = [(1366, 900), (1024, 768), (820, 1180), (390, 844)]
+FEEDS = {
+    "orders":"/api/operations/orders", "projects":"/api/projects", "carriers":"/api/carriers",
+    "trades":"/api/trades", "bounties":"/api/bounties", "rewards":"/api/rewards/status",
+    "onboarding":"/api/member/onboarding", "frontier":"/api/frontier/status",
+}
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_args): pass
+
+@contextmanager
+def server():
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler,directory=str(ROOT))) as http:
+        thread=Thread(target=http.serve_forever,daemon=True)
+        thread.start()
+        try: yield f"http://127.0.0.1:{http.server_port}"
+        finally: http.shutdown();thread.join()
+
+def fixtures(access="member", onboarding=False):
+    viewer={"access":access,"displayName":"Synthetic CMDR"}
+    return {
+        FEEDS["orders"]:{"ok":True,"configured":True,"viewer":viewer,"briefing":"Support the current operations.",
+            "orders":[{"priority":"High","system":"Synthetic System","task":"Synthetic Daily Order","status":"active"}]},
+        FEEDS["projects"]:{"ok":True,"viewer":viewer,"items":[{"official":True,"kind":"project","category":"Expedition",
+            "title":"Synthetic expedition","system":"Synthetic System","status":"active","progress":30}]},
+        FEEDS["carriers"]:{"ok":True,"viewer":viewer,"posts":[{"status":"active","priority":"urgent",
+            "carrierName":"Synthetic carrier","carrierCallsign":"SYN-001","destination":"Synthetic Destination","activityType":"hauling"}]},
+        FEEDS["trades"]:{"ok":True,"configured":True,"viewer":viewer,"routes":[{"status":"active",
+            "category":"credits","profitPerTon":10000,"destinationSystem":"Synthetic Destination","title":"Synthetic trade"}]},
+        FEEDS["bounties"]:{"ok":True,"viewer":viewer,"bounties":[{"status":"active","target":"Synthetic target",
+            "reward":"2,000,000 Cr","system":"Synthetic System"}]},
+        FEEDS["rewards"]:{"ok":True,"viewer":viewer,"summary":{"unsettledCredits":2500000,"paidCredits":1000000},
+            "entries":[{"status":"owed","amountCredits":2500000,"reason":"Synthetic order reward","createdAt":"2026-12-27T14:00:00Z"}]},
+        FEEDS["onboarding"]:{"ok":True,"eligible":onboarding,"tasks":{"inGameConfirmed":False,"profileCreated":True,
+            "reviewedTasking":False},"complete":False},
+        FEEDS["frontier"]:{"ok":True,"configured":True,"connected":True,
+            "account":{"commander":"Synthetic CMDR","lastSyncAt":"2026-12-27T14:00:00Z"},
+            "targetSystems":["Synthetic System"],"claimTrackingEnabled":True,"summary":{"missionInf":3,"bounties":100000},
+            "recentEvents":[],"verifiedOrders":[],"cooldown":{"ready":True,"remainingSeconds":0,"nextSyncAt":None}},
+    }
+
+def base_files(ref):
+    if not ref: return {}
+    return {url:subprocess.check_output(["git","show",f"{ref}:{path}"],cwd=ROOT)
+            for url,path in [("/member/","member/index.html"),("/js/auth-ui.js","js/auth-ui.js"),
+                             ("/js/member-dashboard.js","js/member-dashboard.js")]}
+
+class Scenario:
+    def __init__(self,browser,url,size,*,access="member",baseline=None,modes=None,callback=False,onboarding=False,clock=False):
+        self.page=browser.new_page(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce")
+        self.calls=Counter();self.methods=[];self.held={};self.errors=[];self.access=access
+        self.modes=dict(modes or {});self.data=fixtures(access,onboarding);self.callback=callback
+        self.page.on("pageerror",lambda error:self.errors.append(str(error)))
+        if clock:self.page.clock.install()
+        origin=urlparse(url).netloc
+        def handle(route):
+            parsed=urlparse(route.request.url);path=parsed.path
+            if parsed.netloc!=origin:route.abort();return
+            if baseline and path in baseline:
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/member/" else "text/javascript; charset=utf-8");return
+            if not path.startswith("/api/"):route.continue_();return
+            self.calls[path]+=1;self.methods.append((route.request.method,path))
+            if route.request.method!="GET":
+                route.fulfill(status=405,json={"ok":False,"error":"fixture_read_only"});return
+            if path=="/api/auth/session":
+                authenticated=self.access!="public" and not (callback and self.calls[path]<=2)
+                session={"authenticated":authenticated,"access":self.access if authenticated else "public",
+                         "accessLabel":self.access.replace("_"," ").title(),"displayName":"Synthetic CMDR",
+                         "userId":"synthetic-id","membershipVerified":authenticated}
+                route.fulfill(json=session);return
+            if path in self.data:
+                mode=self.modes.get(path)
+                if mode=="hold":self.held[path]=route;return
+                if mode=="abort":route.abort("failed");return
+                if mode=="http":route.fulfill(status=503,json={"ok":False,"error":"fixture_unavailable"});return
+                if mode=="denied":route.fulfill(status=403,json={"ok":False,"error":"member_access_required"});return
+                if mode=="invalid":route.fulfill(body="not json",content_type="application/json");return
+                if mode=="unconfigured":
+                    route.fulfill(json={"ok":True,"configured":False,"viewer":None,"routes":[]});return
+                route.fulfill(json=self.data[path]);return
+            if path=="/api/assistant":route.fulfill(json={"ok":True});return
+            route.fulfill(status=404,json={"ok":False,"error":"not_in_fixture"})
+        self.page.route("**/*",handle)
+        suffix="?login=success#member-connections" if callback else ""
+        self.page.goto(url+"/member/"+suffix,wait_until="domcontentloaded")
+    def release(self,path):
+        self.modes.pop(path,None)
+        self.held.pop(path).fulfill(json=self.data[path])
+    def valid(self):
+        assert not self.errors,self.errors
+        assert all(method=="GET" for method,_ in self.methods),self.methods
+    def close(self):self.page.close()
+
+def visible(page,selector):return page.locator(selector).is_visible()
+
+def state(page,key,value):
+    expect(page.locator(f'[data-dashboard-feed="{key}"]')).to_have_attribute("data-feed-state",value,timeout=5000)
+
+def settled(s):
+    expect(s.page.locator('[data-auth-profile]')).to_be_visible()
+    for key in ("orders","projects","carriers","trades","bounties","rewards","frontier"):state(s.page,key,"ready")
+    expect(s.page.locator('[data-dashboard-orders-preview]')).to_contain_text("Synthetic Daily Order")
+    expect(s.page.locator('[data-dashboard-rewards-badge]')).to_contain_text("2,500,000")
+    expect(s.page.locator('[data-frontier-card-badge]')).to_have_text("Connected")
+
+def geometry(page):
+    page.evaluate("window.scrollTo(0,0)")
+    return page.evaluate("""() => {
+        const box=id=>{const e=document.getElementById(id);if(!e||!e.getClientRects().length)return null;
+          const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom};};
+        return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+          viewportHeight:innerHeight,bodyHeight:document.documentElement.scrollHeight,dailyOrders:box('daily-orders'),
+          rewards:box('member-rewards'),pathway:box('my-pathway'),connections:box('mongrel-scout'),
+          officer:box('member-officer-tools'),nav:document.querySelector('.member-workspace-nav')?.getBoundingClientRect().bottom??null};
+    }""")
+
+def capture(s,out,label):
+    g=geometry(s.page)
+    s.page.screenshot(path=str(out/f"{label}.png"),full_page=True,animations="disabled")
+    s.page.screenshot(path=str(out/f"{label}-viewport.png"),animations="disabled")
+    return g
+
+def verify_baseline(browser,url,baseline):
+    s=Scenario(browser,url,SIZES[0],baseline=baseline,modes={FEEDS["carriers"]:"hold"})
+    p=s.page
+    expect(p.locator("[data-auth-profile]")).to_be_visible()
+    expect(p.locator("[data-dashboard-orders-count]")).to_have_text("Checking…")
+    # Wait for the actual held request and other successful responses before
+    # taking the result. Baseline only renders after the carrier finishes.
+    for _ in range(100):
+        if FEEDS["carriers"] in s.held and all(s.calls[FEEDS[k]] for k in ("orders","projects","rewards")):break
+        p.wait_for_timeout(25)
+    assert FEEDS["carriers"] in s.held,s.calls
+    expect(p.locator("[data-dashboard-orders-count]")).to_have_text("Checking…")
+    stalled=p.locator("[data-dashboard-orders-preview]").inner_text()==""
+    s.release(FEEDS["carriers"])
+    expect(p.locator("[data-dashboard-orders-preview]")).to_contain_text("Synthetic Daily Order")
+    s.valid();s.close()
+    s=Scenario(browser,url,SIZES[0],baseline=baseline,modes={FEEDS["projects"]:"abort"})
+    expect(s.page.locator("[data-dashboard-orders-count]")).to_have_text("Unavailable")
+    s.valid();s.close()
+    return {"blockedByCarrier":stalled,"ordersUnavailableAfterProjectFailure":True}
+
+def verify_independence(browser,url):
+    s=Scenario(browser,url,SIZES[0],modes={FEEDS["projects"]:"abort",FEEDS["carriers"]:"hold",
+        FEEDS["rewards"]:"http",FEEDS["bounties"]:"invalid",FEEDS["trades"]:"unconfigured"})
+    p=s.page
+    for key in ("orders","frontier"):state(p,key,"ready")
+    for key in ("projects","rewards","bounties","trades"):state(p,key,"error")
+    state(p,"carriers","loading")
+    expect(p.locator("[data-dashboard-orders-preview]")).to_contain_text("Synthetic Daily Order")
+    expect(p.locator("[data-dashboard-rewards-badge]")).to_have_text("Unavailable")
+    assert p.locator("[data-dashboard-rewards-preview]").inner_text()==""
+    for key in ("projects","rewards","bounties","trades"):
+        before=s.calls.copy();s.modes.pop(FEEDS[key],None)
+        p.locator(f'[data-feed-retry="{key}"]').click()
+        state(p,key,"ready")
+        assert s.calls[FEEDS[key]]==before[FEEDS[key]]+1
+        assert all(s.calls[path]==before[path] for path in FEEDS.values() if path!=FEEDS[key])
+    s.release(FEEDS["carriers"]);settled(s)
+    assert s.calls[FEEDS["orders"]]==1
+    s.valid();s.close()
+
+def verify_timeout(browser,url):
+    s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
+    p=s.page;state(p,"orders","ready");state(p,"frontier","error")
+    expect(p.locator("[data-frontier-card-status]")).to_contain_text("member access unavailable")
+    assert not visible(p,"[data-frontier-sync]") and not visible(p,"[data-frontier-connect]")
+    state(p,"carriers","loading");p.clock.run_for(16000);state(p,"carriers","error")
+    s.modes.pop(FEEDS["carriers"],None);p.locator('[data-feed-retry="carriers"]').click()
+    state(p,"carriers","ready")
+    s.modes.pop(FEEDS["frontier"],None);p.locator('[data-feed-retry="frontier"]').first.click()
+    state(p,"frontier","ready");expect(p.locator("[data-frontier-card-badge]")).to_have_text("Connected")
+    assert s.calls[FEEDS["orders"]]==1 and s.calls[FEEDS["carriers"]]==2 and s.calls[FEEDS["frontier"]]==2
+    s.valid();s.close()
+
+def verify_roles(browser,url):
+    for access in ("public","no_access","member","officer","site_admin"):
+        s=Scenario(browser,url,SIZES[1],access=access,onboarding=access=="member")
+        p=s.page
+        if access in ("public","no_access"):
+            expect(p.locator("[data-auth-status]")).to_have_text("Ready for Discord authentication")
+            assert not visible(p,"[data-auth-profile]")
+            assert visible(p,".member-hero")
+            assert sum(s.calls[path] for path in FEEDS.values())==0,s.calls
+        else:
+            settled(s)
+            assert not visible(p,".member-hero")
+            assert visible(p,"#member-officer-tools")== (access in ("officer","site_admin"))
+            assert visible(p,'[href="../wolf-bgs/"]')==(access=="site_admin")
+            if access=="member":
+                expect(p.locator("[data-new-member-onboarding]")).to_be_visible()
+                assert p.locator("[data-onboarding-profile]").is_checked()
+            assert s.calls["/api/auth/session"]==3,s.calls
+        s.valid();s.close()
+    s=Scenario(browser,url,SIZES[0],callback=True)
+    settled(s)
+    assert s.calls[FEEDS["orders"]]==1 and s.calls["/api/auth/session"]>=3,s.calls
+    s.valid();s.close()
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--base-revision",default="")
+    parser.add_argument("--chromium-executable",default=None,help="Optional preinstalled Chromium for local qualification")
+    parser.add_argument("--output",type=Path,default=ROOT/"member-portal-screenshots")
+    args=parser.parse_args()
+    args.output.mkdir(parents=True,exist_ok=True)
+    baseline=base_files(args.base_revision);results=[]
+    with server() as url,sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=args.chromium_executable)
+        if baseline:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
+        verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
+        for size in SIZES:
+            item={"size":size}
+            if baseline:
+                s=Scenario(browser,url,size,access="site_admin",baseline=baseline)
+                expect(s.page.locator('[data-dashboard-orders-preview]')).to_contain_text("Synthetic Daily Order")
+                expect(s.page.locator('[data-dashboard-rewards-badge]')).to_contain_text("2,500,000")
+                item["before"]=capture(s,args.output,f"before-{size[0]}")
+                s.valid();s.close()
+            s=Scenario(browser,url,size,access="site_admin")
+            settled(s);item["after"]=capture(s,args.output,f"after-{size[0]}")
+            after=item["after"]
+            assert after["scrollWidth"]<=after["width"]+2,after
+            assert after["dailyOrders"]["y"]<size[1],after
+            assert after["dailyOrders"]["y"]<after["pathway"]["y"],after
+            assert after["rewards"]["y"]<after["pathway"]["y"],after
+            if baseline:assert after["dailyOrders"]["y"]<item["before"]["dailyOrders"]["y"],item
+            s.valid();s.close();results.append(item)
+        browser.close()
+    (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+    print(json.dumps(results,indent=2))
+    print("Member Portal browser qualification passed on independent data, timeout/retry, roles, sign-in and four layouts.")
+
+if __name__=="__main__":main()

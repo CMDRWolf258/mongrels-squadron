@@ -1,0 +1,48 @@
+name: Member Portal browser preview
+on:
+  pull_request:
+    paths:
+      - 'member/index.html'
+      - 'js/member-dashboard.js'
+      - 'js/auth-ui.js'
+      - 'js/site.js'
+      - 'css/member-portal.css'
+      - 'css/global.css'
+      - 'css/navigation-v2.css'
+      - 'scripts/test_member_portal_browser.py'
+      - '.github/workflows/member-portal-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+      - name: Verify member dashboard and compare layouts
+        shell: pwsh
+        env:
+          BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ($env:BASE_REVISION -match '^[0-9a-f]{40}$') {
+            python scripts/test_member_portal_browser.py --base-revision $env:BASE_REVISION
+          } else {
+            python scripts/test_member_portal_browser.py
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: member-portal-layout
+          path: member-portal-screenshots
+          if-no-files-found: warn
+          retention-days: 7
