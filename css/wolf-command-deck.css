@@ -251,8 +251,8 @@
 .wolf-deck-ready [data-tactical-pane] .wolf-section-intro{color:#a9c1cd;line-height:1.45}
 .wolf-deck-ready [data-tactical-pane] [data-tactical-section="strategy"]{order:-3}
 .wolf-deck-ready [data-tactical-pane] [data-tactical-section="automation"]:not([data-tactical-programmed]){order:-3}
-.wolf-deck-ready [data-tactical-pane="strategy"] .wolf-system-actions,
-.wolf-deck-ready [data-tactical-pane="automation"] .wolf-system-actions{display:flex;order:-2;padding:10px 14px;border-radius:6px;border:1px solid var(--tactical-rule);background:#15242e}
+.wolf-deck-ready [data-tactical-pane="strategy"] .wolf-subgrid>.wolf-system-actions,
+.wolf-deck-ready [data-tactical-pane="automation"] .wolf-subgrid>.wolf-system-actions{display:flex;order:-2;padding:10px 14px;border-radius:6px;border:1px solid var(--tactical-rule);background:#15242e}
 .wolf-deck-ready [data-tactical-pane] .wolf-system-actions>div{flex:1 1 260px;min-width:0}
 .wolf-tactical-save-scope{display:block;margin-top:3px;color:#b4cad4!important;line-height:1.4}
 .wolf-deck-ready [data-tactical-pane] .wolf-system-actions .btn{flex:0 1 auto;min-height:44px;text-align:center}

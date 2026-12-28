@@ -323,7 +323,9 @@ def verify_tactical(browser,url,out,baseline):
             # Every pane must be independently reachable; no tab navigation
             # may save, queue, or publish anything.
             for key in ["status","strategy","automation","conflicts","orders","intelligence"]:
-                select_pane(s,card,key);assert_system_pane(card,key)
+                select_pane(s,card,key)
+                system_capture(p,card,out,f"early-tactical-{key}-820")
+                assert_system_pane(card,key)
             s.verify()
             card.locator('.wolf-tactical-shortcuts [data-tactical-tab="status"]').tap()
             expect(card).to_have_attribute("data-tactical-pane","status")
@@ -414,8 +416,9 @@ def main():
             assert item["intelligence"]["navMinimum"]>=44,item
             if baseline:assert item["intelligence"]["card"]["height"]<item["beforeExpanded"]["card"]["height"],item
             for key in ["status","strategy","automation","conflicts","orders"]:
-                select_pane(s,card,key);assert_system_pane(card,key)
+                select_pane(s,card,key)
                 item[key]=system_capture(s.page,card,args.output,f"tactical-{key}-{size[0]}")
+                assert_system_pane(card,key)
                 if key in ("status","strategy"):
                     assert item[key]["tables"],(key,item)
                     assert all(t["scrollWidth"]<=t["width"]+2 for t in item[key]["tables"]),(key,item)
