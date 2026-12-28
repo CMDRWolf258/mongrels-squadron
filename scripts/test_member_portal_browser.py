@@ -101,7 +101,7 @@ class Scenario:
             parsed=urlparse(route.request.url);path=parsed.path
             if parsed.netloc!=origin:route.abort();return
             if baseline and path in baseline:
-                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/member/" else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path in ("/member/","/trading/","/trading/index.html") else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
             if not path.startswith("/api/"):route.continue_();return
             self.calls[path]+=1;self.methods.append((route.request.method,path))
             if route.request.method!="GET":
@@ -1079,6 +1079,248 @@ def verify_command_navigation(browser,url,output):
     print(f"Command navigation: {len(entries)} registered destinations; eight role/viewport combinations, mobile back, finder keyboard, direct and same-document planner links passed.")
 
 
+def trade_fixture(s):
+    """Only synthetic reads; the explicit loop optimization POST is intercepted below."""
+    s.data[FEEDS["trades"]]["canPost"]=True
+    s.data[FEEDS["trades"]]["routes"][0]["id"]="synthetic-squad"
+    s.data[FEEDS["trades"]]["routes"][-2]["id"]="synthetic-credit"
+    s.data[FEEDS["colonization"]]["canPost"]=True
+    s.data["/api/trade-market/commodities"]={"ok":True,"items":[{"name":"Gold","label":"Gold"},{"name":"Silver","label":"Silver"}],"includesRares":True}
+    s.data["/api/trade-cg"]={"ok":True,"campaigns":[],"canManage":False}
+    s.data["/api/trade-control"]={"ok":True,"control":{"defaultPriority":"standard","priorities":{},"discord":{}}}
+    s.data["/api/trade-watches"]={"ok":True,"watches":[{"id":"synthetic-watch","name":"Silver supply watch",
+        "query":{"commodity":"Silver","direction":"buy","referenceSystem":"Diaba","radiusLy":100,
+                 "price":1200,"minVolume":500,"minPad":3,"carrierMode":"exclude","priority":"high","maxAgeMinutes":90,"sort":"price"}}]}
+
+
+def trade_layout(p):
+    return p.evaluate("""() => ({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
+        height:document.body.scrollHeight,active:document.querySelector('[data-trade-workspaces]').dataset.tradeActive||'legacy',
+        visible:[...document.querySelectorAll('[data-trade-view]')].filter(e=>e.getClientRects().length).map(e=>e.id)})""")
+
+
+def trade_nav(p,view):
+    p.locator('[data-trade-navigation] [data-trade-link="'+view+'"]').click()
+    expect(p.locator('[data-trade-workspaces]')).to_have_attribute("data-trade-active",view)
+    expect(p.locator('[data-trade-navigation] [data-trade-link="'+view+'"]')).to_have_attribute("aria-current","location")
+    assert p.evaluate("""() => [...document.querySelectorAll('[data-trade-view]')].every(e=>!e.getClientRects().length||e.dataset.tradeView===document.querySelector('[data-trade-workspaces]').dataset.tradeActive)""")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+
+
+def verify_trade_workspaces(browser,url,size,out):
+    s=Scenario(browser,url,size,access="member");trade_fixture(s);p=s.page
+    p.goto(url+"/trading/",wait_until="domcontentloaded")
+    nav=p.locator("[data-trade-navigation]")
+    expect(nav.locator('[data-trade-link="market"]')).to_be_visible()
+    expect(nav.locator('[data-trade-link="loops"]')).to_be_visible()
+    expect(nav.locator('[data-trade-link="officer"]')).to_be_hidden()
+    expect(p.locator('#squadTradeGrid')).to_contain_text("Strategic Steel")
+    expect(p.locator('#trade-overview')).to_be_visible()
+    expect(p.locator('#commodity-search')).not_to_be_visible()
+    expect(p.locator('[data-market-commodity-help]')).to_contain_text("2 available")
+    expect(p.locator('[data-cg-status]')).to_have_text("No active Community Goal.")
+    expect(p.locator('[data-colony-status]')).to_contain_text("Frontier verification linked")
+    p.screenshot(path=str(out/f"trade-overview-{size[0]}.png"),full_page=True,animations="disabled")
+    p.screenshot(path=str(out/f"trade-overview-viewport-{size[0]}.png"),animations="disabled")
+    assert s.calls["/api/trade-market/search"]==0 and s.calls["/api/trade-loops/search"]==0
+    stable={k:s.calls[k] for k in ("/api/trades","/api/trade-cg","/api/colonization-jobs","/api/trade-market/commodities")}
+    # Use the real tool card, not just an injected hash or a direct controller call.
+    p.locator('.trade-tool-card[data-trade-link="market"]').click()
+    expect(p.locator('#commodity-search')).to_be_visible()
+    expect(p.locator('.trade-market-disclosure')).to_have_attribute('open','')
+    expect(p.locator('[data-market-commodity]')).to_be_visible()
+    market=p.locator('#commodity-search')
+    market.locator('[data-market-commodity]').fill("Gold")
+    market.locator('[data-market-direction]').select_option("buy")
+    market.locator('[data-market-system]').fill("Diaba")
+    market.locator('[data-market-pad]').select_option("3")
+    advanced=market.locator('[data-trade-advanced="market"]')
+    expect(advanced.locator('summary')).to_contain_text("Any price")
+    expect(market.locator('[data-market-price]')).not_to_be_visible()
+    advanced.locator('summary').click()
+    market.locator('[data-market-price]').fill("1500")
+    market.locator('[data-market-age]').select_option("90")
+    advanced.locator('summary').click()
+    expect(advanced.locator('summary')).to_contain_text("Max 1,500 Cr")
+    expect(advanced.locator('summary')).to_contain_text("90 minutes")
+    p.screenshot(path=str(out/f"trade-search-form-{size[0]}.png"),animations="disabled")
+    trade_nav(p,"loops")
+    expect(p.locator('.trade-loop-disclosure')).to_have_attribute('open','')
+    p.locator('[data-loop-start]').fill("Diaba")
+    p.locator('[data-loop-legs]').select_option("3")
+    p.locator('[data-loop-radius]').fill("75")
+    p.locator('label[for="mongrelFactionRoutes"]').click()
+    loopadv=p.locator('[data-trade-advanced="loops"]')
+    loopadv.locator('summary').click()
+    p.locator('[data-loop-priority]').select_option("high")
+    p.locator('[data-loop-age]').select_option("90")
+    loopadv.locator('summary').click()
+    expect(loopadv.locator('summary')).to_contain_text("90 minutes")
+    trade_nav(p,"market")
+    expect(market.locator('[data-market-commodity]')).to_have_value("Gold")
+    expect(market.locator('[data-market-price]')).to_have_value("1,500")
+    expect(advanced.locator('summary')).to_contain_text("90 minutes")
+    # A real search with an explicit request; sorting/pagination/section navigation
+    # must reuse that snapshot. BGS and stale-data warnings remain on each card.
+    now=datetime.now(timezone.utc)
+    query={"commodity":"Gold","direction":"buy","referenceSystem":"Diaba","radiusLy":100,"radiusLimited":True,
+           "rareCommodity":False,"rareSourceSearch":False,"minPad":3,"minVolume":1,"price":1500,
+           "maxAgeMinutes":90,"priority":"standard","sort":"price","limit":100,"carrierMode":"exclude"}
+    rows=[{"commodity":"Gold","marketId":str(i+101),"stationName":"Synthetic Market "+str(i+1),"systemName":"Supply System "+str(i+1),
+           "stationType":"Orbis Starport","carrier":False,"qualifies":True,"maxLandingPadSize":3,
+           "systemCoordsSource":"spansh","systemAddress":str(500+i),"systemX":i+1.0,"systemY":0,"systemZ":0,
+           "distanceLy":i+1,"distanceFromSystem":"Diaba","distanceToArrivalLs":100+i,
+           "buyPrice":100+i,"supply":1000,"observedAt":(now-timedelta(minutes=10)).isoformat(),
+           "freshness":"fresh","ageMinutes":10,"source":"Synthetic observation",
+           **({"bgs":{"controllingFaction":"Synthetic controlling faction","factionState":"Boom","metadataAgeMinutes":120,
+                       "metadataFreshness":"aging","ownershipNeedsConfirmation":True}} if i==0 else {})} for i in range(12)]
+    s.data["/api/trade-market/search"]={"ok":True,"query":query,"fetchedAt":now.isoformat(),"source":"Synthetic",
+        "results":rows,"qualifyingMatchCount":12,"sourceResultCount":12}
+    with p.expect_request(lambda req: "/api/trade-market/search?" in req.url) as req:
+        market.locator('[data-trade-market-form] button[type="submit"]').click()
+    assert "price=1500" in req.value.url and "maxAgeMinutes=90" in req.value.url,req.value.url
+    expect(market.locator('[data-market-result-range]')).to_have_text("Showing 1–10 of 12 results")
+    expect(market.locator('.trade-market-result').first).to_contain_text("Ownership needs confirmation")
+    expect(market.locator('[data-trade-result-jumps]')).to_be_visible()
+    expect(market.locator('[data-trade-plan-link]')).to_be_visible()
+    market.locator('[data-market-page-next]').click()
+    expect(market.locator('[data-market-result-range]')).to_have_text("Showing 11–12 of 12 results")
+    market.locator('[data-market-result-sort]').select_option("freshness")
+    expect(market.locator('[data-market-result-range]')).to_have_text("Showing 1–10 of 12 results")
+    market.locator('[data-trade-plan-link]').click()
+    plan=market.locator('[data-sourcing-planner]')
+    expect(plan).to_have_attribute("open","")
+    plan.locator('[data-sourcing-target]').fill("2200")
+    expect(plan.locator('[data-sourcing-metrics]')).to_contain_text("2,200 t")
+    trade_nav(p,"loops")
+    expect(p.locator('[data-loop-start]')).to_have_value("Diaba")
+    expect(p.locator('[data-loop-legs]')).to_have_value("3")
+    expect(p.locator('#mongrelFactionRoutes')).to_be_checked()
+    # This search is a read-only calculation POST. Fulfill it entirely locally.
+    # It must not be repeated by workspace navigation or trigger a trade post.
+    loop_requests=[]
+    def loop_response(route):
+        assert route.request.method=="POST"
+        loop_requests.append(route.request.post_data_json)
+        leg={"sourceStation":"Synthetic departure","sourceSystem":"Diaba","destinationStation":"Synthetic arrival","destinationSystem":"Nearby",
+             "sourceFaction":"Regiment of Imperial Mongrels","destinationFaction":"Regiment of Imperial Mongrels",
+             "commodity":"Gold","buyPrice":100,"sellPrice":200,"profitPerTon":100,"quantity":100,"tripProfit":10000}
+        route.fulfill(json={"ok":True,"stationCount":6,"results":[{"legCount":3,"loopProfit":30000,"equivalentProfitPerTon":300,
+            "totalDistanceLy":20,"cargoCapacity":100,"observedAt":now.isoformat(),"needsScouting":True,
+            "legs":[leg,leg,leg]}]})
+    p.route("**/api/trade-loops/search",loop_response)
+    p.locator('[data-trade-loop-form] button[type="submit"]').click()
+    expect(p.locator('.trade-loop-card')).to_contain_text("30,000 Cr")
+    expect(p.locator('.trade-loop-card')).to_contain_text("NEEDS SCOUTING")
+    assert len(loop_requests)==1 and loop_requests[0]["legCount"]==3 and loop_requests[0]["mongrelOnly"] and loop_requests[0]["maxAgeMinutes"]==90,loop_requests
+    p.locator('.trade-loop-card').screenshot(path=str(out/f"trade-loop-result-{size[0]}.png"),animations="disabled")
+    trade_nav(p,"market")
+    expect(plan.locator('[data-sourcing-target]')).to_have_value("2200")
+    expect(plan.locator('[data-sourcing-metrics]')).to_contain_text("2,200 t")
+    market.locator('a[href="#market-matches"]').click()
+    expect(market.locator('.trade-market-result')).to_have_count(10)
+    market.locator('.trade-market-result').first.screenshot(path=str(out/f"trade-market-result-{size[0]}.png"),animations="disabled")
+    trade_nav(p,"routes")
+    expect(p.locator('#squadTradeGrid')).to_contain_text("Strategic Steel")
+    p.locator('a[href="#member-trade-board"]').click()
+    p.locator('#tradeSearch').fill("Synthetic trade")
+    expect(p.locator('#creditTradeGrid')).to_contain_text("Synthetic trade")
+    trade_nav(p,"colonization")
+    expect(p.locator('#colonization-jobs')).to_be_visible()
+    expect(p.locator('[data-colony-list]')).to_contain_text("Construction Steel")
+    p.go_back()
+    expect(p.locator('[data-trade-workspaces]')).to_have_attribute("data-trade-active","routes")
+    expect(p.locator('#tradeSearch')).to_have_value("Synthetic trade")
+    p.go_forward()
+    expect(p.locator('[data-trade-workspaces]')).to_have_attribute("data-trade-active","colonization")
+    trade_nav(p,"cg")
+    expect(p.locator('[data-cg-status]')).to_contain_text("No active Community Goal")
+    trade_nav(p,"loops")
+    expect(p.locator('.trade-loop-card')).to_contain_text("30,000 Cr")
+    assert len(loop_requests)==1 and s.calls["/api/trade-market/search"]==1,s.calls
+    assert all(s.calls[k]==v for k,v in stable.items()),(stable,s.calls)
+    trade_nav(p,"overview")
+    assert trade_layout(p)["visible"]==["trade-overview"]
+    s.valid();s.close()
+    print(f"Trader's Outpost at {size[0]}px: explicit searches, retained results/drafts, advanced filters, no navigation reads, history, boards and warnings.")
+
+
+def verify_trade_roles(browser,url,out):
+    for access in ("public","no_access","member","officer","site_admin"):
+        s=Scenario(browser,url,SIZES[0],access=access);trade_fixture(s);p=s.page
+        approved=access in ("member","officer","site_admin")
+        manager=access in ("officer","site_admin")
+        if not approved:
+            s.data[FEEDS["trades"]].update(viewer=None,canPost=False,routes=[])
+            s.modes[FEEDS["colonization"]]="denied"
+        p.goto(url+"/trading/#trade-control",wait_until="domcontentloaded")
+        expect(p.locator('[data-trade-navigation]')).to_be_visible()
+        if approved:expect(p.locator('[data-trade-navigation] [data-trade-link="market"]')).to_be_visible()
+        else:expect(p.locator('[data-trade-sign-in]')).to_have_count(1)
+        if manager:
+            expect(p.locator('#trade-control')).to_be_visible()
+            expect(p.locator('#watch-synthetic-watch')).to_be_visible()
+            p.locator('#watch-synthetic-watch [data-watch-load]').click()
+            expect(p.locator('#commodity-search')).to_be_visible()
+            expect(p.locator('[data-market-commodity]')).to_have_value("Silver")
+            expect(p.locator('[data-trade-filter-summary="market"]')).to_contain_text("Max 1,200 Cr")
+            assert s.calls["/api/trade-market/search"]==0,s.calls
+            p.go_back()
+            expect(p.locator('#watch-synthetic-watch')).to_be_visible()
+        else:
+            expect(p.locator('#trade-control')).not_to_be_visible()
+            expect(p.locator('[data-trade-notice]')).to_be_visible()
+            expect(p.locator('[data-trade-navigation] [data-trade-link="officer"]')).not_to_be_visible()
+            assert s.calls["/api/trade-control"]==0,s.calls
+        if not approved:
+            p.goto(url+"/trading/#commodity-search",wait_until="domcontentloaded")
+            expect(p.locator('[data-trade-notice]')).to_be_visible()
+            expect(p.locator('#commodity-search')).not_to_be_visible()
+            expect(p.locator('[data-trade-navigation] [data-trade-link="market"]')).not_to_be_visible()
+            assert s.calls["/api/trade-market/commodities"]==0,s.calls
+            p.goto(url+"/trading/#colonization-jobs",wait_until="domcontentloaded")
+            expect(p.locator('#construction-workspace')).to_be_visible()
+            expect(p.locator('[data-colony-sign-in]')).to_be_visible()
+            expect(p.locator('#colonization-jobs')).not_to_be_visible()
+        if approved:
+            p.goto(url+"/trading/#trade-synthetic-credit",wait_until="domcontentloaded")
+            expect(p.locator('#trade-synthetic-credit')).to_be_visible()
+            expect(p.locator('[data-trade-workspaces]')).to_have_attribute("data-trade-active","routes")
+            p.goto(url+"/trading/?member=synthetic-id",wait_until="domcontentloaded")
+            expect(p.locator('#member-trade-board')).to_be_visible()
+        s.valid();s.close()
+    print("Trader's Outpost: role gating, denied links, saved-watch handoff, dynamic route anchor and member-filter entry verified.")
+
+
+def capture_trade_geometry(browser,url,base_revision,out):
+    results=[]
+    before_html=None
+    if base_revision:
+        before_html=subprocess.check_output(["git","show",f"{base_revision}:trading/index.html"],cwd=ROOT)
+    for size in SIZES:
+        result={"size":size}
+        if before_html and b'data-trade-workspaces' not in before_html:
+            s=Scenario(browser,url,size,baseline={"/trading/":before_html,"/trading/index.html":before_html})
+            trade_fixture(s);p=s.page
+            p.goto(url+"/trading/",wait_until="domcontentloaded")
+            expect(p.locator('#squadTradeGrid')).to_contain_text("Strategic Steel")
+            expect(p.locator('[data-cg-status]')).to_have_text("No active Community Goal.")
+            expect(p.locator('[data-colony-status]')).to_contain_text("Frontier verification linked")
+            result["before"]={"height":p.evaluate("document.body.scrollHeight"),"width":size[0]}
+            s.valid();s.close()
+        s=Scenario(browser,url,size);trade_fixture(s);p=s.page
+        p.goto(url+"/trading/",wait_until="domcontentloaded")
+        expect(p.locator('.trade-tool-card[data-trade-link="market"]')).to_be_visible()
+        expect(p.locator('.trade-tool-card[data-trade-link="loops"]')).to_be_visible()
+        expect(p.locator('#squadTradeGrid')).to_contain_text("Strategic Steel")
+        result["after"]=trade_layout(p)
+        assert result["after"]["visible"]==["trade-overview"] and result["after"]["scrollWidth"]<=size[0]+2,result
+        if "before" in result:assert result["after"]["height"]<result["before"]["height"]*.8,result
+        s.valid();s.close();results.append(result)
+    (out/"trade-geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+    print("Trade layout geometry:",json.dumps(results,indent=2))
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
@@ -1093,8 +1335,11 @@ def main():
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
         verify_command_navigation(browser,url,args.output)
+        verify_trade_roles(browser,url,args.output)
+        capture_trade_geometry(browser,url,args.base_revision,args.output)
         for size in (SIZES[0],SIZES[-1]):
             verify_focused_workspaces(browser,url,size,args.output)
+            verify_trade_workspaces(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
             verify_crew(browser,url,size,args.output)
