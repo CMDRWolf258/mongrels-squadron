@@ -26,6 +26,12 @@ on:
       - 'css/member-portal.css'
       - 'css/global.css'
       - 'css/navigation-v2.css'
+      - 'carriers/index.html'
+      - 'js/carriers.js'
+      - 'js/carrier-workspaces.js'
+      - 'js/carrier-editor-v2.js'
+      - 'js/carrier-permissions-ui.js'
+      - 'css/carrier-workspaces.css'
       - 'scripts/test_member_portal_browser.py'
       - '.github/workflows/member-portal-preview.yml'
   workflow_dispatch:

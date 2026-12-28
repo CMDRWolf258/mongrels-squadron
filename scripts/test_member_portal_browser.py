@@ -88,8 +88,8 @@ def base_files(ref):
     return files
 
 class Scenario:
-    def __init__(self,browser,url,size,*,access="member",baseline=None,modes=None,callback=False,onboarding=False,clock=False):
-        self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce")
+    def __init__(self,browser,url,size,*,access="member",baseline=None,modes=None,callback=False,onboarding=False,clock=False,timezone_id=None):
+        self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce",timezone_id=timezone_id)
         self.page=self.context.new_page()
         self.calls=Counter();self.methods=[];self.held={};self.errors=[];self.access=access
         self.modes=dict(modes or {});self.data=fixtures(access,onboarding);self.callback=callback
@@ -101,7 +101,7 @@ class Scenario:
             parsed=urlparse(route.request.url);path=parsed.path
             if parsed.netloc!=origin:route.abort();return
             if baseline and path in baseline:
-                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path in ("/member/","/trading/","/trading/index.html","/operations/","/operations/index.html") else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path in ("/member/","/trading/","/trading/index.html","/operations/","/operations/index.html","/carriers/","/carriers/index.html") else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
             if not path.startswith("/api/"):route.continue_();return
             self.calls[path]+=1;self.methods.append((route.request.method,path))
             if route.request.method!="GET":
@@ -1526,6 +1526,307 @@ def capture_mc_geometry(browser,url,base_revision,out):
     print("Mission Control geometry:",json.dumps(results,indent=2))
 
 
+def carrier_fixture(s,*,owns=True,registry_failure=False,coord_failure=False):
+    """Exercise the actual page with query-aware, read-only local responses."""
+    from urllib.parse import parse_qs
+    import re
+    p=s.page
+    approved=s.access in ("member","officer","site_admin")
+    manager=s.access in ("officer","site_admin")
+    viewer={"id":"synthetic-id","displayName":"Synthetic CMDR","access":s.access} if approved else None
+    stamp=(datetime.now(timezone.utc)-timedelta(minutes=40)).isoformat()
+    def carrier(i,*,squad=False,owned=False):
+        mine=approved and owned and not squad
+        can_edit=approved and (manager or mine)
+        return {"id":"synthetic-squad" if squad else f"carrier-{i}","callsign":"R1MM" if squad else f"SYN-{i:03d}",
+            "name":"Synthetic Squadron Carrier" if squad else "Synthetic Personal Carrier" if i==1 else f"Carrier {i:02d}",
+            "commanderName":"Synthetic CMDR" if owned else "Another CMDR","ownershipType":"squad" if squad else "personal",
+            "ownershipName":"Regiment of Imperial Mongrels" if squad else "Synthetic CMDR" if owned else "Another CMDR",
+            "custodianName":"Synthetic custodian" if squad else "",
+            "role":"Squadron Flagship" if squad else "Trade / Hauling, Mining Support" if i==1 else "General Logistics",
+            "status":"maintenance" if i==3 else "active","currentSystem":"Synthetic Port" if i!=4 else "",
+            "locationSource":"member" if squad else "eddata","locationFreshness":"unknown" if i==2 else "fresh",
+            "locationUpdatedAt":"" if i==2 else stamp,"updatedAt":stamp,
+            "official":squad,"services":["Repair","Refuel"],"notes":"Check docking access.",
+            "isMine":mine,"canEdit":can_edit,"canDelete":can_edit and not squad}
+    registry=[carrier(0,squad=True),carrier(1,owned=owns),*[carrier(i) for i in range(2,9)]]
+    posts=[
+        {"id":"cargo-post","carrierName":"Synthetic Personal Carrier","carrierCallsign":"SYN-001","activityType":"loading",
+         "status":"loading","priority":"urgent","commodity":"Steel","targetQuantity":4000,"remainingQuantity":3000,
+         "purpose":"Load construction cargo","currentSystem":"Synthetic Port","locationSource":"eddata","locationUpdatedAt":stamp,
+         "destination":"Synthetic Destination","departure":"2027-01-01T02:00:00Z","eta":"2027-01-01T03:00:00Z",
+         "ownerName":"Synthetic CMDR","updatedAt":stamp,"canEdit":approved and (manager or owns),"isMine":approved and owns},
+        {"id":"move-post","carrierName":"Synthetic Squadron Carrier","carrierCallsign":"R1MM","activityType":"relocation",
+         "status":"planned","priority":"normal","purpose":"Relocate the squad carrier","destination":"Synthetic Junction",
+         "ownerName":"Squad leadership","updatedAt":stamp,"official":True,"canEdit":manager,"isMine":False},
+        {"id":"refuel-post","carrierName":"Carrier 02","carrierCallsign":"SYN-002","activityType":"refuel_tritium","status":"planned",
+         "priority":"normal","commodity":"Tritium","targetQuantity":1000,"remainingQuantity":0,"purpose":"Fuel request",
+         "ownerName":"Another CMDR","updatedAt":stamp,"canEdit":manager,"isMine":False},
+        {"id":"closed-post","carrierName":"Archived carrier","carrierCallsign":"SYN-003","activityType":"loading","status":"complete",
+         "priority":"normal","commodity":"Steel","remainingQuantity":400,"purpose":"Archived cargo","ownerName":"Another CMDR","updatedAt":stamp,
+         "canEdit":manager,"isMine":False}]
+    counts=Counter();writes=[]
+    def handle(route):
+        parsed=urlparse(route.request.url);q=parse_qs(parsed.query)
+        resource=q.get("resource",["registry"])[0]
+        if "_permissions" in q:resource="permissions"
+        counts[resource]+=1
+        if route.request.method!="GET":
+            writes.append((route.request.method,resource));route.fulfill(status=405,json={"ok":False,"error":"fixture_read_only"});return
+        if resource in ("registry","permissions"):
+            if registry_failure and resource=="registry":route.fulfill(status=503,json={"ok":False});return
+            subset=bool(approved and q.get("member"))
+            rows=[c for c in registry if c["id"]=="carrier-2"] if subset else registry
+            route.fulfill(json={"ok":True,"authenticated":approved,"viewer":viewer,"carriers":rows,
+                "memberFilter":{"name":"Another CMDR"} if subset else None,"telemetry":{"checked":5,"updated":2}})
+        elif resource=="coordination":
+            if not approved:route.fulfill(status=403,json={"ok":False});return
+            if coord_failure:route.fulfill(status=503,json={"ok":False});return
+            route.fulfill(json={"ok":True,"viewer":viewer,"posts":posts})
+        else:route.fulfill(status=404,json={"ok":False})
+    p.route(re.compile(r"/api/carriers(?:\?.*)?$"),handle)
+    lines=[{"id":"line-1","category":"docking.docked","audience":"owner","text":"Synthetic welcome line.","rarity":"common","enabled":True}]
+    profile={"carrierId":"carrier-1","settings":{"sharedEnabled":True,"ambientEnabled":True,"hangarMinSeconds":120,"hangarMaxSeconds":240,"concourseMinSeconds":90,"concourseMaxSeconds":210},"lines":lines,
+             "voicePreferences":{"roles":{"atc":{"voiceProvider":"system","voiceId":"Synthetic voice"}}}}
+    s.data["/api/carriers/dialogue"]={"ok":True,"canManageShared":s.access=="site_admin",
+        "carriers":[{"id":"carrier-1","name":"Synthetic Personal Carrier","callsign":"SYN-001","canEditDialogue":approved and (owns or s.access=="site_admin")}],
+        "profiles":{"carrier-1":profile},"sharedProfile":{"carrierId":"shared:squad","settings":{},"lines":lines},"updatedAt":stamp}
+    return counts,writes
+
+def carrier_nav(p,anchor,view):
+    p.locator(f'[data-carrier-nav] a[href="#{anchor}"]').click()
+    expect(p.locator('[data-carrier-workspaces]')).to_have_attribute("data-carrier-active",view)
+    expect(p.locator(f'[data-carrier-nav] a[href="#{anchor}"]')).to_have_attribute("aria-current","location")
+    expect(p.locator(f'#{anchor}')).to_be_visible()
+
+def carrier_settled(p,coord="ready"):
+    expect(p.locator('[data-carrier-workspaces]')).to_have_attribute("data-carrier-registry-state","ready")
+    expect(p.locator('[data-carrier-workspaces]')).to_have_attribute("data-carrier-coord-state",coord)
+
+def carrier_geometry(p):
+    return p.evaluate("""() => ({height:document.body.scrollHeight,width:document.documentElement.scrollWidth,
+      visible:[...document.querySelectorAll('[data-carrier-view]')].filter(e=>e.getBoundingClientRect().height>0).map(e=>e.id),
+      actionsTop:document.querySelector('.carrier-action-grid').getBoundingClientRect().top+scrollY})""")
+
+def verify_carrier_page(browser,url,size,out):
+    s=Scenario(browser,url,size,access="member",timezone_id="America/Chicago");counts,writes=carrier_fixture(s);p=s.page
+    p.goto(url+"/carriers/",wait_until="domcontentloaded");carrier_settled(p)
+    expect(p.locator('[data-carrier-count]')).to_have_text("9")
+    expect(p.locator('[data-carrier-located]')).to_have_text("8")
+    expect(p.locator('[data-carrier-mine]')).to_have_text("1")
+    expect(p.locator('[data-carrier-coordination]')).to_have_text("3")
+    expect(p.locator('[data-carrier-coord-preview]')).to_have_text("1 urgent · 2 cargo-related")
+    expect(p.locator('[data-carrier-flagship-preview]')).to_contain_text("Synthetic Port · Fresh · Member reported")
+    assert carrier_geometry(p)["visible"]==["carrier-overview"]
+    p.screenshot(path=str(out/f"carrier-overview-{size[0]}.png"),full_page=True,animations="disabled")
+    stable=counts.copy()
+    p.locator('[data-carrier-flagship-preview] a').click()
+    expect(p.locator('#squad-carrier')).to_be_visible()
+    expect(p.locator('[data-squad-carrier-grid]')).to_contain_text("Official Squad Carrier",ignore_case=True)
+    expect(p.locator('[data-squad-carrier-grid] .carrier-edit-btn')).to_have_count(0)
+    carrier_nav(p,"carrier-directory","directory")
+    expect(p.locator('[data-carrier-grid] .carrier-card')).to_have_count(8)
+    expect(p.locator('[data-carrier-grid]')).to_contain_text("Unknown age")
+    p.locator('[data-carrier-role]').select_option("Mining Support")
+    expect(p.locator('[data-carrier-grid] .carrier-card')).to_have_count(1)
+    expect(p.locator('[data-carrier-grid]')).to_contain_text("Synthetic Personal Carrier")
+    p.locator('[data-carrier-role]').select_option("all")
+    p.locator('[data-carrier-status]').select_option("maintenance")
+    expect(p.locator('[data-carrier-grid] .carrier-card')).to_have_count(1)
+    p.locator('[data-carrier-status]').select_option("all")
+    p.locator('[data-carrier-search]').fill("SYN-001")
+    expect(p.locator('[data-carrier-grid] .carrier-card')).to_have_count(1)
+    expect(p.locator('[data-carrier-grid] [data-copy-system]')).to_be_visible()
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    p.screenshot(path=str(out/f"carrier-directory-{size[0]}.png"),animations="disabled")
+    p.locator('[data-carrier-grid] .carrier-edit-btn').click()
+    expect(p.locator('[data-carrier-callsign]')).to_be_disabled()
+    expect(p.locator('[data-carrier-role-summary]')).to_contain_text("Mining Support")
+    expect(p.locator('[data-carrier-delete]')).to_be_visible()
+    p.locator('[data-carrier-name]').fill("Unpublished carrier draft")
+    p.once("dialog",lambda d:d.dismiss())
+    p.locator('[data-carrier-form] [data-carrier-cancel]:visible').click()
+    expect(p.locator('[data-carrier-editor-shell]')).to_be_visible()
+    expect(p.locator('[data-carrier-name]')).to_have_value("Unpublished carrier draft")
+    p.once("dialog",lambda d:d.accept())
+    p.locator('[data-carrier-form] [data-carrier-cancel]:visible').click()
+    expect(p.locator('[data-carrier-editor-shell]')).not_to_be_visible()
+    carrier_nav(p,"carrier-coordination","coordination")
+    expect(p.locator('[data-coord-grid] .carrier-coord-card')).to_have_count(3)
+    expect(p.locator('[data-coord-grid] .carrier-coord-card').first).to_contain_text("Urgent")
+    expect(p.locator('[data-coord-grid] .carrier-coord-card').first).to_contain_text("3,000 t remaining")
+    expect(p.locator('[data-coord-grid]')).to_contain_text("Remaining cargo not confirmed")
+    p.locator('[data-hauling-capacity]').fill("1234")
+    expect(p.locator('[data-coord-grid] [data-hauling-result]').first).to_contain_text("532 t")
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    p.locator('[data-coord-grid] .carrier-coord-card').first.screenshot(path=str(out/f"carrier-job-{size[0]}.png"),animations="disabled")
+    p.locator('[data-coord-filter="moves"]').click()
+    expect(p.locator('[data-coord-filter="moves"]')).to_have_attribute("aria-pressed","true")
+    expect(p.locator('[data-coord-grid] .carrier-coord-card')).to_have_count(1)
+    p.locator('[data-coord-filter="complete"]').click()
+    expect(p.locator('[data-coord-grid]')).to_contain_text("Archived carrier")
+    expect(p.locator('[data-coord-grid] [data-hauling-result]')).to_have_count(0)
+    p.locator('[data-coord-filter="cargo"]').click()
+    expect(p.locator('[data-coord-grid] .carrier-coord-card')).to_have_count(2)
+    p.locator('[data-coord-grid] .carrier-coord-card').first.locator('.coord-edit-btn').click()
+    expect(p.locator('[data-coord-status]')).to_have_value("loading")
+    expect(p.locator('[data-coord-departure]')).to_have_value("2027-01-01T02:00")
+    expect(p.locator('[data-coord-eta]')).to_have_value("2027-01-01T03:00")
+    p.locator('[data-coord-form] .project-editor-head [data-coord-cancel]').click()
+    p.locator('[data-coord-create]').click()
+    expect(p.locator('[data-coord-carrier] option')).to_have_count(1)
+    expect(p.locator('[data-coord-carrier]')).to_have_value("SYN-001")
+    p.locator('[data-coord-purpose]').fill("Unpublished coordination draft")
+    p.once("dialog",lambda d:d.dismiss())
+    p.locator('[data-coord-form] .project-editor-head [data-coord-cancel]').click()
+    expect(p.locator('[data-coord-purpose]')).to_have_value("Unpublished coordination draft")
+    p.once("dialog",lambda d:d.accept())
+    p.locator('[data-coord-form] .project-editor-head [data-coord-cancel]').click()
+    expect(p.locator('[data-coord-editor-shell]')).not_to_be_visible()
+    carrier_nav(p,"carrier-management","management")
+    expect(p.locator('[data-carrier-register]')).to_be_visible()
+    expect(p.locator('[data-dialogue-manage]')).to_be_visible()
+    p.screenshot(path=str(out/f"carrier-management-{size[0]}.png"),animations="disabled")
+    p.locator('[data-carrier-register]').click()
+    expect(p.locator('[data-carrier-callsign]')).to_be_enabled()
+    expect(p.locator('[data-carrier-delete]')).not_to_be_visible()
+    p.locator('[data-carrier-form] [data-carrier-cancel]:visible').click()
+    p.locator('[data-dialogue-manage]').click()
+    expect(p.locator('[data-dialogue-list]')).to_contain_text("Synthetic welcome line.")
+    expect(p.locator('[data-carrier-dialogue-link="published"]')).to_be_visible()
+    p.locator('[data-dialogue-text]').fill("Unsaved dialogue draft")
+    p.locator('[data-carrier-dialogue-link="settings"]').click()
+    p.locator('[data-dialogue-hangar-min]').fill("150")
+    p.locator('[data-carrier-dialogue-link="published"]').click()
+    expect(p.locator('[data-publish-atc-id]')).to_have_value("Synthetic voice")
+    p.locator('[data-publish-atc-id]').fill("Unpublished voice")
+    p.screenshot(path=str(out/f"carrier-voice-{size[0]}.png"),animations="disabled")
+    p.locator('[data-carrier-dialogue-link="library"]').click()
+    expect(p.locator('[data-dialogue-text]')).to_have_value("Unsaved dialogue draft")
+    p.locator('[data-carrier-dialogue-link="settings"]').click()
+    expect(p.locator('[data-dialogue-hangar-min]')).to_have_value("150")
+    p.locator('[data-carrier-dialogue-link="published"]').click()
+    expect(p.locator('[data-publish-atc-id]')).to_have_value("Unpublished voice")
+    assert s.calls["/api/carriers/dialogue"]==1,s.calls
+    p.locator('[data-dialogue-carrier]').select_option("shared:squad")
+    expect(p.locator('[data-carrier-dialogue-link="published"]')).not_to_be_visible()
+    expect(p.locator('[data-dialogue-text]')).to_be_disabled()
+    expect(p.locator('[data-dialogue-save]')).to_be_disabled()
+    p.locator('[data-dialogue-editor-shell] .project-editor-head [data-dialogue-cancel]').click()
+    p.locator('[data-carrier-owner-shortcut="mine"]').click()
+    expect(p.locator('[data-carrier-owner-filter]')).to_have_value("mine")
+    expect(p.locator('[data-carrier-search]')).to_have_value("SYN-001")
+    expect(p.locator('[data-carrier-grid] .carrier-card')).to_have_count(1)
+    p.go_back();expect(p.locator('#carrier-management')).to_be_visible()
+    p.go_forward();expect(p.locator('#carrier-directory')).to_be_visible()
+    carrier_nav(p,"carrier-coordination","coordination")
+    expect(p.locator('[data-hauling-capacity]')).to_have_value("1234")
+    expect(p.locator('[data-coord-filter="cargo"]')).to_have_attribute("aria-pressed","true")
+    carrier_nav(p,"carrier-help","help")
+    expect(p.locator('.carrier-info-panel')).to_contain_text("Manual intent")
+    expect(p.locator('#carrier-overview')).not_to_be_visible()
+    carrier_nav(p,"carrier-overview","overview")
+    assert counts==stable,(counts,stable)
+    assert not writes,writes
+    s.valid();s.close()
+    print(f"Carrier Operations at {size[0]}px: registry filters, retained plans and drafts, owner editors, voice views, shared-pool restrictions, history and no navigation reads.")
+
+def verify_carrier_roles(browser,url):
+    for access,owns in (("public",False),("no_access",False),("member",False),("member",True),("officer",False),("site_admin",False)):
+        s=Scenario(browser,url,SIZES[0],access=access);counts,writes=carrier_fixture(s,owns=owns);p=s.page
+        approved=access in ("member","officer","site_admin")
+        manager=access in ("officer","site_admin")
+        p.goto(url+"/carriers/#carrier-coordination",wait_until="domcontentloaded")
+        carrier_settled(p,"ready" if approved else "restricted")
+        expect(p.locator('#carrier-coordination')).to_be_visible()
+        if approved:
+            expect(p.locator('[data-coord-board]')).to_be_visible()
+            assert p.locator('[data-coord-create]').is_visible()==(owns or manager)
+            assert p.locator('[data-coord-create-note]').is_visible()==(not owns and not manager)
+        else:
+            expect(p.locator('[data-coord-signed-out]')).to_be_visible()
+            expect(p.locator('[data-coord-board]')).not_to_be_visible()
+            expect(p.locator('[data-carrier-coordination]')).to_have_text("—")
+            assert counts["coordination"]==0,counts
+            expect(p.locator('[data-carrier-login="coordination"]')).to_have_attribute("href","/api/auth/login?return=%2Fcarriers%2F%23carrier-coordination")
+        carrier_nav(p,"carrier-management","management")
+        assert p.locator('[data-carrier-register]').is_visible()==approved
+        assert p.locator('[data-dialogue-manage]').is_visible()==(approved and (owns or access=="site_admin"))
+        if not approved:expect(p.locator('[data-carrier-management-gate]')).to_be_visible()
+        carrier_nav(p,"carrier-directory","directory")
+        assert p.locator('[data-carrier-owner-wrap]').is_visible()==approved
+        assert p.locator('[data-squad-carrier-grid] .carrier-edit-btn').count()==(1 if manager else 0)
+        if manager:
+            p.locator('[data-squad-carrier-grid] .carrier-edit-btn').click()
+            expect(p.locator('[data-carrier-delete]')).not_to_be_visible()
+            p.locator('[data-carrier-form] [data-carrier-cancel]:visible').click()
+        if access=="site_admin":
+            carrier_nav(p,"carrier-management","management")
+            p.locator('[data-dialogue-manage]').click()
+            expect(p.locator('[data-dialogue-list]')).to_contain_text("Synthetic welcome line.")
+            p.locator('[data-dialogue-carrier]').select_option("shared:squad")
+            expect(p.locator('[data-dialogue-save]')).to_be_enabled()
+            expect(p.locator('[data-carrier-dialogue-link="published"]')).not_to_be_visible()
+            p.locator('[data-dialogue-editor-shell] .project-editor-head [data-dialogue-cancel]').click()
+        if approved:
+            p.goto(url+"/carriers/?member=other-id",wait_until="domcontentloaded")
+            carrier_settled(p)
+            expect(p.locator('#carrier-directory')).to_be_visible()
+            expect(p.locator('[data-carrier-member-filter]')).to_contain_text("Another CMDR")
+            expect(p.locator('[data-carrier-grid] .carrier-card')).to_have_count(1)
+            expect(p.locator('[data-carrier-scope]')).to_have_text("Carriers in filtered registry")
+            carrier_nav(p,"carrier-management","management")
+            expect(p.locator('[data-carrier-owner-shortcut="mine"]')).to_have_attribute("href","../carriers/?ownership=mine#carrier-directory")
+        assert not writes,writes
+        s.valid();s.close()
+    for registry_failure,coord_failure in ((False,True),(True,False)):
+        s=Scenario(browser,url,SIZES[0],access="member");counts,writes=carrier_fixture(s,registry_failure=registry_failure,coord_failure=coord_failure);p=s.page
+        p.goto(url+"/carriers/",wait_until="domcontentloaded")
+        expect(p.locator('[data-carrier-workspaces]')).to_have_attribute("data-carrier-registry-state","error" if registry_failure else "ready")
+        expect(p.locator('[data-carrier-workspaces]')).to_have_attribute("data-carrier-coord-state","error" if coord_failure else "ready")
+        if registry_failure:
+            expect(p.locator('[data-carrier-count]')).to_have_text("—")
+            expect(p.locator('[data-carrier-coordination]')).to_have_text("3")
+            carrier_nav(p,"carrier-management","management")
+            expect(p.locator('[data-carrier-management-status]')).to_contain_text("Registry unavailable")
+            expect(p.locator('[data-carrier-register]')).not_to_be_visible()
+        else:
+            expect(p.locator('[data-carrier-count]')).to_have_text("9")
+            expect(p.locator('[data-carrier-coordination]')).to_have_text("—")
+            carrier_nav(p,"carrier-coordination","coordination")
+            expect(p.locator('[data-coord-feed-status]')).to_contain_text("Coordination service unavailable")
+            expect(p.locator('[data-coord-signed-out]')).not_to_be_visible()
+            expect(p.locator('[data-coord-board]')).not_to_be_visible()
+        assert not writes,writes
+        s.valid();s.close()
+    print("Carrier Operations: public and denied gates, members with/without carriers, officer/admin privileges, owner-filter routes and independent feed failures.")
+
+def capture_carrier_geometry(browser,url,base_revision,out):
+    results=[]
+    baseline={}
+    if base_revision:
+        baseline={"/carriers/":subprocess.check_output(["git","show",f"{base_revision}:carriers/index.html"],cwd=ROOT),
+                  "/js/carriers.js":subprocess.check_output(["git","show",f"{base_revision}:js/carriers.js"],cwd=ROOT)}
+    for size in SIZES:
+        result={"size":size}
+        if baseline and b'data-carrier-workspaces' not in baseline["/carriers/"]:
+            s=Scenario(browser,url,size,baseline=baseline);counts,writes=carrier_fixture(s);p=s.page
+            p.goto(url+"/carriers/",wait_until="domcontentloaded")
+            expect(p.locator('[data-carrier-count]')).to_have_text("9")
+            expect(p.locator('[data-carrier-coordination]')).to_have_text("3")
+            result["before"]={"height":p.evaluate("document.body.scrollHeight")}
+            s.valid();s.close()
+        s=Scenario(browser,url,size);counts,writes=carrier_fixture(s);p=s.page
+        p.goto(url+"/carriers/",wait_until="domcontentloaded");carrier_settled(p)
+        result["after"]=carrier_geometry(p)
+        assert result["after"]["visible"]==["carrier-overview"] and result["after"]["width"]<=size[0]+2,result
+        assert result["after"]["actionsTop"]<size[1],result
+        if "before" in result:assert result["after"]["height"]<result["before"]["height"]*.8,result
+        s.valid();s.close();results.append(result)
+    (out/"carrier-geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+    print("Carrier Operations geometry:",json.dumps(results,indent=2))
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
@@ -1545,10 +1846,13 @@ def main():
         capture_trade_geometry(browser,url,args.base_revision,args.output)
         verify_mc_roles(browser,url)
         capture_mc_geometry(browser,url,args.base_revision,args.output)
+        verify_carrier_roles(browser,url)
+        capture_carrier_geometry(browser,url,args.base_revision,args.output)
         for size in (SIZES[0],SIZES[-1]):
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
             verify_mc_workspaces(browser,url,size,args.output)
+            verify_carrier_page(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
             verify_crew(browser,url,size,args.output)

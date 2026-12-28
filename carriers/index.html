@@ -4,44 +4,75 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050607"><link rel="icon" href="../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png"><link rel="icon" href="../assets/images/branding/favicon-16x16.png?v=63" sizes="16x16" type="image/png"><link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=63">
   <title>Carriers | The Mongrels</title>
   <meta name="description" content="Mongrel fleet carrier registry and private member coordination board.">
-  <link rel="stylesheet" href="../css/global.css?v=72"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
+  <link rel="stylesheet" href="../css/global.css?v=72"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/carrier-workspaces.css?v=1">
 </head>
 <body class="visual-page page-carriers">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/" aria-current="page">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
-<main>
-  <section class="page-hero carrier-hero hero-flare carriers-flare"><div class="container page-hero-grid"><div><p class="eyebrow">Squadron Logistics Network</p><h1>Carriers</h1><p>Find the Mongrel carrier network, register your own carrier, and coordinate moves, cargo jobs, and project support.</p></div><img class="page-mark" src="../assets/images/branding/mongrels-logo.png" alt=""></div></section>
+<main data-carrier-workspaces data-carrier-registry-state="loading" data-carrier-coord-state="loading">
+  <section class="page-hero carrier-hero hero-flare carriers-flare"><div class="container page-hero-grid"><div><p class="eyebrow">Squadron Logistics Network</p><h1>Carriers</h1><p>Find fleet locations, coordinate cargo and movements, and manage carrier services.</p></div><img class="page-mark" src="../assets/images/branding/mongrels-logo.png" alt=""></div></section>
 
-  <section class="section carrier-summary-section"><div class="container"><div class="carrier-status-strip"><div class="status-item"><span>Registered Carriers</span><strong class="accent" data-carrier-count>0</strong></div><div class="status-item"><span>Locations Reported</span><strong data-carrier-located>0</strong></div><div class="status-item"><span>Active Coordination</span><strong data-carrier-coordination>—</strong></div><div class="status-item"><span>Your Carriers</span><strong data-carrier-mine>—</strong></div></div></div></section>
+  <div class="section-jump-wrap carrier-workspace-bar" data-carrier-nav><div class="container"><nav class="section-jump-nav" aria-label="Carrier workspaces">
+    <a href="#carrier-overview" data-carrier-link="overview">Overview</a><a href="#carrier-directory" data-carrier-link="directory">Directory</a><a href="#carrier-coordination" data-carrier-link="coordination">Coordination</a><a href="#carrier-management" data-carrier-link="management">Management</a><a href="#carrier-help" data-carrier-link="help">Help</a>
+  </nav></div></div>
 
-  <section class="section carrier-squad-section" data-squad-carrier-section hidden><div class="container">
+  <section class="section carrier-summary-section" id="carrier-overview" data-carrier-view="overview"><div class="container">
+    <div class="carrier-dashboard-heading"><h2>Fleet operations</h2><span data-carrier-registry-status role="status">Loading carrier registry…</span></div>
+    <div class="carrier-action-grid">
+      <a class="carrier-action-card carrier-action-directory" href="#carrier-directory"><span>Carrier Directory</span><strong data-carrier-count>—</strong><small data-carrier-scope>Registered carriers</small><p><b data-carrier-located>—</b> locations reported (freshness varies)</p><span class="carrier-action-cta">Find a carrier →</span></a>
+      <a class="carrier-action-card carrier-action-coordination" data-carrier-coord-summary href="#carrier-coordination"><span>Carrier Coordination</span><strong data-carrier-coordination>—</strong><small>Active coordination posts</small><p data-carrier-coord-preview>Checking member coordination…</p><span class="carrier-action-cta">View movements &amp; jobs →</span></a>
+      <a class="carrier-action-card carrier-action-management" href="#carrier-management"><span>Carrier Management</span><strong data-carrier-mine>—</strong><small>Personal carriers in this registry</small><p data-carrier-manage-preview>Registration, owner controls and HUD voice profiles.</p><span class="carrier-action-cta">Manage carriers →</span></a>
+    </div>
+    <article class="carrier-flagship-preview" data-carrier-flagship-preview hidden>
+      <div><span class="eyebrow">Official Squadron Asset</span><h3 data-carrier-flagship-name></h3><p data-carrier-flagship-location></p></div>
+      <a class="btn btn-secondary btn-compact" href="#squad-carrier">View squad carrier →</a>
+    </article>
+    <div class="carrier-logistics-shortcuts"><a href="../member/#logistics-command-center"><strong>Logistics Command Center</strong><small>Find cargo work and compare plans →</small></a><a href="../member/#carrier-staging"><strong>Fleet Carrier Staging</strong><small>Plan loading, transport and unloading →</small></a></div>
+  </div></section>
+
+  <section class="section carrier-squad-section" id="squad-carrier" data-carrier-view="directory" data-squad-carrier-section hidden><div class="container">
     <div class="carrier-section-head carrier-squad-head"><div><p class="eyebrow">Official Squadron Asset</p><h2>Squad Carrier</h2><p>The Regiment of Imperial Mongrels' shared carrier. Operational authority can be delegated to squad leadership without changing squad ownership.</p></div></div>
     <div class="carrier-squad-grid" data-squad-carrier-grid></div>
   </div></section>
 
-  <section class="section carrier-feature-section"><div class="container"><article class="carrier-feature-card"><figure class="carrier-feature-media"><img src="../assets/images/gallery/pneuma-carrier.webp" alt="Fleet carrier Pneuma near a ringed world"></figure><div class="carrier-feature-copy"><p class="eyebrow">Carrier Network</p><h2>Mobile Logistics</h2><p>Fleet carriers support hauling, expeditions, colonization, combat operations, mining, refueling, and squad gatherings. Registering by carrier callsign gives the site a reliable identity to attach live data to later.</p><a class="text-link" href="#carrier-directory">Browse the Registry <span>→</span></a></div></article></div></section>
-
-  <section class="section carrier-directory-section" id="carrier-directory"><div class="container">
-    <div class="carrier-section-head"><div><p class="eyebrow">Carrier Registry</p><h2>Member Carrier Directory</h2><p>Personal/member carriers remain separate from the official squad carrier. Their Fleet Carrier ID is the unique registry key used for live-data matching.</p></div><div class="carrier-head-actions"><button class="btn btn-secondary" type="button" data-dialogue-manage hidden>Dialogue Manager</button><button class="btn btn-primary" type="button" data-carrier-register hidden>Register My Carrier</button></div></div>
-    <aside class="carrier-id-note"><strong>Why the callsign matters</strong><p>Member Fleet Carriers use the six-character ID shown in Elite (for example <code>ABC-123</code>). The official squad carrier uses its squad identifier and is managed separately above.</p></aside>
-    <div class="carrier-toolbar"><label><span>Search</span><input type="search" placeholder="Carrier, callsign, owner, system, role…" data-carrier-search></label><label><span>Role</span><select data-carrier-role><option value="all">All roles</option></select></label><label><span>Status</span><select data-carrier-status><option value="all">All statuses</option><option value="active">Active</option><option value="relocating">Relocating</option><option value="supporting">Supporting</option><option value="maintenance">Maintenance</option><option value="unavailable">Unavailable</option></select></label></div>
-    <div class="carrier-grid" data-carrier-grid></div><div class="carrier-empty" data-carrier-empty hidden><strong>No carrier listings yet.</strong><p>Signed-in Mongrels can register their own carrier above.</p></div>
+  <section class="section carrier-directory-section" id="carrier-directory" data-carrier-view="directory"><div class="container">
+    <div class="carrier-section-head"><div><p class="eyebrow">Carrier Registry</p><h2>Member Carrier Directory</h2><p>Personal/member carriers remain separate from the official squad carrier. Their Fleet Carrier ID is the unique registry key used for live-data matching.</p></div><div class="carrier-head-actions"><a class="btn btn-secondary" href="#squad-carrier" data-carrier-squad-jump hidden>Squad carrier</a><a class="btn btn-primary" href="#carrier-management">Manage carriers</a></div></div>
+    <p class="carrier-directory-status" data-carrier-directory-status role="status">Loading registry…</p>
+    <div class="carrier-toolbar"><label><span>Search</span><input type="search" placeholder="Carrier, callsign, owner, system, role…" data-carrier-search></label><label><span>Role</span><select data-carrier-role><option value="all">All roles</option></select></label><label><span>Status</span><select data-carrier-status><option value="all">All statuses</option><option value="active">Active</option><option value="relocating">Relocating</option><option value="supporting">Supporting</option><option value="maintenance">Maintenance</option><option value="unavailable">Unavailable</option></select></label><label data-carrier-owner-wrap hidden><span>Ownership</span><select data-carrier-owner-filter><option value="all">All member carriers</option><option value="mine">Owned by you</option><option value="editable">Editable by you</option></select></label></div>
+    <div class="carrier-grid" data-carrier-grid></div><div class="carrier-empty" data-carrier-empty hidden><strong>No carriers match this view.</strong><p>Change the filters or open Management to register a carrier.</p></div>
   </div></section>
 
-  <section class="section carrier-coordination-section" id="carrier-coordination"><div class="container">
-    <div class="carrier-section-head"><div><p class="eyebrow">Members Only</p><h2>Carrier Coordination</h2><p>Post planned relocations, loading or unloading jobs, expedition support, tritium requests, and other carrier activity the pack should know about.</p></div><button class="btn btn-primary" type="button" data-coord-create hidden>New Coordination Post</button></div>
-    <div class="carrier-access-card" data-coord-signed-out><strong>Sign in to view carrier coordination.</strong><p>The public directory remains visible, while planned movements and logistics requests stay inside the member network.</p><a class="btn btn-primary" href="/api/auth/login?return=%2Fcarriers%2F">Sign in with Discord</a></div>
+  <section class="section carrier-coordination-section" id="carrier-coordination" data-carrier-view="coordination"><div class="container">
+    <div class="carrier-section-head"><div><p class="eyebrow">Members Only</p><h2>Carrier Coordination</h2><p>Plan relocations, loading and unloading, expedition support and tritium requests.</p></div><button class="btn btn-primary" type="button" data-coord-create hidden>New Coordination Post</button></div>
+    <div class="carrier-access-card" data-coord-feed-status role="status">Loading member coordination…</div>
+    <div class="carrier-access-card" data-coord-signed-out hidden><strong>Sign in to view carrier coordination.</strong><p>The public directory remains visible, while planned movements and logistics requests stay inside the member network.</p><a class="btn btn-primary" data-carrier-login="coordination" href="/api/auth/login?return=%2Fcarriers%2F%23carrier-coordination">Sign in with Discord</a></div>
     <div data-coord-board hidden>
+      <p data-coord-create-note class="carrier-create-note" hidden><span data-coord-create-note-text></span> <a href="#carrier-management">Open Management →</a></p>
       <div class="hauling-planner" aria-label="Hauling planner">
         <div><h3>Hauling planner</h3><p>Estimate full and final partial shiploads for posted cargo. Check in game before committing.</p><small data-hauling-capacity-status role="status">Enter available cargo to estimate shiploads.</small></div>
         <label><span>Available cargo (t)</span><input type="number" min="1" max="100000" step="1" inputmode="numeric" data-hauling-capacity placeholder="e.g. 400"></label>
-        <a href="/trading/#colonization-jobs">Construction hauling</a>
+        <div class="carrier-planner-links"><a href="/trading/#colonization-jobs">Construction hauling →</a><a href="../member/#carrier-staging">Fleet Carrier Staging →</a></div>
       </div>
       <div class="carrier-coord-filters" role="group" aria-label="Carrier coordination filters"><button class="project-filter active" type="button" data-coord-filter="active">Active</button><button class="project-filter" type="button" data-coord-filter="moves">Moves</button><button class="project-filter" type="button" data-coord-filter="cargo">Cargo</button><button class="project-filter" type="button" data-coord-filter="urgent">Urgent</button><button class="project-filter" type="button" data-coord-filter="mine">My Posts</button><button class="project-filter" type="button" data-coord-filter="complete">Completed</button></div>
-      <div class="carrier-coord-grid" data-coord-grid></div><div class="data-empty-state" data-coord-empty hidden><span class="data-empty-icon">◇</span><div><strong>No coordination posts in this view.</strong><p>Create a post when your carrier needs the pack.</p></div></div>
+      <p class="carrier-directory-status" data-carrier-coord-count aria-live="polite"></p>
+      <div class="carrier-coord-grid" data-coord-grid></div><div class="data-empty-state" data-coord-empty hidden><span class="data-empty-icon">◇</span><div><strong>No coordination posts in this view.</strong><p>Change filters or create a post when your carrier needs the pack.</p></div></div>
     </div>
   </div></section>
 
-  <section class="section section-sm"><div class="container"><div class="carrier-info-panel"><div><p class="eyebrow">Live Location Sync</p><h2>Automatic position. Manual intent.</h2><p>Registered callsigns are checked against EDDN-backed EDData when the carrier board loads. Newer telemetry updates the current system automatically; a newer member correction is never overwritten by older telemetry. Planned destinations, departure times, cargo targets, and purpose remain member-entered.</p></div><div class="carrier-info-tags"><span>EDDN / EDData</span><span>Callsign Match</span><span>Freshness</span><span>Manual Fallback</span><span>Departure / ETA</span></div></div></div></section>
+  <section class="section carrier-management-section" id="carrier-management" data-carrier-view="management"><div class="container">
+    <div class="carrier-section-head"><div><p class="eyebrow">Carrier Owners &amp; Leadership</p><h2>Carrier Management</h2><p>Register your carrier, manage authorized registry entries and customize your carrier’s HUD voice profile.</p></div></div>
+    <div class="carrier-access-card" data-carrier-management-status role="status">Checking carrier access…</div>
+    <div class="carrier-access-card" data-carrier-management-gate hidden><strong>Approved squadron membership required.</strong><p>The public carrier directory is available without signing in.</p><a class="btn btn-primary" data-carrier-login="management" href="/api/auth/login?return=%2Fcarriers%2F%23carrier-management">Sign in with Discord</a></div>
+    <div class="carrier-management-grid" data-carrier-management-tools hidden>
+      <article class="carrier-management-card"><h3>Register a carrier</h3><p>Use your six-character Fleet Carrier ID (for example <code>ABC-123</code>) to match location reports.</p><button class="btn btn-primary" type="button" data-carrier-register hidden>Register My Carrier</button></article>
+      <article class="carrier-management-card"><h3>Manage registered carriers</h3><p>Open your listings or carriers the registry confirms you may edit.</p><div class="carrier-management-actions"><a class="btn btn-secondary" href="#carrier-directory" data-carrier-owner-shortcut="mine">My carriers</a><a class="btn btn-secondary" href="#carrier-directory" data-carrier-owner-shortcut="editable">Editable carriers</a><a href="#squad-carrier" data-carrier-squad-jump hidden>Squad carrier →</a></div></article>
+      <article class="carrier-management-card"><h3>Carrier dialogue &amp; voice</h3><p>Manage dialogue lines, ambient announcements and published voice profiles for visiting MongrelHUD commanders.</p><button class="btn btn-primary" type="button" data-dialogue-manage hidden>Dialogue Manager</button><small data-carrier-dialogue-note>Requires an owned carrier or Site Admin access.</small></article>
+    </div>
+    <div class="carrier-logistics-shortcuts"><a href="#carrier-coordination"><strong>Carrier Coordination</strong><small>Post or manage moves and logistics requests →</small></a><a href="#carrier-help"><strong>Registry &amp; telemetry guidance</strong><small>Understand callsigns and freshness →</small></a></div>
+  </div></section>
+
+  <section class="section carrier-feature-section" id="carrier-help" data-carrier-view="help"><div class="container"><article class="carrier-feature-card"><figure class="carrier-feature-media"><img src="../assets/images/gallery/pneuma-carrier.webp" alt="Fleet carrier Pneuma near a ringed world"></figure><div class="carrier-feature-copy"><p class="eyebrow">Carrier Network</p><h2>Mobile Logistics</h2><p>Fleet carriers support hauling, expeditions, colonization, combat operations, mining, refueling, and squad gatherings. The fleet carrier callsign (e.g. ABC-123) identifies a member carrier for telemetry matching. The official squad carrier uses its separate squad identifier.</p><a class="text-link" href="#carrier-directory">Browse the Registry <span>→</span></a></div></article></div></section>
+
+  <section class="section section-sm" data-carrier-view="help"><div class="container"><div class="carrier-info-panel"><div><p class="eyebrow">Live Location Sync</p><h2>Automatic position. Manual intent.</h2><p>Registered callsigns are checked against EDDN-backed EDData when the carrier board loads. Newer telemetry updates the current system automatically; a newer member correction is never overwritten by older telemetry. Planned destinations, departure times, cargo targets, and purpose remain member-entered.</p></div><div class="carrier-info-tags"><span>EDDN / EDData</span><span>Callsign Match</span><span>Freshness</span><span>Manual Fallback</span><span>Departure / ETA</span></div></div></div></section>
 
   <section class="project-editor-shell" data-carrier-editor-shell hidden aria-label="Carrier registration editor"><div class="project-editor-backdrop" data-carrier-cancel></div><form class="project-editor-panel" data-carrier-form><div class="project-editor-head"><div><p class="eyebrow">Carrier Registry</p><h2 data-carrier-form-title>Register My Carrier</h2></div><button class="btn btn-secondary" type="button" data-carrier-cancel>Close</button></div><input type="hidden" data-carrier-id><div class="project-editor-grid">
     <label><span>Carrier Callsign / ID</span><input type="text" maxlength="7" pattern="[A-Za-z0-9]{3}-[A-Za-z0-9]{3}" required data-carrier-callsign placeholder="ABC-123"><small>Required for accuracy. This is the registry identity and cannot be changed after registration.</small></label>
@@ -57,8 +88,10 @@
   </div><div class="project-editor-actions is-standard"><div class="project-editor-danger"><button class="btn btn-secondary" type="button" data-carrier-delete hidden>Delete</button></div><span class="project-editor-status" data-carrier-form-status aria-live="polite"></span><div class="project-editor-primary-actions"><button class="btn btn-secondary" type="button" data-carrier-cancel>Close</button><button class="btn btn-primary" type="submit">Save Carrier</button></div></div></form></section>
 
   <section class="project-editor-shell" data-dialogue-editor-shell hidden aria-label="Carrier dialogue manager"><div class="project-editor-backdrop" data-dialogue-cancel></div><div class="project-editor-panel carrier-dialogue-panel"><div class="project-editor-head"><div><p class="eyebrow">HUD Voice Network</p><h2>Carrier Dialogue Manager</h2><p>Each carrier can combine the Squadron Shared Pool with its own private lines. Carrier owners control only their personal carrier; Site Admin curates the shared pool and squad carrier.</p></div><button class="btn btn-secondary" type="button" data-dialogue-cancel>Close</button></div>
+    <div class="carrier-dialogue-selector"><label><span>Carrier or shared pool</span><select data-dialogue-carrier></select></label></div>
+    <nav class="carrier-dialogue-nav" aria-label="Dialogue manager sections"><button type="button" data-carrier-dialogue-link="library" aria-pressed="true">Dialogue library</button><button type="button" data-carrier-dialogue-link="settings" aria-pressed="false" hidden>Ambient settings</button><button type="button" data-carrier-dialogue-link="published" aria-pressed="false" hidden>Published profile</button></nav>
+    <div data-carrier-dialogue-view="library">
     <div class="carrier-dialogue-toolbar">
-      <label><span>Carrier</span><select data-dialogue-carrier></select></label>
       <label><span>Category</span><select data-dialogue-category>
         <option value="docking.requested">Docking · Request</option><option value="docking.granted">Docking · Granted</option><option value="docking.docked" selected>Docking · Welcome</option><option value="docking.undocked">Docking · Departure</option>
         <option value="carrier.jump_request">Carrier · Jump Scheduled</option><option value="carrier.countdown_10">Carrier · 10 Minute Countdown</option><option value="carrier.countdown_5">Carrier · 5 Minute Countdown</option><option value="carrier.jump_cancelled">Carrier · Jump Cancelled</option><option value="carrier.jump">Carrier · Jump Complete</option><option value="carrier.cooldown_ready">Carrier · Cooldown Ready</option>
@@ -79,7 +112,9 @@
     </div>
     <div class="carrier-dialogue-library-head"><div><h3>Current Pool</h3><p data-dialogue-pool-label>Choose a carrier/category/audience.</p></div><span data-dialogue-count>0 lines</span></div>
     <div class="carrier-dialogue-list" data-dialogue-list></div>
+    </div>
     <div class="carrier-dialogue-ambient-settings" data-dialogue-carrier-settings>
+      <div data-carrier-dialogue-view="settings">
       <div><h3>Carrier Voice Settings</h3><p>Shared Pool applies the centrally curated squad lines to this carrier. Ambient timing is used only while a Commander is walking in the hangar or concourse.</p></div>
       <div class="carrier-dialogue-timing-grid">
         <label data-dialogue-shared-enabled-wrap><span>Squadron Shared Pool</span><select data-dialogue-shared-enabled><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
@@ -90,7 +125,8 @@
         <label><span>Ambient announcements</span><select data-dialogue-ambient-enabled><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
       </div>
       <div class="carrier-dialogue-edit-actions"><button class="btn btn-secondary" type="button" data-dialogue-save-settings>Save Carrier Voice Settings</button></div>
-      <div class="carrier-dialogue-voice-publish" data-dialogue-voice-publish>
+      </div>
+      <div class="carrier-dialogue-voice-publish" data-dialogue-voice-publish data-carrier-dialogue-view="published">
         <h3>Published Carrier Voice Profile</h3>
         <p class="muted">Your carrier's voice preferences and event delays can be used by visiting MongrelHUD commanders. The sound is generated on each visitor's PC; if your chosen voice is missing, their HUD uses an available local fallback. These are separate from locally selected HUD overrides.</p>
         <div class="carrier-dialogue-timing-grid">
@@ -125,6 +161,7 @@
   </div><div class="project-editor-actions is-standard"><div class="project-editor-danger"><button class="btn btn-secondary" type="button" data-coord-delete hidden>Delete</button></div><span class="project-editor-status" data-coord-form-status aria-live="polite"></span><div class="project-editor-primary-actions"><button class="btn btn-secondary" type="button" data-coord-cancel>Close</button><button class="btn btn-primary" type="submit">Save Post</button></div></div></form></section>
 </main>
 <footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div><div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div></div></footer>
-<script src="../js/site.js?v=63"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/carriers.js?v=74"></script><script src="../js/carrier-editor-v2.js?v=2"></script><script src="../js/carrier-permissions-ui.js?v=1"></script>
+<script src="../js/site.js?v=63"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/carriers.js?v=75"></script><script src="../js/carrier-editor-v2.js?v=2"></script><script src="../js/carrier-permissions-ui.js?v=1"></script>
 <script src="../js/mongrel-assistant.js?v=63"></script>
+<script src="../js/carrier-workspaces.js?v=1"></script>
 </body></html>

@@ -128,7 +128,8 @@ def run(browser,origin,width,access="member"):
     expect(cargo).to_contain_text("1,000 t")
     page.locator('[data-coord-filter="complete"]').click()
     expect(page.locator("[data-hauling-result]")).to_have_count(0)
-    board.locator(".hauling-planner a").click()
+    expect(board.locator('.hauling-planner a[href="../member/#carrier-staging"]')).to_be_visible()
+    board.locator('.hauling-planner a[href="/trading/#colonization-jobs"]').click()
     expect(field).to_have_value("1000")
     expect(result).to_contain_text("900 t")
     assert not errors,errors
