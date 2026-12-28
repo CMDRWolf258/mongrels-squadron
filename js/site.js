@@ -388,7 +388,16 @@
       toggle.setAttribute('aria-expanded','false');
       if(restore&&compact.matches)toggle.focus({preventScroll:true});
     };
-    toggle.addEventListener('click',()=>toggle.setAttribute('aria-expanded',String(toggle.getAttribute('aria-expanded')!=='true')));
+    toggle.addEventListener('click',()=>{
+      const expanded=toggle.getAttribute('aria-expanded')!=='true';
+      toggle.setAttribute('aria-expanded',String(expanded));
+      // The first opening can be near the bottom of a tall hero. Bring the
+      // sticky picker into view so the user sees the section choices at once.
+      if(expanded&&compact.matches){
+        const distance=sections.getBoundingClientRect().top-headerHeight();
+        if(distance>1)window.scrollTo({top:window.scrollY+distance,behavior:'instant'});
+      }
+    });
     document.addEventListener('click',event=>{if(!sections.contains(event.target))close();});
     sections.addEventListener('keydown',event=>{if(event.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){event.stopPropagation();close(true);}});
     compact.addEventListener('change',()=>close());

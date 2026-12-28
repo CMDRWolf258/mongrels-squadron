@@ -74,7 +74,7 @@ a.command-card:focus-visible{outline:2px solid var(--command-primary);outline-of
   .command-guide-toggle[aria-expanded="true"]::after{transform:rotate(180deg)}
   .command-guide-sections>.container{display:none;position:absolute;top:100%;left:0;right:0;width:100%;max-width:none;max-height:min(58dvh,430px);overflow:auto;overscroll-behavior:contain;padding:10px 16px 14px;background:#101e27;border-bottom:1px solid #41626e;box-shadow:0 15px 30px #0009;gap:6px}
   .command-guide-toggle[aria-expanded="true"]+.container{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .command-guide-sections a{display:flex;align-items:center;min-width:0;min-height:44px;padding:9px 10px;border-radius:7px;font-size:.78rem;letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
+  .command-guide-sections a{display:flex;align-items:center;min-width:0;min-height:44px;padding:9px 10px;border-radius:7px;font-size:.9rem;font-weight:650;letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
 }
 @media(max-width:520px){
   .page-guides .guide-hub-card{min-height:0;padding:18px}

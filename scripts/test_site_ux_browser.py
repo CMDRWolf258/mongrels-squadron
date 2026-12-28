@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urljoin
 import json
 import re
 import subprocess
@@ -63,7 +63,11 @@ def pages():
     for name in names:
         if name!="index.html" and not name.endswith("/index.html"): continue
         src=(ROOT/name).read_text(encoding="utf-8",errors="replace")
-        if "site.js" in src and re.search(r"<main(?:\s|>)",src,re.I) and re.search(r"\bdata-nav(?:\s|>|=)",src):
+        # The repository also contains an independent, historical starter shell
+        # under mongrels-squadron-site/ with its own js/site.js (not the shared UI).
+        scripts=re.findall(r"""<script\b[^>]*\bsrc=["']([^"']+)["']""",src,re.I)
+        shared=any(urlparse(urljoin("/"+name,script)).path=="/js/site.js" for script in scripts)
+        if shared and re.search(r"<main(?:\s|>)",src,re.I) and re.search(r"\bdata-nav(?:\s|>|=)",src):
             paths.append("/"+name.removesuffix("index.html"))
     assert len(paths)>=30,paths
     return sorted(paths)
@@ -134,6 +138,7 @@ def sweep(browser,url,paths):
         s=Scenario(browser,url,(w,h))
         for path in subset:
             s.errors.clear()
+            print(f"Audit {w}px {path}",flush=True)
             p=s.go(path)
             dims=p.evaluate(GEOMETRY)
             rows.append({"path":path,"width":w,**dims,"pageErrors":list(s.errors)})
@@ -143,6 +148,9 @@ def sweep(browser,url,paths):
             assert not dims["assistantFloat"] and not dims["assistantOpen"],(path,w,dims)
             if path in ("/","/guides/") and w in (390,1366,5120):
                 p.screenshot(path=str(OUT/f"{path.strip('/') or 'home'}-{w}.png"),animations="disabled")
+                if path=="/guides/" and w!=5120:
+                    p.locator(".guide-hub-grid").first.evaluate("e=>window.scrollTo(0,e.getBoundingClientRect().top+window.scrollY-160)")
+                    p.screenshot(path=str(OUT/f"guide-cards-{w}.png"),animations="disabled")
         s.finish()
     return rows
 
@@ -187,6 +195,7 @@ def test_guide(browser,url):
             toggle.click()
             expect(target).to_be_visible()
             expect(toggle).to_have_attribute("aria-expanded","true")
+            p.wait_for_function("() => document.querySelector('.guide-shortcuts').getBoundingClientRect().top <= document.querySelector('.site-header').getBoundingClientRect().bottom+3")
             if w in (390,820):
                 p.screenshot(path=str(OUT/f"guide-picker-{w}.png"),animations="disabled")
             p.keyboard.press("Escape")
