@@ -79,6 +79,31 @@ main[data-mc-workspaces] .mc-watch-limit a { color:inherit; text-decoration:unde
   main[data-mc-workspaces] .mc-footprint > * { padding:10px 12px; }
   main[data-mc-workspaces] .mc-footprint > :nth-child(2) { border-right:0; }
   main[data-mc-workspaces] .mc-footprint > :last-child { grid-column:1/-1; border-top:1px solid var(--line); }
+  main[data-mc-workspaces] [data-mc-view] .section-heading { gap:8px; margin-bottom:16px; }
+  main[data-mc-workspaces] [data-mc-view] .section-heading h2 { font-size:clamp(1.45rem,6vw,1.8rem); }
+  main[data-mc-workspaces] [data-mc-view] .section-heading p:not(.eyebrow) { font-size:.83rem; line-height:1.45; }
+  main[data-mc-workspaces] .mc-systems-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+  main[data-mc-workspaces] .mc-systems-toolbar .systems-search,
+  main[data-mc-workspaces] .mc-systems-toolbar .systems-update { grid-column:1/-1; }
+  main[data-mc-workspaces] .mc-systems-toolbar label { min-width:0; }
+  main[data-mc-workspaces] .mc-systems-toolbar label>span { margin-bottom:4px; }
+  main[data-mc-workspaces] .mc-systems-toolbar input,
+  main[data-mc-workspaces] .mc-systems-toolbar select { padding-inline:9px; }
+  main[data-mc-workspaces] .mc-systems-toolbar .systems-update { display:flex; align-items:center; gap:8px; padding:3px 0; min-width:0; }
+  main[data-mc-workspaces] .mc-systems-toolbar .systems-update>span { margin:0; }
+  main[data-mc-workspaces] .systems-list-meta { gap:7px; margin-block:8px; }
+  main[data-mc-workspaces] .systems-list-controls { flex-direction:row; align-items:center; gap:7px; }
+  main[data-mc-workspaces] .systems-page-size { display:flex; align-items:center; gap:6px; }
+  main[data-mc-workspaces] .systems-page-size select { width:auto; padding:0 10px 0 6px; }
+  main[data-mc-workspaces] .systems-pagination { flex:1 1 100%; }
+  main[data-mc-workspaces] .systems-pagination .btn { min-height:40px; flex:0 1 auto; padding-inline:12px; }
+  main[data-mc-workspaces] .systems-pagination span { flex:1; }
+  main[data-mc-workspaces] .priority-system-card { padding:16px; }
+  main[data-mc-workspaces] .priority-system-card>.operation-system-name { margin:12px 0; }
+  main[data-mc-workspaces] .priority-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  main[data-mc-workspaces] .priority-metrics>div:first-child { grid-column:1/-1; }
+  main[data-mc-workspaces] .priority-metrics>div { padding:10px; }
+  main[data-mc-workspaces] .bgs-watch-card { padding:15px; }
   /* Preserve table elements, actual data, copy controls, and all six fields
      while rendering narrow screens as readable, labeled system records. */
   main[data-mc-workspaces] .systems-table-wrap { background:transparent; border:0; overflow:visible; }
