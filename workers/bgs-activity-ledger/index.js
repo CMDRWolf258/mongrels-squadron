@@ -1,6 +1,7 @@
 // Local qualification only. No wrangler config or production binding, no
 // web-accessible endpoints, no automatic delivery or source integration.
 import {BgsActivityLedger,BgsActivityOutbox,MAX_LEDGER_BATCH_BYTES} from '../../lib/bgs-evidence-activity-ledger.js';
+import {activityArchiveCheckpoint,activityArchivePage} from '../../lib/bgs-evidence-activity-archive.js';
 const response=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no-store'}});
 async function body(request){
   const reader=request.body?.getReader();if(!reader)throw new TypeError('ledger-body-required');
@@ -17,7 +18,7 @@ async function handle(request,routes){
 }
 export class BgsActivityLedgerNamespace {
   constructor(ctx){this.ledger=new BgsActivityLedger(ctx.storage);}
-  fetch(request){return handle(request,{'/record':v=>this.ledger.record(v),'/history':v=>this.ledger.history(v),'/inventory':()=>this.ledger.inventory()});}
+  fetch(request){return handle(request,{'/record':v=>this.ledger.record(v),'/history':v=>this.ledger.history(v),'/inventory':()=>this.ledger.inventory(),'/archive-checkpoint':()=>activityArchiveCheckpoint(this.ledger.sql),'/archive-page':v=>activityArchivePage(this.ledger.sql,v)});}
 }
 export class BgsActivityOutboxNamespace {
   constructor(ctx){this.outbox=new BgsActivityOutbox(ctx.storage);}
