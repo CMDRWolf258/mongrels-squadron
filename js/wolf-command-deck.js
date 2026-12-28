@@ -56,6 +56,9 @@
   function prepare(section,def){
     if(prepared.has(section))return;
     prepared.add(section);
+    // A legacy module inserts Health immediately after the summary, ahead
+    // of navigation. Preserve the existing node but keep every pane below it.
+    if(section.compareDocumentPosition(stations)&Node.DOCUMENT_POSITION_FOLLOWING)pending.after(section);
     sectionVisibility.observe(section,{attributes:true,attributeFilter:['hidden']});
     section.dataset.wolfDeckPane=def.id;
     if(!document.getElementById(def.id))section.id=def.id;

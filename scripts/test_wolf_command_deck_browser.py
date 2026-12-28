@@ -134,6 +134,9 @@ class Scenario:
         want=set(PANE_IDS["command"]) if group=="command" else {pane}
         found=set(self.page.locator("[data-wolf-deck-pane]:visible").evaluate_all("(nodes)=>nodes.map(node=>node.dataset.wolfDeckPane)"))
         assert found==want,(pane,want,found)
+        for key in found:
+            section=self.page.locator(f'[data-wolf-deck-pane="{key}"]')
+            assert section.evaluate("(node)=>Boolean(document.querySelector('[data-wolf-deck-stations]').compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING)"),key
         expect(self.page.locator(f'[data-deck-group="{group}"]')).to_have_attribute("aria-current","page")
     def go(self,group,pane):
         self.act(f'[data-deck-group="{group}"]')

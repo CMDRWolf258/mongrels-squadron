@@ -168,3 +168,39 @@
   .wolf-deck-ready input:not([type="checkbox"]):not([type="radio"]),.wolf-deck-ready select,.wolf-deck-ready textarea{font-size:16px}
   .wolf-deck-ready .wolf-system-card>summary,.wolf-deck-ready .wolf-section>summary{min-height:44px}
 }
+
+/* The board is an operational view, not a second landing page. Keep the
+   same data and 44px controls while getting actual systems above the fold. */
+.wolf-deck-ready .wolf-systems-section>.container>.section-heading{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;margin-bottom:6px
+}
+.wolf-deck-ready .wolf-systems-section .section-heading h2{
+  font-size:clamp(1.25rem,2.2vw,1.7rem);line-height:1.18;letter-spacing:.025em;
+  background:none;-webkit-text-fill-color:#e8f3f6;margin:0;color:#e8f3f6
+}
+.wolf-deck-ready .wolf-systems-section .section-heading .eyebrow{display:none}
+.wolf-deck-ready .wolf-systems-section .section-heading>p{
+  font-size:.8rem;line-height:1.38;margin:0;max-width:68ch
+}
+.wolf-deck-ready .wolf-list-options{margin:5px 0;gap:8px}
+.wolf-deck-ready .wolf-list-options label{padding:7px 10px;min-height:44px}
+.wolf-deck-ready .wolf-list-options small{font-size:.72rem;line-height:1.3}
+.wolf-deck-ready .wolf-system-list-meta{margin:7px 0}
+@media(min-width:721px){
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]){padding-top:12px;gap:9px}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-deck-masthead{padding:9px 13px;margin-bottom:7px}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-deck-identity>img{width:44px;height:44px}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-deck-identity h1{font-size:clamp(1.35rem,2.5vw,1.75rem)}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-summary-section .wolf-summary-grid article{min-height:70px;padding:8px 10px}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-deck-kpi-link>a{padding:8px 10px}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-summary-section .wolf-summary-grid strong{font-size:1.2rem}
+  .wolf-deck-ready:not([data-wolf-deck-group="command"]) .wolf-summary-section .wolf-summary-grid [data-summary-updated]{font-size:1rem;line-height:1.2}
+}
+@media(min-width:1020px){
+  .wolf-deck-ready .wolf-toolbar{grid-template-columns:minmax(150px,1.12fr) minmax(120px,1fr) minmax(160px,1.1fr) minmax(108px,.68fr) minmax(160px,1fr);align-items:stretch}
+  .wolf-deck-ready .wolf-toolbar .wolf-source-note{grid-column:auto;padding:7px 10px;min-height:0;min-width:0;overflow-wrap:anywhere}
+  .wolf-deck-ready .wolf-toolbar .wolf-source-note small{font-size:.71rem;line-height:1.3}
+}
+@media(max-width:720px){
+  .wolf-deck-ready .wolf-systems-section>.container>.section-heading{align-items:flex-start;flex-direction:column;gap:6px}
+}
