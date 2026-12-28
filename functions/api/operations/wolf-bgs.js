@@ -3,7 +3,7 @@ import { configuredTicksElapsed, nextConfiguredTickAfter, resolveSystemWorkCycle
 import { validatedConflictRows } from '../../../lib/bgs-conflict-validation.js';
 import { inspectLegacyBoard, ESTIMATE_RULES } from '../../../lib/wolf-bgs-estimation.js';
 import { validatePair } from '../../../lib/bgs-snapshot-store.js';
-import { EVIDENCE_SOURCE, evidenceClock, vaultBoardObservation } from '../../../lib/bgs-evidence.js';
+import { EVIDENCE_SOURCE, evidenceClock, vaultBoardObservation, vaultBoardIdentity } from '../../../lib/bgs-evidence.js';
 import { systemSecurityDisplay } from '../../../lib/system-security.js';
 
 const CONTROL_KV_KEY = 'wolf-bgs-control-v1';
@@ -389,15 +389,17 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
   }catch{/* Keep strict reference evaluation independent from the fallback. */}
   const counts=new Map();
   for(const row of externalByName.values()){
-    const proof=vaultBoardObservation(row);
-    for(const identity of [row.systemId&&'id:'+String(row.systemId).toLowerCase(),proof.systemAddress&&'address:'+proof.systemAddress])
+    const address=vaultBoardIdentity(row);
+    for(const identity of [row.systemId&&'id:'+String(row.systemId).toLowerCase(),address&&'address:'+address])
       if(identity)counts.set(identity,(counts.get(identity)||0)+1);
   }
   for (const system of payload.systems) {
     const key=norm(system.name), external=externalByName.get(key), scout=scoutByName.get(key);
     const externalRows=normalizeExternalFactions(external?.factions);
-    const proof=vaultBoardObservation(external);
-    const uniqueIdentity=proof.qualified&&counts.get('id:'+String(external.systemId).toLowerCase())===1&&counts.get('address:'+proof.systemAddress)===1;
+    const proof=vaultBoardObservation(external),address=vaultBoardIdentity(external);
+    const uniqueClaim=counts.get('id:'+String(external?.systemId).toLowerCase())===1&&
+      (external?.identityEvidence==null||!!address)&&(!address||counts.get('address:'+address)===1);
+    const uniqueIdentity=proof.qualified&&uniqueClaim&&counts.get('address:'+proof.systemAddress)===1;
     const externalClock=boardPairCoherent&&uniqueIdentity&&boards.syncOk===true&&proof.clock.utc<=bClock.utc?proof.clock:null;
     const scoutClock=evidenceClock(scout?.updatedAt);
     const scoutTime=scoutClock?.utc||null;
@@ -420,7 +422,7 @@ export async function readWolfBgsPlanningBoard(request, env, session, now) {
       (source==='scout'&&externalClock.utc>directClock.utc||source==='external'&&directClock.utc>externalClock.utc);
     const estimateBoard=source==='external'&&!externalClock?inspectLegacyBoard({
       presence:presenceByName.get(key),board:external,systemName:system.name,
-      uniqueProviderId:counts.get('id:'+String(external?.systemId).toLowerCase())===1,
+      uniqueProviderId:uniqueClaim,
       pairUsable:estimatePairUsable,retrievedAt:boards.generatedAt,nowMs:now.getTime(),
       independentDisagreement:!!directClock&&now.getTime()-directClock.ms<=ESTIMATE_RULES.maxRevisionSignalHours*3600000&&
         signature(externalRows)!==signature(scoutRows),

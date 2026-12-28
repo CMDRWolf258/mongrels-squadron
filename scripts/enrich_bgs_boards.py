@@ -583,7 +583,7 @@ def build_board_query(batch: list[dict[str, Any]], metadata: bool | str = True) 
                 recoveringStates
                 updatedAt
                 faction {{ name }}
-                {"system { id name systemAddress factionsObservedAt }" if metadata is True else ""}
+                {"system { id name systemAddress factionsObservedAt }" if metadata is True else "system { id name systemAddress }" if metadata == "identity" else ""}
               }}
               {"totalCount pageInfo { hasNextPage }" if metadata else ""}
             }}"""
@@ -641,7 +641,9 @@ def schema_hint_mode(live: dict) -> str:
         available = hint.get("available", {})
         if set(available) != set(keys) or any(type(available[k]) is not bool for k in keys):
             return "probe"
-        mode = "enhanced" if all(available.values()) else "connection" if available[keys[0]] and available[keys[1]] else "legacy"
+        complete = available[keys[0]] and available[keys[1]]
+        identity = complete and all(available[k] for k in keys[2:5])
+        mode = "enhanced" if all(available.values()) else "identity" if identity else "connection" if complete else "legacy"
         print("VAULT BOARD SCHEMA MODE: " + mode + "; unsupported: " + ", ".join(k for k in keys if not available[k]), flush=True)
         return mode
     except (OSError, ValueError, TypeError, AttributeError):
@@ -703,6 +705,13 @@ def board_observation_metadata(item: dict, connection: Any, nodes: list, faction
     if not exact_address(address):
         proof["reason"] = "address-not-exact"
         return out
+    if enabled == "identity":
+        # Exact same-query identity, NOT an observation time. Keep the strict
+        # top-level address/clock fields null so older consumers cannot promote it.
+        out["identityEvidence"] = {"contract": "vault-board-identity-v1", "status": "verified",
+            "systemId": expected_id, "name": item["name"], "systemAddress": address, "nodeCount": len(nodes)}
+        proof["reason"] = "observation-clock-unqualified"
+        return out
     if not explicit_observation_clock(clock):
         proof["reason"] = "observation-clock-unqualified"
         return out
@@ -713,7 +722,7 @@ def board_observation_metadata(item: dict, connection: Any, nodes: list, faction
 
 def fetch_board_batch(batch: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     global BOARD_METADATA_MODE
-    enhanced = "connection" if BOARD_METADATA_MODE == "connection" else BOARD_METADATA_MODE != "legacy"
+    enhanced = BOARD_METADATA_MODE if BOARD_METADATA_MODE in ("identity", "connection") else BOARD_METADATA_MODE != "legacy"
     query, variables = build_board_query(batch, enhanced)
     try:
         data = gql(query, variables)
@@ -889,7 +898,7 @@ def main() -> int:
             previous = next((value for name, value in previous_systems.items() if norm(name) == key), None)
         if isinstance(previous, dict) and previous.get("factions"):
             retained = dict(previous)
-            retained.update({"name": display_name, "ok": False, "stale": True, "lastAttemptAt": now_iso, "systemAddress": None, "factionsObservedAt": None, "observationEvidence": {"contract": "vault-board-v1", "status": "held", "connectionComplete": False, "reason": "board-retained-after-failure"}})
+            retained.update({"name": display_name, "ok": False, "stale": True, "lastAttemptAt": now_iso, "systemAddress": None, "factionsObservedAt": None, "identityEvidence": None, "observationEvidence": {"contract": "vault-board-v1", "status": "held", "connectionComplete": False, "reason": "board-retained-after-failure"}})
             if conflict_sync_ok:
                 retained["conflict"] = conflict_rows.get(key)
                 retained["conflictStale"] = False
@@ -943,7 +952,23 @@ def main() -> int:
             proof = board.get("observationEvidence") or {}
             reason = "qualified" if board.get("ok") and not board.get("stale") and proof.get("status") == "qualified" else (proof.get("reason") or "board-unqualified")
             coverage[reason] = coverage.get(reason, 0) + 1
-        print("BGS OBSERVATION CONTRACT: " + json.dumps({"systems": len(merged), "mode": BOARD_METADATA_MODE, "coverage": coverage}, sort_keys=True), flush=True)
+        # Separate usable identity coverage from observation coverage, and
+        # never count duplicate exact address or provider-ID claims as usable.
+        claims = []
+        for board in merged.values():
+            if board.get("ok") is not True or board.get("stale") is not False:
+                continue
+            identity = board.get("identityEvidence") or {}
+            addr = board.get("systemAddress") if (board.get("observationEvidence") or {}).get("status") == "qualified" else identity.get("systemAddress") if identity.get("status") == "verified" else None
+            if exact_address(addr):
+                claims.append((str(board.get("systemId", "")).lower(), addr))
+        from collections import Counter
+        ids = Counter(i for i, _ in claims)
+        addresses = Counter(a for _, a in claims)
+        usable = sum(ids[i] == 1 and addresses[a] == 1 for i, a in claims)
+        print("BGS OBSERVATION CONTRACT: " + json.dumps({"systems": len(merged), "mode": BOARD_METADATA_MODE,
+            "coverage": coverage, "identityCoverage": {"uniqueExact": usable, "duplicateClaims": len(claims) - usable,
+                "unavailable": len(merged) - len(claims)}}, sort_keys=True), flush=True)
     except Exception:
         print("BGS OBSERVATION CONTRACT statistics unavailable", flush=True)
     try:

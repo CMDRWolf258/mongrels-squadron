@@ -291,6 +291,22 @@ try{
   assert.equal(discrepancy.status,'blocked');assert.ok(discrepancy.estimate.reasons.includes('estimate-presence-board-disagreement'));
   native.factions[0].influence=originalInfluence;native.factions[1].influence=70;
   native.observationEvidence=savedProof;
+  // A verified same-query address alone must not become a reference observation.
+  const oldAddress=native.systemAddress,oldClock=native.factionsObservedAt;
+  native.systemAddress=null;native.factionsObservedAt=null;
+  native.observationEvidence={...savedProof,status:'held',reason:'observation-clock-unqualified'};
+  native.identityEvidence={contract:'vault-board-identity-v1',status:'verified',systemId:native.systemId,name:native.name,systemAddress:oldAddress,nodeCount:2};
+  const withIdentity=(await (await onRequest({request:req(owner),env})).json()).systems.find(r=>r.system==='Fixture 42');
+  assert.equal(withIdentity.status,'estimated');assert.equal(withIdentity.referenceTaskCount,0);assert.equal(withIdentity.observation.reportedAt,null);
+  native.identityEvidence.systemAddress=boards.systems['Fixture 0'].systemAddress;
+  const colliding=(await (await onRequest({request:req(owner),env})).json()).systems;
+  assert.equal(colliding.find(r=>r.system==='Fixture 42').status,'blocked');
+  assert(colliding.find(r=>r.system==='Fixture 42').estimate.reasons.includes('estimate-identity-unqualified'));
+  assert.equal(colliding.find(r=>r.system==='Fixture 0').referenceTaskCount,0);
+  native.identityEvidence.systemAddress=1000;
+  const invalidIdentity=(await (await onRequest({request:req(owner),env})).json()).systems.find(r=>r.system==='Fixture 42');
+  assert.equal(invalidIdentity.status,'blocked');assert(invalidIdentity.estimate.reasons.includes('estimate-identity-unqualified'));
+  delete native.identityEvidence;native.systemAddress=oldAddress;native.factionsObservedAt=oldClock;native.observationEvidence=savedProof;
   // Same-time, cross-source disagreement cannot become qualified work.
   documents['wolf-bgs-scout-snapshots-v1'].systems['Fixture 42']={system:'Fixture 42',systemFaction:{name:MONGREL},updatedAt:reportTime,factions:[{name:MONGREL,influence:35,state:'None'},{name:'Other',influence:65,state:'None'}]};
   const conflicting=await (await onRequest({request:req(owner),env})).json();
