@@ -231,8 +231,9 @@ def board_metadata_capabilities(schema: Schema) -> dict[str, Any]:
         "system.factionsObservedAt": scalar(system, "factionsObservedAt"),
     }
     completeness = available["totalCount"] and available["pageInfo.hasNextPage"]
+    identity = completeness and all(available[k] for k in ("system.id", "system.name", "system.systemAddress"))
     return {"contract": "vault-board-schema-v1", "available": available,
-            "mode": "enhanced" if all(available.values()) else "connection" if completeness else "legacy"}
+            "mode": "enhanced" if all(available.values()) else "identity" if identity else "connection" if completeness else "legacy"}
 
 
 def write_board_schema_hint(schema: Schema, generation: str) -> None:
