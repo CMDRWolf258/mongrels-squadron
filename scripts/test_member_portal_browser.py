@@ -1669,6 +1669,7 @@ def verify_carrier_page(browser,url,size,out):
     p.locator('[data-coord-filter="cargo"]').click()
     expect(p.locator('[data-coord-grid] .carrier-coord-card')).to_have_count(2)
     p.locator('[data-coord-grid] .carrier-coord-card').first.locator('.coord-edit-btn').click()
+    expect(p.locator('[data-coord-status]')).to_have_value("loading")
     expect(p.locator('[data-coord-departure]')).to_have_value("2027-01-01T02:00")
     expect(p.locator('[data-coord-eta]')).to_have_value("2027-01-01T03:00")
     p.locator('[data-coord-form] .project-editor-head [data-coord-cancel]').click()
@@ -1793,7 +1794,7 @@ def verify_carrier_roles(browser,url):
             expect(p.locator('[data-carrier-count]')).to_have_text("9")
             expect(p.locator('[data-carrier-coordination]')).to_have_text("—")
             carrier_nav(p,"carrier-coordination","coordination")
-            expect(p.locator('[data-coord-status]')).to_contain_text("Coordination service unavailable")
+            expect(p.locator('[data-coord-feed-status]')).to_contain_text("Coordination service unavailable")
             expect(p.locator('[data-coord-signed-out]')).not_to_be_visible()
             expect(p.locator('[data-coord-board]')).not_to_be_visible()
         assert not writes,writes
