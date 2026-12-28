@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {prepareEvidenceCapture,evidenceClock,compareEvidenceReports,MAX_SYSTEMS} from '../lib/bgs-evidence.js';
+import {prepareEvidenceCapture,evidenceClock,compareEvidenceReports,MAX_SYSTEMS,vaultBoardIdentity,vaultBoardObservation,vaultBoardCoverage} from '../lib/bgs-evidence.js';
 import {BgsEvidenceStore,EvidenceCapacityError} from '../lib/bgs-evidence-store.js';
 import {iso,ID,syntheticPair} from './bgs-evidence-fixture.mjs';
 
@@ -113,6 +113,54 @@ for(const [name,mutate,reason,rejected] of [
   const p=pair(now-10000,now-20000);mutate(p);const r=(await cap(p)).rows[0];
   assert(r.baseReasons.includes(reason),name+': '+r.baseReasons);assert.equal(r.report===null,rejected,name);
 }
+// Same-query board identity may qualify without a dedicated observation
+// timestamp. Retain exact uint64 as text without admitting the report.
+function identityOnly(board){
+  const address=board.systemAddress;
+  board.identityEvidence={contract:'vault-board-identity-v1',status:'verified',systemId:board.systemId,name:board.name,systemAddress:address,nodeCount:board.factionCount};
+  board.systemAddress=null;board.factionsObservedAt=null;
+  board.observationEvidence={...board.observationEvidence,status:'held',reason:'observation-clock-unqualified'};
+}
+const materialized=pair(now-1000,now-2000,0,2);
+Object.values(materialized.boards.systems).forEach(identityOnly);
+const legacy=materialized.boards.systems['Synthetic 0'];
+assert.equal(vaultBoardIdentity(legacy),'10000000000000000');
+assert(vaultBoardCoverage(legacy));
+assert.equal(vaultBoardObservation(legacy).qualified,false);
+assert.equal(vaultBoardObservation(legacy).clock,null);
+const weakerCapture=await cap(materialized);
+assert.equal(weakerCapture.rows[0].report.systemAddress,'10000000000000000');
+assert.equal(weakerCapture.rows[0].report.clockBasis,'legacy-materialized-revision');
+assert(weakerCapture.rows[0].baseReasons.includes('provider-observation-clock-unavailable'));
+assert(!weakerCapture.rows[0].baseReasons.includes('frontier-address-unverified'));
+assert(!weakerCapture.rows[0].baseReasons.includes('provider-connection-coverage-unverified'));
+const weakerStore=new BgsEvidenceStore(realStorage());
+const weakReceipt=weakerStore.record(weakerCapture);
+assert.equal(weakReceipt.totals.held,2);assert.equal(weakReceipt.totals.admitted,0);
+assert.equal(weakerStore.history({systemId:ID(0)}).observations[0].comparisonEligible,false);
+assert.equal(weakerStore.history({systemId:ID(0)}).observations[0].systemAddress,'10000000000000000');
+assert(weakerStore.record(weakerCapture).unchanged);
+for(const mutate of [
+    board=>board.identityEvidence.systemAddress=10000000000000000,
+    board=>board.identityEvidence.nodeCount=3,
+    board=>board.identityEvidence.name='Wrong',
+    board=>board.identityEvidence.systemId=ID(1),
+    board=>board.observationEvidence.connectionComplete=false,
+    board=>board.observationEvidence.totalCount=3,
+    board=>board.factionsObservedAt=iso(now-2000),
+    board=>board.stale=true,
+]){
+  const invalid=structuredClone(materialized);const bad=invalid.boards.systems['Synthetic 0'];mutate(bad);
+  assert.equal(vaultBoardIdentity(bad),null);
+  assert.equal((await cap(invalid)).rows.find(r=>r.name==='Synthetic 0').report,null);
+}
+const duplicate=structuredClone(materialized);
+duplicate.boards.systems['Synthetic 1'].identityEvidence.systemAddress=legacy.identityEvidence.systemAddress;
+assert((await cap(duplicate)).rows.every(r=>r.report===null));
+const mixedIdentity=pair(now-1000,now-2000,0,2);
+identityOnly(mixedIdentity.boards.systems['Synthetic 0']);
+mixedIdentity.boards.systems['Synthetic 0'].identityEvidence.systemAddress=mixedIdentity.boards.systems['Synthetic 1'].systemAddress;
+assert((await cap(mixedIdentity)).rows.every(r=>r.report===null));
 // Materialized revision clocks can legitimately be old, mixed or naive;
 // only an explicit provider observation clock plus exact address qualifies.
 const mixed=pair(now-10000,now-20000);
