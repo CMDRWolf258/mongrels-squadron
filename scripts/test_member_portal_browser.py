@@ -92,7 +92,9 @@ class Scenario:
         self.page=browser.new_page(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce")
         self.calls=Counter();self.methods=[];self.held={};self.errors=[];self.access=access
         self.modes=dict(modes or {});self.data=fixtures(access,onboarding);self.callback=callback
+        self.context=self.page.context
         self.page.on("pageerror",lambda error:self.errors.append(str(error)))
+        self.context.on("page",lambda page:page.on("pageerror",lambda error:self.errors.append(str(error))))
         if clock:self.page.clock.install()
         origin=urlparse(url).netloc
         def handle(route):
@@ -122,7 +124,8 @@ class Scenario:
                 route.fulfill(json=self.data[path]);return
             if path=="/api/assistant":route.fulfill(json={"ok":True});return
             route.fulfill(status=404,json={"ok":False,"error":"not_in_fixture"})
-        self.page.route("**/*",handle)
+        # Context routing also catches the very first request in new-tab handoffs.
+        self.context.route("**/*",handle)
         suffix="?login=success#member-connections" if callback else ""
         self.page.goto(url+"/member/"+suffix,wait_until="domcontentloaded")
     def release(self,path):
@@ -131,7 +134,7 @@ class Scenario:
     def valid(self):
         assert not self.errors,self.errors
         assert all(method=="GET" for method,_ in self.methods),self.methods
-    def close(self):self.page.close()
+    def close(self):self.context.close()
 
 def visible(page,selector):return page.locator(selector).is_visible()
 
@@ -209,6 +212,25 @@ def verify_logistics(browser,url,size,out):
     assert s.calls[FEEDS["colonization"]]==0,s.calls
     section=p.locator("#logistics-command-center")
     carrier=p.locator("#carrier-coordination");trade=p.locator("#traders-outpost");colony=p.locator("#logistics-colonization")
+    workflow=section.locator("[data-logistics-workflow]")
+    expect(workflow).to_be_visible()
+    expect(p.locator(".member-workspace-nav").get_by_text("Operations",exact=True)).to_have_count(1)
+    for target in ("#logistics-colonization","#carrier-coordination","#traders-outpost","#wing-mining-planner","#multi-commodity-operation","#carrier-staging","#crew-workload-planner"):
+        expect(workflow.locator(f'a[href="{target}"]')).to_have_count(1)
+    expect(workflow.locator('a[href="../trading/#commodity-search"]')).to_have_attribute("target","_blank")
+    for board in (carrier,trade,colony):
+        expect(board.locator(".logistics-lane-actions a")).to_have_attribute("target","_blank")
+        expect(board.locator(".logistics-lane-actions a")).to_have_attribute("rel","noopener")
+    before_nav=s.calls.copy()
+    workflow.locator('a[href="#multi-commodity-operation"]').click()
+    op=p.locator("#multi-commodity-operation")
+    expect(op).to_have_attribute("open","")
+    op.locator(".logistics-panel-links a[href='#logistics-command-center']").click()
+    assert p.evaluate("location.hash")=="#logistics-command-center"
+    assert s.calls==before_nav
+    op.locator("summary").click()
+    assert workflow.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    workflow.screenshot(path=str(out/f"logistics-workflow-{size[0]}.png"),animations="disabled")
     expect(carrier).to_contain_text("Synthetic carrier")
     expect(carrier).to_contain_text("Urgent")
     expect(carrier).not_to_contain_text("Archived carrier")
@@ -282,7 +304,7 @@ def verify_wing_mining(browser,url,size,out):
     p=s.page;settled(s)
     portal=p.locator("#logistics-command-center")
     portal.locator("[data-hauling-capacity]").fill("1234")
-    p.locator('.member-workspace-nav a[href="#wing-mining-planner"]').click()
+    p.locator('[data-logistics-workflow] a[href="#wing-mining-planner"]').click()
     wing=p.locator("#wing-mining-planner")
     expect(wing).to_have_attribute("open","")
     assert s.calls[FEEDS["wing"]]==0,s.calls
@@ -341,15 +363,25 @@ def verify_wing_mining(browser,url,size,out):
     s.modes.pop(FEEDS["wing"],None)
     mode.select_option("manual");expect(group).to_contain_text("2,500 t")
     group.locator('input[type="checkbox"]').check()
-    group.locator("a").click()
-    expect(p.locator("[data-market-commodity]")).to_have_value("Gold")
-    expect(p.locator("[data-market-direction]")).to_have_value("buy")
-    expect(p.locator("[data-market-system]")).to_have_value("Diaba")
-    expect(p.locator("[data-market-volume]")).to_have_value("1")
-    expect(p.locator("[data-market-pad]")).to_have_value("3")
-    expect(p.locator("[data-market-status]")).to_contain_text("Wing mining buy search prepared")
+    expect(group.locator("a")).to_have_attribute("target","_blank")
+    expect(group.locator("a")).to_have_attribute("rel","noopener")
+    with p.expect_popup() as new_tab:
+        group.locator("a").click()
+    lookup=new_tab.value
+    expect(lookup.locator("[data-market-commodity]")).to_have_value("Gold")
+    expect(lookup.locator("[data-market-direction]")).to_have_value("buy")
+    expect(lookup.locator("[data-market-system]")).to_have_value("Diaba")
+    expect(lookup.locator("[data-market-volume]")).to_have_value("1")
+    expect(lookup.locator("[data-market-pad]")).to_have_value("3")
+    expect(lookup.locator("[data-market-status]")).to_contain_text("Wing mining buy search prepared")
     assert s.calls["/api/trade-market/search"]==0
+    assert p.evaluate("location.pathname")=="/member/"
+    expect(wing.locator("[data-wmm-manual-list] .wmm-mission")).to_have_count(2)
+    expect(group).to_contain_text("2,500 t")
+    s.page=lookup
     verify_sourcing(s,size,out)
+    expect(wing.locator("[data-wmm-manual-list] .wmm-mission")).to_have_count(2)
+    expect(group).to_contain_text("2,500 t")
     s.valid();s.close()
     print(f"Wing mining planner passed at {size[0]}px: distinct manual plans, shared stock, Scout opt-in, failure isolation and buy-search handoff.")
 
@@ -509,7 +541,7 @@ def verify_crew(browser,url,size,out):
     carrier=p.locator("#carrier-coordination")
     colony=p.locator("#logistics-colonization")
     crew=p.locator("#crew-workload-planner")
-    p.locator('.member-workspace-nav a[href="#crew-workload-planner"]').click()
+    p.locator('[data-logistics-workflow] a[href="#crew-workload-planner"]').click()
     expect(crew).to_have_attribute("open","")
     before=s.calls.copy()
     target=crew.locator("[data-crew-target]")
@@ -569,7 +601,7 @@ def verify_crew(browser,url,size,out):
     colony.locator("[data-crew-use-source]").click()
     expect(crew.locator("[data-crew-stage]")).to_have_value("construction_delivery");metric("Target","3,000 t")
     wing=p.locator("#wing-mining-planner")
-    p.locator('.member-workspace-nav a[href="#wing-mining-planner"]').click()
+    p.locator('[data-logistics-workflow] a[href="#wing-mining-planner"]').click()
     wing.locator("[data-wmm-mode]").select_option("manual")
     mission=wing.locator("[data-wmm-manual-form]")
     before=s.calls.copy()
@@ -683,9 +715,10 @@ def verify_multi_operation(browser,url,size,out):
     def fill_context(key,value):
         ctx.locator(f'[name="{key}"]').fill(str(value))
     def select(key,value):
-        ctx.locator(f'[name="{key}"]').select_option(value)
+        scope=op.locator(".logistics-stage-controls") if key=="stage" else ctx
+        scope.locator(f'[name="{key}"]').select_option(value)
     def check(key):
-        ctx.locator(f'[name="{key}"]').check()
+        op.locator(f'.operation-checks [name="{key}"]').check()
     def custody(origin,aboard,staged,delivered,priority="normal",allowed=True):
         for k,v in {"origin":origin,"aboard":aboard,"staged":staged,"delivered":delivered}.items():form.locator(f'[name="{k}"]').fill(str(v))
         form.locator('[name="priority"]').select_option(priority)
@@ -697,7 +730,7 @@ def verify_multi_operation(browser,url,size,out):
     custody(600,200,100,100,"high")
     expect(op.locator("[data-operation-rows] .operation-card")).to_have_count(1)
     wing=p.locator("#wing-mining-planner")
-    p.locator('.member-workspace-nav a[href="#wing-mining-planner"]').click()
+    p.locator('[data-logistics-workflow] a[href="#wing-mining-planner"]').click()
     wing.locator("[data-wmm-mode]").select_option("manual")
     wf=wing.locator("[data-wmm-manual-form]")
     for key,value in {"reference":"Wing Titanium","commodity":"Titanium","count":"1500","delivered":"0","destinationSystem":"Synthetic Destination","destinationStation":"Synthetic Build"}.items():
@@ -721,6 +754,20 @@ def verify_multi_operation(browser,url,size,out):
     expect(op.locator("[data-operation-batches]")).to_contain_text("Titanium 400 t")
     op.locator("[data-operation-crew]").click()
     expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_loading")
+    expect(crew.locator("[data-crew-target]")).to_have_value("1000")
+    # Another tab's shared hold change refreshes the mounted manifest and
+    # invalidates the previous crew handoff without touching custody.
+    other=s.context.new_page()
+    other.goto(url+"/css/member-portal.css",wait_until="domcontentloaded")
+    other.evaluate("localStorage.setItem('mongrel-hauling-capacity-v1','600')")
+    expect(portal.locator("[data-hauling-capacity]")).to_have_value("600")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("2 shared-hold load(s)")
+    expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
+    metric("Current lift","1,300 t")
+    other.evaluate("localStorage.setItem('mongrel-hauling-capacity-v1','1000')")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s) vs. 2 separate-commodity load(s)")
+    other.close()
+    op.locator("[data-operation-crew]").click()
     expect(crew.locator("[data-crew-target]")).to_have_value("1000")
     fill_context("free",500)
     expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
@@ -747,8 +794,12 @@ def verify_multi_operation(browser,url,size,out):
     assert s.calls[FEEDS["colonization"]]==before[FEEDS["colonization"]]+1
     assert all(s.calls[path]==before[path] for path in FEEDS.values() if path!=FEEDS["colonization"]),s.calls
     assert s.calls["/api/trade-market/search"]==0
-    # Navigate only after the local manifest checks; production link opens a new tab.
-    p.goto(url+href,wait_until="domcontentloaded")
+    with p.expect_popup() as new_tab:
+        link.click()
+    original=p
+    p=new_tab.value
+    expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
+    expect(original.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s)")
     expect(p.locator("[data-market-status]")).to_contain_text("Operation buy search prepared")
     expect(p.locator("[data-market-commodity]")).to_have_value("Steel")
     expect(p.locator("[data-market-pad]")).to_have_value("3")
@@ -766,6 +817,8 @@ def verify_multi_operation(browser,url,size,out):
     expect(sourcing.locator("[data-sourcing-hold]")).to_have_value("1000")
     expect(sourcing.locator("[data-sourcing-scope]")).to_contain_text("Operation acquisition target")
     assert s.calls["/api/trade-market/search"]==1,s.calls
+    expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
+    assert original.evaluate("location.pathname")=="/member/"
     s.valid();s.close()
     print(f"Multi-commodity operation passed at {size[0]}px: explicit imports, custody, shared lift/hold, stages, crew invalidation and prepared buy search.")
 
