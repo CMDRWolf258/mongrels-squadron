@@ -51,3 +51,12 @@ assert.match(trades.find(x=>x.title==='Old').meta,/Past listed expiry/);
 assert.equal(trades.find(x=>x.title==='Managed').lines.filter(Boolean).find(x=>x.label==='Market evaluation').value,'15m ago');
 assert.equal(trades.find(x=>x.title==='Managed').lines.filter(Boolean).some(x=>x.label==='Posted margin'),false);
 console.log('Logistics Command Center: actionable statuses, source age, target/unknown distinctions, search, priority, trade filtering and expiry passed.');
+
+const operationCandidates=rowsFor('colonization',{jobs:[
+  {...base,title:'Linked Steel',system:'Diaba',buildName:'Depot',commodity:'Steel',scope:'market',marketId:'1234'},
+  {...base,title:'Unlinked Steel',system:'Diaba',buildName:'Depot',commodity:'Steel',scope:'market'},
+  {...base,title:'Any Depot Steel',system:'Diaba',buildName:'Depot',commodity:'Steel',scope:'system'}
+]});
+assert.deepEqual(operationCandidates.find(x=>x.title==='Linked Steel').operationDemand,{kind:'construction',commodity:'Steel',target:3000,destination:'Diaba / Depot',snapshot:'Posted unknown update time'});
+assert.equal(operationCandidates.find(x=>x.title==='Unlinked Steel').operationDemand,null);
+assert.equal(operationCandidates.find(x=>x.title==='Any Depot Steel').operationDemand,null);
