@@ -121,11 +121,15 @@
     event.preventDefault();
     if(panel.hidden)open(trigger);else shut();
   });
-  matchMedia('(max-width: 900px)').addEventListener('change',()=>{
+  const reconcileLayout = () => {
     if(dedicatedPage||panel.hidden)return;
-    if(isPhoneLayout()){shut();location.href='/assistant/';}
+    // Never redirect because of a resize. The next explicit phone link opens
+    // the full assistant page; release any lock before hiding this panel.
+    if(isPhoneLayout())shut();
     else if(isTouchLayout())lockBackground();else unlockBackground();
-  });
+  };
+  matchMedia('(max-width: 900px)').addEventListener('change',reconcileLayout);
+  matchMedia('(max-width: 620px)').addEventListener('change',reconcileLayout);
   if(header&&!dedicatedPage)syncExpanded(false);
   close.addEventListener('click', shut);
   document.addEventListener('keydown', event => { if(event.key === 'Escape' && !panel.hidden && !event.defaultPrevented){event.preventDefault();shut();} });

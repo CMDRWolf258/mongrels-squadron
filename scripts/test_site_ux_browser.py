@@ -234,11 +234,20 @@ def test_assistant(browser,url):
         if w in (390,820,1440):
             p.screenshot(path=str(OUT/f"assistant-{w}.png"),animations="disabled")
         if w>620:
+            p.wait_for_load_state("networkidle")
             before=s.calls.copy()
             p.keyboard.press("Escape")
             expect(panel).not_to_be_visible()
             assert not p.evaluate("document.body.classList.contains('assistant-open')")
             assert s.calls==before,(w,before,s.calls)
+            if w==820:
+                p.locator("[data-menu-toggle]").click()
+                p.locator(".command-compact-assistant-link").click()
+                expect(panel).to_be_visible()
+                p.set_viewport_size({"width":390,"height":844})
+                expect(panel).to_have_attribute("hidden","")
+                assert not p.evaluate("document.body.classList.contains('assistant-open')")
+                expect(p).to_have_url(url+"/")
         assert not s.errors,s.errors
         s.finish()
 

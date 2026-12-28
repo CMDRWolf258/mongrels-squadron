@@ -368,7 +368,8 @@
     skip.addEventListener('click',event=>{
       event.preventDefault();
       if(!main.hasAttribute('tabindex'))main.setAttribute('tabindex','-1');
-      main.focus({preventScroll:true});main.scrollIntoView({block:'start'});
+      main.focus({preventScroll:true});
+      window.scrollTo(0,Math.max(0,main.getBoundingClientRect().top+window.scrollY-headerHeight()));
     });
     header.before(skip);
   }
