@@ -35,8 +35,12 @@
   const formatDate=value=>{if(!value)return'';const d=new Date(`${value}T12:00:00`);return Number.isNaN(d.getTime())?value:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});};
   const projectScore=item=>{let score=0;if(item.official)score+=1000;if(item.kind==='event'&&item.deadline){const days=(new Date(`${item.deadline}T12:00:00`).getTime()-Date.now())/86400000;if(days>=-1&&days<=30)score+=800-Math.max(0,days)*10;}if(item.status==='active')score+=300;if(item.isMine)score+=120;score+=Math.min(100,Number(item.progress)||0);return score;};
   const renderProjects=payload=>{const items=Array.isArray(payload?.items)?payload.items:[];const active=items.filter(i=>i.status!=='complete');if(projectCount)projectCount.textContent=active.length?`${active.length} Active`:'No Active Posts';if(projectSummary)projectSummary.textContent=active.length?'The most relevant active projects, help requests, and upcoming events are shown below.':'No active member projects or squad events are posted right now.';if(!projectPreview)return;projectPreview.replaceChildren();active.sort((a,b)=>projectScore(b)-projectScore(a)).slice(0,3).forEach(i=>{const row=document.createElement('div');row.className='member-order-preview-row';const meta=document.createElement('span');meta.textContent=[i.kind==='event'?'Event':(i.official?'Squad Project':i.category),i.system,i.deadline?formatDate(i.deadline):''].filter(Boolean).join(' · ');const title=document.createElement('strong');title.textContent=i.title;row.append(meta,title);projectPreview.appendChild(row);});};
-  const renderCarriers=payload=>{const posts=Array.isArray(payload?.posts)?payload.posts:[];const active=posts.filter(p=>p.status!=='complete');if(carrierCount)carrierCount.textContent=active.length?`${active.length} Active`:'No Active Posts';if(carrierSummary)carrierSummary.textContent=active.length?'Upcoming moves and logistics requests that may need member attention.':'No active carrier moves or logistics requests are posted right now.';if(!carrierPreview)return;carrierPreview.replaceChildren();active.sort((a,b)=>{if(a.priority!==b.priority)return a.priority==='urgent'?-1:1;const ad=a.departure?Date.parse(a.departure):Infinity,bd=b.departure?Date.parse(b.departure):Infinity;return ad-bd;}).slice(0,3).forEach(p=>{const row=document.createElement('div');row.className='member-order-preview-row';const meta=document.createElement('span');meta.textContent=[p.priority==='urgent'?'Urgent':null,p.carrierCallsign,p.destination].filter(Boolean).join(' · ');const title=document.createElement('strong');title.textContent=`${p.carrierName} — ${String(p.activityType||'Coordination').replace(/_/g,' ')}`;row.append(meta,title);carrierPreview.appendChild(row);});};
-  const renderTrades=payload=>{const items=Array.isArray(payload?.routes)?payload.routes:[];const active=items.filter(i=>i.status!=='complete'&&i.status!=='expired');if(tradeCount)tradeCount.textContent=active.length?`${active.length} Active`:'No Active Routes';if(tradeSummary)tradeSummary.textContent=active.length?'Current strategic hauling and member-posted trade opportunities are shown below.':'No active member-posted trade routes are available right now.';if(!tradePreview)return;tradePreview.replaceChildren();active.sort((a,b)=>(b.category==='squad')-(a.category==='squad')||(Number(b.profitPerTon)||0)-(Number(a.profitPerTon)||0)).slice(0,3).forEach(i=>{const row=document.createElement('div');row.className='member-order-preview-row';const meta=document.createElement('span');meta.textContent=[i.category==='squad'?'Squad Support':(i.profitPerTon?`${Number(i.profitPerTon).toLocaleString()} Cr/t`:'Trade Route'),i.destinationSystem].filter(Boolean).join(' · ');const title=document.createElement('strong');title.textContent=i.title||i.commodity||'Trade opportunity';row.append(meta,title);tradePreview.appendChild(row);});};
+  let logistics=null;
+  const LOGISTICS_KEYS=['colonization','carriers','trades'];
+  const renderLogistics=(key,payload)=>{
+    if(!logistics)throw new Error('logistics_unavailable');
+    logistics.set(key,payload);
+  };
   const renderBounties=payload=>{const items=Array.isArray(payload?.bounties)?payload.bounties:[];const active=items.filter(i=>i.status==='active');if(bountyCount)bountyCount.textContent=active.length?`${active.length} Active`:'No Active Bounties';if(bountySummary)bountySummary.textContent=active.length?'Current member-posted in-game PvP contracts are shown below.':'No active in-game bounty contracts are posted right now.';if(!bountyPreview)return;bountyPreview.replaceChildren();active.slice(0,3).forEach(i=>{const row=document.createElement('div');row.className='member-bounty-preview-row';const target=document.createElement('strong');target.className='member-bounty-target';target.textContent=i.target;const reward=document.createElement('strong');reward.className='member-bounty-reward';reward.textContent=i.reward;const meta=document.createElement('span');meta.textContent=i.system||'PvP Contract';row.append(target,reward,meta);bountyPreview.appendChild(row);});};
   const renderRewards=payload=>{
     const s=payload?.summary||{};
@@ -145,11 +149,14 @@
   const memberAccess=session=>session?.authenticated&&['member','officer','site_admin'].includes(session.access);
   const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
   const money=value=>typeof value==='number'&&Number.isFinite(value);
+  const logisticsAccess=p=>['member','officer','site_admin'].includes(p.viewer?.access);
+  const validLogistics=(key,rows)=>Boolean(window.MongrelLogisticsCenter?.validRows(key,rows));
   const feeds={
     orders:{url:'/api/operations/orders',badge:count,summary,preview,label:'Daily Orders',render:renderOrders,valid:p=>Array.isArray(p.orders)&&typeof p.configured==='boolean'},
     projects:{url:'/api/projects',badge:projectCount,summary:projectSummary,preview:projectPreview,label:'Projects & Events',render:renderProjects,valid:p=>Array.isArray(p.items)},
-    carriers:{url:'/api/carriers?resource=coordination',badge:carrierCount,summary:carrierSummary,preview:carrierPreview,label:'Carrier Coordination',render:renderCarriers,valid:p=>Array.isArray(p.posts)},
-    trades:{url:'/api/trades',badge:tradeCount,summary:tradeSummary,preview:tradePreview,label:"Trader's Outpost",render:renderTrades,valid:p=>p.configured===true&&['member','officer','site_admin'].includes(p.viewer?.access)&&Array.isArray(p.routes)},
+    colonization:{url:'/api/colonization-jobs',manual:true,badge:$('[data-dashboard-colonization-count]'),summary:$('[data-dashboard-colonization-summary]'),preview:$('[data-dashboard-colonization-preview]'),label:'Construction jobs',render:p=>renderLogistics('colonization',p),valid:p=>logisticsAccess(p)&&validLogistics('colonization',p.jobs)},
+    carriers:{url:'/api/carriers?resource=coordination',badge:carrierCount,summary:carrierSummary,preview:carrierPreview,label:'Carrier Coordination',render:p=>renderLogistics('carriers',p),valid:p=>logisticsAccess(p)&&validLogistics('carriers',p.posts)},
+    trades:{url:'/api/trades',badge:tradeCount,summary:tradeSummary,preview:tradePreview,label:"Trader's Outpost",render:p=>renderLogistics('trades',p),valid:p=>p.configured===true&&logisticsAccess(p)&&validLogistics('trades',p.routes)},
     bounties:{url:'/api/bounties',badge:bountyCount,summary:bountySummary,preview:bountyPreview,label:'PvP bounties',render:renderBounties,valid:p=>Array.isArray(p.bounties)},
     rewards:{url:'/api/rewards/status',badge:rewardsBadge,summary:rewardsSummary,preview:rewardsPreview,label:'Rewards',render:renderRewards,valid:p=>Array.isArray(p.entries)&&object(p.summary)&&money(p.summary.unsettledCredits??p.summary.owedCredits)&&money(p.summary.paidCredits)},
     onboarding:{url:'/api/member/onboarding',label:'New member checklist',render:renderOnboarding,valid:p=>typeof p.eligible==='boolean'&&(!p.eligible||object(p.tasks))},
@@ -180,11 +187,18 @@
     const feed=feeds[key],card=$(`[data-dashboard-feed="${key}"]`);
     const retries=document.querySelectorAll(`[data-feed-retry="${key}"]`);
     if(card){card.dataset.feedState=state;card.setAttribute('aria-busy',String(state==='loading'));}
+    const isLogistics=LOGISTICS_KEYS.includes(key);
     retries.forEach(button=>{
       button.disabled=state==='loading';
-      if(state==='ready'&&document.activeElement===button)card?.querySelector('a.btn:not([hidden])')?.focus();
-      button.hidden=state==='ready'||(state==='loading'&&button.hidden);
+      if(isLogistics){
+        button.hidden=false;
+        button.textContent=state==='loading'?'Loading…':state==='error'?'Retry':state==='idle'?'Load jobs':'Refresh';
+      }else{
+        if(state==='ready'&&document.activeElement===button)card?.querySelector('a.btn:not([hidden])')?.focus();
+        button.hidden=state==='ready'||(state==='loading'&&button.hidden);
+      }
     });
+    if(isLogistics&&state!=='ready')logistics?.clear(key);
     if(key==='onboarding'){
       const notice=$('[data-onboarding-unavailable]'),status=$('[data-onboarding-status]');
       if(notice)notice.hidden=state==='ready'||(state==='loading'&&notice.hidden);
@@ -245,6 +259,9 @@
         : await readDashboardFeed('/api/auth/session');
       if(!memberAccess(session))return;
       dashboardMember=true;
+      // A failed optional logistics UI must not prevent the rest of the portal.
+      try{logistics=window.MongrelLogisticsCenter?.connect($('#logistics-command-center'))||null;}
+      catch(error){console.error('Could not initialize logistics center',error);}
       const isOfficer=['officer','site_admin'].includes(session.access);
       if(officerPanel)officerPanel.hidden=!isOfficer;
       if(officerLink)officerLink.hidden=!isOfficer;
@@ -256,14 +273,14 @@
       });
       restoreMemberDeepLink();
       // Dispatch all eligible feeds without awaiting the slowest one.
-      await Promise.all(Object.keys(feeds).map(loadDashboardFeed));
+      await Promise.all(Object.keys(feeds).filter(key=>!feeds[key].manual).map(loadDashboardFeed));
     }catch(error){console.error('Could not initialize member dashboard',error);}
   };
 
   function honorMemberDeepLink() {
     let id;
     try{id=decodeURIComponent(location.hash.slice(1));}catch{return;}
-    if(!['mongrel-scout','mongrel-scout-setup','live-scout-setup','member-operations','member-personal','member-connections','member-officer-tools','daily-orders','member-rewards','my-pathway','mongrel-pursuits','mongrel-tools'].includes(id))return;
+    if(!['mongrel-scout','mongrel-scout-setup','live-scout-setup','member-operations','logistics-command-center','logistics-colonization','carrier-coordination','traders-outpost','member-personal','member-connections','member-officer-tools','daily-orders','member-rewards','my-pathway','mongrel-pursuits','mongrel-tools'].includes(id))return;
     const target=document.getElementById(id);
     if(!target||dashboard.hidden||target.hidden)return;
     if(target.tagName==='DETAILS')target.open=true;
