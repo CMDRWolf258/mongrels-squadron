@@ -9,7 +9,7 @@ const CHUNK_SIZE=16384;
 const MAX_CHUNKS=2048;
 function chunkKey(i){return 'activity:chunk:'+i;}
 function json(value,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store'}});}
-async function loadState(tx){
+export async function loadState(tx){
   const n=await tx.get(MANIFEST);
   if(n===undefined)return null;
   if(!Number.isInteger(n)||n<1||n>MAX_CHUNKS)throw new Error('invalid_activity_manifest');
@@ -25,7 +25,7 @@ async function loadState(tx){
   }
   return JSON.parse(pieces.join(''));
 }
-async function writeState(tx,state){
+export async function writeState(tx,state){
   const raw=JSON.stringify(state);
   const n=Math.ceil(raw.length/CHUNK_SIZE);
   if(n<1||n>MAX_CHUNKS)throw new Error('activity_state_too_large');
@@ -45,7 +45,7 @@ async function writeState(tx,state){
   }
   if(old!==n)await tx.put(MANIFEST,n);
 }
-function validState(state){
+export function validState(state){
   return state&&typeof state==='object'&&!Array.isArray(state)&&Array.isArray(state.events)
     &&state.events.length<=1000&&state.events.every(e=>e&&typeof e==='object'&&!Array.isArray(e));
 }
