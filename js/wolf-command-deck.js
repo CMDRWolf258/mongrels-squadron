@@ -9,6 +9,7 @@
   const definitions=[
     {id:'daily-bgs-briefing',group:'command',selector:'#daily-bgs-briefing'},
     {id:'faction-alerts',group:'command',selector:'#faction-alerts'},
+    {id:'strategic-assessment',group:'command',selector:'#strategic-assessment'},
     {id:'bgs-control-deck',group:'systems',selector:'#bgs-control-deck'},
     {id:'bgs-sampled-archive',group:'systems',selector:'#bgs-sampled-archive',title:'Archived BGS history'},
     {id:'publish-queue',group:'orders',selector:'[data-daily-publish-panel]'},
@@ -109,6 +110,9 @@
   }
   function isVisiblePane(key){
     if(selected===key)return true;
+    // The assessment owns the full Command workspace while selected; the
+    // existing briefing and alerts still share their original split view.
+    if(selected==='strategic-assessment'||key==='strategic-assessment')return false;
     return byId.get(selected)?.group==='command'&&byId.get(key)?.group==='command';
   }
   function render(){

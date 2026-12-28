@@ -35,6 +35,19 @@ const critical = [
 for (const path of critical) assert.ok(existsSync(path), `Wolf BGS Control critical file is missing: ${path}`);
 
 const page = readFileSync('wolf-bgs/index.html','utf8');
+const assessment=readFileSync('js/wolf-bgs-assessment.js','utf8');
+const deckNavigation=readFileSync('js/wolf-command-deck.js','utf8');
+assert.match(page,/id="strategic-assessment"/);
+assert.match(page,/wolf-bgs-assessment\.css\?v=1/);
+assert.match(page,/wolf-bgs-assessment\.js\?v=1/);
+assert.ok(page.indexOf('wolf-bgs-assessment.js')<page.indexOf('wolf-bgs.js?v=33'),'Assessment observes authenticated payload event before native load');
+assert.match(deckNavigation,/id:'strategic-assessment',group:'command'/);
+assert.match(assessment,/method:'GET'/);
+assert.match(assessment,/publishable!==false/);
+assert.match(assessment,/atomicRevision!==false/);
+assert.doesNotMatch(assessment,/setInterval|localStorage|sessionStorage|method:\s*['"](?:PUT|POST|DELETE|PATCH)/);
+assert.equal((assessment.match(/\bfetch\(/g)||[]).length,1,'Single explicit diagnostic fetch site');
+
 for (const pattern of [/Wolf BGS Control/,/data-global-form/,/data-system-list/,/data-system-defaults-form/,/data-page-size/,/data-favorites-first/,/data-lowest-five-watch/,/wolf-time-input/,/data-faction-alert-list/,/data-alert-ack-button/,/data-queue-selector-summary/,/data-active-board-view/]) assert.match(page,pattern);
 assert.match(page,/<option value="20" selected>20<\/option>/,'Results-per-page default should be 20');
 assert.match(page,/<option value="influence-desc" selected>Influence high → low<\/option>/,'Influence high-to-low should be default');

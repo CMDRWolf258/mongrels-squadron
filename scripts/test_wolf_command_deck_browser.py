@@ -2,6 +2,7 @@
 All writes are intercepted. Explicit test submissions and reconcile never reach a real API.
 """
 from collections import Counter
+from copy import deepcopy
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +19,7 @@ ROOT=Path(__file__).resolve().parents[1]
 MONGREL="Regiment of Imperial Mongrels"
 SIZES=[(1440,900),(1180,820),(820,1180),(390,844)]
 PANE_IDS={
-    "command":["daily-bgs-briefing","faction-alerts"],
+    "command":["daily-bgs-briefing","faction-alerts","strategic-assessment"],
     "systems":["bgs-control-deck","bgs-sampled-archive"],
     "orders":["publish-queue","cycle-reports","daily-order-history"],
     "logistics":["scout-jobs-admin","colonization-jobs","colony-architects","colonization-history"],
@@ -26,7 +27,7 @@ PANE_IDS={
     "network":["scout-network-admin","discord-integration","control-room-health"],
     "strategy":["system-defaults","global-automation-defaults","automation-rules","mandalore-lab"],
 }
-BASE_FILES={"/wolf-bgs/":"wolf-bgs/index.html","/js/wolf-bgs.js":"js/wolf-bgs.js","/css/wolf-command-deck.css":"css/wolf-command-deck.css","/js/wolf-bgs-briefing.js":"js/wolf-bgs-briefing.js"}
+BASE_FILES={"/wolf-bgs/":"wolf-bgs/index.html","/js/wolf-bgs.js":"js/wolf-bgs.js","/css/wolf-command-deck.css":"css/wolf-command-deck.css","/js/wolf-bgs-briefing.js":"js/wolf-bgs-briefing.js","/js/wolf-command-deck.js":"js/wolf-command-deck.js"}
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self,*_args):pass
@@ -64,11 +65,42 @@ def fixture():
         "alerts":[{"system":"Synthetic Watch","family":"bust","phase":"active","detail":"Bust","firstSeenAt":now}],
         "alertMeta":{"listedCount":1,"unreviewedCount":1}}
 
+def assessment_fixture(view="summary"):
+    as_of="2026-12-27T21:00:00Z" if view=="summary" else "2026-12-27T21:05:00Z"
+    observation={"source":"external","reportedAt":"2026-12-27T20:00:00Z",
+        "latestAt":"2026-12-27T20:00:00Z","controller":MONGREL,"controllerObservedAt":"2026-12-27T20:00:00Z",
+        "cycleId":"synthetic-cycle","estimatedTickAt":"2026-12-28T01:00:00Z","cyclePhase":"pre_tick"}
+    def row(name,status,priority="normal",findings=None,blocked=None,review=None):
+        tasks=[{"referenceId":"synthetic-only"+name,"kind":"mission-inf","faction":MONGREL,
+                "amount":33,"unit":"mission-inf-pips","optional":False,
+                "reason":["Synthetic workload"],"stop":["Review after next observation"],"preferences":[]}] if status=="reference" else []
+        return {"system":name,"identity":name.lower(),"status":status,"publishable":False,
+            "priority":priority,"queueSelected":status=="reference","observation":deepcopy(observation),
+            "findings":findings or [],"blockedReasons":[{"code":x} for x in blocked or []],
+            "reviewReasons":[{"code":x} for x in review or []],"referenceTaskCount":len(tasks),
+            **({"policy":{"priority":priority,"queueSelected":status=="reference","targetMin":40,"targetMax":50,
+                "controlPolicy":"none","allowDailyOrders":True,"autoGenerateOrders":True},
+                "board":[{"name":MONGREL,"influence":30,"state":"None","pending":"","recovering":"",
+                    "intent":"support","targetMin":40,"targetMax":50,"controlObjective":"none","economy":"ignore","security":"locked"}],
+                "referenceTasks":tasks,"warnings":[],"checks":[],"math":[]} if view=="full" else {})}
+    records=[
+        row("Synthetic Diaba","reference","high",[{"code":"below-target","faction":MONGREL,"points":10}]),
+        row("Synthetic Watch","blocked","critical",[{"code":"conflict-phase","faction":MONGREL,"active":["war"],"pending":[]}],["conflict-specific-planner-required","stale-or-outside-work-cycle"]),
+        row("Synthetic Port","no-work" if view=="summary" else "reference"),
+        row("Synthetic <img src=x onerror=alert(1)>","review","high",review=["asset-ownership-or-service-unverified"]),
+    ]+[row("Remote system %02d"%i,"review" if i%2 else "blocked",review=["not-selected-for-routine-queue"] if i%2 else [],blocked=["incomplete-board"] if not i%2 else []) for i in range(25)]
+    totals=Counter(r["status"] for r in records)
+    return {"ok":True,"version":1,"mode":"read-only-reference","publishable":False,"view":view,"asOf":as_of,
+        "savedPolicyEvidence":{"atomicRevision":False},"sourceStatus":{"presenceSyncOk":True,"boardSyncOk":False,
+            "presenceGeneratedAt":"2026-12-27T20:00:00Z","boardGeneratedAt":"2026-12-27T20:00:00Z"},
+        "summary":{"evaluated":len(records),**{k:totals[k] for k in ("blocked","review","reference","no-work")},
+            "referenceTasks":sum(r["referenceTaskCount"] for r in records)},"systems":records}
+
 class Scenario:
     def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False,allow_wolf_writes=False,archive_failures=0):
         self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce",
             has_touch=touch,is_mobile=touch,locale="en-US")
-        self.page=self.context.new_page();self.calls=Counter();self.writes=[];self.wolf_writes=[];self.errors=[];self.touch=touch
+        self.page=self.context.new_page();self.assessment_views=[];self.assessment_responses=[];self.calls=Counter();self.writes=[];self.wolf_writes=[];self.errors=[];self.touch=touch
         self.page.on("pageerror",lambda e:self.errors.append(str(e)))
         origin=urlparse(url).netloc
         data=fixture();self.data=data
@@ -100,6 +132,13 @@ class Scenario:
             if path=="/api/assistant":route.fulfill(json={"ok":True});return
             if access!="site_admin":
                 route.fulfill(status=401 if access=="public" else 403,json={"ok":False,"error":"fixture_access_denied"});return
+            if path=="/api/operations/wolf-bgs-strategic-plan":
+                view="full" if parsed.query=="view=full" else "summary"
+                self.assessment_views.append(view)
+                if self.assessment_responses:
+                    code,body=self.assessment_responses.pop(0)
+                    route.fulfill(status=code,json=body);return
+                route.fulfill(json=assessment_fixture(view));return
             if path=="/api/operations/wolf-bgs":
                 route.fulfill(json=data);return
             if path=="/api/operations/order-reports":
@@ -133,7 +172,7 @@ class Scenario:
         expect(p.locator("[data-summary-presence]")).to_have_text("3")
         expect(p.locator(".wolf-briefing-row").first).to_be_attached()
         expect(p.locator("[data-system-list] > [data-system]")).to_have_count(3)
-        if not self.baseline:expect(p.locator("[data-wolf-deck-pane]")).to_have_count(21,timeout=10000)
+        if not self.baseline:expect(p.locator("[data-wolf-deck-pane]")).to_have_count(22,timeout=10000)
     def act(self,selector):
         locator=self.page.locator(selector)
         if self.touch:locator.tap()
@@ -141,7 +180,7 @@ class Scenario:
     def pane(self,pane):
         expect(self.page.locator(f'[data-wolf-deck-pane="{pane}"]')).to_be_visible()
         group=next(k for k,panes in PANE_IDS.items() if pane in panes)
-        want=set(PANE_IDS["command"]) if group=="command" else {pane}
+        want={"daily-bgs-briefing","faction-alerts"} if group=="command" and pane!="strategic-assessment" else {pane}
         found=set(self.page.locator("[data-wolf-deck-pane]:visible").evaluate_all("(nodes)=>nodes.map(node=>node.dataset.wolfDeckPane)"))
         assert found==want,(pane,want,found)
         for key in found:
@@ -448,16 +487,110 @@ def verify_history(browser,url,out):
     s.verify();s.close()
 
 
+def verify_assessment(browser,url,out):
+    # Explicit request, detail freshness, filter/pagination, third workspace and zero new writes.
+    for size in SIZES:
+        s=Scenario(browser,url,size,touch=size[0]<1300,suffix="#strategic-assessment");p=s.page;s.ready();s.pane("strategic-assessment")
+        expect(p.locator("[data-wa-run]")).to_be_enabled()
+        assert s.assessment_views==[],s.assessment_views
+        expect(p.locator("[data-wa-result]")).not_to_be_visible()
+        s.act("[data-wa-run]")
+        expect(p.locator("[data-wa-count]")).to_have_text("29 of 29 systems")
+        expect(p.locator("[data-wa-rows] [data-wa-index]")).to_have_count(12)
+        assert s.assessment_views==["summary"]
+        s.act("[data-wa-next]");expect(p.locator("[data-wa-page]")).to_have_text("Page 2 / 3")
+        s.act("[data-wa-filter=reference]");expect(p.locator("[data-wa-count]")).to_have_text("1 of 29 systems")
+        s.act("[data-wa-filter=all]")
+        p.locator("[data-wa-search]").fill("Synthetic Watch")
+        expect(p.locator("[data-wa-rows] [data-wa-index]")).to_have_count(1)
+        s.act("[data-wa-rows] [data-wa-index]")
+        expect(p.locator("[data-wa-inspector]")).to_contain_text("Conflict-specific planner required")
+        expect(p.locator("[data-wa-inspector]")).to_contain_text("Stale or outside configured work cycle")
+        expect(p.locator("[data-wa-inspector]")).to_contain_text("not confirmed")
+        assert s.assessment_views==["summary"]
+        p.locator("[data-wa-search]").fill("Synthetic Diaba")
+        s.act("[data-wa-rows] [data-wa-index]")
+        s.act("[data-wa-detail]")
+        expect(p.locator("[data-wa-full]")).to_contain_text("33 mission-inf-pips")
+        expect(p.locator("[data-wa-filter=reference] b")).to_have_text("2")
+        assert s.assessment_views==["summary","full"]
+        p.locator("[data-wa-search]").fill("Synthetic Port")
+        s.act("[data-wa-rows] [data-wa-index]")
+        expect(p.locator("[data-wa-full]")).to_contain_text("33 mission-inf-pips")
+        assert s.assessment_views==["summary","full"]
+        p.locator("[data-wa-search]").fill("")
+        p.locator("[data-wa-priority]").select_option("critical")
+        expect(p.locator("[data-wa-count]")).to_have_text("1 of 29 systems")
+        p.locator("[data-wa-priority]").select_option("all")
+        p.locator("[data-wa-search]").fill("Synthetic <img")
+        s.act("[data-wa-rows] [data-wa-index]")
+        expect(p.locator("[data-wa-detail-heading]")).to_have_text("Synthetic <img src=x onerror=alert(1)>")
+        assert not p.locator("[data-wa-result] img").count()
+        p.locator("[data-wa-search]").fill("")
+        s.act("[data-wa-filter=all]")
+        p.locator("[data-wa-search]").fill("Synthetic Diaba")
+        s.act("[data-wa-rows] [data-wa-index]")
+        p.locator("[data-wa-search]").fill("")
+        # Capture the active assessment (including watchlist and reference)
+        # at all four viewports. No programmatic scroll hides overlap at the actual inspector.
+        p.locator("[data-wa-detail-heading]").scroll_into_view_if_needed()
+        p.screenshot(path=str(out/f"assessment-{size[0]}.png"),animations="disabled",full_page=True)
+        g=geometry(p);assert g["scrollWidth"]<=g["width"]+2,g
+        minimum=p.locator("#strategic-assessment button:visible, #strategic-assessment select:visible, #strategic-assessment input:visible").evaluate_all("(els)=>Math.min(...els.map(e=>e.getBoundingClientRect().height))")
+        assert minimum>=44,(size,minimum)
+        # Navigation does not fetch again, including native refresh and back/forward.
+        if size==SIZES[2]:
+            s.act("[data-wa-compare]")
+            expect(p.locator("[data-wa-comparison]")).to_contain_text("No completed manual preview")
+            s.act("[data-wa-open]");s.pane("bgs-control-deck")
+            card=p.locator('[data-system-list] > [data-system="Synthetic Diaba"]')
+            expect(card).to_have_attribute("open","")
+            card.locator('[data-tactical-tab="orders"]').tap()
+            expect(card.locator(".wolf-order-preview-head")).to_be_visible(timeout=10000)
+            s.go("command","strategic-assessment")
+            s.act("[data-wa-compare]")
+            expect(p.locator("[data-wa-comparison]")).to_contain_text("Displayed manual preview")
+            expect(p.locator("[data-wa-comparison]")).to_contain_text("not copied" if card.locator(".wolf-order-task").count() else "Manual preview")
+            assert s.assessment_views==["summary","full"]
+            p.evaluate("window.WolfBgsRefresh()")
+            expect(p.locator("[data-wa-status]")).to_contain_text("changed after this assessment")
+            s.assessment_responses.append((503,{"ok":False}))
+            s.act("[data-wa-run]");expect(p.locator("[data-wa-status]")).to_contain_text("Previous assessment retained")
+            expect(p.locator("[data-wa-result]")).to_be_visible()
+            s.assessment_responses.append((200,{"ok":True,"publishable":True}))
+            s.act("[data-wa-run]");expect(p.locator("[data-wa-status]")).to_contain_text("Previous assessment retained")
+            s.assessment_responses.append((403,{"ok":False}))
+            s.act("[data-wa-run]");expect(p.locator("[data-wa-result]")).not_to_be_visible()
+            expect(p.locator("[data-wa-status]")).to_contain_text("Site-admin authorization")
+            expect(p.locator("[data-wa-run]")).to_be_disabled()
+            assert not p.locator("[data-wa-result]").inner_text().strip().startswith("Synthetic")
+        else:
+            s.go("command","daily-bgs-briefing");s.go("command","strategic-assessment")
+            assert s.assessment_views==["summary","full"]
+        s.verify();s.close()
+    for access in ["public","member","officer"]:
+        s=Scenario(browser,url,SIZES[2],access=access,suffix="#strategic-assessment",touch=True)
+        expect(s.page.locator("[data-wolf-login]")).to_be_visible(timeout=10000)
+        expect(s.page.locator("#strategic-assessment")).not_to_be_visible()
+        assert not s.assessment_views
+        s.verify();s.close()
+    print("Strategic Assessment: explicit summary/full requests, 29 systems and pagination, search/status/priority, coherent replacement snapshot, escaped text, touch sizes, no writes, access loss and failure handling.")
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
     parser.add_argument("--output",type=Path,default=ROOT/"wolf-command-deck-preview")
+    parser.add_argument("--chromium-executable",default="")
+    parser.add_argument("--assessment-only",action="store_true")
     args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     baseline={url:subprocess.check_output(["git","show",f"{args.base_revision}:{path}"],cwd=ROOT)
               for url,path in BASE_FILES.items()} if args.base_revision else {}
     results=[]
     with server() as url,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+        browser=pw.chromium.launch(**({"executable_path":args.chromium_executable} if args.chromium_executable else {}))
+        verify_assessment(browser,url,args.output)
+        if args.assessment_only:
+            browser.close();return
         verify_routes(browser,url,args.output)
         verify_tactical(browser,url,args.output,baseline)
         verify_history(browser,url,args.output)
@@ -499,5 +632,5 @@ def main():
         browser.close()
     (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
     print(json.dumps(results,indent=2))
-    print("Wolf command deck qualification passed: all 21 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts; seven tactical workspaces; independent current/session/archived evidence, retry/cache and verified target bounds, native write-payload equivalence, two-card cache, no wide editable table overflow.")
+    print("Wolf command deck qualification passed: all 22 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts; seven tactical workspaces; independent current/session/archived evidence, retry/cache and verified target bounds, native write-payload equivalence, two-card cache, no wide editable table overflow.")
 if __name__=="__main__":main()
