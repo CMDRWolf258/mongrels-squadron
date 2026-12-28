@@ -37,6 +37,7 @@ jobs:
         run: |
           python3 -m py_compile scripts/publish_bgs_cloudflare.py
           node --experimental-default-type=module scripts/test-bgs-snapshot-store.mjs
+          node --experimental-default-type=module scripts/test-bgs-evidence.mjs
           python3 scripts/test_bgs_publish.py
           node --experimental-default-type=module scripts/smoke-test.mjs
           node --experimental-default-type=module scripts/smoke-mongrel-tools.mjs

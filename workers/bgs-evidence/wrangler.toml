@@ -1,0 +1,10 @@
+# Candidate only; do not deploy or bind until ingestion and acceptance gates.
+name = "mongrel-bgs-evidence"
+main = "index.js"
+compatibility_date = "2025-12-01"
+workers_dev = false
+preview_urls = false
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BgsEvidenceNamespace"]

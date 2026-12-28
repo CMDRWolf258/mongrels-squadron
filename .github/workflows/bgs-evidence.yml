@@ -1,0 +1,27 @@
+name: BGS evidence storage
+on:
+  pull_request:
+    paths:
+      - 'workers/bgs-evidence/**'
+      - 'lib/bgs-evidence*.js'
+      - 'lib/bgs-snapshot-store.js'
+      - 'scripts/*bgs-evidence*.mjs'
+      - '.github/workflows/bgs-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local runtime
+        run: npm install --no-save --no-package-lock miniflare@4.20260430.0 esbuild@0.25.12
+      - name: Native SQLite qualification
+        run: node --experimental-default-type=module scripts/test-bgs-evidence.mjs
+      - name: Run isolated local Durable Object qualification
+        run: node --experimental-default-type=module scripts/test-bgs-evidence-runtime.mjs
