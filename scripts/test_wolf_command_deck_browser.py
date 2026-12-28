@@ -158,11 +158,13 @@ class Scenario:
     def close(self):self.context.close()
 
 def geometry(page):
-    page.evaluate("window.scrollTo(0,0)")
+    # Smooth scrolling and touch scroll anchoring must not change baseline
+    # position measurements. Measure document coordinates, not viewport offsets.
+    page.evaluate("""async () => {window.scrollTo({top:0,left:0,behavior:"instant"});await new Promise(requestAnimationFrame);window.scrollTo({top:0,left:0,behavior:"instant"})}""")
     return page.evaluate("""() => {
       const box=selector=>{const e=document.querySelector(selector);if(!e||!e.getClientRects().length)return null;
-        const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,bottom:r.bottom}};
-      return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+        const r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,bottom:r.bottom+scrollY}};
+      return {scrollY,width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
         bodyHeight:document.documentElement.scrollHeight,viewportHeight:innerHeight,
         board:box('#bgs-control-deck'),firstSystem:box('[data-system-list] > [data-system]'),
         briefing:box('#daily-bgs-briefing'),alerts:box('#faction-alerts'),stations:box('[data-wolf-deck-stations]'),
