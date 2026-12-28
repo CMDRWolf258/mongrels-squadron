@@ -35,6 +35,7 @@
   const alertAckButton = document.querySelector('[data-alert-ack-button]');
   const alertAckState = document.querySelector('[data-alert-ack-state]');
   const alertAckSubstate = document.querySelector('[data-alert-ack-substate]');
+  const navAlertCounts = document.querySelectorAll('[data-wolf-nav-alert-count]');
   const queueSelectorSummary = document.querySelector('[data-queue-selector-summary]');
   const queueSelectorCount = document.querySelector('[data-queue-selector-count]');
   const activeViewBanner = document.querySelector('[data-active-board-view]');
@@ -230,6 +231,13 @@
     const listedCount = Number(data?.alertMeta?.listedCount ?? alerts.length);
     const unreviewedCount = Number(data?.alertMeta?.unreviewedCount ?? alerts.filter(alert => !alert.reviewedAt).length);
     if (alertCount) alertCount.textContent = String(listedCount);
+    // Use exactly the same authorized count as the existing master alert.
+    // The navigation indicator is not an acknowledgement or a new feed.
+    for (const badge of navAlertCounts) {
+      badge.hidden = !(Number.isFinite(unreviewedCount) && unreviewedCount > 0);
+      badge.textContent = badge.hidden ? '' : `${unreviewedCount.toLocaleString()} new alert${unreviewedCount === 1 ? '' : 's'}`;
+      badge.title = 'Unacknowledged faction alerts in the loaded board';
+    }
 
     if (alertAckButton) {
       const active = unreviewedCount > 0;
@@ -618,11 +626,11 @@
           <div class="wolf-system-name"><strong>${html(system.name)}</strong><small>${html(system.control || 'Controller unknown')}</small></div>
         </div>
         <div class="wolf-system-stat"><span>Mongrel INF</span><b>${influence(system.influence)}</b></div>
-        <div class="wolf-system-stat hide-mobile"><span>State</span><b>${html(system.state || 'None')}</b></div>
+        <div class="wolf-system-stat wolf-summary-state hide-mobile"><span>State</span><b>${html(system.state || 'None')}</b></div>
         <div class="wolf-system-stat wolf-freshness-stat"><span title="${system.activeSnapshotSource==='external'?'Legacy materialized revision freshness; not a qualified observation or tick.':'Current configured work-cycle freshness.'}">${system.activeSnapshotSource==='external'?'Revision age':'Freshness'}</span><b class="wolf-freshness-value ${freshness.key}">${html(freshness.label)}</b><small>${html(age(system.activeSnapshotTime))}</small></div>
         <div class="wolf-system-stat wolf-conflict-score-stat hide-mobile" title="${html(scoreTitle)}"><span>Conflict Score</span><b class="${score ? 'has-score' : ''}">${html(conflictScoreText(system))}</b><small>${html([dayText, scoreAge].filter(Boolean).join(' · ') || '—')}</small></div>
         <div class="wolf-system-stat hide-tablet hide-mobile"><span>Tick</span><b>${html(tick)} CT</b></div>
-        <div class="wolf-system-stat hide-tablet hide-mobile"><span>Priority</span><b>${html(priorityLabel(system))}</b></div>
+        <div class="wolf-system-stat wolf-summary-priority hide-tablet hide-mobile"><span>Priority</span><b>${html(priorityLabel(system))}</b></div>
         <span class="wolf-status-pill ${status.key}">${html(status.label)}</span>
         <span class="wolf-expand">+</span>
       </summary>

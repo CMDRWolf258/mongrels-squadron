@@ -129,7 +129,13 @@ class Scenario:
                 self.writes.append((req.method,path))
                 if path=="/api/operations/wolf-bgs-write" and access=="site_admin" and allow_wolf_writes and req.method=="PUT":
                     body=req.post_data_json
-                    assert body["action"] in ("submit-status","save-system"),body
+                    assert body["action"] in ("submit-status","save-system","ack-alerts","remove-alert"),body
+                    if body["action"]=="ack-alerts":
+                        for alert in data["alerts"]:alert["reviewedAt"]="2026-12-27T21:00:00Z"
+                        data["alertMeta"]={"listedCount":len(data["alerts"]),"unreviewedCount":0}
+                    if body["action"]=="remove-alert":
+                        data["alerts"]=[a for a in data["alerts"] if (a["system"],a["family"])!=(body["system"],body["family"])]
+                        data["alertMeta"]={"listedCount":len(data["alerts"]),"unreviewedCount":sum(not a.get("reviewedAt") for a in data["alerts"])}
                     self.wolf_writes.append(body)
                     route.fulfill(json={"ok":True});return
                 if path=="/api/rewards/reconcile" and access=="site_admin" and req.method=="POST":
@@ -649,6 +655,90 @@ def verify_assessment(browser,url,out):
         s.verify();s.close()
     print("Strategic Assessment: explicit summary/full requests, 29 systems and pagination, search/status/priority, coherent replacement snapshot, escaped text, touch sizes, no writes, access loss and failure handling.")
 
+def verify_command_visibility(browser,url,out):
+    # New badges reflect the same loaded alert count, not health, predictions,
+    # or polling. Briefing actions and keyboard focus work without running an
+    # assessment or carrying out any operation.
+    for size in [(1440,900),(390,844),(320,740)]:
+        s=Scenario(browser,url,size,touch=size[0]<1300,allow_wolf_writes=True,suffix="#publish-queue")
+        p=s.page;s.ready();s.pane("publish-queue")
+        badge=p.locator('[data-deck-group="command"] [data-wolf-nav-alert-count]')
+        secondary=p.locator('[data-deck-subnav="command"] [data-wolf-nav-alert-count]')
+        expect(badge).to_be_visible()
+        expect(badge).to_have_text("1 new alert")
+        expect(secondary).not_to_be_visible()
+        s.act('[data-deck-group="command"]')
+        s.pane("daily-bgs-briefing")
+        expect(secondary).to_have_text("1 new alert")
+        expect(secondary).to_be_visible()
+        briefing=p.locator("#daily-bgs-briefing")
+        assert briefing.locator(".wolf-briefing-actions").evaluate("(e)=>e.offsetTop") < briefing.locator("[data-bgs-briefing-lead]").evaluate("(e)=>e.offsetTop")
+        shortcut=briefing.locator(".wolf-briefing-assessment-link")
+        shortcut.focus()
+        shortcut.press("Enter")
+        s.pane("strategic-assessment")
+        expect(p.locator("#wolf-assessment-title")).to_be_focused()
+        expect(p.locator("[data-wa-run]")).to_be_enabled()
+        expect(p.locator("[data-wa-result]")).not_to_be_visible()
+        assert s.assessment_views==[],s.assessment_views
+        expect(badge).to_have_text("1 new alert")
+        p.go_back();s.pane("daily-bgs-briefing")
+        p.go_forward();s.pane("strategic-assessment")
+        s.go("systems","bgs-control-deck")
+        assert len(s.writes)==0
+        expect(badge).to_have_text("1 new alert")
+        # Explicit existing refresh only: prove metadata count and actual
+        # conflict score are mirrored on an already-authorized board.
+        s.data["systems"][1]["conflict"]=True
+        s.data["systems"][1]["conflictScore"]={"faction":MONGREL,"opponentFaction":"Synthetic opposition","factionWonDays":2,"opponentWonDays":1,"updatedAt":"2026-12-27T20:00:00Z"}
+        s.data["alerts"].append({"system":"Synthetic Port","family":"conflict","phase":"active","detail":"War","firstSeenAt":"2026-12-27T20:00:00Z"})
+        s.data.pop("alertMeta")
+        p.evaluate("window.WolfBgsRefresh()")
+        expect(badge).to_have_text("2 new alerts")
+        card=p.locator('[data-system-list] > [data-system="Synthetic Watch"]')
+        summary=card.locator(":scope > summary")
+        expect(summary.locator(".wolf-summary-state")).to_contain_text("Bust")
+        expect(summary.locator(".wolf-summary-priority")).to_contain_text("High")
+        expect(summary.locator(".wolf-conflict-score-stat b")).to_have_text("2–1")
+        for field in [".wolf-summary-state",".wolf-summary-priority",".wolf-conflict-score-stat",".wolf-freshness-stat",".wolf-status-pill"]:
+            expect(summary.locator(field)).to_be_visible()
+        expect(card).not_to_have_attribute("open","")
+        if size[0]<=720:
+            card.scroll_into_view_if_needed()
+            assert summary.evaluate("""e=>{
+              const r=e.getBoundingClientRect();
+              return [...e.querySelectorAll('.wolf-system-stat,.wolf-status-pill')].filter(n=>n.getClientRects().length).every(n=>{
+                const b=n.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1&&b.bottom<=r.bottom+1;
+              });
+            }""")
+        capture(s,out,f"glance-board-{size[0]}",full=True)
+        s.go("command","faction-alerts")
+        expect(secondary).to_have_text("2 new alerts")
+        expect(p.locator("[data-alert-ack-state]")).to_have_text("ACKNOWLEDGE")
+        s.verify()
+        if size[0]==1440:
+            s.act("[data-alert-ack-button]")
+            expect(badge).not_to_be_visible()
+            expect(secondary).not_to_be_visible()
+            expect(p.locator("[data-faction-alert-count]")).to_have_text("2")
+            expect(p.locator("[data-alert-ack-substate]")).to_have_text("ALERTS RETAINED FOR REVIEW")
+            expect(p.locator(".wolf-faction-alert.is-reviewed")).to_have_count(2)
+            s.act('[data-remove-faction-alert][data-alert-system="Synthetic Port"]')
+            expect(p.locator("[data-faction-alert-count]")).to_have_text("1")
+            expect(badge).not_to_be_visible()
+            assert [body["action"] for body in s.wolf_writes]==["ack-alerts","remove-alert"]
+            s.verify([("PUT","/api/operations/wolf-bgs-write")]*2)
+        else:
+            s.verify()
+        s.close()
+    for access in ["public","member","officer"]:
+        s=Scenario(browser,url,(390,844),access=access,suffix="#faction-alerts",touch=True)
+        expect(s.page.locator("[data-wolf-login]")).to_be_visible(timeout=10000)
+        expect(s.page.locator('[data-deck-group="command"] [data-wolf-nav-alert-count]')).not_to_be_visible()
+        assert s.assessment_views==[]
+        s.verify();s.close()
+    print("Command glance: alert navigation and explicit acknowledgment/removal, briefing keyboard handoff, narrow-screen state and priority, actual score, access and history.")
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
@@ -664,6 +754,7 @@ def main():
         verify_assessment(browser,url,args.output)
         if args.assessment_only:
             browser.close();return
+        verify_command_visibility(browser,url,args.output)
         verify_routes(browser,url,args.output)
         verify_tactical(browser,url,args.output,baseline)
         verify_history(browser,url,args.output)
