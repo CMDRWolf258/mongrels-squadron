@@ -1,0 +1,28 @@
+name: Hauling planner browser preview
+on:
+  pull_request:
+    paths:
+      - 'trading/index.html'
+      - 'carriers/index.html'
+      - 'js/hauling-planner.js'
+      - 'js/trading-colonization.js'
+      - 'js/carriers.js'
+      - 'css/hauling-planner.css'
+      - 'scripts/test_hauling_planner_browser.py'
+      - '.github/workflows/hauling-planner-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          python scripts/test_hauling_planner_browser.py
