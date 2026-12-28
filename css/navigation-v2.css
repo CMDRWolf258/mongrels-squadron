@@ -206,3 +206,13 @@
 }
 .page-home .command-entry-section{scroll-margin-top:90px}
 #commodity-search,#trade-loops,#community-goals,#trade-control{scroll-margin-top:100px}
+
+/* Preserve the wordmark's own space; the full regiment name belongs to the hero.
+   The desktop header container remains the same width even on ultrawide screens. */
+.site-header-command .brand-text span{display:none}
+.site-header-command .brand-text strong{white-space:nowrap}
+@media(min-width:1061px){.site-header-command .brand{flex:0 0 auto}}
+@media(min-width:390px) and (max-width:480px){
+  .site-header-command .brand-text{display:block}
+  .site-header-command .brand-text strong{font-size:.69rem;letter-spacing:.015em}
+}
