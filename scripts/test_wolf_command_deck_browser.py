@@ -545,7 +545,7 @@ def verify_assessment(browser,url,out):
             s.act("[data-wa-open]");s.pane("bgs-control-deck")
             card=p.locator('[data-system-list] > [data-system="Synthetic Diaba"]')
             expect(card).to_have_attribute("open","")
-            card.locator('[data-tactical-tab="orders"]').tap()
+            card.locator('.wolf-tactical-nav [data-tactical-tab="orders"]').tap()
             expect(card.locator(".wolf-order-preview-head")).to_be_visible(timeout=10000)
             s.go("command","strategic-assessment")
             s.act("[data-wa-compare]")
