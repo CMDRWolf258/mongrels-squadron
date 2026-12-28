@@ -268,6 +268,8 @@
       catch(error){console.error('Could not initialize crew workload planner',error);}
       try{window.MongrelCarrierStaging?.connect($('#carrier-staging'));}
       catch(error){console.error('Could not initialize carrier staging planner',error);}
+      try{window.MongrelMultiCommodityOperation?.connect($('#multi-commodity-operation'));}
+      catch(error){console.error('Could not initialize multi-commodity operation planner',error);}
       const isOfficer=['officer','site_admin'].includes(session.access);
       if(officerPanel)officerPanel.hidden=!isOfficer;
       if(officerLink)officerLink.hidden=!isOfficer;
@@ -286,7 +288,7 @@
   function honorMemberDeepLink() {
     let id;
     try{id=decodeURIComponent(location.hash.slice(1));}catch{return;}
-    if(!['mongrel-scout','mongrel-scout-setup','live-scout-setup','member-operations','logistics-command-center','wing-mining-planner','crew-workload-planner','carrier-staging','logistics-colonization','carrier-coordination','traders-outpost','member-personal','member-connections','member-officer-tools','daily-orders','member-rewards','my-pathway','mongrel-pursuits','mongrel-tools'].includes(id))return;
+    if(!['mongrel-scout','mongrel-scout-setup','live-scout-setup','member-operations','logistics-command-center','wing-mining-planner','crew-workload-planner','carrier-staging','multi-commodity-operation','logistics-colonization','carrier-coordination','traders-outpost','member-personal','member-connections','member-officer-tools','daily-orders','member-rewards','my-pathway','mongrel-pursuits','mongrel-tools'].includes(id))return;
     const target=document.getElementById(id);
     if(!target||dashboard.hidden||target.hidden)return;
     if(target.tagName==='DETAILS')target.open=true;
