@@ -4,6 +4,7 @@
   const $=sel=>document.querySelector(sel);
   const privateView=board.querySelector('[data-colony-private]');
   const list=board.querySelector('[data-colony-list]');
+  const planner=window.MongrelHaulingPlanner?.connect(board);
   const createButton=board.querySelector('[data-colony-create]');
   const signIn=board.querySelector('[data-colony-sign-in]');
   const refresh=board.querySelector('[data-colony-refresh]');
@@ -136,9 +137,15 @@
   async function copySystem(system,button){
     try{await navigator.clipboard.writeText(system);const old=button.textContent;button.textContent='Copied';setTimeout(()=>button.textContent=old,1000);}catch{}
   }
+  // Mutation replies contain metadata, not a fresh verified-progress calculation.
+  // Never let their default zero values overwrite a subsequently loaded board.
+  function jobMetadata(job){
+    const {squadTons,contributorCount,rewardPreviewMillions,remainingBudgetMillions,ambiguousEvents,...metadata}=job;
+    return metadata;
+  }
   function rememberJobUpdate(job){
     if(!job?.id)return;
-    recentJobUpdates.set(String(job.id),{job:{...job},at:Date.now()});
+    recentJobUpdates.set(String(job.id),{job:jobMetadata(job),at:Date.now()});
   }
   function overlayRecentJobUpdates(rows=[]){
     const now=Date.now();
@@ -199,6 +206,7 @@
       '<div class="colonization-job-metrics"><div><span>Reward</span><strong>'+safe(reward)+'</strong></div><div><span>Pledge / Budget</span><strong>'+safe(budget)+'</strong></div><div><span>Contributors</span><strong>'+fmt(job.contributorCount)+'</strong></div></div>'+
       (job.notes?'<p class="colonization-job-notes">'+safe(job.notes)+'</p>':'')+extra+
       '<div class="colonization-job-foot"><small>'+safe(funding.detail)+' · Posted by '+safe(job.postingCommander||job.postingOwnerName||'Mongrel Member')+' · '+dateLabel(job.createdAt)+'</small><div class="colonization-job-actions">'+actions.join('')+'</div></div>';
+    planner?.append(article,window.MongrelHaulingPlanner.colony(job),article.querySelector('.colonization-job-metrics'));
     article.querySelector('[data-copy-system]')?.addEventListener('click',event=>copySystem(job.system,event.currentTarget));
     article.querySelectorAll('[data-colony-action]').forEach(button=>button.addEventListener('click',()=>handleCardAction(job,button.dataset.colonyAction,button)));
     article.querySelector('[data-colony-link-site]')?.addEventListener('click',event=>linkVerifiedSite(job,article,event.currentTarget));
@@ -225,16 +233,18 @@
     setStat('mine',jobs.filter(job=>job.isMine).length);
   }
   async function load(){
+    planner?.setAvailable(false);
     if(status)status.textContent='Refreshing Colonization Jobs…';
     try{
       const result=await api('/api/colonization-jobs');
       if(result.response.status===401||result.response.status===403){
         payload=null;if(privateView)privateView.hidden=true;if(createButton)createButton.hidden=true;if(signIn)signIn.hidden=false;if(status)status.textContent='Member sign-in required';hideFrontierActions();return;
       }
-      if(!result.response.ok)throw new Error(result.body.message||result.body.error||'Could not load Colonization Jobs');
+      if(!result.response.ok||!Array.isArray(result.body.jobs))throw new Error(result.body.message||result.body.error||'Could not load Colonization Jobs');
       payload={...result.body,jobs:overlayRecentJobUpdates([...(Array.isArray(result.body.jobs)?result.body.jobs:[])])};
       if(privateView)privateView.hidden=false;if(createButton)createButton.hidden=!result.body.canPost;if(signIn)signIn.hidden=Boolean(result.body.canPost);
       if(status)status.textContent=(result.body.jobs||[]).length.toLocaleString()+' job'+((result.body.jobs||[]).length===1?'':'s')+' · Frontier verification linked';
+      planner?.setAvailable(true);
       render();
       loadFrontierAction();
       if(location.hash==='#colonization-jobs'&&!window.__colonyBoardAnchored){window.__colonyBoardAnchored=true;requestAnimationFrame(()=>document.getElementById('colonization-jobs')?.scrollIntoView({block:'start'}));}
@@ -322,10 +332,11 @@
       const result=await api('/api/colonization-jobs',{method:'PUT',headers:{'Content-Type':'application/json','X-Mongrels-Request':'colonization-post-editor'},body:JSON.stringify(body)});
       if(!result.response.ok)throw new Error(result.body.message||friendlyError(result.body.error));
       if(result.body?.job){
+        planner?.setAvailable(false);
         rememberJobUpdate(result.body.job);
         if(payload&&Array.isArray(payload.jobs)){
           const index=payload.jobs.findIndex(row=>String(row?.id||'')===String(result.body.job.id||''));
-          if(index>=0)payload.jobs[index]={...payload.jobs[index],...result.body.job};
+          if(index>=0)payload.jobs[index]={...payload.jobs[index],...jobMetadata(result.body.job)};
           render();
         }
       }
