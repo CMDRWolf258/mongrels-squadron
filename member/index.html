@@ -7,7 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/member-portal.css?v=5"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/multi-commodity-operation.css?v=1">
+  <link rel="stylesheet" href="../css/member-portal.css?v=6"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/multi-commodity-operation.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -108,10 +108,6 @@
       <nav class="member-workspace-nav" aria-label="Member Portal sections">
         <a href="#member-operations">Operations</a>
         <a href="#logistics-command-center">Logistics</a>
-        <a href="#wing-mining-planner">Wing mining</a>
-        <a href="#crew-workload-planner">Crew planning</a>
-        <a href="#carrier-staging">Carrier staging</a>
-        <a href="#multi-commodity-operation">Operations</a>
         <a href="#member-personal">Personal &amp; community</a>
         <a href="#member-connections">Connections</a>
         <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
@@ -207,6 +203,29 @@
 
       <section class="member-workspace member-logistics" id="logistics-command-center" aria-labelledby="logistics-title">
         <h2 id="logistics-title">Logistics Command Center</h2>
+        <nav class="logistics-workflow" aria-label="Logistics tools" data-logistics-workflow>
+          <div class="logistics-workflow-step">
+            <h3>Find work</h3>
+            <a href="#logistics-colonization">Construction jobs</a>
+            <a href="#carrier-coordination">Carrier posts</a>
+            <a href="#traders-outpost">Trade opportunities</a>
+          </div>
+          <div class="logistics-workflow-step">
+            <h3>Source cargo</h3>
+            <a href="#wing-mining-planner">Wing Mining Missions</a>
+            <a href="../trading/#commodity-search" target="_blank" rel="noopener">Commodity search (new tab)</a>
+          </div>
+          <div class="logistics-workflow-step">
+            <h3>Plan transport</h3>
+            <a href="#multi-commodity-operation">Multi-commodity manifest</a>
+            <a href="#carrier-staging">Single-commodity carrier staging</a>
+          </div>
+          <div class="logistics-workflow-step">
+            <h3>Coordinate crew</h3>
+            <a href="#crew-workload-planner">Crew workload planner</a>
+          </div>
+        </nav>
+        <p class="logistics-session-note">Use the same portal tab for your plans. Board and market lookups open in new tabs; unsaved plans are lost if you reload or close this tab.</p>
         <div class="logistics-controls">
           <label class="logistics-search"><span>Find a logistics opportunity</span><input type="search" data-logistics-search placeholder="System, commodity, carrier or request"></label>
           <label class="logistics-credit"><input type="checkbox" data-logistics-credit> Include personal trade</label>
@@ -222,7 +241,7 @@
             <small class="logistics-checked" data-logistics-checked>Board not checked</small>
             <div class="logistics-opportunities" data-logistics-list data-dashboard-colonization-preview></div>
             <button class="btn btn-ghost logistics-more" data-logistics-more type="button" hidden>Show more</button>
-            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/#colonization-jobs">Open construction board</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="colonization" >Load jobs</button></div>
+            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/#colonization-jobs" target="_blank" rel="noopener">Open construction board</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="colonization" >Load jobs</button></div>
           </article>
           <article class="member-command-card logistics-lane" id="carrier-coordination" data-dashboard-carriers data-dashboard-feed="carriers" aria-busy="true" data-feed-state="loading">
             <div class="member-command-card-head"><h3>Carrier operations</h3><span class="member-command-badge" data-logistics-badge data-dashboard-carriers-count>Checking…</span></div>
@@ -230,7 +249,7 @@
             <small class="logistics-checked" data-logistics-checked>Checking board</small>
             <div class="logistics-opportunities" data-logistics-list data-dashboard-carriers-preview></div>
             <button class="btn btn-ghost logistics-more" data-logistics-more type="button" hidden>Show more</button>
-            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../carriers/#carrier-coordination">Open carrier board</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="carriers" disabled>Refresh</button></div>
+            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../carriers/#carrier-coordination" target="_blank" rel="noopener">Open carrier board</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="carriers" disabled>Refresh</button></div>
           </article>
           <article class="member-command-card logistics-lane" id="traders-outpost" data-dashboard-trades data-dashboard-feed="trades" aria-busy="true" data-feed-state="loading">
             <div class="member-command-card-head"><h3>Strategic trade</h3><span class="member-command-badge" data-logistics-badge data-dashboard-trades-count>Checking…</span></div>
@@ -238,12 +257,13 @@
             <small class="logistics-checked" data-logistics-checked>Checking board</small>
             <div class="logistics-opportunities" data-logistics-list data-dashboard-trades-preview></div>
             <button class="btn btn-ghost logistics-more" data-logistics-more type="button" hidden>Show more</button>
-            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/">Open Trader’s Outpost</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="trades" disabled>Refresh</button></div>
+            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/" target="_blank" rel="noopener">Open Trader’s Outpost</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="trades" disabled>Refresh</button></div>
           </article>
         </div>
         <details class="wmm-workspace" id="wing-mining-planner">
           <summary><span><strong>Wing Mining Mission planner</strong><small>Organize distinct missions, allocate available cargo once and prepare commodity sourcing.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
+            <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a></div>
             <div class="wmm-mode-row">
               <label class="wmm-field"><span>Plan source</span><select data-wmm-mode><option value="scout">My Scout mission snapshot</option><option value="manual">Manual wing plan</option></select></label>
               <a href="#logistics-command-center">Uses the shared hauling capacity above</a>
@@ -278,6 +298,7 @@
         <details class="wmm-workspace" id="crew-workload-planner">
           <summary><span><strong>Crew workload planner</strong><small>Divide a single cargo stage among available commanders.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
+            <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a></div>
             <p>Choose a workload from a board or wing mining plan, or enter one manually. Use confirmed free cargo space and a maximum number of loads for each commander.</p>
             <div class="crew-source"><p class="wmm-muted" data-crew-source-status role="status"></p><button class="btn btn-ghost" type="button" data-crew-source-reset hidden>Switch to manual target</button></div>
             <div class="crew-fields">
@@ -309,8 +330,9 @@
         <details class="wmm-workspace" id="multi-commodity-operation">
           <summary><span><strong>Multi-commodity operation planner</strong><small>Build one cargo manifest, share capacity and plan each transport stage.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body operation-body">
+            <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a> <a href="#logistics-cargo-capacity">Set ship cargo capacity</a></div>
             <p>Use one origin and one final destination. Enter separate commodity requirements and actual cargo custody, or copy a requirement from construction or a single-destination wing mission group. No cargo, funding, or mission progress is assumed.</p>
-            <form data-operation-context class="operation-context">
+            <form data-operation-context class="operation-context" id="operation-context-form">
               <div class="crew-fields">
                 <label class="wmm-field"><span>Operation name</span><input name="title" maxlength="160" placeholder="e.g. King's Mountain View supply"></label>
                 <label class="wmm-field"><span>Transport mode</span><select name="mode"><option value="direct">Direct delivery</option><option value="carrier">Fleet Carrier transport</option></select></label>
@@ -325,15 +347,9 @@
                 <label class="wmm-field"><span>Shared lift priority</span><select name="strategy"><option value="ready">Ready stock first, then priority</option><option value="priority">Commodity priority first</option></select></label>
                 <label class="wmm-check"><input name="departure" type="checkbox"><span>Carrier fuel, destination and departure schedule reviewed</span></label>
               </div>
-              <div class="operation-checks">
-                <label class="wmm-check"><input name="confirmed" type="checkbox"><span>I reviewed the target and all cargo quantities for this operation and its locations.</span></label>
-                <label class="wmm-check"><input name="transferAccess" type="checkbox"><span>Current origin / carrier transfer access confirmed.</span></label>
-                <label class="wmm-check"><input name="finalAccess" type="checkbox"><span>Final receiver access and acceptance confirmed.</span></label>
-              </div>
               <div class="crew-fields">
                 <label class="wmm-field"><span>Buy search near system (optional)</span><input name="near" maxlength="140" placeholder="Search reference system"></label>
                 <label class="wmm-field"><span>Required landing pad</span><select name="pad"><option value="">Choose pad</option><option value="1">Small or larger</option><option value="2">Medium or larger</option><option value="3">Large</option></select></label>
-                <label class="wmm-field"><span>Stage to plan using shared ship hold</span><select name="stage"></select></label>
               </div>
             </form>
             <div class="operation-section">
@@ -356,10 +372,19 @@
                 <p class="wmm-muted" data-operation-form-status role="status"></p>
               </form>
             </div>
+            <div class="operation-checks">
+              <label class="wmm-check"><input form="operation-context-form" name="confirmed" type="checkbox"><span>I reviewed the target and all cargo quantities for this operation and its locations.</span></label>
+              <label class="wmm-check"><input form="operation-context-form" name="transferAccess" type="checkbox"><span>Current origin / carrier transfer access confirmed.</span></label>
+              <label class="wmm-check"><input form="operation-context-form" name="finalAccess" type="checkbox"><span>Final receiver access and acceptance confirmed.</span></label>
+            </div>
             <div class="crew-metrics" data-operation-metrics></div>
             <p class="wmm-muted" data-operation-status role="status"></p>
             <div class="operation-list" data-operation-cargo></div>
             <div class="wmm-plan-head"><h3>Shared shipload manifest</h3><div class="crew-roster-actions"><button class="btn btn-ghost" type="button" data-operation-copy hidden>Copy stage manifest</button><button class="btn btn-secondary" type="button" data-operation-crew hidden>Plan crew workload</button></div></div>
+            <div class="logistics-stage-controls">
+              <label class="wmm-field"><span>Stage to plan using shared ship hold</span><select form="operation-context-form" name="stage"></select></label>
+              <a href="#logistics-cargo-capacity">Set ship cargo capacity</a>
+            </div>
             <p class="wmm-muted" data-operation-stage-status role="status"></p>
             <div class="operation-list" data-operation-batches></div>
             <small class="wmm-muted" data-operation-copy-status role="status"></small>
@@ -369,6 +394,7 @@
         <details class="wmm-workspace" id="carrier-staging">
           <summary><span><strong>Fleet Carrier staging planner</strong><small>Coordinate a single commodity from acquisition through final delivery.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
+            <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a></div>
             <p>Enter one operation, one commodity and one carrier. Record the actual cargo quantities you confirm in game or with the participants; a ton can be at only one stage at a time.</p>
             <div class="crew-source"><p class="wmm-muted" data-stage-board role="status"></p><button class="btn btn-ghost" type="button" data-stage-board-clear hidden>Detach board context</button></div>
             <div class="stage-import" data-stage-source hidden>
@@ -502,10 +528,10 @@
 <script src="../js/auth-ui.js?v=69"></script>
 <script src="../js/hauling-planner.js?v=1"></script>
 <script src="../js/logistics-command-center.js?v=4"></script>
-<script src="../js/wing-mining-planner.js?v=4"></script>
+<script src="../js/wing-mining-planner.js?v=5"></script>
 <script src="../js/crew-workload-planner.js?v=3"></script>
 <script src="../js/carrier-staging.js?v=2"></script>
-<script src="../js/multi-commodity-operation.js?v=1"></script>
+<script src="../js/multi-commodity-operation.js?v=2"></script>
 <script src="../js/member-dashboard.js?v=98"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
