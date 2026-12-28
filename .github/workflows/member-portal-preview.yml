@@ -9,6 +9,8 @@ on:
       - 'js/crew-workload-planner.js'
       - 'functions/api/member/wing-mining-missions.js'
       - 'js/trade-market.js'
+      - 'js/commodity-sourcing.js'
+      - 'css/commodity-sourcing.css'
       - 'trading/index.html'
       - 'js/hauling-planner.js'
       - 'css/hauling-planner.css'
