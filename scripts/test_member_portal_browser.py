@@ -1427,7 +1427,10 @@ def verify_mc_workspaces(browser,url,size,out):
     if size[0]<650:
         assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
         assert p.locator('#systemsTableBody td:nth-child(6)').evaluate("e=>e.getBoundingClientRect().right")<=size[0]+2
+        # The first system must begin on the initial phone screen, not below a wall of filters.
+        assert p.locator('#systemsTableBody tr').first.evaluate("e=>e.getBoundingClientRect().top")<size[1]-60
     p.screenshot(path=str(out/f"mission-systems-{size[0]}.png"),animations="disabled")
+    if size[0]<650:p.locator('#systemsTableBody tr').first.screenshot(path=str(out/f"mission-system-record-{size[0]}.png"),animations="disabled")
     p.locator('#systemSearch').fill("")
     p.locator('#systemFilter').select_option("former")
     expect(p.locator('#systemsTableBody')).to_contain_text("Former presence")
