@@ -4,6 +4,7 @@ on:
     paths:
       - 'workers/bgs-evidence/**'
       - 'workers/bgs-evidence-recovery/**'
+      - 'workers/bgs-activity-ledger/**'
       - 'lib/frontier.js'
       - 'lib/bgs-evidence*.js'
       - 'functions/api/internal/bgs-evidence-capture.js'
@@ -32,3 +33,5 @@ jobs:
         run: node --experimental-default-type=module scripts/test-bgs-evidence-activity.mjs
       - name: Export verification and isolated logical recovery
         run: node --experimental-default-type=module scripts/test-bgs-evidence-recovery.mjs --runtime
+      - name: Compact durable activity ledger, outbox, and storage volume
+        run: node --experimental-default-type=module scripts/test-bgs-evidence-activity-ledger.mjs --runtime
