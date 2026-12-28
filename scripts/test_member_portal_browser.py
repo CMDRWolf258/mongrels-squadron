@@ -900,6 +900,14 @@ def verify_command_navigation(browser,url,output):
         # Header and actual homepage directory must fit, even at phone and ultrawide sizes.
         dims=p.evaluate("""() => {let h=document.querySelector('.nav-wrap-v2');return {w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,header:h.scrollWidth,available:h.clientWidth};}""")
         assert dims["scroll"]<=dims["w"]+2 and dims["header"]<=dims["available"]+2,(access,size,dims)
+        if size[0]>=1061:
+            # Scroll width alone misses a brand label drawing underneath the next item.
+            assert p.evaluate("""() => {
+              const b=document.querySelector('.brand').getBoundingClientRect(),
+                    t=document.querySelector('.brand-text strong').getBoundingClientRect(),
+                    first=document.querySelector('.nav-links-v2>a').getBoundingClientRect();
+              return b.right<=first.left+1&&t.right<=first.left+1;
+            }"""),size
         if size[0]<=1060:
             p.locator("[data-menu-toggle]").click()
             p.locator('[data-nav-key="activities"] > summary').click()
@@ -932,6 +940,10 @@ def verify_command_navigation(browser,url,output):
         expect(p.get_by_role("button",name="Find a page or tool")).to_be_focused()
         if approved and size[0] in (390,1366):
             p.screenshot(path=str(output/f"command-home-{size[0]}.png"))
+            p.locator(".command-entry-section").scroll_into_view_if_needed()
+            p.evaluate("document.querySelector('.command-entry-section').scrollIntoView({block:'start'})")
+            p.screenshot(path=str(output/f"command-directory-{size[0]}.png"))
+            p.evaluate("window.scrollTo(0,0)")
             p.keyboard.press("Control+k")
             expect(box).to_be_visible()
             box.get_by_role("searchbox").fill("wing mining")
