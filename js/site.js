@@ -38,6 +38,7 @@
   add('scoutjobs','Scout Jobs','operations/#scout-jobs','Command','Squad scouting assignments','recon jobs survey systems');
   add('projects','Projects & Events','projects/','Command','Campaigns, construction and expeditions','events missions campaigns');
   add('carriers','Carrier Directory','carriers/#carrier-directory','Command','Fleet carriers, owners and services','fleet carrier list locations');
+  add('carrier-management','Carrier Management','carriers/#carrier-management','Command','Manage your registered carriers','carrier registration register owner edit', 'member');
   add('coordination','Carrier Coordination','carriers/#carrier-coordination','Command','Coordinate fleet carrier movements','carrier transport fleet logistics movement');
   add('escort','Combat Escort Network','escort/','Command','Protection and support requests','escort protection security');
   add('opsmanual','Operations Field Manual','guides/operations/','Resources','Prepare for squad operations','operations instructions playbook');
@@ -61,8 +62,17 @@
   add('setup','Mongrel Tools Setup','mongrel-tools/#quick-start','Resources','Set up Scout and Advanced HUD','scout hud install updater download setup');
   add('officer','Officer Tools','member/#member-officer-tools','Command','Leadership resources','officer leadership administration', 'officer');
   add('wolf','Wolf BGS Control','wolf-bgs/','Command','Admin intelligence and strategic assessment','wolf admin bgs historical intelligence system control deck', 'admin');
+  add('bgs-assessment','Strategic Assessment','wolf-bgs/#strategic-assessment','Wolf BGS Control','Review strategic recommendations','assessment strategic priority planning bgs', 'admin');
+  add('bgs-system-deck','BGS System Control Deck','wolf-bgs/#bgs-control-deck','Wolf BGS Control','Inspect and manage individual systems','system control deck influence faction', 'admin');
+  add('bgs-alerts','BGS Faction Alerts','wolf-bgs/#faction-alerts','Wolf BGS Control','Review faction changes and risks','faction alerts warning risk', 'admin');
+  add('bgs-history','BGS Historical Intelligence','wolf-bgs/#bgs-sampled-archive','Wolf BGS Control','Inspect historical samples and activity','historical archive activity history', 'admin');
+  add('assistant-gaps','Assistant Knowledge Gaps','assistant-gaps/','Administration','Review unanswered questions','assistant knowledge gaps admin', 'admin');
+  add('knowledge-workshop','Knowledge Workshop','knowledge-workshop/','Administration','Maintain squad knowledge','knowledge workshop curate assistant admin', 'admin');
+  add('discord-onboarding','Discord Onboarding','discord-onboarding/','Administration','Manage Discord onboarding','discord onboarding membership admin', 'admin');
   add('applications','Recruitment Applications','applications/','Command','Review recruitment applications','officer recruitment', 'officer');
   add('manual','Mongrel Field Manual','guides/','Resources','Guides for activities and mechanics','guides field manual learning');
+  add('pvp-guide','Combat & PvP Field Manual','guides/pvp/','Resources','Combat techniques and training','combat pvp guide survival duel pips weapons');
+  add('ax-guide','AX Combat Field Manual','guides/ax/','Resources','Anti-Xeno combat techniques','ax thargoid interceptor scout guide field manual');
   add('engineering','Engineering','guides/engineering/','Resources','Build philosophy and module modification','materials engineers upgrades modifications ships suit weapons wishlist');
   add('reference','Reference Database','guides/reference/','Resources','Look up exact mechanics','reference database rules');
   add('glossary','Glossary','guides/glossary/','Resources','Acronyms and Elite terminology','terms definitions');
@@ -162,18 +172,19 @@
       ],link('activities',true,'nav-overview-link'))}
       ${group('Command','command',[
         ['Current Squadron Work',['mission','orders','scoutjobs','projects']],
-        ['Logistics & Support',['coordination','carriers','escort','opsmanual','portal']],
-        ['Member Operations',['logistics','wing','staging','rewards','wolf','officer']]
+        ['Logistics & Support',['coordination','carriers','carrier-management','escort','opsmanual','portal']],
+        ['Member Operations',['logistics','wing','staging','rewards','wolf','officer','applications']]
       ])}
       ${group('Resources','resources',[
-        ['Learn & Look Up',['manual','engineering','reference','glossary']],
+        ['Learn & Look Up',['manual','engineering','pvp-guide','ax-guide','reference','glossary']],
         ['Build & Tools',['orrery','ships','tools','toolbox','assistant']]
       ])}
       ${group('Community','community',[
         ['The Pack',['about','announcements','newsroom','roster','gallery']],
         ['Connect',['discord','join']]
       ])}
-      ${link('join')}`;
+      ${link('join')}
+      ${link('assistant',false,'command-compact-assistant-link')}`;
     groups().forEach(g=>{
       bindHover(g);
       const summary=g.querySelector(':scope > summary');
@@ -202,10 +213,10 @@
   }
 
   const sheet=document.createElement('link');
-  sheet.rel='stylesheet';sheet.href=root('css/navigation-v2.css?v=12');sheet.dataset.navigationV2='true';
+  sheet.rel='stylesheet';sheet.href=root('css/navigation-v2.css?v=13');sheet.dataset.navigationV2='true';
   if(!document.querySelector('link[data-navigation-v2]'))document.head.append(sheet);
   const designSheet=document.createElement('link');
-  designSheet.rel='stylesheet';designSheet.href=root('css/command-ui.css?v=1');
+  designSheet.rel='stylesheet';designSheet.href=root('css/command-ui.css?v=2');
   if(!document.querySelector('link[data-command-ui]')){designSheet.dataset.commandUi='true';document.head.append(designSheet);}
   header.classList.add('site-header-v2','site-header-command');
   headerWrap.classList.add('nav-wrap-v2');
@@ -224,6 +235,13 @@
   finderButton.innerHTML='<span class="command-search-icon" aria-hidden="true"></span><span class="command-find-label">Find</span>';
   finderButton.title='Find a page or tool (Ctrl / ⌘ + K)';
   controls.append(finderButton);
+  const assistantLink=document.createElement('a');
+  assistantLink.href=href(destinations.assistant);
+  assistantLink.className='command-assistant-link';
+  assistantLink.dataset.navDestination='assistant';
+  assistantLink.textContent='Ask';
+  assistantLink.setAttribute('aria-label','Ask the Mongrels');
+  controls.append(assistantLink);
   const portalLink=document.createElement('a');
   portalLink.href=href(destinations.portal);portalLink.className='command-portal-link';
   portalLink.innerHTML='<span class="command-portal-full">Member Login</span><span class="command-portal-compact" aria-hidden="true">Login</span>';
@@ -251,7 +269,7 @@
     const available=Object.values(destinations).filter(permitted);
     const q=normalize(query);
     if(!q){
-      const ids=access==='public'?['start','activities','mission','trade','manual','tools']:['portal','orders','logistics','commodity','rewards','connections'];
+      const ids=access==='public'?['start','activities','mission','trade','manual','tools','assistant']:['portal','orders','logistics','commodity','rewards','connections','assistant'];
       return ids.map(id=>destinations[id]).filter(permitted);
     }
     const tokens=q.split(' ');
@@ -303,6 +321,8 @@
   });
   results.addEventListener('click',event=>{if(event.target.closest('a'))dialog.close();});
   document.addEventListener('keydown',event=>{
+    // Let an explicitly opened assistant handle its own keyboard interaction.
+    if(document.querySelector('.mongrel-assistant-panel:not([hidden])'))return;
     // Avoid taking over the browser's shortcut inside another modal/editor.
     if((event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='k'){
       if(document.querySelector('dialog[open]:not(.command-finder)')||document.body.classList.contains('project-editor-open')||document.body.classList.contains('assistant-open'))return;
@@ -336,6 +356,70 @@
       const item=destinations[a.dataset.navDestination];
       if(item&&current(item))a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
     });
+  });
+
+  // Keep long manuals navigable on narrow screens without changing their links.
+  const headerHeight=()=>Math.ceil(header.getBoundingClientRect().height);
+  const main=document.querySelector('main');
+  if(main){
+    if(!main.id)main.id='mongrel-main-content';
+    const skip=document.createElement('a');
+    skip.className='command-skip-link';skip.href='#'+main.id;skip.textContent='Skip to main content';
+    skip.addEventListener('click',event=>{
+      event.preventDefault();
+      if(!main.hasAttribute('tabindex'))main.setAttribute('tabindex','-1');
+      main.focus({preventScroll:true});main.scrollIntoView({block:'start'});
+    });
+    header.before(skip);
+  }
+  document.querySelectorAll('nav.guide-shortcuts').forEach((sections,index)=>{
+    const list=sections.querySelector(':scope > .container');
+    if(!list)return;
+    const links=[...list.querySelectorAll('a')];
+    if(!list.id)list.id='command-guide-sections-'+index;
+    const toggle=document.createElement('button');
+    toggle.type='button';toggle.className='command-guide-toggle';
+    toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls',list.id);
+    toggle.textContent='On this page';
+    sections.classList.add('command-guide-sections');sections.prepend(toggle);
+    const compact=matchMedia('(max-width:900px)');
+    const close=(restore=false)=>{
+      toggle.setAttribute('aria-expanded','false');
+      if(restore&&compact.matches)toggle.focus({preventScroll:true});
+    };
+    toggle.addEventListener('click',()=>toggle.setAttribute('aria-expanded',String(toggle.getAttribute('aria-expanded')!=='true')));
+    document.addEventListener('click',event=>{if(!sections.contains(event.target))close();});
+    sections.addEventListener('keydown',event=>{if(event.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){event.stopPropagation();close(true);}});
+    compact.addEventListener('change',()=>close());
+    const targetFor=link=>{
+      if(!link.getAttribute('href')?.startsWith('#'))return null;
+      try{return document.getElementById(decodeURIComponent(link.hash.slice(1)));}catch{return null;}
+    };
+    const targets=links.map(targetFor).filter(Boolean);
+    targets.forEach(target=>target.classList.add('command-guide-target'));
+    const measure=()=>{
+      sections.style.setProperty('--command-guide-header',headerHeight()+'px');
+      const offset=headerHeight()+sections.getBoundingClientRect().height+14;
+      targets.forEach(target=>target.style.setProperty('--command-guide-offset',offset+'px'));
+    };
+    if(window.ResizeObserver){
+      const observer=new ResizeObserver(measure);observer.observe(header);observer.observe(sections);
+    }
+    measure();
+    const sync=()=>links.forEach(link=>{
+      if(targetFor(link)&&link.hash===location.hash)link.setAttribute('aria-current','location');
+      else link.removeAttribute('aria-current');
+    });
+    links.forEach(link=>link.addEventListener('click',event=>{
+      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      const target=targetFor(link);
+      close();measure();
+      if(target&&compact.matches){
+        if(!target.hasAttribute('tabindex'))target.setAttribute('tabindex','-1');
+        target.focus({preventScroll:true});
+      }
+    }));
+    window.addEventListener('hashchange',sync);sync();
   });
 
   // Trading sections are initially hidden by their *existing* authorization/load path.

@@ -46,6 +46,17 @@
   const isTouchLayout = () => matchMedia('(max-width: 900px)').matches;
   const isPhoneLayout = () => matchMedia('(max-width: 620px)').matches;
   let lockedScrollY = 0;
+  let backgroundLocked = false;
+  let returnFocus = null;
+  const header = document.querySelector('.site-header-command');
+  if(header && !dedicatedPage)launcher.hidden = true;
+  const syncExpanded = expanded => {
+    launcher.setAttribute('aria-expanded',String(expanded));
+    header?.querySelectorAll('a[data-nav-destination="assistant"]').forEach(link=>{
+      link.setAttribute('aria-controls',panel.id);
+      link.setAttribute('aria-expanded',String(expanded));
+    });
+  };
 
   const scrollConversationToBottom = () => {
     const settle = () => { log.scrollTop = log.scrollHeight; };
@@ -55,7 +66,8 @@
   };
 
   const lockBackground = () => {
-    if (dedicatedPage || !isTouchLayout()) return;
+    if (dedicatedPage || !isTouchLayout() || backgroundLocked) return;
+    backgroundLocked = true;
     lockedScrollY = window.scrollY || window.pageYOffset || 0;
     document.documentElement.classList.add('assistant-open');
     document.body.classList.add('assistant-open');
@@ -63,24 +75,26 @@
   };
 
   const unlockBackground = () => {
-    if (dedicatedPage) return;
+    if (dedicatedPage || !backgroundLocked) return;
+    backgroundLocked = false;
     document.documentElement.classList.remove('assistant-open');
     document.body.classList.remove('assistant-open');
     const restoreY = lockedScrollY;
     document.body.style.top = '';
-    if (isTouchLayout()) requestAnimationFrame(() => window.scrollTo(0, restoreY));
+    requestAnimationFrame(() => window.scrollTo(0, restoreY));
   };
 
-  const open = () => {
+  const open = (trigger = launcher) => {
     if (!dedicatedPage && isPhoneLayout()) {
       location.href = '/assistant/';
       return;
     }
+    returnFocus = trigger;
     panel.hidden = false;
-    launcher.setAttribute('aria-expanded','true');
+    syncExpanded(true);
     lockBackground();
     scrollConversationToBottom();
-    if (!isTouchLayout() && !dedicatedPage) setTimeout(() => input?.focus({ preventScroll:true }), 80);
+    close.focus({preventScroll:true});
   };
 
   const shut = () => {
@@ -91,13 +105,30 @@
       return;
     }
     panel.hidden = true;
-    launcher.setAttribute('aria-expanded','false');
+    syncExpanded(false);
     unlockBackground();
+    const target = [returnFocus,header?.querySelector('[data-menu-toggle]'),header?.querySelector('.command-assistant-link'),header?.querySelector('[data-nav-key="resources"] > summary'),launcher].find(el=>el?.isConnected&&el.getClientRects().length);
+    target?.focus({preventScroll:true});
+    returnFocus = null;
   };
 
-  launcher.addEventListener('click', () => panel.hidden ? open() : shut());
+  launcher.addEventListener('click', () => panel.hidden ? open(launcher) : shut());
+  // Ordinary links retain their URL (including open-in-new-tab and phone behavior).
+  // Delegate so session-driven navigation re-renders do not lose the handler.
+  header?.addEventListener('click',event=>{
+    const trigger=event.target.closest('a[data-nav-destination="assistant"]');
+    if(!trigger||dedicatedPage||isPhoneLayout()||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    if(panel.hidden)open(trigger);else shut();
+  });
+  matchMedia('(max-width: 900px)').addEventListener('change',()=>{
+    if(dedicatedPage||panel.hidden)return;
+    if(isPhoneLayout()){shut();location.href='/assistant/';}
+    else if(isTouchLayout())lockBackground();else unlockBackground();
+  });
+  if(header&&!dedicatedPage)syncExpanded(false);
   close.addEventListener('click', shut);
-  document.addEventListener('keydown', event => { if(event.key === 'Escape' && !panel.hidden) shut(); });
+  document.addEventListener('keydown', event => { if(event.key === 'Escape' && !panel.hidden && !event.defaultPrevented){event.preventDefault();shut();} });
 
   if (dedicatedPage) {
     launcher.hidden = true;
