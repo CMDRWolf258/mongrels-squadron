@@ -480,7 +480,7 @@ assert.match(html,/Sort displayed results/);
 assert.match(html,/Shortest arrival/);
 assert.match(html,/data-market-pagination/);
 assert.match(html,/trade-market\.css\?v=9/);
-assert.match(html,/trade-market\.js\?v=15/);
+assert.match(html,/trade-market\.js\?v=16/);
 assert.match(html,/trading\.js\?v=87/);
 
 const client=readFileSync(new URL('../js/trade-market.js',import.meta.url),'utf8');
