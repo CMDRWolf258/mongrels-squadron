@@ -175,6 +175,11 @@
   ['#squadTradeGrid','#creditTradeGrid','[data-cg-list]','[data-trade-watch-list]'].forEach(sel=>{
     const node=root.querySelector(sel);if(node)output.observe(node,{childList:true});
   });
+  // Native validation must be able to focus a field inside an advanced disclosure.
+  root.addEventListener('invalid',event=>{
+    const advanced=event.target.closest('[data-trade-advanced]');
+    if(advanced)advanced.open=true;
+  },true);
   root.addEventListener('input',()=>queueMicrotask(refreshFilters));
   root.addEventListener('change',()=>queueMicrotask(refreshFilters));
   if(typeof ResizeObserver==='function'){
