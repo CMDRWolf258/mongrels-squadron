@@ -10,6 +10,8 @@ preserve the last known full board without interfering with presence discovery.
 from __future__ import annotations
 
 import json
+import re
+import math
 import os
 import time
 import urllib.error
@@ -31,6 +33,10 @@ BOARD_BATCH_SIZE = 8
 MAX_FACTIONS_PER_SYSTEM = 12
 BOARD_REQUEST_PAUSE_SECONDS = 1.5
 RATE_LIMIT_BACKOFF_SECONDS = (20, 40, 60)
+
+
+class VaultGraphQLError(RuntimeError):
+    """GraphQL errors distinct from HTTP/rate-limit/network failures."""
 
 
 class VaultRateLimitError(RuntimeError):
@@ -108,7 +114,7 @@ def newest_time(values: list[Any]) -> str | None:
 
 
 def refresh_statistics(previous_systems: dict, current_systems: dict, now: datetime) -> dict:
-    """Compare actual faction reports, not local fetch timestamps (diagnostics only)."""
+    """Legacy materialized revision diagnostics, not observation or tick times."""
     previous = {norm(name): board for name, board in previous_systems.items()
                 if isinstance(board, dict)}
     stats = dict(systems=0, new_systems=0, newer_source_systems=0,
@@ -184,12 +190,25 @@ def gql(query: str, variables: dict[str, Any] | None = None, timeout: int = 25) 
                 payload = json.loads(response.read().decode("utf-8"))
             if payload.get("errors"):
                 message = "; ".join(str(item.get("message", item)) for item in payload["errors"])
-                raise RuntimeError(f"GraphQL error: {message}")
+                raise VaultGraphQLError(f"GraphQL error: {message}")
             return payload.get("data") or {}
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
-                detail = exc.read().decode("utf-8")[:500]
+                error_body = exc.read(8192).decode("utf-8")
+                detail = error_body[:500]
+                if exc.code == 400:
+                    try:
+                        errors = json.loads(error_body).get("errors") or []
+                        messages = "; ".join(str(item.get("message", "")) for item in errors if isinstance(item, dict))
+                    except (ValueError, AttributeError, TypeError):
+                        messages = ""
+                    if messages:
+                        graphql_error = VaultGraphQLError(messages)
+                        if metadata_schema_error(graphql_error):
+                            raise graphql_error from exc
+            except VaultGraphQLError:
+                raise
             except Exception:
                 pass
             if exc.code == 429:
@@ -546,7 +565,7 @@ def compare_conflict_time(left: Any, right: Any) -> int:
     return 0
 
 
-def build_board_query(batch: list[dict[str, Any]]) -> tuple[str, dict[str, str]]:
+def build_board_query(batch: list[dict[str, Any]], metadata: bool = True) -> tuple[str, dict[str, str]]:
     declarations: list[str] = []
     selections: list[str] = []
     variables: dict[str, str] = {}
@@ -564,7 +583,9 @@ def build_board_query(batch: list[dict[str, Any]]) -> tuple[str, dict[str, str]]
                 recoveringStates
                 updatedAt
                 faction {{ name }}
+                {"system { id name systemAddress factionsObservedAt }" if metadata else ""}
               }}
+              {"totalCount pageInfo { hasNextPage }" if metadata else ""}
             }}"""
         )
     query = "query MongrelFullBoards(" + ", ".join(declarations) + ") {\n" + "\n".join(selections) + "\n}"
@@ -592,15 +613,100 @@ def normalize_board_node(node: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+# One capability decision per refresh. A schema validation failure of one
+# of the added fields may use the existing query; HTTP/auth/rate limits and
+# other GraphQL failures keep the normal adaptive failure handling.
+BOARD_METADATA_MODE = "probe"
+
+
+def metadata_schema_error(exc: VaultGraphQLError) -> bool:
+    return bool(re.search(r'(?:Cannot query field|Unknown field)\s+["\'](?:systemAddress|factionsObservedAt|totalCount|pageInfo|hasNextPage|system)["\']', str(exc), re.I))
+
+
+def explicit_observation_clock(value: Any) -> bool:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})", value) or value.endswith("-00:00"):
+        return False
+    if not value.endswith("Z") and (int(value[-2:]) >= 60 or int(value[-5:-3]) > 14 or (int(value[-5:-3]) == 14 and int(value[-2:]) != 0)):
+        return False
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return 1970 <= dt.year <= 9998 and dt.utcoffset() is not None and abs(dt.utcoffset().total_seconds()) <= 14 * 3600
+    except ValueError:
+        return False
+
+
+def exact_address(value: Any) -> bool:
+    # PostGraphile BigInt is expected as text. Do not repair a potentially
+    # rounded numeric address received through an unqualified API scalar.
+    return isinstance(value, str) and bool(re.fullmatch(r"[1-9][0-9]{0,19}", value)) and int(value) <= 18446744073709551615
+
+
+def board_observation_metadata(item: dict, connection: Any, nodes: list, factions: list, enabled: bool) -> dict:
+    proof = {"contract": "vault-board-v1", "status": "held", "connectionComplete": False,
+             "nodeCount": len(nodes), "totalCount": None, "reason": "schema-unavailable"}
+    out = {"observationEvidence": proof, "systemAddress": None, "factionsObservedAt": None}
+    if not enabled:
+        return out
+    if not isinstance(connection, dict):
+        proof["reason"] = "connection-missing"
+        return out
+    total = connection.get("totalCount")
+    page = connection.get("pageInfo")
+    proof["totalCount"] = total if type(total) is int else None
+    if type(total) is not int or total != len(nodes) or not isinstance(page, dict) or page.get("hasNextPage") is not False:
+        proof["reason"] = "connection-incomplete"
+        return out
+    proof["connectionComplete"] = True
+    if not nodes or len(factions) != len(nodes) or len({norm(f["name"]) for f in factions}) != len(nodes) or any(not math.isfinite(f["influence"]) or not 0 <= f["influence"] <= 100 for f in factions):
+        proof["reason"] = "invalid-faction-projection"
+        return out
+    expected_id = str(item.get("systemId", "")).lower()
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", expected_id):
+        proof["reason"] = "invalid-provider-identity"
+        return out
+    metadata = [node.get("system") if isinstance(node, dict) else None for node in nodes]
+    if any(not isinstance(m, dict) or str(m.get("id", "")).lower() != expected_id or norm(m.get("name")) != norm(item.get("name")) for m in metadata):
+        proof["reason"] = "system-metadata-mismatch"
+        return out
+    address, clock = metadata[0].get("systemAddress"), metadata[0].get("factionsObservedAt")
+    if any(m.get("systemAddress") != address or m.get("factionsObservedAt") != clock for m in metadata):
+        proof["reason"] = "mixed-system-observation-metadata"
+        return out
+    if not exact_address(address):
+        proof["reason"] = "address-not-exact"
+        return out
+    if not explicit_observation_clock(clock):
+        proof["reason"] = "observation-clock-unqualified"
+        return out
+    proof.update(status="qualified", reason=None)
+    out.update(systemAddress=address, factionsObservedAt=clock)
+    return out
+
+
 def fetch_board_batch(batch: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    query, variables = build_board_query(batch)
-    data = gql(query, variables)
+    global BOARD_METADATA_MODE
+    enhanced = BOARD_METADATA_MODE != "legacy"
+    query, variables = build_board_query(batch, enhanced)
+    try:
+        data = gql(query, variables)
+    except VaultGraphQLError as exc:
+        if not enhanced or not metadata_schema_error(exc):
+            raise
+        BOARD_METADATA_MODE = "legacy"
+        enhanced = False
+        print("VAULT BOARD CONTRACT: added metadata unsupported; using legacy boards for this refresh", flush=True)
+        query, variables = build_board_query(batch, False)
+        data = gql(query, variables)
+    else:
+        if enhanced:
+            BOARD_METADATA_MODE = "enhanced"
     output: dict[str, dict[str, Any]] = {}
     for index, item in enumerate(batch):
         alias = f"b{index}"
         connection = data.get(alias)
-        nodes = connection.get("nodes") if isinstance(connection, dict) else []
-        factions = [entry for entry in (normalize_board_node(node) for node in (nodes or [])) if entry]
+        raw_nodes = connection.get("nodes") if isinstance(connection, dict) else []
+        nodes = raw_nodes if isinstance(raw_nodes, list) else []
+        factions = [entry for entry in (normalize_board_node(node) for node in nodes if isinstance(node, dict)) if entry]
         factions.sort(key=lambda row: (0 if norm(row["name"]) == norm(FACTION_NAME) else 1, row["name"].casefold()))
         output[norm(item["name"])] = {
             "name": item["name"],
@@ -609,6 +715,7 @@ def fetch_board_batch(batch: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             "factionCount": len(factions),
             "factions": factions,
             "ok": bool(factions),
+            **board_observation_metadata(item, connection, nodes, factions, enhanced),
         }
     return output
 
@@ -752,7 +859,7 @@ def main() -> int:
             previous = next((value for name, value in previous_systems.items() if norm(name) == key), None)
         if isinstance(previous, dict) and previous.get("factions"):
             retained = dict(previous)
-            retained.update({"name": display_name, "ok": False, "stale": True, "lastAttemptAt": now_iso})
+            retained.update({"name": display_name, "ok": False, "stale": True, "lastAttemptAt": now_iso, "systemAddress": None, "factionsObservedAt": None, "observationEvidence": {"contract": "vault-board-v1", "status": "held", "connectionComplete": False, "reason": "board-retained-after-failure"}})
             if conflict_sync_ok:
                 retained["conflict"] = conflict_rows.get(key)
                 retained["conflictStale"] = False
@@ -800,6 +907,15 @@ def main() -> int:
     }
     BOARD_PATH.write_text(json.dumps(output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     # Diagnostic only: never invalidate or block publication because of statistics.
+    try:
+        coverage: dict[str, int] = {}
+        for board in merged.values():
+            proof = board.get("observationEvidence") or {}
+            reason = "qualified" if board.get("ok") and not board.get("stale") and proof.get("status") == "qualified" else (proof.get("reason") or "board-unqualified")
+            coverage[reason] = coverage.get(reason, 0) + 1
+        print("BGS OBSERVATION CONTRACT: " + json.dumps({"systems": len(merged), "mode": BOARD_METADATA_MODE, "coverage": coverage}, sort_keys=True), flush=True)
+    except Exception:
+        print("BGS OBSERVATION CONTRACT statistics unavailable", flush=True)
     try:
         stats = refresh_statistics(previous_systems, merged, utc_now())
         print("BGS REFRESH STATS: " + json.dumps(stats, sort_keys=True), flush=True)

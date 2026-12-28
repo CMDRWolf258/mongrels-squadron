@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {prepareEvidenceCapture,evidenceClock,compareEvidenceReports,MAX_SYSTEMS} from '../lib/bgs-evidence.js';
 import {BgsEvidenceStore,EvidenceCapacityError} from '../lib/bgs-evidence-store.js';
 import {iso,ID,syntheticPair} from './bgs-evidence-fixture.mjs';
@@ -8,8 +10,8 @@ import {iso,ID,syntheticPair} from './bgs-evidence-fixture.mjs';
 const now=Date.parse('2026-12-27T22:00:00Z'), hour=3600000;
 const cap=(p,mode='live',when=now,ref=mode==='archive'?'a'.repeat(40):null)=>prepareEvidenceCapture({pair:p,mode,sourceRef:ref},iso(when));
 const pair=(at,report,shift=0,systems=1)=>syntheticPair({captureAt:at,reportAt:report,shift,systems});
-function storage(){
-  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
+function storage(db=new DatabaseSync(':memory:')){
+  db.exec('PRAGMA foreign_keys=ON');
   let fail=null;
   return {db,inject(fn){fail=fn;},sql:{
     get databaseSize(){return db.prepare('PRAGMA page_count').get().page_count*db.prepare('PRAGMA page_size').get().page_size;},
@@ -18,8 +20,8 @@ function storage(){
 }
 // SQLite adapter must execute writes immediately even if consumers ignore
 // the returned cursor; this models the real sql.exec API, not mock persistence.
-function realStorage(){
-  const s=storage(),orig=s.sql.exec;
+function realStorage(db){
+  const s=storage(db),orig=s.sql.exec;
   s.sql.exec=(q,...a)=>{const rows=orig(q,...a).toArray();return {toArray:()=>rows};};return s;
 }
 assert.equal(evidenceClock('2026-12-27T11:00:00.123456-06:00').utc,'2026-12-27T17:00:00.123456Z');
@@ -60,6 +62,25 @@ const variant=store2.record(await cap(pair(now-4*hour,now-6*hour,4)));
 assert(variant.generationConflict);assert(variant.lateCapture);
 assert(store2.history({systemId:ID(0)}).observations.every(x=>x.issues.includes('capture-generation-conflict')));
 assert.equal(store2.receipt({captureId:a.captureId}).totals.admitted,1); // immutable historical receipt
+// Offline SQLite backup/restore qualification. This is not a live
+// Cloudflare export or a test of its point-in-time recovery facilities.
+const backupDir=mkdtempSync(join(tmpdir(),'bgs-evidence-backup-'));
+try{
+  const file=join(backupDir,'evidence.sqlite');
+  s2.db.prepare('VACUUM INTO ?').run(file);
+  const restored=realStorage(new DatabaseSync(file));
+  try{
+    assert.equal(restored.db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+    assert.equal(restored.db.prepare('PRAGMA foreign_key_check').all().length,0);
+    const restoredStore=new BgsEvidenceStore(restored);
+    assert.deepEqual(restoredStore.history({systemId:ID(0)}),store2.history({systemId:ID(0)}));
+    assert.deepEqual(restoredStore.receipt({captureId:a.captureId}),store2.receipt({captureId:a.captureId}));
+    assert.equal(restoredStore.record(a).unchanged,true);
+    assert.equal(restoredStore.record(b).totals.admitted,1);
+    assert.equal(store2.receipt({captureId:b.captureId}),null);
+  }finally{restored.db.close();}
+}finally{rmSync(backupDir,{recursive:true,force:true})}
+console.log('✓ local SQLite backup restored independently; integrity, foreign keys, disputed history, receipts and idempotency verified');
 // Stable provider identity is not a numeric Frontier system address.
 // Same normalized name on different IDs, or renamed ID, holds both.
 const renamed=pair(now-hour,now-2*hour,5);
@@ -76,6 +97,8 @@ assert((await cap(sameAddress)).rows.every(r=>r.report===null));
 // cannot become an observation.
 for(const [name,mutate,reason,rejected] of [
   ['naive observation',p=>{const x=p.boards.systems['Synthetic 0'];x.factionsObservedAt=x.factionsObservedAt.replace('Z','');},'ambiguous-observation-clock',false],
+  ['bare clock and address',p=>{delete p.boards.systems['Synthetic 0'].observationEvidence;},'provider-board-contract-unqualified',false],
+  ['inconsistent proof count',p=>{p.boards.systems['Synthetic 0'].observationEvidence.totalCount=3;},'provider-board-contract-unqualified',false],
   ['revision-only',p=>{delete p.boards.systems['Synthetic 0'].factionsObservedAt;},'provider-observation-clock-unavailable',false],
   ['address rounded',p=>{p.boards.systems['Synthetic 0'].systemAddress=10000000000000000;},'frontier-address-unverified',false],
   ['future',p=>{const x=p.boards.systems['Synthetic 0'];x.factionsObservedAt=iso(now+1000);},'future-source-observation',false],
@@ -100,6 +123,8 @@ const capped=pair(now-10000,now-20000);
   const board=capped.boards.systems['Synthetic 0'],f=board.factions[1];
   board.factions=[board.factions[0],...Array.from({length:11},(_,i)=>({...f,name:'Faction '+i,influence:70/11}))];board.factionCount=12;
   assert((await cap(capped)).rows[0].baseReasons.includes('provider-board-limit-reached'));
+  board.observationEvidence.nodeCount=12;board.observationEvidence.totalCount=12;
+  assert.deepEqual((await cap(capped)).rows[0].baseReasons,[]);
 }
 const unknownAddress=pair(now-10000,now-20000);
 unknownAddress.boards.systems['Synthetic 0'].systemAddress='18446744073709551616';
@@ -150,7 +175,7 @@ for(let i=0;i<12;i++){
   for(const board of Object.values(modeled.boards.systems)){
     const [own,other]=board.factions;
     board.factions=[own,...Array.from({length:3},(_,j)=>({...other,name:'Faction '+j,influence:other.influence/3}))];
-    board.factionCount=4;
+    board.factionCount=4;board.observationEvidence.nodeCount=4;board.observationEvidence.totalCount=4;
   }
   const r=loadStore.record(await cap(modeled));
   assert.equal(r.totals.admitted,269);

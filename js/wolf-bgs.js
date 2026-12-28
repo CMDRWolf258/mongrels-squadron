@@ -549,9 +549,9 @@
         + (meta.length ? '<small>'+html(meta.join(' · '))+'</small>' : '')
         + '</article>';
     }).join('');
-    const quality = !system.boardComplete ? 'Incomplete board' : system.boardMixedAge ? 'Mixed-age board' : system.dataCondition === 'stale' ? 'Outside current cycle' : !system.activeSnapshotTime ? 'Age unknown' : 'Reported faction board';
+    const quality = !system.boardComplete ? 'Incomplete board' : system.boardMixedAge ? (system.activeSnapshotSource==='external'?'Mixed revision ages':'Mixed-age board') : system.dataCondition === 'stale' ? 'Outside current cycle' : !system.activeSnapshotTime ? 'Age unknown' : 'Reported faction board';
     return '<section class="wolf-section wolf-tactical-intelligence" data-tactical-section="intelligence">'
-      + '<div class="wolf-tactical-heading"><div><h3>Faction intelligence</h3><p class="wolf-section-intro">Reported active board · read-only. Manual edits appear here only after an accepted board reload.</p></div><span class="wolf-chip">'+html(quality)+'</span></div>'
+      + '<div class="wolf-tactical-heading"><div><h3>Faction intelligence</h3><p class="wolf-section-intro">Reported active board · read-only. Manual edits appear here only after an accepted board reload.'+(system.activeSnapshotSource==='external'?' External freshness uses materialized revisions; see Strategic Assessment for the qualified provider observation.':'')+'</p></div><span class="wolf-chip">'+html(quality)+'</span></div>'
       + boardWarning
       + (rows.length ? '<div class="wolf-tactical-factions">'+factionRows+'</div>' : '<p class="wolf-empty">No reported faction rows are available.</p>')
       + '<div class="wolf-tactical-shortcuts"><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="status">Edit manual status</button><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="orders">Review order preview</button><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="history">Influence history</button></div>'
@@ -619,7 +619,7 @@
         </div>
         <div class="wolf-system-stat"><span>Mongrel INF</span><b>${influence(system.influence)}</b></div>
         <div class="wolf-system-stat hide-mobile"><span>State</span><b>${html(system.state || 'None')}</b></div>
-        <div class="wolf-system-stat wolf-freshness-stat"><span>Freshness</span><b class="wolf-freshness-value ${freshness.key}">${html(freshness.label)}</b><small>${html(age(system.activeSnapshotTime))}</small></div>
+        <div class="wolf-system-stat wolf-freshness-stat"><span title="${system.activeSnapshotSource==='external'?'Legacy materialized revision freshness; not a qualified observation or tick.':'Current configured work-cycle freshness.'}">${system.activeSnapshotSource==='external'?'Revision age':'Freshness'}</span><b class="wolf-freshness-value ${freshness.key}">${html(freshness.label)}</b><small>${html(age(system.activeSnapshotTime))}</small></div>
         <div class="wolf-system-stat wolf-conflict-score-stat hide-mobile" title="${html(scoreTitle)}"><span>Conflict Score</span><b class="${score ? 'has-score' : ''}">${html(conflictScoreText(system))}</b><small>${html([dayText, scoreAge].filter(Boolean).join(' · ') || '—')}</small></div>
         <div class="wolf-system-stat hide-tablet hide-mobile"><span>Tick</span><b>${html(tick)} CT</b></div>
         <div class="wolf-system-stat hide-tablet hide-mobile"><span>Priority</span><b>${html(priorityLabel(system))}</b></div>

@@ -74,6 +74,78 @@ class CloudflareDiagnosticTests(unittest.TestCase):
         self.assertIn("BGS seed attempt 12/12: HTTP 503", output.getvalue())
 
 
+class BoardObservationTests(unittest.TestCase):
+    def setUp(self):
+        self.item = {"name": "Fixture", "systemId": "00000000-0000-4000-8000-000000000001"}
+        self.meta = {"id": self.item["systemId"], "name": "Fixture",
+                     "systemAddress": "18446744073709551615", "factionsObservedAt": "2026-12-27T18:00:00.123456Z"}
+        self.nodes = [{"faction": {"name": "Faction " + str(i)}, "influence": 50,
+                       "updatedAt": "2026-11-01T12:00:00", "system": dict(self.meta)} for i in range(2)]
+        self.connection = {"nodes": self.nodes, "totalCount": 2, "pageInfo": {"hasNextPage": False}}
+
+    def fetch(self):
+        from enrich_bgs_boards import fetch_board_batch
+        with patch("enrich_bgs_boards.BOARD_METADATA_MODE", "probe"), patch("enrich_bgs_boards.gql", return_value={"b0": self.connection}) as call:
+            row = fetch_board_batch([self.item])["fixture"]
+            self.assertIn("factionsObservedAt", call.call_args.args[0])
+            return row
+
+    def test_exact_complete_observation(self):
+        row = self.fetch()
+        self.assertEqual(row["observationEvidence"]["status"], "qualified")
+        self.assertEqual(row["systemAddress"], self.meta["systemAddress"])
+        self.assertEqual(row["factionsObservedAt"], self.meta["factionsObservedAt"])
+        self.assertEqual(row["updatedAt"], "2026-11-01T12:00:00")
+
+    def test_partial_connection_and_malformed_metadata(self):
+        from copy import deepcopy
+        original = deepcopy(self.connection)
+        for mutation in [
+            lambda c: c.update(totalCount=3),
+            lambda c: c["pageInfo"].update(hasNextPage=True),
+            lambda c: c["nodes"][1]["system"].update(id="wrong"),
+            lambda c: c["nodes"][1]["system"].update(name="wrong"),
+            lambda c: c["nodes"][1]["system"].update(factionsObservedAt="2026-12-27T17:00:00Z"),
+            lambda c: [n["system"].update(systemAddress=18446744073709551615) for n in c["nodes"]],
+            lambda c: [n["system"].update(factionsObservedAt="2026-12-27T18:00:00") for n in c["nodes"]],
+            lambda c: [n["system"].update(factionsObservedAt="2026-12-27T18:00:00+00:99") for n in c["nodes"]],
+            lambda c: c["nodes"][1]["faction"].update(name="Faction 0"),
+        ]:
+            self.connection = deepcopy(original)
+            mutation(self.connection)
+            row = self.fetch()
+            self.assertEqual(row["observationEvidence"]["status"], "held")
+            self.assertIsNone(row["systemAddress"])
+            self.assertIsNone(row["factionsObservedAt"])
+
+    def test_single_schema_fallback_and_no_auth_fallback(self):
+        import enrich_bgs_boards as e
+        with patch.object(e, "BOARD_METADATA_MODE", "probe"), patch.object(e, "gql", side_effect=[
+                e.VaultGraphQLError('Cannot query field "factionsObservedAt" on type "System".'),
+                {"b0": self.connection}, {"b0": self.connection}]) as call:
+            self.assertEqual(e.fetch_board_batch([self.item])["fixture"]["observationEvidence"]["reason"], "schema-unavailable")
+            e.fetch_board_batch([self.item])
+            self.assertEqual(call.call_count, 3)
+            self.assertIn("factionsObservedAt", call.call_args_list[0].args[0])
+            self.assertNotIn("factionsObservedAt", call.call_args_list[1].args[0])
+            self.assertNotIn("factionsObservedAt", call.call_args_list[2].args[0])
+        for error in [e.VaultGraphQLError("Permission denied"), RuntimeError("Vault HTTP 403"), e.VaultRateLimitError("rate limit")]:
+            with patch.object(e, "BOARD_METADATA_MODE", "probe"), patch.object(e, "gql", side_effect=error) as call:
+                with self.assertRaises(type(error)):
+                    e.fetch_board_batch([self.item])
+                self.assertEqual(call.call_count, 1)
+                self.assertEqual(e.BOARD_METADATA_MODE, "probe")
+
+    def test_http_400_schema_error_is_recognized(self):
+        import enrich_bgs_boards as e
+        err = urllib.error.HTTPError("https://example.test", 400, "bad", {},
+                io.BytesIO(json.dumps({"errors": [{"message": 'Cannot query field "systemAddress" on type "System".'}]}).encode()))
+        with patch("enrich_bgs_boards.urllib.request.urlopen", side_effect=err):
+            with self.assertRaises(e.VaultGraphQLError) as failure:
+                e.gql("query test { test }")
+            self.assertTrue(e.metadata_schema_error(failure.exception))
+
+
 class RefreshStatisticsTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 8, 18, tzinfo=timezone.utc)

@@ -10,11 +10,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from datetime import datetime
 from validate_bgs_snapshots import validate_pair
 
 ORIGIN = "https://mongrels-squadron.pages.dev"
 ENDPOINT = ORIGIN + "/api/internal/bgs-snapshots"
 DOMAIN = b"mongrel-bgs-publish-v1\n"
+EVIDENCE_ENDPOINT = ORIGIN + "/api/internal/bgs-evidence-capture"
+EVIDENCE_DOMAIN = b"mongrel-bgs-evidence-capture-v1\n"
 PATHS = ("data/live-bgs.json", "data/live-bgs-boards.json")
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -143,10 +146,57 @@ def publish():
     raise RuntimeError("BGS storage write accepted but public URL verification is pending")
 
 
+def capture_evidence():
+    # This is deliberately a separate scheduler step, never a prerequisite
+    # for regular refresh. The endpoint verifies the exact current KV pair.
+    secret = os.getenv("BGS_PUBLISH_TOKEN", "").strip()
+    if len(secret) < 24:
+        raise RuntimeError("BGS evidence credential is not configured")
+    pair = dict(zip(("presence", "boards"), (json.loads(Path(p).read_text(encoding="utf-8")) for p in PATHS)))
+    validate_pair(pair["presence"], pair["boards"])
+    raw = json.dumps(pair, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(raw) > MAX_BYTES:
+        raise ValueError("BGS pair exceeds evidence input limit")
+    sig = "v1=" + hmac.new(secret.encode(), EVIDENCE_DOMAIN + raw, hashlib.sha256).hexdigest()
+    def clock(value):
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            raise ValueError("Unqualified receipt clock")
+        return dt
+    for attempt in range(3):
+        try:
+            result, _ = request(EVIDENCE_ENDPOINT, raw, sig)
+            totals = result.get("totals", {})
+            counts = ("systems", "admitted", "held", "rejected", "newReports", "repeatedReports")
+            if (result.get("ok") is not True or result.get("tickConfirmed") is not False
+                    or result.get("calibrationEligible") is not False
+                    or not re.fullmatch(r"[a-f0-9]{64}", result.get("captureId", ""))
+                    or type(result.get("sequence")) is not int or result["sequence"] <= 0
+                    or type(result.get("unchanged")) is not bool
+                    or type(result.get("generationConflict")) is not bool or type(result.get("lateCapture")) is not bool
+                    or not all(type(totals.get(k)) is int and totals[k] >= 0 for k in counts)
+                    or totals["systems"] != pair["presence"]["requestedSystems"]
+                    or not 0 <= totals["systems"] - totals["admitted"] - totals["held"] - totals["rejected"] <= totals["repeatedReports"]
+                    or totals["newReports"] + totals["repeatedReports"] != totals["systems"] - totals["rejected"]
+                    or clock(result["presenceGeneratedAt"]) != clock(pair["presence"]["generatedAt"])
+                    or clock(result["boardsGeneratedAt"]) != clock(pair["boards"]["generatedAt"])):
+                raise ValueError("Unconfirmed evidence receipt")
+            summary = {k: result[k] for k in ("captureId", "sequence", "unchanged", "generationConflict", "lateCapture")}
+            summary["totals"] = {k: totals[k] for k in counts}
+            print("BGS EVIDENCE RECEIPT:", json.dumps(summary, sort_keys=True), flush=True)
+            return
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            detail = describe_error(exc)
+            print(f"BGS evidence attempt {attempt+1}/3: {detail}", flush=True)
+            if attempt == 2 or isinstance(exc, urllib.error.HTTPError) and exc.code not in (409, 503):
+                raise RuntimeError(f"BGS evidence not confirmed: {detail}") from None
+            time.sleep(10)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("seed", "publish"):
-        sys.exit("Usage: publish_bgs_cloudflare.py seed|publish")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("seed", "publish", "evidence"):
+        sys.exit("Usage: publish_bgs_cloudflare.py seed|publish|evidence")
     try:
-        {"seed": seed, "publish": publish}[sys.argv[1]]()
+        {"seed": seed, "publish": publish, "evidence": capture_evidence}[sys.argv[1]]()
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         sys.exit(str(exc))
