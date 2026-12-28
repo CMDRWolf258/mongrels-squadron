@@ -28,7 +28,7 @@
     // supply. A later zero/unknown stock must never revive an older positive row.
     const byId=new Map(),reasons={};
     const exclude=reason=>{reasons[reason]=(reasons[reason]||0)+1;};
-    const signature=r=>JSON.stringify([key(r.commodity),key(r.systemName),key(r.stationName),r.buyPrice,r.supply,r.carrier,r.maxLandingPadSize,r.distanceLy,key(r.distanceFromSystem),r.qualifies]);
+    const signature=r=>JSON.stringify([key(r.commodity),key(r.systemName),key(r.stationName),r.buyPrice,r.supply,r.carrier,r.maxLandingPadSize,r.distanceLy,key(r.distanceFromSystem),r.qualifies,r.systemCoordsSource,r.systemX,r.systemY,r.systemZ,r.systemAddress]);
     for(const r of payload.results){
       const id=clean(r?.marketId,80),stamp=time(r?.observedAt);
       if(!id){exclude('Missing market ID');continue;}
@@ -52,7 +52,7 @@
       }
       candidates.push({id,system:clean(r.systemName),station:clean(r.stationName),supply:r.supply,price:r.buyPrice,pad:r.maxLandingPadSize,
         distance:r.distanceLy,arrival:number(r.distanceToArrivalLs)?r.distanceToArrivalLs:null,stamp,age:Math.max(0,(now-stamp)/60000),
-        source:clean(r.source)||'Source not labeled'});
+        source:clean(r.source)||'Source not labeled',geometry:globalThis.MongrelLogisticsRoutes?.observationGeometry(r)||null});
     }
     // Extremely unusual alias conflict: never allocate twice to one named port.
     const names=new Map();
@@ -85,10 +85,11 @@
     const $=s=>root.querySelector(s),target=$('[data-sourcing-target]'),hold=$('[data-sourcing-hold]'),pad=$('[data-sourcing-pad]'),strategy=$('[data-sourcing-strategy]'),
       info=$('[data-sourcing-info]'),scope=$('[data-sourcing-scope]'),markets=$('[data-sourcing-markets]'),comparison=$('[data-sourcing-comparison]'),
       metrics=$('[data-sourcing-metrics]'),purchases=$('[data-sourcing-purchases]'),status=$('[data-sourcing-status]'),copy=$('[data-sourcing-copy]'),stageButton=$('[data-sourcing-stage]'),copyStatus=$('[data-sourcing-copy-status]');
+    const route=globalThis.MongrelLogisticsRoutes?.connect($('[data-route-planner]'));
     let payload=null,previousKey='',wing=null,excluded=new Set(),plan=null;
     const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
     function clear(){
-      payload=null;plan=null;root.hidden=true;metrics.replaceChildren();purchases.replaceChildren();comparison.replaceChildren();markets.replaceChildren();copy.hidden=true;if(stageButton)stageButton.hidden=true;copyStatus.textContent='';
+      route?.clear();payload=null;plan=null;root.hidden=true;metrics.replaceChildren();purchases.replaceChildren();comparison.replaceChildren();markets.replaceChildren();copy.hidden=true;if(stageButton)stageButton.hidden=true;copyStatus.textContent='';
     }
     function set(next){
       if(!validPayload(next)){clear();return;}
@@ -131,11 +132,11 @@
       if(!payload||!plan?.purchases.length)return null;
       return globalThis.MongrelCarrierStaging?.sourceLink({v:1,commodity:payload.query.commodity,reference:payload.query.referenceSystem,fetchedAt:payload.fetchedAt,
         maxAge:payload.query.maxAgeMinutes,target:plan.target,proposed:plan.assigned,short:plan.remaining,
-        partial:Boolean(payload.partial||payload.cached||payload.results.length>=payload.query.limit),
+        partial:Boolean(payload.partial||payload.cached||payload.results.length>=payload.query.limit),suggestion:route?.suggestion()||null,
         markets:plan.purchases.map(r=>({id:r.id,system:r.system,station:r.station,tons:r.tons,observedAt:new Date(r.stamp).toISOString()}))})||null;
     }
     function renderPlan(now=Date.now()){
-      metrics.replaceChildren();comparison.replaceChildren();purchases.replaceChildren();copyStatus.textContent='';copy.hidden=true;if(stageButton)stageButton.hidden=true;plan=null;
+      metrics.replaceChildren();comparison.replaceChildren();purchases.replaceChildren();copyStatus.textContent='';copy.hidden=true;if(stageButton)stageButton.hidden=true;plan=null;route?.set(null);
       if(!payload)return;
       const prepared=current(now);
       if(!prepared){status.textContent='Choose the required landing pad (unknown pads are excluded).';return;}
@@ -168,7 +169,7 @@
       status.textContent=(plan.remaining?'Selected eligible markets leave '+fmt(plan.remaining)+' t unallocated.':'Reported supply covers the target in this proposal.')+
         ' Calculated '+stamp+' · '+selected.length+' selected eligible markets.'+(plan.stationPickups===null?'':' Separate-market pickups: '+plan.stationPickups+'.')+
         ' Observed stock is not reserved; check availability before travel.';
-      copy.hidden=!plan.purchases.length;
+      route?.set(plan);copy.hidden=!plan.purchases.length;
       if(stageButton){stageButton.hidden=!stagingLink();if(plan.purchases.length&&stageButton.hidden)status.textContent+=' Use the copied proposal for manual staging if this handoff exceeds 20 markets or its size limit.';}
     }
     [target,hold].forEach(node=>node.addEventListener('input',()=>renderPlan()));
