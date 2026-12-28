@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="../css/wolf-bgs-history.css?v=1">
   <link rel="stylesheet" href="../css/wolf-bgs-dry-run.css?v=4">
   <link rel="stylesheet" href="../css/scout-jobs.css?v=6">
+  <link rel="stylesheet" href="../css/wolf-command-deck.css?v=1">
 <style>
 .wolf-bgs-archive-controls{display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;margin:1rem 0}
 .wolf-bgs-archive-controls label{flex:1 1 260px;display:grid;gap:.35rem;color:#b7c8d2;font-size:.85rem}
@@ -61,17 +62,59 @@
   <div data-wolf-private hidden>
     <section class="section-sm wolf-summary-section">
       <div class="container">
-        <div class="wolf-banner"><div><span>Authenticated BGS Command</span><strong data-wolf-viewer>CMDR Wolf258</strong></div><a class="btn btn-secondary btn-compact" href="../operations/#daily-orders">Open Mission Control →</a></div>
+        <header class="wolf-banner wolf-deck-masthead">
+          <div class="wolf-deck-identity">
+            <img src="../assets/images/branding/mongrels-logo.png" alt="" width="60" height="60">
+            <div><span>Regiment of Imperial Mongrels · Admiral’s command</span><h1>Wolf BGS Control</h1><strong data-wolf-viewer>CMDR Wolf258</strong></div>
+          </div>
+          <div class="wolf-deck-masthead-actions"><span class="wolf-deck-secure">Site admin</span><a class="btn btn-secondary btn-compact" href="../operations/#daily-orders">Open Mission Control</a></div>
+        </header>
         <div class="wolf-summary-grid">
-          <article><span>Mongrel Presence</span><strong data-summary-presence>—</strong><small>Active systems</small></article>
-          <article><span>Controlled</span><strong data-summary-controlled>—</strong><small>Mongrel control</small></article>
-          <article><span>Needs Attention</span><strong data-summary-attention>—</strong><small>Risk / stale indicators</small></article>
-          <article><span>Stale Data</span><strong data-summary-stale>—</strong><small>Outside current BGS cycle</small></article>
-          <article><span>Daily Order Slots</span><strong data-summary-slots>—</strong><small>Global maximum</small></article>
+          <article class="wolf-deck-kpi-link"><a href="#bgs-control-deck" data-deck-filter="all"><span>Mongrel Presence</span><strong data-summary-presence>—</strong><small>Active systems</small></a></article>
+          <article class="wolf-deck-kpi-link"><a href="#bgs-control-deck" data-deck-filter="controlled"><span>Controlled</span><strong data-summary-controlled>—</strong><small>Mongrel control</small></a></article>
+          <article class="wolf-deck-kpi-link"><a href="#bgs-control-deck" data-deck-filter="attention"><span>Needs Attention</span><strong data-summary-attention>—</strong><small>Risk / stale indicators</small></a></article>
+          <article class="wolf-deck-kpi-link"><a href="#bgs-control-deck" data-deck-filter="stale"><span>Stale Data</span><strong data-summary-stale>—</strong><small>Outside current BGS cycle</small></a></article>
+          <article class="wolf-deck-kpi-link"><a href="#publish-queue"><span>Daily Order Slots</span><strong data-summary-slots>—</strong><small>Global maximum</small></a></article>
           <article><span>Source Snapshot</span><strong data-summary-updated>—</strong><small data-summary-source>EliteHub Vault / EDDN</small></article>
         </div>
       </div>
     </section>
+
+    <div class="wolf-deck-stations" id="wolf-deck-stations" data-wolf-deck-stations hidden>
+      <nav class="wolf-deck-primary" aria-label="Admiral command workspaces">
+        <a href="#daily-bgs-briefing" data-deck-group="command">Command</a>
+        <a href="#bgs-control-deck" data-deck-group="systems">Systems</a>
+        <a href="#publish-queue" data-deck-group="orders">Daily Orders</a>
+        <a href="#scout-jobs-admin" data-deck-group="logistics">Logistics</a>
+        <a href="#verification-review" data-deck-group="rewards">Rewards</a>
+        <a href="#scout-network-admin" data-deck-group="network">Network</a>
+        <a href="#system-defaults" data-deck-group="strategy">Strategy</a>
+      </nav>
+      <nav class="wolf-deck-secondary" aria-label="Workspace tools">
+        <div data-deck-subnav="command" hidden>
+          <a href="#daily-bgs-briefing" data-deck-tab>Intelligence briefing</a><a href="#faction-alerts" data-deck-tab>Faction alerts</a>
+        </div>
+        <div data-deck-subnav="systems" hidden>
+          <a href="#bgs-control-deck" data-deck-tab>System board</a><a href="#bgs-sampled-archive" data-deck-tab>Influence archive</a>
+        </div>
+        <div data-deck-subnav="orders" hidden>
+          <a href="#publish-queue" data-deck-tab>Publish queue</a><a href="#cycle-reports" data-deck-tab>Current cycle reports</a><a href="#daily-order-history" data-deck-tab>Order history</a>
+        </div>
+        <div data-deck-subnav="logistics" hidden>
+          <a href="#scout-jobs-admin" data-deck-tab>Scout jobs</a><a href="#colonization-jobs" data-deck-tab>Colonization jobs</a><a href="#colony-architects" data-deck-tab>Architect registry</a><a href="#colonization-history" data-deck-tab>Job history</a>
+        </div>
+        <div data-deck-subnav="rewards" hidden>
+          <a href="#verification-review" data-deck-tab>Verification review</a><a href="#reward-engine" data-deck-tab>Reward engine &amp; payments</a><a href="#reward-settings" data-deck-tab>Reward defaults</a>
+        </div>
+        <div data-deck-subnav="network" hidden>
+          <a href="#scout-network-admin" data-deck-tab>Scout access</a><a href="#discord-integration" data-deck-tab>Discord routing</a><a href="#control-room-health" data-deck-tab>Control room health</a>
+        </div>
+        <div data-deck-subnav="strategy" hidden>
+          <a href="#system-defaults" data-deck-tab>System defaults</a><a href="#global-automation-defaults" data-deck-tab>Global automation</a><a href="#automation-rules" data-deck-tab>Rules library</a><a href="#mandalore-lab" data-deck-tab>Isolated BGS Lab</a>
+        </div>
+      </nav>
+    </div>
+    <p class="wolf-deck-pending" data-wolf-deck-pending role="status" hidden>Waiting for this workspace to initialize…</p>
 
     <section class="section-sm" aria-label="Daily BGS intelligence briefing" id="daily-bgs-briefing">
       <div class="container">
@@ -137,7 +180,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="discord-integration">
       <div class="container">
         <details class="wolf-panel wolf-discord-panel" data-discord-integration>
           <summary><span><b>Discord Integration</b><small>Multi-channel Discord · Mission Control + Colonization Jobs + Faction Alerts + Scout Network + Squad Payouts + Archive + System Testing</small></span><strong>+</strong></summary>
@@ -157,7 +200,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="scout-network-admin">
       <div class="container">
         <details class="wolf-panel wolf-scout-network-panel" data-scout-network>
           <summary><span><b>Scout Network</b><small>Authorized BGS uplink · individually revocable CMDR tokens</small></span><strong>+</strong></summary>
@@ -189,7 +232,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="scout-jobs-admin">
       <div class="container">
         <details class="wolf-panel" data-scout-job-admin>
           <summary><span><b>Scout Jobs</b><small>Tick-aware paid scouting · optional 60-minute reservations · priority bonuses</small></span><strong>+</strong></summary>
@@ -222,7 +265,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="colony-architects">
       <div class="container">
         <details class="wolf-panel wolf-architect-panel" data-colony-architects>
           <summary><span><b>Colony Architect Registry</b><small>Manual system ↔ CMDR pairing · Frontier claim evidence · informational only</small></span><strong>+</strong></summary>
@@ -334,7 +377,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="colonization-history">
       <div class="container">
         <details class="wolf-panel wolf-history-panel" data-colonization-history>
           <summary><span><b>Colonization Job History</b><small>Durable job revisions · site binding · reward rules · payout provenance</small></span><strong>+</strong></summary>
@@ -362,7 +405,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="daily-order-history">
       <div class="container">
         <details class="wolf-panel wolf-history-panel" data-order-history>
           <summary><span><b>Daily Order History</b><small>Durable publication snapshots · revisions · removals · payout provenance</small></span><strong>+</strong></summary>
@@ -390,7 +433,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="reward-settings">
       <div class="container">
         <details class="wolf-panel wolf-reward-panel" data-reward-admin>
           <summary><span><b>Reward Administration</b><small>Per-order member payout defaults · manual adjustments will post to the audited reward ledger</small></span><strong>+</strong></summary>
@@ -445,7 +488,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="verification-review">
       <div class="container">
         <details class="wolf-panel wolf-reward-panel" data-verification-review>
           <summary><span><b>Verification Review</b><small>Scout vs manual reports · reward dry run · ambiguity audit</small></span><strong>+</strong></summary>
@@ -584,7 +627,7 @@
       </div>
     </section>
 
-    <section class="section-sm">
+    <section class="section-sm" id="global-automation-defaults">
       <div class="container">
         <details class="wolf-panel wolf-global-panel">
           <summary><span><b>Global Automation Defaults</b><small>Cycle timing, freshness, reporting, and order-queue limits</small></span><strong>+</strong></summary>
@@ -639,6 +682,12 @@
         </div>
         <div data-system-list class="wolf-system-list"><div class="wolf-loading">Loading Wolf BGS Control…</div></div>
 
+
+      </div>
+    </section>
+
+    <section class="section-sm" id="system-defaults">
+      <div class="container">
         <details class="wolf-panel wolf-system-defaults-panel">
           <summary><span><b>System Defaults</b><small>Inherited strategy and automation behavior for systems without a custom override</small></span><strong>+</strong></summary>
           <form data-system-defaults-form class="wolf-panel-body">
@@ -658,7 +707,7 @@
       </div>
     </section>
 
-    <section class="section wolf-bgs-lab-section" data-bgs-lab-section>
+    <section class="section wolf-bgs-lab-section" id="mandalore-lab" data-bgs-lab-section>
       <div class="container">
         <div class="wolf-lab-heading"><div><span class="wolf-lab-badge">Isolated Sandbox · Never Published</span><h2>BGS Lab — Mandalore</h2><p>Use Mandalore to create artificial faction boards, slider goals, target bands, balancing calibration, and conflict combinations. Lab changes stay in this browser and are never added to the live Mongrel footprint or Daily Orders.</p></div><div class="wolf-lab-actions"><button type="button" class="btn btn-secondary btn-compact" data-lab-reset>Reset Mandalore</button></div></div>
         <article class="wolf-system-card wolf-lab-card" data-system="Mandalore" data-bgs-lab="true">
@@ -687,7 +736,7 @@
 <script src="../js/wolf-bgs-inheritance.js?v=3"></script>
 <script src="../js/wolf-bgs-observation.js?v=1"></script>
 <script src="../js/wolf-bgs-goals.js?v=1"></script>
-<script src="../js/wolf-bgs-briefing.js?v=2"></script>
+<script src="../js/wolf-bgs-briefing.js?v=3"></script>
 <script src="../js/wolf-bgs.js?v=31"></script>
 <script src="../js/wolf-bgs-discord.js?v=14"></script>
 <script src="../js/wolf-bgs-scout.js?v=4"></script>
@@ -709,5 +758,6 @@
 <script src="../js/wolf-bgs-rewards.js?v=17"></script>
 <script src="../js/wolf-bgs-frontier-diagnostics.js?v=3"></script>
 <script src="../js/mongrel-assistant.js?v=66"></script>
+<script src="../js/wolf-command-deck.js?v=1"></script>
 </body>
 </html>

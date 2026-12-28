@@ -1,0 +1,49 @@
+name: Wolf BGS command deck preview
+on:
+  pull_request:
+    paths:
+      - 'wolf-bgs/index.html'
+      - 'js/wolf-bgs*.js'
+      - 'js/wolf-command-deck.js'
+      - 'js/site.js'
+      - 'css/wolf-bgs*.css'
+      - 'css/wolf-command-deck.css'
+      - 'css/global.css'
+      - 'css/navigation-v2.css'
+      - 'scripts/test_wolf_command_deck_browser.py'
+      - '.github/workflows/wolf-command-deck-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+      - name: Verify all workspaces and touch layouts
+        shell: pwsh
+        env:
+          BASE_REVISION: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ($env:BASE_REVISION -match '^[0-9a-f]{40}$') {
+            python scripts/test_wolf_command_deck_browser.py --base-revision $env:BASE_REVISION
+          } else {
+            python scripts/test_wolf_command_deck_browser.py
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wolf-command-deck-layout
+          path: wolf-command-deck-preview
+          if-no-files-found: warn
+          retention-days: 7
