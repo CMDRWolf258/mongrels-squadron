@@ -138,7 +138,7 @@
       source=next;invalidated=false;
       target.value=String(source.target);operation.value=source.title;stage.value=source.stage;place.value=source.place;
       updateSource();updatePlan();root.open=true;
-      requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));return true;
+      if(!globalThis.MongrelMemberWorkspace?.reveal(root.id))requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));return true;
     }
     function invalidate(kind){
       if(source?.kind!==kind||invalidated)return;
