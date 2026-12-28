@@ -188,7 +188,19 @@
     const id=hashId(link.hash),key=resolve(id);
     if(!key)return;
     event.preventDefault();
+    const fromPane=link.closest('[data-wolf-deck-pane]');
     activate(key,{push:true,anchor:id});
+    // A link from an active pane may hide its own DOM. Keep keyboard focus
+    // in the new workspace rather than dropping it back to the document.
+    if(fromPane?.classList.contains('wolf-deck-away')){
+      const section=sections.get(key);
+      const heading=!section?.hidden&&section?.querySelector('h2');
+      const destination=heading||stations.querySelector('[data-deck-tab][aria-current="page"]');
+      if(destination){
+        if(heading&&!heading.hasAttribute('tabindex'))heading.tabIndex=-1;
+        destination.focus({preventScroll:true});
+      }
+    }
     const value=link.dataset.deckFilter;
     if(value){
       const filter=root.querySelector('[data-system-filter]');

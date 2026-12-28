@@ -61,6 +61,17 @@
 .wolf-deck-primary>a[aria-current="page"]{
   background:linear-gradient(180deg,#263640,#172930);border-color:var(--deck-gold);box-shadow:inset 0 -3px 0 var(--deck-gold);color:#f4f3df
 }
+/* Unacknowledged alerts remain visible on the Command station, without
+   adding a second master acknowledgement or another notification feed. */
+.wolf-deck-primary>a[data-deck-group="command"],.wolf-deck-secondary a[href="#faction-alerts"]{
+  flex-wrap:wrap;gap:3px 6px;align-content:center;padding-block:4px
+}
+.wolf-nav-alert-count{
+  display:inline-block;max-width:100%;padding:2px 5px;border-radius:4px;
+  border:1px solid #d67d76;background:#431c22;color:#ffd9d2;
+  font-size:.69rem;line-height:1.15;font-weight:850;letter-spacing:0;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
 .wolf-deck-secondary{margin-top:6px;padding-top:6px;border-top:1px solid var(--deck-edge)}
 .wolf-deck-secondary>div{display:flex;flex-wrap:wrap;gap:5px}
 .wolf-deck-secondary a{min-height:44px;padding:7px 13px;background:#111b24;color:#b7cbd3;font-size:.78rem;font-weight:700}
@@ -87,6 +98,14 @@
 .wolf-deck-ready .wolf-briefing-head h2,.wolf-deck-ready .wolf-faction-alerts-head h2,.wolf-deck-ready .wolf-publish-head h2{color:#e8f3f6;font-size:clamp(1.2rem,2vw,1.55rem);letter-spacing:.01em}
 .wolf-deck-ready .wolf-briefing-open-system{justify-self:start}
 .wolf-deck-ready .wolf-briefing-actions a{display:inline-flex;align-items:center;min-height:44px;padding:6px 10px;border:1px solid var(--deck-edge);border-radius:5px;text-decoration:none}
+.wolf-deck-ready .wolf-briefing-actions{gap:6px;margin:12px 0 0}
+.wolf-deck-ready .wolf-briefing-actions .wolf-briefing-assessment-link{
+  border-color:#79c6d9;background:#19313d;color:#e0f8ff;font-weight:800
+}
+.wolf-deck-ready .wolf-briefing-actions a:hover,
+.wolf-deck-ready .wolf-briefing-actions a:focus-visible{
+  outline:2px solid var(--deck-ice);outline-offset:-2px
+}
 .wolf-deck-ready .wolf-briefing-extra>summary{min-height:44px}
 .wolf-deck-ready .wolf-systems-section>.container>.section-heading{margin:0 0 8px;padding:13px 15px;border:1px solid var(--deck-edge);border-left:3px solid var(--deck-gold);border-radius:7px;background:linear-gradient(110deg,#14232d,#0b151d)}
 .wolf-deck-ready .wolf-systems-section .section-heading h2{color:#e8f3f6;-webkit-text-stroke:0;text-shadow:none}
@@ -147,12 +166,19 @@
   .wolf-deck-secondary a{flex:1 1 auto;padding:7px 9px}
   .wolf-deck-ready>section,.wolf-deck-ready .wolf-system-card[data-system]:not([data-bgs-lab]){scroll-margin-top:calc(var(--wolf-deck-header-height,70px) + 10px)}
   .wolf-deck-ready .wolf-system-card[data-system]:not([data-bgs-lab])>summary{
-    grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:"name name expand" "inf freshness status";gap:8px;min-height:98px
+    grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:"name name expand" "inf state freshness" "priority status conflict";gap:8px;min-height:98px
   }
   .wolf-deck-ready .wolf-system-name-row{grid-area:name}
   .wolf-deck-ready .wolf-system-card>summary>.wolf-system-stat:nth-child(2){grid-area:inf}
   .wolf-deck-ready .wolf-system-card>summary>.wolf-freshness-stat{grid-area:freshness}
-  .wolf-deck-ready .wolf-system-card>summary>.wolf-status-pill{grid-area:status}
+  .wolf-deck-ready .wolf-system-card>summary>.wolf-summary-state{display:flex;grid-area:state}
+  .wolf-deck-ready .wolf-system-card>summary>.wolf-summary-priority{display:flex;grid-area:priority}
+  .wolf-deck-ready .wolf-system-card>summary>.wolf-conflict-score-stat:has(.has-score){display:flex;grid-area:conflict}
+  .wolf-deck-ready .wolf-system-card>summary>.wolf-status-pill{grid-area:status;min-width:0;align-self:center}
+  .wolf-deck-ready .wolf-system-card>summary:not(:has(>.wolf-conflict-score-stat .has-score))>.wolf-status-pill{grid-column:2/-1}
+  .wolf-deck-ready .wolf-system-card>summary>.wolf-system-stat span{letter-spacing:.035em;overflow-wrap:anywhere}
+  .wolf-deck-ready .wolf-system-card>summary>.wolf-system-stat small{white-space:normal;overflow-wrap:anywhere}
+  .wolf-deck-ready .wolf-briefing-actions a{flex:1 1 44%;justify-content:center;text-align:center}
   .wolf-deck-ready .wolf-system-card>summary>.wolf-expand{grid-area:expand;justify-self:end;min-width:32px;text-align:center}
   .wolf-deck-ready .wolf-system-card>summary .wolf-system-stat b{white-space:normal;overflow-wrap:anywhere}
   .wolf-deck-ready .wolf-list-options{grid-template-columns:1fr}

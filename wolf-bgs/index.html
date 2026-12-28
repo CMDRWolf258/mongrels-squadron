@@ -24,7 +24,7 @@
   <link rel="stylesheet" href="../css/wolf-bgs-history.css?v=1">
   <link rel="stylesheet" href="../css/wolf-bgs-dry-run.css?v=4">
   <link rel="stylesheet" href="../css/scout-jobs.css?v=6">
-  <link rel="stylesheet" href="../css/wolf-command-deck.css?v=3">
+  <link rel="stylesheet" href="../css/wolf-command-deck.css?v=4">
   <link rel="stylesheet" href="../css/wolf-bgs-assessment.css?v=2">
   <link rel="stylesheet" href="../css/wolf-bgs-intelligence.css?v=1">
 <style>
@@ -84,7 +84,7 @@
 
     <div class="wolf-deck-stations" id="wolf-deck-stations" data-wolf-deck-stations hidden>
       <nav class="wolf-deck-primary" aria-label="Admiral command workspaces">
-        <a href="#daily-bgs-briefing" data-deck-group="command">Command</a>
+        <a href="#daily-bgs-briefing" data-deck-group="command">Command <span class="wolf-nav-alert-count" data-wolf-nav-alert-count hidden></span></a>
         <a href="#bgs-control-deck" data-deck-group="systems">Systems</a>
         <a href="#publish-queue" data-deck-group="orders">Daily Orders</a>
         <a href="#scout-jobs-admin" data-deck-group="logistics">Logistics</a>
@@ -94,7 +94,7 @@
       </nav>
       <nav class="wolf-deck-secondary" aria-label="Workspace tools">
         <div data-deck-subnav="command" hidden>
-          <a href="#daily-bgs-briefing" data-deck-tab>Intelligence briefing</a><a href="#faction-alerts" data-deck-tab>Faction alerts</a><a href="#strategic-assessment" data-deck-tab>Strategic assessment</a>
+          <a href="#daily-bgs-briefing" data-deck-tab>Intelligence briefing</a><a href="#faction-alerts" data-deck-tab>Faction alerts <span class="wolf-nav-alert-count" data-wolf-nav-alert-count hidden></span></a><a href="#strategic-assessment" data-deck-tab>Strategic assessment</a>
         </div>
         <div data-deck-subnav="systems" hidden>
           <a href="#bgs-control-deck" data-deck-tab>System board</a><a href="#bgs-sampled-archive" data-deck-tab>Historical intelligence</a>
@@ -125,6 +125,12 @@
             <div><span class="wolf-briefing-label">Leadership · Read-only intelligence</span><h2>Daily BGS Intelligence Briefing</h2><p data-bgs-briefing-headline>Loading the already-authorized BGS board…</p></div>
             <span class="wolf-chip">Advisory · No automation</span>
           </div>
+          <div class="wolf-briefing-actions" aria-label="Next command actions">
+            <a class="wolf-briefing-assessment-link" href="#strategic-assessment">Strategic assessment</a>
+            <a href="#faction-alerts">Review faction alerts</a>
+            <a href="#bgs-control-deck">Open system deck</a>
+            <a href="#bgs-sampled-archive">Historical intelligence</a>
+          </div>
           <div class="wolf-briefing-stats" data-bgs-briefing-stats role="status" aria-live="polite"></div>
           <div class="wolf-briefing-rows" data-bgs-briefing-lead></div>
           <details class="wolf-briefing-extra">
@@ -132,7 +138,6 @@
             <div class="wolf-briefing-rows" data-bgs-briefing-more></div>
           </details>
           <p class="wolf-briefing-disclaimer" data-bgs-briefing-evidence>Report timestamps and current-cycle classifications are distinct from fetch times and BGS tick times.</p>
-          <div class="wolf-briefing-actions"><a href="#faction-alerts">Review existing Faction Alerts</a><a href="#bgs-control-deck">Open System Control Deck</a><a href="#bgs-sampled-archive">Open historical intelligence</a></div>
         </div>
       </div>
     </section>
@@ -836,7 +841,7 @@
 <script src="../js/wolf-bgs-intelligence-data.js?v=1"></script>
 <script src="../js/wolf-bgs-briefing.js?v=3"></script>
 <script src="../js/wolf-bgs-assessment.js?v=3"></script>
-<script src="../js/wolf-bgs.js?v=35"></script>
+<script src="../js/wolf-bgs.js?v=36"></script>
 <script src="../js/wolf-bgs-intelligence.js?v=1"></script>
 <script src="../js/wolf-bgs-discord.js?v=14"></script>
 <script src="../js/wolf-bgs-scout.js?v=4"></script>
@@ -858,6 +863,6 @@
 <script src="../js/wolf-bgs-rewards.js?v=17"></script>
 <script src="../js/wolf-bgs-frontier-diagnostics.js?v=3"></script>
 <script src="../js/mongrel-assistant.js?v=66"></script>
-<script src="../js/wolf-command-deck.js?v=3"></script>
+<script src="../js/wolf-command-deck.js?v=4"></script>
 </body>
 </html>
