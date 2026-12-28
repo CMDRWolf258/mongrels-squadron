@@ -93,7 +93,7 @@
       }
     }
     function updateView(view){
-      const {g,p,metrics,link,sourceNote}=view,w=workload(g,p.stock,capacity?.value);
+      const {g,p,metrics,link,sourceNote,crewButton}=view,w=workload(g,p.stock,capacity?.value);
       const hold=planner().capacity(capacity?.value);
       metrics.replaceChildren();
       const metric=(name,value)=>{const box=el('div','');box.append(el('span','',name),el('strong','',value));metrics.append(box);};
@@ -106,9 +106,11 @@
       const href=sourceUrl(g,w.shortage,capacity?.value,p.system,p.pad,p.allowed);
       link.hidden=!href;
       if(href)link.href=href;else link.removeAttribute('href');
+      crewButton.hidden=!globalThis.MongrelCrewPlanner||!Number.isSafeInteger(w.shortage)||w.shortage<=0;
       copyStatus.textContent='';
     }
     function renderGroups(resetConfirmation=false){
+      if(resetConfirmation)globalThis.MongrelCrewPlanner?.invalidate('wing');
       results.replaceChildren();groupViews=[];
       const grouped=groups(active());
       empty.hidden=grouped.length>0;copy.hidden=!grouped.length;
@@ -130,9 +132,17 @@
         const consent=el('label','wmm-check'),check=el('input','');check.type='checkbox';check.checked=p.allowed;
         consent.append(check,el('span','','I checked that every included mission accepts market-purchased cargo.'));
         const sourceNote=el('p','wmm-muted'),link=el('a','btn btn-primary','Prepare buy search');link.hidden=true;
-        card.append(heading,locations,metrics,fields,consent,sourceNote,link);results.append(card);
-        const view={g,p,metrics,link,sourceNote};groupViews.push(view);
-        stock.field.addEventListener('input',()=>{p.stock=stock.field.value;updateView(view);});
+        const crewButton=el('button','btn btn-ghost','Plan crew acquisition');crewButton.type='button';crewButton.hidden=true;crewButton.dataset.crewUseSource='wing';
+        crewButton.addEventListener('click',()=>{
+          const w=workload(g,p.stock,capacity?.value);
+          globalThis.MongrelCrewPlanner?.useSource({kind:'wing',stage:'acquisition',target:w.shortage,title:g.name+' wing mission acquisition',
+            place:g.destinations.join(' · ')+(g.unknownDestination?' · Destination unconfirmed':''),
+            snapshot:mode.value==='scout'?'Selected Scout mission snapshot':'Manual distinct mission inputs',
+            note:'Acquisition only. Net of '+fmt(w.held)+' t entered uncommitted cargo, counted once. Confirm current missions, stock and permitted acquisition methods.'});
+        });
+        card.append(heading,locations,metrics,fields,consent,sourceNote,link,crewButton);results.append(card);
+        const view={g,p,metrics,link,sourceNote,crewButton};groupViews.push(view);
+        stock.field.addEventListener('input',()=>{if(p.stock!==stock.field.value)globalThis.MongrelCrewPlanner?.invalidate('wing');p.stock=stock.field.value;updateView(view);});
         system.field.addEventListener('input',()=>{p.system=system.field.value;updateView(view);});
         pad.addEventListener('change',()=>{p.pad=pad.value;updateView(view);});
         check.addEventListener('change',()=>{p.allowed=check.checked;updateView(view);});
