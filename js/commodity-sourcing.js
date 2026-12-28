@@ -84,11 +84,11 @@
     if(!root)return null;
     const $=s=>root.querySelector(s),target=$('[data-sourcing-target]'),hold=$('[data-sourcing-hold]'),pad=$('[data-sourcing-pad]'),strategy=$('[data-sourcing-strategy]'),
       info=$('[data-sourcing-info]'),scope=$('[data-sourcing-scope]'),markets=$('[data-sourcing-markets]'),comparison=$('[data-sourcing-comparison]'),
-      metrics=$('[data-sourcing-metrics]'),purchases=$('[data-sourcing-purchases]'),status=$('[data-sourcing-status]'),copy=$('[data-sourcing-copy]'),copyStatus=$('[data-sourcing-copy-status]');
+      metrics=$('[data-sourcing-metrics]'),purchases=$('[data-sourcing-purchases]'),status=$('[data-sourcing-status]'),copy=$('[data-sourcing-copy]'),stageButton=$('[data-sourcing-stage]'),copyStatus=$('[data-sourcing-copy-status]');
     let payload=null,previousKey='',wing=null,excluded=new Set(),plan=null;
     const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
     function clear(){
-      payload=null;plan=null;root.hidden=true;metrics.replaceChildren();purchases.replaceChildren();comparison.replaceChildren();markets.replaceChildren();copy.hidden=true;copyStatus.textContent='';
+      payload=null;plan=null;root.hidden=true;metrics.replaceChildren();purchases.replaceChildren();comparison.replaceChildren();markets.replaceChildren();copy.hidden=true;if(stageButton)stageButton.hidden=true;copyStatus.textContent='';
     }
     function set(next){
       if(!validPayload(next)){clear();return;}
@@ -127,8 +127,15 @@
         label.append(check,text);markets.append(label);
       }
     }
+    function stagingLink(){
+      if(!payload||!plan?.purchases.length)return null;
+      return globalThis.MongrelCarrierStaging?.sourceLink({v:1,commodity:payload.query.commodity,reference:payload.query.referenceSystem,fetchedAt:payload.fetchedAt,
+        maxAge:payload.query.maxAgeMinutes,target:plan.target,proposed:plan.assigned,short:plan.remaining,
+        partial:Boolean(payload.partial||payload.cached||payload.results.length>=payload.query.limit),
+        markets:plan.purchases.map(r=>({id:r.id,system:r.system,station:r.station,tons:r.tons,observedAt:new Date(r.stamp).toISOString()}))})||null;
+    }
     function renderPlan(now=Date.now()){
-      metrics.replaceChildren();comparison.replaceChildren();purchases.replaceChildren();copyStatus.textContent='';copy.hidden=true;plan=null;
+      metrics.replaceChildren();comparison.replaceChildren();purchases.replaceChildren();copyStatus.textContent='';copy.hidden=true;if(stageButton)stageButton.hidden=true;plan=null;
       if(!payload)return;
       const prepared=current(now);
       if(!prepared){status.textContent='Choose the required landing pad (unknown pads are excluded).';return;}
@@ -162,10 +169,12 @@
         ' Calculated '+stamp+' · '+selected.length+' selected eligible markets.'+(plan.stationPickups===null?'':' Separate-market pickups: '+plan.stationPickups+'.')+
         ' Observed stock is not reserved; check availability before travel.';
       copy.hidden=!plan.purchases.length;
+      if(stageButton){stageButton.hidden=!stagingLink();if(plan.purchases.length&&stageButton.hidden)status.textContent+=' Use the copied proposal for manual staging if this handoff exceeds 20 markets or its size limit.';}
     }
     [target,hold].forEach(node=>node.addEventListener('input',()=>renderPlan()));
     strategy.addEventListener('change',()=>renderPlan());pad.addEventListener('change',()=>{renderMarkets();renderPlan();});
     $('[data-sourcing-recalculate]').addEventListener('click',()=>{renderMarkets();renderPlan();});
+    stageButton?.addEventListener('click',()=>{renderMarkets();renderPlan();const link=stagingLink();if(link)location.assign(link);});
     copy.addEventListener('click',async()=>{
       renderMarkets();renderPlan();
       if(!plan?.purchases.length)return;
