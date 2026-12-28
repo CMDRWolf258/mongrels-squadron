@@ -148,6 +148,22 @@ def settled(s):
     expect(s.page.locator('[data-dashboard-rewards-badge]')).to_contain_text("2,500,000")
     expect(s.page.locator('[data-frontier-card-badge]')).to_have_text("Connected")
 
+
+def show_workspace(p,view):
+    nav=p.locator(f'.member-workspace-nav [data-portal-nav="{view}"]')
+    if p.locator('[data-auth-profile]').get_attribute("data-portal-active")!=view:
+        nav.click()
+    expect(p.locator('[data-auth-profile]')).to_have_attribute("data-portal-active",view)
+    expect(p.locator(f'[data-portal-view="{view}"]')).to_be_visible()
+
+def show_logistics(p,pane="boards"):
+    show_workspace(p,"logistics")
+    dashboard=p.locator('[data-auth-profile]')
+    if dashboard.get_attribute("data-logistics-active")!=pane:
+        p.locator(f'[data-logistics-workflow] [data-logistics-nav="{pane}"]').click()
+    expect(dashboard).to_have_attribute("data-logistics-active",pane)
+    expect(p.locator(f'[data-logistics-pane="{pane}"]')).to_be_visible()
+
 def geometry(page):
     page.evaluate("window.scrollTo(0,0)")
     return page.evaluate("""() => {
@@ -197,6 +213,7 @@ def verify_independence(browser,url):
     expect(p.locator("[data-dashboard-rewards-badge]")).to_have_text("Unavailable")
     assert p.locator("[data-dashboard-rewards-preview]").inner_text()==""
     for key in ("projects","rewards","bounties","trades"):
+        if key=="trades":show_logistics(p)
         before=s.calls.copy();s.modes.pop(FEEDS[key],None)
         p.locator(f'[data-feed-retry="{key}"]').click()
         state(p,key,"ready")
@@ -208,13 +225,13 @@ def verify_independence(browser,url):
 
 def verify_logistics(browser,url,size,out):
     s=Scenario(browser,url,size,modes={FEEDS["colonization"]:"hold"})
-    p=s.page;settled(s);state(p,"colonization","idle")
+    p=s.page;settled(s);state(p,"colonization","idle");show_logistics(p)
     assert s.calls[FEEDS["colonization"]]==0,s.calls
     section=p.locator("#logistics-command-center")
     carrier=p.locator("#carrier-coordination");trade=p.locator("#traders-outpost");colony=p.locator("#logistics-colonization")
     workflow=section.locator("[data-logistics-workflow]")
     expect(workflow).to_be_visible()
-    expect(p.locator(".member-workspace-nav").get_by_text("Operations",exact=True)).to_have_count(1)
+    expect(p.locator(".member-workspace-nav").get_by_text("Overview",exact=True)).to_have_count(1)
     for target in ("#logistics-colonization","#carrier-coordination","#traders-outpost","#wing-mining-planner","#multi-commodity-operation","#carrier-staging","#crew-workload-planner"):
         expect(workflow.locator(f'a[href="{target}"]')).to_have_count(1)
     expect(workflow.locator('a[href="../trading/#commodity-search"]')).to_have_attribute("target","_blank")
@@ -228,7 +245,8 @@ def verify_logistics(browser,url,size,out):
     op.locator(".logistics-panel-links a[href='#logistics-command-center']").click()
     assert p.evaluate("location.hash")=="#logistics-command-center"
     assert s.calls==before_nav
-    op.locator("summary").click()
+    expect(op).not_to_be_visible()
+    expect(op).to_have_attribute("open","")
     assert workflow.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
     workflow.screenshot(path=str(out/f"logistics-workflow-{size[0]}.png"),animations="disabled")
     expect(carrier).to_contain_text("Synthetic carrier")
@@ -303,6 +321,7 @@ def verify_wing_mining(browser,url,size,out):
     s=Scenario(browser,url,size)
     p=s.page;settled(s)
     portal=p.locator("#logistics-command-center")
+    show_logistics(p)
     portal.locator("[data-hauling-capacity]").fill("1234")
     p.locator('[data-logistics-workflow] a[href="#wing-mining-planner"]').click()
     wing=p.locator("#wing-mining-planner")
@@ -541,6 +560,7 @@ def verify_crew(browser,url,size,out):
     carrier=p.locator("#carrier-coordination")
     colony=p.locator("#logistics-colonization")
     crew=p.locator("#crew-workload-planner")
+    show_logistics(p)
     p.locator('[data-logistics-workflow] a[href="#crew-workload-planner"]').click()
     expect(crew).to_have_attribute("open","")
     before=s.calls.copy()
@@ -581,21 +601,26 @@ def verify_crew(browser,url,size,out):
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
     crew.screenshot(path=str(out/f"crew-workload-{size[0]}.png"),animations="disabled")
     # Only confirmed positive posted cargo has the advisory entry point.
+    show_logistics(p)
     expect(carrier.locator("[data-crew-use-source]")).to_have_count(1)
     carrier.locator("[data-crew-use-source]").click()
     expect(target).to_have_value("3000");expect(target).not_to_be_editable()
     expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_loading")
     expect(crew.locator("[data-crew-source-status]")).to_contain_text("Remaining cargo reported")
     expect(crew.locator("[data-crew-copy]")).to_be_visible()
+    show_logistics(p)
     s.modes[FEEDS["carriers"]]="http"
     carrier.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","error")
+    show_logistics(p,"crew")
     expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
     expect(metrics).to_be_empty();expect(crew.locator("[data-crew-copy]")).to_be_hidden()
     state(p,"trades","ready")
+    show_logistics(p)
     s.modes.pop(FEEDS["carriers"])
     carrier.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","ready")
     carrier.locator("[data-crew-use-source]").click();metric("Target","3,000 t")
     state(p,"colonization","idle")
+    show_logistics(p)
     colony.locator('[data-feed-retry="colonization"]').click();state(p,"colonization","ready")
     expect(colony.locator("[data-crew-use-source]")).to_have_count(1)
     colony.locator("[data-crew-use-source]").click()
@@ -614,8 +639,11 @@ def verify_crew(browser,url,size,out):
     group.locator("[data-crew-use-source]").click()
     expect(crew.locator("[data-crew-stage]")).to_have_value("acquisition");metric("Target","1,000 t")
     expect(crew.locator("[data-crew-source-status]")).to_contain_text("500 t entered uncommitted cargo")
+    show_logistics(p,"wing")
     group.locator('input[type="number"]').fill("600")
+    show_logistics(p,"crew")
     expect(metrics).to_be_empty();expect(crew.locator("[data-crew-copy]")).to_be_hidden()
+    show_logistics(p,"wing")
     group.locator("[data-crew-use-source]").click();metric("Target","900 t")
     crew.locator("[data-crew-source-reset]").click()
     expect(target).to_be_editable();expect(target).to_have_value("");expect(metrics).to_be_empty()
@@ -626,6 +654,7 @@ def verify_crew(browser,url,size,out):
 def verify_carrier_staging(browser,url,size,out):
     s=Scenario(browser,url,size);p=s.page;settled(s)
     board=p.locator("#carrier-coordination");stage=p.locator("#carrier-staging");crew=p.locator("#crew-workload-planner")
+    show_logistics(p)
     expect(board.locator("[data-carrier-staging]")).to_have_count(1)
     before=s.calls.copy();board.locator("[data-carrier-staging]").click()
     expect(stage).to_have_attribute("open","")
@@ -648,7 +677,9 @@ def verify_carrier_staging(browser,url,size,out):
     stage.locator('[name="access"]').check()
     stage.locator('[data-stage-crew="carrier_loading"]').click()
     expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_loading")
+    expect(crew).to_be_visible()
     expect(crew.locator("[data-crew-target]")).to_have_value("3000")
+    show_logistics(p,"staging")
     setfield("originStock",1000);setfield("aboard",4000);setfield("free",0)
     expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
     expect(crew.locator("[data-crew-metrics]")).to_be_empty()
@@ -664,11 +695,13 @@ def verify_carrier_staging(browser,url,size,out):
     stage.locator('[data-stage-crew="carrier_unloading"]').click()
     expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_unloading")
     expect(crew.locator("[data-crew-target]")).to_have_value("4000")
+    show_logistics(p,"staging")
     setfield("aboard",0);setfield("destinationStock",4500)
     stage.locator('[name="finalAccess"]').check()
     stage.locator('[data-stage-crew="destination_delivery"]').click()
     expect(crew.locator("[data-crew-stage]")).to_have_value("destination_delivery")
     expect(crew.locator("[data-crew-target]")).to_have_value("4500")
+    show_logistics(p,"staging")
     metric("Awaiting acquisition","3,000 t")
     setfield("delivered",9999)
     expect(stage.locator("[data-stage-status]")).to_contain_text("exceed the operation target")
@@ -678,6 +711,7 @@ def verify_carrier_staging(browser,url,size,out):
     assert stage.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
     stage.screenshot(path=str(out/f"carrier-staging-{size[0]}.png"),animations="disabled")
+    show_logistics(p)
     s.modes[FEEDS["carriers"]]="http"
     board.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","error")
     expect(stage.locator("[data-stage-board]")).to_contain_text("Board changed")
@@ -700,6 +734,7 @@ def verify_multi_operation(browser,url,size,out):
     ctx=op.locator("[data-operation-context]")
     form=op.locator("[data-operation-row-form]")
     crew=p.locator("#crew-workload-planner")
+    show_logistics(p)
     portal.locator("[data-hauling-capacity]").fill("1000")
     before=s.calls.copy()
     colony=p.locator("#logistics-colonization")
@@ -708,6 +743,7 @@ def verify_multi_operation(browser,url,size,out):
     expect(colony.locator("[data-operation-import=construction]")).to_have_count(1)
     colony.locator("[data-operation-import=construction]").click()
     expect(op).to_have_attribute("open","")
+    expect(op).to_be_visible()
     expect(form.locator('[name="commodity"]')).to_have_value("Steel")
     expect(form.locator('[name="target"]')).to_have_value("2000")
     expect(ctx.locator('[name="destination"]')).to_have_value("Synthetic Destination / Synthetic Build")
@@ -767,8 +803,10 @@ def verify_multi_operation(browser,url,size,out):
     other.evaluate("localStorage.setItem('mongrel-hauling-capacity-v1','1000')")
     expect(op.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s) vs. 2 separate-commodity load(s)")
     other.close()
+    show_logistics(p,"mixed")
     op.locator("[data-operation-crew]").click()
     expect(crew.locator("[data-crew-target]")).to_have_value("1000")
+    show_logistics(p,"mixed")
     fill_context("free",500)
     expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
     fill_context("free",1000)
@@ -828,8 +866,10 @@ def verify_timeout(browser,url):
     expect(p.locator("[data-frontier-card-status]")).to_contain_text("member access unavailable")
     assert not visible(p,"[data-frontier-sync]") and not visible(p,"[data-frontier-connect]")
     state(p,"carriers","loading");p.clock.run_for(16000);state(p,"carriers","error")
+    show_logistics(p)
     s.modes.pop(FEEDS["carriers"],None);p.locator('[data-feed-retry="carriers"]').click()
     state(p,"carriers","ready")
+    show_workspace(p,"connections")
     s.modes.pop(FEEDS["frontier"],None);p.locator('[data-feed-retry="frontier"]').first.click()
     state(p,"frontier","ready");expect(p.locator("[data-frontier-card-badge]")).to_have_text("Connected")
     assert s.calls[FEEDS["orders"]]==1 and s.calls[FEEDS["carriers"]]==2 and s.calls[FEEDS["frontier"]]==2
@@ -847,17 +887,82 @@ def verify_roles(browser,url):
         else:
             settled(s)
             assert not visible(p,".member-hero")
-            assert visible(p,"#member-officer-tools")== (access in ("officer","site_admin"))
+            assert not visible(p,"#member-officer-tools")
+            assert visible(p,"[data-dashboard-officer-link]")== (access in ("officer","site_admin"))
             assert visible(p,'.member-admin-shortcut a[href="../wolf-bgs/"]')==(access=="site_admin")
             if access=="member":
                 expect(p.locator("[data-new-member-onboarding]")).to_be_visible()
                 assert p.locator("[data-onboarding-profile]").is_checked()
+            if access in ("officer","site_admin"):
+                show_workspace(p,"officer")
+                assert visible(p,"#member-officer-tools")
             assert s.calls["/api/auth/session"]==3,s.calls
         s.valid();s.close()
     s=Scenario(browser,url,SIZES[0],callback=True)
     settled(s)
     assert s.calls[FEEDS["orders"]]==1 and s.calls["/api/auth/session"]>=3,s.calls
     s.valid();s.close()
+
+
+def verify_focused_workspaces(browser,url,size,out):
+    """Workspace switching must not reload the document, discard plans or issue reads."""
+    s=Scenario(browser,url,size)
+    p=s.page;settled(s)
+    dashboard=p.locator("[data-auth-profile]")
+    expect(dashboard).to_have_attribute("data-portal-active","overview")
+    expect(dashboard.locator("[data-portal-view]:not([data-portal-inactive])")).to_have_count(1)
+    expect(p.locator("[data-overview-connection-status]")).to_have_text("Connected")
+    expect(p.locator("[data-overview-connection]")).to_have_attribute("data-connection-state","connected")
+    before=s.calls.copy()
+    p.locator('.member-tool-dock a[href="#wing-mining-planner"]').click()
+    expect(dashboard).to_have_attribute("data-logistics-active","wing")
+    wing=p.locator("#wing-mining-planner")
+    expect(wing).to_be_visible()
+    expect(wing).to_have_attribute("open","")
+    wing.locator("[data-wmm-mode]").select_option("manual")
+    form=wing.locator("[data-wmm-manual-form]")
+    form.locator('[name="reference"]').fill("Unsubmitted workspace draft")
+    form.locator('[name="commodity"]').fill("Gold")
+    p.locator("[data-hauling-capacity]").fill("1234")
+    wing.evaluate("e=>{e.dataset.workspaceRetained='yes'}")
+    show_logistics(p,"mixed")
+    expect(wing).not_to_be_visible()
+    expect(dashboard.locator("[data-logistics-pane]:not([data-portal-inactive])")).to_have_count(1)
+    p.locator("a.command-portal-link").click()
+    expect(dashboard).to_have_attribute("data-portal-active","overview")
+    expect(p.locator("[data-portal-resume]")).to_have_text("Return to Mixed cargo")
+    show_workspace(p,"personal")
+    expect(p.locator("#my-pathway")).to_be_visible()
+    show_workspace(p,"connections")
+    expect(p.locator("#mongrel-scout-setup")).to_be_visible()
+    p.evaluate("location.hash='member-officer-tools'")
+    expect(dashboard).to_have_attribute("data-portal-active","overview")
+    expect(p.locator("[data-workspace-notice]")).to_contain_text("not available")
+    expect(p.locator("#member-officer-tools")).not_to_be_visible()
+    show_logistics(p,"wing")
+    expect(p.locator("[data-workspace-notice]")).not_to_be_visible()
+    expect(form.locator('[name="reference"]')).to_have_value("Unsubmitted workspace draft")
+    expect(form.locator('[name="commodity"]')).to_have_value("Gold")
+    expect(wing).to_have_attribute("data-workspace-retained","yes")
+    expect(p.locator("[data-hauling-capacity]")).to_have_value("1234")
+    p.evaluate("location.hash='logistics-cargo-capacity'")
+    expect(dashboard).to_have_attribute("data-logistics-active","wing")
+    p.evaluate("history.back()")
+    expect(p).to_have_url(__import__("re").compile(r"#wing-mining-planner$"))
+    expect(wing).to_be_visible()
+    p.evaluate("history.forward()")
+    expect(p).to_have_url(__import__("re").compile(r"#logistics-cargo-capacity$"))
+    expect(wing).to_be_visible()
+    assert s.calls==before,(s.calls,before)
+    # Real login/setup return compatibility parameter is consumed just once.
+    p.goto(url+"/member/?section=live-scout-setup",wait_until="domcontentloaded")
+    settled(s);expect(dashboard).to_have_attribute("data-portal-active","connections")
+    expect(p).to_have_url(__import__("re").compile(r"/member/#live-scout-setup$"))
+    show_workspace(p,"overview")
+    expect(dashboard).to_have_attribute("data-portal-active","overview")
+    expect(p.locator("[data-portal-resume]")).not_to_be_visible()
+    s.valid();s.close()
+    print(f"Focused Member Portal passed at {size[0]}px: role gate, direct tools, draft retention, same-page portal link, history and one-shot Scout return.")
 
 def verify_command_navigation(browser,url,output):
     """Shared menu/finder renders actual destinations with role-aware discovery only."""
@@ -960,6 +1065,8 @@ def verify_command_navigation(browser,url,output):
             box=finder(p,"carrier staging")
             box.locator('[data-nav-destination="staging"]').click()
             expect(p.locator("#carrier-staging")).to_have_attribute("open","")
+            expect(p.locator("#carrier-staging")).to_be_visible()
+            expect(p.locator("#wing-mining-planner")).not_to_be_visible()
             expect(p.locator("#wing-mining-planner")).to_have_attribute("data-nav-test-retain","yes")
         s.valid();s.close()
     s=Scenario(browser,url,SIZES[0],access="member")
@@ -987,6 +1094,7 @@ def main():
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
         verify_command_navigation(browser,url,args.output)
         for size in (SIZES[0],SIZES[-1]):
+            verify_focused_workspaces(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
             verify_crew(browser,url,size,args.output)
@@ -1005,10 +1113,12 @@ def main():
             after=item["after"]
             assert after["scrollWidth"]<=after["width"]+2,after
             assert after["dailyOrders"]["y"]<size[1],after
-            assert after["dailyOrders"]["y"]<after["pathway"]["y"],after
-            assert after["rewards"]["y"]<after["pathway"]["y"],after
+            assert all(after[key] is None for key in ("pathway","connections","logistics","officer")),after
+            assert after["rewards"]["y"]>0,after
             if legacy:assert after["dailyOrders"]["y"]<item["before"]["dailyOrders"]["y"],item
-            elif baseline:assert after["dailyOrders"]["y"]<=item["before"]["dailyOrders"]["y"]+96,item
+            elif baseline:
+                assert after["dailyOrders"]["y"]<=item["before"]["dailyOrders"]["y"]+96,item
+                assert after["bodyHeight"]<=item["before"]["bodyHeight"]*.65,item
             s.valid();s.close();results.append(item)
         browser.close()
     (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
