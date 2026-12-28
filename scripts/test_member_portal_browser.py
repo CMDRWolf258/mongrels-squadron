@@ -18,7 +18,7 @@ FEEDS = {
     "orders":"/api/operations/orders", "projects":"/api/projects", "carriers":"/api/carriers",
     "trades":"/api/trades", "bounties":"/api/bounties", "rewards":"/api/rewards/status",
     "onboarding":"/api/member/onboarding", "frontier":"/api/frontier/status",
-    "colonization":"/api/colonization-jobs",
+    "colonization":"/api/colonization-jobs", "wing":"/api/member/wing-mining-missions",
 }
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -59,6 +59,11 @@ def fixtures(access="member", onboarding=False):
             {"status":"active","title":"Met construction","targetTons":500,"squadTons":500},
             {"status":"paused","title":"Paused construction","targetTons":4000,"squadTons":500},
             {"status":"completed","title":"Archived construction","targetTons":4000,"squadTons":4000}]},
+        FEEDS["wing"]:{"ok":True,"state":"loaded","snapshotUpdatedAt":"2026-12-28T00:00:00Z","missions":[
+            {"missionId":801,"name":"Scout wing gold","commodity":"gold","commodityName":"Gold","count":2000,"delivered":500,
+             "destinationSystem":"Diaba","destinationStation":"Synthetic Depot","updatedAt":"2026-12-28T00:00:00Z"},
+            {"missionId":802,"name":"Scout wing silver","commodity":"silver","commodityName":"Silver","count":800,"delivered":0,
+             "destinationSystem":"Diaba","updatedAt":"2026-12-28T00:00:00Z"}]},
         FEEDS["bounties"]:{"ok":True,"viewer":viewer,"bounties":[{"status":"active","target":"Synthetic target",
             "reward":"2,000,000 Cr","system":"Synthetic System"}]},
         FEEDS["rewards"]:{"ok":True,"viewer":viewer,"summary":{"unsettledCredits":2500000,"paidCredits":1000000},
@@ -267,6 +272,80 @@ def verify_logistics(browser,url,size,out):
     s.valid();s.close()
     print(f"Logistics Command Center passed at {size[0]}px: lazy reads, independent failures, filters, capacity and navigation.")
 
+def verify_wing_mining(browser,url,size,out):
+    s=Scenario(browser,url,size)
+    p=s.page;settled(s)
+    portal=p.locator("#logistics-command-center")
+    portal.locator("[data-hauling-capacity]").fill("1234")
+    p.locator('.member-workspace-nav a[href="#wing-mining-planner"]').click()
+    wing=p.locator("#wing-mining-planner")
+    expect(wing).to_have_attribute("open","")
+    assert s.calls[FEEDS["wing"]]==0,s.calls
+    mode=wing.locator("[data-wmm-mode]");mode.select_option("manual")
+    form=wing.locator("[data-wmm-manual-form]")
+    def add(reference,count,delivered,station):
+        for name,value in {"reference":reference,"commodity":"Gold","count":str(count),"delivered":str(delivered),
+                           "destinationSystem":"Diaba","destinationStation":station}.items():
+            form.locator(f'[name="{name}"]').fill(value)
+        form.locator('button[type="submit"]').click()
+    before=s.calls.copy()
+    add("Wing owner A",2000,500,"Depot A")
+    add("Wing owner B",1800,300,"Depot B")
+    expect(wing.locator("[data-wmm-manual-list] .wmm-mission")).to_have_count(2)
+    add("Wing owner A",2000,500,"Depot A")
+    expect(wing.locator("[data-wmm-manual-error]")).to_contain_text("already in this plan")
+    group=wing.locator(".wmm-group")
+    expect(group).to_have_count(1);expect(group).to_contain_text("3,000 t")
+    expect(group).to_contain_text("Unknown")
+    expect(group.locator("a")).to_be_hidden()
+    group.locator('input[type="number"]').fill("500")
+    expect(group).to_contain_text("2,500 t")
+    expect(group).to_contain_text("32 t")
+    expect(group.locator("a")).to_be_hidden()
+    group.locator('input[type="checkbox"]').check()
+    expect(group.locator("a")).to_be_visible()
+    group.locator("select").select_option("3")
+    expect(group.locator("a")).to_have_attribute("href",__import__("re").compile(r"minVolume=1234.*minPad=3"))
+    assert all(s.calls[path]==before[path] for path in FEEDS.values()),s.calls
+    # Adding a distinct mission invalidates previous market-source confirmation.
+    add("Wing owner C",200,0,"Depot C")
+    expect(group.locator("a")).to_be_hidden()
+    wing.locator('[aria-label="Remove Wing owner C"]').click()
+    expect(group).to_contain_text("2,500 t")
+    assert wing.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    wing.screenshot(path=str(out/f"wing-mining-{size[0]}.png"),animations="disabled")
+    # Scout and manual plans are never combined. Scout remains opt-in.
+    mode.select_option("scout")
+    expect(wing.locator("[data-wmm-groups]")).to_be_empty()
+    assert s.calls[FEEDS["wing"]]==0
+    wing.locator("[data-wmm-load]").click()
+    expect(wing.locator("[data-wmm-status]")).to_contain_text("Last stored snapshot")
+    expect(wing.locator("[data-wmm-scout-list] .wmm-mission")).to_have_count(2)
+    expect(wing.locator("[data-wmm-groups]")).to_be_empty()
+    wing.locator("[data-wmm-scout-list] input").first.check()
+    expect(group).to_contain_text("1,500 t")
+    expect(group).not_to_contain_text("3,000 t")
+    expect(group.locator("a")).to_be_hidden()
+    assert s.calls[FEEDS["wing"]]==1
+    s.modes[FEEDS["wing"]]="http";wing.locator("[data-wmm-load]").click()
+    expect(wing.locator("[data-wmm-status]")).to_contain_text("unavailable")
+    expect(wing.locator("[data-wmm-groups]")).to_be_empty()
+    state(p,"carriers","ready");state(p,"trades","ready")
+    s.modes.pop(FEEDS["wing"],None)
+    mode.select_option("manual");expect(group).to_contain_text("2,500 t")
+    group.locator('input[type="checkbox"]').check()
+    group.locator("a").click()
+    expect(p.locator("[data-market-commodity]")).to_have_value("Gold")
+    expect(p.locator("[data-market-direction]")).to_have_value("buy")
+    expect(p.locator("[data-market-system]")).to_have_value("Diaba")
+    expect(p.locator("[data-market-volume]")).to_have_value("1,234")
+    expect(p.locator("[data-market-pad]")).to_have_value("3")
+    expect(p.locator("[data-market-status]")).to_contain_text("Wing mining buy search prepared")
+    assert s.calls["/api/trade-market/search"]==0
+    s.valid();s.close()
+    print(f"Wing mining planner passed at {size[0]}px: distinct manual plans, shared stock, Scout opt-in, failure isolation and buy-search handoff.")
+
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
     p=s.page;state(p,"orders","ready");state(p,"frontier","error")
@@ -317,7 +396,9 @@ def main():
         legacy=bool(baseline and b"loadDashboardFeed" not in baseline["/js/member-dashboard.js"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
-        for size in (SIZES[0],SIZES[-1]):verify_logistics(browser,url,size,args.output)
+        for size in (SIZES[0],SIZES[-1]):
+            verify_logistics(browser,url,size,args.output)
+            verify_wing_mining(browser,url,size,args.output)
         for size in SIZES:
             item={"size":size}
             if baseline:

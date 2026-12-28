@@ -654,7 +654,7 @@
     age.append(option);
   }
 
-  function loadQuery(query){
+  function loadQuery(query,{preparedWing=false}={}){
     if(!query||typeof query!=='object')return;
     commodity.value=query.commodity||'';
     direction.value=query.direction==='buy'?'buy':'sell';
@@ -669,9 +669,10 @@
     age.value=query.maxAgeMinutes?String(query.maxAgeMinutes):'';
     sort.value=['price','distance','freshness','volume'].includes(query.sort)?query.sort:'price';
     updateLabels();
-    remember(queryFromForm());
+    if(!preparedWing)remember(queryFromForm());
+    else {const disclosure=section.querySelector("details.trade-market-disclosure");if(disclosure)disclosure.open=true;}
     section.scrollIntoView({behavior:'smooth',block:'start'});
-    status.textContent='Saved watch loaded. Review the filters, then Search Markets.';
+    status.textContent=preparedWing?'Wing mining buy search prepared. Confirm the commodity, pad, supply, age and filters, then Search Markets.':'Saved watch loaded. Review the filters, then Search Markets.';
   }
 
   function sortedResults(){
@@ -840,6 +841,16 @@
     }
   }
 
+  function preparedWingQuery(){
+    const params=new URLSearchParams(location.search);
+    if(params.get('wmm')!=='1')return null;
+    const name=(params.get('commodity')||'').trim(),near=(params.get('referenceSystem')||'').trim();
+    const volume=Number(params.get('minVolume')||1),minimum=params.get('minPad')||'0';
+    if(!name||name.length>100||!near||near.length>140||!Number.isSafeInteger(volume)||volume<1||volume>100000||
+       !['0','2','3'].includes(minimum))return null;
+    return {commodity:name,direction:'buy',referenceSystem:near,radiusLy:100,minVolume:volume,minPad:Number(minimum),carrierMode:'exclude',sort:'price'};
+  }
+
   function activate(viewer={}){
     viewerAccess=String(viewer?.access||viewerAccess||'');
     if(activated){
@@ -849,6 +860,7 @@
     activated=true;
     section.hidden=false;
     restore();
+    const prepared=preparedWingQuery();if(prepared)loadQuery(prepared,{preparedWing:true});
     loadCommodityCatalog();
   }
 

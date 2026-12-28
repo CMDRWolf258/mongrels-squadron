@@ -7,7 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/member-portal.css?v=2"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
+  <link rel="stylesheet" href="../css/member-portal.css?v=3"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -108,6 +108,7 @@
       <nav class="member-workspace-nav" aria-label="Member Portal sections">
         <a href="#member-operations">Operations</a>
         <a href="#logistics-command-center">Logistics</a>
+        <a href="#wing-mining-planner">Wing mining</a>
         <a href="#member-personal">Personal &amp; community</a>
         <a href="#member-connections">Connections</a>
         <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
@@ -209,7 +210,7 @@
         </div>
         <div class="hauling-planner" aria-label="Hauling planner">
           <div><h3>Hauling planner</h3><p>Estimate shiploads from posted cargo targets. Confirm depot needs, prices and docking access on the original boards.</p><small data-hauling-capacity-status role="status">Enter available cargo to estimate shiploads.</small></div>
-          <label><span>Available cargo (t)</span><input type="number" min="1" max="100000" step="1" inputmode="numeric" data-hauling-capacity placeholder="e.g. 400"></label>
+          <label><span>Available cargo (t)</span><input type="number" min="1" max="100000" step="1" inputmode="numeric" id="logistics-cargo-capacity" data-hauling-capacity placeholder="e.g. 400"></label>
         </div>
         <div class="member-command-grid logistics-grid">
           <article class="member-command-card logistics-lane" id="logistics-colonization" data-dashboard-feed="colonization" aria-busy="false" data-feed-state="idle">
@@ -237,6 +238,40 @@
             <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/">Open Trader’s Outpost</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="trades" disabled>Refresh</button></div>
           </article>
         </div>
+        <details class="wmm-workspace" id="wing-mining-planner">
+          <summary><span><strong>Wing Mining Mission planner</strong><small>Organize distinct missions, allocate available cargo once and prepare commodity sourcing.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
+          <div class="wmm-body">
+            <div class="wmm-mode-row">
+              <label class="wmm-field"><span>Plan source</span><select data-wmm-mode><option value="scout">My Scout mission snapshot</option><option value="manual">Manual wing plan</option></select></label>
+              <a href="#logistics-command-center">Uses the shared hauling capacity above</a>
+            </div>
+            <div data-wmm-scout>
+              <p>Only your linked commander's previously stored wing mining mission candidates appear here. Select missions after checking the in-game board; the snapshot may be incomplete or out of date.</p>
+              <button class="btn btn-secondary" type="button" data-wmm-load>Load my Scout missions</button>
+              <p class="wmm-muted" role="status" data-wmm-status>No mission snapshot requested.</p>
+              <div class="wmm-missions" data-wmm-scout-list></div>
+            </div>
+            <div data-wmm-manual hidden>
+              <p>Enter each distinct mission once, even if several wingmates have shared it. Manual and Scout plans are kept separate to avoid duplicate totals.</p>
+              <form class="wmm-manual-form" data-wmm-manual-form>
+                <label class="wmm-field"><span>Unique mission reference</span><input name="reference" required maxlength="100" placeholder="e.g. CMDR / mission 1"></label>
+                <label class="wmm-field"><span>Commodity</span><input name="commodity" required maxlength="100" placeholder="e.g. Gold"></label>
+                <label class="wmm-field"><span>Required (t)</span><input name="count" type="number" min="1" max="1000000" step="1" required></label>
+                <label class="wmm-field"><span>Delivered (t)</span><input name="delivered" type="number" min="0" max="1000000" step="1" value="0" required></label>
+                <label class="wmm-field"><span>Delivery system</span><input name="destinationSystem" required maxlength="140" placeholder="e.g. Diaba"></label>
+                <label class="wmm-field"><span>Delivery station (optional)</span><input name="destinationStation" maxlength="140"></label>
+                <button class="btn btn-primary" type="submit">Add mission</button>
+                <small class="wmm-muted" role="status" data-wmm-manual-error></small>
+              </form>
+              <div class="wmm-missions" data-wmm-manual-list></div>
+            </div>
+            <div class="wmm-plan-head"><h3>Commodity acquisition plan</h3><button class="btn btn-ghost" type="button" data-wmm-copy hidden>Copy wing brief</button></div>
+            <p class="wmm-muted" data-wmm-empty>No confirmed mission requirements selected.</p>
+            <div class="wmm-groups" data-wmm-groups></div>
+            <small class="wmm-muted" data-wmm-copy-status role="status"></small>
+            <p class="wmm-muted">Plans stay in this page until you close or reload it. No cargo is reserved, missions shared, rewards credited or purchases made by this planner.</p>
+          </div>
+        </details>
       </section>
 
       <section class="member-workspace member-personal" id="member-personal" aria-labelledby="member-personal-title">
@@ -328,7 +363,8 @@
 <script src="../js/auth-ui.js?v=69"></script>
 <script src="../js/hauling-planner.js?v=1"></script>
 <script src="../js/logistics-command-center.js?v=1"></script>
-<script src="../js/member-dashboard.js?v=94"></script>
+<script src="../js/wing-mining-planner.js?v=1"></script>
+<script src="../js/member-dashboard.js?v=95"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>
