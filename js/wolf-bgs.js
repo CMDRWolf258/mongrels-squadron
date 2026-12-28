@@ -411,14 +411,59 @@
 
   function rowTemplate(faction, index) {
     return `<tr data-faction-row>
-      <td><input class="faction-name" data-faction="name" maxlength="120" value="${html(faction?.name || '')}" placeholder="Faction name">${faction?.government ? '<small class="wolf-row-source">Government · '+html(governmentLabel(faction.government))+'</small>' : ''}</td>
-      <td><input data-faction="influence" type="number" min="0" max="100" step="0.01" value="${faction?.influence ?? ''}" placeholder="0.0"></td>
-      <td><input data-faction="state" maxlength="120" value="${html(faction?.state || 'None')}" placeholder="None"></td>
-      <td><input data-faction="pending" maxlength="240" value="${html(faction?.pending || '')}" placeholder="None"></td>
-      <td><input data-faction="recovering" maxlength="240" value="${html(faction?.recovering || '')}" placeholder="None"></td>
+      <td><input class="faction-name" data-faction="name" aria-label="Faction name" maxlength="120" value="${html(faction?.name || '')}" placeholder="Faction name">${faction?.government ? '<small class="wolf-row-source">Government · '+html(governmentLabel(faction.government))+'</small>' : ''}</td>
+      <td><input data-faction="influence" aria-label="Influence %" type="number" min="0" max="100" step="0.01" value="${faction?.influence ?? ''}" placeholder="0.0"></td>
+      <td><input data-faction="state" aria-label="Active state" maxlength="120" value="${html(faction?.state || 'None')}" placeholder="None"></td>
+      <td><input data-faction="pending" aria-label="Pending state" maxlength="240" value="${html(faction?.pending || '')}" placeholder="None"></td>
+      <td><input data-faction="recovering" aria-label="Recovering state" maxlength="240" value="${html(faction?.recovering || '')}" placeholder="None"></td>
       <td><span class="wolf-row-source">${html(faction?.source || (index === 0 ? 'External source' : 'Manual'))}</span></td>
       <td><button type="button" class="wolf-mini-button" data-remove-faction aria-label="Remove faction">×</button></td>
     </tr>`;
+  }
+
+  const tacticalPanes = [
+    ['intelligence','Intelligence'], ['status','Manual status'],
+    ['strategy','Strategy'], ['automation','Automation'],
+    ['conflicts','Conflicts'], ['orders','Order preview'],
+  ];
+
+  function selectTacticalPane(card, pane) {
+    if (!card || !tacticalPanes.some(([key]) => key === pane)) return;
+    card.dataset.tacticalPane = pane;
+    card.querySelectorAll('.wolf-tactical-nav [data-tactical-tab]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.tacticalTab === pane));
+    });
+  }
+
+  // Render only the reported faction observations. Do not treat a fallback
+  // editor row, an unsaved change, or a malformed influence as verified data.
+  function tacticalIntelligence(system, boardWarning) {
+    const rows = Array.isArray(system.factions) ? system.factions : [];
+    const nameKey = value => String(value || '').trim().toLowerCase();
+    const factionRows = rows.map(faction => {
+      const inf = num(faction.influence);
+      const valid = inf !== null && inf >= 0 && inf <= 100;
+      const mongrel = nameKey(faction.name) === 'regiment of imperial mongrels';
+      const controller = Boolean(system.control) && nameKey(faction.name) === nameKey(system.control);
+      const meta = [
+        faction.pending && 'Pending: ' + faction.pending,
+        faction.recovering && 'Recovering: ' + faction.recovering,
+      ].filter(Boolean);
+      return '<article class="wolf-tactical-faction'+(mongrel?' is-mongrel':'')+'">'
+        + '<div class="wolf-tactical-faction-name"><strong>'+html(faction.name || 'Unknown faction')+'</strong>'
+        + (controller ? '<span>Controller</span>' : '')+'</div>'
+        + '<div class="wolf-tactical-faction-value"><b>'+html(valid ? inf.toFixed(2)+'%' : '—')+'</b><span>'+html(faction.state || 'None')+'</span></div>'
+        + '<div class="wolf-tactical-influence" aria-hidden="true"><i style="width:'+(valid ? inf : 0)+'%"></i></div>'
+        + (meta.length ? '<small>'+html(meta.join(' · '))+'</small>' : '')
+        + '</article>';
+    }).join('');
+    const quality = !system.boardComplete ? 'Incomplete board' : system.boardMixedAge ? 'Mixed-age board' : system.dataCondition === 'stale' ? 'Outside current cycle' : !system.activeSnapshotTime ? 'Age unknown' : 'Reported faction board';
+    return '<section class="wolf-section wolf-tactical-intelligence" data-tactical-section="intelligence">'
+      + '<div class="wolf-tactical-heading"><div><h3>Faction intelligence</h3><p class="wolf-section-intro">Reported active board · read-only. Manual edits appear here only after an accepted board reload.</p></div><span class="wolf-chip">'+html(quality)+'</span></div>'
+      + boardWarning
+      + (rows.length ? '<div class="wolf-tactical-factions">'+factionRows+'</div>' : '<p class="wolf-empty">No reported faction rows are available.</p>')
+      + '<div class="wolf-tactical-shortcuts"><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="status">Edit manual status</button><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="orders">Review order preview</button></div>'
+      + '</section>';
   }
 
   function systemCard(system, lowWatch = false) {
@@ -453,7 +498,7 @@
       'observed-avoid':'Avoided state observed', unverified:'Unverified', invalid:'Configuration needs review',
     };
     const goalMarkup = goalWatch?.configured
-      ? '<section class="wolf-section" data-goal-watch><h3>Configured Goal Watch · Advisory</h3>'
+      ? '<section class="wolf-section" data-tactical-section="intelligence" data-goal-watch><h3>Configured Goal Watch · Advisory</h3>'
         + '<p class="wolf-section-intro">Uses current Mongrel faction observations and existing configured targets. Incomplete, mixed-age, or stale boards cannot confirm progress. Does not change Daily Orders.</p>'
         + '<div class="wolf-goal-watch-list">'
         + goalWatch.items.map(item => '<div class="wolf-goal-watch-item" data-goal-kind="'+html(item.kind)+'" data-goal-status="'+html(item.status)+'">'
@@ -470,7 +515,7 @@
       ? `${score.faction || 'Faction A'} ${score.factionWonDays} — ${score.opponentFaction || 'Faction B'} ${score.opponentWonDays} · ${score.source || 'conflict source'} · verified ${scoreAge || 'time unknown'}${score.stale ? ' · last known score' : ''}`
       : 'No active conflict score available';
 
-    return `<details class="wolf-system-card ${lowWatch ? 'low-watch' : ''}" data-system="${html(system.name)}" data-favorite="${favorite}" data-queue-selected="${queueSelected}" data-target-min="${html(settings.targetMin ?? '')}" data-target-max="${html(settings.targetMax ?? '')}" data-retreat-pending="${system.retreatPending ? 'true' : 'false'}" data-snapshot-time="${html(system.activeSnapshotTime || '')}" data-settings-updated="${html(settings.updatedAt || '')}" data-conflict-score-a="${html(score?.factionWonDays ?? '')}" data-conflict-score-b="${html(score?.opponentWonDays ?? '')}" data-conflict-faction="${html(score?.faction || '')}" data-conflict-opponent="${html(score?.opponentFaction || '')}" data-conflict-score-stale="${score?.stale ? 'true' : 'false'}" data-conflict-score-updated="${html(score?.updatedAt || '')}" data-conflict-scores="${html(JSON.stringify(system.conflictScores || []))}" data-conflict-active-rows="${html(JSON.stringify(system.activeConflictRows || []))}" data-conflict-pending-rows="${html(JSON.stringify(system.pendingConflictRows || []))}" data-conflict-pair-timelines="${html(JSON.stringify(system.conflictPairTimelines || {}))}" data-conflict-phase="${html(timeline?.phase || 'none')}" data-conflict-day="${html(timeline?.day ?? '')}" data-conflict-raw-day="${html(timeline?.rawDay ?? '')}" data-conflict-day-source="${html(timeline?.source || 'unknown')}" data-conflict-day-overdue="${timeline?.overdue ? 'true' : 'false'}" data-conflict-expected-active="${html(timeline?.expectedActiveAt || '')}" data-conflict-active-seen="${html(timeline?.activeSeenAt || '')}" data-conflict-manual-day="${html(timeline?.manualDay ?? '')}" data-conflict-manual-set-at="${html(timeline?.manualSetAt || '')}" data-conflict-manual-set-by="${html(timeline?.manualSetBy || '')}">
+    return `<details data-tactical-pane="intelligence" class="wolf-system-card ${lowWatch ? 'low-watch' : ''}" data-system="${html(system.name)}" data-favorite="${favorite}" data-queue-selected="${queueSelected}" data-target-min="${html(settings.targetMin ?? '')}" data-target-max="${html(settings.targetMax ?? '')}" data-retreat-pending="${system.retreatPending ? 'true' : 'false'}" data-snapshot-time="${html(system.activeSnapshotTime || '')}" data-settings-updated="${html(settings.updatedAt || '')}" data-conflict-score-a="${html(score?.factionWonDays ?? '')}" data-conflict-score-b="${html(score?.opponentWonDays ?? '')}" data-conflict-faction="${html(score?.faction || '')}" data-conflict-opponent="${html(score?.opponentFaction || '')}" data-conflict-score-stale="${score?.stale ? 'true' : 'false'}" data-conflict-score-updated="${html(score?.updatedAt || '')}" data-conflict-scores="${html(JSON.stringify(system.conflictScores || []))}" data-conflict-active-rows="${html(JSON.stringify(system.activeConflictRows || []))}" data-conflict-pending-rows="${html(JSON.stringify(system.pendingConflictRows || []))}" data-conflict-pair-timelines="${html(JSON.stringify(system.conflictPairTimelines || {}))}" data-conflict-phase="${html(timeline?.phase || 'none')}" data-conflict-day="${html(timeline?.day ?? '')}" data-conflict-raw-day="${html(timeline?.rawDay ?? '')}" data-conflict-day-source="${html(timeline?.source || 'unknown')}" data-conflict-day-overdue="${timeline?.overdue ? 'true' : 'false'}" data-conflict-expected-active="${html(timeline?.expectedActiveAt || '')}" data-conflict-active-seen="${html(timeline?.activeSeenAt || '')}" data-conflict-manual-day="${html(timeline?.manualDay ?? '')}" data-conflict-manual-set-at="${html(timeline?.manualSetAt || '')}" data-conflict-manual-set-by="${html(timeline?.manualSetBy || '')}">
       <summary>
         <div class="wolf-system-name-row">
           <div class="wolf-system-selectors">
@@ -501,13 +546,17 @@
           ${score ? `<span class="wolf-chip wolf-conflict-score-chip">Conflict score <b>${html(conflictScoreText(system))}</b>${score.opponentFaction ? ` vs ${html(score.opponentFaction)}` : ''}${scoreAge ? ` · ${html(scoreAge)}` : ''}${score.stale ? ' · last known' : ''}</span>` : ''}
           ${system.hasCustomSettings ? '<span class="wolf-chip custom">Custom settings</span>' : '<span class="wolf-chip">System defaults</span>'}
         </div>
-        ${scoutRefreshHelp}
+        <nav class="wolf-tactical-nav" aria-label="${html(system.name)} system workspaces">
+          ${tacticalPanes.map(([key,label])=>`<button type="button" data-tactical-tab="${key}" aria-pressed="${key==='intelligence'}">${label}</button>`).join('')}
+        </nav>
         <div class="wolf-subgrid">
           <div>
-            <section class="wolf-section">
+            ${tacticalIntelligence(system, boardWarning)}
+            <section class="wolf-section" data-tactical-section="status">
               <h3>System Status & Faction Board</h3>
               <p class="wolf-section-intro">All faction rows below come from the active board shown above. Submit Status creates one coherent manual board and becomes authoritative when it is newer.</p>
               ${boardWarning}
+              ${scoutRefreshHelp}
               <div class="wolf-table-scroll"><table class="wolf-faction-table"><thead><tr><th>Faction</th><th>Influence %</th><th>State</th><th>Pending</th><th>Recovering</th><th>Origin</th><th></th></tr></thead><tbody data-faction-body>${factions.map(rowTemplate).join('')}</tbody></table></div>
               <div class="wolf-faction-actions"><button type="button" class="wolf-mini-button" data-add-faction>+ Add Faction</button><span class="wolf-status-message" data-status-message></span></div>
               <div class="wolf-form-grid wolf-status-meta-grid"><label><span>Controller</span><input data-status="controller" maxlength="120" value="${html(controllerValue)}"></label><label class="wolf-wide-field"><span>Status notes</span><input data-status="notes" maxlength="1200" value="${html(system.manualNotes || '')}" placeholder="Optional notes about this snapshot"></label></div>
@@ -515,7 +564,7 @@
             </section>
 
             ${goalMarkup}
-            <section class="wolf-section">
+            <section class="wolf-section" data-tactical-section="strategy">
               <h3>Strategy</h3><p class="wolf-section-intro">Defines what the programmed BGS logic should try to accomplish here. Priority is the same value shown in this system's collapsed header.</p>
               <div class="wolf-system-settings-grid">
                 <label class="wolf-field"><span>Priority</span><select data-setting="priority"><option value="critical" ${settings.priority==='critical'?'selected':''}>Critical</option><option value="high" ${settings.priority==='high'?'selected':''}>High</option><option value="normal" ${!settings.priority||settings.priority==='normal'?'selected':''}>Normal</option><option value="low" ${settings.priority==='low'?'selected':''}>Low</option></select></label>
@@ -531,7 +580,7 @@
           </div>
 
           <div>
-            <section class="wolf-section">
+            <section class="wolf-section" data-tactical-section="automation">
               <h3>Automation Controls</h3><p class="wolf-section-intro">The programmed rules will remain authoritative. Advanced intelligence suggestions will be advisory and visible separately.</p>
               <div class="wolf-toggle-list">
                 <label><input type="checkbox" data-setting="allowDailyOrders" ${settings.allowDailyOrders!==false?'checked':''}> Allow into Daily Orders</label>
@@ -545,7 +594,7 @@
               </div>
             </section>
 
-            <section class="wolf-section">
+            <section class="wolf-section" data-tactical-section="automation" data-tactical-tick>
               <h3>Tick & Freshness</h3>
               <div class="wolf-system-settings-grid">
                 <label class="wolf-field"><span>Custom tick (CT)</span><input class="wolf-time-input" type="time" data-setting="customTick" value="${html(settings.customTick || '')}"><small>Blank = global ${html(payload.defaults?.defaultTick || '19:00')} CT</small></label>
@@ -554,15 +603,16 @@
               </div>
             </section>
 
-            <section class="wolf-section">
+            <section class="wolf-section" data-tactical-section="automation" data-tactical-programmed>
               <h3>Programmed Automation</h3>
               <div class="wolf-automation-preview"><strong>Rule-engine output placeholder</strong><p>This card will show exactly which programmed rule fired, the base workload (for example bounty amount), modifiers, final task, priority, and stop condition.</p><button type="button" class="wolf-mini-button" disabled>Why did automation do this?</button></div>
               <div class="wolf-automation-preview wolf-ai-preview"><strong>Advanced Intelligence Suggestion</strong><p>Advisory layer reserved for historical calibration, anomaly checks, and AI suggestions. It will never silently replace the programmed rule.</p><button type="button" class="wolf-mini-button" disabled>Apply suggestion</button></div>
             </section>
           </div>
+          <div class="wolf-system-actions"><div><small>System settings last saved: ${html(settings.updatedAt ? `${fmt(settings.updatedAt)} by ${settings.updatedBy || 'Wolf'}` : 'using System Defaults')}</small><small class="wolf-tactical-save-scope">Saves Strategy and Automation settings together, not manual status or faction-specific objectives. Saving reloads the system.</small><div class="wolf-status-message" data-settings-message></div></div><button type="button" class="btn btn-primary" data-save-system>Save System Settings</button></div>
+          <p class="wolf-tactical-loading" data-tactical-loading="conflicts">Conflict controls are not available yet. Allow the system modules to finish loading.</p>
+          <p class="wolf-tactical-loading" data-tactical-loading="orders">Order preview is not available yet. Allow the system modules to finish loading.</p>
         </div>
-
-        <div class="wolf-system-actions"><div><small>System settings last saved: ${html(settings.updatedAt ? `${fmt(settings.updatedAt)} by ${settings.updatedBy || 'Wolf'}` : 'using System Defaults')}</small><div class="wolf-status-message" data-settings-message></div></div><button type="button" class="btn btn-primary" data-save-system>Save System Settings</button></div>
       </div>
     </details>`;
   }
@@ -697,11 +747,15 @@
     if (pageStatus) pageStatus.textContent = pageText;
     if (prevPage) prevPage.disabled = currentPage <= 1;
     if (nextPage) nextPage.disabled = currentPage >= totalPages;
+    const previousPane = reopenSystem ? [...list.children].find(el => el.dataset.system === reopenSystem)?.dataset.tacticalPane : '';
     list.innerHTML = pageRows.length ? pageRows.map(row => systemCard(row.system, row.lowWatch)).join('') : '<div class="wolf-empty">No systems match this view.</div>';
 
     if (reopenSystem) {
       const card = [...list.querySelectorAll('[data-system]')].find(el => el.dataset.system === reopenSystem);
-      if (card) card.open = true;
+      if (card) {
+        selectTacticalPane(card, previousPane || 'intelligence');
+        card.open = true;
+      }
     }
   }
 
@@ -819,6 +873,18 @@
     if (!card) return;
     const system = card.dataset.system;
 
+    const tacticalTab = event.target.closest('[data-tactical-tab]');
+    if (tacticalTab) {
+      selectTacticalPane(card, tacticalTab.dataset.tacticalTab);
+      // The two overview shortcuts move focus to the matching now-visible
+      // navigation button, rather than leaving focus in a hidden section.
+      if (!tacticalTab.closest('.wolf-tactical-nav')) {
+        const next = [...card.querySelectorAll('.wolf-tactical-nav [data-tactical-tab]')].find(button=>button.dataset.tacticalTab===tacticalTab.dataset.tacticalTab);
+        next?.focus({preventScroll:true});
+        next?.scrollIntoView({block:'nearest',behavior:'auto'});
+      }
+      return;
+    }
     if (event.target.closest('[data-add-faction]')) {
       card.querySelector('[data-faction-body]')?.insertAdjacentHTML('beforeend', rowTemplate({ name:'', influence:'', state:'None', pending:'', recovering:'', source:'Manual' }, 99));
       return;
