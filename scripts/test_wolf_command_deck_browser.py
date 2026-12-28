@@ -398,7 +398,8 @@ def verify_history(browser,url,out):
     expect(card.locator("[data-history-current]")).to_contain_text("52.00%")
     expect(card.locator("[data-history-session]")).to_contain_text("One qualifying observation")
     assert s.calls[archive_path]==0
-    expect(card.locator('[data-intel-plot="session"] svg circle')).to_have_count(1)
+    expect(card.locator("[data-history-session] [data-intel-single-sample]")).to_be_visible()
+    expect(card.locator('[data-intel-plot="session"]')).to_have_count(0)
     card.locator("[data-load-system-archive]").tap()
     expect(card.locator("[data-history-archive-status]")).to_contain_text("unavailable")
     assert s.calls[archive_path]==1
@@ -427,7 +428,8 @@ def verify_history(browser,url,out):
     expect(card.locator('[data-intel-plot="session"]')).to_have_count(0)
     row["activeSnapshotTime"]="2026-12-27T20:10:00Z"
     p.evaluate("()=>window.WolfBgsRefresh()")
-    expect(card.locator('[data-intel-plot="session"] svg circle')).to_have_count(1)
+    expect(card.locator("[data-history-session] [data-intel-single-sample]")).to_be_visible()
+    expect(card.locator('[data-intel-plot="session"]')).to_have_count(0)
     row["activeSnapshotSource"]="manual"
     p.evaluate("()=>window.WolfBgsRefresh()")
     expect(card.locator("[data-history-session]")).to_contain_text("Manual or unverified source")

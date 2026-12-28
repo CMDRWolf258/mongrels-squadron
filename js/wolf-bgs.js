@@ -465,6 +465,7 @@
     if(!sum)return '';
     const start=archived?historyIntel.shortDate(sum.first.time):historyIntel.displayTime(sum.first.time);
     const end=archived?historyIntel.shortDate(sum.last.time):historyIntel.displayTime(sum.last.time);
+    if(sum.count===1)return '<div class="wolf-intel-single-sample" data-intel-single-sample><div><span>Only qualifying sample</span><b>'+html(historyIntel.pct(sum.first.value))+'</b></div><span>'+html(start)+'</span></div><p class="wolf-intel-caveat">One sample cannot establish a trend.</p>';
     return '<div class="wolf-intel-sample-stats"><div><span>Samples</span><b>'+sum.count+'</b></div><div><span>First sampled INF</span><b>'+html(historyIntel.pct(sum.first.value))+'</b></div><div><span>Last sampled INF</span><b>'+html(historyIntel.pct(sum.last.value))+'</b></div>'
       + '<div><span>Sampled difference</span><b data-intel-delta>'+html(sum.delta||'—')+'</b></div></div>'
       + '<div class="wolf-intel-plot" data-intel-plot="'+(archived?'archive':'session')+'">'+historyIntel.plot(points,label,{dateOnly:archived})+'</div>'

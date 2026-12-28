@@ -410,3 +410,8 @@
   .wolf-intel-evidence .wolf-bgs-archive-table td:nth-child(4)::before{content:"State (raw)"}
   .wolf-intel-evidence .wolf-bgs-archive-table td:nth-child(5)::before{content:"Commit"}
 }
+
+.wolf-intel-single-sample{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px;background:#152733;border:1px solid var(--tactical-rule);border-radius:4px;font-size:.75rem;color:#b1cad4}
+.wolf-intel-single-sample>div{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.wolf-intel-single-sample b{font-size:1rem;color:#e3eff3;font-variant-numeric:tabular-nums}
+.wolf-intel-plot-dates{box-sizing:border-box;max-width:578px;margin-inline:auto;width:100%}
