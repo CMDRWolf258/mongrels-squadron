@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="../css/scout-jobs.css?v=6">
   <link rel="stylesheet" href="../css/wolf-command-deck.css?v=3">
   <link rel="stylesheet" href="../css/wolf-bgs-assessment.css?v=2">
+  <link rel="stylesheet" href="../css/wolf-bgs-intelligence.css?v=1">
 <style>
 .wolf-bgs-archive-controls{display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;margin:1rem 0}
 .wolf-bgs-archive-controls label{flex:1 1 260px;display:grid;gap:.35rem;color:#b7c8d2;font-size:.85rem}
@@ -96,7 +97,7 @@
           <a href="#daily-bgs-briefing" data-deck-tab>Intelligence briefing</a><a href="#faction-alerts" data-deck-tab>Faction alerts</a><a href="#strategic-assessment" data-deck-tab>Strategic assessment</a>
         </div>
         <div data-deck-subnav="systems" hidden>
-          <a href="#bgs-control-deck" data-deck-tab>System board</a><a href="#bgs-sampled-archive" data-deck-tab>Influence archive</a>
+          <a href="#bgs-control-deck" data-deck-tab>System board</a><a href="#bgs-sampled-archive" data-deck-tab>Historical intelligence</a>
         </div>
         <div data-deck-subnav="orders" hidden>
           <a href="#publish-queue" data-deck-tab>Publish queue</a><a href="#cycle-reports" data-deck-tab>Current cycle reports</a><a href="#daily-order-history" data-deck-tab>Order history</a>
@@ -131,7 +132,7 @@
             <div class="wolf-briefing-rows" data-bgs-briefing-more></div>
           </details>
           <p class="wolf-briefing-disclaimer" data-bgs-briefing-evidence>Report timestamps and current-cycle classifications are distinct from fetch times and BGS tick times.</p>
-          <div class="wolf-briefing-actions"><a href="#faction-alerts">Review existing Faction Alerts</a><a href="#bgs-control-deck">Open System Control Deck</a><a href="#bgs-sampled-archive">Inspect sampled archive</a></div>
+          <div class="wolf-briefing-actions"><a href="#faction-alerts">Review existing Faction Alerts</a><a href="#bgs-control-deck">Open System Control Deck</a><a href="#bgs-sampled-archive">Open historical intelligence</a></div>
         </div>
       </div>
     </section>
@@ -176,26 +177,80 @@
       </div>
     </section>
 
-    <section class="section-sm" aria-label="Archived BGS observations" id="bgs-sampled-archive">
+    <section class="section-sm" aria-label="Historical and activity intelligence" id="bgs-sampled-archive">
       <div class="container">
-        <details class="wolf-panel" data-bgs-archive>
-          <summary><span><b>Archived BGS History</b><small>Sampled real GitHub refreshes · through Nov 27, 2026 · not live BGS data</small></span><strong>+</strong></summary>
-          <div class="wolf-panel-body">
-            <p class="wolf-section-intro">View historical Mongrel influence observations recovered from dated repository snapshots. This is a sampled, incomplete archive, not a continuous timeline or proof of BGS tick timing. Current system data and goals remain in the System Control Deck below.</p>
-            <div class="wolf-bgs-archive-controls">
-              <label><span>System</span><input type="search" list="wolf-bgs-archive-systems" data-bgs-archive-system placeholder="Search archived systems..." autocomplete="off" aria-label="Archived BGS system"></label>
-              <datalist id="wolf-bgs-archive-systems" data-bgs-archive-options></datalist>
-              <button type="button" class="btn btn-secondary btn-compact" data-bgs-archive-view>Show archived observations</button>
+        <details class="wolf-panel" data-bgs-archive data-wolf-intelligence>
+          <summary><span><b>Historical Intelligence</b><small>Influence history · reported work · confidence · reporting health</small></span><strong>+</strong></summary>
+          <div class="wolf-panel-body wi">
+            <div class="wi-toolbar">
+              <div class="wi-switch" role="group" aria-label="Intelligence source">
+                <button type="button" data-wi-mode="archive" aria-pressed="true">Sampled archive</button>
+                <button type="button" data-wi-mode="outcome" aria-pressed="false">Outcome investigations</button>
+              </div>
+              <div class="wi-file-actions">
+                <button type="button" class="btn btn-secondary btn-compact" data-wi-import disabled>Load evidence file</button>
+                <input type="file" accept=".json,application/json" data-wi-file hidden aria-label="Private evidence JSON file">
+                <button type="button" class="btn btn-secondary btn-compact" data-wi-clear hidden>Clear file</button>
+              </div>
             </div>
-            <p class="wolf-section-intro" role="status" aria-live="polite" data-bgs-archive-status>Open this panel to load the sampled archive.</p>
-            <div data-bgs-archive-result hidden>
-              <div class="wolf-bgs-archive-summary" data-bgs-archive-summary></div>
-              <div class="wolf-bgs-archive-plot" data-bgs-archive-chart></div>
-              <p class="wolf-section-intro">Points show when a report was preserved in a sampled GitHub refresh, not the date of a confirmed BGS tick. Dashed connections are visual guides only. No interpolation or causal conclusions are implied.</p>
-              <details class="wolf-section">
-                <summary>Source observations and GitHub commit references</summary>
-                <div class="wolf-table-scroll" data-bgs-archive-table></div>
-              </details>
+            <p class="wi-message" role="status" aria-live="polite" data-wi-message>Waiting for secure access. Evidence files are read locally, never uploaded.</p>
+            <div class="wi-layout">
+              <div class="wi-content">
+                <section class="wi-card" data-wi-archive>
+                  <div class="wi-heading"><div><h3>Influence history</h3><p data-wi-archive-meta>Load the preserved repository archive.</p></div><span class="wi-tag wi-caution">Sampled · not live</span></div>
+                  <div class="wi-find">
+                    <label>System<input type="search" list="wolf-bgs-archive-systems" data-bgs-archive-system placeholder="Search archived systems" autocomplete="off" disabled></label>
+                    <datalist id="wolf-bgs-archive-systems" data-bgs-archive-options></datalist>
+                    <button type="button" class="btn btn-secondary btn-compact" data-bgs-archive-view disabled>Show system</button>
+                  </div>
+                  <p class="wi-message" role="status" aria-live="polite" data-bgs-archive-status>Open this workspace to load archived observations.</p>
+                  <div data-bgs-archive-result hidden>
+                    <div class="wi-range">
+                      <label>From retained sample (UTC)<select data-wi-start></select></label>
+                      <label>Through retained sample (UTC)<select data-wi-end></select></label>
+                      <button class="btn btn-secondary btn-compact" type="button" data-wi-all-dates>All samples</button>
+                    </div>
+                    <div class="wi-metrics" data-bgs-archive-summary></div>
+                    <div class="wi-chart" data-bgs-archive-chart></div>
+                    <p class="wi-note">Dots are preserved reports; dashed lines guide the eye only. Capture dates are not proven game observations or BGS ticks. No work totals can be linked from this archive alone.</p>
+                    <details class="wi-evidence"><summary>Inspect preserved reports and source commits</summary><div class="wi-table-scroll" data-bgs-archive-table></div></details>
+                  </div>
+                </section>
+                <section class="wi-card" data-wi-outcomes hidden>
+                  <div class="wi-heading"><div><h3>Outcome investigations</h3><p>Compare two recorded faction boards against reported work in that exact window.</p></div><span class="wi-tag wi-caution" data-wi-grade>Not connected</span></div>
+                  <div class="wi-empty" data-wi-outcome-empty><strong>No outcome evidence loaded</strong><p>Load an operator-generated comparison or intelligence file to investigate actual faction changes and typed work. This dashboard does not collect activity or guess missing work.</p></div>
+                  <div data-wi-outcome-result hidden>
+                    <label>System and comparison interval<select data-wi-outcome-select></select></label>
+                    <div class="wi-window" data-wi-window></div>
+                    <div class="wi-metrics" data-wi-outcome-metrics></div>
+                    <div data-wi-factions></div>
+                    <details class="wi-evidence"><summary>Endpoint evidence and limitations</summary><div data-wi-endpoints></div></details>
+                    <div class="wi-heading wi-work-head"><div><h3>Reported work</h3><p>Amounts are kept separate by activity type, faction and source.</p></div></div>
+                    <div class="wi-range wi-work-filters">
+                      <label>Faction<select data-wi-faction-filter></select></label>
+                      <label>Evidence<select data-wi-work-filter><option value="all">All statuses</option><option value="reported">Reported only</option><option value="held">Review / excluded / unassigned</option></select></label>
+                    </div>
+                    <p data-wi-work-caption class="wi-note"></p>
+                    <div class="wi-table-scroll" data-wi-work></div>
+                    <div class="wi-pages" data-wi-work-pages hidden><button type="button" class="btn btn-secondary btn-compact" data-wi-work-prev>Previous</button><span data-wi-work-page></span><button type="button" class="btn btn-secondary btn-compact" data-wi-work-next>Next</button></div>
+                  </div>
+                  <div data-wi-holds hidden></div>
+                </section>
+              </div>
+              <aside class="wi-sidebar" aria-label="Evidence coverage and storage">
+                <section class="wi-card">
+                  <div class="wi-heading"><h3>Evidence confidence</h3><span class="wi-tag wi-caution">Unverified coverage</span></div>
+                  <div data-wi-confidence></div>
+                </section>
+                <section class="wi-card">
+                  <div class="wi-heading"><h3>Reporting health</h3><span class="wi-tag" data-wi-reporting-tag>Not connected</span></div>
+                  <div data-wi-reporting></div>
+                </section>
+                <section class="wi-card">
+                  <div class="wi-heading"><h3>Storage budget</h3><span class="wi-tag">Candidate limits</span></div>
+                  <div data-wi-storage></div>
+                </section>
+              </aside>
             </div>
           </div>
         </details>
@@ -778,9 +833,11 @@
 <script src="../js/wolf-bgs-observation.js?v=1"></script>
 <script src="../js/wolf-bgs-goals.js?v=1"></script>
 <script src="../js/wolf-bgs-history-intel.js?v=1"></script>
+<script src="../js/wolf-bgs-intelligence-data.js?v=1"></script>
 <script src="../js/wolf-bgs-briefing.js?v=3"></script>
 <script src="../js/wolf-bgs-assessment.js?v=3"></script>
-<script src="../js/wolf-bgs.js?v=34"></script>
+<script src="../js/wolf-bgs.js?v=35"></script>
+<script src="../js/wolf-bgs-intelligence.js?v=1"></script>
 <script src="../js/wolf-bgs-discord.js?v=14"></script>
 <script src="../js/wolf-bgs-scout.js?v=4"></script>
 <script src="../js/wolf-bgs-scout-jobs.js?v=2"></script>
@@ -801,6 +858,6 @@
 <script src="../js/wolf-bgs-rewards.js?v=17"></script>
 <script src="../js/wolf-bgs-frontier-diagnostics.js?v=3"></script>
 <script src="../js/mongrel-assistant.js?v=66"></script>
-<script src="../js/wolf-command-deck.js?v=2"></script>
+<script src="../js/wolf-command-deck.js?v=3"></script>
 </body>
 </html>
