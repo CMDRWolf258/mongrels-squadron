@@ -145,7 +145,7 @@ export async function onRequestPut({ request, env }) {
   return json({ ok: false, error: 'unsupported_action' }, { status: 400, headers: privateHeaders() });
 }
 
-async function readRules(env) {
+export async function readRules(env, strict = false) {
   const empty = {
     version: 2,
     rules: normalizeRules(DEFAULT_RULES),
@@ -161,7 +161,12 @@ async function readRules(env) {
   if (!env?.DAILY_ORDERS || typeof env.DAILY_ORDERS.get !== 'function') return empty;
   try {
     const stored = await env.DAILY_ORDERS.get(RULES_KV_KEY, { type: 'json' });
+    if (strict && stored !== null && (!stored || typeof stored !== 'object' || Array.isArray(stored))) throw new Error('Invalid saved BGS policy');
+    if (strict && stored && ['rules', 'systemFactionStrategies', 'systemCalibrations'].some(k=>stored[k]!==undefined && (!stored[k] || typeof stored[k]!=='object' || Array.isArray(stored[k])))) throw new Error('Malformed saved BGS policy map');
     if (!stored || typeof stored !== 'object') return empty;
+    if (strict && stored.rules && ['workload','balancing','safety','doctrine'].some(k=>stored.rules[k]!==undefined && (!stored.rules[k] || typeof stored.rules[k]!=='object' || Array.isArray(stored.rules[k])))) throw new Error('Malformed saved rules');
+    if (strict && stored.systemFactionStrategies && Object.values(stored.systemFactionStrategies).some(v=>!Array.isArray(v))) throw new Error('Malformed faction strategies');
+    if (strict && stored.systemCalibrations && Object.values(stored.systemCalibrations).some(v=>!v||typeof v!=='object'||Array.isArray(v))) throw new Error('Malformed balancing calibration');
     return {
       version: 2,
       rules: normalizeRules(stored.rules),
@@ -175,6 +180,7 @@ async function readRules(env) {
       updatedBy: cleanText(stored.updatedBy, '', 120) || null,
     };
   } catch (error) {
+    if (strict) throw error;
     console.error('Could not read Wolf BGS automation rules', error);
     return empty;
   }

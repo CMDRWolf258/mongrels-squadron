@@ -53,7 +53,7 @@ export async function onRequestPut({ request, env }) {
   return json({ ok: true, ...state }, { headers: privateHeaders() });
 }
 
-async function readState(env) {
+export async function readState(env, strict = false) {
   const empty = {
     version: 1,
     systemSliderObjectives: {},
@@ -67,7 +67,10 @@ async function readState(env) {
 
   try {
     const stored = await env.DAILY_ORDERS.get(SLIDER_KV_KEY, { type: 'json' });
+    if (strict && stored !== null && (!stored || typeof stored !== 'object' || Array.isArray(stored))) throw new Error('Invalid saved BGS policy');
+    if (strict && stored && ['systemSliderObjectives'].some(k=>stored[k]!==undefined && (!stored[k] || typeof stored[k]!=='object' || Array.isArray(stored[k])))) throw new Error('Malformed saved BGS policy map');
     if (!stored || typeof stored !== 'object') return empty;
+    if (strict && stored.systemSliderObjectives && Object.values(stored.systemSliderObjectives).some(v=>!Array.isArray(v))) throw new Error('Malformed saved slider objectives');
     return {
       version: 1,
       systemSliderObjectives: normalizeSystemMap(stored.systemSliderObjectives),
@@ -77,6 +80,7 @@ async function readState(env) {
       updatedBy: cleanText(stored.updatedBy, '', 120) || null,
     };
   } catch (error) {
+    if (strict) throw error;
     console.error('Could not read Wolf BGS Economy/Security objectives', error);
     return empty;
   }

@@ -44,11 +44,13 @@ export async function onRequestPut({ request, env }) {
   return json({ ok: true, ...next }, { headers: privateHeaders() });
 }
 
-async function readEconomyRules(env) {
+export async function readEconomyRules(env, strict = false) {
   const empty = { version: 1, settings: normalizeSettings(DEFAULTS), updatedAt: null, updatedBy: null, createdAt: null };
   if (!env?.DAILY_ORDERS || typeof env.DAILY_ORDERS.get !== 'function') return empty;
   try {
     const stored = await env.DAILY_ORDERS.get(ECONOMY_RULES_KV_KEY, { type: 'json' });
+    if (strict && stored !== null && (!stored || typeof stored !== 'object' || Array.isArray(stored))) throw new Error('Invalid saved BGS policy');
+    if (strict && stored && ['settings'].some(k=>stored[k]!==undefined && (!stored[k] || typeof stored[k]!=='object' || Array.isArray(stored[k])))) throw new Error('Malformed saved BGS policy map');
     if (!stored || typeof stored !== 'object') return empty;
     return {
       version: 1,
@@ -58,6 +60,7 @@ async function readEconomyRules(env) {
       createdAt: stored.createdAt || null,
     };
   } catch (error) {
+    if (strict) throw error;
     console.error('Could not read Wolf BGS economy bucket rules', error);
     return empty;
   }
