@@ -1102,8 +1102,9 @@ def verify_expedition(page, data):
     assert page.locator('#page-cards [data-row-name="Lifetime confirmed sales"]').count() == 1
     assert not page.locator("#service-recovery").evaluate("e=>e.open")
     page.locator("#service-recovery summary").click()
-    assert "Surveyor · Active" in page.locator("#recovery-list").inner_text()
+    expect(page.locator("#recovery-list")).to_contain_text("Surveyor · Active")
     page.locator("#service-recovery summary").click()
+    expect(page.locator("#recovery-list .card")).to_have_count(0)
     paused = copy.deepcopy(data)
     paused["controls"].update(surveyorActive=False,surveyorAvailable=True)
     next(s for s in paused["services"] if s["label"]=="Surveyor").update(state="Paused",tone="muted")
