@@ -1,0 +1,12 @@
+.operation-body,.operation-context,.operation-section,.operation-row-form,.operation-checks{display:grid;gap:.8rem;min-width:0}
+.operation-body [hidden]{display:none!important}
+.operation-context,.operation-section{border:1px solid var(--border,#344458);border-radius:9px;padding:.8rem}
+.operation-section h3,.operation-body p{margin:0;overflow-wrap:anywhere}
+.operation-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:.6rem;min-width:0}
+.operation-card{display:grid;gap:.4rem;align-content:start;min-width:0;border:1px solid var(--border,#344458);border-radius:7px;padding:.65rem;background:rgba(90,130,175,.06);overflow-wrap:anywhere}
+.operation-card .btn{justify-self:start;white-space:normal;max-width:100%}
+.operation-row-head{display:flex;gap:.4rem;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;min-width:0}
+.operation-row-head>div:first-child{display:grid;gap:.25rem}
+.operation-row-form{border-top:1px solid var(--border,#344458);padding-top:.65rem}
+.operation-checks{grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr))}
+.operation-body .wmm-plan-head{flex-wrap:wrap}

@@ -135,7 +135,7 @@
       const limited=next.partial||next.cached||next.results.length>=next.query.limit;
       info.textContent=next.query.commodity+' · Near '+next.query.referenceSystem+' · '+next.results.length+' returned observations · '+(next.cached?'Cache fallback':next.partial?'Partial results':'Search snapshot')+
         (limited?' (not an exhaustive market list)':'')+'. Maximum observation age: '+ageText(next.query.maxAgeMinutes)+'.';
-      scope.textContent=(wing&&identity(wing)===k?'Wing mining target imported as an editable estimate; recheck missions and stock. ':'')+
+      scope.textContent=(wing&&identity(wing)===k?(wing.sourceKind==='operation'?'Operation acquisition target imported as an editable estimate; recheck the original manifest and stock. ':'Wing mining target imported as an editable estimate; recheck missions and stock. '):'')+
         'Uses only this search’s qualifying fixed stations with known distance, compatible pads and reported stock. Carrier access and rare allocations need separate confirmation.';
       renderMarkets();renderPlan();
     }

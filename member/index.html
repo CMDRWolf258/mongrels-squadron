@@ -7,7 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/member-portal.css?v=5"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
+  <link rel="stylesheet" href="../css/member-portal.css?v=5"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/multi-commodity-operation.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -111,6 +111,7 @@
         <a href="#wing-mining-planner">Wing mining</a>
         <a href="#crew-workload-planner">Crew planning</a>
         <a href="#carrier-staging">Carrier staging</a>
+        <a href="#multi-commodity-operation">Operations</a>
         <a href="#member-personal">Personal &amp; community</a>
         <a href="#member-connections">Connections</a>
         <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
@@ -305,6 +306,66 @@
             <p class="wmm-muted">A planning round assumes at most one load per participating ship; it is not a travel-time estimate. Plan acquisition, carrier loading, unloading and final delivery separately. Confirm cargo, access and availability in game. This local proposal does not reserve cargo, assign commanders, record deliveries or award credits.</p>
           </div>
         </details>
+        <details class="wmm-workspace" id="multi-commodity-operation">
+          <summary><span><strong>Multi-commodity operation planner</strong><small>Build one cargo manifest, share capacity and plan each transport stage.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
+          <div class="wmm-body operation-body">
+            <p>Use one origin and one final destination. Enter separate commodity requirements and actual cargo custody, or copy a requirement from construction or a single-destination wing mission group. No cargo, funding, or mission progress is assumed.</p>
+            <form data-operation-context class="operation-context">
+              <div class="crew-fields">
+                <label class="wmm-field"><span>Operation name</span><input name="title" maxlength="160" placeholder="e.g. King's Mountain View supply"></label>
+                <label class="wmm-field"><span>Transport mode</span><select name="mode"><option value="direct">Direct delivery</option><option value="carrier">Fleet Carrier transport</option></select></label>
+                <label class="wmm-field"><span>Origin / loading location</span><input name="origin" maxlength="320" placeholder="System / station or local depot"></label>
+                <label class="wmm-field"><span>Final destination</span><input name="destination" maxlength="320" placeholder="System / receiving location"></label>
+              </div>
+              <div class="crew-fields" data-operation-carrier-fields hidden>
+                <label class="wmm-field"><span>Carrier name / callsign</span><input name="carrier" maxlength="160"></label>
+                <label class="wmm-field"><span>Confirmed carrier location</span><select name="phase"><option value="unknown">Unconfirmed</option><option value="origin">At loading location</option><option value="transit">In transit</option><option value="destination">At destination</option></select></label>
+                <label class="wmm-field"><span>Confirmed free carrier space (t)</span><input name="free" type="number" min="0" max="100000" step="1" placeholder="Unknown if blank"></label>
+                <label class="wmm-field"><span>Optional current lift total (t, incl. aboard)</span><input name="desired" type="number" min="1" max="100000" step="1"></label>
+                <label class="wmm-field"><span>Shared lift priority</span><select name="strategy"><option value="ready">Ready stock first, then priority</option><option value="priority">Commodity priority first</option></select></label>
+                <label class="wmm-check"><input name="departure" type="checkbox"><span>Carrier fuel, destination and departure schedule reviewed</span></label>
+              </div>
+              <div class="operation-checks">
+                <label class="wmm-check"><input name="confirmed" type="checkbox"><span>I reviewed the target and all cargo quantities for this operation and its locations.</span></label>
+                <label class="wmm-check"><input name="transferAccess" type="checkbox"><span>Current origin / carrier transfer access confirmed.</span></label>
+                <label class="wmm-check"><input name="finalAccess" type="checkbox"><span>Final receiver access and acceptance confirmed.</span></label>
+              </div>
+              <div class="crew-fields">
+                <label class="wmm-field"><span>Buy search near system (optional)</span><input name="near" maxlength="140" placeholder="Search reference system"></label>
+                <label class="wmm-field"><span>Required landing pad</span><select name="pad"><option value="">Choose pad</option><option value="1">Small or larger</option><option value="2">Medium or larger</option><option value="3">Large</option></select></label>
+                <label class="wmm-field"><span>Stage to plan using shared ship hold</span><select name="stage"></select></label>
+              </div>
+            </form>
+            <div class="operation-section">
+              <h3>Commodity manifest</h3>
+              <p class="wmm-muted">One line per commodity. Enter 0 only when verified; cargo aboard a carrier and at the destination must not also be counted at origin. Direct delivery requires 0 aboard.</p>
+              <div class="operation-list" data-operation-rows></div>
+              <form class="operation-row-form" data-operation-row-form>
+                <p class="wmm-muted" data-operation-draft></p>
+                <div class="crew-fields">
+                  <label class="wmm-field"><span>Commodity</span><input name="commodity" maxlength="100" required placeholder="Steel"></label>
+                  <label class="wmm-field"><span>Total target (t)</span><input name="target" type="number" min="1" max="128000000" step="1" required></label>
+                  <label class="wmm-field"><span>Priority</span><select name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></label>
+                  <label class="wmm-field"><span>At origin, not aboard (t)</span><input name="origin" required type="number" min="0" max="128000000" step="1"></label>
+                  <label class="wmm-field"><span>Aboard carrier (t)</span><input name="aboard" required type="number" min="0" max="100000" step="1"></label>
+                  <label class="wmm-field"><span>At destination, not delivered (t)</span><input name="staged" required type="number" min="0" max="128000000" step="1"></label>
+                  <label class="wmm-field"><span>Already delivered (t)</span><input name="delivered" required type="number" min="0" max="128000000" step="1"></label>
+                </div>
+                <label class="wmm-check"><input name="marketAllowed" type="checkbox"><span>Market-purchased cargo is allowed for this requirement.</span></label>
+                <div class="crew-roster-actions"><button class="btn btn-primary" type="submit" data-operation-save>Add commodity</button><button class="btn btn-ghost" type="button" data-operation-cancel hidden>Cancel</button></div>
+                <p class="wmm-muted" data-operation-form-status role="status"></p>
+              </form>
+            </div>
+            <div class="crew-metrics" data-operation-metrics></div>
+            <p class="wmm-muted" data-operation-status role="status"></p>
+            <div class="operation-list" data-operation-cargo></div>
+            <div class="wmm-plan-head"><h3>Shared shipload manifest</h3><div class="crew-roster-actions"><button class="btn btn-ghost" type="button" data-operation-copy hidden>Copy stage manifest</button><button class="btn btn-secondary" type="button" data-operation-crew hidden>Plan crew workload</button></div></div>
+            <p class="wmm-muted" data-operation-stage-status role="status"></p>
+            <div class="operation-list" data-operation-batches></div>
+            <small class="wmm-muted" data-operation-copy-status role="status"></small>
+            <p class="wmm-muted">Uses available cargo in the shared hauling planner above. Mixed load packing is not an inter-station route. Each stage is separate; edit actual custody only after verified movement. The manifest stays in this tab until reload or close; open buy searches in new tabs to retain it.</p>
+          </div>
+        </details>
         <details class="wmm-workspace" id="carrier-staging">
           <summary><span><strong>Fleet Carrier staging planner</strong><small>Coordinate a single commodity from acquisition through final delivery.</small></span><span class="wmm-open-indicator" aria-hidden="true">⌄</span></summary>
           <div class="wmm-body">
@@ -440,11 +501,12 @@
 <script src="../js/site.js?v=73"></script>
 <script src="../js/auth-ui.js?v=69"></script>
 <script src="../js/hauling-planner.js?v=1"></script>
-<script src="../js/logistics-command-center.js?v=3"></script>
-<script src="../js/wing-mining-planner.js?v=3"></script>
-<script src="../js/crew-workload-planner.js?v=2"></script>
+<script src="../js/logistics-command-center.js?v=4"></script>
+<script src="../js/wing-mining-planner.js?v=4"></script>
+<script src="../js/crew-workload-planner.js?v=3"></script>
 <script src="../js/carrier-staging.js?v=2"></script>
-<script src="../js/member-dashboard.js?v=97"></script>
+<script src="../js/multi-commodity-operation.js?v=1"></script>
+<script src="../js/member-dashboard.js?v=98"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>

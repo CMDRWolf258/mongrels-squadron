@@ -8,6 +8,8 @@ on:
       - 'js/wing-mining-planner.js'
       - 'js/crew-workload-planner.js'
       - 'js/carrier-staging.js'
+      - 'js/multi-commodity-operation.js'
+      - 'css/multi-commodity-operation.css'
       - 'functions/api/member/wing-mining-missions.js'
       - 'js/trade-market.js'
       - 'js/commodity-sourcing.js'

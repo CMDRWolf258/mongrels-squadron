@@ -61,7 +61,7 @@
 
   function normalizeSource(value){
     const target=integer(value?.target,1,MAX_TARGET),kind=value?.kind,stage=value?.stage;
-    const allowedStages={colonization:['construction_delivery'],carriers:['carrier_loading','carrier_unloading','carrier_refuel','carrier_cargo'],wing:['acquisition'],staging:['acquisition','carrier_loading','carrier_unloading','destination_delivery']};
+    const allowedStages={colonization:['construction_delivery'],carriers:['carrier_loading','carrier_unloading','carrier_refuel','carrier_cargo'],wing:['acquisition'],staging:['acquisition','carrier_loading','carrier_unloading','destination_delivery'],operation:['acquisition','carrier_loading','carrier_unloading','destination_delivery']};
     if(target===null||!Object.hasOwn(allowedStages,kind)||!allowedStages[kind].includes(stage)||!clean(value.title))return null;
     return {kind,stage,target,title:clean(value.title),place:clean(value.place,320),note:clean(value.note,500),snapshot:clean(value.snapshot,200)};
   }
