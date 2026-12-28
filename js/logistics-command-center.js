@@ -38,7 +38,7 @@
         const funding=j.fundingMode==='none'?'Volunteer hauling':j.fundingMode==='member'?'Member-funded post':
           j.fundingMode==='squad'?(j.fundingApprovalStatus==='pending'?'Squad funding pending':j.fundingApprovalStatus==='rejected'?'Squad funding rejected':j.fundingApprovalStatus==='approved'?'Squad funding approved':'Funding unconfirmed'):'Funding unconfirmed';
         return {title:clean(j.title)||'Construction request',meta:compact([clean(j.commodity)||'Any construction cargo',funding]),place:location(j.system,j.buildName),
-          lines:[line('Posted by',clean(j.postingCommander)||clean(j.postingOwnerName))],updatedAt:j.updatedAt,plan,rank,crewCommodity:clean(j.commodity),crewStage:'construction_delivery',
+          lines:[line('Posted by',clean(j.postingCommander)||clean(j.postingOwnerName))],updatedAt:j.updatedAt,plan,rank,crewCommodity:clean(j.commodity),crewStage:'construction_delivery',operationDemand:j.scope==='market'&&j.marketId&&whole(plan?.remaining)&&plan.remaining>0&&clean(j.commodity)&&clean(j.system)&&clean(j.buildName)?{kind:'construction',commodity:clean(j.commodity),target:plan.remaining,destination:location(j.system,j.buildName),snapshot:'Posted '+(clean(j.updatedAt)||'unknown update time')}:null,
           search:[j.system,j.buildName,j.commodity,j.postingCommander,j.postingOwnerName]};
       }).sort((a,b)=>a.rank-b.rank||dateOrder(a,b));
     }
@@ -115,6 +115,10 @@
             note:compact([row.plan.source,row.plan.caution]),snapshot:'Board snapshot · post updated '+boardTime(row.updatedAt)
           }));
           card.append(button);
+        }
+        if(row.operationDemand&&globalThis.MongrelMultiCommodityOperation){
+          const button=element('button','btn btn-ghost','Add requirement to operation');button.type='button';button.dataset.operationImport='construction';
+          button.addEventListener('click',()=>globalThis.MongrelMultiCommodityOperation.prepareDemand(row.operationDemand));card.append(button);
         }
         if(row.staging&&globalThis.MongrelCarrierStaging){
           const button=element('button','btn btn-ghost','Open staging planner');button.type='button';button.dataset.carrierStaging='';
