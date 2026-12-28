@@ -53,3 +53,29 @@
  .page-member-portal .member-workspace-nav{gap:6px;padding:7px}
  .page-member-portal .member-workspace-nav a{padding:5px 9px;font-size:.78rem}
 }
+
+/* Consolidate the two existing logistics previews and the on-demand construction feed. */
+.page-member-portal .member-logistics{scroll-margin-top:100px}
+.page-member-portal .logistics-controls{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:10px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:rgba(34,211,238,.025)}
+.page-member-portal .logistics-search{display:grid;gap:5px;flex:1 1 280px;min-width:0;color:var(--text);font-size:.8rem;font-weight:650}
+.page-member-portal .logistics-controls input[type=search]{width:100%;min-width:0;min-height:42px;padding:9px 12px;border:1px solid var(--line);border-radius:6px;background:#08141b;color:var(--text);font:inherit}
+.page-member-portal .logistics-credit{display:flex;align-items:center;gap:8px;min-height:42px;color:var(--muted);font-size:.84rem}
+.page-member-portal .logistics-lane{border-top:2px solid rgba(34,211,238,.45);scroll-margin-top:100px}
+.page-member-portal .logistics-lane h3{margin:0}
+.page-member-portal .logistics-checked,.page-member-portal .logistics-post-age{font-size:.69rem;color:var(--muted);line-height:1.4}
+.page-member-portal .logistics-opportunities{display:grid;gap:8px;min-width:0}
+.page-member-portal .logistics-opportunities:empty{display:none}
+.page-member-portal .logistics-opportunity{display:grid;gap:4px;min-width:0;padding:11px 12px;border:1px solid rgba(34,211,238,.16);border-radius:8px;background:linear-gradient(130deg,rgba(12,30,41,.75),rgba(7,12,16,.92))}
+.page-member-portal .logistics-meta{font-size:.67rem;line-height:1.4;color:#a5f3fc}
+.page-member-portal .logistics-title{font-size:.91rem;line-height:1.35;color:#edfaff}
+.page-member-portal .logistics-location{color:#bad8e4;font-size:.77rem;line-height:1.42;margin:0;overflow-wrap:anywhere}
+.page-member-portal .logistics-detail{font-size:.73rem;color:var(--muted);margin:0;line-height:1.45;overflow-wrap:anywhere}
+.page-member-portal .logistics-detail span{color:#bad8e4}
+.page-member-portal .logistics-opportunity .hauling-result{margin:4px 0 0;padding:8px}
+.page-member-portal .logistics-opportunity .hauling-result p{font-size:.69rem}
+.page-member-portal .logistics-lane-actions{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap;margin-top:auto}
+.page-member-portal .logistics-lane-actions .btn{min-height:42px;white-space:normal;text-align:center;font-size:.75rem;padding:7px 10px;align-self:stretch}
+.page-member-portal .logistics-lane-actions a{flex:1 1 140px}
+.page-member-portal .logistics-lane-actions button{flex:0 1 auto}
+@media(max-width:1050px){.page-member-portal .member-logistics .logistics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:860px){.page-member-portal .member-logistics .logistics-grid{grid-template-columns:1fr}}

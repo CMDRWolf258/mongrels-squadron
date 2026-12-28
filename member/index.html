@@ -7,7 +7,7 @@
   <title>Member Portal | The Mongrels</title>
   <meta name="description" content="Discord-authenticated member dashboard for the Regiment of Imperial Mongrels.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/member-portal.css?v=1">
+  <link rel="stylesheet" href="../css/member-portal.css?v=2"><link rel="stylesheet" href="../css/hauling-planner.css?v=1">
   <style>
     .member-onboarding-card{margin:0 0 24px}
     .member-onboarding-list{display:grid;gap:10px;margin:18px 0}
@@ -107,6 +107,7 @@
 
       <nav class="member-workspace-nav" aria-label="Member Portal sections">
         <a href="#member-operations">Operations</a>
+        <a href="#logistics-command-center">Logistics</a>
         <a href="#member-personal">Personal &amp; community</a>
         <a href="#member-connections">Connections</a>
         <a href="#member-officer-tools" data-dashboard-officer-link hidden>Officer tools</a>
@@ -181,22 +182,6 @@
           <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="projects" hidden>Retry projects</button>
         </article>
 
-        <article class="member-command-card" id="carrier-coordination" data-dashboard-feed="carriers" aria-busy="true" data-dashboard-carriers>
-          <div class="member-command-card-head"><div><p class="eyebrow">Logistics</p><h3>Carrier Coordination</h3></div><span class="member-command-badge" data-dashboard-carriers-count>Checking…</span></div>
-          <p data-dashboard-carriers-summary role="status">Find squad carriers, current locations, planned jumps, and active loading or support requests.</p>
-          <div class="member-project-preview" data-dashboard-carriers-preview></div>
-          <a class="btn btn-ghost" href="../carriers/#carrier-coordination">Open Carrier Board</a>
-          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="carriers" hidden>Retry carriers</button>
-        </article>
-
-        <article class="member-command-card" id="traders-outpost" data-dashboard-feed="trades" aria-busy="true" data-dashboard-trades>
-          <div class="member-command-card-head"><div><p class="eyebrow">Trade Desk</p><h3>Trader's Outpost</h3></div><span class="member-command-badge" data-dashboard-trades-count>Checking…</span></div>
-          <p data-dashboard-trades-summary role="status">See strategic hauling and the strongest current member-posted profit opportunities.</p>
-          <div class="member-project-preview" data-dashboard-trades-preview></div>
-          <a class="btn btn-ghost" href="../trading/">Open Trader's Outpost</a>
-          <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="trades" hidden>Retry routes</button>
-        </article>
-
         <article class="member-command-card member-command-primary" id="combat-escort-network">
           <div class="member-command-card-head">
             <div><p class="eyebrow">Live Support</p><h3>Combat Escort Network</h3></div>
@@ -213,6 +198,44 @@
           <a class="btn btn-ghost" href="../pvp/#bounty-board">Open PvP Hub</a>
           <button type="button" class="btn btn-ghost member-feed-retry" data-feed-retry="bounties" hidden>Retry bounties</button>
         </article>
+        </div>
+      </section>
+
+      <section class="member-workspace member-logistics" id="logistics-command-center" aria-labelledby="logistics-title">
+        <h2 id="logistics-title">Logistics Command Center</h2>
+        <div class="logistics-controls">
+          <label class="logistics-search"><span>Find a logistics opportunity</span><input type="search" data-logistics-search placeholder="System, commodity, carrier or request"></label>
+          <label class="logistics-credit"><input type="checkbox" data-logistics-credit> Include personal trade</label>
+        </div>
+        <div class="hauling-planner" aria-label="Hauling planner">
+          <div><h3>Hauling planner</h3><p>Estimate shiploads from posted cargo targets. Confirm depot needs, prices and docking access on the original boards.</p><small data-hauling-capacity-status role="status">Enter available cargo to estimate shiploads.</small></div>
+          <label><span>Available cargo (t)</span><input type="number" min="1" max="100000" step="1" inputmode="numeric" data-hauling-capacity placeholder="e.g. 400"></label>
+        </div>
+        <div class="member-command-grid logistics-grid">
+          <article class="member-command-card logistics-lane" id="logistics-colonization" data-dashboard-feed="colonization" aria-busy="false" data-feed-state="idle">
+            <div class="member-command-card-head"><h3>Construction hauling</h3><span class="member-command-badge" data-logistics-badge data-dashboard-colonization-count>Not loaded</span></div>
+            <p data-logistics-summary data-dashboard-colonization-summary role="status">Load verified construction jobs when you need them.</p>
+            <small class="logistics-checked" data-logistics-checked>Board not checked</small>
+            <div class="logistics-opportunities" data-logistics-list data-dashboard-colonization-preview></div>
+            <button class="btn btn-ghost logistics-more" data-logistics-more type="button" hidden>Show more</button>
+            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/#colonization-jobs">Open construction board</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="colonization" >Load jobs</button></div>
+          </article>
+          <article class="member-command-card logistics-lane" id="carrier-coordination" data-dashboard-carriers data-dashboard-feed="carriers" aria-busy="true" data-feed-state="loading">
+            <div class="member-command-card-head"><h3>Carrier operations</h3><span class="member-command-badge" data-logistics-badge data-dashboard-carriers-count>Checking…</span></div>
+            <p data-logistics-summary data-dashboard-carriers-summary role="status">Loading carrier coordination.</p>
+            <small class="logistics-checked" data-logistics-checked>Checking board</small>
+            <div class="logistics-opportunities" data-logistics-list data-dashboard-carriers-preview></div>
+            <button class="btn btn-ghost logistics-more" data-logistics-more type="button" hidden>Show more</button>
+            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../carriers/#carrier-coordination">Open carrier board</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="carriers" disabled>Refresh</button></div>
+          </article>
+          <article class="member-command-card logistics-lane" id="traders-outpost" data-dashboard-trades data-dashboard-feed="trades" aria-busy="true" data-feed-state="loading">
+            <div class="member-command-card-head"><h3>Strategic trade</h3><span class="member-command-badge" data-logistics-badge data-dashboard-trades-count>Checking…</span></div>
+            <p data-logistics-summary data-dashboard-trades-summary role="status">Loading posted trade opportunities.</p>
+            <small class="logistics-checked" data-logistics-checked>Checking board</small>
+            <div class="logistics-opportunities" data-logistics-list data-dashboard-trades-preview></div>
+            <button class="btn btn-ghost logistics-more" data-logistics-more type="button" hidden>Show more</button>
+            <div class="logistics-lane-actions"><a class="btn btn-ghost" href="../trading/">Open Trader’s Outpost</a><button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="trades" disabled>Refresh</button></div>
+          </article>
         </div>
       </section>
 
@@ -303,7 +326,9 @@
 </footer>
 <script src="../js/site.js?v=73"></script>
 <script src="../js/auth-ui.js?v=69"></script>
-<script src="../js/member-dashboard.js?v=93"></script>
+<script src="../js/hauling-planner.js?v=1"></script>
+<script src="../js/logistics-command-center.js?v=1"></script>
+<script src="../js/member-dashboard.js?v=94"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>
