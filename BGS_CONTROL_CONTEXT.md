@@ -6,9 +6,13 @@ Read `PROJECT_CONTEXT.md` first. Repository code is authoritative if this file, 
 
 ## Purpose and authority
 
+### Stage A2 Strategic Assessment Command workspace — Dec 27
+
+[Stage A2](docs/bgs-strategic-assessment-stage-a2.md) merged via [#765](https://github.com/CMDRWolf258/mongrels-squadron/pull/765), public asset tags verified, no signed-in production owner acceptance yet. Command → Strategic Assessment explicitly evaluates the entire footprint against saved policy with compact counts, findings and report evidence, filters, paginated watchlist and a read-only inspector. Full reference details require another explicit GET and replace the earlier summary coherently. Optional manual preview comparison reads an already-mounted native preview on demand; it is not parity of evidence or a queue operation. No new API, writes, automatic polling, settings, notifications, rewards or publication authority. Native manual workflows remain unchanged. Stage B evidence and tick qualification architecture next (recommend Sol Extra High), owner touchscreen feedback Sol High. See `PROJECT_CONTEXT.md` for exact test and merge receipts.
+
 ### Stage A1 headless reference evaluator — Dec 27
 
-[Stage A1](docs/bgs-strategic-planner-stage-a1.md) is now merged via [#764](https://github.com/CMDRWolf258/mongrels-squadron/pull/764). New owner-only GET `/api/operations/wolf-bgs-strategic-plan` is an on-demand diagnostic: no DOM, pagination or draft authority, no write/scheduler, no order/notification/reward integration. The native preview stays authoritative for the current manual workflow. All diagnostic output has `publishable:false` and non-transactional saved-policy evidence; conflict work, long-term evidence, prioritization, authorization and publication still gated. Read-only UI review (Stage A2) next; do not claim deployment/owner acceptance without verification. No saved live policy or game orders changed. See `PROJECT_CONTEXT.md` for exact-head qualification and continuation.
+[Stage A1](docs/bgs-strategic-planner-stage-a1.md) is now merged via [#764](https://github.com/CMDRWolf258/mongrels-squadron/pull/764). New owner-only GET `/api/operations/wolf-bgs-strategic-plan` is an on-demand diagnostic: no DOM, pagination or draft authority, no write/scheduler, no order/notification/reward integration. The native preview stays authoritative for the current manual workflow. All diagnostic output has `publishable:false` and non-transactional saved-policy evidence; conflict work, long-term evidence, prioritization, authorization and publication still gated. Read-only UI review subsequently delivered in Stage A2 above; do not claim production owner acceptance without verification. No saved live policy or game orders changed. See `PROJECT_CONTEXT.md` for exact-head qualification and continuation.
 
 ### Automation research checkpoint — 2026-12-27
 
