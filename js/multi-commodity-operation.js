@@ -195,6 +195,9 @@
     for(const name of ['free','desired','near'])fields[name].addEventListener('input',()=>{if(name!=='near')fields.departure.checked=false;changed();});
     for(const name of ['strategy','confirmed','transferAccess','finalAccess','departure','pad','stage'])fields[name].addEventListener('change',()=>{if(['strategy','confirmed','transferAccess'].includes(name))fields.departure.checked=false;changed();});
     hold?.addEventListener('input',changed);
+    // The shared hauling planner updates its field before this listener (it connects first).
+    // Refresh derived packing and invalidate crew handoffs on another tab's actual capacity change.
+    window.addEventListener('storage',event=>{if(event.key==='mongrel-hauling-capacity-v1'&&event.oldValue!==event.newValue)changed();});
     copy.addEventListener('click',async()=>{
       render();if(!plan||plan.error||!packed?.total||!fields.confirmed.checked)return;
       const raw=read(fields),lines=['Multi-commodity operation — '+(clean(raw.title)||'Untitled'),STAGES[raw.stage]+' · '+fmt(packed.total)+' t · '+fmt(packed.loads)+' shared-hold loads',
