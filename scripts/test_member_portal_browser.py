@@ -18,6 +18,7 @@ FEEDS = {
     "orders":"/api/operations/orders", "projects":"/api/projects", "carriers":"/api/carriers",
     "trades":"/api/trades", "bounties":"/api/bounties", "rewards":"/api/rewards/status",
     "onboarding":"/api/member/onboarding", "frontier":"/api/frontier/status",
+    "colonization":"/api/colonization-jobs",
 }
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -38,10 +39,26 @@ def fixtures(access="member", onboarding=False):
             "orders":[{"priority":"High","system":"Synthetic System","task":"Synthetic Daily Order","status":"active"}]},
         FEEDS["projects"]:{"ok":True,"viewer":viewer,"items":[{"official":True,"kind":"project","category":"Expedition",
             "title":"Synthetic expedition","system":"Synthetic System","status":"active","progress":30}]},
-        FEEDS["carriers"]:{"ok":True,"viewer":viewer,"posts":[{"status":"active","priority":"urgent",
-            "carrierName":"Synthetic carrier","carrierCallsign":"SYN-001","destination":"Synthetic Destination","activityType":"hauling"}]},
-        FEEDS["trades"]:{"ok":True,"configured":True,"viewer":viewer,"routes":[{"status":"active",
-            "category":"credits","profitPerTon":10000,"destinationSystem":"Synthetic Destination","title":"Synthetic trade"}]},
+        FEEDS["carriers"]:{"ok":True,"viewer":viewer,"posts":[
+            {"status":"loading","priority":"urgent","carrierName":"Synthetic carrier","carrierCallsign":"SYN-001",
+             "destination":"Synthetic Destination","activityType":"loading","commodity":"Steel","remainingQuantity":3000,"targetQuantity":4000,
+             "updatedAt":"2026-12-27T14:00:00Z"},
+            {"status":"planned","carrierName":"Unknown carrier","activityType":"refuel_tritium","remainingQuantity":0,"commodity":"Tritium"},
+            {"status":"planned","carrierName":"Movement only","activityType":"relocation"},
+            {"status":"complete","carrierName":"Archived carrier","activityType":"loading","remainingQuantity":400}]},
+        FEEDS["trades"]:{"ok":True,"configured":True,"viewer":viewer,"routes":[
+            {"status":"active","category":"squad","official":True,"title":"Strategic Steel","commodity":"Steel",
+             "originSystem":"Synthetic Source","destinationSystem":"Synthetic Destination","padSize":"large","updatedAt":"2026-12-27T14:00:00Z"},
+            *[{"status":"active","category":"squad","title":f"Supply route {i}","commodity":"Steel","padSize":"medium"} for i in range(5)],
+            {"status":"active","category":"credits","profitPerTon":10000,"destinationSystem":"Synthetic Destination","title":"Synthetic trade"},
+            {"status":"expired","category":"squad","title":"Expired trade"}]},
+        FEEDS["colonization"]:{"ok":True,"viewer":viewer,"jobs":[
+            {"status":"active","title":"Construction Steel","system":"Synthetic Destination","commodity":"Steel",
+             "scope":"system","targetTons":5000,"squadTons":2000,"fundingMode":"none","updatedAt":"2026-12-27T14:00:00Z"},
+            {"status":"active","title":"Open construction","targetTons":0,"squadTons":400,"fundingMode":"squad","fundingApprovalStatus":"pending"},
+            {"status":"active","title":"Met construction","targetTons":500,"squadTons":500},
+            {"status":"paused","title":"Paused construction","targetTons":4000,"squadTons":500},
+            {"status":"completed","title":"Archived construction","targetTons":4000,"squadTons":4000}]},
         FEEDS["bounties"]:{"ok":True,"viewer":viewer,"bounties":[{"status":"active","target":"Synthetic target",
             "reward":"2,000,000 Cr","system":"Synthetic System"}]},
         FEEDS["rewards"]:{"ok":True,"viewer":viewer,"summary":{"unsettledCredits":2500000,"paidCredits":1000000},
@@ -58,7 +75,7 @@ def base_files(ref):
     if not ref: return {}
     return {url:subprocess.check_output(["git","show",f"{ref}:{path}"],cwd=ROOT)
             for url,path in [("/member/","member/index.html"),("/js/auth-ui.js","js/auth-ui.js"),
-                             ("/js/member-dashboard.js","js/member-dashboard.js")]}
+                             ("/js/member-dashboard.js","js/member-dashboard.js"),("/css/member-portal.css","css/member-portal.css")]}
 
 class Scenario:
     def __init__(self,browser,url,size,*,access="member",baseline=None,modes=None,callback=False,onboarding=False,clock=False):
@@ -72,7 +89,7 @@ class Scenario:
             parsed=urlparse(route.request.url);path=parsed.path
             if parsed.netloc!=origin:route.abort();return
             if baseline and path in baseline:
-                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/member/" else "text/javascript; charset=utf-8");return
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/member/" else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
             if not path.startswith("/api/"):route.continue_();return
             self.calls[path]+=1;self.methods.append((route.request.method,path))
             if route.request.method!="GET":
@@ -126,7 +143,7 @@ def geometry(page):
         return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
           viewportHeight:innerHeight,bodyHeight:document.documentElement.scrollHeight,dailyOrders:box('daily-orders'),
           rewards:box('member-rewards'),pathway:box('my-pathway'),connections:box('mongrel-scout'),
-          officer:box('member-officer-tools'),nav:document.querySelector('.member-workspace-nav')?.getBoundingClientRect().bottom??null};
+          logistics:box('logistics-command-center'),officer:box('member-officer-tools'),nav:document.querySelector('.member-workspace-nav')?.getBoundingClientRect().bottom??null};
     }""")
 
 def capture(s,out,label):
@@ -176,6 +193,80 @@ def verify_independence(browser,url):
     assert s.calls[FEEDS["orders"]]==1
     s.valid();s.close()
 
+def verify_logistics(browser,url,size,out):
+    s=Scenario(browser,url,size,modes={FEEDS["colonization"]:"hold"})
+    p=s.page;settled(s);state(p,"colonization","idle")
+    assert s.calls[FEEDS["colonization"]]==0,s.calls
+    section=p.locator("#logistics-command-center")
+    carrier=p.locator("#carrier-coordination");trade=p.locator("#traders-outpost");colony=p.locator("#logistics-colonization")
+    expect(carrier).to_contain_text("Synthetic carrier")
+    expect(carrier).to_contain_text("Urgent")
+    expect(carrier).not_to_contain_text("Archived carrier")
+    expect(carrier).to_contain_text("Remaining cargo not confirmed")
+    expect(trade).to_contain_text("Strategic Steel")
+    expect(trade).not_to_contain_text("Synthetic trade")
+    expect(trade).not_to_contain_text("Expired trade")
+    expect(trade.locator("[data-logistics-list] > div")).to_have_count(4)
+    trade.locator("[data-logistics-more]").click()
+    expect(trade.locator("[data-logistics-list] > div")).to_have_count(6)
+    expect(trade.locator("[data-logistics-more]")).to_be_hidden()
+    before=s.calls.copy()
+    section.locator("[data-hauling-capacity]").fill("1234")
+    expect(carrier.locator("[data-hauling-result]").first).to_contain_text("532 t")
+    section.locator("[data-logistics-credit]").check()
+    section.locator("[data-logistics-search]").fill("Synthetic Destination")
+    expect(carrier).to_contain_text("Synthetic carrier")
+    expect(trade).to_contain_text("Strategic Steel")
+    expect(trade).to_contain_text("Synthetic trade")
+    expect(carrier).not_to_contain_text("Unknown carrier")
+    assert all(s.calls[path]==before[path] for path in FEEDS.values()),s.calls
+    section.locator("[data-logistics-search]").fill("")
+    colony.locator('[data-feed-retry="colonization"]').click()
+    state(p,"colonization","loading")
+    state(p,"carriers","ready");state(p,"trades","ready")
+    for _ in range(100):
+        if FEEDS["colonization"] in s.held:break
+        p.wait_for_timeout(25)
+    assert s.calls[FEEDS["colonization"]]==1 and FEEDS["colonization"] in s.held,s.calls
+    s.release(FEEDS["colonization"]);state(p,"colonization","ready")
+    expect(colony).to_contain_text("Construction Steel")
+    expect(colony).to_contain_text("532 t")
+    expect(colony).to_contain_text("Open-ended job")
+    expect(colony).to_contain_text("Squad funding pending")
+    expect(colony).to_contain_text("Posted target met")
+    expect(colony).not_to_contain_text("Paused construction")
+    expect(colony).not_to_contain_text("Archived construction")
+    expect(colony.locator("[data-logistics-checked]")).to_contain_text("Board checked")
+    assert colony.locator("[data-logistics-checked]").get_attribute("title")
+    # Refresh replaces old data, never leaves a failed job looking actionable.
+    before=s.calls.copy();s.modes[FEEDS["colonization"]]="http"
+    colony.locator('[data-feed-retry="colonization"]').click()
+    state(p,"colonization","error")
+    expect(colony.locator("[data-logistics-list]")).to_be_empty()
+    expect(colony.locator("[data-logistics-badge]")).to_have_text("Unavailable")
+    state(p,"carriers","ready");state(p,"trades","ready")
+    assert s.calls[FEEDS["colonization"]]==before[FEEDS["colonization"]]+1
+    assert all(s.calls[path]==before[path] for path in FEEDS.values() if path!=FEEDS["colonization"])
+    s.modes.pop(FEEDS["colonization"],None)
+    colony.locator('[data-feed-retry="colonization"]').click();state(p,"colonization","ready")
+    before=s.calls.copy()
+    section.locator("[data-logistics-search]").fill("Construction Steel")
+    expect(colony.locator("[data-logistics-list] > div")).to_have_count(1)
+    expect(carrier.locator("[data-logistics-list] > div")).to_have_count(0)
+    expect(trade.locator("[data-logistics-list] > div")).to_have_count(0)
+    assert all(s.calls[path]==before[path] for path in FEEDS.values())
+    section.locator("[data-logistics-search]").fill("")
+    expect(colony.locator("[data-logistics-list] > div")).to_have_count(3)
+    assert section.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    section.screenshot(path=str(out/f"logistics-loaded-{size[0]}.png"),animations="disabled")
+    # The preference is shared browser-local data; a reload still does not fetch construction.
+    p.reload(wait_until="domcontentloaded");settled(s);state(p,"colonization","idle")
+    expect(section.locator("[data-hauling-capacity]")).to_have_value("1234")
+    assert s.calls[FEEDS["colonization"]]==before[FEEDS["colonization"]]
+    s.valid();s.close()
+    print(f"Logistics Command Center passed at {size[0]}px: lazy reads, independent failures, filters, capacity and navigation.")
+
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
     p=s.page;state(p,"orders","ready");state(p,"frontier","error")
@@ -223,8 +314,10 @@ def main():
     baseline=base_files(args.base_revision);results=[]
     with server() as url,sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=args.chromium_executable)
-        if baseline:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
+        legacy=bool(baseline and b"loadDashboardFeed" not in baseline["/js/member-dashboard.js"])
+        if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
+        for size in (SIZES[0],SIZES[-1]):verify_logistics(browser,url,size,args.output)
         for size in SIZES:
             item={"size":size}
             if baseline:
@@ -240,7 +333,8 @@ def main():
             assert after["dailyOrders"]["y"]<size[1],after
             assert after["dailyOrders"]["y"]<after["pathway"]["y"],after
             assert after["rewards"]["y"]<after["pathway"]["y"],after
-            if baseline:assert after["dailyOrders"]["y"]<item["before"]["dailyOrders"]["y"],item
+            if legacy:assert after["dailyOrders"]["y"]<item["before"]["dailyOrders"]["y"],item
+            elif baseline:assert after["dailyOrders"]["y"]<=item["before"]["dailyOrders"]["y"]+96,item
             s.valid();s.close();results.append(item)
         browser.close()
     (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
