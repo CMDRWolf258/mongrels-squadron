@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050607">
   <link rel="icon" href="../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png"><link rel="icon" href="../assets/images/branding/favicon-16x16.png?v=63" sizes="16x16" type="image/png"><link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=63">
   <title>Trader's Outpost | The Mongrels</title><meta name="description" content="Mongrel strategic hauling and member-posted Elite Dangerous trade opportunities.">
-  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
+  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
 </head>
 <body class="visual-page page-trading">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/" aria-current="page">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -122,6 +122,11 @@
         <div><span>Verified Cargo</span><strong data-colony-stat="tons">0 t</strong></div>
         <div><span>Pending Squad Funding</span><strong data-colony-stat="pending">0</strong></div>
         <div><span>My Jobs</span><strong data-colony-stat="mine">0</strong></div>
+      </div>
+      <div class="hauling-planner" aria-label="Hauling planner">
+        <div><h3>Hauling planner</h3><p>Estimate full and final partial shiploads for posted cargo. Check in game before committing.</p><small data-hauling-capacity-status role="status">Enter available cargo to estimate shiploads.</small></div>
+        <label><span>Available cargo (t)</span><input type="number" min="1" max="100000" step="1" inputmode="numeric" data-hauling-capacity placeholder="e.g. 400"></label>
+        <a href="/carriers/#carrier-coordination">Carrier coordination</a>
       </div>
       <div class="colonization-board-toolbar">
         <div><strong>Active Colonization Board</strong><small data-colony-status>Loading Colonization Jobs…</small></div>
@@ -315,5 +320,5 @@
   });
 })();
 </script>
-<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/trade-market.js?v=15"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=6"></script><script src="../js/trading.js?v=87"></script><script src="../js/trading-colonization.js?v=9"></script><script src="../js/mongrel-assistant.js?v=63"></script>
+<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/trade-market.js?v=15"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=6"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
 </body></html>
