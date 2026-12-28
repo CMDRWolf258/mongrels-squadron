@@ -66,3 +66,12 @@
 
 /js/site.js
   Cache-Control: no-cache, must-revalidate
+
+/js/mongrel-assistant.js
+  Cache-Control: no-cache, must-revalidate
+
+/css/navigation-v2.css
+  Cache-Control: no-cache, must-revalidate
+
+/css/command-ui.css
+  Cache-Control: no-cache, must-revalidate

@@ -208,7 +208,7 @@
 #commodity-search,#trade-loops,#community-goals,#trade-control{scroll-margin-top:100px}
 
 /* Preserve the wordmark's own space; the full regiment name belongs to the hero.
-   The desktop header container remains the same width even on ultrawide screens. */
+   The desktop header remains bounded even on ultrawide screens. */
 .site-header-command .brand-text span{display:none}
 .site-header-command .brand-text strong{white-space:nowrap}
 @media(min-width:1061px){.site-header-command .brand{flex:0 0 auto}}
@@ -216,3 +216,18 @@
   .site-header-command .brand-text{display:block}
   .site-header-command .brand-text strong{font-size:.69rem;letter-spacing:.015em}
 }
+
+/* Assistant is a deliberate navigation action, not a persistent viewport overlay. */
+body:has(.site-header-command):not(.assistant-page) .mongrel-assistant-launcher{display:none!important}
+.site-header-command .command-assistant-link{display:none;align-items:center;justify-content:center;min-height:42px;padding:0 10px;border:1px solid #2c414c;border-radius:8px;background:#101a21;color:#d9e8ee;font-size:.8rem;font-weight:750;text-decoration:none;white-space:nowrap}
+.site-header-command .command-assistant-link:hover{background:#1b303b;border-color:#4b8493;color:#fff}
+@media(min-width:1061px){
+  .site-header-command .nav-links-v2>a.command-compact-assistant-link{display:none!important}
+}
+@media(min-width:1440px){
+  .site-header-command .command-assistant-link{display:inline-flex}
+  .site-header-command .nav-wrap{gap:10px;width:min(1360px,calc(100% - 32px))}
+  .site-header-command .nav-wrap .nav-links-v2>a,.site-header-command .nav-wrap .nav-group>summary{padding-inline:7px}
+}
+.command-skip-link{position:fixed;z-index:1100;top:8px;left:8px;padding:12px 16px;background:#132a35;color:#eaffff;text-decoration:none;border:2px solid #56d7e9;border-radius:8px;transform:translateY(-180%)}
+.command-skip-link:focus{transform:none}
