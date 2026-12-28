@@ -122,7 +122,7 @@ class Scenario:
                 if self.calls[path]<=archive_failures:
                     route.fulfill(status=503,json={"ok":False});return
                 archive_points=[{"archivedAt":f"2026-11-{day:02}T00:00:00Z","reportedAt":f"2026-11-{day:02}T00:00:00.000000","influence":inf,"state":"Boom","commit":letter*12} for day,inf,letter in [(1,40,"a"),(5,45,"b"),(27,50,"c")]]
-                route.fulfill(json={"schemaVersion":1,"metadata":{"archiveOnly":True,"startAt":"2026-11-01T00:00:00Z","endAt":"2026-11-27T00:00:00Z"},"systems":[{"name":"Synthetic Diaba","points":archive_points}]});return
+                route.fulfill(json={"schemaVersion":1,"metadata":{"archiveOnly":True,"systemCount":1,"snapshotCount":3,"startAt":"2026-11-01T00:00:00Z","endAt":"2026-11-27T00:00:00Z"},"systems":[{"name":"Synthetic Diaba","points":archive_points}]});return
             if not path.startswith("/api/"):route.continue_();return
             self.calls[path]+=1
             if req.method!="GET":
@@ -492,7 +492,65 @@ def verify_history(browser,url,out):
     s.go("systems","bgs-sampled-archive")
     expect(p.locator("[data-bgs-archive-chart] svg circle")).to_have_count(3)
     assert s.calls[archive_path]==2
+    expect(p.locator("[data-bgs-archive-summary]")).to_contain_text("+10.00 pp")
+    p.locator("[data-wi-end]").select_option(index=0)
+    expect(p.locator("[data-bgs-archive-chart] svg circle")).to_have_count(1)
+    expect(p.locator("[data-bgs-archive-summary]")).to_contain_text("no pair")
+    s.act("[data-wi-all-dates]")
+    expect(p.locator("[data-bgs-archive-chart] svg circle")).to_have_count(3)
+    capture(s,out,"historical-intelligence-820",full=True)
     s.verify();s.close()
+
+
+def verify_intelligence_file(browser,url,out):
+    # Synthetic browser-only evidence. The independent native smoke builds
+    # its packet from real closed SQLite schemas and the outcome builder.
+    for size in [SIZES[0],SIZES[-1]]:
+        s=Scenario(browser,url,size,touch=size[0]<1300,suffix="#bgs-sampled-archive")
+        p=s.page;s.ready();s.pane("bgs-sampled-archive")
+        expect(p.locator("[data-bgs-archive-chart] svg circle")).to_have_count(3)
+        expect(p.locator("[data-wi-reporting]")).to_contain_text("unknown")
+        capture(s,out,f"intelligence-archive-{size[0]}",full=True)
+        packet=p.evaluate("""async () => {
+          const D=window.WolfBgsIntelligenceData, from='2026-12-27T11:00:00.000000Z', to='2026-12-27T19:00:00.000000Z';
+          const endpoint=(i,clock)=>({captureId:String(i).repeat(64),reportId:String(i+2).repeat(64),generatedAt:clock,receivedAt:clock,reportedClock:clock,clockBasis:'vault-faction-observation',status:'admitted',reasons:[]});
+          const payload={version:1,systemId:'00000000-0000-4000-8000-000000000000',system:'Synthetic Diaba',systemAddress:'10000000000000000',grade:'qualified-observation-window',mode:'live',from,to,boundary:'event time (start, end]',
+            endpoints:[endpoint(1,from),endpoint(2,to)],differences:[{faction:'Regiment of Imperial Mongrels',startInfluence:40,endInfluence:41.4,percentagePoints:1.4,startStates:['Boom'],endStates:['Boom']},{faction:'Synthetic Partner',startInfluence:60,endInfluence:58.6,percentagePoints:-1.4,startStates:[],endStates:[]}],
+            activity:{groups:[{faction:'Regiment of Imperial Mongrels',kind:'mission-inf',unit:'pips',sourceGrade:'reconciled-source',status:'reported',components:2,amount:'8'},{faction:null,kind:'mission-inf',unit:'pips',sourceGrade:'scout-provisional',status:'historical-roster-review',components:1,amount:null}],withdrawnInWindowAllSystems:0,undatedRowsAllSystems:0,unlocatedComponentsAllSystems:1,coverage:'unverified',historicalRoster:'matching-endpoint-names-only-not-continuous-proof',noReportedWorkIsNotZeroActivity:true},
+            uncertainty:['activity-coverage-unverified','no-causal-attribution'],tickConfirmed:false,calibrationEligible:false,automaticOrdersAuthorized:false};
+          const outcome={...payload,previewHash:await D.hash(payload)};
+          const base={phase:'active',gap:false,inFlight:false,lastContactAt:null,lastConfirmedAt:null,lastEventAt:null,lastDeliveryAt:null,lastFailureAt:null,lastFailureReason:null};
+          const file={kind:'mongrel-bgs-intelligence-file',schemaVersion:1,scope:'operator-local-files-not-live',createdAt:'2026-12-27T20:00:00.000Z',measurements:{historyBytes:32768,activityBytes:65536},reporting:{capturedAt:'2026-12-27T20:00:00.000Z',directoryBytes:16384,slots:[{...base,slot:1,pendingBatches:0,pendingBytes:0,acknowledged:2,stagedThrough:2,drained:true,databaseBytes:32768},{...base,slot:2,pendingBatches:null,pendingBytes:null,acknowledged:null,stagedThrough:null,drained:null,databaseBytes:null}]},holds:[],outcomes:[outcome]};
+          return {...file,packetHash:await D.hash(file)};
+        }""")
+        p.locator("[data-wi-file]").set_input_files({"name":"synthetic-evidence.json","mimeType":"application/json","buffer":json.dumps(packet,separators=(",",":")).encode()})
+        expect(p.locator("[data-wi-outcome-result]")).to_be_visible()
+        expect(p.locator("[data-wi-grade]")).to_have_text("Qualified observation window")
+        expect(p.locator("[data-wi-outcome-metrics]")).to_contain_text("+1.40 pp")
+        expect(p.locator("[data-wi-work]")).to_contain_text("8 pips")
+        expect(p.locator("[data-wi-reporting]")).to_contain_text("Pending: 0 batches")
+        expect(p.locator("[data-wi-reporting]")).to_contain_text("Pending: Not measured")
+        p.locator("[data-wi-work-filter]").select_option("held")
+        expect(p.locator("[data-wi-work]")).not_to_contain_text("8 pips")
+        expect(p.locator("[data-wi-work]")).to_contain_text("historical roster review")
+        p.locator("[data-wi-work-filter]").select_option("all")
+        capture(s,out,f"intelligence-outcomes-{size[0]}",full=True)
+        # Malformed file clears prior private results. No API write/upload.
+        packet["measurements"]["historyBytes"]+=1
+        p.locator("[data-wi-file]").set_input_files({"name":"damaged.json","mimeType":"application/json","buffer":json.dumps(packet).encode()})
+        expect(p.locator("[data-wi-message]")).to_contain_text("File held")
+        expect(p.locator("[data-wi-outcome-result]")).not_to_be_visible()
+        expect(p.locator("[data-wi-reporting]")).not_to_contain_text("Slot 1")
+        packet["measurements"]["historyBytes"]-=1
+        p.locator("[data-wi-file]").set_input_files({"name":"synthetic-evidence.json","mimeType":"application/json","buffer":json.dumps(packet).encode()})
+        expect(p.locator("[data-wi-outcome-result]")).to_be_visible()
+        # Simulate existing page gate revocation, not a privileged login bypass.
+        p.evaluate("document.querySelector('[data-wolf-private]').hidden=true")
+        expect(p.locator("[data-wi-import]")).to_be_disabled()
+        expect(p.locator("[data-wi-outcome-select] option")).to_have_count(0)
+        expect(p.locator("[data-wi-reporting]")).not_to_contain_text("Slot 1")
+        s.verify();s.close()
+    print("Historical intelligence: archive dates, synthetic typed file, zero vs unknown, rejection, session clearing, desktop and phone width.")
 
 
 def verify_assessment(browser,url,out):
@@ -609,6 +667,7 @@ def main():
         verify_routes(browser,url,args.output)
         verify_tactical(browser,url,args.output,baseline)
         verify_history(browser,url,args.output)
+        verify_intelligence_file(browser,url,args.output)
         for size in SIZES:
             item={"size":size}
             touch=size[0]<1300

@@ -40,7 +40,7 @@ const deckNavigation=readFileSync('js/wolf-command-deck.js','utf8');
 assert.match(page,/id="strategic-assessment"/);
 assert.match(page,/wolf-bgs-assessment\.css\?v=2/);
 assert.match(page,/wolf-bgs-assessment\.js\?v=3/);
-assert.ok(page.indexOf('wolf-bgs-assessment.js')<page.indexOf('wolf-bgs.js?v=34'),'Assessment observes authenticated payload event before native load');
+assert.ok(page.indexOf('wolf-bgs-assessment.js')<page.indexOf('wolf-bgs.js?v=35'),'Assessment observes authenticated payload event before native load');
 assert.match(deckNavigation,/id:'strategic-assessment',group:'command'/);
 assert.match(assessment,/method:'GET'/);
 assert.match(assessment,/publishable!==false/);
@@ -150,7 +150,7 @@ assert.equal(goalStatus({...goalSystem,settings:{desiredStates:['Boom'],avoidSta
 // Actual archived BGS reports are a sampled public-source record, not a
 // server-side timeline. Their source timestamps must remain distinct from capture times.
 assert.match(page,/data-bgs-archive/);
-assert.match(page,/Archived BGS History/);
+assert.match(page,/Historical Intelligence/);
 const historySource=readFileSync('js/wolf-bgs-history-intel.js','utf8');
 assert.match(historySource,/fetch\('\/data\/bgs-archived-history\.json'/);
 assert.doesNotMatch(historySource,/\b(?:setInterval|setTimeout|localStorage|indexedDB)\b/);
@@ -158,8 +158,9 @@ assert.equal((historySource.match(/\.fetch\(/g)||[]).length,1);
 assert.match(page,/wolf-bgs-history-intel\.js\?v=1/);
 assert.ok(page.indexOf('wolf-bgs-history-intel.js?v=1')<dashboardAt);
 assert.match(baseClient,/historySession\?\.ingest\(payload.systems/);
-assert.match(baseClient,/sampled, not continuous/);
-assert.match(baseClient,/data-bgs-archive-status/,'Historical archive should have an accessible status surface');
+assert.match(page,/Dots are preserved reports; dashed lines guide the eye only/);
+assert.match(page,/Capture dates are not proven game observations or BGS ticks/);
+assert.match(page,/data-bgs-archive-status/,'Historical archive should have an accessible status surface');
 const archive=JSON.parse(readFileSync('data/bgs-archived-history.json','utf8'));
 assert.equal(archive.schemaVersion,1);
 assert.equal(archive.metadata.archiveOnly,true);

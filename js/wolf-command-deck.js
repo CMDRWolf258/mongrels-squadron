@@ -11,7 +11,7 @@
     {id:'faction-alerts',group:'command',selector:'#faction-alerts'},
     {id:'strategic-assessment',group:'command',selector:'#strategic-assessment'},
     {id:'bgs-control-deck',group:'systems',selector:'#bgs-control-deck'},
-    {id:'bgs-sampled-archive',group:'systems',selector:'#bgs-sampled-archive',title:'Archived BGS history'},
+    {id:'bgs-sampled-archive',group:'systems',selector:'#bgs-sampled-archive',title:'Historical Intelligence'},
     {id:'publish-queue',group:'orders',selector:'[data-daily-publish-panel]'},
     {id:'cycle-reports',group:'orders',selector:'[data-wolf-report-manager]',title:'Current cycle reports'},
     {id:'daily-order-history',group:'orders',selector:'#daily-order-history',title:'Daily order history'},
