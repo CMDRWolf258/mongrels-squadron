@@ -132,7 +132,7 @@
         const fields=el('div','wmm-group-fields');fields.append(stock.wrap,system.wrap,padLabel);
         const consent=el('label','wmm-check'),check=el('input','');check.type='checkbox';check.checked=p.allowed;
         consent.append(check,el('span','','I checked that every included mission accepts market-purchased cargo.'));
-        const sourceNote=el('p','wmm-muted'),link=el('a','btn btn-primary','Prepare buy search');link.hidden=true;
+        const sourceNote=el('p','wmm-muted'),link=el('a','btn btn-primary','Prepare buy search (new tab)');link.hidden=true;link.target='_blank';link.rel='noopener';
         const crewButton=el('button','btn btn-ghost','Plan crew acquisition');crewButton.type='button';crewButton.hidden=true;crewButton.dataset.crewUseSource='wing';
         crewButton.addEventListener('click',()=>{
           const w=workload(g,p.stock,capacity?.value);
