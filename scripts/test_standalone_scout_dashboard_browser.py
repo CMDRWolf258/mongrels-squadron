@@ -20,6 +20,7 @@ from hud_desktop import BOOLS,PROFILES,LEGACY_PROFILES,deck_view
 from engineering_planner import EngineeringWorkspace, material_catalogue
 from mining_history import record, display_row, summarize, project as project_mining, project_live
 from route_recovery import briefing_projection
+from expedition_journal import project as project_expedition
 
 HTML = ROOT / "standalone" / "scout" / "command_deck.html"
 SIZES = [(880, 560), (1024, 720), (1250, 800), (1600, 900)]
@@ -1041,6 +1042,165 @@ def verify_cockpit(page, cockpit):
     assert "Synthetic" not in page.locator("#mining-intelligence").inner_text()
 
 
+
+def expedition_fixture():
+    base = fixture()
+    base["exploration"] = ["Active", "147", "28", "95,454,000 Cr"]
+    base["controls"].update(surveyorActive=True, surveyorAvailable=True)
+    def row(kind, time, body="", detail="", amount=None, excluded=False):
+        return dict(kind=kind, time=time, system="Synthetic System" if body else "", body=body,
+                    detail=detail, amount=amount, excluded=excluded)
+    base["expeditionJournal"] = project_expedition({
+        "status": "ready", "revision": 11, "index": 0, "expeditionCount": 2,
+        "startedAt": "2026-10-01T00:30:00+02:00", "endedAt": None, "category": "all",
+        "page": 0, "total": 12, "detailCount": 6,
+        "summary": {"systems": 4, "scans": 22, "maps": 6, "specimens": 2, "cartoEstimate": 1234567,
+                    "bioBase": 19010800, "unpricedBio": 1, "cartoPaid": 400000, "bioPaid": 95054000},
+        "rows": [
+            row("bio_sale","2026-10-02T12:05:00Z",amount=95054000),
+            row("carto_sale","2026-10-02T12:04:00Z",amount=400000),
+            row("bio_collection","2026-10-01T12:03:00Z","Synthetic System A 2","Stratum Tectonicas",19010800),
+            row("bio_collection","2026-10-01T12:02:00Z","Synthetic System B 1","Unpriced specimen"),
+            row("scan","2026-10-01T12:01:00Z","Synthetic System B 2",amount=300000,excluded=True),
+            row("high_value","2026-10-01T12:00:00Z","Synthetic System B 4","High-value candidate"),
+            row("codex","2026-10-01T00:31:00+02:00","Synthetic System A 1","Notable stellar phenomena"),
+            row("first_system","2026-10-01T00:30:00+02:00","Synthetic System A"),
+        ]})
+    assert base["expeditionJournal"]["status"] == "ready"
+    return base
+
+
+def expedition_capture(page, data, out, name, width):
+    def measure():
+        page.evaluate("window.scrollTo(0,0)")
+        return page.evaluate("""() => {
+          const box=id=>{const el=document.getElementById(id);return el&&el.getClientRects().length?el.getBoundingClientRect():null};
+          return {viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+            surveyorY:box('surveyor-control')?.y??null,statsY:box('page-cards')?.y??null,
+            recoveryY:box('service-recovery')?.y??null,summaryY:box('journal-summary')?.y??null,
+            filtersY:box('journal-filters')?.y??null,filtersBottom:box('journal-filters')?.bottom??null,
+            rowsY:box('journal-rows')?.y??null,valuesY:box('journal-estimates')?.y??null};
+        }""")
+    result = {}
+    render(page, data)
+    for nav, key in [("Exploration","exploration"),("Expedition Journal","timeline")]:
+        page.locator(f'#nav [aria-label="{nav}"]').click()
+        result[key] = measure()
+        page.screenshot(path=str(out/f"expedition-{key}-{name}-{width}.png"),full_page=True,animations="disabled")
+    if page.locator("#journal-values-tab").count():
+        page.locator("#journal-values-tab").click()
+        result["values"] = measure()
+        page.screenshot(path=str(out/f"expedition-values-{name}-{width}.png"),full_page=True,animations="disabled")
+        page.locator("#journal-timeline-tab").click()
+    return result
+
+
+def verify_expedition(page, data):
+    render(page,data)
+    page.locator('#nav [aria-label="Exploration"]').click()
+    assert page.locator("#surveyor-service-state").inner_text() == "Active"
+    assert page.locator("#page-cards").inner_text().find("Lifetime confirmed sales") >= 0
+    assert not page.locator("#service-recovery").evaluate("e=>e.open")
+    page.locator("#service-recovery summary").click()
+    assert "Surveyor · Active" in page.locator("#recovery-list").inner_text()
+    page.locator("#service-recovery summary").click()
+    paused = copy.deepcopy(data)
+    paused["controls"].update(surveyorActive=False,surveyorAvailable=True)
+    next(s for s in paused["services"] if s["label"]=="Surveyor").update(state="Paused",tone="muted")
+    render(page,paused)
+    assert page.locator("#surveyor-toggle").inner_text() == "Enable Surveyor"
+    render(page,data)
+    page.locator('#nav [aria-label="Expedition Journal"]').click()
+    page.evaluate("window.testRequests=[]")
+    assert page.locator("#journal-timeline-pane").is_visible() and not page.locator("#journal-values-pane").is_visible()
+    assert "2026-09-30" in page.locator("#journal-dates").inner_text()
+    assert "22:31:00 UTC" in page.locator("#journal-rows").inner_text()
+    assert "Excluded from estimate" in page.locator("#journal-rows").inner_text()
+    assert "Base unknown" in page.locator("#journal-rows").inner_text()
+    assert page.locator("#journal-rows .journal-entry").count()==8
+    page.evaluate("window.originalJournalRow=document.querySelector('#journal-rows .journal-entry')")
+    page.locator("#journal-values-tab").click()
+    assert page.locator("#journal-summary").is_visible() and page.locator("#journal-values-pane").is_visible()
+    assert not page.locator("#journal-timeline-pane").is_visible()
+    assert "19,010,800" in page.locator("#journal-estimates").inner_text()
+    assert "95,054,000" in page.locator("#journal-payouts").inner_text()
+    assert "1 completed specimens without known base values" in page.locator("#journal-unpriced").inner_text()
+    render(page,data)
+    assert page.locator("#journal-values-pane").is_visible()
+    page.locator("#journal-timeline-tab").click()
+    assert page.evaluate("originalJournalRow===document.querySelector('#journal-rows .journal-entry')")
+    assert page.evaluate("window.testRequests")==[]
+    page.locator('#journal-filters [data-filter="biology"]').click()
+    assert page.evaluate("window.testRequests")==["journal_filter_biology"]
+    page.locator("#journal-values-tab").click()
+    loading=copy.deepcopy(data)
+    loading["expeditionJournal"]=project_expedition({"status":"loading","revision":12})
+    render(page,loading)
+    assert page.locator("#journal-refresh").is_disabled()
+    assert not page.locator("#journal-content").is_visible()
+    observed=copy.deepcopy(data)
+    journal=observed["expeditionJournal"]
+    journal.update(revision=12,category="biology",total=9,rows=[r for r in journal["rows"] if r["kind"]=="bio_collection"])
+    render(page,observed)
+    assert page.locator("#journal-values-pane").is_visible()
+    page.locator("#journal-timeline-tab").click()
+    assert page.locator('#journal-filters [data-filter="biology"]').get_attribute("aria-pressed")=="true"
+    assert page.locator("#journal-next").is_enabled()
+    page.locator("#journal-next").click()
+    assert page.evaluate("window.testRequests")==["journal_filter_biology","journal_next"]
+    # New owner must not inherit the previous pane, rows or values.
+    other=copy.deepcopy(observed)
+    other["commander"]="Other Synthetic Commander"
+    other["expeditionJournal"]=project_expedition({"status":"idle","revision":12})
+    render(page,other)
+    assert not page.locator("#journal-content").is_visible()
+    assert page.locator("#journal-rows").evaluate("e=>e.childElementCount")==0
+    assert page.locator("#journal-payouts").evaluate("e=>e.childElementCount")==0
+    assert page.locator("#journal-refresh").is_enabled()
+    assert page.locator("#journal-title").inner_text()=="Expedition journal"
+
+
+def journal_timeout_setup(page,data):
+    render(page,data)
+    page.locator('#nav [aria-label="Expedition Journal"]').click()
+    page.evaluate("""() => {
+      window.journalRequests=[];window.testRequests=[];
+      window.pywebview.api.request=action=>{testRequests.push(action);return new Promise((resolve,reject)=>journalRequests.push({resolve,reject}))}
+    }""")
+    # Expire the owner frame BEFORE requesting a refresh.
+    page.clock.run_for(7000)
+    assert page.locator("#journal-refresh").is_enabled()
+    page.locator("#journal-refresh").click()
+    assert page.locator("#journal-refresh").is_disabled()
+    page.clock.run_for(6000)
+    return {"timeout": "No journal response yet" in page.locator("#journal-status").inner_text(),
+            "retryEnabled":page.locator("#journal-refresh").is_enabled()}
+
+
+def verify_journal_timeout(page,data):
+    result=journal_timeout_setup(page,data)
+    assert result=={"timeout":True,"retryEnabled":True},result
+    page.locator("#journal-refresh").click()
+    assert page.evaluate("window.testRequests")==["journal_refresh","journal_refresh"]
+    page.evaluate("""async () => {journalRequests[0].resolve(false);await Promise.resolve()}""")
+    assert page.locator("#journal-refresh").is_disabled()
+    assert "Reading local" in page.locator("#journal-status").inner_text()
+    # A heartbeat with the same previously observed revision doesn't acknowledge.
+    render(page,data)
+    assert page.locator("#journal-refresh").is_disabled()
+    loading=copy.deepcopy(data)
+    loading["expeditionJournal"]=project_expedition({"status":"loading","revision":12})
+    render(page,loading)
+    assert page.locator("#journal-refresh").is_disabled()
+    observed=copy.deepcopy(data)
+    observed["expeditionJournal"]["revision"]=12
+    render(page,observed)
+    assert page.locator("#journal-refresh").is_enabled()
+    assert page.locator("#journal-status").inner_text()==""
+    page.evaluate("journalRequests[1].resolve(true)")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("scout-dashboard-screenshots"))
@@ -1054,6 +1214,7 @@ def main():
     settings = settings_fixture()
     engineering = engineering_fixture()
     cockpit = cockpit_fixture()
+    expedition = expedition_fixture()
     results = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -1069,6 +1230,7 @@ def main():
                 item["settingsBefore"] = settings_capture(old, settings, args.output, "before", width)
                 item["engineeringBefore"] = engineering_capture(old, engineering, args.output, "before", width)
                 item["cockpitBefore"] = cockpit_capture(old, cockpit, args.output, "before", width)
+                item["expeditionBefore"] = expedition_capture(old, expedition, args.output, "before", width)
                 assert not errors, errors
                 old.close()
                 if width == 1250:
@@ -1076,6 +1238,10 @@ def main():
                     item["settingsTimeoutBefore"] = settings_request_setup(clock_page, settings)
                     assert not clock_errors, clock_errors
                     clock_page.close()
+                    journal_page, journal_errors = load(browser, args.baseline, size, data, clock=True)
+                    item["journalTimeoutBefore"] = journal_timeout_setup(journal_page, expedition)
+                    assert not journal_errors, journal_errors
+                    journal_page.close()
             page, errors = load(browser, HTML, size, data)
             item["after"] = capture(page, args.output, f"dashboard-after-{width}")
             assert item["after"]["scrollWidth"] <= item["after"]["viewport"] + 2, item
@@ -1169,6 +1335,23 @@ def main():
                 assert hist["detailY"] < item["cockpitBefore"]["history"]["detailY"], item
             if width == 1250:
                 verify_cockpit(page, cockpit)
+            item["expeditionAfter"] = expedition_capture(page, expedition, args.output, "after", width)
+            for pane, geometry in item["expeditionAfter"].items():
+                assert geometry["scrollWidth"] <= geometry["viewport"]+2, geometry
+            exp = item["expeditionAfter"]["exploration"]
+            journal = item["expeditionAfter"]["timeline"]
+            values = item["expeditionAfter"]["values"]
+            assert exp["statsY"] is not None and exp["statsY"] < exp["recoveryY"], exp
+            assert journal["filtersBottom"] <= size[1] and journal["valuesY"] is None, journal
+            assert values["filtersY"] is None and values["rowsY"] is None and values["valuesY"] < size[1], values
+            if args.baseline:
+                assert journal["filtersY"] <= item["expeditionBefore"]["timeline"]["filtersY"]+1, item
+            if width == 1250:
+                verify_expedition(page, expedition)
+                journal_page, journal_errors = load(browser, HTML, size, data, clock=True)
+                item["journalTimeoutAfter"] = verify_journal_timeout(journal_page, expedition)
+                assert not journal_errors, journal_errors
+                journal_page.close()
             assert not errors, errors
             page.close()
             results.append(item)

@@ -332,11 +332,19 @@ def main(argv=None):
                       document.querySelector('#nav button[aria-label="Expedition Journal"]').click();
                       const list=document.getElementById('journal-rows'),payout=document.getElementById('journal-payouts'),
                       entry=list.querySelector('[data-tone=biology]');
-                      const ok=entry&&entry.textContent.includes('Stratum Tectonicas')&&list.querySelector('[data-tone=codex]')&&
-                        payout.textContent.includes('95,054,000')&&list.textContent.includes('Potential first system')&&
+                      const timeline=document.getElementById('journal-timeline-pane'),values=document.getElementById('journal-values-pane'),
+                      fits=()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
+                      const initial=entry&&entry.textContent.includes('Stratum Tectonicas')&&list.querySelector('[data-tone=codex]')&&
+                        list.textContent.includes('Potential first system')&&
+                        !timeline.classList.contains('hidden')&&values.classList.contains('hidden')&&
                         !document.getElementById('journal-older').disabled&&!document.getElementById('journal-next').disabled&&
-                        document.getElementById('journal-newer').disabled&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+2;
-                      if(ok)window.pywebview.api.ack('journal_verified')})()""")
+                        document.getElementById('journal-newer').disabled&&fits();
+                      document.getElementById('journal-values-tab').click();
+                      const paid=timeline.classList.contains('hidden')&&!values.classList.contains('hidden')&&
+                        payout.textContent.includes('95,054,000')&&document.getElementById('journal-estimates').textContent.includes('19,010,800')&&fits();
+                      document.getElementById('journal-timeline-tab').click();
+                      if(initial&&paid&&!timeline.classList.contains('hidden')&&values.classList.contains('hidden')&&
+                        entry===list.querySelector('[data-tone=biology]')&&fits())window.pywebview.api.ack('journal_verified')})()""")
                     if not journal_verified.wait(5):
                         seventh=False
                 if seventh:
