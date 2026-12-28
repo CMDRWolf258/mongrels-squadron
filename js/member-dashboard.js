@@ -3,7 +3,7 @@
   if (!dashboard) return;
   const $ = sel => document.querySelector(sel);
   const officerPanel = $('[data-dashboard-officer]');
-  const memberNote = $('[data-dashboard-member-note]');
+  const officerLink = $('[data-dashboard-officer-link]');
   const siteAdminLinks = document.querySelectorAll('[data-dashboard-site-admin]');
   const count = $('[data-dashboard-orders-count]');
   const summary = $('[data-dashboard-orders-summary]');
@@ -59,7 +59,7 @@
       row.append(meta,title);rewardsPreview.appendChild(row);
     });
   };
-  const renderUnavailable=()=>{if(count)count.textContent='Unavailable';if(summary)summary.textContent='The secure Daily Orders service could not be reached.';};
+
 
   function setOnboardingRow(name, complete) {
     const row = document.querySelector(`[data-onboarding-row="${name}"]`);
@@ -68,7 +68,8 @@
   }
 
   function renderOnboarding(payload) {
-    if (!onboarding || !payload?.eligible) return;
+    if (!onboarding) return;
+    if (!payload?.eligible) {onboarding.hidden=true;return;}
     onboarding.hidden = false;
     const tasks = payload.tasks || {};
     const inGame = document.querySelector('[data-onboarding-task="inGameConfirmed"]');
@@ -138,12 +139,133 @@
     }
   });
 
-  const init=async()=>{try{const {response,payload:session}=await fetchJson('/api/auth/session');if(!response.ok||!session.authenticated)return;const isOfficer=['officer','site_admin'].includes(session.access);if(officerPanel)officerPanel.hidden=!isOfficer;if(memberNote)memberNote.hidden=isOfficer;siteAdminLinks.forEach(link=>{link.hidden=session.access!=='site_admin';});const [ordersResult,projectsResult,carrierResult,tradeResult,bountyResult,onboardingResultData,rewardsResult]=await Promise.all([fetchJson('/api/operations/orders'),fetchJson('/api/projects'),fetchJson('/api/carriers?resource=coordination'),fetchJson('/api/trades'),fetchJson('/api/bounties'),fetchJson('/api/member/onboarding'),fetchJson('/api/rewards/status')]);if(ordersResult.response.ok)renderOrders(ordersResult.payload);else renderUnavailable();if(projectsResult.response.ok)renderProjects(projectsResult.payload);if(carrierResult.response.ok)renderCarriers(carrierResult.payload);if(tradeResult.response.ok)renderTrades(tradeResult.payload);if(bountyResult.response.ok)renderBounties(bountyResult.payload);if(onboardingResultData.response.ok)renderOnboarding(onboardingResultData.payload);if(rewardsResult.response.ok)renderRewards(rewardsResult.payload);}catch(error){console.error('Could not load member dashboard',error);renderUnavailable();}};
+  // Qualified dashboard reads are independent. Never let a slow or failed
+  // unrelated service delay a valid card, and never use missing data as zero.
+  const DASHBOARD_READ_TIMEOUT=15000;
+  const memberAccess=session=>session?.authenticated&&['member','officer','site_admin'].includes(session.access);
+  const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+  const money=value=>typeof value==='number'&&Number.isFinite(value);
+  const feeds={
+    orders:{url:'/api/operations/orders',badge:count,summary,preview,label:'Daily Orders',render:renderOrders,valid:p=>Array.isArray(p.orders)&&typeof p.configured==='boolean'},
+    projects:{url:'/api/projects',badge:projectCount,summary:projectSummary,preview:projectPreview,label:'Projects & Events',render:renderProjects,valid:p=>Array.isArray(p.items)},
+    carriers:{url:'/api/carriers?resource=coordination',badge:carrierCount,summary:carrierSummary,preview:carrierPreview,label:'Carrier Coordination',render:renderCarriers,valid:p=>Array.isArray(p.posts)},
+    trades:{url:'/api/trades',badge:tradeCount,summary:tradeSummary,preview:tradePreview,label:"Trader's Outpost",render:renderTrades,valid:p=>p.configured===true&&['member','officer','site_admin'].includes(p.viewer?.access)&&Array.isArray(p.routes)},
+    bounties:{url:'/api/bounties',badge:bountyCount,summary:bountySummary,preview:bountyPreview,label:'PvP bounties',render:renderBounties,valid:p=>Array.isArray(p.bounties)},
+    rewards:{url:'/api/rewards/status',badge:rewardsBadge,summary:rewardsSummary,preview:rewardsPreview,label:'Rewards',render:renderRewards,valid:p=>Array.isArray(p.entries)&&object(p.summary)&&money(p.summary.unsettledCredits??p.summary.owedCredits)&&money(p.summary.paidCredits)},
+    onboarding:{url:'/api/member/onboarding',label:'New member checklist',render:renderOnboarding,valid:p=>typeof p.eligible==='boolean'&&(!p.eligible||object(p.tasks))},
+    frontier:{url:'/api/frontier/status',label:'Elite account connection',render:renderFrontierScout,valid:p=>typeof p.configured==='boolean'&&typeof p.connected==='boolean'&&(!p.connected||(object(p.account)&&object(p.summary)&&Array.isArray(p.recentEvents)&&Array.isArray(p.verifiedOrders)))},
+  };
+  const pendingFeeds=new Set();
+  let dashboardMember=false;
+
+  async function readDashboardFeed(url) {
+    const controller=new AbortController();
+    let timer;
+    const deadline=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{controller.abort();reject(new Error('timeout'));},DASHBOARD_READ_TIMEOUT);
+    });
+    try {
+      return await Promise.race([
+        fetch(`${url}${url.includes('?')?'&':'?'}_=${Date.now()}`,{
+          credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store',signal:controller.signal,
+        }).then(async response=>{
+          if(!response.ok)throw Object.assign(new Error('HTTP '+response.status),{status:response.status});
+          return response.json();
+        }),deadline,
+      ]);
+    } finally {clearTimeout(timer);}
+  }
+
+  function setFeedState(key,state,reason='') {
+    const feed=feeds[key],card=$(`[data-dashboard-feed="${key}"]`);
+    const retries=document.querySelectorAll(`[data-feed-retry="${key}"]`);
+    if(card){card.dataset.feedState=state;card.setAttribute('aria-busy',String(state==='loading'));}
+    retries.forEach(button=>{
+      button.disabled=state==='loading';
+      if(state==='ready'&&document.activeElement===button)card?.querySelector('a.btn:not([hidden])')?.focus();
+      button.hidden=state==='ready'||(state==='loading'&&button.hidden);
+    });
+    if(key==='onboarding'){
+      const notice=$('[data-onboarding-unavailable]'),status=$('[data-onboarding-status]');
+      if(notice)notice.hidden=state==='ready'||(state==='loading'&&notice.hidden);
+      if(status)status.textContent=state==='loading'?'Checking new member checklist…':reason;
+      if(state==='error'&&onboarding)onboarding.hidden=true;
+    }
+    if(key==='frontier'){
+      if(state==='ready')return;
+      const badge=$('[data-frontier-card-badge]'),detail=$('[data-frontier-card-status]');
+      const panelBadge=$('[data-frontier-badge]'),result=$('[data-frontier-result]');
+      const label=state==='loading'?'Checking…':'Unavailable';
+      if(badge)badge.textContent=label;
+      if(panelBadge){panelBadge.textContent=label;panelBadge.dataset.feedState=state;}
+      if(detail)detail.textContent=state==='loading'?'Checking Elite account connection…':reason;
+      if(result)result.textContent=state==='loading'?'Checking your Frontier connection status.':reason;
+      const connection=$('[data-frontier-connection]'),scope=$('[data-frontier-system]');
+      if(connection)connection.textContent=state==='loading'?'Checking Frontier integration…':'Connection status unknown';
+      if(scope)scope.textContent='Verification scope not available';
+      for(const selector of ['[data-frontier-card-connect]','[data-frontier-connect]','[data-frontier-sync]','[data-frontier-disconnect]','[data-frontier-kpis]','.frontier-scout-activity','[data-frontier-diagnostics]']){
+        const element=$(selector);if(element)element.hidden=true;
+      }
+      for(const selector of ['[data-frontier-events]','[data-frontier-order-matches]','[data-frontier-diagnostic-events]']){
+        const element=$(selector);if(element)element.replaceChildren();
+      }
+      if(frontierCooldownTimer){clearInterval(frontierCooldownTimer);frontierCooldownTimer=null;}
+      return;
+    }
+    if(state==='ready')return;
+    if(feed.badge)feed.badge.textContent=state==='loading'?'Checking…':'Unavailable';
+    if(feed.summary)feed.summary.textContent=state==='loading'?`Loading ${feed.label}…`:reason;
+    if(feed.preview)feed.preview.replaceChildren();
+  }
+
+  async function loadDashboardFeed(key) {
+    if(!dashboardMember||!Object.hasOwn(feeds,key)||pendingFeeds.has(key))return false;
+    const feed=feeds[key];
+    pendingFeeds.add(key);setFeedState(key,'loading');
+    try{
+      const payload=await readDashboardFeed(feed.url);
+      if(!object(payload)||payload.ok!==true||!feed.valid(payload))throw new Error('invalid_response');
+      feed.render(payload);setFeedState(key,'ready');
+      return true;
+    }catch(error){
+      const reason=error.status===401||error.status===403
+        ? `${feed.label}: member access unavailable. Sign in again if your session expired.`
+        : `${feed.label} could not be loaded. Try again.`;
+      setFeedState(key,'error',reason);
+      return false;
+    }finally{pendingFeeds.delete(key);}
+  }
+
+  const init=async()=>{
+    try{
+      // auth-ui retries accepted Discord callbacks before resolving. No new
+      // member session cache; the promise exists only in this document.
+      const session=window.MongrelsMemberSession
+        ? await window.MongrelsMemberSession
+        : await readDashboardFeed('/api/auth/session');
+      if(!memberAccess(session))return;
+      dashboardMember=true;
+      const isOfficer=['officer','site_admin'].includes(session.access);
+      if(officerPanel)officerPanel.hidden=!isOfficer;
+      if(officerLink)officerLink.hidden=!isOfficer;
+      siteAdminLinks.forEach(link=>{link.hidden=session.access!=='site_admin';});
+      installFrontierScoutUi();
+      bindFrontierActions();
+      document.querySelectorAll('[data-feed-retry]').forEach(button=>{
+        button.addEventListener('click',()=>loadDashboardFeed(button.dataset.feedRetry));
+      });
+      restoreMemberDeepLink();
+      // Dispatch all eligible feeds without awaiting the slowest one.
+      await Promise.all(Object.keys(feeds).map(loadDashboardFeed));
+    }catch(error){console.error('Could not initialize member dashboard',error);}
+  };
+
   function honorMemberDeepLink() {
-    const id=decodeURIComponent(location.hash.slice(1));
-    if(!['mongrel-scout','mongrel-scout-setup','live-scout-setup'].includes(id))return;
+    let id;
+    try{id=decodeURIComponent(location.hash.slice(1));}catch{return;}
+    if(!['mongrel-scout','mongrel-scout-setup','live-scout-setup','member-operations','member-personal','member-connections','member-officer-tools','daily-orders','member-rewards','my-pathway','mongrel-pursuits','mongrel-tools'].includes(id))return;
     const target=document.getElementById(id);
-    if(!target)return;
+    if(!target||dashboard.hidden||target.hidden)return;
     if(target.tagName==='DETAILS')target.open=true;
     requestAnimationFrame(()=>requestAnimationFrame(()=>target.scrollIntoView({block:'start',behavior:'auto'})));
   }
@@ -186,11 +308,8 @@
     }
 
     const badge = card.querySelector('.member-command-badge');
-    if (badge) badge.textContent = 'Frontier';
-    const paragraph = card.querySelector('p:not(.eyebrow)');
-    if (paragraph) paragraph.textContent = 'Connect your Frontier account for reward verification and manage verified account activity.';
-    const oldActions = card.querySelector('.member-scout-actions');
-    if (oldActions) oldActions.innerHTML = '<a class="btn btn-primary" href="/api/frontier/login" data-frontier-card-connect>Connect Elite Account</a><a class="btn btn-ghost" href="#mongrel-scout-setup">Account & Activity</a>';
+    if (badge) badge.textContent = 'Checking…';
+
 
     panel.innerHTML = `
       <div class="member-panel-heading"><div><p class="eyebrow">Elite Account</p><h3>Connection & Verified Activity</h3></div><span data-frontier-badge>Checking…</span></div>
@@ -200,11 +319,12 @@
         <div class="frontier-scout-box"><strong>Verification scope</strong><span data-frontier-system>Waiting for Daily Orders, Colonization Jobs, or claim tracking…</span></div>
       </div>
       <div class="frontier-scout-actions">
-        <a class="btn btn-primary" href="/api/frontier/login" data-frontier-connect>Connect Elite Account</a>
+        <a class="btn btn-primary" href="/api/frontier/login" data-frontier-connect hidden>Connect Elite Account</a>
         <button class="btn btn-primary" type="button" data-frontier-sync hidden>Sync Activity</button>
         <button class="btn btn-ghost" type="button" data-frontier-disconnect hidden>Disconnect</button>
       </div>
-      <p class="member-scout-note" data-frontier-result>Checking your Frontier connection status.</p>
+      <p class="member-scout-note" data-frontier-result role="status">Checking your Frontier connection status.</p>
+      <button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="frontier" hidden>Retry connection status</button>
 
       <div class="frontier-scout-actions" id="live-scout-setup">
         <a class="btn btn-ghost" href="/mongrel-tools/#quick-start">Mongrel Tools Setup</a>
@@ -222,7 +342,7 @@
         <div class="frontier-scout-kpi"><span>System Claims Seen</span><strong data-frontier-claims>0</strong></div>
       </div>
 
-      <details class="frontier-scout-activity">
+      <details class="frontier-scout-activity" hidden>
         <summary><span><strong>Recent verified activity</strong><small>Frontier journal entries and Daily Order matches</small></span><b data-frontier-activity-count>0 items ▾</b></summary>
         <div class="frontier-scout-activity-body">
           <div class="frontier-scout-events" data-frontier-events></div>
@@ -347,9 +467,18 @@
     const activityItems=recentCount+matchCount;
     if(activityCount)activityCount.textContent=`${activityItems} item${activityItems===1?'':'s'} ▾`;
     if (!badge) return;
+    const cardBadge=$('[data-frontier-card-badge]'),cardStatus=$('[data-frontier-card-status]');
+    const showActivity=$('.frontier-scout-activity');
+    badge.dataset.feedState='ready';
+    const setCard=(label,message)=>{
+      if(cardBadge)cardBadge.textContent=label;
+      if(cardStatus)cardStatus.textContent=message;
+    };
+    if(showActivity)showActivity.hidden=!payload.connected;
 
     if (!payload?.configured) {
       badge.textContent='Setup Required';
+      setCard('Setup required','Frontier integration is not configured on the website.');
       if(connection) connection.textContent='Frontier developer client is not configured on the site yet.';
       if(result) result.textContent='The Scout UI is installed. Add the Frontier Client ID in Cloudflare after Frontier approves the application, then this button will become active.';
       if(connect){connect.setAttribute('aria-disabled','true');connect.classList.add('is-disabled');connect.removeAttribute('href');}
@@ -359,6 +488,7 @@
     }
     if (!payload.connected) {
       badge.textContent='Not Connected';
+      setCard('Not connected','Connect Elite for reward verification.');
       if(connection) connection.textContent='No Elite account connected to this website member yet.';
       if(result) result.textContent='Connect once through Frontier. Mongrel Scout will then use refresh tokens between sessions until Frontier requires re-authorization.';
       if(connect){connect.href='/api/frontier/login';connect.hidden=false;connect.removeAttribute('aria-disabled');connect.classList.remove('is-disabled');}
@@ -371,6 +501,7 @@
     const account=payload.account||{};
     const targetSystems=Array.isArray(payload.targetSystems)?payload.targetSystems:[];
     badge.textContent='Connected';
+    setCard('Connected',`${account.commander||'Elite CMDR'} · Last sync ${frontierDate(account.lastSyncAt)}`);
     if(connection) connection.textContent=`${account.commander||'Elite CMDR'} · last sync ${frontierDate(account.lastSyncAt)}`;
     if(scope)scope.textContent=targetSystems.length
       ? targetSystems.join(' · ')
@@ -451,18 +582,7 @@
     });
   }
 
-  async function loadFrontierScout() {
-    installFrontierScoutUi();
-    try {
-      const {response,payload}=await fetchJson('/api/frontier/status');
-      if(!response.ok) throw new Error(payload?.error||'Frontier status failed');
-      renderFrontierScout(payload);
-    } catch(error) {
-      console.error('Could not load Frontier Scout',error);
-      const result=document.querySelector('[data-frontier-result]');
-      if(result)result.textContent='The Frontier Scout service could not be reached.';
-    }
-
+  function bindFrontierActions() {
     document.querySelector('[data-frontier-sync]')?.addEventListener('click',async event=>{
       const button=event.currentTarget;button.disabled=true;button.textContent='Syncing…';
       const result=document.querySelector('[data-frontier-result]');if(result)result.textContent='Requesting Frontier journal data and checking activity against active Daily Orders and Colonization Jobs…';
@@ -475,9 +595,9 @@
           return;
         }
         if(!response.ok||!payload.ok)throw new Error(payload.error||`Sync failed (${response.status})`);
+        const refreshed=await loadDashboardFeed('frontier');
+        if(!refreshed)return;
         renderFrontierDiagnostics(payload.diagnosticEvents);
-        const refreshed=await fetchJson('/api/frontier/status');
-        if(refreshed.response.ok)renderFrontierScout(refreshed.payload);
         if(result){
           if(payload.skipped){
             result.textContent=payload.message||'Frontier journal retrieval was skipped.';
@@ -505,12 +625,10 @@
       try{
         const response=await fetch('/api/frontier/disconnect',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','X-Mongrels-Request':'mongrel-frontier'}});
         if(!response.ok)throw new Error('Disconnect failed');
-        const refreshed=await fetchJson('/api/frontier/status');if(refreshed.response.ok)renderFrontierScout(refreshed.payload);
+        await loadDashboardFeed('frontier');
       }catch(error){console.error('Frontier disconnect failed',error);}finally{button.disabled=false;}
     });
   }
-
-  loadFrontierScout();
 
   init();
 })();
