@@ -6,6 +6,20 @@ Read `PROJECT_CONTEXT.md` first. Repository code is authoritative if this file, 
 
 ## Purpose and authority
 
+### Dec 28 — historical recovery and actual-work intelligence foundations
+
+- Added the offline export verifier and separate logical recovery candidate, with original receipt sequence, evidence grades and dispute history retained. Native qualification passed: wrong/stale high-water, incomplete export, hash/semantic tampering, interrupted restore, exact batch retry, non-overwrite, equality of all five evidence tables and history/receipts. Checked-in 269-system archive restored with zero admitted observations. Local Durable Object restart/restore and normal CI are gates for the corresponding PR; read its results before proceeding. No real remote export/recovery, private namespace or capture activated.
+- Added a dormant actual-work projection at the accepted reconciliation boundary before 1,000-event rolling retention. Native tests verify Scout/Frontier duplicate reconciliation, source confidence, 1,005 projected vs 1,000 retained, exact-address/current-roster matching, owner-scoped event keys, typed pips/credits, excluded/unassigned/review work, retractions, ordinary state/result parity. Not a durable ledger, verified historic roster, or live ingestion; cross-retention aliases and durable retry/correction are next. No new reward or Daily Order logic or writes.
+- See [historical and activity foundations](docs/bgs-history-activity-foundations.md) for limitations, operator CLI and rehearsal plan. Stay on **Sol Extra High** for the durable ledger, interval learning and storage qualification. Sol High for the owner-facing historical dashboard once foundations are ready.
+
+**Current upcoming checkpoints (supersedes the earlier list):**
+1. Exact candidate CI and merged-tree receipt; verify local DO reconstruction across restart. No production activation. 
+2. Sol Extra High: durable actual-work ledger/outbox and cross-retention alias/retraction authority, source coverage/direct Scout observations, bounded private retention. Work offline while remote gate pending; do not count unassigned work or conflate with rewards.
+3. Sol Extra High: establish bounded private remote archive export/reconstruction rehearsal plan, account/usage/90-day cap, credential and independent receipt checks. Ask owner for explicit rehearsal/provisioning approval before action; separate approval before capture start. No production writes or billing changes authorized.
+4. Sol Extra High: retrieval-window outcome comparisons, robust uncertainty-aware priors/forecast learning, holdout replay, no false tick precision or universal coefficient.
+5. Sol High: owner historical intelligence surface (territory/system trends, actual work by type, uncertainty); Sol Extra High: ranked feasible allocation, shared transactional reservations and owner-controlled pilot before automation.
+6. Sol High: separate ordinary-game acceptance of Scout/HUD and Rhino sharing. Do not reopen unrelated completed audit.
+
 ### Dec 28 — confirmed pragmatic assessment release and independent identity candidate
 
 - [PR #769](https://github.com/CMDRWolf258/mongrels-squadron/pull/769) head `ddf98f5bcb03c7b30bf3c875f4828e5e720b1751`; [PR site smoke 52239195905](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/52239195905) and [Chromium 52239195864](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/52239195864) passed, merged `0f3b0ad0546e24689a5c271652b9c05441c892a7`. Initial main refresh failed before jobs (job-level runner context). [#770](https://github.com/CMDRWolf258/mongrels-squadron/pull/770) corrected only the workflow's temporary capability path via RUNNER_TEMP/GITHUB_ENV, merged `ee9329e2ac95ac48ef05a1daab039a0a24a2ed32`; PR and main smoke passed.

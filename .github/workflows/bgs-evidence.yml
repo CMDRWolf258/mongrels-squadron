@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'workers/bgs-evidence/**'
+      - 'workers/bgs-evidence-recovery/**'
+      - 'lib/frontier.js'
       - 'lib/bgs-evidence*.js'
       - 'functions/api/internal/bgs-evidence-capture.js'
       - 'lib/bgs-snapshot-store.js'
@@ -26,3 +28,7 @@ jobs:
         run: node --experimental-default-type=module scripts/test-bgs-evidence.mjs
       - name: Run isolated local Durable Object qualification
         run: node --experimental-default-type=module scripts/test-bgs-evidence-runtime.mjs
+      - name: Actual-work projection and reconciliation
+        run: node --experimental-default-type=module scripts/test-bgs-evidence-activity.mjs
+      - name: Export verification and isolated logical recovery
+        run: node --experimental-default-type=module scripts/test-bgs-evidence-recovery.mjs --runtime
