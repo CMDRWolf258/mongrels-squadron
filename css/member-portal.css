@@ -147,3 +147,16 @@
 .page-member-portal .logistics-opportunity [data-crew-use-source]{white-space:normal;min-height:38px}
 @media(max-width:720px){.page-member-portal .crew-fields,.page-member-portal .crew-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.page-member-portal .crew-fields{grid-template-columns:1fr}}
+
+/* Bounded carrier staging / transport custody planner. */
+.page-member-portal .stage-form,.page-member-portal .stage-timeline{display:grid;gap:12px;min-width:0}
+.page-member-portal .stage-form h3{font-size:.98rem;margin:4px 0 0}
+.page-member-portal .stage-checks{display:grid;gap:9px;border:1px solid var(--line);border-radius:8px;padding:12px}
+.page-member-portal .stage-import,.page-member-portal .stage-card{display:grid;gap:7px;border:1px solid var(--line);border-radius:8px;background:rgba(3,12,17,.65);padding:12px;min-width:0;overflow-wrap:anywhere}
+.page-member-portal .stage-import[hidden]{display:none}
+.page-member-portal .stage-import summary{cursor:pointer;color:#bad8e4;font-size:.8rem}
+.page-member-portal .stage-import ul{max-height:240px;overflow:auto;padding-left:20px;font-size:.78rem;color:var(--muted);margin:8px 0}
+.page-member-portal .stage-card p{margin:0}
+.page-member-portal .stage-card .btn{justify-self:start}
+.page-member-portal .stage-warning{color:#fbbf24}
+.page-member-portal .logistics-opportunity [data-carrier-staging]{white-space:normal;min-height:38px}
