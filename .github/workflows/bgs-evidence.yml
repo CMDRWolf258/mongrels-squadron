@@ -6,9 +6,11 @@ on:
       - 'workers/bgs-evidence-recovery/**'
       - 'workers/bgs-activity-ledger/**'
       - 'workers/bgs-activity-source-bridge/**'
+      - 'workers/bgs-activity-reporting/**'
       - 'workers/activity-store/index.js'
       - 'lib/frontier.js'
       - 'lib/bgs-evidence*.js'
+      - 'lib/scout-activity.js'
       - 'functions/api/internal/bgs-evidence-capture.js'
       - 'lib/bgs-snapshot-store.js'
       - 'scripts/*bgs-evidence*.mjs'
@@ -43,3 +45,5 @@ jobs:
           node --experimental-default-type=module scripts/test-bgs-evidence-retention-preview.mjs
       - name: Activity archive verification and historical outcome preview
         run: node --experimental-default-type=module scripts/test-bgs-evidence-outcomes.mjs --runtime
+      - name: Enrolled Scout reporting pilot and physical source quota
+        run: node --experimental-default-type=module scripts/test-bgs-evidence-reporting.mjs --runtime
