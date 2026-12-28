@@ -231,11 +231,13 @@ function validateSameOrigin(request) {
   return null;
 }
 
-async function readScoutSnapshots(env) {
+async function readScoutSnapshots(env, strict = false) {
   const empty = {version:1,systems:{},conflictHistory:{}};
   if (!env?.DAILY_ORDERS || typeof env.DAILY_ORDERS.get !== 'function') return empty;
   try {
     const stored = await env.DAILY_ORDERS.get(SCOUT_SNAPSHOTS_KEY, {type:'json'});
+    if (strict && stored !== null && (!stored || typeof stored !== 'object' || Array.isArray(stored))) throw new Error('Invalid saved BGS document');
+    if (strict && stored && ['systems','conflictHistory'].some(k=>stored[k]!==undefined && (!stored[k] || typeof stored[k]!=='object' || Array.isArray(stored[k])))) throw new Error('Malformed Scout snapshot map');
     return stored && typeof stored === 'object'
       ? {
           version:1,
@@ -244,30 +246,40 @@ async function readScoutSnapshots(env) {
         }
       : empty;
   } catch (error) {
+    if (strict) throw error;
     console.error('Could not read Mongrel Scout snapshots', error);
     return empty;
   }
 }
 
-async function fetchLive(request) {
+async function fetchLive(request, strict = false) {
   try {
     const url = new URL('/data/live-bgs.json', request.url);
     const response = await fetch(url.toString(), { headers: { Accept: 'application/json' }, cf: { cacheTtl: 0 } });
     if (!response.ok) throw new Error(`live-bgs ${response.status}`);
-    return await response.json();
+    const value = await response.json();
+    if (strict && (!value || !Array.isArray(value.systems) || value.systems.some(row=>!row || typeof row.name!=='string' || !row.name.trim()))) throw new Error('Malformed BGS source');
+    if (strict && new Set(value.systems.map(row=>norm(row.name))).size!==value.systems.length) throw new Error('Duplicate presence rows');
+    return value;
   } catch (error) {
+    if (strict) throw error;
     console.error('Wolf BGS Control could not read live BGS snapshot', error);
     return { systems: [], errors: ['Live BGS snapshot unavailable'], source: 'EliteHub Vault / EDDN' };
   }
 }
 
-async function fetchBoards(request) {
+async function fetchBoards(request, strict = false) {
   try {
     const url = new URL('/data/live-bgs-boards.json', request.url);
     const response = await fetch(url.toString(), { headers: { Accept: 'application/json' }, cf: { cacheTtl: 0 } });
     if (!response.ok) throw new Error(`live-bgs-boards ${response.status}`);
-    return await response.json();
+    const value = await response.json();
+    if (strict && (!value || !value.systems || typeof value.systems!=='object' || Array.isArray(value.systems))) throw new Error('Malformed BGS source');
+    if (strict && Object.entries(value.systems).some(([k,v])=>!v||typeof v!=='object'||Array.isArray(v)||!norm(v.name||k))) throw new Error('Invalid full-board row');
+    if (strict && new Set(Object.entries(value.systems).map(([k,v])=>norm(v.name||k))).size!==Object.keys(value.systems).length) throw new Error('Duplicate full-board rows');
+    return value;
   } catch (error) {
+    if (strict) throw error;
     console.error('Wolf BGS Control could not read full BGS boards', error);
     return { systems: {}, syncOk: false, successfulSystems: 0, requestedSystems: 0, errors: ['Full BGS board snapshot unavailable'] };
   }
@@ -299,7 +311,7 @@ function alertStrategiesForSystem(map, system) {
   return map?.[norm(system)] || [];
 }
 
-async function readControl(env) {
+async function readControl(env, strict = false) {
   const empty = {
     version: 2,
     defaults: { ...DEFAULTS },
@@ -317,7 +329,9 @@ async function readControl(env) {
   if (!env?.DAILY_ORDERS || typeof env.DAILY_ORDERS.get !== 'function') return empty;
   try {
     const stored = await env.DAILY_ORDERS.get(CONTROL_KV_KEY, { type: 'json' });
+    if (strict && stored !== null && (!stored || typeof stored !== 'object' || Array.isArray(stored))) throw new Error('Invalid saved BGS document');
     if (!stored || typeof stored !== 'object') return empty;
+    if (strict && ['defaults','systemDefaults','systemSettings','manualSnapshots'].some(k=>stored[k]!==undefined && (!stored[k] || typeof stored[k]!=='object' || Array.isArray(stored[k])))) throw new Error('Malformed BGS control policy');
     const normalizedSystemDefaults = normalizeSystemDefaults(stored.systemDefaults);
     return {
       version: 2,
@@ -334,12 +348,56 @@ async function readControl(env) {
       conflictPairDayOverrides: normalizeConflictPairDayOverrides(stored.conflictPairDayOverrides),
     };
   } catch (error) {
+    if (strict) throw error;
     console.error('Could not read Wolf BGS Control state', error);
     return empty;
   }
 }
 
-function buildPayload(live, boards, control, session, scoutState = {systems:{}}) {
+// Read-only sibling for headless evaluation; never call onRequestGet from a planner.
+export async function readWolfBgsPlanningBoard(request, env, session, now) {
+  if (!env?.DAILY_ORDERS || typeof env.DAILY_ORDERS.get !== 'function') throw new Error('BGS storage unavailable');
+  const [live, boards, control, scoutState] = await Promise.all([
+    fetchLive(request, true), fetchBoards(request, true), readControl(env, true), readScoutSnapshots(env, true),
+  ]);
+  const payload = buildPayload(live, boards, control, session, scoutState, now);
+  const presenceByName = boardMap(live.systems);
+  const externalByName = boardMap(boards.systems);
+  const scoutByName = boardMap(scoutState.systems);
+  const compareStates=(f,listKey,textKey)=>[...new Set([
+    ...factionStateArray(f,listKey,textKey),...String(f?.[textKey]||'').split(','),
+  ].map(norm).filter(x=>x&&x!=='none'))].sort();
+  const signature = factions => JSON.stringify(factions.map(f=>({
+    name:norm(f.name), influence:f.influence,
+    active:compareStates(f,'activeStates','state'),
+    pending:compareStates(f,'pendingStates','pending'),
+    recovering:compareStates(f,'recoveringStates','recovering'),
+  })).sort((a,b)=>a.name.localeCompare(b.name)));
+  for (const system of payload.systems) {
+    const key=norm(system.name), presence=presenceByName.get(key), external=externalByName.get(key), scout=scoutByName.get(key);
+    const externalRows=normalizeExternalFactions(external?.factions);
+    const scoutTime=normalizeSourceTime(scout?.updatedAt);
+    const scoutRows=normalizeScoutFactions(scout?.factions,scoutTime);
+    const sameTimeBoards=Boolean(scoutTime && externalRows.length && scoutRows.length &&
+      externalRows.every(f=>f.updatedAt===scoutTime));
+    const sameTimeDisagreement=sameTimeBoards && signature(externalRows)!==signature(scoutRows);
+    const source=system.activeSnapshotSource;
+    // A controller from a fallback source is not authoritative for this planning board.
+    const controllerObservedAt=source==='scout' && scout?.systemFaction?.name
+      ? scoutTime : (source==='external' && presence?.control ? normalizeSourceTime(presence.sourceUpdated) : null);
+    const sameTimeControllerDisagreement=Boolean(scoutTime && scout?.systemFaction?.name && presence?.control &&
+      scoutTime===normalizeSourceTime(presence.sourceUpdated) && norm(scout.systemFaction.name)!==norm(presence.control));
+    const rawFactions=source==='scout'?scout?.factions:source==='external'?external?.factions:null;
+    const declaredCount=source==='external'?external?.factionCount:null;
+    const rowCountConsistent=Array.isArray(rawFactions) && rawFactions.length===system.factions.length &&
+      (declaredCount==null || Number(declaredCount)===rawFactions.length);
+    system.planningEvidence={sameTimeDisagreement:sameTimeDisagreement||sameTimeControllerDisagreement,controllerObservedAt,rowCountConsistent};
+  }
+  return {...payload,planningSource:{presenceSyncOk:live.syncOk===true,boardSyncOk:boards.syncOk===true,
+    presenceGeneratedAt:live.generatedAt||null,boardGeneratedAt:boards.generatedAt||null}};
+}
+
+function buildPayload(live, boards, control, session, scoutState = {systems:{}}, evaluationTime = null) {
   const sourceRows = Array.isArray(live?.systems) ? live.systems : [];
   const boardsBySystem = boardMap(boards?.systems);
   const scoutsBySystem = boardMap(scoutState?.systems);
@@ -364,7 +422,7 @@ function buildPayload(live, boards, control, session, scoutState = {systems:{}})
   }
 
   const systems = [...rowsBySystem.values()]
-    .map(row => buildSystem(row, boardsBySystem.get(norm(row.name)) || null, control, scoutsBySystem.get(norm(row.name)) || null, new Date()))
+    .map(row => buildSystem(row, boardsBySystem.get(norm(row.name)) || null, control, scoutsBySystem.get(norm(row.name)) || null, evaluationTime || new Date()))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const sourceAges = systems.map(s => ageHours(s.sourceUpdated)).filter(Number.isFinite);
