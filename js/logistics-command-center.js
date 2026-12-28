@@ -38,7 +38,7 @@
         const funding=j.fundingMode==='none'?'Volunteer hauling':j.fundingMode==='member'?'Member-funded post':
           j.fundingMode==='squad'?(j.fundingApprovalStatus==='pending'?'Squad funding pending':j.fundingApprovalStatus==='rejected'?'Squad funding rejected':j.fundingApprovalStatus==='approved'?'Squad funding approved':'Funding unconfirmed'):'Funding unconfirmed';
         return {title:clean(j.title)||'Construction request',meta:compact([clean(j.commodity)||'Any construction cargo',funding]),place:location(j.system,j.buildName),
-          lines:[line('Posted by',clean(j.postingCommander)||clean(j.postingOwnerName))],updatedAt:j.updatedAt,plan,rank,
+          lines:[line('Posted by',clean(j.postingCommander)||clean(j.postingOwnerName))],updatedAt:j.updatedAt,plan,rank,crewCommodity:clean(j.commodity),crewStage:'construction_delivery',
           search:[j.system,j.buildName,j.commodity,j.postingCommander,j.postingOwnerName]};
       }).sort((a,b)=>a.rank-b.rank||dateOrder(a,b));
     }
@@ -50,7 +50,7 @@
           meta:compact([p.priority==='urgent'?'Urgent':null,p.official?'Squad carrier post':null,title(p.status),clean(p.commodity)]),
           place:[clean(p.currentSystem),clean(p.destination)].filter(Boolean).join(' → '),
           lines:[line('Request',clean(p.purpose)),line('Carrier',clean(p.carrierCallsign)),line('Departure',departure===null?'Not posted':new Date(departure).toISOString().slice(0,16).replace('T',' ')+' UTC'),line('ETA',eta===null?null:new Date(eta).toISOString().slice(0,16).replace('T',' ')+' UTC')],
-          updatedAt:p.updatedAt,plan:cargo?PLANNER().carrier(p):null,cargo,urgent:p.priority==='urgent',departure,
+          updatedAt:p.updatedAt,plan:cargo?PLANNER().carrier(p):null,crewCommodity:clean(p.commodity),crewStage:p.activityType==='loading'?'carrier_loading':p.activityType==='unloading'?'carrier_unloading':p.activityType==='refuel_tritium'?'carrier_refuel':'carrier_cargo',cargo,urgent:p.priority==='urgent',departure,
           search:[p.carrierCallsign,p.carrierCommander,p.ownerName,p.destination,p.currentSystem,p.commodity,p.purpose]};
       }).sort((a,b)=>Number(b.cargo)-Number(a.cargo)||Number(b.urgent)-Number(a.urgent)||
         (a.departure??Infinity)-(b.departure??Infinity)||dateOrder(a,b));
@@ -108,6 +108,14 @@
         if(timestamp(row.updatedAt)!==null)time.title=new Date(timestamp(row.updatedAt)).toISOString();
         card.append(time);
         if(row.plan)planner.append(card,row.plan);
+        if(globalThis.MongrelCrewPlanner&&row.crewStage&&whole(row.plan?.remaining)&&row.plan.remaining>0){
+          const button=element('button','btn btn-ghost','Plan crew loads');button.type='button';button.dataset.crewUseSource=key;
+          button.addEventListener('click',()=>globalThis.MongrelCrewPlanner.useSource({
+            kind:key,stage:row.crewStage,target:row.plan.remaining,title:compact([row.title,row.crewCommodity]),place:row.place,
+            note:compact([row.plan.source,row.plan.caution]),snapshot:'Board snapshot · post updated '+boardTime(row.updatedAt)
+          }));
+          card.append(button);
+        }
         list.append(card);
       });
       more.hidden=limit>=rows.length;more.textContent='Show '+Math.min(4,Math.max(0,rows.length-limit))+' more';
@@ -127,6 +135,7 @@
       },
       clear(key){
         if(!KEYS.includes(key))return;
+        globalThis.MongrelCrewPlanner?.invalidate(key);
         datasets.delete(key);limits.delete(key);
         const list=pick(key,'[data-logistics-list]'),more=pick(key,'[data-logistics-more]'),stamp=pick(key,'[data-logistics-checked]');
         list.replaceChildren();more.hidden=true;stamp.textContent='Board not confirmed';stamp.removeAttribute('title');
