@@ -60,18 +60,16 @@
     return {candidates:candidates.filter(r=>{if(names.get(key(r.system)+'|'+key(r.station))>1){exclude('Conflicting port IDs');return false;}return true;}),
       reasons,duplicateRows:payload.results.length-byId.size-(reasons['Missing market ID']||0),returned:payload.results.length};
   }
-  function allocate(candidates,rawTarget,rawHold,mode='price'){
+  function materialize(candidates,rawTarget,rawHold,allocation,mode='integrated'){
     const target=integer(rawTarget,1,MAX_TARGET),hold=integer(rawHold,1,MAX_HOLD);
-    if(target===null||!Array.isArray(candidates)||candidates.length>MAX_RESULTS||!Object.hasOwn(MODES,mode))return null;
+    if(target===null||!Array.isArray(candidates)||candidates.length>MAX_RESULTS||!Array.isArray(allocation)||allocation.length>MAX_RESULTS)return null;
     if(candidates.some(r=>!r?.id||!whole(r.supply,1,Number.MAX_SAFE_INTEGER)||!whole(r.price,1,MAX_PRICE)||!number(r.distance)||!Number.isFinite(r.stamp))||
       new Set(candidates.map(r=>r.id)).size!==candidates.length)return null;
-    const order={price:(a,b)=>a.price-b.price,distance:(a,b)=>a.distance-b.distance,markets:(a,b)=>b.supply-a.supply,freshness:(a,b)=>b.stamp-a.stamp}[mode];
-    const ranked=[...candidates].sort((a,b)=>order(a,b)||a.price-b.price||a.distance-b.distance||b.stamp-a.stamp||a.id.localeCompare(b.id));
-    let remaining=target,cost=0n;const purchases=[];
-    for(const row of ranked){
-      if(!remaining)break;
-      const tons=Math.min(remaining,row.supply),subtotal=BigInt(tons)*BigInt(row.price);
-      cost+=subtotal;remaining-=tons;
+    const byId=new Map(candidates.map(r=>[r.id,r])),seen=new Set(),purchases=[];let remaining=target,cost=0n;
+    for(const item of allocation){
+      const row=byId.get(item?.id),tons=item?.tons;
+      if(!row||seen.has(row.id)||!whole(tons,1,Math.min(row.supply,remaining)))return null;
+      seen.add(row.id);const subtotal=BigInt(tons)*BigInt(row.price);cost+=subtotal;remaining-=tons;
       purchases.push({...row,tons,subtotal,pickups:hold===null?null:Math.ceil(tons/hold)});
     }
     const assigned=target-remaining;
@@ -79,17 +77,45 @@
       farthest:purchases.length?Math.max(...purchases.map(r=>r.distance)):null,
       minLoads:hold===null?null:Math.ceil(assigned/hold),stationPickups:hold===null?null:purchases.reduce((n,r)=>n+r.pickups,0)};
   }
+  function allocate(candidates,rawTarget,rawHold,mode='price'){
+    const target=integer(rawTarget,1,MAX_TARGET);
+    if(target===null||!Array.isArray(candidates)||candidates.length>MAX_RESULTS||!Object.hasOwn(MODES,mode))return null;
+    if(candidates.some(r=>!r?.id||!whole(r.supply,1,Number.MAX_SAFE_INTEGER)||!whole(r.price,1,MAX_PRICE)||!number(r.distance)||!Number.isFinite(r.stamp)))return null;
+    const order={price:(a,b)=>a.price-b.price,distance:(a,b)=>a.distance-b.distance,markets:(a,b)=>b.supply-a.supply,freshness:(a,b)=>b.stamp-a.stamp}[mode];
+    const ranked=[...candidates].sort((a,b)=>order(a,b)||a.price-b.price||a.distance-b.distance||b.stamp-a.stamp||a.id.localeCompare(b.id));
+    let remaining=target;const allocation=[];
+    for(const row of ranked){if(!remaining)break;const tons=Math.min(remaining,row.supply);remaining-=tons;allocation.push({id:row.id,tons});}
+    return materialize(candidates,target,rawHold,allocation,mode);
+  }
+
 
   function connect(root){
     if(!root)return null;
     const $=s=>root.querySelector(s),target=$('[data-sourcing-target]'),hold=$('[data-sourcing-hold]'),pad=$('[data-sourcing-pad]'),strategy=$('[data-sourcing-strategy]'),
       info=$('[data-sourcing-info]'),scope=$('[data-sourcing-scope]'),markets=$('[data-sourcing-markets]'),comparison=$('[data-sourcing-comparison]'),
       metrics=$('[data-sourcing-metrics]'),purchases=$('[data-sourcing-purchases]'),status=$('[data-sourcing-status]'),copy=$('[data-sourcing-copy]'),stageButton=$('[data-sourcing-stage]'),copyStatus=$('[data-sourcing-copy-status]');
-    const route=globalThis.MongrelLogisticsRoutes?.connect($('[data-route-planner]'));
-    let payload=null,previousKey='',wing=null,excluded=new Set(),plan=null;
+    let payload=null,previousKey='',wing=null,excluded=new Set(),plan=null,override=null;
+    const route=globalThis.MongrelLogisticsRoutes?.connect($('[data-route-planner]'),()=>{const wasApplied=Boolean(override);resetIntegrated('Route settings changed. Compare again.');if(wasApplied)renderPlan();});
+    const optimizer=globalThis.MongrelIntegratedLogistics?.connect($('[data-integrated-planner]'),integratedInput,applyIntegrated,()=>{if(override){override=null;renderPlan();}});
+    function resetIntegrated(message){override=null;optimizer?.invalidate(message);}
+    function integratedInput(now=Date.now()){
+      const prepared=current(now);
+      if(!prepared||!route)return null;
+      return {candidates:prepared.candidates.filter(row=>!excluded.has(row.id)),target:target.value,hold:hold.value,settings:route.settings()};
+    }
+    function applyIntegrated(option,settings,input){
+      if(!route||option.within!==true)return false;
+      const allocation=option.plan.purchases.map(r=>({id:r.id,tons:r.tons}));
+      const checked=materialize(input.candidates,input.target,input.hold,allocation);
+      if(!checked||checked.assigned!==option.plan.assigned||checked.cost!==option.plan.cost)return false;
+      route.adopt(settings,option.route.hub.id);
+      override={allocation,premium:option.premium,signature:globalThis.MongrelIntegratedLogistics.fingerprint({...input,settings:route.settings()})};
+      renderPlan();
+      return Boolean(override);
+    }
     const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
     function clear(){
-      route?.clear();payload=null;plan=null;root.hidden=true;metrics.replaceChildren();purchases.replaceChildren();comparison.replaceChildren();markets.replaceChildren();copy.hidden=true;if(stageButton)stageButton.hidden=true;copyStatus.textContent='';
+      route?.clear();optimizer?.clear();override=null;payload=null;plan=null;root.hidden=true;metrics.replaceChildren();purchases.replaceChildren();comparison.replaceChildren();markets.replaceChildren();copy.hidden=true;if(stageButton)stageButton.hidden=true;copyStatus.textContent='';
     }
     function set(next){
       if(!validPayload(next)){clear();return;}
@@ -103,7 +129,7 @@
         }
         else wing=null;
       }
-      previousKey=k;payload=next;excluded=new Set();root.hidden=false;
+      previousKey=k;payload=next;excluded=new Set();resetIntegrated('New market snapshot. Compare again.');root.hidden=false;
       if(next.query.minPad&&Number(pad.value)<next.query.minPad)pad.value=String(next.query.minPad);
       for(const opt of pad.options)opt.disabled=opt.value!==''&&Number(opt.value)<next.query.minPad;
       const limited=next.partial||next.cached||next.results.length>=next.query.limit;
@@ -124,7 +150,7 @@
         const label=el('label','sourcing-choice'),check=el('input','');check.type='checkbox';check.checked=!excluded.has(row.id);
         check.setAttribute('aria-label','Include '+row.station+' in '+row.system);
         const text=el('span','');text.append(el('strong','',row.station+' · '+row.system),el('small','sourcing-muted',fmt(row.supply)+' t · '+fmt(row.price)+' Cr/t · '+ly(row.distance)+' ly · '+padName(row.pad)+' pad · '+ageText(row.age)+' old'));
-        check.addEventListener('change',()=>{if(check.checked)excluded.delete(row.id);else excluded.add(row.id);renderPlan();});
+        check.addEventListener('change',()=>{if(check.checked)excluded.delete(row.id);else excluded.add(row.id);resetIntegrated('Market selection changed. Compare again.');renderPlan();});
         label.append(check,text);markets.append(label);
       }
     }
@@ -143,18 +169,24 @@
       if(integer(target.value,1,MAX_TARGET)===null){status.textContent='Enter the remaining commodity tonnage to acquire.';return;}
       if(hold.value.trim()&&integer(hold.value,1,MAX_HOLD)===null){status.textContent='Enter a valid available cargo hold or leave it blank.';return;}
       const selected=prepared.candidates.filter(row=>!excluded.has(row.id));
-      plan=allocate(selected,target.value,hold.value,strategy.value);
+      let invalidated=false;
+      if(override){
+        const input={candidates:selected,target:target.value,hold:hold.value,settings:route.settings()};
+        if(globalThis.MongrelIntegratedLogistics.fingerprint(input)===override.signature)plan=materialize(selected,target.value,hold.value,override.allocation);
+        if(!plan){invalidated=true;resetIntegrated('Market eligibility changed since adoption. Select a fresh integrated plan before copying or staging.');}
+      }
+      if(!plan)plan=allocate(selected,target.value,hold.value,strategy.value);
       if(!plan){status.textContent='No valid proposal.';return;}
       const metric=(title,value,warn=false)=>{const node=el('div',warn?'sourcing-metric sourcing-warning':'sourcing-metric');node.append(el('span','',title),el('strong','',value));metrics.append(node);};
       metric('Target',fmt(plan.target)+' t');metric('Proposed',fmt(plan.assigned)+' t');metric('Unallocated',fmt(plan.remaining)+' t',plan.remaining>0);
       metric('Purchase cost',plan.assigned?fmt(plan.cost)+' Cr':'—');metric('Source markets',fmt(plan.markets));
       metric('Minimum cargo loads',plan.minLoads===null?'—':fmt(plan.minLoads));
       for(const [mode,label] of Object.entries(MODES)){
-        const alt=allocate(selected,target.value,hold.value,mode),button=el('button','sourcing-alternative'+(mode===strategy.value?' is-selected':''));
-        button.type='button';button.setAttribute('aria-pressed',String(mode===strategy.value));
+        const alt=allocate(selected,target.value,hold.value,mode),button=el('button','sourcing-alternative'+(!override&&mode===strategy.value?' is-selected':''));
+        button.type='button';button.setAttribute('aria-pressed',String(!override&&mode===strategy.value));
         button.append(el('strong','',label),el('span','',alt.assigned?fmt(alt.cost)+' Cr · '+alt.markets+' market(s)':'No allocation'),
           el('small','sourcing-muted',(alt.farthest===null?'No distance':ly(alt.farthest)+' ly farthest')+' · '+fmt(alt.remaining)+' t short'));
-        button.addEventListener('click',()=>{strategy.value=mode;renderPlan();strategy.focus();});comparison.append(button);
+        button.addEventListener('click',()=>{strategy.value=mode;resetIntegrated('Manual purchase approach selected. Compare again if needed.');renderPlan();strategy.focus();});comparison.append(button);
       }
       for(const [i,row] of plan.purchases.entries()){
         const card=el('article','sourcing-purchase'),head=el('div','sourcing-purchase-head');
@@ -168,20 +200,22 @@
       const stamp=new Date(now).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
       status.textContent=(plan.remaining?'Selected eligible markets leave '+fmt(plan.remaining)+' t unallocated.':'Reported supply covers the target in this proposal.')+
         ' Calculated '+stamp+' · '+selected.length+' selected eligible markets.'+(plan.stationPickups===null?'':' Separate-market pickups: '+plan.stationPickups+'.')+
-        ' Observed stock is not reserved; check availability before travel.';
+         (override?' Integrated budget/route proposal applied ('+(override.premium>0n?'+':'')+fmt(override.premium)+' Cr vs. cheapest).':'')+(invalidated?' Prior integrated allocation expired; review the manual fallback before using it.':'')+' Observed stock is not reserved; check availability before travel.';
       route?.set(plan);copy.hidden=!plan.purchases.length;
       if(stageButton){stageButton.hidden=!stagingLink();if(plan.purchases.length&&stageButton.hidden)status.textContent+=' Use the copied proposal for manual staging if this handoff exceeds 20 markets or its size limit.';}
+      return !invalidated;
     }
-    [target,hold].forEach(node=>node.addEventListener('input',()=>renderPlan()));
-    strategy.addEventListener('change',()=>renderPlan());pad.addEventListener('change',()=>{renderMarkets();renderPlan();});
-    $('[data-sourcing-recalculate]').addEventListener('click',()=>{renderMarkets();renderPlan();});
-    stageButton?.addEventListener('click',()=>{renderMarkets();renderPlan();const link=stagingLink();if(link)location.assign(link);});
+    [target,hold].forEach(node=>node.addEventListener('input',()=>{resetIntegrated('Target or hold changed. Compare again.');renderPlan();}));
+    strategy.addEventListener('change',()=>{resetIntegrated('Manual purchase approach selected. Compare again.');renderPlan();});pad.addEventListener('change',()=>{resetIntegrated('Pad selection changed. Compare again.');renderMarkets();renderPlan();});
+    $('[data-sourcing-recalculate]').addEventListener('click',()=>{optimizer?.invalidate('Snapshot recalculated. Compare again to update alternatives.');renderMarkets();renderPlan();});
+    stageButton?.addEventListener('click',()=>{renderMarkets();if(!renderPlan())return;const link=stagingLink();if(link)location.assign(link);});
     copy.addEventListener('click',async()=>{
-      renderMarkets();renderPlan();
+      renderMarkets();if(!renderPlan())return;
       if(!plan?.purchases.length)return;
-      const lines=['Commodity sourcing proposal — '+payload.query.commodity+' near '+payload.query.referenceSystem,MODES[plan.mode],
+      const lines=['Commodity sourcing proposal — '+payload.query.commodity+' near '+payload.query.referenceSystem,MODES[plan.mode]||'Integrated budget / route comparison',
         'Snapshot fetched '+payload.fetchedAt+'; '+(payload.cached?'cache fallback':payload.partial?'partial results':'returned results only')+'. Verify stock, price and missions in game.',
         fmt(plan.assigned)+' / '+fmt(plan.target)+' t proposed; '+fmt(plan.remaining)+' t short; '+fmt(plan.cost)+' Cr estimated.'];
+      if(override)lines.push('Premium above cheapest reported allocation: '+fmt(override.premium)+' Cr. Route effort is geometric only.');
       for(const row of plan.purchases)lines.push(row.station+' / '+row.system+': '+fmt(row.tons)+' t at '+fmt(row.price)+' Cr/t · observed '+new Date(row.stamp).toISOString()+' · '+ly(row.distance)+' ly from reference.');
       lines.push('Priority order only, not a plotted route. No purchases or stock reservations recorded.');
       try{await navigator.clipboard.writeText(lines.join('\n'));copyStatus.textContent='Proposal copied.';}
@@ -189,5 +223,5 @@
     });
     clear();return {clear,set,prepareWing:value=>{wing=value;}};
   }
-  globalThis.MongrelCommoditySourcing=Object.freeze({validPayload,prepare,allocate,connect});
+  globalThis.MongrelCommoditySourcing=Object.freeze({validPayload,prepare,allocate,materialize,connect});
 })();

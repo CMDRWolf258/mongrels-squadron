@@ -13,3 +13,8 @@
 .route-option.is-selected{border-color:#72b8ff;background:rgba(75,145,220,.16)}
 .route-option:focus-visible{outline:2px solid #72b8ff;outline-offset:2px}
 .route-option small{font-size:.85rem}
+
+.integrated-workspace{display:grid;gap:.65rem;min-width:0;padding:.8rem;border:1px solid var(--border,#344458);border-radius:8px;background:rgba(90,130,175,.055)}
+.integrated-workspace .route-field{max-width:25rem}
+.integrated-option{cursor:default;align-content:start}
+.integrated-option button{justify-self:start;max-width:100%;white-space:normal;margin-top:.35rem}
