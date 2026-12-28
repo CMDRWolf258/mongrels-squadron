@@ -144,7 +144,7 @@ query MongrelsSchema {
             ofType {
               kind
               name
-              ofType { kind name }
+              ofType { kind name ofType { kind name } }
             }
           }
         }
@@ -157,7 +157,7 @@ query MongrelsSchema {
             ofType {
               kind
               name
-              ofType { kind name }
+              ofType { kind name ofType { kind name } }
             }
           }
         }
@@ -199,6 +199,54 @@ class Schema:
 
     def kind(self, type_name: str | None) -> str | None:
         return self.types.get(type_name or "", {}).get("kind")
+
+
+def board_metadata_capabilities(schema: Schema) -> dict[str, Any]:
+    """Reuse the existing authorized introspection, no second schema request.
+
+    Only exact fields are considered, not similar timestamp/address names.
+    This is a query capability hint, NOT proof of runtime field semantics.
+    """
+    def field_type(owner: str | None, name: str, *, list_field: bool = False) -> str | None:
+        field = schema.field(owner or "", name)
+        ref = field.get("type") if field else None
+        if is_list_ref(ref) != list_field:
+            return None
+        return unwrap_type(ref)[0]
+
+    def scalar(owner: str | None, name: str, accepted: set[str] | None = None) -> bool:
+        t = field_type(owner, name)
+        return schema.kind(t) == "SCALAR" and (accepted is None or t in accepted)
+
+    connection = field_type(schema.query_type, "factionStates")
+    node = field_type(connection, "nodes", list_field=True)
+    system = field_type(node, "system")
+    page = field_type(connection, "pageInfo")
+    available = {
+        "totalCount": scalar(connection, "totalCount", {"Int"}),
+        "pageInfo.hasNextPage": scalar(page, "hasNextPage", {"Boolean"}),
+        "system.id": scalar(system, "id"),
+        "system.name": scalar(system, "name", {"String"}),
+        "system.systemAddress": scalar(system, "systemAddress"),
+        "system.factionsObservedAt": scalar(system, "factionsObservedAt"),
+    }
+    completeness = available["totalCount"] and available["pageInfo.hasNextPage"]
+    return {"contract": "vault-board-schema-v1", "available": available,
+            "mode": "enhanced" if all(available.values()) else "connection" if completeness else "legacy"}
+
+
+def write_board_schema_hint(schema: Schema, generation: str) -> None:
+    # Only this small projection enters the same CI job's temporary file.
+    # Never publish raw introspection, credentials or stale capability hints.
+    path = os.getenv("BGS_VAULT_CAPABILITY_FILE")
+    if not path:
+        return
+    try:
+        hint = {**board_metadata_capabilities(schema), "presenceGeneratedAt": generation}
+        Path(path).write_text(json.dumps(hint, sort_keys=True), encoding="utf-8")
+        print("VAULT BOARD SCHEMA: " + json.dumps(hint, sort_keys=True), flush=True)
+    except Exception:
+        print("VAULT BOARD SCHEMA: capability hint unavailable; safe existing fallback retained", flush=True)
 
 
 def find_faction_query(schema: Schema) -> tuple[str, str]:
@@ -629,6 +677,7 @@ def main() -> int:
         "systems": refreshed,
     }
     LIVE_PATH.write_text(json.dumps(output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_board_schema_hint(schema, now_iso)
     print(f"WROTE {active_count} active systems + {former_count} former presences", flush=True)
     return 0
 

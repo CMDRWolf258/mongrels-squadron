@@ -35,7 +35,7 @@ export async function onRequest({request,env}) {
       system:row.system,identity:row.identity,status:row.status,publishable:false,
       priority:row.policy.priority,queueSelected:row.policy.queueSelected,
       observation:row.observation,blockedReasons:row.blockedReasons,reviewReasons:row.reviewReasons,
-      findings:row.findings,referenceTaskCount:row.referenceTasks.length,
+      findings:row.findings,referenceTaskCount:row.referenceTasks.length,estimate:row.estimate,
     }));
     return reply({ok:true,...decision,view,systems,savedPolicyEvidence:{
       controlUpdatedAt:board.globalUpdatedAt,systemDefaultsUpdatedAt:board.systemDefaultsUpdatedAt,

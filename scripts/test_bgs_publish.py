@@ -146,6 +146,69 @@ class BoardObservationTests(unittest.TestCase):
             self.assertTrue(e.metadata_schema_error(failure.exception))
 
 
+class SchemaHintTests(unittest.TestCase):
+    def schema(self, missing=()):
+        from update_bgs import Schema
+        def field(name, target, kind="SCALAR", list_field=False):
+            typ={"name":target,"kind":kind}
+            if list_field:
+                typ={"name":None,"kind":"NON_NULL","ofType":{"name":None,"kind":"LIST","ofType":{"name":None,"kind":"NON_NULL","ofType":typ}}}
+            return {"name":name,"type":typ}
+        fields={
+            "Query":[field("factionStates","FactionStatesConnection","OBJECT")],
+            "FactionStatesConnection":[field("nodes","FactionState","OBJECT",True),field("totalCount","Int"),field("pageInfo","PageInfo","OBJECT")],
+            "FactionState":[field("system","System","OBJECT")],
+            "System":[field("id","UUID"),field("name","String"),field("systemAddress","BigInt"),field("factionsObservedAt","Datetime")],
+            "PageInfo":[field("hasNextPage","Boolean")],
+        }
+        for name in missing:
+            for k in fields:
+                fields[k]=[f for f in fields[k] if f["name"]!=name]
+        return Schema({"__schema":{"queryType":{"name":"Query"},"types":[{"name":name,"kind":"OBJECT","fields":v} for name,v in fields.items()]+[{"name":s,"kind":"SCALAR"} for s in ["UUID","String","BigInt","Datetime","Int","Boolean"]]}})
+
+    def test_schema_discovery_modes_and_exact_names(self):
+        from update_bgs import board_metadata_capabilities
+        full=board_metadata_capabilities(self.schema())
+        self.assertEqual(full["mode"],"enhanced")
+        self.assertTrue(all(full["available"].values()))
+        partial=board_metadata_capabilities(self.schema(["factionsObservedAt"]))
+        self.assertEqual(partial["mode"],"connection")
+        self.assertFalse(partial["available"]["system.factionsObservedAt"])
+        self.assertEqual(board_metadata_capabilities(self.schema(["hasNextPage"]))["mode"],"legacy")
+        self.assertEqual(board_metadata_capabilities(self.schema(["system"]))["mode"],"connection")
+
+    def test_capability_hint_bound_to_same_presence_generation(self):
+        import tempfile,os
+        from pathlib import Path
+        from update_bgs import write_board_schema_hint
+        from enrich_bgs_boards import schema_hint_mode,build_board_query
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{"BGS_VAULT_CAPABILITY_FILE":str(Path(d)/"hint.json")}):
+            generation="2026-12-27T18:00:00Z"
+            write_board_schema_hint(self.schema(["factionsObservedAt"]),generation)
+            self.assertEqual(schema_hint_mode({"generatedAt":generation,"syncOk":True}),"connection")
+            self.assertEqual(schema_hint_mode({"generatedAt":generation,"syncOk":False}),"probe")
+            self.assertEqual(schema_hint_mode({"generatedAt":"2026-12-27T19:00:00Z","syncOk":True}),"probe")
+            item={"name":"Fixture","systemId":"00000000-0000-4000-8000-000000000001"}
+            query,_=build_board_query([item],"connection")
+            self.assertIn("totalCount pageInfo",query)
+            self.assertNotIn("factionsObservedAt",query)
+            self.assertNotIn("systemAddress",query)
+
+    def test_connection_only_retains_coverage_without_qualifying_clock(self):
+        import enrich_bgs_boards as e
+        item={"name":"Fixture","systemId":"00000000-0000-4000-8000-000000000001"}
+        nodes=[{"faction":{"name":"One"},"influence":0.4,"activeStates":[],"pendingStates":[],"recoveringStates":[],"updatedAt":"2026-12-27T18:00:00"}]
+        with patch.object(e,"BOARD_METADATA_MODE","connection"),patch.object(e,"gql",return_value={"b0":{"nodes":nodes,"totalCount":1,"pageInfo":{"hasNextPage":False}}}) as call:
+            board=e.fetch_board_batch([item])["fixture"]
+            self.assertEqual(call.call_count,1)
+            proof=board["observationEvidence"]
+            self.assertTrue(proof["connectionComplete"])
+            self.assertEqual(proof["reason"],"schema-partial")
+            self.assertEqual(proof["status"],"held")
+            self.assertIsNone(board["systemAddress"])
+            self.assertIsNone(board["factionsObservedAt"])
+
+
 class RefreshStatisticsTests(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 12, 8, 18, tzinfo=timezone.utc)

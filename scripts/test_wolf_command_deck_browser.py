@@ -74,8 +74,16 @@ def assessment_fixture(view="summary"):
         tasks=[{"referenceId":"synthetic-only"+name,"kind":"mission-inf","faction":MONGREL,
                 "amount":33,"unit":"mission-inf-pips","optional":False,
                 "reason":["Synthetic workload"],"stop":["Review after next observation"],"preferences":[]}] if status=="reference" else []
-        return {"system":name,"identity":name.lower(),"status":status,"publishable":False,
-            "priority":priority,"queueSelected":status=="reference","observation":deepcopy(observation),
+        estimate=None
+        obs=deepcopy(observation)
+        if status=="estimated":
+            obs.update(reportedAt=None,latestAt=None,clockBasis="legacy-materialized-revision",controllerObservedAt=None,revisionAt="2026-12-27T17:00:00")
+            estimate={"basis":"legacy-materialized-board","confidence":"limited","decision":"limited-support","publishable":False,"calibrationEligible":False,"tickConfirmed":False,
+                "retrievedAt":"2026-12-27T20:00:00Z","completeness":"likely-complete-sum-and-roster","newestRevisionRangeHours":{"min":1,"max":18},"reasons":[],
+                "action":{"kind":"mission-inf","faction":MONGREL,"amount":5,"unit":"mission-inf-pips","scope":"system-total-once","requiresCurrentBoardCheck":True,
+                    "rationale":"Synthetic estimate","stop":"Check current board; do not repeat without new information."}}
+        return {"system":name,"identity":name.lower(),"status":status,"publishable":False,"estimate":estimate,
+            "priority":priority,"queueSelected":status in ("reference","estimated"),"observation":obs,
             "findings":findings or [],"blockedReasons":[{"code":x} for x in blocked or []],
             "reviewReasons":[{"code":x} for x in review or []],"referenceTaskCount":len(tasks),
             **({"policy":{"priority":priority,"queueSelected":status=="reference","targetMin":40,"targetMax":50,
@@ -88,13 +96,13 @@ def assessment_fixture(view="summary"):
         row("Synthetic Watch","blocked","critical",[{"code":"conflict-phase","faction":MONGREL,"active":["war"],"pending":[]}],["conflict-specific-planner-required","stale-or-outside-work-cycle"]),
         row("Synthetic Port","no-work" if view=="summary" else "reference"),
         row("Synthetic <img src=x onerror=alert(1)>","review","high",review=["asset-ownership-or-service-unverified"]),
-    ]+[row("Remote system %02d"%i,"review" if i%2 else "blocked",review=["not-selected-for-routine-queue"] if i%2 else [],blocked=["incomplete-board"] if not i%2 else []) for i in range(25)]
+    ]+[row("Remote system %02d"%i,"estimated" if i==0 else "review" if i%2 else "blocked",review=["not-selected-for-routine-queue"] if i%2 else [],blocked=["provider-observation-unqualified"] if i==0 else ["incomplete-board"] if not i%2 else []) for i in range(25)]
     totals=Counter(r["status"] for r in records)
-    return {"ok":True,"version":1,"mode":"read-only-reference","publishable":False,"view":view,"asOf":as_of,
+    return {"ok":True,"version":2,"mode":"read-only-reference","publishable":False,"view":view,"asOf":as_of,
         "savedPolicyEvidence":{"atomicRevision":False},"sourceStatus":{"presenceSyncOk":True,"boardSyncOk":False,
             "presenceGeneratedAt":"2026-12-27T20:00:00Z","boardGeneratedAt":"2026-12-27T20:00:00Z"},
-        "summary":{"evaluated":len(records),**{k:totals[k] for k in ("blocked","review","reference","no-work")},
-            "referenceTasks":sum(r["referenceTaskCount"] for r in records)},"systems":records}
+        "summary":{"evaluated":len(records),**{k:totals[k] for k in ("blocked","review","estimated","reference","no-work")},
+            "referenceTasks":sum(r["referenceTaskCount"] for r in records),"estimatedTasks":sum(bool((r.get("estimate") or {}).get("action")) for r in records)},"systems":records}
 
 class Scenario:
     def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False,allow_wolf_writes=False,archive_failures=0):
@@ -500,6 +508,13 @@ def verify_assessment(browser,url,out):
         assert s.assessment_views==["summary"]
         s.act("[data-wa-next]");expect(p.locator("[data-wa-page]")).to_have_text("Page 2 / 3")
         s.act("[data-wa-filter=reference]");expect(p.locator("[data-wa-count]")).to_have_text("1 of 29 systems")
+        s.act("[data-wa-filter=estimated]")
+        expect(p.locator("[data-wa-count]")).to_have_text("1 of 29 systems")
+        s.act("[data-wa-rows] [data-wa-index]")
+        expect(p.locator("[data-wa-inspector]")).to_contain_text("5 mission INF pips · total for system, once")
+        expect(p.locator("[data-wa-inspector]")).to_contain_text("Limited confidence")
+        expect(p.locator("[data-wa-inspector]")).to_contain_text("not a faction observation")
+        assert s.assessment_views==["summary"]
         s.act("[data-wa-filter=all]")
         p.locator("[data-wa-search]").fill("Synthetic Watch")
         expect(p.locator("[data-wa-rows] [data-wa-index]")).to_have_count(1)

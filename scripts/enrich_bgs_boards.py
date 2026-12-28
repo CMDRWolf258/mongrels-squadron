@@ -565,7 +565,7 @@ def compare_conflict_time(left: Any, right: Any) -> int:
     return 0
 
 
-def build_board_query(batch: list[dict[str, Any]], metadata: bool = True) -> tuple[str, dict[str, str]]:
+def build_board_query(batch: list[dict[str, Any]], metadata: bool | str = True) -> tuple[str, dict[str, str]]:
     declarations: list[str] = []
     selections: list[str] = []
     variables: dict[str, str] = {}
@@ -583,7 +583,7 @@ def build_board_query(batch: list[dict[str, Any]], metadata: bool = True) -> tup
                 recoveringStates
                 updatedAt
                 faction {{ name }}
-                {"system { id name systemAddress factionsObservedAt }" if metadata else ""}
+                {"system { id name systemAddress factionsObservedAt }" if metadata is True else ""}
               }}
               {"totalCount pageInfo { hasNextPage }" if metadata else ""}
             }}"""
@@ -619,8 +619,33 @@ def normalize_board_node(node: dict[str, Any]) -> dict[str, Any] | None:
 BOARD_METADATA_MODE = "probe"
 
 
+def rejected_metadata_fields(exc: VaultGraphQLError) -> list[str]:
+    # Log only a fixed whitelist, never the provider's full error body.
+    fields = re.findall(r'(?:Cannot query field|Unknown field)\s+["\'](systemAddress|factionsObservedAt|totalCount|pageInfo|hasNextPage|system)["\']', str(exc), re.I)
+    return sorted(set(fields))
+
+
 def metadata_schema_error(exc: VaultGraphQLError) -> bool:
-    return bool(re.search(r'(?:Cannot query field|Unknown field)\s+["\'](?:systemAddress|factionsObservedAt|totalCount|pageInfo|hasNextPage|system)["\']', str(exc), re.I))
+    return bool(rejected_metadata_fields(exc))
+
+
+def schema_hint_mode(live: dict) -> str:
+    path = os.getenv("BGS_VAULT_CAPABILITY_FILE")
+    if not path:
+        return "probe"
+    try:
+        hint = json.loads(Path(path).read_text(encoding="utf-8"))
+        if live.get("syncOk") is not True or hint.get("contract") != "vault-board-schema-v1" or hint.get("presenceGeneratedAt") != live.get("generatedAt"):
+            return "probe"
+        keys = ("totalCount", "pageInfo.hasNextPage", "system.id", "system.name", "system.systemAddress", "system.factionsObservedAt")
+        available = hint.get("available", {})
+        if set(available) != set(keys) or any(type(available[k]) is not bool for k in keys):
+            return "probe"
+        mode = "enhanced" if all(available.values()) else "connection" if available[keys[0]] and available[keys[1]] else "legacy"
+        print("VAULT BOARD SCHEMA MODE: " + mode + "; unsupported: " + ", ".join(k for k in keys if not available[k]), flush=True)
+        return mode
+    except (OSError, ValueError, TypeError, AttributeError):
+        return "probe"
 
 
 def explicit_observation_clock(value: Any) -> bool:
@@ -641,7 +666,7 @@ def exact_address(value: Any) -> bool:
     return isinstance(value, str) and bool(re.fullmatch(r"[1-9][0-9]{0,19}", value)) and int(value) <= 18446744073709551615
 
 
-def board_observation_metadata(item: dict, connection: Any, nodes: list, factions: list, enabled: bool) -> dict:
+def board_observation_metadata(item: dict, connection: Any, nodes: list, factions: list, enabled: bool | str) -> dict:
     proof = {"contract": "vault-board-v1", "status": "held", "connectionComplete": False,
              "nodeCount": len(nodes), "totalCount": None, "reason": "schema-unavailable"}
     out = {"observationEvidence": proof, "systemAddress": None, "factionsObservedAt": None}
@@ -659,6 +684,9 @@ def board_observation_metadata(item: dict, connection: Any, nodes: list, faction
     proof["connectionComplete"] = True
     if not nodes or len(factions) != len(nodes) or len({norm(f["name"]) for f in factions}) != len(nodes) or any(not math.isfinite(f["influence"]) or not 0 <= f["influence"] <= 100 for f in factions):
         proof["reason"] = "invalid-faction-projection"
+        return out
+    if enabled == "connection":
+        proof["reason"] = "schema-partial"
         return out
     expected_id = str(item.get("systemId", "")).lower()
     if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", expected_id):
@@ -685,7 +713,7 @@ def board_observation_metadata(item: dict, connection: Any, nodes: list, faction
 
 def fetch_board_batch(batch: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     global BOARD_METADATA_MODE
-    enhanced = BOARD_METADATA_MODE != "legacy"
+    enhanced = "connection" if BOARD_METADATA_MODE == "connection" else BOARD_METADATA_MODE != "legacy"
     query, variables = build_board_query(batch, enhanced)
     try:
         data = gql(query, variables)
@@ -694,11 +722,11 @@ def fetch_board_batch(batch: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             raise
         BOARD_METADATA_MODE = "legacy"
         enhanced = False
-        print("VAULT BOARD CONTRACT: added metadata unsupported; using legacy boards for this refresh", flush=True)
+        print("VAULT BOARD CONTRACT: added metadata unsupported (" + ", ".join(rejected_metadata_fields(exc)) + "); using legacy boards for this refresh", flush=True)
         query, variables = build_board_query(batch, False)
         data = gql(query, variables)
     else:
-        if enhanced:
+        if enhanced is True:
             BOARD_METADATA_MODE = "enhanced"
     output: dict[str, dict[str, Any]] = {}
     for index, item in enumerate(batch):
@@ -767,7 +795,9 @@ def write_failure(existing: dict[str, Any], error: str, live_generated_at: str |
 
 
 def main() -> int:
+    global BOARD_METADATA_MODE
     live = load_json(LIVE_PATH, {"systems": []})
+    BOARD_METADATA_MODE = schema_hint_mode(live)
     existing = load_json(BOARD_PATH, {"systems": {}})
     active_rows = [
         row for row in (live.get("systems") or [])
