@@ -138,7 +138,13 @@ assert.equal(goalStatus({...goalSystem,settings:{desiredStates:['Boom'],avoidSta
 // server-side timeline. Their source timestamps must remain distinct from capture times.
 assert.match(page,/data-bgs-archive/);
 assert.match(page,/Archived BGS History/);
-assert.match(baseClient,/fetch\('\/data\/bgs-archived-history\.json'/);
+const historySource=readFileSync('js/wolf-bgs-history-intel.js','utf8');
+assert.match(historySource,/fetch\('\/data\/bgs-archived-history\.json'/);
+assert.doesNotMatch(historySource,/\b(?:setInterval|setTimeout|localStorage|indexedDB)\b/);
+assert.equal((historySource.match(/\.fetch\(/g)||[]).length,1);
+assert.match(page,/wolf-bgs-history-intel\.js\?v=1/);
+assert.ok(page.indexOf('wolf-bgs-history-intel.js?v=1')<dashboardAt);
+assert.match(baseClient,/historySession\?\.ingest\(payload.systems/);
 assert.match(baseClient,/sampled, not continuous/);
 assert.match(baseClient,/data-bgs-archive-status/,'Historical archive should have an accessible status surface');
 const archive=JSON.parse(readFileSync('data/bgs-archived-history.json','utf8'));
@@ -168,6 +174,80 @@ for(const row of archive.systems){
     previousKey=sourceKey;
   }
 }
+// System history views use real capture dates, never invented source timezones.
+const historyScope={};
+runInNewContext(historySource,historyScope);
+const history=historyScope.WolfBgsHistoryIntel;
+const dia=history.archiveSeries(archive,'diaba');
+assert.equal(dia.points.length,archive.systems.find(row=>row.name==='Diaba').points.length);
+assert.equal(dia.points[0].reportedAt,archive.systems.find(row=>row.name==='Diaba').points[0].reportedAt);
+assert.equal(history.archiveSeries(archive,'Diab').points.length,0);
+assert.equal(history.archiveSeries({...archive,schemaVersion:2},'Diaba'),null);
+const archiveFixture={schemaVersion:1,metadata:{archiveOnly:true,startAt:'2026-10-01T00:00:00Z',endAt:'2026-11-01T00:00:00Z'},systems:[{name:'Example',points:[]}]};
+const archivedPoint={archivedAt:'2026-10-05T00:00:00Z',reportedAt:'2026-10-04T22:00:00.000000',influence:0,commit:'a'.repeat(12)};
+archiveFixture.systems[0].points=[archivedPoint,...[
+  {influence:null},{influence:''},{influence:false},{influence:-1},{influence:101},{influence:[]},
+  {archivedAt:'2026-10-05T00:00:00'},{archivedAt:'2026-11-05T00:00:00Z'},{reportedAt:''},{commit:'none'}
+].map(change=>({...archivedPoint,...change}))];
+const exact=history.archiveSeries(archiveFixture,'Example');
+assert.equal(exact.points.length,1);
+assert.equal(exact.points[0].value,0);
+assert.equal(exact.points[0].reportedAt,archivedPoint.reportedAt);
+assert.equal(history.sampleSummary(exact.points).delta,null);
+assert.match(history.plot(exact.points,'Example'),/0–100% scale/);
+assert.doesNotMatch(history.plot(exact.points,'Example'),/stroke-dasharray/);
+const reportAt=(minute,value=25,change={})=>({...goalSystem,name:'Example',activeSnapshotSource:'external',activeSnapshotTime:'2026-12-12T20:'+String(minute).padStart(2,'0')+':00Z',influence:value,...change});
+const tracker=history.createSessionTracker({maxSystems:1,maxSamples:2});
+const take=(row,source='External',comparisons)=>tracker.ingest([row,{...row,name:'Ignored'}],source,comparisons);
+const countHistory=()=>tracker.get('Example').points.length;
+const startReport=reportAt(0);
+const beforeJson=JSON.stringify(startReport);
+take(startReport);take(startReport);
+assert.equal(countHistory(),1);
+assert.equal(JSON.stringify(startReport),beforeJson);
+assert.equal(tracker.get('Ignored').points.length,0);
+take(reportAt(1));assert.equal(countHistory(),2);
+take(reportAt(2,28));assert.equal(countHistory(),2);
+assert.equal(history.sampleSummary(tracker.get('Example').points).delta,'+3.00 pp');
+take(reportAt(2,29));assert.equal(countHistory(),0);
+take(reportAt(2,29));assert.equal(countHistory(),0);
+take(reportAt(3,29));assert.equal(countHistory(),1);
+take(reportAt(2,29));assert.equal(countHistory(),0);
+take(reportAt(3,29));assert.equal(countHistory(),0);
+take(reportAt(4,29));assert.equal(countHistory(),1);
+take(reportAt(5,30), 'Another source');assert.equal(countHistory(),1);
+for(const change of [{dataCondition:'stale'},{boardComplete:false},{boardMixedAge:true},{activeSnapshotSource:'manual'},{activeSnapshotSource:'fallback'},{activeSnapshotTime:'2026-12-12T20:00:00'},{influence:null}]){
+  take(reportAt(6,30,change),'Another source');
+  assert.equal(countHistory(),0);
+}
+take(reportAt(7,30,{activeSnapshotSource:'scout',scoutSourceKind:'live-scout',scoutLabel:'Example A'}));
+take(reportAt(8,32,{activeSnapshotSource:'scout',scoutSourceKind:'live-scout',scoutLabel:'Example B'}));
+assert.equal(countHistory(),1);
+take(reportAt(8,32,{activeSnapshotSource:'scout',scoutSourceKind:'live-scout',scoutLabel:'Example B'}),'External',new Map([['example',{code:'same-time-conflict'}]]));
+assert.equal(countHistory(),0);
+tracker.clear();assert.equal(countHistory(),0);
+function meter(system){return history.targetIndicator(system,goalEvaluate(system).items[0]);}
+assert.equal(meter(goalSystem).value,25);
+assert.equal(meter(goalSystem).distance,'Inside configured bounds');
+assert.equal(meter({...goalSystem,influence:12}).distance,'3.00 pp below minimum');
+assert.equal(meter({...goalSystem,influence:35}).distance,'5.00 pp above maximum');
+for(const change of [{dataCondition:'stale'},{boardComplete:false},{boardMixedAge:true},{activeSnapshotTime:null}]){
+  assert.equal(meter({...goalSystem,...change}).value,null);
+}
+assert.equal(meter({...goalSystem,influence:0,settings:{targetMin:0,targetMax:0}}).value,0);
+assert.equal(meter({...goalSystem,settings:{targetMin:null,targetMax:30}}).bandStart,0);
+assert.equal(meter({...goalSystem,settings:{targetMin:100,targetMax:100}}).bandEnd,100);
+assert.equal(meter({...goalSystem,settings:{targetMin:50,targetMax:10}}),null);
+let loads=0;
+const loader=history.createArchiveLoader(async()=>{loads++;if(loads===1)throw Error('temporary');return archiveFixture;});
+await assert.rejects(loader.load(),/temporary/);
+assert.equal(loader.peek(),null);
+const pendingArchive=loader.load();
+assert.equal(loader.load(),pendingArchive,'Concurrent archive requests share one promise');
+await pendingArchive;await loader.load();
+assert.equal(loads,2);
+assert.equal(loader.peek(),archiveFixture);
+
 // Builder regression: only coherent snapshots, no fabricated timezone, zero is a real value.
 const syntheticSha='a'.repeat(40),syntheticNextSha='b'.repeat(40);
 const syntheticAt='2026-09-20T10:00:00Z',syntheticNextAt='2026-09-21T10:00:00Z';

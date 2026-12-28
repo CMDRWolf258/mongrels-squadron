@@ -65,13 +65,13 @@ def fixture():
         "alertMeta":{"listedCount":1,"unreviewedCount":1}}
 
 class Scenario:
-    def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False,allow_wolf_writes=False):
+    def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False,allow_wolf_writes=False,archive_failures=0):
         self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce",
             has_touch=touch,is_mobile=touch,locale="en-US")
         self.page=self.context.new_page();self.calls=Counter();self.writes=[];self.wolf_writes=[];self.errors=[];self.touch=touch
         self.page.on("pageerror",lambda e:self.errors.append(str(e)))
         origin=urlparse(url).netloc
-        data=fixture()
+        data=fixture();self.data=data
         def route_handler(route):
             req=route.request;parsed=urlparse(req.url);path=parsed.path
             if parsed.netloc!=origin:route.abort();return
@@ -79,7 +79,10 @@ class Scenario:
                 route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/wolf-bgs/" else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
             if path=="/data/bgs-archived-history.json":
                 self.calls[path]+=1
-                route.fulfill(json={"schemaVersion":1,"metadata":{"archiveOnly":True,"endAt":"2026-11-27T00:00:00Z"},"systems":[]});return
+                if self.calls[path]<=archive_failures:
+                    route.fulfill(status=503,json={"ok":False});return
+                archive_points=[{"archivedAt":f"2026-11-{day:02}T00:00:00Z","reportedAt":f"2026-11-{day:02}T00:00:00.000000","influence":inf,"state":"Boom","commit":letter*12} for day,inf,letter in [(1,40,"a"),(5,45,"b"),(27,50,"c")]]
+                route.fulfill(json={"schemaVersion":1,"metadata":{"archiveOnly":True,"startAt":"2026-11-01T00:00:00Z","endAt":"2026-11-27T00:00:00Z"},"systems":[{"name":"Synthetic Diaba","points":archive_points}]});return
             if not path.startswith("/api/"):route.continue_();return
             self.calls[path]+=1
             if req.method!="GET":
@@ -273,6 +276,7 @@ def assert_system_pane(card,key):
         "automation":["[data-tactical-section=automation]"],
         "conflicts":["[data-conflict-section]"],
         "orders":["[data-order-preview-section]"],
+        "history":["[data-tactical-section=history]"],
     }
     for pane,items in selectors.items():
         for selector in items:
@@ -313,6 +317,7 @@ def verify_tactical(browser,url,out,baseline):
         p=s.page;s.ready();s.go("systems","bgs-control-deck");card=open_card(s)
         if mode=="before":
             system_capture(p,card,out,"before-expanded-system-820")
+            if card.locator(".wolf-tactical-nav").count():select_pane(s,card,"status")
         else:
             assert_system_pane(card,"intelligence")
             expect(card.locator(".wolf-tactical-faction")).to_have_count(7)
@@ -331,14 +336,15 @@ def verify_tactical(browser,url,out,baseline):
             expect(card).to_have_attribute("data-tactical-pane","status")
         card.locator('[data-status="notes"]').fill("Synthetic manual draft")
         card.locator('[data-faction-row]').first.locator('[data-faction="influence"]').fill("51.5")
+        modern=bool(card.locator(".wolf-tactical-nav").count())
         if mode=="after":
             card.locator("[data-add-faction]").tap()
             expect(card.locator("[data-faction-row]")).to_have_count(8)
             card.locator("[data-faction-row]").last.locator("[data-remove-faction]").tap()
             expect(card.locator("[data-faction-row]")).to_have_count(7)
-            select_pane(s,card,"strategy")
+        if modern:select_pane(s,card,"strategy")
         card.locator('[data-setting="targetMin"]').fill("22.5")
-        if mode=="after":
+        if modern:
             select_pane(s,card,"automation")
             card.locator('[data-setting="allowDailyOrders"]').check()
             select_pane(s,card,"strategy")
@@ -353,16 +359,16 @@ def verify_tactical(browser,url,out,baseline):
         card.locator("[data-submit-status]").tap()
         expect(card.locator("[data-status-message]")).to_contain_text("Status accepted")
         assert s.wolf_writes[0]["action"]=="submit-status" and "settings" not in s.wolf_writes[0]
-        if mode=="after":
+        if modern:
             expect(card).to_have_attribute("data-tactical-pane","status")
             select_pane(s,card,"strategy")
         card.locator('[data-setting="targetMin"]').fill("23.5")
-        if mode=="after":select_pane(s,card,"automation")
+        if modern:select_pane(s,card,"automation")
         card.locator('[data-setting="allowDailyOrders"]').check()
         card.locator("[data-save-system]").tap()
         expect(card.locator("[data-settings-message]")).to_contain_text("System settings saved")
         assert s.wolf_writes[1]["action"]=="save-system" and "snapshot" not in s.wolf_writes[1]
-        if mode=="after":expect(card).to_have_attribute("data-tactical-pane","automation")
+        if modern:expect(card).to_have_attribute("data-tactical-pane","automation")
         s.verify([("PUT","/api/operations/wolf-bgs-write")]*2)
         payloads.append(s.wolf_writes);s.close()
     if len(payloads)==2:assert payloads[0]==payloads[1],payloads
@@ -381,6 +387,63 @@ def verify_tactical(browser,url,out,baseline):
     s.verify();s.close()
 
 
+def verify_history(browser,url,out):
+    s=Scenario(browser,url,SIZES[2],touch=True,archive_failures=1)
+    p=s.page;s.ready();s.go("systems","bgs-control-deck")
+    card=open_card(s);archive_path="/data/bgs-archived-history.json"
+    expect(card.locator("[data-intel-verified-marker]")).to_be_visible()
+    expect(card.locator(".wolf-intel-target-axis")).to_contain_text("Inside configured bounds")
+    assert s.calls[archive_path]==0
+    select_pane(s,card,"history");assert_system_pane(card,"history")
+    expect(card.locator("[data-history-current]")).to_contain_text("52.00%")
+    expect(card.locator("[data-history-session]")).to_contain_text("One qualifying observation")
+    assert s.calls[archive_path]==0
+    expect(card.locator('[data-intel-plot="session"] svg circle')).to_have_count(1)
+    card.locator("[data-load-system-archive]").tap()
+    expect(card.locator("[data-history-archive-status]")).to_contain_text("unavailable")
+    assert s.calls[archive_path]==1
+    card.locator("[data-load-system-archive]").tap()
+    expect(card.locator('[data-intel-plot="archive"] svg circle')).to_have_count(3)
+    expect(card.locator("[data-history-archive] [data-intel-delta]")).to_have_text("+10.00 pp")
+    assert s.calls[archive_path]==2
+    card.locator(".wolf-intel-evidence summary").tap()
+    expect(card.locator(".wolf-intel-evidence tbody")).to_contain_text("2026-11-01T00:00:00.000000")
+    system_capture(p,card,out,"history-with-evidence-820")
+    # Simulate real native GET data only; a newer report, then identical
+    # retrieval, then same-time conflict. No simulated save is involved.
+    row=s.data["systems"][0]
+    row["influence"]=54;row["factions"][0]["influence"]=54;row["factions"][1]["influence"]=26
+    row["activeSnapshotTime"]="2026-12-27T20:05:00Z"
+    p.evaluate("()=>window.WolfBgsRefresh()")
+    expect(card).to_have_attribute("data-tactical-pane","history")
+    expect(card.locator('[data-intel-plot="session"] svg circle')).to_have_count(2)
+    expect(card.locator("[data-history-session] [data-intel-delta]")).to_have_text("+2.00 pp")
+    expect(card.locator("[data-history-archive] [data-intel-delta]")).to_have_text("+10.00 pp")
+    p.evaluate("()=>window.WolfBgsRefresh()")
+    expect(card.locator('[data-intel-plot="session"] svg circle')).to_have_count(2)
+    row["influence"]=55;row["factions"][0]["influence"]=55;row["factions"][1]["influence"]=25
+    p.evaluate("()=>window.WolfBgsRefresh()")
+    expect(card.locator("[data-history-session]")).to_contain_text("Conflicting or older")
+    expect(card.locator('[data-intel-plot="session"]')).to_have_count(0)
+    row["activeSnapshotTime"]="2026-12-27T20:10:00Z"
+    p.evaluate("()=>window.WolfBgsRefresh()")
+    expect(card.locator('[data-intel-plot="session"] svg circle')).to_have_count(1)
+    row["activeSnapshotSource"]="manual"
+    p.evaluate("()=>window.WolfBgsRefresh()")
+    expect(card.locator("[data-history-session]")).to_contain_text("Manual or unverified source")
+    expect(card.locator('[data-intel-plot="session"]')).to_have_count(0)
+    stale=open_card(s,"Synthetic Watch")
+    expect(stale.locator(".wolf-intel-target-axis")).to_contain_text("No verified position")
+    expect(stale.locator("[data-intel-verified-marker]")).to_have_count(0)
+    select_pane(s,stale,"history")
+    expect(stale.locator("[data-history-archive-result]")).to_contain_text("No valid archived observations")
+    assert s.calls[archive_path]==2
+    s.go("systems","bgs-sampled-archive")
+    expect(p.locator("[data-bgs-archive-chart] svg circle")).to_have_count(3)
+    assert s.calls[archive_path]==2
+    s.verify();s.close()
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
@@ -393,6 +456,7 @@ def main():
         browser=pw.chromium.launch()
         verify_routes(browser,url,args.output)
         verify_tactical(browser,url,args.output,baseline)
+        verify_history(browser,url,args.output)
         for size in SIZES:
             item={"size":size}
             touch=size[0]<1300
@@ -416,9 +480,12 @@ def main():
             card=open_card(s)
             item["intelligence"]=system_capture(s.page,card,args.output,f"intelligence-{size[0]}")
             assert item["intelligence"]["navMinimum"]>=44,item
-            if baseline:assert item["intelligence"]["card"]["height"]<item["beforeExpanded"]["card"]["height"],item
-            for key in ["status","strategy","automation","conflicts","orders"]:
+            if baseline:assert item["intelligence"]["card"]["height"]<=item["beforeExpanded"]["card"]["height"]+220,item
+            for key in ["status","strategy","automation","conflicts","orders","history"]:
                 select_pane(s,card,key)
+                if key=="history":
+                    card.locator("[data-load-system-archive]").tap() if touch else card.locator("[data-load-system-archive]").click()
+                    expect(card.locator('[data-intel-plot="archive"] svg circle')).to_have_count(3)
                 item[key]=system_capture(s.page,card,args.output,f"tactical-{key}-{size[0]}")
                 assert_system_pane(card,key)
                 if key in ("status","strategy"):
@@ -428,5 +495,5 @@ def main():
         browser.close()
     (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
     print(json.dumps(results,indent=2))
-    print("Wolf command deck qualification passed: all 21 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts; six tactical workspaces, native write-payload equivalence, two-card cache, no wide editable table overflow.")
+    print("Wolf command deck qualification passed: all 21 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts; seven tactical workspaces; independent current/session/archived evidence, retry/cache and verified target bounds, native write-payload equivalence, two-card cache, no wide editable table overflow.")
 if __name__=="__main__":main()

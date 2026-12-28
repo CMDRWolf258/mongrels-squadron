@@ -48,6 +48,8 @@
   let priorBoardReports = null;
   let boardComparisons = new Map();
   let briefingPreviousBoards = null;
+  const historyIntel = window.WolfBgsHistoryIntel;
+  const historySession = historyIntel?.createSessionTracker();
 
   function trackBoardObservations(systems, comparePrevious = true) {
     briefingPreviousBoards = comparePrevious ? priorBoardReports : null;
@@ -424,7 +426,7 @@
   const tacticalPanes = [
     ['intelligence','Intelligence'], ['status','Manual status'],
     ['strategy','Strategy'], ['automation','Automation'],
-    ['conflicts','Conflicts'], ['orders','Order preview'],
+    ['conflicts','Conflicts'], ['orders','Order preview'], ['history','History'],
   ];
 
   function selectTacticalPane(card, pane) {
@@ -433,6 +435,95 @@
     card.querySelectorAll('.wolf-tactical-nav [data-tactical-tab]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.tacticalTab === pane));
     });
+    if(pane==='history')renderHistoryPanel(card);
+  }
+
+  function goalIndicator(system,item) {
+    const target=historyIntel?.targetIndicator(system,item);
+    if(!target)return '';
+    const band=target.bandEnd-target.bandStart;
+    const bound=target.min!==null&&target.max!==null
+      ? historyIntel.pct(target.min)+' – '+historyIntel.pct(target.max)
+      : target.min!==null ? 'At least '+historyIntel.pct(target.min) : 'At most '+historyIntel.pct(target.max);
+    return '<div class="wolf-intel-target"><div class="wolf-intel-target-head"><span>Configured influence bounds</span><b>'+html(bound)+'</b></div>'
+      + '<div class="wolf-intel-target-track" role="img" aria-label="'+html(bound+(target.value!==null?' · current '+historyIntel.pct(target.value):' · current position unverified'))+'"><i class="wolf-intel-target-band" style="left:'+target.bandStart+'%;width:'+band+'%;'+(target.bandStart===100?'transform:translateX(-100%)':'')+'"></i>'
+      + (target.value!==null?'<i class="wolf-intel-target-marker" data-intel-verified-marker style="left:'+target.value+'%"></i>':'')+'</div>'
+      + '<div class="wolf-intel-target-axis"><span>0%</span><strong>'+html(target.distance||(target.value===null?'No verified position':'Current observation'))+'</strong><span>100%</span></div></div>';
+  }
+
+  function historySection() {
+    return '<section class="wolf-section wolf-intel-history" data-tactical-section="history">'
+      + '<h3>Influence history</h3><p class="wolf-section-intro">Current reports, samples received during this open page, and the older sampled archive are independent evidence. No continuous daily or tick history is implied.</p>'
+      + '<div class="wolf-intel-history-block" data-history-current></div>'
+      + '<div class="wolf-intel-history-block" data-history-session></div>'
+      + '<div class="wolf-intel-history-block" data-history-archive><div class="wolf-intel-header"><h4>Historical archive</h4><button type="button" class="btn btn-secondary btn-compact" data-load-system-archive>Load archived samples</button></div><p class="wolf-section-intro">Only selected repository captures are retained. The archive is not automatically fetched.</p><p role="status" aria-live="polite" data-history-archive-status></p><div data-history-archive-result></div></div>'
+      + '</section>';
+  }
+
+  function samplePlot(points,label,{archived=false}={}) {
+    const sum=historyIntel.sampleSummary(points);
+    if(!sum)return '';
+    const start=archived?historyIntel.shortDate(sum.first.time):historyIntel.displayTime(sum.first.time);
+    const end=archived?historyIntel.shortDate(sum.last.time):historyIntel.displayTime(sum.last.time);
+    return '<div class="wolf-intel-sample-stats"><div><span>Samples</span><b>'+sum.count+'</b></div><div><span>First sampled INF</span><b>'+html(historyIntel.pct(sum.first.value))+'</b></div><div><span>Last sampled INF</span><b>'+html(historyIntel.pct(sum.last.value))+'</b></div>'
+      + '<div><span>Sampled difference</span><b data-intel-delta>'+html(sum.delta||'—')+'</b></div></div>'
+      + '<div class="wolf-intel-plot" data-intel-plot="'+(archived?'archive':'session')+'">'+historyIntel.plot(points,label,{dateOnly:archived})+'</div>'
+      + '<div class="wolf-intel-plot-dates"><span>'+html(start)+'</span>'+(sum.first.time!==sum.last.time?'<span>'+html(end)+'</span>':'')+'</div>'
+      + '<p class="wolf-intel-caveat">'+(sum.count>1?'Dashed lines connect only sampled observations; they do not establish tick timing or the cause of changes.':'One sample cannot establish a trend.')+'</p>';
+  }
+
+  function renderSystemArchive(host,systemName,archive) {
+    if(!historyIntel||!host)return;
+    const status=host.querySelector('[data-history-archive-status]');
+    const result=host.querySelector('[data-history-archive-result]');
+    const action=host.querySelector('[data-load-system-archive]');
+    const series=historyIntel.archiveSeries(archive,systemName);
+    if(!series){status.textContent='The archive format is unavailable.';return;}
+    const coverage=historyIntel.shortDate(series.start)+' – '+historyIntel.shortDate(series.end)+' UTC';
+    status.textContent='Archive coverage: '+coverage+' · selected captures, not continuous.';
+    action.textContent='Archived samples loaded';
+    action.disabled=true;
+    if(!series.points.length){
+      result.innerHTML='<p class="wolf-empty">No valid archived observations for this exact system. Current and session reports remain separate.</p>';
+      return;
+    }
+    const rows=series.points.map(p=>'<tr><td>'+html(historyIntel.shortDate(p.time))+'</td><td>'+html(historyIntel.pct(p.value))+'</td><td>'+html(p.reportedAt)+'</td><td>'+html(p.state||'Unknown')+'</td><td><a href="https://github.com/CMDRWolf258/mongrels-squadron/commit/'+html(p.commit)+'" target="_blank" rel="noopener noreferrer">'+html(p.commit)+'</a></td></tr>').join('');
+    result.innerHTML=samplePlot(series.points,series.name+' archived capture samples',{archived:true})
+      + '<details class="wolf-intel-evidence"><summary>Source reports and commit references</summary><div class="wolf-table-scroll"><table class="wolf-bgs-archive-table"><thead><tr><th>Captured (UTC)</th><th>Influence</th><th>Source report time (raw)</th><th>State (raw)</th><th>Commit</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+  }
+
+  function renderHistoryPanel(card) {
+    if(!historyIntel||!payload||!card)return;
+    const current=card.querySelector('[data-history-current]'),session=card.querySelector('[data-history-session]');
+    if(!current||!session)return;
+    const system=payload.systems.find(row=>row.name===card.dataset.system);
+    if(!system)return;
+    const r=historyIntel.report(system,payload.meta?.source);
+    current.innerHTML='<div class="wolf-intel-header"><h4>Current reported observation</h4><span class="wolf-chip">'+html(r.quality)+'</span></div>'
+      + '<div class="wolf-intel-current"><strong>'+html(historyIntel.pct(r.value))+'</strong><div><b>'+html(r.label)+'</b><small>Report time: '+html(historyIntel.displayTime(r.time))+'</small></div></div>'
+      + '<p class="wolf-intel-caveat">This is the selected active board, not an archival point or a guaranteed new tick.</p>';
+    const recorded=historySession?.get(system.name)||{points:[],reason:'No qualifying session samples.'};
+    session.innerHTML='<div class="wolf-intel-header"><h4>Recent page-session samples</h4><span class="wolf-chip">Not saved</span></div>'
+      + '<p class="wolf-section-intro">'+html(recorded.reason)+' Retains up to 16 eligible reports per system while this page is open. Reloads and native saves reset the session record.</p>'
+      + (recorded.points.length?samplePlot(recorded.points,system.name+' page-session samples'):'<p class="wolf-empty">No comparable samples to display.</p>');
+    const archived=historyIntel.archive.peek();
+    if(archived)renderSystemArchive(card.querySelector('[data-history-archive]'),system.name,archived);
+  }
+
+  async function loadSystemArchive(card,button) {
+    if(!historyIntel||privateView?.hidden)return;
+    const host=card.querySelector('[data-history-archive]');
+    if(!host)return;
+    const status=host.querySelector('[data-history-archive-status]');
+    button.disabled=true;status.textContent='Loading sampled archive…';
+    try{
+      const archive=await historyIntel.archive.load();
+      // A native BGS refresh may replace the card; never update another card.
+      if(card.isConnected)renderSystemArchive(host,card.dataset.system,archive);
+    }catch{
+      button.disabled=false;button.textContent='Retry archive';
+      status.textContent='Historical archive unavailable. Current reports and orders are unaffected.';
+    }
   }
 
   // Render only the reported faction observations. Do not treat a fallback
@@ -462,7 +553,7 @@
       + '<div class="wolf-tactical-heading"><div><h3>Faction intelligence</h3><p class="wolf-section-intro">Reported active board · read-only. Manual edits appear here only after an accepted board reload.</p></div><span class="wolf-chip">'+html(quality)+'</span></div>'
       + boardWarning
       + (rows.length ? '<div class="wolf-tactical-factions">'+factionRows+'</div>' : '<p class="wolf-empty">No reported faction rows are available.</p>')
-      + '<div class="wolf-tactical-shortcuts"><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="status">Edit manual status</button><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="orders">Review order preview</button></div>'
+      + '<div class="wolf-tactical-shortcuts"><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="status">Edit manual status</button><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="orders">Review order preview</button><button type="button" class="btn btn-secondary btn-compact" data-tactical-tab="history">Influence history</button></div>'
       + '</section>';
   }
 
@@ -502,7 +593,8 @@
         + '<p class="wolf-section-intro">Uses current Mongrel faction observations and existing configured targets. Incomplete, mixed-age, or stale boards cannot confirm progress. Does not change Daily Orders.</p>'
         + '<div class="wolf-goal-watch-list">'
         + goalWatch.items.map(item => '<div class="wolf-goal-watch-item" data-goal-kind="'+html(item.kind)+'" data-goal-status="'+html(item.status)+'">'
-          + '<strong>'+html(item.label)+' · '+html(goalStatusLabel[item.status] || 'Observation')+'</strong><p>'+html(item.detail)+'</p></div>').join('')
+          + '<strong>'+html(item.label)+' · '+html(item.kind==='avoid'&&item.status==='not-observed'?'Not currently observed (desired outcome)':goalStatusLabel[item.status] || 'Observation')+'</strong><p>'+html(item.detail)+'</p>'
+          + (item.kind==='influence'?goalIndicator(system,item):'')+'</div>').join('')
         + '</div></section>'
       : '';
     const controllerValue = manualNewer ? (system.manualController || system.control || '') : (system.control || '');
@@ -564,6 +656,7 @@
             </section>
 
             ${goalMarkup}
+            ${historySection()}
             <section class="wolf-section" data-tactical-section="strategy">
               <h3>Strategy</h3><p class="wolf-section-intro">Defines what the programmed BGS logic should try to accomplish here. Priority is the same value shown in this system's collapsed header.</p>
               <div class="wolf-system-settings-grid">
@@ -798,6 +891,7 @@
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
     payload = data;
     trackBoardObservations(payload.systems, false); // Manual edits are not new gameplay observations.
+    historySession?.clear();
     populateSummary(payload);
     populateAlerts(payload);
     populateGlobal(payload);
@@ -873,6 +967,8 @@
     if (!card) return;
     const system = card.dataset.system;
 
+    const archiveButton = event.target.closest('[data-load-system-archive]');
+    if (archiveButton) { await loadSystemArchive(card,archiveButton); return; }
     const tacticalTab = event.target.closest('[data-tactical-tab]');
     if (tacticalTab) {
       selectTacticalPane(card, tacticalTab.dataset.tacticalTab);
@@ -994,12 +1090,15 @@
       const response = await fetchWolfControlWithRetry();
 
       if (response.status === 401 || response.status === 403) {
+        historySession?.clear();
         if (resetUi) setGateState('auth-required', { denied:response.status === 403 });
         return null;
       }
 
       payload = await response.json();
       trackBoardObservations(payload.systems, !resetUi);
+      if(resetUi)historySession?.clear();
+      historySession?.ingest(payload.systems,payload.meta?.source,boardComparisons);
       if (viewer) viewer.textContent = `${payload.viewer?.displayName || 'CMDR Wolf258'} · site admin`;
       if (resetUi && pageSizeEl) { pageSizeEl.value = '20'; pageSize = 20; }
       if (resetUi && sort) sort.value = 'influence-desc';
@@ -1054,55 +1153,16 @@
   const chart=panel.querySelector('[data-bgs-archive-chart]');
   const table=panel.querySelector('[data-bgs-archive-table]');
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const shortDate=value=>{
-    const t=Date.parse(value||'');
-    return Number.isFinite(t)
-      ?new Intl.DateTimeFormat('en-US',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric'}).format(new Date(t))
-      :'Unknown';
-  };
+  const intel=window.WolfBgsHistoryIntel;
+  if(!intel)return;
+  const shortDate=value=>intel.shortDate(intel.stamp(value));
   let archive=null,loading=null;
-  function archivePoints(row) {
-    return (Array.isArray(row?.points)?row.points:[])
-      .filter(p=>p&&Number.isFinite(Number(p.influence))
-        &&Number(p.influence)>=0&&Number(p.influence)<=100
-        &&Number.isFinite(Date.parse(p.archivedAt||'')))
-      .sort((a,b)=>Date.parse(a.archivedAt)-Date.parse(b.archivedAt));
-  }
-  function plotPoints(system,points){
-    const w=740,h=255,left=50,right=26,top=18,bottom=46;
-    const minInf=Math.min(...points.map(p=>Number(p.influence)));
-    const maxInf=Math.max(...points.map(p=>Number(p.influence)));
-    const low=Math.max(0,Math.floor((minInf-4)/5)*5);
-    const high=Math.min(100,Math.max(low+5,Math.ceil((maxInf+4)/5)*5));
-    const minTime=Date.parse(points[0].archivedAt);
-    const maxTime=Date.parse(points[points.length-1].archivedAt);
-    const x=t=>left+(maxTime===minTime?(w-left-right)/2:((t-minTime)/(maxTime-minTime))*(w-left-right));
-    const y=n=>top+(1-(n-low)/(high-low))*(h-top-bottom);
-    const grid=[0,1,2,3,4].map(i=>{
-      const v=low+(high-low)*i/4,py=y(v).toFixed(1);
-      return '<line x1="'+left+'" x2="'+(w-right)+'" y1="'+py+'" y2="'+py+'" stroke="#344857" stroke-width="1"/>'
-        +'<text x="'+(left-8)+'" y="'+(Number(py)+4)+'" fill="#a4bbc9" text-anchor="end" font-size="11">'+v.toFixed(1)+'%</text>';
-    }).join('');
-    const coords=points.map(p=>[x(Date.parse(p.archivedAt)),y(Number(p.influence))]);
-    const path=coords.map(([px,py],i)=>(i?'L':'M')+px.toFixed(1)+' '+py.toFixed(1)).join(' ');
-    const dots=points.map((p,i)=>{
-      const [px,py]=coords[i];
-      const description='Archived '+shortDate(p.archivedAt)+' · '+Number(p.influence).toFixed(2)
-        +'% · source report '+String(p.reportedAt||'unknown');
-      return '<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="4.3" fill="#b5ddeb" stroke="#274c6a" stroke-width="1.5"><title>'+esc(description)+'</title></circle>';
-    }).join('');
-    const axis='<text x="'+left+'" y="'+(h-12)+'" font-size="12" fill="#b0c3d4">'+esc(shortDate(points[0].archivedAt))+'</text>'
-      +'<text x="'+(w-right)+'" y="'+(h-12)+'" text-anchor="end" font-size="12" fill="#b0c3d4">'+esc(shortDate(points[points.length-1].archivedAt))+'</text>';
-    return '<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(system+' · '+points.length+' sampled historical influence observations')+'">'
-      +grid+(points.length>1?'<path d="'+path+'" stroke="#78b6e5" stroke-width="2" fill="none" stroke-dasharray="5 5"/>':'')
-      +dots+axis+'</svg>';
-  }
   function render(){
     if(!archive)return;
     const systemName=String(input?.value||'').trim();
     const row=archive.systems.find(s=>String(s.name||'').toLowerCase()===systemName.toLowerCase());
     if(!row){result.hidden=true;status.textContent='Choose a system from the archive list to show its retained observations.';return}
-    const points=archivePoints(row);
+    const points=intel.archiveSeries(archive,row.name)?.points||[];
     if(!points.length){result.hidden=true;status.textContent='No valid timestamped influence observations were recovered for this system.';return}
     const first=points[0],last=points[points.length-1];
     const delta=Number(last.influence)-Number(first.influence);
@@ -1115,7 +1175,8 @@
       +chip('Last archived',shortDate(last.archivedAt))
       +chip('Last archived INF',Number(last.influence).toFixed(2)+'%')
       +(points.length>1?chip('Sampled endpoint difference',(delta>0?'+':'')+delta.toFixed(2)+' pp'):'');
-    chart.innerHTML=plotPoints(row.name,points);
+    chart.innerHTML=intel.plot(points,row.name+' archived capture samples',{dateOnly:true});
+    chart.insertAdjacentHTML('beforeend','<div class="wolf-intel-plot-dates"><span>'+esc(shortDate(first.archivedAt))+'</span>'+(first.archivedAt!==last.archivedAt?'<span>'+esc(shortDate(last.archivedAt))+'</span>':'')+'</div>');
     const header='<table class="wolf-bgs-archive-table"><thead><tr><th>Archived (UTC)</th><th>Mongrel influence</th><th>Source report time (raw)</th><th>Reported state (raw)</th><th>Source commit</th></tr></thead><tbody>';
     const rows=points.map(p=>{
       const commit=String(p.commit||'');
@@ -1133,12 +1194,7 @@
     if(loading)return loading;
     status.textContent='Loading archived GitHub observations…';
     loading=(async()=>{
-      const response=await fetch('/data/bgs-archived-history.json',{credentials:'same-origin',cache:'force-cache'});
-      if(!response.ok)throw Error('Archive unavailable ('+response.status+')');
-      const data=await response.json();
-      if(data.schemaVersion!==1||data.metadata?.archiveOnly!==true
-        ||!Array.isArray(data.systems)||!data.metadata?.endAt)throw Error('Archive format is incompatible');
-      archive=data;
+      archive=await intel.archive.load();
       options.innerHTML=archive.systems.map(s=>'<option value="'+esc(s.name)+'"></option>').join('');
       if(!input.value)input.value=archive.systems.find(s=>s.name==='NGC 2546 Sector UZ-G d10-16')?.name
         ||archive.systems[0]?.name||'';
