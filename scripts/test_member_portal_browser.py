@@ -1,5 +1,6 @@
 """Real Chromium member portal qualification using synthetic, local-only API data."""
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -309,7 +310,7 @@ def verify_wing_mining(browser,url,size,out):
     group.locator('input[type="checkbox"]').check()
     expect(group.locator("a")).to_be_visible()
     group.locator("select").select_option("3")
-    expect(group.locator("a")).to_have_attribute("href",__import__("re").compile(r"minVolume=1234.*minPad=3"))
+    expect(group.locator("a")).to_have_attribute("href",__import__("re").compile(r"minVolume=1.*minPad=3.*targetTons=2500.*cargoCapacity=1234"))
     assert all(s.calls[path]==before[path] for path in FEEDS.values()),s.calls
     # Adding a distinct mission invalidates previous market-source confirmation.
     add("Wing owner C",200,0,"Depot C")
@@ -343,12 +344,69 @@ def verify_wing_mining(browser,url,size,out):
     expect(p.locator("[data-market-commodity]")).to_have_value("Gold")
     expect(p.locator("[data-market-direction]")).to_have_value("buy")
     expect(p.locator("[data-market-system]")).to_have_value("Diaba")
-    expect(p.locator("[data-market-volume]")).to_have_value("1,234")
+    expect(p.locator("[data-market-volume]")).to_have_value("1")
     expect(p.locator("[data-market-pad]")).to_have_value("3")
     expect(p.locator("[data-market-status]")).to_contain_text("Wing mining buy search prepared")
     assert s.calls["/api/trade-market/search"]==0
+    verify_sourcing(s,size,out)
     s.valid();s.close()
     print(f"Wing mining planner passed at {size[0]}px: distinct manual plans, shared stock, Scout opt-in, failure isolation and buy-search handoff.")
+
+def verify_sourcing(s,size,out):
+    p=s.page;path="/api/trade-market/search";now=datetime.now(timezone.utc)
+    query={"commodity":"Gold","direction":"buy","referenceSystem":"Diaba","radiusLy":100,"radiusLimited":True,
+           "rareCommodity":False,"rareSourceSearch":False,"minPad":3,"minVolume":1,"price":0,"maxAgeMinutes":60,
+           "priority":"standard","sort":"price","limit":100,"carrierMode":"exclude"}
+    def row(i,name,supply,price,distance,minutes=5,**overrides):
+        return dict({"commodity":"Gold","marketId":str(i),"stationName":name,"systemName":"Synthetic "+str(i),
+                     "stationType":"Orbis Starport","carrier":False,"qualifies":True,"maxLandingPadSize":3,
+                     "supply":supply,"buyPrice":price,"distanceLy":distance,"distanceFromSystem":"Diaba","distanceToArrivalLs":500,
+                     "observedAt":(now-timedelta(minutes=minutes)).isoformat(),"source":"Synthetic observation",
+                     "freshness":"fresh","ageMinutes":minutes},**overrides)
+    rows=[row(1,"Budget source",800,100,10),row(2,"Bulk source",3000,120,20),row(3,"Nearby source",1000,110,3),
+          row(1,"Budget source",5000,1,10,20),row(4,"Too old",99999,1,2,120),
+          row(5,"Small pad",99999,1,2,maxLandingPadSize=2),row(6,"Carrier",1000,1,2,carrier=True,stationType="Fleet Carrier"),
+          row(7,"Unknown distance",99999,1,None)]
+    s.data[path]={"ok":True,"query":query,"fetchedAt":now.isoformat(),"partial":True,"cached":True,
+                  "source":"Synthetic cache fallback","results":rows,"qualifyingMatchCount":len(rows),"sourceResultCount":len(rows)}
+    p.locator('[data-trade-market-form] button[type="submit"]').click()
+    planner=p.locator("[data-sourcing-planner]")
+    expect(planner).to_be_visible();expect(planner).to_have_attribute("open","")
+    expect(planner.locator("[data-sourcing-target]")).to_have_value("2500")
+    expect(planner.locator("[data-sourcing-hold]")).to_have_value("1234")
+    expect(planner.locator("[data-sourcing-pad]")).to_have_value("3")
+    expect(planner.locator("[data-sourcing-info]")).to_contain_text("Cache fallback")
+    def metric(label,value):
+        expect(planner.locator(".sourcing-metric").filter(has_text=label).locator("strong")).to_have_text(value)
+    metric("Proposed","2,500 t");metric("Purchase cost","274,000 Cr");metric("Source markets","3");metric("Unallocated","0 t")
+    expect(planner.locator(".sourcing-purchase").first).to_contain_text("Budget source")
+    expect(planner.locator("[data-sourcing-comparison]")).to_contain_text("300,000 Cr")
+    assert s.calls[path]==1,s.calls
+    planner.locator("[data-sourcing-strategy]").select_option("markets")
+    metric("Source markets","1");metric("Purchase cost","300,000 Cr")
+    expect(planner.locator(".sourcing-purchase")).to_contain_text("Bulk source")
+    planner.locator(".sourcing-selection summary").click()
+    expect(planner.locator("[data-sourcing-markets]")).to_contain_text("3 eligible market(s)")
+    expect(planner.locator("[data-sourcing-markets]")).to_contain_text("outside observation age limit")
+    planner.get_by_role("checkbox",name="Include Bulk source in Synthetic 2").uncheck()
+    metric("Unallocated","700 t");metric("Proposed","1,800 t")
+    planner.locator("[data-sourcing-recalculate]").click()
+    metric("Unallocated","700 t")
+    planner.get_by_role("checkbox",name="Include Bulk source in Synthetic 2").check()
+    planner.locator(".sourcing-selection summary").click()
+    assert planner.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    planner.screenshot(path=str(out/f"commodity-sourcing-{size[0]}.png"),animations="disabled")
+    assert s.calls[path]==1,s.calls
+    # Filter edits clear the proposal. A failed explicit refresh cannot revive it.
+    p.locator("[data-market-volume]").fill("2")
+    expect(planner).to_be_hidden()
+    s.modes[path]="http"
+    p.locator('[data-trade-market-form] button[type="submit"]').click()
+    expect(p.locator("[data-market-status]")).to_contain_text("fixture_unavailable")
+    expect(planner).to_be_hidden()
+    assert s.calls[path]==2,s.calls
+    print(f"Commodity sourcing passed at {size[0]}px: partial stock, priority comparison, explicit station selection, cache warning, filter/failure clearing and no extra market search.")
 
 def verify_crew(browser,url,size,out):
     s=Scenario(browser,url,size)

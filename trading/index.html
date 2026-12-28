@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050607">
   <link rel="icon" href="../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png"><link rel="icon" href="../assets/images/branding/favicon-16x16.png?v=63" sizes="16x16" type="image/png"><link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=63">
   <title>Trader's Outpost | The Mongrels</title><meta name="description" content="Mongrel strategic hauling and member-posted Elite Dangerous trade opportunities.">
-  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
+  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/commodity-sourcing.css?v=1"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
 </head>
 <body class="visual-page page-trading">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/" aria-current="page">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -41,6 +41,31 @@
       <div class="trade-market-summary" data-market-summary></div>
       <button class="btn btn-secondary btn-compact" type="button" data-market-save-watch hidden>Save as Watch</button>
     </div>
+    <details class="sourcing-workspace" data-sourcing-planner hidden>
+      <summary><span><strong>Commodity sourcing planner</strong><small>Compare and divide purchases across reported station inventories.</small></span></summary>
+      <div class="sourcing-body">
+        <p class="sourcing-muted" data-sourcing-info></p>
+        <p class="sourcing-muted" data-sourcing-scope></p>
+        <div class="sourcing-fields">
+          <label><span>Remaining requirement (t)</span><input data-sourcing-target type="number" min="1" max="128000000" step="1" inputmode="numeric" placeholder="Enter tonnage"></label>
+          <label><span>Available hold (t, optional)</span><input data-sourcing-hold type="number" min="1" max="100000" step="1" inputmode="numeric" placeholder="Enter cargo space"></label>
+          <label><span>Required landing pad</span><select data-sourcing-pad><option value="">Choose pad</option><option value="1">Small or larger</option><option value="2">Medium or larger</option><option value="3">Large</option></select></label>
+          <label><span>Purchase priority</span><select data-sourcing-strategy><option value="price">Lowest purchase cost</option><option value="distance">Closest to reference first</option><option value="markets">Fewest source markets</option><option value="freshness">Newest observations first</option></select></label>
+        </div>
+        <details class="sourcing-selection">
+          <summary>Review eligible source markets</summary>
+          <div class="sourcing-markets" data-sourcing-markets></div>
+        </details>
+        <div class="sourcing-actions"><h3>Compare approaches</h3><button class="btn btn-secondary" type="button" data-sourcing-recalculate>Recalculate from snapshot</button></div>
+        <div class="sourcing-comparison" data-sourcing-comparison></div>
+        <div class="sourcing-metrics" data-sourcing-metrics></div>
+        <p class="sourcing-muted" data-sourcing-status role="status"></p>
+        <div class="sourcing-actions"><h3>Suggested purchase order</h3><button class="btn btn-secondary" type="button" data-sourcing-copy hidden>Copy sourcing proposal</button></div>
+        <div class="sourcing-purchases" data-sourcing-purchases></div>
+        <small class="sourcing-muted" data-sourcing-copy-status role="status"></small>
+        <p class="sourcing-muted">Order reflects the chosen priority, not a plotted route. Distances are from the search reference system; position between markets, travel time, stock changes and docking are not modeled. Minimum loads assume ideal filling; separate-market pickups assume a separate visit per hold. Check prices and legal/mission-eligible cargo in game. No stock is reserved.</p>
+      </div>
+    </details>
     <div class="trade-market-result-tools" data-market-result-tools hidden>
       <div><strong data-market-result-range>Showing 0 results</strong><small>10 markets per page · sorting below does not run another live search.</small></div>
       <label><span>Sort displayed results</span><select data-market-result-sort><option value="price">Best price</option><option value="distance">Nearest system</option><option value="freshness">Freshest data</option><option value="volume">Highest supply / demand</option><option value="arrival">Shortest arrival</option></select></label>
@@ -320,5 +345,5 @@
   });
 })();
 </script>
-<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/trade-market.js?v=16"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=6"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
+<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/commodity-sourcing.js?v=1"></script><script src="../js/trade-market.js?v=17"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=6"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
 </body></html>

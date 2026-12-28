@@ -43,7 +43,7 @@ assert.equal(sourceUrl(group,0,1234,'Diaba','3',true),null);
 assert.equal(sourceUrl(group,2500,1234,'','3',true),null);
 const link=new URL(sourceUrl(group,2500,1234,'Diaba','3',true),'https://example.test');
 assert.equal(link.pathname,'/trading/');assert.equal(link.hash,'#commodity-search');
-assert.equal(link.searchParams.get('commodity'),'Gold');assert.equal(link.searchParams.get('minVolume'),'1234');assert.equal(link.searchParams.get('minPad'),'3');
+assert.equal(link.searchParams.get('commodity'),'Gold');assert.equal(link.searchParams.get('minVolume'),'1');assert.equal(link.searchParams.get('targetTons'),'2500');assert.equal(link.searchParams.get('cargoCapacity'),'1234');assert.equal(link.searchParams.get('minPad'),'3');
 assert.equal(link.searchParams.has('missionId'),false);
 
 // Real signed Discord sessions; only the session owner's linked Elite name can
