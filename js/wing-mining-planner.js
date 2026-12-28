@@ -42,9 +42,10 @@
   }
   function sourceUrl(group,shortage,capacity,system,pad,confirmed){
     const reference=trim(system),hold=planner().capacity(capacity);
-    if(!confirmed||!whole(shortage,1,100000000)||!reference||reference.length>140||!['0','2','3'].includes(String(pad)))return null;
+    if(!confirmed||!whole(shortage,1,128000000)||!reference||reference.length>140||!['0','2','3'].includes(String(pad)))return null;
     const params=new URLSearchParams({wmm:'1',commodity:group.name,referenceSystem:reference,
-      minVolume:String(hold!==null?Math.min(hold,shortage):1),minPad:String(pad)});
+      minVolume:'1',minPad:String(pad),targetTons:String(shortage)});
+    if(hold!==null)params.set('cargoCapacity',String(hold));
     return '/trading/?'+params+'#commodity-search';
   }
 
