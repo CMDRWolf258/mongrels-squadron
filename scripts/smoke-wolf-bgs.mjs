@@ -65,7 +65,9 @@ const baseClient=readFileSync('js/wolf-bgs.js','utf8');
 for (const pattern of [/submit-status/,/save-system/,/save-global/,/save-system-defaults/,/toggle-favorite/,/toggle-queue-selector/,/queueSelected/,/populateAlerts/,/ack-alerts/,/remove-alert/,/data-remove-faction-alert/,/setBoardView/,/matchesBoardView/,/freshnessStatus/,/parsedTime/,/Active board/,/Refresh with Scout:/,/Conflict Score/,/conflictScoreText/,/conflictDayText/,/data-conflict-score-a/,/data-conflict-score-updated/,/data-conflict-day-source/,/Programmed Automation/,/Advanced Intelligence Suggestion/,/data-faction-row/]) assert.match(baseClient,pattern);
 
 assert.match(page,/wolf-bgs-observation\.js\?v=1/,'Observation helper must be published');
-assert.ok(page.indexOf('wolf-bgs-observation.js?v=1') < page.indexOf('wolf-bgs.js?v=31'),'Observation helper must initialize before dashboard');
+const dashboardAt=page.search(/src="[^"]*\/wolf-bgs\.js\?v=\d+"/);
+const observationAt=page.search(/src="[^"]*\/wolf-bgs-observation\.js\?v=\d+"/);
+assert.ok(observationAt>=0&&dashboardAt>observationAt,'Observation helper must initialize before dashboard');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, !resetUi\)/,'Compare only successive existing page fetches');
 assert.match(baseClient,/trackBoardObservations\(payload\.systems, false\)/,'Manual edits must reset the observation baseline');
 
@@ -96,7 +98,8 @@ assert.equal(observed.differences.get('test system').code,'newer-same');
 // write settings, publish orders, or change BGS observations.
 assert.match(page,/wolf-bgs-goals\.js\?v=1/,'Goal watch helper must be published');
 assert.match(page,/wolf-bgs\.css\?v=24/,'Goal watch CSS revision must be delivered');
-assert.ok(page.indexOf('wolf-bgs-goals.js?v=1')<page.indexOf('wolf-bgs.js?v=31'),'Evaluate goals only after helper initialization');
+const goalsAt=page.search(/src="[^"]*\/wolf-bgs-goals\.js\?v=\d+"/);
+assert.ok(goalsAt>=0&&dashboardAt>goalsAt,'Evaluate goals only after helper initialization');
 assert.match(baseClient,/WolfBgsGoalWatch\?\.evaluate\(system\)/);
 assert.match(baseClient,/Configured Goal Watch · Advisory/);
 assert.match(baseClient,/data-goal-watch/);

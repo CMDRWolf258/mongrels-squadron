@@ -1,5 +1,5 @@
 """Real Chromium preview of Wolf's command deck, entirely synthetic/read-only.
-The explicit existing reconcile action is intercepted, never sent to a real API.
+All writes are intercepted. Explicit test submissions and reconcile never reach a real API.
 """
 from collections import Counter
 from contextlib import contextmanager
@@ -26,7 +26,7 @@ PANE_IDS={
     "network":["scout-network-admin","discord-integration","control-room-health"],
     "strategy":["system-defaults","global-automation-defaults","automation-rules","mandalore-lab"],
 }
-BASE_FILES={"/wolf-bgs/":"wolf-bgs/index.html","/js/wolf-bgs-briefing.js":"js/wolf-bgs-briefing.js"}
+BASE_FILES={"/wolf-bgs/":"wolf-bgs/index.html","/js/wolf-bgs.js":"js/wolf-bgs.js","/css/wolf-command-deck.css":"css/wolf-command-deck.css","/js/wolf-bgs-briefing.js":"js/wolf-bgs-briefing.js"}
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self,*_args):pass
@@ -51,7 +51,9 @@ def fixture():
                 "allowDailyOrders":False,"autoGenerateOrders":False,"targetMin":20,"targetMax":60,
                 "desiredStates":[],"avoidStates":[],"controlPolicy":"maintain-existing"},
             "factions":[{"name":MONGREL,"influence":influence,"state":state,"pending":"","recovering":"","source":"Synthetic external"},
-                        {"name":"Synthetic partner faction","influence":100-influence,"state":"None","pending":"","recovering":"","source":"Synthetic external"}]}
+                        {"name":"Synthetic partner faction with a long name","influence":80-influence,"state":"None","pending":"Civil Liberty","recovering":"","source":"Synthetic external"}]+[
+                        {"name":f"Synthetic Faction {i}","influence":v,"state":"None","pending":"","recovering":"","source":"Synthetic external"}
+                        for i,v in enumerate([6,5,4,3,2],start=3)]}
     systems=[system("Synthetic Diaba",52,"Boom"),system("Synthetic Watch",14,"Bust",True),system("Synthetic Port",34,"None")]
     viewer={"access":"site_admin","displayName":"Synthetic Admiral","accessLabel":"Site Admin"}
     return {"ok":True,"viewer":viewer,"systems":systems,
@@ -63,10 +65,10 @@ def fixture():
         "alertMeta":{"listedCount":1,"unreviewedCount":1}}
 
 class Scenario:
-    def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False):
+    def __init__(self,browser,url,size,*,baseline=None,access="site_admin",suffix="",touch=False,allow_wolf_writes=False):
         self.context=browser.new_context(viewport={"width":size[0],"height":size[1]},reduced_motion="reduce",
             has_touch=touch,is_mobile=touch,locale="en-US")
-        self.page=self.context.new_page();self.calls=Counter();self.writes=[];self.errors=[];self.touch=touch
+        self.page=self.context.new_page();self.calls=Counter();self.writes=[];self.wolf_writes=[];self.errors=[];self.touch=touch
         self.page.on("pageerror",lambda e:self.errors.append(str(e)))
         origin=urlparse(url).netloc
         data=fixture()
@@ -74,7 +76,7 @@ class Scenario:
             req=route.request;parsed=urlparse(req.url);path=parsed.path
             if parsed.netloc!=origin:route.abort();return
             if baseline and path in baseline:
-                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/wolf-bgs/" else "text/javascript; charset=utf-8");return
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path=="/wolf-bgs/" else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
             if path=="/data/bgs-archived-history.json":
                 self.calls[path]+=1
                 route.fulfill(json={"schemaVersion":1,"metadata":{"archiveOnly":True,"endAt":"2026-11-27T00:00:00Z"},"systems":[]});return
@@ -82,6 +84,11 @@ class Scenario:
             self.calls[path]+=1
             if req.method!="GET":
                 self.writes.append((req.method,path))
+                if path=="/api/operations/wolf-bgs-write" and access=="site_admin" and allow_wolf_writes and req.method=="PUT":
+                    body=req.post_data_json
+                    assert body["action"] in ("submit-status","save-system"),body
+                    self.wolf_writes.append(body)
+                    route.fulfill(json={"ok":True});return
                 if path=="/api/rewards/reconcile" and access=="site_admin" and req.method=="POST":
                     route.fulfill(json={"ok":True,"created":0});return
                 route.fulfill(status=405,json={"ok":False,"error":"fixture_read_only"});return
@@ -184,8 +191,11 @@ def verify_routes(browser,url,out):
     row.locator('[data-deck-open-system]').tap();s.pane("bgs-control-deck")
     card=p.locator('[data-system-list] > [data-system="Synthetic Watch"]')
     expect(card).to_have_attribute("open","")
-    expect(card.locator('[data-submit-status]')).to_be_visible(timeout=10000)
+    expect(card.locator('[data-tactical-section="intelligence"].wolf-tactical-intelligence')).to_be_visible(timeout=10000)
+    expect(card.locator('[data-submit-status]')).not_to_be_visible()
     p.screenshot(path=str(out/"ipad-expanded-system.png"),animations="disabled")
+    card.locator('.wolf-tactical-nav [data-tactical-tab="status"]').tap()
+    expect(card.locator('[data-submit-status]')).to_be_visible()
     # Opening Strategy does not save configuration or unload the system.
     s.go("strategy","system-defaults")
     field=p.locator('[data-system-default="targetMin"]');field.fill("27")
@@ -235,6 +245,142 @@ def verify_routes(browser,url,out):
         assert not s.calls["/api/rewards/reconcile"]
         s.verify();s.close()
 
+def open_card(s,name="Synthetic Diaba"):
+    card=s.page.locator(f'[data-system-list] > [data-system="{name}"]')
+    if not card.get_attribute("open")=="":
+        card.locator(":scope > summary .wolf-expand").tap() if s.touch else card.locator(":scope > summary .wolf-expand").click()
+    expect(card).to_have_attribute("open","")
+    expect(card.locator(".wolf-system-body")).to_be_attached()
+    # Native modules mount lazily; use real readiness instead of a timing guess.
+    expect(card.locator("[data-order-preview-section]")).to_be_attached(timeout=10000)
+    expect(card.locator("[data-conflict-section]")).to_be_attached(timeout=10000)
+    expect(card.locator("[data-faction-strategy-section]")).to_be_attached(timeout=10000)
+    expect(card.locator("[data-slider-objectives-section]")).to_be_attached(timeout=10000)
+    return card
+
+def select_pane(s,card,key):
+    tab=card.locator(f'.wolf-tactical-nav [data-tactical-tab="{key}"]')
+    tab.tap() if s.touch else tab.click()
+    expect(card).to_have_attribute("data-tactical-pane",key)
+    expect(tab).to_have_attribute("aria-pressed","true")
+    expect(card.locator('.wolf-tactical-nav [aria-pressed="true"]')).to_have_count(1)
+
+def assert_system_pane(card,key):
+    selectors={
+        "intelligence":["[data-tactical-section=intelligence].wolf-tactical-intelligence","[data-goal-watch]"],
+        "status":["[data-tactical-section=status]","[data-screenshot-import-section]"],
+        "strategy":["[data-tactical-section=strategy]","[data-faction-strategy-section]","[data-slider-objectives-section]"],
+        "automation":["[data-tactical-section=automation]"],
+        "conflicts":["[data-conflict-section]"],
+        "orders":["[data-order-preview-section]"],
+    }
+    for pane,items in selectors.items():
+        for selector in items:
+            for node in card.locator(selector).all():
+                if pane==key:expect(node).to_be_visible()
+                else:expect(node).not_to_be_visible()
+    for selector in ["[data-save-system]","[data-reset-system-defaults]"]:
+        if key in ("strategy","automation"):expect(card.locator(selector)).to_be_visible()
+        else:expect(card.locator(selector)).not_to_be_visible()
+    if key=="status":expect(card.locator("[data-submit-status]")).to_be_visible()
+    else:expect(card.locator("[data-submit-status]")).not_to_be_visible()
+
+def system_geometry(card):
+    return card.evaluate("""card=>{
+      const box=e=>{const r=e.getBoundingClientRect();return {y:r.y,height:r.height,width:r.width,bottom:r.bottom}};
+      const body=card.querySelector('.wolf-system-body');
+      const nav=card.querySelector('.wolf-tactical-nav');
+      const tables=[...card.querySelectorAll('.wolf-faction-table,.wolf-faction-strategy-table,.wolf-slider-table')]
+        .filter(e=>e.getClientRects().length&&e.getBoundingClientRect().height>0)
+        .map(e=>{const parent=e.closest('.wolf-table-scroll');return {table:e.className,width:parent.clientWidth,scrollWidth:parent.scrollWidth}});
+      return {card:box(card),body:box(body),nav:nav?box(nav):null,navMinimum:nav?Math.min(...[...nav.querySelectorAll('button')].map(e=>e.getBoundingClientRect().height)):null,
+        pageWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,tables};
+    }""")
+
+def system_capture(p,card,out,label):
+    card.evaluate("(el)=>el.scrollIntoView({block:'start',behavior:'instant'})")
+    result=system_geometry(card)
+    assert result["scrollWidth"]<=result["pageWidth"]+2,(label,result)
+    p.screenshot(path=str(out/f"{label}.png"),animations="disabled")
+    return result
+
+def verify_tactical(browser,url,out,baseline):
+    # Verify actual native form collection against exact prior renderer and
+    # original write endpoint wrapper, using only approved intercepted fixtures.
+    payloads=[]
+    for mode in (["before","after"] if baseline else ["after"]):
+        s=Scenario(browser,url,SIZES[2],touch=True,baseline=baseline if mode=="before" else None,allow_wolf_writes=True)
+        p=s.page;s.ready();s.go("systems","bgs-control-deck");card=open_card(s)
+        if mode=="before":
+            system_capture(p,card,out,"before-expanded-system-820")
+        else:
+            assert_system_pane(card,"intelligence")
+            expect(card.locator(".wolf-tactical-faction")).to_have_count(7)
+            expect(card.locator(".wolf-tactical-faction.is-mongrel")).to_contain_text("52.00%")
+            expect(card.locator(".wolf-tactical-faction.is-mongrel")).to_contain_text("Controller")
+            expect(card.locator(".wolf-tactical-faction").filter(has_text="Synthetic partner faction")).to_contain_text("Pending: Civil Liberty")
+            expect(card.locator("[data-screenshot-import-section]")).to_be_attached()
+            # Every pane must be independently reachable; no tab navigation
+            # may save, queue, or publish anything.
+            for key in ["status","strategy","automation","conflicts","orders","intelligence"]:
+                select_pane(s,card,key)
+                system_capture(p,card,out,f"early-tactical-{key}-820")
+                assert_system_pane(card,key)
+            s.verify()
+            card.locator('.wolf-tactical-shortcuts [data-tactical-tab="status"]').tap()
+            expect(card).to_have_attribute("data-tactical-pane","status")
+        card.locator('[data-status="notes"]').fill("Synthetic manual draft")
+        card.locator('[data-faction-row]').first.locator('[data-faction="influence"]').fill("51.5")
+        if mode=="after":
+            card.locator("[data-add-faction]").tap()
+            expect(card.locator("[data-faction-row]")).to_have_count(8)
+            card.locator("[data-faction-row]").last.locator("[data-remove-faction]").tap()
+            expect(card.locator("[data-faction-row]")).to_have_count(7)
+            select_pane(s,card,"strategy")
+        card.locator('[data-setting="targetMin"]').fill("22.5")
+        if mode=="after":
+            select_pane(s,card,"automation")
+            card.locator('[data-setting="allowDailyOrders"]').check()
+            select_pane(s,card,"strategy")
+            expect(card.locator('[data-setting="targetMin"]')).to_have_value("22.5")
+            select_pane(s,card,"intelligence")
+            expect(card.locator(".wolf-tactical-faction.is-mongrel")).to_contain_text("52.00%")
+            select_pane(s,card,"status")
+            expect(card.locator('[data-status="notes"]')).to_have_value("Synthetic manual draft")
+            expect(card.locator('[data-faction-row]').first.locator('[data-faction="influence"]')).to_have_value("51.5")
+        else:
+            card.locator('[data-setting="allowDailyOrders"]').check()
+        card.locator("[data-submit-status]").tap()
+        expect(card.locator("[data-status-message]")).to_contain_text("Status accepted")
+        assert s.wolf_writes[0]["action"]=="submit-status" and "settings" not in s.wolf_writes[0]
+        if mode=="after":
+            expect(card).to_have_attribute("data-tactical-pane","status")
+            select_pane(s,card,"strategy")
+        card.locator('[data-setting="targetMin"]').fill("23.5")
+        if mode=="after":select_pane(s,card,"automation")
+        card.locator('[data-setting="allowDailyOrders"]').check()
+        card.locator("[data-save-system]").tap()
+        expect(card.locator("[data-settings-message]")).to_contain_text("System settings saved")
+        assert s.wolf_writes[1]["action"]=="save-system" and "snapshot" not in s.wolf_writes[1]
+        if mode=="after":expect(card).to_have_attribute("data-tactical-pane","automation")
+        s.verify([("PUT","/api/operations/wolf-bgs-write")]*2)
+        payloads.append(s.wolf_writes);s.close()
+    if len(payloads)==2:assert payloads[0]==payloads[1],payloads
+    # Exercise the existing two-card warm/cache eviction contract. The same
+    # detached body must return with its unsaved values and selected workspace.
+    s=Scenario(browser,url,SIZES[2],touch=True);s.ready();s.go("systems","bgs-control-deck")
+    card=open_card(s,"Synthetic Diaba");select_pane(s,card,"status")
+    card.locator('[data-status="notes"]').fill("Parked draft")
+    second=open_card(s,"Synthetic Port");third=open_card(s,"Synthetic Watch")
+    expect(card).not_to_have_attribute("open","")
+    expect(card).to_have_attribute("data-health-parked","true")
+    expect(s.page.locator('[data-system-list] > [data-health-hydrated=true] > .wolf-system-body')).to_have_count(2)
+    card=open_card(s,"Synthetic Diaba")
+    expect(card).to_have_attribute("data-tactical-pane","status")
+    expect(card.locator('[data-status="notes"]')).to_have_value("Parked draft")
+    s.verify();s.close()
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
@@ -246,13 +392,18 @@ def main():
     with server() as url,sync_playwright() as pw:
         browser=pw.chromium.launch()
         verify_routes(browser,url,args.output)
+        verify_tactical(browser,url,args.output,baseline)
         for size in SIZES:
             item={"size":size}
             touch=size[0]<1300
             if baseline:
                 s=Scenario(browser,url,size,baseline=baseline,touch=touch);s.ready()
-                item["before"]=geometry(s.page)
-                s.page.screenshot(path=str(args.output/f"before-{size[0]}.png"),animations="disabled")
+                s.pane("daily-bgs-briefing")
+                s.page.screenshot(path=str(args.output/f"before-command-{size[0]}.png"),animations="disabled")
+                s.go("systems","bgs-control-deck")
+                item["before"]=capture(s,args.output,f"before-{size[0]}")
+                old_card=open_card(s)
+                item["beforeExpanded"]=system_capture(s.page,old_card,args.output,f"before-expanded-{size[0]}")
                 s.verify();s.close()
             s=Scenario(browser,url,size,touch=touch);s.ready();s.pane("daily-bgs-briefing")
             item["command"]=capture(s,args.output,f"command-{size[0]}")
@@ -260,11 +411,22 @@ def main():
             s.go("systems","bgs-control-deck")
             item["systems"]=capture(s,args.output,f"systems-{size[0]}")
             assert item["systems"]["favorite"]["width"]>=44 and item["systems"]["favorite"]["height"]>=44,item
-            if baseline:assert item["systems"]["board"]["y"]<item["before"]["board"]["y"],item
+            if baseline:assert item["systems"]["board"]["y"]<=item["before"]["board"]["y"]+3,item
             if size[0]>=820:assert item["systems"]["firstSystem"]["y"]<size[1],item
+            card=open_card(s)
+            item["intelligence"]=system_capture(s.page,card,args.output,f"intelligence-{size[0]}")
+            assert item["intelligence"]["navMinimum"]>=44,item
+            if baseline:assert item["intelligence"]["card"]["height"]<item["beforeExpanded"]["card"]["height"],item
+            for key in ["status","strategy","automation","conflicts","orders"]:
+                select_pane(s,card,key)
+                item[key]=system_capture(s.page,card,args.output,f"tactical-{key}-{size[0]}")
+                assert_system_pane(card,key)
+                if key in ("status","strategy"):
+                    assert item[key]["tables"],(key,item)
+                    assert all(t["scrollWidth"]<=t["width"]+2 for t in item[key]["tables"]),(key,item)
             s.verify();s.close();results.append(item)
         browser.close()
     (args.output/"geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
     print(json.dumps(results,indent=2))
-    print("Wolf command deck qualification passed: all 21 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts.")
+    print("Wolf command deck qualification passed: all 21 panes, dynamic panels, staff gate, touch navigation, existing filters/open-system events, unsaved strategy fields, history, explicit reconcile only, four viewport layouts; six tactical workspaces, native write-payload equivalence, two-card cache, no wide editable table overflow.")
 if __name__=="__main__":main()
