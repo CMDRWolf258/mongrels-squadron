@@ -101,7 +101,7 @@ class Scenario:
             parsed=urlparse(route.request.url);path=parsed.path
             if parsed.netloc!=origin:route.abort();return
             if baseline and path in baseline:
-                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path in ("/member/","/trading/","/trading/index.html") else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
+                route.fulfill(body=baseline[path],content_type="text/html; charset=utf-8" if path in ("/member/","/trading/","/trading/index.html","/operations/","/operations/index.html") else "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8");return
             if not path.startswith("/api/"):route.continue_();return
             self.calls[path]+=1;self.methods.append((route.request.method,path))
             if route.request.method!="GET":
@@ -1327,6 +1327,202 @@ def capture_trade_geometry(browser,url,base_revision,out):
     print("Trade layout geometry:",json.dumps(results,indent=2))
 
 
+MC_SYSTEMS="/api/operations/systems"
+MC_REPORTS="/api/operations/order-reports"
+MC_SCOUT="/api/operations/scout-jobs"
+
+def mc_fixture(s,*,many_watch=False):
+    now=datetime.now(timezone.utc)
+    stamp=(now-timedelta(minutes=25)).isoformat()
+    viewer={"access":s.access,"displayName":"Synthetic CMDR","scoutBound":True}
+    manager=s.access in ("officer","site_admin")
+    systems=[]
+    for i in range(35 if many_watch else 19):
+        watch=many_watch or i in (0,1,4)
+        systems.append({"name":"Synthetic Target" if i==0 else f"Synthetic System {i:02d}","present":True,
+            "controlled":i%2==0,"control":"Regiment of Imperial Mongrels" if i%2==0 else "Synthetic Faction",
+            "influence":24.7 if i==0 else 44.3,"state":"Boom" if i%2==0 else "None","security":"Medium",
+            "priority":i in (0,1),"attention":watch,"watch":watch,"targetMin":40,"targetMax":65,"targetSource":"manual" if i==0 else "default",
+            "freshestUpdatedAt":stamp,"dataCondition":"stale" if i==0 else "current","freshestSource":"Mongrel Scout / EDMC",
+            "alerts":["Below leadership target","Stale faction snapshot"] if i==0 else ["Leadership watch"] if watch else [],
+            "objective":"Restore influence toward the target band." if i==0 else "",
+            "freshnessCycle":{"cycleStartedAt":stamp},"desiredStates":["Boom","Civil Liberty"] if i==0 else []})
+    systems.append({"name":"Synthetic Former","present":False,"formerPresence":True,"retiredAt":stamp,"influence":1.0,"control":"Synthetic Faction"})
+    s.data[MC_SYSTEMS]={"ok":True,"viewer":viewer,"canManage":manager,"systems":systems,
+        "meta":{"generatedAt":stamp,"newestScoutAt":stamp,"source":"EliteHub Vault / EDDN","scoutSnapshotCount":2,"syncErrors":["Synthetic sync warning"]},
+        "strategy":{"systems":[{"name":"Synthetic Target","priority":True,"targetMin":40,"targetMax":65,"objective":"Existing objective"}]},
+        "playbook":{"note":"Synthetic benchmarks","benchmarks":[{"activity":"Mission INF","small":"5","medium":"10","large":"20","measure":"INF"}],
+            "recipes":[{"title":"Influence Recovery","steps":["Check freshness","Support the current task"]}]}}
+    s.data[FEEDS["orders"]].update(viewer=viewer,canManage=manager,title="Synthetic secure orders",briefing="Support the target systems first.",
+        officerNote="Synthetic leadership note",orders=[
+            {"id":"syn-inf","system":"Synthetic Target","task":"Target INF","detail":"Complete INF missions.","priority":"High","status":"active","reporting":{"type":"inf","target":20}},
+            {"id":"syn-trade","system":"Synthetic System 01","task":"Profitable trade","priority":"Normal","status":"active","reporting":{"type":"trade","target":10}},
+            {"id":"syn-closed","system":"Synthetic Former","task":"Closed task","status":"complete"}])
+    s.data[MC_REPORTS]={"ok":True,"summaries":{},"reports":[],"verifiedSummaries":{}}
+    s.data[MC_SCOUT]={"ok":True,"viewer":viewer,"defaultRewardMillions":1,"summary":{"available":7,"priority":2,"claimed":1,"fresh":9},"jobs":[]}
+
+def mc_nav(p,anchor,view):
+    p.locator(f'[data-mc-navigation] a[href="#{anchor}"]').click()
+    expect(p.locator('[data-mc-workspaces]')).to_have_attribute("data-mc-active",view)
+    expect(p.locator(f'[data-mc-navigation] a[href="#{anchor}"]')).to_have_attribute("aria-current","location")
+    expect(p.locator(f'#{anchor}')).to_be_visible()
+
+def mc_settled(p):
+    expect(p.locator('[data-mission-control-private]')).to_be_visible()
+    expect(p.locator('#summaryActiveOrders')).to_have_text("2")
+    expect(p.locator('#summaryAttention')).not_to_have_text("—")
+    expect(p.locator('[data-scout-summary="available"]')).to_have_text("7")
+    expect(p.locator('[data-scout-jobs-status]')).to_contain_text("reward identity linked")
+    expect(p.locator('[data-orders-list] .mc-system-order-card')).to_have_count(2)
+    expect(p.locator('[data-mc-snapshot-status]')).to_contain_text("Snapshot with 1 warning")
+
+def mc_geometry(p):
+    return p.evaluate("""() => ({height:document.body.scrollHeight,scrollWidth:document.documentElement.scrollWidth,
+      visible:[...document.querySelectorAll('[data-mc-view]')].filter(e=>e.getBoundingClientRect().height>0).map(e=>e.id),
+      ordersTop:document.querySelector('.mc-action-orders').getBoundingClientRect().top+scrollY})""")
+
+def verify_mc_workspaces(browser,url,size,out):
+    s=Scenario(browser,url,size,access="officer");mc_fixture(s);p=s.page
+    p.goto(url+"/operations/",wait_until="domcontentloaded");mc_settled(p)
+    expect(p.locator('[data-mc-orders-preview]')).to_have_text("Support the target systems first.")
+    expect(p.locator('#summaryAttention')).to_have_text("3")
+    expect(p.locator('#summaryPriority')).to_have_text("2")
+    expect(p.locator('[data-mc-officer-link="orders"]')).to_be_visible()
+    expect(p.locator('[data-mc-officer-link="priority"]')).to_be_visible()
+    assert mc_geometry(p)["visible"]==["overview","scout-jobs"]
+    p.screenshot(path=str(out/f"mission-overview-{size[0]}.png"),animations="disabled",full_page=True)
+    stable={k:s.calls[k] for k in (MC_SYSTEMS,MC_SCOUT,MC_REPORTS,FEEDS["orders"])}
+    p.locator('.mc-action-orders').click()
+    expect(p.locator('[data-mc-workspaces]')).to_have_attribute("data-mc-active","orders")
+    expect(p.locator('[data-orders-title]')).to_have_text("Synthetic secure orders")
+    card=p.locator('.mc-system-order-card[data-system="Synthetic Target"]')
+    card.locator(':scope > summary').click()
+    card.locator('.mc-manual-report > summary').click()
+    card.locator('[data-counter="inf3"] [data-delta="1"]').click()
+    expect(card.locator('[data-draft]')).to_have_text("3 INF")
+    p.screenshot(path=str(out/f"mission-orders-{size[0]}.png"),animations="disabled")
+    p.locator('[data-orders-editor-toggle]').click()
+    p.locator('[data-orders-edit-title]').fill("Unpublished briefing draft")
+    mc_nav(p,"priority","priority")
+    expect(p.locator('#prioritySystems .priority-system-card')).to_have_count(2)
+    expect(p.locator('#prioritySystems .target-low')).to_contain_text("Below manual target")
+    p.screenshot(path=str(out/f"mission-priority-{size[0]}.png"),animations="disabled")
+    p.locator('[data-strategy-toggle]').click()
+    p.locator('[data-strategy-field="objective"]').first.fill("Unpublished strategy draft")
+    mc_nav(p,"watch","watch")
+    expect(p.locator('#watchList .bgs-watch-card')).to_have_count(3)
+    expect(p.locator('#watchList')).to_contain_text("Stale faction snapshot")
+    p.screenshot(path=str(out/f"mission-watch-{size[0]}.png"),animations="disabled")
+    mc_nav(p,"all-systems","systems")
+    expect(p.locator('#systemsTableBody tr')).to_have_count(15)
+    p.locator('#systemsNext').click()
+    expect(p.locator('#systemsTableBody tr')).to_have_count(4)
+    p.locator('#systemSearch').fill("Synthetic Target")
+    expect(p.locator('#systemsTableBody tr')).to_have_count(1)
+    expect(p.locator('#systemsTableBody')).to_contain_text("24.7%")
+    expect(p.locator('#systemsTableBody')).to_contain_text("Stale")
+    expect(p.locator('#systemsTableBody')).to_contain_text("Below manual target")
+    expect(p.locator('#systemsTableBody [data-copy-system]')).to_be_visible()
+    expect(p.locator('#systemsTableBody [role="cell"]')).to_have_count(6)
+    if size[0]<650:
+        assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+        assert p.locator('#systemsTableBody td:nth-child(6)').evaluate("e=>e.getBoundingClientRect().right")<=size[0]+2
+    p.screenshot(path=str(out/f"mission-systems-{size[0]}.png"),animations="disabled")
+    p.locator('#systemSearch').fill("")
+    p.locator('#systemFilter').select_option("former")
+    expect(p.locator('#systemsTableBody')).to_contain_text("Former presence")
+    p.locator('#systemFilter').select_option("all")
+    p.locator('#systemSearch').fill("Synthetic Target")
+    mc_nav(p,"playbook","playbook")
+    expect(p.locator('.member-playbook-master')).to_have_attribute("open","")
+    p.locator('.member-recipe-disclosure > summary').click()
+    expect(p.locator('#memberRecipes')).to_contain_text("Check freshness")
+    p.go_back();expect(p.locator('#all-systems')).to_be_visible()
+    expect(p.locator('#systemSearch')).to_have_value("Synthetic Target")
+    p.go_forward();expect(p.locator('#playbook')).to_be_visible()
+    mc_nav(p,"priority","priority")
+    expect(p.locator('[data-strategy-field="objective"]').first).to_have_value("Unpublished strategy draft")
+    mc_nav(p,"daily-orders","orders")
+    expect(p.locator('[data-orders-edit-title]')).to_have_value("Unpublished briefing draft")
+    expect(card.locator('[data-draft]')).to_have_text("3 INF")
+    mc_nav(p,"resources","resources")
+    expect(p.locator('#resources a[href="/mongrel-tools/"]')).to_be_visible()
+    mc_nav(p,"scout-jobs","overview")
+    expect(p.locator('#scout-jobs a[href="../scout-jobs/"]')).to_be_visible()
+    mc_nav(p,"overview","overview")
+    assert all(s.calls[k]==v for k,v in stable.items()),(stable,s.calls)
+    s.valid();s.close()
+    print(f"Mission Control at {size[0]}px: status, task reports, drafts, system filter/pagination, freshness, history, scout summary, no navigation reads.")
+
+def verify_mc_roles(browser,url):
+    for access in ("public","no_access","member","officer","site_admin"):
+        s=Scenario(browser,url,SIZES[0],access=access);mc_fixture(s);p=s.page
+        approved=access in ("member","officer","site_admin")
+        manager=access in ("officer","site_admin")
+        if not approved:
+            for path in (MC_SYSTEMS,MC_SCOUT,MC_REPORTS,FEEDS["orders"],FEEDS["rewards"]):
+                s.modes[path]="denied"
+        p.goto(url+"/operations/?system=Synthetic%20Target#strategy-manager",wait_until="domcontentloaded")
+        if not approved:
+            expect(p.locator('[data-mc-login]')).to_be_visible()
+            expect(p.locator('[data-mc-login]')).to_have_attribute("href","/api/auth/login?return=%2Foperations%2F%3Fsystem%3DSynthetic%2520Target%23strategy-manager")
+            expect(p.locator('[data-mc-navigation]')).not_to_be_visible()
+            expect(p.locator('[data-mission-control-private]')).not_to_be_visible()
+        else:
+            mc_settled(p)
+            expect(p.locator('#priority')).to_be_visible()
+            if manager:expect(p.locator('[data-strategy-manager]')).to_be_visible()
+            else:expect(p.locator('[data-strategy-manager]')).not_to_be_visible()
+            mc_nav(p,"overview","overview")
+            assert p.locator('[data-mc-officer-link="orders"]').is_visible()==manager
+            assert p.locator('[data-mc-officer-link="priority"]').is_visible()==manager
+            p.goto(url+"/operations/#daily-orders",wait_until="domcontentloaded")
+            expect(p.locator('[data-orders-title]')).to_have_text("Synthetic secure orders")
+            assert p.locator('[data-orders-manager]').is_visible()==manager
+            p.goto(url+"/operations/?system=Synthetic%20Target",wait_until="domcontentloaded")
+            expect(p.locator('#all-systems')).to_be_visible()
+            expect(p.locator('#systemSearch')).to_have_value("Synthetic Target")
+            expect(p.locator('#systemsTableBody tr')).to_have_count(1)
+        s.valid();s.close()
+    s=Scenario(browser,url,SIZES[0],access="member");mc_fixture(s,many_watch=True);p=s.page
+    s.modes[MC_SYSTEMS]="http"
+    p.goto(url+"/operations/#watch",wait_until="domcontentloaded")
+    expect(p.locator('[data-mc-retry]')).to_be_visible(timeout=10000)
+    expect(p.locator('[data-mc-navigation]')).not_to_be_visible()
+    assert s.calls[MC_SYSTEMS]==3,s.calls
+    del s.modes[MC_SYSTEMS];p.locator('[data-mc-retry]').click()
+    expect(p.locator('#watch')).to_be_visible()
+    expect(p.locator('#watchList .bgs-watch-card')).to_have_count(30)
+    expect(p.locator('[data-mc-watch-limit]')).to_be_visible()
+    mc_nav(p,"overview","overview")
+    expect(p.locator('#summaryAttention')).to_have_text("35")
+    s.valid();s.close()
+    print("Mission Control: guest/no-access gates, approved member/officer/admin access, exact login return, system query, retry and watch cap verified.")
+
+def capture_mc_geometry(browser,url,base_revision,out):
+    results=[]
+    before_html=subprocess.check_output(["git","show",f"{base_revision}:operations/index.html"],cwd=ROOT) if base_revision else None
+    for size in SIZES:
+        result={"size":size}
+        if before_html and b'data-mc-workspaces' not in before_html:
+            s=Scenario(browser,url,size,baseline={"/operations/":before_html,"/operations/index.html":before_html})
+            mc_fixture(s);p=s.page;p.goto(url+"/operations/",wait_until="domcontentloaded")
+            expect(p.locator('#summaryActiveOrders')).to_have_text("2")
+            expect(p.locator('#systemsTableBody tr')).to_have_count(15)
+            expect(p.locator('[data-scout-summary="available"]')).to_have_text("7")
+            result["before"]={"height":p.evaluate("document.body.scrollHeight")}
+            s.valid();s.close()
+        s=Scenario(browser,url,size);mc_fixture(s);p=s.page
+        p.goto(url+"/operations/",wait_until="domcontentloaded");mc_settled(p)
+        result["after"]=mc_geometry(p)
+        assert result["after"]["visible"]==["overview","scout-jobs"] and result["after"]["scrollWidth"]<=size[0]+2,result
+        assert result["after"]["ordersTop"]<size[1],result
+        if "before" in result: assert result["after"]["height"]<result["before"]["height"]*.8,result
+        s.valid();s.close();results.append(result)
+    (out/"mission-geometry.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
+    print("Mission Control geometry:",json.dumps(results,indent=2))
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--base-revision",default="")
@@ -1344,9 +1540,12 @@ def main():
         verify_command_navigation(browser,url,args.output)
         verify_trade_roles(browser,url,args.output)
         capture_trade_geometry(browser,url,args.base_revision,args.output)
+        verify_mc_roles(browser,url)
+        capture_mc_geometry(browser,url,args.base_revision,args.output)
         for size in (SIZES[0],SIZES[-1]):
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
+            verify_mc_workspaces(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
             verify_crew(browser,url,size,args.output)
