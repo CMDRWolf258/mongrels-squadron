@@ -4,6 +4,9 @@ on:
     paths:
       - 'member/index.html'
       - 'js/member-dashboard.js'
+      - 'js/logistics-command-center.js'
+      - 'js/hauling-planner.js'
+      - 'css/hauling-planner.css'
       - 'js/auth-ui.js'
       - 'js/site.js'
       - 'css/member-portal.css'
