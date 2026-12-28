@@ -4,7 +4,7 @@ import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {prepareEvidenceCapture,evidenceClock,compareEvidenceReports,MAX_SYSTEMS,vaultBoardIdentity,vaultBoardObservation,vaultBoardCoverage} from '../lib/bgs-evidence.js';
-import {BgsEvidenceStore,EvidenceCapacityError} from '../lib/bgs-evidence-store.js';
+import {BgsEvidenceStore,EvidenceCapacityError,DEFAULT_CAPTURE_BUDGET_BYTES,MAX_DATABASE_BYTES} from '../lib/bgs-evidence-store.js';
 import {iso,ID,syntheticPair} from './bgs-evidence-fixture.mjs';
 
 const now=Date.parse('2026-12-27T22:00:00Z'), hour=3600000;
@@ -32,6 +32,9 @@ const A=pair(now-4*hour,now-5*hour),B=pair(now-2*hour,now-3*hour,1);
 const a=await cap(A),b=await cap(B);
 assert.deepEqual(a.rows[0].baseReasons,[]);
 const s=realStorage(),store=new BgsEvidenceStore(s);
+assert.equal(store.maxBytes,512*1024**2);assert.equal(store.maxBytes,DEFAULT_CAPTURE_BUDGET_BYTES);
+assert(MAX_DATABASE_BYTES>DEFAULT_CAPTURE_BUDGET_BYTES);
+assert.throws(()=>new BgsEvidenceStore(realStorage(),{maxBytes:MAX_DATABASE_BYTES+1}),/invalid-evidence-capacity/);
 const ra=store.record(a);
 assert.equal(ra.totals.admitted,1);
 const retry=await cap(A,'live',now+hour);assert.equal(retry.captureId,a.captureId);
