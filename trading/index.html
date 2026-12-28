@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050607">
   <link rel="icon" href="../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png"><link rel="icon" href="../assets/images/branding/favicon-16x16.png?v=63" sizes="16x16" type="image/png"><link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=63">
   <title>Trader's Outpost | The Mongrels</title><meta name="description" content="Mongrel strategic hauling and member-posted Elite Dangerous trade opportunities.">
-  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/commodity-sourcing.css?v=1"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
+  <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/commodity-sourcing.css?v=1"><link rel="stylesheet" href="../css/logistics-route-planner.css?v=1"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
 </head>
 <body class="visual-page page-trading">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/" aria-current="page">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -63,6 +63,26 @@
         <div class="sourcing-actions"><h3>Suggested purchase order</h3><div class="sourcing-actions"><button class="btn btn-secondary" type="button" data-sourcing-copy hidden>Copy sourcing proposal</button><button class="btn btn-secondary" type="button" data-sourcing-stage hidden>Prepare carrier staging</button></div></div>
         <div class="sourcing-purchases" data-sourcing-purchases></div>
         <small class="sourcing-muted" data-sourcing-copy-status role="status"></small>
+        <details class="route-workspace" data-route-planner hidden>
+          <summary><strong>Logistics route comparison</strong><small>Compare staging systems and ship pickup circuits using actual system coordinates.</small></summary>
+          <div class="route-body">
+            <p class="sourcing-muted">Uses the selected purchase quantities and available ship hold. Systems are potential carrier staging locations, not confirmed docking or parking sites. Straight-line distances are a comparison only, not plotted jumps, travel time, fuel cost or supercruise travel.</p>
+            <label class="route-field"><span>Optimization priority</span><select data-route-priority><option value="haul">Lowest hauler distance</option><option value="loads">Fewest cargo loads</option><option value="carrier">Shortest carrier leg to destination</option></select></label>
+            <div class="route-endpoints">
+              <fieldset><legend>Destination (optional)</legend><label class="route-field"><span>System name (selected source or manual)</span><input data-route-input data-route-destination-name maxlength="160"></label><div class="route-coords"><label class="route-field"><span>X (ly)</span><input data-route-input data-route-destination-x type="number" step="any"></label><label class="route-field"><span>Y (ly)</span><input data-route-input data-route-destination-y type="number" step="any"></label><label class="route-field"><span>Z (ly)</span><input data-route-input data-route-destination-z type="number" step="any"></label></div></fieldset>
+              <fieldset><legend>Additional staging system (optional)</legend><label class="route-field"><span>System name (e.g. current carrier system)</span><input data-route-input data-route-hub-name maxlength="160"></label><div class="route-coords"><label class="route-field"><span>X (ly)</span><input data-route-input data-route-hub-x type="number" step="any"></label><label class="route-field"><span>Y (ly)</span><input data-route-input data-route-hub-y type="number" step="any"></label><label class="route-field"><span>Z (ly)</span><input data-route-input data-route-hub-z type="number" step="any"></label></div></fieldset>
+            </div>
+            <p class="sourcing-muted">For a selected source system, enter its name only. Otherwise enter a known [X, Y, Z] system position. No automatic coordinate lookups. Travel to the staging location is not included.</p>
+            <p class="sourcing-muted" data-route-status role="status"></p>
+            <div class="route-candidates" data-route-candidates></div>
+            <div class="sourcing-actions"><h3>Selected pickup circuits</h3><button class="btn btn-secondary" type="button" data-route-copy hidden>Copy geometry proposal</button></div>
+            <p class="sourcing-muted" data-route-selected></p>
+            <div class="sourcing-purchases" data-route-details></div>
+            <small class="sourcing-muted" data-route-copy-status role="status"></small>
+            <p class="sourcing-muted">Full loads are repeated direct shuttles; remaining partial loads can be combined by nearest-next pickup. The solver compares these two bounded approaches, not every possible route. Recalculate sourcing before using the proposal; no stock is reserved. Use Prepare carrier staging above to carry over the selected staging suggestion.</p>
+          </div>
+        </details>
+
         <p class="sourcing-muted">Order reflects the chosen priority, not a plotted route. Distances are from the search reference system; position between markets, travel time, stock changes and docking are not modeled. Minimum loads assume ideal filling; separate-market pickups assume a separate visit per hold. Check prices and legal/mission-eligible cargo in game. No stock is reserved.</p>
       </div>
     </details>
@@ -345,5 +365,5 @@
   });
 })();
 </script>
-<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/carrier-staging.js?v=1"></script><script src="../js/commodity-sourcing.js?v=2"></script><script src="../js/trade-market.js?v=17"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=6"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
+<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/carrier-staging.js?v=2"></script><script src="../js/logistics-route-planner.js?v=1"></script><script src="../js/commodity-sourcing.js?v=3"></script><script src="../js/trade-market.js?v=17"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=6"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
 </body></html>

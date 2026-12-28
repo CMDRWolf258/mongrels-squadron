@@ -5,6 +5,8 @@ import {
   buildTradeBgsContext,
   extractSpanshCommodityNames,
   normalizeMarketSearch,
+  normalizeSpanshObservation,
+  normalizeEdDataObservation,
   recordScoutMarketSnapshot,
   searchTradeMarkets,
 } from '../lib/trade-market.js';
@@ -81,6 +83,18 @@ assert.equal(directScoutSearch.results[0].source,'Mongrel Scout');
 assert.equal(directScoutSearch.results[0].directScout,true);
 assert.equal(directScoutSearch.results[0].distanceLy,0,'newer Scout market data should preserve Spansh distance metadata');
 assert.equal(directScoutSearch.source,'Spansh + Mongrel Scout');
+assert.equal(directScoutSearch.results[0].systemCoordsSource,'scout');
+assert.deepEqual(['systemX','systemY','systemZ'].map(k=>directScoutSearch.results[0][k]),[1,2,3]);
+const geometryQuery={commodity:'Gold',direction:'buy'};
+for(const bad of [null,'',undefined,NaN,' ',false,Infinity]){
+  const x=normalizeSpanshObservation({...staleScoutMarketRow[0],system_x:bad},geometryQuery);
+  assert.deepEqual([x.systemX,x.systemY,x.systemZ,x.systemCoordsSource],[null,null,null,null]);
+  const y=normalizeEdDataObservation({marketId:'test',systemName:'S',stationName:'P',updatedAt:new Date().toISOString(),systemX:0,systemY:bad,systemZ:0},geometryQuery);
+  assert.deepEqual([y.systemX,y.systemY,y.systemZ,y.systemCoordsSource],[null,null,null,null]);
+}
+const sol=normalizeSpanshObservation({...staleScoutMarketRow[0],system_x:'0',system_y:0,system_z:0},geometryQuery);
+assert.deepEqual([sol.systemX,sol.systemY,sol.systemZ,sol.systemCoordsSource],[0,0,0,'spansh']);
+
 
 const control=defaultTradeControl();
 const normalized=normalizeMarketSearch({

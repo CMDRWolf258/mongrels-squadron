@@ -31,6 +31,12 @@ assert.equal(normalizeSourcing({...proposal,proposed:3000}),null);
 assert.equal(normalizeSourcing({...proposal,markets:[proposal.markets[0],{...proposal.markets[1],id:'1'}]}),null);
 assert.equal(decodeSource('#carrier-staging=%ZZ'),null);
 assert.equal(decodeSource('#carrier-staging='+('x'.repeat(19000))),null);
+const suggestion={hub:'A',haulLy:42.25,loads:4,method:'Combined residual pickups',carrierLy:10,destination:'B',plannedTons:4000};
+assert.deepEqual(normalizeSourcing({...proposal,suggestion}).suggestion,suggestion);
+assert.deepEqual(decodeSource(sourceLink({...proposal,suggestion}).split('#').slice(1).map(x=>'#'+x)[0]),normalizeSourcing({...proposal,suggestion}));
+for(const invalid of [{loads:0},{haulLy:-1},{plannedTons:1},{carrierLy:Infinity},{method:'unsupported'}]){
+  assert.deepEqual(normalizeSourcing({...proposal,suggestion:{...suggestion,...invalid}}),normalizeSourcing(proposal));
+}
 let cases=0;
 // Exhaustive small custody combinations; each physical move preserves acquired/delivered total.
 for(let target=1;target<=9;target++)for(let origin=0;origin<=target;origin++)for(let aboard=0;aboard<=target-origin;aboard++)

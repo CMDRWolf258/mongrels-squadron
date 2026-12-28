@@ -45,8 +45,16 @@
       ids.add(id);total+=r.tons;markets.push({id,system,station,tons:r.tons,observedAt:r.observedAt});
     }
     if(total!==raw.proposed)return null;
+    // Geometry suggestions are advisory only; don't allow a malformed optional
+    // suggestion to invalidate a valid purchase proposal.
+    const r=raw.suggestion;
+    const boundedDistance=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER;
+    const suggestion=r&&clean(r.hub)&&boundedDistance(r.haulLy)&&whole(r.loads,1,raw.proposed)&&r.plannedTons===raw.proposed&&
+      ['Combined residual pickups','Separate-market shuttles'].includes(r.method)&&
+      (r.carrierLy===null||(boundedDistance(r.carrierLy)&&clean(r.destination)))?
+      {hub:clean(r.hub),haulLy:r.haulLy,loads:r.loads,method:r.method,carrierLy:r.carrierLy,destination:clean(r.destination),plannedTons:r.plannedTons}:null;
     return {v:1,commodity:clean(raw.commodity,100),reference:clean(raw.reference),fetchedAt:raw.fetchedAt,maxAge:raw.maxAge,target:raw.target,
-      proposed:raw.proposed,short:raw.short,partial:raw.partial===true,markets};
+      proposed:raw.proposed,short:raw.short,partial:raw.partial===true,markets,...(suggestion?{suggestion}:{})};
   }
   function sourceLink(raw){
     const s=normalizeSourcing(raw);if(!s)return null;const fragment=encodeURIComponent(JSON.stringify(s));
@@ -68,7 +76,7 @@
     const $=s=>root.querySelector(s),el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
     const form=$('[data-stage-form]'),fields=Object.fromEntries(['carrier','commodity','originSystem','destinationSystem','target','originStock','aboard','destinationStock','delivered','free','desired','phase','access','departure','finalAccess'].map(k=>[k,form.elements.namedItem(k)]));
     const source=$('[data-stage-source]'),boardStatus=$('[data-stage-board]'),boardClear=$('[data-stage-board-clear]'),marketStatus=$('[data-stage-market-status]'),
-      marketList=$('[data-stage-markets]'),useTarget=$('[data-stage-use-target]'),sourceClear=$('[data-stage-source-clear]'),metrics=$('[data-stage-metrics]'),
+      marketList=$('[data-stage-markets]'),useTarget=$('[data-stage-use-target]'),routeInfo=$('[data-stage-route-info]'),useHub=$('[data-stage-use-hub]'),sourceClear=$('[data-stage-source-clear]'),metrics=$('[data-stage-metrics]'),
       timeline=$('[data-stage-timeline]'),status=$('[data-stage-status]'),copy=$('[data-stage-copy]'),copyStatus=$('[data-stage-copy-status]');
     let board=null,boardStale=false,sourcing=null,plan=null,importError=false;
     const read=()=>Object.fromEntries(Object.entries(fields).map(([k,x])=>[k,x.type==='checkbox'?x.checked:x.value]));
@@ -83,6 +91,9 @@
       boardStatus.classList.toggle('stage-warning',boardStale);
       source.hidden=!sourcing&&!importError;sourceClear.hidden=!sourcing&&!importError;
       useTarget.hidden=!sourcing||Boolean(fields.target.value.trim());marketList.replaceChildren();
+      const suggested=sourcing?.suggestion;
+      routeInfo.hidden=!suggested;useHub.hidden=!suggested||Boolean(fields.originSystem.value.trim());
+      routeInfo.textContent=suggested?'Geometry suggestion: '+suggested.hub+' · '+fmt(suggested.haulLy)+' ly estimated geometric pickup distance · '+fmt(suggested.loads)+' loads'+(suggested.carrierLy===null?' · carrier leg unknown':' · '+fmt(suggested.carrierLy)+' ly direct to '+suggested.destination)+'. Compare only; not a plotted route or confirmed carrier location.':'';
       if(!sourcing){marketStatus.textContent=importError?'Imported proposal was invalid or exceeded the supported size.':'';return;}
       marketStatus.textContent='Imported purchase proposal: '+fmt(sourcing.proposed)+' / '+fmt(sourcing.target)+' t planned · '+fmt(sourcing.short)+' t short · '+sourcing.commodity+
         ' · snapshot '+new Date(time(sourcing.fetchedAt)).toLocaleString()+(sourcing.partial?' · partial/cache/capped results':'')+'. Proposed purchases are NOT counted as acquired cargo.';
@@ -152,6 +163,7 @@
     function invalidateBoard(){if(board&&!boardStale){boardStale=true;resetChecks();invalidateCrew();render();}}
     boardClear.addEventListener('click',()=>{board=null;boardStale=false;resetChecks();invalidateCrew();render();});
     sourceClear.addEventListener('click',()=>{sourcing=null;importError=false;invalidateCrew();render();});
+    useHub.addEventListener('click',()=>{if(!sourcing?.suggestion||fields.originSystem.value.trim())return;fields.originSystem.value=sourcing.suggestion.hub;resetChecks();invalidateCrew();render();});
     useTarget.addEventListener('click',()=>{if(!sourcing||fields.target.value.trim())return;fields.target.value=String(sourcing.target);invalidateCrew();render();});
     $('[data-stage-reset]').addEventListener('click',()=>{form.reset();board=null;boardStale=false;sourcing=null;importError=false;resetChecks();invalidateCrew();render();});
     copy.addEventListener('click',async()=>{
