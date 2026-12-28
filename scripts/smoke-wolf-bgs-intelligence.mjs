@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {nativeStorage} from './bgs-evidence-recovery.mjs';
+import {BgsActivityLedger,makeLedgerBatch} from '../lib/bgs-evidence-activity-ledger.js';
+import {BgsEvidenceStore} from '../lib/bgs-evidence-store.js';
+import {prepareEvidenceCapture,digest,evidenceClock} from '../lib/bgs-evidence.js';
+import {iso,ID,MONGREL,syntheticPair} from './bgs-evidence-fixture.mjs';
+import {buildDashboardPacket} from './bgs-evidence-dashboard.mjs';
+import '../js/wolf-bgs-history-intel.js';
+import '../js/wolf-bgs-intelligence-data.js';
+const D=globalThis.WolfBgsIntelligenceData,H=globalThis.WolfBgsHistoryIntel;
+const archive=JSON.parse(readFileSync('data/bgs-archived-history.json','utf8'));
+const series=H.archiveSeries(archive,'NGC 2546 Sector UZ-G d10-16'),first=series.points[0],last=series.points.at(-1);
+assert(series.points.length>=2);
+assert.equal(D.archiveWindow(series.points,first.time,last.time).length,series.points.length);
+assert.equal(H.sampleSummary(D.archiveWindow(series.points,first.time,first.time)).delta,null);
+assert.equal(D.archiveWindow(series.points,last.time,first.time).length,0);
+assert.equal(H.archiveSeries(archive,'10-16').points.length,0);
+const h=new DatabaseSync(':memory:'),a=new DatabaseSync(':memory:');
+try{
+  const now=Date.parse('2026-12-27T20:00:00Z'),from=now-9*3600000,to=now-3600000;
+  const history=new BgsEvidenceStore(nativeStorage(h)),ledger=new BgsActivityLedger(nativeStorage(a),{now:()=>now});
+  const capture=async(at,shift)=>history.record(await prepareEvidenceCapture({pair:syntheticPair({captureAt:at+1000,reportAt:at,shift}),mode:'live',sourceRef:null},iso(at+2000)));
+  const start=await capture(from,0),end=await capture(to,1.4),ownerKey=await digest('owner-test');
+  const row=async(i,amount,at,overrides={})=>({eventKey:await digest('event-'+i),type:'mission_inf',evidence:'reconciled-source',time:evidenceClock(iso(at)).utc,trade:null,
+    components:[{kind:'mission-inf',unit:'pips',amount,systemAddress:'10000000000000000',system:'Synthetic 0',faction:MONGREL,status:'reported',reason:null,...overrides}]});
+  const rows=[await row(1,5,from+1000),await row(2,3,to),await row(3,9,from),await row(4,4,to+1000),await row(5,4,from+2000,{faction:null,status:'unassigned',reason:'unknown-faction'})];
+  await ledger.record(await makeLedgerBatch({version:2,ownerKey,rows:rows.sort((x,y)=>x.eventKey.localeCompare(y.eventKey)),tombstones:[]},1));
+  const requests=[{systemId:ID(0),fromCaptureId:start.captureId,toCaptureId:end.captureId},{systemId:ID(1),fromCaptureId:start.captureId,toCaptureId:end.captureId}];
+  const second=await digest('second-owner');
+  const base={phase:'active',gapUnresolved:false,inFlight:null,interruptedAttempt:false,coverageComplete:false,lastContactAt:iso(now),lastConfirmedAt:null,lastEventAt:null,lastDeliveryAt:null,lastFailure:null};
+  const reportingSnapshot={capturedAt:iso(now),result:{calibrationEligible:false,tickConfirmed:false,productionAuthorized:false,maxSlots:3,allocatedSlots:2,directoryDatabaseBytes:16384,
+    owners:[{...base,ownerKey,slot:1},{...base,ownerKey:second,slot:2,gapUnresolved:true}],source:{ownerKey,initialized:true,coverageComplete:false,pendingBatches:0,pendingBytes:0,acknowledged:2,stagedThrough:2,drained:true,databaseBytes:32768,lastAckHash:'secret-test'}}};
+  const p=await buildDashboardPacket({historyDb:h,activityDb:a,requests,reportingSnapshot,now});
+  assert.equal(p.outcomes.length,1);assert.equal(p.holds.length,1);
+  const o=p.outcomes[0];assert.equal(o.grade,'qualified-observation-window');
+  assert.equal(o.differences.find(d=>d.faction===MONGREL).percentagePoints,1.4);
+  const work=D.activityRows(o,MONGREL,'reported');assert.equal(work.length,1);assert.equal(work[0].amount,'8');assert.equal(D.activityRows(o,null,'held')[0].amount,null);
+  assert.equal(p.reporting.slots[0].pendingBatches,0);assert.equal(p.reporting.slots[1].pendingBatches,null);
+  assert(!JSON.stringify(p).includes(ownerKey));assert(!JSON.stringify(p).includes(second));assert(!JSON.stringify(p).includes('secret-test'));
+  assert.deepEqual(await D.parseFile(JSON.stringify(p)),p);
+  assert.deepEqual((await D.parseFile(JSON.stringify(o))).outcomes,[o]);
+  const corrupt=structuredClone(p);corrupt.measurements.historyBytes++;await assert.rejects(D.parseFile(JSON.stringify(corrupt)),/packet-hash/);
+  const malicious=structuredClone(o);malicious.automaticOrdersAuthorized=true;await assert.rejects(D.validateOutcome(malicious),/outcome-format/);
+  const invalid=structuredClone(o);invalid.activity.groups.find(g=>g.status!=='reported').amount='1';await assert.rejects(D.validateOutcome(invalid),/activity-group-format/);
+  await assert.rejects(D.parseFile('x'.repeat(D.MAX_FILE+1)),/file-size/);
+  await assert.rejects(buildDashboardPacket({historyDb:h,activityDb:a,requests:[requests[0],requests[0]]}),/duplicate-request/);
+  const invalidStatus=structuredClone(reportingSnapshot);invalidStatus.capturedAt='2026-02-31T00:00:00.000Z';assert.throws(()=>D.projectReporting(invalidStatus),/snapshot-format/);
+  const held=await buildDashboardPacket({historyDb:h,activityDb:a,requests:[requests[1]],now});assert.equal(held.outcomes.length,0);assert.equal(held.holds.length,1);assert.equal(held.reporting,null);
+  if(process.env.DASHBOARD_TEST_FILE)writeFileSync(process.env.DASHBOARD_TEST_FILE,JSON.stringify(p)+'\n',{flag:'wx',mode:0o600});
+  console.log('✓ real archive selection, actual outcome builder, typed work and boundaries, holds, zero vs unknown, reporting redaction, tamper/authority rejection, import limits');
+}finally{h.close();a.close();}
+const html=readFileSync('wolf-bgs/index.html','utf8'),client=readFileSync('js/wolf-bgs-intelligence.js','utf8');
+assert.match(html,/data-wolf-intelligence/);assert.match(html,/data-wi-file hidden/);assert.match(html,/data-wi-outcomes hidden/);
+assert.match(client,/wolf-bgs-payload-updated/);assert.match(client,/viewer\?\.access==='site_admin'/);assert.match(client,/clearFile\(\)/);
+assert.doesNotMatch(client,/\b(?:fetch|XMLHttpRequest|localStorage|sessionStorage|indexedDB|setInterval)\b/);
+console.log('✓ read-only owner UI wiring; no network, polling or client persistence in the intelligence controller');
