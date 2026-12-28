@@ -78,9 +78,13 @@ def fixtures(access="member", onboarding=False):
 
 def base_files(ref):
     if not ref: return {}
-    return {url:subprocess.check_output(["git","show",f"{ref}:{path}"],cwd=ROOT)
+    files={url:subprocess.check_output(["git","show",f"{ref}:{path}"],cwd=ROOT)
             for url,path in [("/member/","member/index.html"),("/js/auth-ui.js","js/auth-ui.js"),
                              ("/js/member-dashboard.js","js/member-dashboard.js"),("/css/member-portal.css","css/member-portal.css")]}
+    for path in ("js/logistics-command-center.js","js/wing-mining-planner.js"):
+        if subprocess.run(["git","cat-file","-e",f"{ref}:{path}"],cwd=ROOT,capture_output=True).returncode==0:
+            files["/"+path]=subprocess.check_output(["git","show",f"{ref}:{path}"],cwd=ROOT)
+    return files
 
 class Scenario:
     def __init__(self,browser,url,size,*,access="member",baseline=None,modes=None,callback=False,onboarding=False,clock=False):
@@ -346,6 +350,95 @@ def verify_wing_mining(browser,url,size,out):
     s.valid();s.close()
     print(f"Wing mining planner passed at {size[0]}px: distinct manual plans, shared stock, Scout opt-in, failure isolation and buy-search handoff.")
 
+def verify_crew(browser,url,size,out):
+    s=Scenario(browser,url,size)
+    p=s.page;settled(s)
+    portal=p.locator("#logistics-command-center")
+    carrier=p.locator("#carrier-coordination")
+    colony=p.locator("#logistics-colonization")
+    crew=p.locator("#crew-workload-planner")
+    p.locator('.member-workspace-nav a[href="#crew-workload-planner"]').click()
+    expect(crew).to_have_attribute("open","")
+    before=s.calls.copy()
+    target=crew.locator("[data-crew-target]")
+    target.fill("3000")
+    form=crew.locator("[data-crew-form]")
+    def add(name,ship,capacity,max_loads):
+        for key,value in {"name":name,"ship":ship,"capacity":str(capacity),"maxLoads":str(max_loads)}.items():
+            form.locator(f'[name="{key}"]').fill(value)
+        form.locator('[data-crew-save]').click()
+    portal.locator("[data-hauling-capacity]").fill("1234")
+    form.locator("[data-crew-use-capacity]").click()
+    expect(form.locator('[name="capacity"]')).to_have_value("1234")
+    add("Wolf","Albatross",1234,3);add("Wingmate","Type-8",395,3)
+    metrics=crew.locator("[data-crew-metrics]")
+    def metric(name,value):
+        expect(metrics.locator(".crew-metric").filter(has_text=name).locator("strong")).to_have_text(value)
+    metric("Target","3,000 t");metric("Total loads","4");metric("Planning rounds","2")
+    expect(crew.locator(".crew-allocation").filter(has_text="Wolf")).to_contain_text("2,468 t")
+    expect(crew.locator(".crew-allocation").filter(has_text="Wingmate")).to_contain_text("532 t")
+    expect(crew.locator(".crew-allocation").filter(has_text="Wingmate")).to_contain_text("Final load 137 t")
+    add(" WOLF ","Duplicate",1000,1)
+    expect(form.locator("[data-crew-form-status]")).to_contain_text("already included")
+    expect(crew.locator(".crew-roster-item")).to_have_count(2)
+    crew.locator("[data-crew-strategy]").select_option("loads")
+    metric("Total loads","3");metric("Planning rounds","3")
+    expect(crew.locator(".crew-allocation").filter(has_text="Wingmate")).to_contain_text("Not needed")
+    crew.locator('[aria-label="Edit Wolf"]').click()
+    form.locator('[name="maxLoads"]').fill("1");form.locator('[data-crew-save]').click()
+    metric("Unallocated","581 t")
+    crew.locator('[aria-label="Remove Wingmate"]').click();metric("Unallocated","1,766 t")
+    add("Wingmate","Type-8",395,3)
+    crew.locator('[aria-label="Edit Wolf"]').click()
+    form.locator('[name="maxLoads"]').fill("3");form.locator('[data-crew-save]').click()
+    crew.locator("[data-crew-strategy]").select_option("rounds")
+    assert all(s.calls[path]==before[path] for path in FEEDS.values()),s.calls
+    assert crew.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    crew.screenshot(path=str(out/f"crew-workload-{size[0]}.png"),animations="disabled")
+    # Only confirmed positive posted cargo has the advisory entry point.
+    expect(carrier.locator("[data-crew-use-source]")).to_have_count(1)
+    carrier.locator("[data-crew-use-source]").click()
+    expect(target).to_have_value("3000");expect(target).not_to_be_editable()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("carrier_loading")
+    expect(crew.locator("[data-crew-source-status]")).to_contain_text("Remaining cargo reported")
+    expect(crew.locator("[data-crew-copy]")).to_be_visible()
+    s.modes[FEEDS["carriers"]]="http"
+    carrier.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","error")
+    expect(crew.locator("[data-crew-source-status]")).to_contain_text("Source changed")
+    expect(metrics).to_be_empty();expect(crew.locator("[data-crew-copy]")).to_be_hidden()
+    state(p,"trades","ready")
+    s.modes.pop(FEEDS["carriers"])
+    carrier.locator('[data-feed-retry="carriers"]').click();state(p,"carriers","ready")
+    carrier.locator("[data-crew-use-source]").click();metric("Target","3,000 t")
+    state(p,"colonization","idle")
+    colony.locator('[data-feed-retry="colonization"]').click();state(p,"colonization","ready")
+    expect(colony.locator("[data-crew-use-source]")).to_have_count(1)
+    colony.locator("[data-crew-use-source]").click()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("construction_delivery");metric("Target","3,000 t")
+    wing=p.locator("#wing-mining-planner")
+    p.locator('.member-workspace-nav a[href="#wing-mining-planner"]').click()
+    wing.locator("[data-wmm-mode]").select_option("manual")
+    mission=wing.locator("[data-wmm-manual-form]")
+    before=s.calls.copy()
+    for key,value in {"reference":"Wing mission A","commodity":"Gold","count":"2000","delivered":"500","destinationSystem":"Diaba"}.items():
+        mission.locator(f'[name="{key}"]').fill(value)
+    mission.locator('button[type="submit"]').click()
+    group=wing.locator(".wmm-group")
+    expect(group.locator("[data-crew-use-source]")).to_be_hidden()
+    group.locator('input[type="number"]').fill("500")
+    group.locator("[data-crew-use-source]").click()
+    expect(crew.locator("[data-crew-stage]")).to_have_value("acquisition");metric("Target","1,000 t")
+    expect(crew.locator("[data-crew-source-status]")).to_contain_text("500 t entered uncommitted cargo")
+    group.locator('input[type="number"]').fill("600")
+    expect(metrics).to_be_empty();expect(crew.locator("[data-crew-copy]")).to_be_hidden()
+    group.locator("[data-crew-use-source]").click();metric("Target","900 t")
+    crew.locator("[data-crew-source-reset]").click()
+    expect(target).to_be_editable();expect(target).to_have_value("");expect(metrics).to_be_empty()
+    assert all(s.calls[path]==before[path] for path in FEEDS.values()),s.calls
+    s.valid();s.close()
+    print(f"Crew workload planner passed at {size[0]}px: bounded crew, strategy, shared capacity, source stage and invalidation, no new reads or writes.")
+
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
     p=s.page;state(p,"orders","ready");state(p,"frontier","error")
@@ -399,6 +492,7 @@ def main():
         for size in (SIZES[0],SIZES[-1]):
             verify_logistics(browser,url,size,args.output)
             verify_wing_mining(browser,url,size,args.output)
+            verify_crew(browser,url,size,args.output)
         for size in SIZES:
             item={"size":size}
             if baseline:
