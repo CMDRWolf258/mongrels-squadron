@@ -1,10 +1,10 @@
-# Race courses — Phase 2: altitude-aware local practice
+# Race courses — Phase 3: altitude-aware practice and HUD guidance
 
 **Scout → Navigation → Race courses**. Private original courses and timed
 practice for ships and SRVs. No automatic flight control, route/clipboard
 activation, surface-destination writes, telemetry upload, shared archive
-writes, or Advanced HUD gate rendering. Keep the race window open during
-practice (it can be minimized); closing it explicitly aborts.
+writes. Keep the race window open during practice (it can be minimized);
+closing it explicitly aborts.
 
 ## Authoring
 
@@ -72,7 +72,8 @@ canyon gates need physical acceptance testing before competitive use.
 Timing uses local monotonic sample receipt and interpolation, not a precision
 game clock. The private race consumer reuses the recent fast HUD Status read
 when available; it reads directly only when practicing/capturing and the cache
-is not current. No new idle background poller or public telemetry fields.
+is not current. No new idle background poller. While explicitly armed, the local HUD snapshot
+can carry the bounded guidance projection described below.
 
 ## Persistence and qualification
 
@@ -83,11 +84,51 @@ course. One bounded best full-course time per saved revision. Real course
 edits invalidate that revision's PB; saving an unchanged course preserves it.
 No session history or cross-PC sync. Commander/journal context changes clear
 private lists and terminate practice. Revision checks prevent recording a
-time for a replaced course. Race samples never enter the normal HUD snapshot.
+time for a replaced course. Raw race samples never enter the normal HUD snapshot.
 
 Synthetic geometry, altitude, timestamp, mode, storage and native Windows
 UI tests qualify the implementation. Real gameplay remains outstanding.
-Phase 3: HUD checkpoint guidance, explicit target/next-gate status and a
-distinct visual cue for approximate AGL vs radial gates, then physical canyon
-and SRV acceptance. A true continuously world-anchored projected ring cannot
-be guaranteed from standard Status alone (no full camera pose or terrain).
+The race practice engine and its personal best remain independent of the
+Advanced HUD display; physical ship/SRV testing is still required.
+
+## Advanced HUD flight director
+
+Enable and position **Surface Navigation** in the desired Advanced HUD Overlay
+Studio profile. Arm a course in Scout. The same window switches to the race
+face during the active practice, and restores its ordinary surface target
+after cancellation, completion or session loss. No destination is replaced;
+the galaxy route and mining compass are unaffected. A short finish cue then
+returns to normal. The face shows distance to the active gate, signed heading
+and altitude error, lap, checkpoint sequence and estimated elapsed time.
+
+The chevron/circular marker is an instrument-space flight director, **not** an
+accurate world-locked camera projection. Its horizontal movement represents
+heading error; vertical movement represents altitude correction normalized by
+distance. Its apparent size cues relative gate radius/range. It snaps on a
+new gate and interpolates visual motion over 145 ms within the same gate.
+Terrain-relative guidance is amber/dashed and explicitly estimated; SRV
+guidance has no climb correction. Behind the gate, or on the wrong side of
+its forward plane, the ring is hidden and a turn/reapproach instruction appears.
+Missing heading or altitude reference similarly removes the ring rather than
+guessing a pose. This cannot reconstruct the view pitch, roll, FOV, or a
+canyon terrain model from Status.json.
+
+The Native Scout session publishes a short-lived immutable gate descriptor,
+bound to its exact journal/vehicle scope. The existing direct bridge read
+solves the display-only bearing and height error; only a bounded result
+crosses the local compatibility snapshot. No private course coordinates,
+notes, checkpoint names or owner keys enter the renderer frame. The
+HUD's established approximately 200 ms polling remains unchanged; active
+race frame production may run at 180 ms (otherwise the existing interval)
+and the renderer uses its established 100 ms dispatch plus native CSS
+interpolation. The active course dialog checks the existing read cache at
+100 ms rather than introducing a second high-frequency reader. The marker
+expires at two seconds of original Status age, including a page-local
+watchdog if the pipe stalls; the existing practice engine independently
+enforces continuity and alone credits a crossing. Display animation never
+changes or predicts race timing or position.
+
+The next milestone is actual in-game canyon/SRV acceptance: report observed
+update gaps and verify how the guidance behaves at speed. A true
+world-anchored ring would require independently qualified full camera pose /
+projection data and is not claimed by this release.

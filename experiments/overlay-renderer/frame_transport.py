@@ -10,6 +10,7 @@ import re
 from threading import Lock
 import time
 from frame_contract import navigation_frame, mapping, label
+from race_guidance_frame import sanitize_race_guidance
 from mining_frame import number, CENTRAL_SYSTEM, sanitize_mining_navigation
 from commodity_labels import commodity_display
 from survey_frame import sanitize_survey
@@ -67,6 +68,10 @@ def sanitize(frame):
     if "presentationPanels" not in frame or (isinstance(frame["presentationPanels"],list) and "surfaceNavigation" in frame["presentationPanels"]):
         coordinates=sanitize_coordinate_navigation(frame.get("coordinateNavigation"),result)
         if coordinates is not None: result["coordinateNavigation"]=coordinates
+        # Race guidance is permitted only for an explicitly selected surface panel.
+        if isinstance(frame.get("presentationPanels"),list) and "surfaceNavigation" in frame["presentationPanels"]:
+            race=sanitize_race_guidance(frame.get("raceGuidance"),result)
+            if race is not None:result["raceGuidance"]=race
     mining = sanitize_mining(frame.get("mining"), result)
     if mining is not None:
         result["mining"] = mining

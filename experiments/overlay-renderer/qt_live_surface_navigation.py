@@ -3,6 +3,7 @@ import json
 import math
 import time
 from frame_transport import sanitize_coordinate_navigation
+from race_guidance_frame import sanitize_race_guidance,MAX_AGE as RACE_AGE
 from qt_live_mining import MiningPanel
 from surface_navigation_template import KEY,surface_html
 
@@ -13,19 +14,41 @@ def projection(frame):
         result["currentSystem"]=frame.get("currentSystem")
         coord=sanitize_coordinate_navigation(frame.get("coordinateNavigation"),result)
         if coord is not None:result["coordinateNavigation"]=coord
+        race=sanitize_race_guidance(frame.get("raceGuidance"),result)
+        if race is not None:result["raceGuidance"]=race
     return result
 
 def scope_for(model):
+    race=model.get("raceGuidance")
+    if race:return ("race",race["runId"],race["lap"],race["index"],race["state"])
     row=model.get("coordinateNavigation")
     return (row["id"],row["system"],row["body"],row["state"]) if row else None
 
 def expected_status(model):
+    race=model.get("raceGuidance")
+    if race:
+        return {"finished":"COMPLETE","waiting":"POSITION WAIT","heading":"HEADING WAIT","height":"HEIGHT REF WAIT","approach":"REAPPROACH"}.get(
+            race["state"],"ARMED" if race["phase"]=="armed" else "RACING")
     row=model.get("coordinateNavigation")
     if not row:return "STANDBY" if model["connected"] else "OFFLINE"
     return {"active":"ACTIVE","held":"POSITION HELD","arrived":"ARRIVED"}[row["state"]]
 
 def verified(model,observed):
     """Verify the actual displayed text, visibility and rounded distances."""
+    race=model.get("raceGuidance")
+    if race:
+        if (not isinstance(observed,dict) or type(observed.get("fits")) is not bool
+                or observed.get("race") is not True or observed.get("surface") is not False or observed.get("route") is not False
+                or observed.get("gate")!=("COURSE COMPLETE" if race["phase"]=="finished" else f'GATE {race["index"]} / {race["count"]}')):
+            return False
+        # Source expiry during an asynchronous page callback is a valid
+        # fail-closed presentation, not a renderer health failure.
+        stale=observed.get("status")=="POSITION STALE"
+        if stale:
+            return (race.get("observedAt") is not None and time.time()-race["observedAt"]>=RACE_AGE-.1
+                    and observed.get("ring") is False and observed.get("raceDistance")=="—")
+        visible=race["state"]=="live" and abs(race["relative"])<90
+        return observed.get("status")==expected_status(model) and observed.get("ring") is visible
     if (not isinstance(observed,dict) or type(observed.get("fits")) is not bool
             or observed.get("status")!=expected_status(model)
             or observed.get("surface") is not True or observed.get("route") is not False):
@@ -96,8 +119,13 @@ class SurfaceNavigationPanel(MiningPanel):
             same_scope=scope is not None and scope_for(latest)==scope
             self.finish_presentation(self.kind,same or same_scope,scope)
             self.report(event=self.kind+"_frame",state=expected_status(model),visible=self.widget.isVisible(),
-                        pointer=observed["pointer"],check=observed["check"])
-        self.page.runJavaScript("renderSurface(JSON.parse("+json.dumps(raw)+""")); JSON.stringify({
+                        pointer=observed["pointer"],check=observed["check"],
+                        race=observed.get("race",False),ring=observed.get("ring",False),
+                        heading=observed.get("raceHeading") if observed.get("race") else None,
+                        height=observed.get("raceHeight") if observed.get("race") else None,
+                        transform=observed.get("raceTransform") if observed.get("race") else None,
+                        snap=observed.get("raceSnap") if observed.get("race") else None)
+        self.page.runJavaScript("renderSurfaceOrRace(JSON.parse("+json.dumps(raw)+""")); JSON.stringify({
           status:document.getElementById('state').textContent,
           name:document.getElementById('surfaceName').textContent,
           body:document.getElementById('surfaceBody').textContent,
@@ -105,6 +133,14 @@ class SurfaceNavigationPanel(MiningPanel):
           bearing:document.getElementById('surfaceBearing').textContent,
           surface:!document.getElementById('surfaceFace').hidden,
           route:!document.getElementById('routeFace').hidden,
+          race:!document.getElementById('raceFace').hidden,
+          gate:document.getElementById('raceGate').textContent,
+          ring:!document.getElementById('raceRing').hidden,
+          raceDistance:document.getElementById('raceDistance').textContent,
+          raceHeading:document.getElementById('raceHeading').textContent,
+          raceHeight:document.getElementById('raceHeight').textContent,
+          raceTransform:document.getElementById('raceRing').style.transform,
+          raceSnap:document.getElementById('raceRing').classList.contains('snap'),
           pointer:getComputedStyle(document.getElementById('surfacePointer')).visibility==='visible',
           check:!document.getElementById('surfaceCheck').hidden,
           fits:document.documentElement.scrollWidth<=innerWidth+1 &&

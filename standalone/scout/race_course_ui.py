@@ -12,6 +12,7 @@ from race_courses import (RaceCourseStore,VEHICLES,LAYOUTS,DEFAULT_RADIUS,MAX_CH
                           FIELDS,identity,same_body,normalize,preview,new_checkpoint,
                           qualified_fix,capture_checkpoint)
 from race_runtime import RaceRun
+from race_guidance import target_for
 
 DATUM_LABELS={"":"Not set","terrain":"Terrain (AGL)","radius":"Planet radius"}
 LABEL_DATUM={v:k for k,v in DATUM_LABELS.items()}
@@ -152,9 +153,17 @@ class RaceCourseDialog:
                     if scope_for(self.app)==self.scope and self.run.elapsed>0:
                         self.best=self.store.record_best(self.run.course["id"],self.run.course["revision"],self.run.elapsed)
                 except ERRORS:self.run.reason+=" Time not saved."
+            self.publish_guidance()
             self.render_practice(fix)
         self.buttons()
-        self.window.after(300,self.poll)
+        # A faster active UI consumer uses the bridge's existing direct
+        # read cache. Idle course authoring retains its previous cadence.
+        self.window.after(100 if self.run and self.run.active else 300,self.poll)
+
+    def publish_guidance(self,clear=False):
+        writer=getattr(getattr(self.app,"hud_bridge",None),"publish_race_guidance",None)
+        if callable(writer):
+            writer(None if clear or scope_for(self.app)!=self.scope else target_for(self.run))
 
     def allowed(self):
         if self.closed or self.scope is None or scope_for(self.app)!=self.scope:
@@ -204,6 +213,7 @@ class RaceCourseDialog:
         return next((c for c in self.courses if sel and c["id"]==sel[0]),None)
 
     def clear_course(self):
+        self.publish_guidance(clear=True)
         self.course=None;self.points=[];self.radius_evidence=None
         self.run=None;self.best=None;self.render_practice()
         self.body.set("No course open")
@@ -211,6 +221,7 @@ class RaceCourseDialog:
         self.clear_point();self.render_points()
 
     def load_course(self,c):
+        self.publish_guidance(clear=True)
         self.course=deepcopy(c);self.points=deepcopy(c["checkpoints"]);self.radius_evidence=None
         self.run=None;self.best=None
         if c.get("id"):
@@ -387,11 +398,12 @@ class RaceCourseDialog:
             fresh=next((c for c in self.store.list() if c["id"]==self.course["id"] and c["revision"]==self.course["revision"]),None)
             if fresh is None:raise ValueError("Course changed. Reopen before practice.")
             self.run=RaceRun(fresh,current_race_fix(self.app,self.scope));self.run_saved=False
+            self.publish_guidance()
             self.render_practice();self.buttons()
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Practice could not be armed.")
 
     def abort(self):
-        if self.run:self.run.abort();self.render_practice();self.buttons()
+        if self.run:self.run.abort();self.publish_guidance(clear=True);self.render_practice();self.buttons()
 
     def close(self):
         if self.closed:return
@@ -399,6 +411,7 @@ class RaceCourseDialog:
             if not messagebox.askyesno("Abort practice?","Closing the race window ends this practice session.",parent=self.window):return
             self.abort()
         if self.scope is not None and self.dirty() and not self.discard_ok():return
+        self.publish_guidance(clear=True)
         self.closed=True;self.window.destroy()
 
 

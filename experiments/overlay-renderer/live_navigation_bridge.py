@@ -12,6 +12,7 @@ from threading import Event, Thread
 import time
 from frame_contract import navigation_frame, mapping
 from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
+from race_guidance_frame import sanitize_race_guidance
 from surface_observation import SurfaceObservation
 from mining_frame import target_projection, mining_activity
 from survey_frame import survey_frame, DiscoveryAlertQueue
@@ -83,6 +84,9 @@ def capture_navigation(app,clock=None,*,itinerary=False,coordinates=True):
         if coordinates and frame["connected"] and callable(reader):
             guidance=reader().get("guidance")
             if guidance is not None: frame["coordinateNavigation"]=guidance
+        if coordinates and frame["connected"]:
+            race=sanitize_race_guidance(state.get("raceGuidance"),frame)
+            if race is not None:frame["raceGuidance"]=race
         if itinerary and frame.get("navigation"):
             data=route_itinerary(frame,route,nav.get("waypointIndex"),getattr(app,"navigation_arrival",{}),time.monotonic())
             if data is not None:frame["routeItinerary"]=data
@@ -469,7 +473,11 @@ class NavigationPreview:
                     if callable(diagnostic): diagnostic("frameEncodeFailures")
                 self.proc.stdin.write(raw)
                 self.proc.stdin.flush()
-                self.stop_event.wait(self.interval)
+                # Only a selected live race justifies closer tracking of the
+                # existing ~200 ms Scout feed. No extra HTTP or Status poll.
+                race=frame.get("raceGuidance") or {}
+                interval=min(self.interval,.18) if race.get("state")=="live" else self.interval
+                self.stop_event.wait(interval)
         except (OSError,ValueError):
             pass
         finally:
