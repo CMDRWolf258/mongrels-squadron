@@ -492,8 +492,9 @@ class Desktop:
             return False
         scope=self.deck_identity_scope()
         from navigation_observation import project_navigation
-        navigation=project_navigation((self.last_snapshot or {}).get("navigationObservation")) if scope else {}
-        return service.refresh_feed(scope,(navigation.get("system") or {}).get("name"))
+        navigation=project_navigation(self.last_snapshot.get("navigationObservation")) if scope and isinstance(self.last_snapshot,dict) else {}
+        context=(navigation.get("system") or {}).get("name")
+        return service.refresh_feed(scope,**({"context_system":context} if context else {}))
 
     def close_deck_identity(self):
         service=getattr(self,"deck_credential_check",None)
